@@ -25,10 +25,11 @@ export function SubmitForm() {
   if (state.ok) {
     return (
       <div className="space-y-4 rounded-lg border border-black/10 dark:border-white/10 p-8">
-        <h2 className="text-xl font-semibold">Event submitted</h2>
+        <h2 className="text-xl font-semibold">Event added</h2>
         <p className="text-muted-foreground">
-          Your event is now on the listings. In production, submissions would be signed and
-          published to your AT Protocol PDS.
+          It&apos;s now in the listings for this session. Publishing to ATProto
+          requires a signed <code>community.lexicon.calendar.event</code> record on
+          your PDS — sign-in coming soon.
         </p>
         <div className="flex gap-2">
           <Link href="/" className={buttonVariants()}>
@@ -45,14 +46,23 @@ export function SubmitForm() {
   return (
     <form action={formAction} className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2">
-        <Field name="title" label="Event title" required />
-        <Field name="startsAt" label="Starts at" type="datetime-local" required />
-        <Field name="venueName" label="Venue name" required />
-        <Field name="city" label="City" required />
-        <Field name="region" label="State / region" />
-        <Field name="country" label="Country" />
-        <Field name="genres" label="Genres (comma-separated)" placeholder="Techno, House" />
-        <Field name="artists" label="Artists (comma-separated)" placeholder="Aurora Halal, DJ Voices" />
+        <Field name="name" label="Event name" required />
+        <Field name="startsAt" label="Starts at" type="datetime-local" />
+        <Field name="locationName" label="Location" placeholder="Venue or city" />
+        <div className="space-y-1.5">
+          <Label htmlFor="mode">Mode</Label>
+          <select
+            id="mode"
+            name="mode"
+            defaultValue=""
+            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+          >
+            <option value="">Unspecified</option>
+            <option value="inperson">In-person</option>
+            <option value="virtual">Virtual</option>
+            <option value="hybrid">Hybrid</option>
+          </select>
+        </div>
         <Field name="url" label="URL" placeholder="https://…" type="url" />
       </div>
       <div className="space-y-1.5">

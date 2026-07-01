@@ -8,9 +8,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 
 type Facets = {
-  genres: string[];
-  cities: string[];
-  venues: string[];
+  locations: string[];
+  modes: string[];
+};
+
+const MODE_LABEL: Record<string, string> = {
+  inperson: "In-person",
+  virtual: "Virtual",
+  hybrid: "Hybrid",
 };
 
 export function EventFilters({ facets }: { facets: Facets }) {
@@ -35,25 +40,35 @@ export function EventFilters({ facets }: { facets: Facets }) {
   };
 
   const q = params.get("q") ?? "";
-  const genre = params.get("genre") ?? "all";
-  const city = params.get("city") ?? "all";
-  const venue = params.get("venue") ?? "all";
-  const anyActive = q || genre !== "all" || city !== "all" || venue !== "all";
+  const location = params.get("location") ?? "all";
+  const mode = params.get("mode") ?? "all";
+  const anyActive = q || location !== "all" || mode !== "all";
 
   return (
-    <div className="grid gap-4 md:grid-cols-[1fr_auto_auto_auto_auto]">
+    <div className="grid gap-4 md:grid-cols-[1fr_auto_auto_auto]">
       <div className="space-y-1.5">
         <Label htmlFor="q">Search</Label>
         <Input
           id="q"
           defaultValue={q}
-          placeholder="Artist, title, city…"
+          placeholder="Event, description, place…"
           onChange={(e) => update("q", e.target.value)}
         />
       </div>
-      <SelectField label="Genre" value={genre} options={facets.genres} onChange={(v) => update("genre", v)} />
-      <SelectField label="City" value={city} options={facets.cities} onChange={(v) => update("city", v)} />
-      <SelectField label="Venue" value={venue} options={facets.venues} onChange={(v) => update("venue", v)} />
+      <SelectField
+        label="Location"
+        placeholder="All locations"
+        value={location}
+        options={facets.locations.map((o) => ({ value: o, label: o }))}
+        onChange={(v) => update("location", v)}
+      />
+      <SelectField
+        label="Mode"
+        placeholder="Any mode"
+        value={mode}
+        options={facets.modes.map((o) => ({ value: o, label: MODE_LABEL[o] ?? o }))}
+        onChange={(v) => update("mode", v)}
+      />
       <div className="flex items-end">
         <Button variant="outline" onClick={clear} disabled={!anyActive || pending}>
           Reset
@@ -68,24 +83,26 @@ function SelectField({
   value,
   options,
   onChange,
+  placeholder,
 }: {
   label: string;
   value: string;
-  options: string[];
+  options: { value: string; label: string }[];
   onChange: (v: string) => void;
+  placeholder: string;
 }) {
   return (
     <div className="space-y-1.5">
       <Label>{label}</Label>
       <Select value={value} onValueChange={(v) => onChange(v ?? "all")}>
-        <SelectTrigger className="min-w-[10rem]">
-          <SelectValue placeholder={`All ${label.toLowerCase()}s`} />
+        <SelectTrigger className="min-w-[12rem]">
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">All {label.toLowerCase()}s</SelectItem>
+          <SelectItem value="all">{placeholder}</SelectItem>
           {options.map((o) => (
-            <SelectItem key={o} value={o}>
-              {o}
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
             </SelectItem>
           ))}
         </SelectContent>

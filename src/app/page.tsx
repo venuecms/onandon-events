@@ -1,16 +1,15 @@
 import { Suspense } from "react";
 import { EventCard } from "@/components/event-card";
 import { EventFilters } from "@/components/event-filters";
-import { getAllEvents } from "@/lib/events/atproto";
+import { getAllEvents } from "@/lib/events/jetstream";
 import { collectFacets, filterEvents } from "@/lib/events/filter";
 
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<{
   q?: string;
-  genre?: string;
-  city?: string;
-  venue?: string;
+  location?: string;
+  mode?: string;
 }>;
 
 export default async function Home({ searchParams }: { searchParams: SearchParams }) {
@@ -24,8 +23,8 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
       <section className="space-y-3">
         <h1 className="text-4xl font-semibold tracking-tight">Live events</h1>
         <p className="max-w-2xl text-muted-foreground">
-          A feed of upcoming shows published to the AT Protocol by venues. Filter by
-          genre, city, or venue. Submitted your own show?{" "}
+          Live <code>community.lexicon.calendar.event</code> records streamed from
+          the ATProto jetstream. Filter by location or attendance mode. Got a show?{" "}
           <a href="/submit" className="underline underline-offset-4">
             Add it here
           </a>

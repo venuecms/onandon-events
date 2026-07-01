@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { SubmitForm } from "./submit-form";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Submit an event · VENUE.events",
 };

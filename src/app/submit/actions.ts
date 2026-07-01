@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { addSubmittedEvent } from "@/lib/events/atproto";
-import type { VenueEvent } from "@/lib/events/types";
+import { addLocalEvent } from "@/lib/events/jetstream";
+import type { EventMode, VenueEvent } from "@/lib/events/types";
 
 export type SubmitState = {
   ok: boolean;
@@ -15,39 +15,39 @@ function required(v: FormDataEntryValue | null): string | null {
   return t.length > 0 ? t : null;
 }
 
+const MODES = new Set<EventMode>(["inperson", "virtual", "hybrid"]);
+
 export async function submitEvent(_: SubmitState, form: FormData): Promise<SubmitState> {
-  const title = required(form.get("title"));
-  const venueName = required(form.get("venueName"));
-  const city = required(form.get("city"));
-  const startsAt = required(form.get("startsAt"));
-  if (!title || !venueName || !city || !startsAt) {
-    return { ok: false, error: "Title, venue, city, and start time are required." };
+  const name = required(form.get("name"));
+  const startsAtRaw = required(form.get("startsAt"));
+  if (!name) {
+    return { ok: false, error: "Event name is required." };
   }
-  const startsAtIso = new Date(startsAt).toISOString();
-  if (Number.isNaN(new Date(startsAtIso).getTime())) {
-    return { ok: false, error: "Invalid start time." };
+  let startsAt: string | undefined;
+  if (startsAtRaw) {
+    const parsed = new Date(startsAtRaw);
+    if (Number.isNaN(parsed.getTime())) return { ok: false, error: "Invalid start time." };
+    startsAt = parsed.toISOString();
   }
-  const genresRaw = (form.get("genres") as string | null) ?? "";
-  const artistsRaw = (form.get("artists") as string | null) ?? "";
+  const modeRaw = required(form.get("mode"));
+  const mode = modeRaw && MODES.has(modeRaw as EventMode) ? (modeRaw as EventMode) : undefined;
+  const locationName = required(form.get("locationName"));
+  const url = required(form.get("url"));
+  const rkey = `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const event: VenueEvent = {
-    uri: `local://submitted/${crypto.randomUUID()}`,
-    title,
+    uri: `at://local/${rkey}`,
+    did: "local",
+    rkey,
+    name,
     description: required(form.get("description")) ?? undefined,
-    startsAt: startsAtIso,
-    venue: {
-      name: venueName,
-      city,
-      region: required(form.get("region")) ?? undefined,
-      country: required(form.get("country")) ?? undefined,
-    },
-    genres: genresRaw.split(",").map((s) => s.trim()).filter(Boolean),
-    artists: artistsRaw
-      ? artistsRaw.split(",").map((s) => s.trim()).filter(Boolean)
-      : undefined,
-    url: required(form.get("url")) ?? undefined,
-    submittedBy: "anonymous",
+    createdAt: new Date().toISOString(),
+    startsAt,
+    mode,
+    locations: locationName ? [{ name: locationName }] : [],
+    uris: url ? [{ uri: url }] : [],
+    source: "local",
   };
-  addSubmittedEvent(event);
+  addLocalEvent(event);
   revalidatePath("/");
   return { ok: true };
 }

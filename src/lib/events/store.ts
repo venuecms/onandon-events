@@ -1,13 +1,11 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
+import { createClient, type RedisClientType } from "redis";
 import type { EventFilters, VenueEvent } from "./types";
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? "venue:v1";
 const MAX_INDEXED = Number(process.env.REDIS_MAX_INDEXED ?? 5000);
 
-const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
-const token =
-  process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+const REDIS_URL = process.env.REDIS_URL;
 
 type MemoryStore = {
   byUri: Map<string, VenueEvent>;
@@ -16,10 +14,13 @@ type MemoryStore = {
 };
 
 const memoryKey = "__venue_events_memory_store__";
-type G = typeof globalThis & Record<string, MemoryStore | undefined>;
+const clientKey = "__venue_events_redis_client__";
+type G = typeof globalThis &
+  Record<string, MemoryStore | Promise<RedisClientType> | undefined>;
+
 function memory(): MemoryStore {
   const g = globalThis as G;
-  const existing = g[memoryKey];
+  const existing = g[memoryKey] as MemoryStore | undefined;
   if (existing) return existing;
   const created: MemoryStore = {
     byUri: new Map(),
@@ -30,7 +31,27 @@ function memory(): MemoryStore {
   return created;
 }
 
-const redis = url && token ? new Redis({ url, token }) : null;
+async function getClient(): Promise<RedisClientType | null> {
+  if (!REDIS_URL) return null;
+  const g = globalThis as G;
+  const existing = g[clientKey] as Promise<RedisClientType> | undefined;
+  if (existing) return existing;
+  const pending = (async () => {
+    const c: RedisClientType = createClient({ url: REDIS_URL });
+    c.on("error", (err) => {
+      console.error("[redis] client error", err);
+    });
+    await c.connect();
+    return c;
+  })();
+  g[clientKey] = pending;
+  try {
+    return await pending;
+  } catch (err) {
+    g[clientKey] = undefined;
+    throw err;
+  }
+}
 
 function eventKey(uri: string) {
   return `${KEY_PREFIX}:event:${uri}`;
@@ -60,11 +81,21 @@ function orderScore(e: VenueEvent): number {
   return Number.isFinite(c) ? c : 0;
 }
 
+function parseEvent(raw: string | null | undefined): VenueEvent | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as VenueEvent;
+  } catch {
+    return null;
+  }
+}
+
 export async function upsertEvent(event: VenueEvent): Promise<void> {
   const tags = normalizeTags(event.tags);
   const withTags: VenueEvent = { ...event, tags };
   const score = orderScore(withTags);
 
+  const redis = await getClient();
   if (!redis) {
     const m = memory();
     const existing = m.byUri.get(event.uri);
@@ -86,23 +117,24 @@ export async function upsertEvent(event: VenueEvent): Promise<void> {
     return;
   }
 
-  const existing = await redis.get<VenueEvent>(eventKey(event.uri));
-  const pipe = redis.pipeline();
+  const existing = parseEvent(await redis.get(eventKey(event.uri)));
+  const pipe = redis.multi();
   if (existing?.tags?.length) {
     for (const t of existing.tags) {
-      pipe.srem(tagKey(t), event.uri);
+      pipe.sRem(tagKey(t), event.uri);
     }
   }
-  pipe.set(eventKey(event.uri), withTags);
-  pipe.zadd(ORDER_KEY, { score, member: event.uri });
+  pipe.set(eventKey(event.uri), JSON.stringify(withTags));
+  pipe.zAdd(ORDER_KEY, { score, value: event.uri });
   for (const t of tags) {
-    pipe.sadd(tagKey(t), event.uri);
-    pipe.sadd(TAG_SET_KEY, t);
+    pipe.sAdd(tagKey(t), event.uri);
+    pipe.sAdd(TAG_SET_KEY, t);
   }
   await pipe.exec();
 }
 
 export async function deleteEvent(uri: string): Promise<void> {
+  const redis = await getClient();
   if (!redis) {
     const m = memory();
     const existing = m.byUri.get(uri);
@@ -114,17 +146,18 @@ export async function deleteEvent(uri: string): Promise<void> {
     m.byUri.delete(uri);
     return;
   }
-  const existing = await redis.get<VenueEvent>(eventKey(uri));
-  const pipe = redis.pipeline();
+  const existing = parseEvent(await redis.get(eventKey(uri)));
+  const pipe = redis.multi();
   pipe.del(eventKey(uri));
-  pipe.zrem(ORDER_KEY, uri);
+  pipe.zRem(ORDER_KEY, uri);
   if (existing?.tags?.length) {
-    for (const t of existing.tags) pipe.srem(tagKey(t), uri);
+    for (const t of existing.tags) pipe.sRem(tagKey(t), uri);
   }
   await pipe.exec();
 }
 
 export async function trimStore(): Promise<void> {
+  const redis = await getClient();
   if (!redis) {
     const m = memory();
     if (m.byUri.size <= MAX_INDEXED) return;
@@ -140,50 +173,60 @@ export async function trimStore(): Promise<void> {
     }
     return;
   }
-  const size = await redis.zcard(ORDER_KEY);
+  const size = await redis.zCard(ORDER_KEY);
   if (size <= MAX_INDEXED) return;
   const excess = size - MAX_INDEXED;
-  const stale: string[] = await redis.zrange(ORDER_KEY, 0, excess - 1);
+  const stale = await redis.zRange(ORDER_KEY, 0, excess - 1);
   if (!stale.length) return;
-  const events = await redis.mget<VenueEvent[]>(...stale.map(eventKey));
-  const pipe = redis.pipeline();
+  const values = await redis.mGet(stale.map(eventKey));
+  const pipe = redis.multi();
   for (let i = 0; i < stale.length; i++) {
     const uri = stale[i];
     pipe.del(eventKey(uri));
-    pipe.zrem(ORDER_KEY, uri);
-    const ev = events[i];
+    pipe.zRem(ORDER_KEY, uri);
+    const ev = parseEvent(values[i]);
     if (ev?.tags?.length) {
-      for (const t of ev.tags) pipe.srem(tagKey(t), uri);
+      for (const t of ev.tags) pipe.sRem(tagKey(t), uri);
     }
   }
   await pipe.exec();
 }
 
 export async function loadAllEvents(): Promise<VenueEvent[]> {
+  const redis = await getClient();
   if (!redis) {
     return [...memory().byUri.values()];
   }
-  const uris: string[] = await redis.zrange(ORDER_KEY, 0, -1, { rev: true });
+  const uris = await redis.zRange(ORDER_KEY, 0, -1, { REV: true });
   if (!uris.length) return [];
-  const values = await redis.mget<VenueEvent[]>(...uris.map(eventKey));
+  const values = await redis.mGet(uris.map(eventKey));
   const out: VenueEvent[] = [];
-  for (const v of values) if (v) out.push(v);
+  for (const v of values) {
+    const parsed = parseEvent(v);
+    if (parsed) out.push(parsed);
+  }
   return out;
 }
 
 export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
   const t = tag.trim();
   if (!t) return [];
+  const redis = await getClient();
   if (!redis) {
     const m = memory();
     const uris = m.tagIndex.get(t.toLowerCase());
     if (!uris) return [];
     return [...uris].map((u) => m.byUri.get(u)).filter(Boolean) as VenueEvent[];
   }
-  const uris: string[] = await redis.smembers(tagKey(t));
+  const uris = await redis.sMembers(tagKey(t));
   if (!uris.length) return [];
-  const values = await redis.mget<VenueEvent[]>(...uris.map(eventKey));
-  return values.filter(Boolean) as VenueEvent[];
+  const values = await redis.mGet(uris.map(eventKey));
+  const out: VenueEvent[] = [];
+  for (const v of values) {
+    const parsed = parseEvent(v);
+    if (parsed) out.push(parsed);
+  }
+  return out;
 }
 
 export async function searchEvents(filters: EventFilters): Promise<VenueEvent[]> {
@@ -194,21 +237,24 @@ export async function searchEvents(filters: EventFilters): Promise<VenueEvent[]>
 }
 
 export async function setMeta(field: string, value: string): Promise<void> {
+  const redis = await getClient();
   if (!redis) {
     memory().meta[field] = value;
     return;
   }
-  await redis.hset(META_KEY, { [field]: value });
+  await redis.hSet(META_KEY, field, value);
 }
 
 export async function getMeta(field: string): Promise<string | null> {
+  const redis = await getClient();
   if (!redis) {
     return memory().meta[field] ?? null;
   }
-  const v = await redis.hget<string>(META_KEY, field);
+  const v = await redis.hGet(META_KEY, field);
   return v ?? null;
 }
 
-export function isRedisEnabled(): boolean {
-  return redis !== null;
+export async function isRedisEnabled(): Promise<boolean> {
+  const c = await getClient();
+  return c !== null;
 }

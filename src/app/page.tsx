@@ -10,6 +10,7 @@ type SearchParams = Promise<{
   q?: string;
   location?: string;
   mode?: string;
+  tag?: string;
 }>;
 
 export default async function Home({ searchParams }: { searchParams: SearchParams }) {

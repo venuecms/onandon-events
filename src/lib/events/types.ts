@@ -25,6 +25,7 @@ export type VenueEvent = {
   status?: string;
   locations: EventLocation[];
   uris: EventUri[];
+  tags: string[];
   source: "atproto" | "local";
 };
 
@@ -32,4 +33,5 @@ export type EventFilters = {
   q?: string;
   location?: string;
   mode?: string;
+  tag?: string;
 };

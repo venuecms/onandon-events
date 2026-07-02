@@ -49,6 +49,15 @@ export function EventCard({ event }: { event: VenueEvent }) {
             <Badge variant="outline">{MODE_LABEL[event.mode] ?? event.mode}</Badge>
           ) : null}
           {event.source === "local" ? <Badge variant="outline">Local</Badge> : null}
+          {event.tags.map((t) => (
+            <a
+              key={t}
+              href={`/?tag=${encodeURIComponent(t)}`}
+              className="no-underline"
+            >
+              <Badge variant="secondary">#{t}</Badge>
+            </a>
+          ))}
         </div>
         {primaryUri ? (
           <a

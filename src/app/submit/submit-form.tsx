@@ -64,6 +64,11 @@ export function SubmitForm() {
           </select>
         </div>
         <Field name="url" label="URL" placeholder="https://…" type="url" />
+        <Field
+          name="tags"
+          label="Tags"
+          placeholder="music, indie, brooklyn"
+        />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="description">Description</Label>

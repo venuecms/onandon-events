@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 type Facets = {
   locations: string[];
   modes: string[];
+  tags: string[];
 };
 
 const MODE_LABEL: Record<string, string> = {
@@ -42,16 +43,18 @@ export function EventFilters({ facets }: { facets: Facets }) {
   const q = params.get("q") ?? "";
   const location = params.get("location") ?? "all";
   const mode = params.get("mode") ?? "all";
-  const anyActive = q || location !== "all" || mode !== "all";
+  const tag = params.get("tag") ?? "all";
+  const anyActive =
+    q || location !== "all" || mode !== "all" || tag !== "all";
 
   return (
-    <div className="grid gap-4 md:grid-cols-[1fr_auto_auto_auto]">
+    <div className="grid gap-4 md:grid-cols-[1fr_auto_auto_auto_auto]">
       <div className="space-y-1.5">
         <Label htmlFor="q">Search</Label>
         <Input
           id="q"
           defaultValue={q}
-          placeholder="Event, description, place…"
+          placeholder="Event, description, place, tag…"
           onChange={(e) => update("q", e.target.value)}
         />
       </div>
@@ -68,6 +71,13 @@ export function EventFilters({ facets }: { facets: Facets }) {
         value={mode}
         options={facets.modes.map((o) => ({ value: o, label: MODE_LABEL[o] ?? o }))}
         onChange={(v) => update("mode", v)}
+      />
+      <SelectField
+        label="Tag"
+        placeholder="Any tag"
+        value={tag}
+        options={facets.tags.map((o) => ({ value: o, label: o }))}
+        onChange={(v) => update("tag", v)}
       />
       <div className="flex items-end">
         <Button variant="outline" onClick={clear} disabled={!anyActive || pending}>

@@ -1,6 +1,15 @@
 import "server-only";
 import WebSocket from "ws";
 import type { EventLocation, EventMode, EventUri, VenueEvent } from "./types";
+import {
+  deleteEvent,
+  getMeta,
+  loadAllEvents,
+  loadEventsByTag,
+  setMeta,
+  trimStore,
+  upsertEvent,
+} from "./store";
 
 const COLLECTION = "community.lexicon.calendar.event";
 const JETSTREAM_HOST =
@@ -8,31 +17,15 @@ const JETSTREAM_HOST =
 const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 180);
 const REPLAY_MS = Number(process.env.JETSTREAM_REPLAY_MS ?? 15_000);
 const REFRESH_MS = Number(process.env.JETSTREAM_REFRESH_MS ?? 60_000);
-const MAX_CACHED = Number(process.env.JETSTREAM_MAX_CACHED ?? 5000);
 
-type Cache = {
-  byUri: Map<string, VenueEvent>;
-  lastReplayEnd: number;
-  lastRefreshedAt: number;
-  inflight: Promise<void> | null;
-  localEvents: VenueEvent[];
-};
-
-const globalKey = "__venue_events_cache__";
-type G = typeof globalThis & Record<string, Cache | undefined>;
-function getCache(): Cache {
-  const g = globalThis as G;
-  const existing = g[globalKey];
-  if (existing) return existing;
-  const created: Cache = {
-    byUri: new Map(),
-    lastReplayEnd: 0,
-    lastRefreshedAt: 0,
-    inflight: null,
-    localEvents: [],
-  };
-  g[globalKey] = created;
-  return created;
+type Replay = { promise: Promise<void>; startedAt: number };
+const replayKey = "__venue_events_replay__";
+type G = typeof globalThis & Record<string, Replay | undefined>;
+function getInflight(): Replay | null {
+  return (globalThis as G)[replayKey] ?? null;
+}
+function setInflight(r: Replay | null) {
+  (globalThis as G)[replayKey] = r ?? undefined;
 }
 
 function toMode(value: unknown): EventMode | undefined {
@@ -69,6 +62,17 @@ function toUris(value: unknown): EventUri[] {
   return out;
 }
 
+function toTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out = new Set<string>();
+  for (const raw of value) {
+    if (typeof raw !== "string") continue;
+    const v = raw.trim();
+    if (v) out.add(v);
+  }
+  return [...out];
+}
+
 function toEvent(
   did: string,
   rkey: string,
@@ -93,79 +97,69 @@ function toEvent(
     status: typeof record.status === "string" ? record.status : undefined,
     locations: toLocations(record.locations),
     uris: toUris(record.uris),
+    tags: toTags(record.tags),
     source: "atproto",
   };
 }
 
-function trimCache(cache: Cache) {
-  if (cache.byUri.size <= MAX_CACHED) return;
-  const arr = Array.from(cache.byUri.values());
-  const now = Date.now();
-  arr.sort((a, b) => {
-    const aFuture = a.startsAt ? new Date(a.startsAt).getTime() >= now : false;
-    const bFuture = b.startsAt ? new Date(b.startsAt).getTime() >= now : false;
-    if (aFuture !== bFuture) return aFuture ? -1 : 1;
-    const at = a.startsAt ? new Date(a.startsAt).getTime() : new Date(a.createdAt).getTime();
-    const bt = b.startsAt ? new Date(b.startsAt).getTime() : new Date(b.createdAt).getTime();
-    return at - bt;
-  });
-  cache.byUri = new Map(arr.slice(0, MAX_CACHED).map((e) => [e.uri, e]));
-}
-
-function replay(cache: Cache): Promise<void> {
-  if (cache.inflight) return cache.inflight;
-  const cursorMs =
-    cache.lastReplayEnd > 0
-      ? cache.lastReplayEnd
-      : Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
+async function runReplay(): Promise<void> {
+  const cursorMsRaw = await getMeta("lastReplayEnd");
+  const cursorMs = cursorMsRaw
+    ? Number(cursorMsRaw)
+    : Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
   const cursor = cursorMs * 1000;
   const url = `wss://${JETSTREAM_HOST}/subscribe?wantedCollections=${COLLECTION}&cursor=${cursor}`;
 
-  cache.inflight = new Promise<void>((resolve) => {
+  await new Promise<void>((resolve) => {
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
     } catch {
-      cache.inflight = null;
       resolve();
       return;
     }
 
     let lastMessageAt = Date.now();
     let latestTimeUs = 0;
-    const stop = (record = true) => {
+    const pending: Promise<unknown>[] = [];
+    const stop = async (record = true) => {
       try {
         ws.close();
       } catch {
         /* ignore */
       }
-      if (record) {
-        cache.lastReplayEnd =
-          latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now();
-        cache.lastRefreshedAt = Date.now();
+      try {
+        await Promise.allSettled(pending);
+      } catch {
+        /* ignore */
       }
-      cache.inflight = null;
+      if (record) {
+        const endMs =
+          latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now();
+        await setMeta("lastReplayEnd", String(endMs));
+        await setMeta("lastRefreshedAt", String(Date.now()));
+      }
       resolve();
     };
 
-    const hardTimer = setTimeout(() => stop(true), REPLAY_MS);
+    const hardTimer = setTimeout(() => void stop(true), REPLAY_MS);
     const idleTimer = setInterval(() => {
       if (Date.now() - lastMessageAt > 2000) {
         clearInterval(idleTimer);
         clearTimeout(hardTimer);
-        stop(true);
+        void stop(true);
       }
     }, 500);
 
     ws.on("error", () => {
       clearInterval(idleTimer);
       clearTimeout(hardTimer);
-      stop(false);
+      void stop(false);
     });
     ws.on("close", () => {
       clearInterval(idleTimer);
       clearTimeout(hardTimer);
-      stop(false);
+      void stop(false);
     });
     ws.on("message", (buf) => {
       lastMessageAt = Date.now();
@@ -192,33 +186,25 @@ function replay(cache: Cache): Promise<void> {
       if (!c || c.collection !== COLLECTION || !msg.did || !c.rkey) return;
       const uri = `at://${msg.did}/${COLLECTION}/${c.rkey}`;
       if (c.operation === "delete") {
-        cache.byUri.delete(uri);
+        pending.push(deleteEvent(uri).catch(() => undefined));
         return;
       }
       if (c.operation !== "create" && c.operation !== "update") return;
       const record = c.record ?? {};
       const event = toEvent(msg.did, c.rkey, c.cid, record);
-      if (event) cache.byUri.set(uri, event);
+      if (event) pending.push(upsertEvent(event).catch(() => undefined));
     });
-  }).then(() => {
-    trimCache(getCache());
   });
 
-  return cache.inflight;
+  await trimStore().catch(() => undefined);
 }
 
-export async function getAllEvents(): Promise<VenueEvent[]> {
-  const cache = getCache();
-  const stale = Date.now() - cache.lastRefreshedAt > REFRESH_MS;
-  const cold = cache.byUri.size === 0;
-  if (cold) {
-    await replay(cache);
-  } else if (stale) {
-    replay(cache).catch(() => undefined);
-  }
-  return [...cache.localEvents, ...Array.from(cache.byUri.values())].sort(
-    sortByStart,
-  );
+function replay(): Promise<void> {
+  const existing = getInflight();
+  if (existing) return existing.promise;
+  const promise = runReplay().finally(() => setInflight(null));
+  setInflight({ promise, startedAt: Date.now() });
+  return promise;
 }
 
 function sortByStart(a: VenueEvent, b: VenueEvent) {
@@ -231,7 +217,31 @@ function sortByStart(a: VenueEvent, b: VenueEvent) {
   return at - bt;
 }
 
-export function addLocalEvent(event: VenueEvent) {
-  const cache = getCache();
-  cache.localEvents = [event, ...cache.localEvents].slice(0, 100);
+async function ensureFresh(): Promise<void> {
+  const lastRefreshedRaw = await getMeta("lastRefreshedAt");
+  const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0;
+  const stored = await loadAllEvents();
+  const cold = stored.length === 0;
+  const stale = Date.now() - lastRefreshed > REFRESH_MS;
+  if (cold) {
+    await replay();
+  } else if (stale) {
+    replay().catch(() => undefined);
+  }
+}
+
+export async function getAllEvents(): Promise<VenueEvent[]> {
+  await ensureFresh();
+  const events = await loadAllEvents();
+  return events.sort(sortByStart);
+}
+
+export async function getEventsByTag(tag: string): Promise<VenueEvent[]> {
+  await ensureFresh();
+  const events = await loadEventsByTag(tag);
+  return events.sort(sortByStart);
+}
+
+export async function addLocalEvent(event: VenueEvent): Promise<void> {
+  await upsertEvent(event);
 }

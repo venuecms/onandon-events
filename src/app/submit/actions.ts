@@ -33,6 +33,17 @@ export async function submitEvent(_: SubmitState, form: FormData): Promise<Submi
   const mode = modeRaw && MODES.has(modeRaw as EventMode) ? (modeRaw as EventMode) : undefined;
   const locationName = required(form.get("locationName"));
   const url = required(form.get("url"));
+  const tagsRaw = required(form.get("tags"));
+  const tags = tagsRaw
+    ? [
+        ...new Set(
+          tagsRaw
+            .split(",")
+            .map((t) => t.trim().replace(/^#/, ""))
+            .filter((t) => t.length > 0),
+        ),
+      ]
+    : [];
   const rkey = `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const event: VenueEvent = {
     uri: `at://local/${rkey}`,
@@ -45,9 +56,10 @@ export async function submitEvent(_: SubmitState, form: FormData): Promise<Submi
     mode,
     locations: locationName ? [{ name: locationName }] : [],
     uris: url ? [{ uri: url }] : [],
+    tags,
     source: "local",
   };
-  addLocalEvent(event);
+  await addLocalEvent(event);
   revalidatePath("/");
   return { ok: true };
 }

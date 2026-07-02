@@ -15,7 +15,8 @@ const COLLECTION = "community.lexicon.calendar.event";
 const JETSTREAM_HOST =
   process.env.JETSTREAM_HOST ?? "jetstream2.us-east.bsky.network";
 const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 180);
-const REPLAY_MS = Number(process.env.JETSTREAM_REPLAY_MS ?? 15_000);
+const REPLAY_MS = Number(process.env.JETSTREAM_REPLAY_MS ?? 55_000);
+const IDLE_MS = Number(process.env.JETSTREAM_IDLE_MS ?? 20_000);
 const REFRESH_MS = Number(process.env.JETSTREAM_REFRESH_MS ?? 60_000);
 
 type Replay = { promise: Promise<void>; startedAt: number };
@@ -144,12 +145,12 @@ async function runReplay(): Promise<void> {
 
     const hardTimer = setTimeout(() => void stop(true), REPLAY_MS);
     const idleTimer = setInterval(() => {
-      if (Date.now() - lastMessageAt > 2000) {
+      if (Date.now() - lastMessageAt > IDLE_MS) {
         clearInterval(idleTimer);
         clearTimeout(hardTimer);
         void stop(true);
       }
-    }, 500);
+    }, 1000);
 
     ws.on("error", () => {
       clearInterval(idleTimer);
@@ -244,4 +245,20 @@ export async function getEventsByTag(tag: string): Promise<VenueEvent[]> {
 
 export async function addLocalEvent(event: VenueEvent): Promise<void> {
   await upsertEvent(event);
+}
+
+export async function forceReplay(): Promise<{
+  ranMs: number;
+  cursorMs: number | null;
+  eventCount: number;
+}> {
+  const started = Date.now();
+  await replay();
+  const cursor = await getMeta("lastReplayEnd");
+  const events = await loadAllEvents();
+  return {
+    ranMs: Date.now() - started,
+    cursorMs: cursor ? Number(cursor) : null,
+    eventCount: events.length,
+  };
 }

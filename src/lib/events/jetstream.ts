@@ -11,7 +11,23 @@ import {
   upsertEvent,
 } from "./store";
 
-const COLLECTION = "community.lexicon.calendar.event";
+const DEFAULT_COLLECTIONS = [
+  "community.lexicon.calendar.event",
+  "events.smokesignal.calendar.event",
+];
+
+function parseCollections(raw: string | undefined): string[] {
+  if (!raw) return DEFAULT_COLLECTIONS;
+  const out = new Set<string>();
+  for (const part of raw.split(",")) {
+    const v = part.trim();
+    if (v) out.add(v);
+  }
+  return out.size > 0 ? [...out] : DEFAULT_COLLECTIONS;
+}
+
+const COLLECTIONS = parseCollections(process.env.JETSTREAM_COLLECTIONS);
+const COLLECTION_SET = new Set(COLLECTIONS);
 const JETSTREAM_HOST =
   process.env.JETSTREAM_HOST ?? "jetstream2.us-east.bsky.network";
 const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 180);
@@ -75,6 +91,7 @@ function toTags(value: unknown): string[] {
 }
 
 function toEvent(
+  collection: string,
   did: string,
   rkey: string,
   cid: string | undefined,
@@ -84,7 +101,7 @@ function toEvent(
   const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
   if (!name || !createdAt) return null;
   return {
-    uri: `at://${did}/${COLLECTION}/${rkey}`,
+    uri: `at://${did}/${collection}/${rkey}`,
     cid,
     did,
     rkey,
@@ -103,13 +120,20 @@ function toEvent(
   };
 }
 
+function buildUrl(cursorUs: number): string {
+  const params = COLLECTIONS.map(
+    (c) => `wantedCollections=${encodeURIComponent(c)}`,
+  ).join("&");
+  return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`;
+}
+
 async function runReplay(): Promise<void> {
   const cursorMsRaw = await getMeta("lastReplayEnd");
   const cursorMs = cursorMsRaw
     ? Number(cursorMsRaw)
     : Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
   const cursor = cursorMs * 1000;
-  const url = `wss://${JETSTREAM_HOST}/subscribe?wantedCollections=${COLLECTION}&cursor=${cursor}`;
+  const url = buildUrl(cursor);
 
   await new Promise<void>((resolve) => {
     let ws: WebSocket;
@@ -184,15 +208,16 @@ async function runReplay(): Promise<void> {
       if (typeof msg.time_us === "number") latestTimeUs = msg.time_us;
       if (msg.kind !== "commit") return;
       const c = msg.commit;
-      if (!c || c.collection !== COLLECTION || !msg.did || !c.rkey) return;
-      const uri = `at://${msg.did}/${COLLECTION}/${c.rkey}`;
+      if (!c || !c.collection || !COLLECTION_SET.has(c.collection)) return;
+      if (!msg.did || !c.rkey) return;
+      const uri = `at://${msg.did}/${c.collection}/${c.rkey}`;
       if (c.operation === "delete") {
         pending.push(deleteEvent(uri).catch(() => undefined));
         return;
       }
       if (c.operation !== "create" && c.operation !== "update") return;
       const record = c.record ?? {};
-      const event = toEvent(msg.did, c.rkey, c.cid, record);
+      const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record);
       if (event) pending.push(upsertEvent(event).catch(() => undefined));
     });
   });
@@ -251,6 +276,7 @@ export async function forceReplay(): Promise<{
   ranMs: number;
   cursorMs: number | null;
   eventCount: number;
+  collections: string[];
 }> {
   const started = Date.now();
   await replay();
@@ -260,5 +286,6 @@ export async function forceReplay(): Promise<{
     ranMs: Date.now() - started,
     cursorMs: cursor ? Number(cursor) : null,
     eventCount: events.length,
+    collections: COLLECTIONS,
   };
 }

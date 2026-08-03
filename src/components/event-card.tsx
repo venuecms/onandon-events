@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { VenueEvent } from "@/lib/events/types";
+import type { EventLocation, VenueEvent } from "@/lib/events/types";
+import { safeHref } from "@/lib/url";
 
 function formatDate(iso?: string) {
   if (!iso) return "TBA";
@@ -20,6 +21,17 @@ function truncate(text: string, max = 240) {
   return stripped.length > max ? stripped.slice(0, max - 1) + "…" : stripped;
 }
 
+function formatLocation(locations: EventLocation[]): string | undefined {
+  const parts: string[] = [];
+  const name = locations.find((l) => l.name)?.name;
+  if (name) parts.push(name);
+  const locality = locations.find((l) => l.locality)?.locality;
+  if (locality && locality !== name) parts.push(locality);
+  const country = locations.find((l) => l.country)?.country;
+  if (country) parts.push(country);
+  return parts.length ? parts.join(", ") : undefined;
+}
+
 const MODE_LABEL: Record<string, string> = {
   inperson: "In-person",
   virtual: "Virtual",
@@ -27,8 +39,10 @@ const MODE_LABEL: Record<string, string> = {
 };
 
 export function EventCard({ event }: { event: VenueEvent }) {
-  const firstLoc = event.locations.find((l) => l.name)?.name;
+  const locationLabel = formatLocation(event.locations);
   const primaryUri = event.uris[0];
+  const primaryHref = safeHref(primaryUri?.uri);
+  const artists = event.artists ?? [];
   return (
     <Card className="border-black/10 dark:border-white/10">
       <CardHeader>
@@ -37,10 +51,36 @@ export function EventCard({ event }: { event: VenueEvent }) {
         </div>
         <CardTitle className="text-xl">{event.name}</CardTitle>
         <CardDescription>
-          {firstLoc ?? (event.mode ? MODE_LABEL[event.mode] ?? event.mode : "Location TBA")}
+          {locationLabel ??
+            (event.mode ? MODE_LABEL[event.mode] ?? event.mode : "Location TBA")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {artists.length > 0 ? (
+          <div className="text-sm">
+            <span className="text-muted-foreground">With </span>
+            {artists.map((a, i) => {
+              const href = safeHref(a.url);
+              return (
+                <span key={`${a.name}-${i}`}>
+                  {i > 0 ? ", " : null}
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline underline-offset-4"
+                    >
+                      {a.name}
+                    </a>
+                  ) : (
+                    a.name
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
         {event.description ? (
           <p className="text-sm text-muted-foreground">{truncate(event.description)}</p>
         ) : null}
@@ -59,14 +99,14 @@ export function EventCard({ event }: { event: VenueEvent }) {
             </a>
           ))}
         </div>
-        {primaryUri ? (
+        {primaryHref ? (
           <a
-            href={primaryUri.uri}
+            href={primaryHref}
             target="_blank"
             rel="noreferrer"
             className="text-sm underline underline-offset-4"
           >
-            {primaryUri.name || "Details"}
+            {primaryUri?.name || "Details"}
           </a>
         ) : null}
       </CardContent>

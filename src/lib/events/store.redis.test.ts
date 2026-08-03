@@ -1,0 +1,121 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeRedis } from "@/test/fake-redis";
+import type * as StoreModule from "./store";
+import type { VenueEvent } from "./types";
+
+const EVENT_URI = "at://did:plc:test/community.lexicon.calendar.event/rk1";
+const EVENT_KEY = `venue:v1:event:${EVENT_URI}`;
+const KALI = { name: "Kali Malone", order: 0 };
+
+function makeEvent(overrides: Partial<VenueEvent> = {}): VenueEvent {
+  return {
+    uri: EVENT_URI,
+    did: "did:plc:test",
+    rkey: "rk1",
+    name: "Event",
+    createdAt: "2026-08-01T00:00:00.000Z",
+    locations: [],
+    uris: [],
+    tags: [],
+    source: "atproto",
+    ...overrides,
+  };
+}
+
+let store: typeof StoreModule;
+let fake: FakeRedis;
+
+beforeEach(async () => {
+  vi.resetModules();
+  vi.stubEnv("REDIS_URL", "redis://fake");
+  fake = new FakeRedis();
+  const g = globalThis as Record<string, unknown>;
+  delete g["__venue_events_memory_store__"];
+  g["__venue_events_redis_client__"] = Promise.resolve(fake);
+  // Import after env + client injection so the module binds to the fake client.
+  store = await import("./store");
+});
+
+describe("extras sidecar merge (redis path)", () => {
+  it("joins artists whether extras land before or after the event", async () => {
+    await store.upsertEvent(makeEvent());
+    await store.upsertExtras(EVENT_URI, [KALI]);
+    let events = await store.loadAllEvents();
+    expect(events[0].artists).toEqual([KALI]);
+
+    await store.deleteEvent(EVENT_URI);
+    await store.upsertExtras(EVENT_URI, [KALI]);
+    await store.upsertEvent(makeEvent());
+    events = await store.loadAllEvents();
+    expect(events[0].artists).toEqual([KALI]);
+  });
+
+  it("never denormalizes artists into the stored event record", async () => {
+    await store.upsertEvent(makeEvent());
+    await store.upsertExtras(EVENT_URI, [KALI]);
+    // The event record on disk stays pure — artists only exist in the sidecar
+    // and are recombined at read time. This is what makes the two write paths
+    // race-free.
+    const raw = fake.rawGet(EVENT_KEY);
+    expect(raw).not.toBeNull();
+    expect(JSON.parse(raw as string).artists).toBeUndefined();
+
+    const events = await store.loadAllEvents();
+    expect(events[0].artists).toEqual([KALI]);
+  });
+
+  it("keeps artists when event and extras are written concurrently", async () => {
+    // Regression: the old write-time merge did a read-modify-write on the event
+    // key from both upsertEvent and upsertExtras, so interleaved replay writes
+    // dropped the sidecar. Disjoint keys make either interleaving safe.
+    await Promise.all([
+      store.upsertEvent(makeEvent()),
+      store.upsertExtras(EVENT_URI, [KALI]),
+    ]);
+    let events = await store.loadAllEvents();
+    expect(events[0].artists).toEqual([KALI]);
+
+    await store.deleteEvent(EVENT_URI);
+    await Promise.all([
+      store.upsertExtras(EVENT_URI, [KALI]),
+      store.upsertEvent(makeEvent()),
+    ]);
+    events = await store.loadAllEvents();
+    expect(events[0].artists).toEqual([KALI]);
+  });
+
+  it("re-upserting the event preserves the sidecar artists", async () => {
+    await store.upsertEvent(makeEvent());
+    await store.upsertExtras(EVENT_URI, [KALI]);
+    await store.upsertEvent(makeEvent({ name: "Renamed" }));
+    const events = await store.loadAllEvents();
+    expect(events[0].name).toBe("Renamed");
+    expect(events[0].artists).toEqual([KALI]);
+  });
+
+  it("deleting extras drops artists but keeps the event", async () => {
+    await store.upsertEvent(makeEvent());
+    await store.upsertExtras(EVENT_URI, [KALI]);
+    await store.deleteExtras(EVENT_URI);
+    const events = await store.loadAllEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].artists).toBeUndefined();
+  });
+
+  it("deleting the event clears its stashed extras", async () => {
+    await store.upsertEvent(makeEvent());
+    await store.upsertExtras(EVENT_URI, [KALI]);
+    await store.deleteEvent(EVENT_URI);
+    await store.upsertEvent(makeEvent());
+    const events = await store.loadAllEvents();
+    expect(events[0].artists).toBeUndefined();
+  });
+
+  it("joins artists on tag-filtered loads too", async () => {
+    await store.upsertEvent(makeEvent({ tags: ["drone"] }));
+    await store.upsertExtras(EVENT_URI, [KALI]);
+    const events = await store.loadEventsByTag("drone");
+    expect(events).toHaveLength(1);
+    expect(events[0].artists).toEqual([KALI]);
+  });
+});

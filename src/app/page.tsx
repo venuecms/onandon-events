@@ -11,6 +11,10 @@ type SearchParams = Promise<{
   location?: string;
   mode?: string;
   tag?: string;
+  artist?: string;
+  lat?: string;
+  lng?: string;
+  radius?: string;
 }>;
 
 export default async function Home({ searchParams }: { searchParams: SearchParams }) {
@@ -25,7 +29,9 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
         <h1 className="text-4xl font-semibold tracking-tight">Live events</h1>
         <p className="max-w-2xl text-muted-foreground">
           Live <code>community.lexicon.calendar.event</code> records streamed from
-          the ATProto jetstream. Filter by location or attendance mode. Got a show?{" "}
+          the ATProto jetstream, enriched with artist line-ups from Venue
+          sidecar records. Filter by artist, location, distance, or attendance
+          mode. Got a show?{" "}
           <a href="/submit" className="underline underline-offset-4">
             Add it here
           </a>

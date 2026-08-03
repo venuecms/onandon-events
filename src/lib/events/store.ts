@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient, type RedisClientType } from "redis";
-import type { EventFilters, VenueEvent } from "./types";
+import type { EventArtist, EventFilters, VenueEvent } from "./types";
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? "venue:v1";
 const MAX_INDEXED = Number(process.env.REDIS_MAX_INDEXED ?? 5000);
@@ -10,6 +10,7 @@ const REDIS_URL = process.env.REDIS_URL;
 type MemoryStore = {
   byUri: Map<string, VenueEvent>;
   tagIndex: Map<string, Set<string>>;
+  extrasByUri: Map<string, EventArtist[]>;
   meta: Record<string, string>;
 };
 
@@ -25,6 +26,7 @@ function memory(): MemoryStore {
   const created: MemoryStore = {
     byUri: new Map(),
     tagIndex: new Map(),
+    extrasByUri: new Map(),
     meta: {},
   };
   g[memoryKey] = created;
@@ -59,6 +61,9 @@ function eventKey(uri: string) {
 function tagKey(tag: string) {
   return `${KEY_PREFIX}:tag:${tag.toLowerCase()}`;
 }
+function extrasKey(uri: string) {
+  return `${KEY_PREFIX}:extras:${uri}`;
+}
 const ORDER_KEY = `${KEY_PREFIX}:events:by-start`;
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`;
 const META_KEY = `${KEY_PREFIX}:meta`;
@@ -90,10 +95,45 @@ function parseEvent(raw: string | null | undefined): VenueEvent | null {
   }
 }
 
+function parseArtists(raw: string | null | undefined): EventArtist[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as EventArtist[];
+    return Array.isArray(parsed) && parsed.length ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Read-time join: overlay sidecar artists onto an event without mutating the
+// stored event record. When the sidecar is absent we keep whatever artists the
+// event itself carried (e.g. a locally-authored event), so the join never
+// destroys data it did not add.
+function mergeArtists(
+  event: VenueEvent,
+  artists: EventArtist[] | null | undefined,
+): VenueEvent {
+  if (artists?.length) return { ...event, artists };
+  return event;
+}
+
+async function joinArtists(
+  redis: RedisClientType,
+  events: VenueEvent[],
+): Promise<VenueEvent[]> {
+  if (!events.length) return events;
+  const extras = await redis.mGet(events.map((e) => extrasKey(e.uri)));
+  return events.map((e, i) => mergeArtists(e, parseArtists(extras[i])));
+}
+
+// The event record and its extras sidecar live in disjoint keys and are never
+// merged at write time. Both sides may arrive in any order (or concurrently)
+// during replay; because their writes touch different keys there is no
+// read-modify-write race, and `loadAll`/`loadByTag` recombine them at read.
 export async function upsertEvent(event: VenueEvent): Promise<void> {
   const tags = normalizeTags(event.tags);
-  const withTags: VenueEvent = { ...event, tags };
-  const score = orderScore(withTags);
+  const stored: VenueEvent = { ...event, tags };
+  const score = orderScore(stored);
 
   const redis = await getClient();
   if (!redis) {
@@ -104,7 +144,7 @@ export async function upsertEvent(event: VenueEvent): Promise<void> {
         m.tagIndex.get(t.toLowerCase())?.delete(event.uri);
       }
     }
-    m.byUri.set(event.uri, withTags);
+    m.byUri.set(event.uri, stored);
     for (const t of tags) {
       const key = t.toLowerCase();
       let set = m.tagIndex.get(key);
@@ -124,13 +164,41 @@ export async function upsertEvent(event: VenueEvent): Promise<void> {
       pipe.sRem(tagKey(t), event.uri);
     }
   }
-  pipe.set(eventKey(event.uri), JSON.stringify(withTags));
+  pipe.set(eventKey(event.uri), JSON.stringify(stored));
   pipe.zAdd(ORDER_KEY, { score, value: event.uri });
   for (const t of tags) {
     pipe.sAdd(tagKey(t), event.uri);
     pipe.sAdd(TAG_SET_KEY, t);
   }
   await pipe.exec();
+}
+
+// Upsert the com.venuecms.event.extras sidecar for the event at `targetUri`.
+// The sidecar may arrive before its event during replay, so it is stored in its
+// own key and only combined with the event at read time.
+export async function upsertExtras(
+  targetUri: string,
+  artists: EventArtist[],
+): Promise<void> {
+  if (!artists.length) {
+    await deleteExtras(targetUri);
+    return;
+  }
+  const redis = await getClient();
+  if (!redis) {
+    memory().extrasByUri.set(targetUri, artists);
+    return;
+  }
+  await redis.set(extrasKey(targetUri), JSON.stringify(artists));
+}
+
+export async function deleteExtras(targetUri: string): Promise<void> {
+  const redis = await getClient();
+  if (!redis) {
+    memory().extrasByUri.delete(targetUri);
+    return;
+  }
+  await redis.del(extrasKey(targetUri));
 }
 
 export async function deleteEvent(uri: string): Promise<void> {
@@ -144,11 +212,13 @@ export async function deleteEvent(uri: string): Promise<void> {
       }
     }
     m.byUri.delete(uri);
+    m.extrasByUri.delete(uri);
     return;
   }
   const existing = parseEvent(await redis.get(eventKey(uri)));
   const pipe = redis.multi();
   pipe.del(eventKey(uri));
+  pipe.del(extrasKey(uri));
   pipe.zRem(ORDER_KEY, uri);
   if (existing?.tags?.length) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri);
@@ -167,6 +237,7 @@ export async function trimStore(): Promise<void> {
     const drop = arr.slice(MAX_INDEXED);
     for (const e of drop) {
       m.byUri.delete(e.uri);
+      m.extrasByUri.delete(e.uri);
       for (const t of e.tags) {
         m.tagIndex.get(t.toLowerCase())?.delete(e.uri);
       }
@@ -183,6 +254,7 @@ export async function trimStore(): Promise<void> {
   for (let i = 0; i < stale.length; i++) {
     const uri = stale[i];
     pipe.del(eventKey(uri));
+    pipe.del(extrasKey(uri));
     pipe.zRem(ORDER_KEY, uri);
     const ev = parseEvent(values[i]);
     if (ev?.tags?.length) {
@@ -195,7 +267,10 @@ export async function trimStore(): Promise<void> {
 export async function loadAllEvents(): Promise<VenueEvent[]> {
   const redis = await getClient();
   if (!redis) {
-    return [...memory().byUri.values()];
+    const m = memory();
+    return [...m.byUri.values()].map((e) =>
+      mergeArtists(e, m.extrasByUri.get(e.uri)),
+    );
   }
   const uris = await redis.zRange(ORDER_KEY, 0, -1, { REV: true });
   if (!uris.length) return [];
@@ -205,7 +280,7 @@ export async function loadAllEvents(): Promise<VenueEvent[]> {
     const parsed = parseEvent(v);
     if (parsed) out.push(parsed);
   }
-  return out;
+  return joinArtists(redis, out);
 }
 
 export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
@@ -216,7 +291,10 @@ export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
     const m = memory();
     const uris = m.tagIndex.get(t.toLowerCase());
     if (!uris) return [];
-    return [...uris].map((u) => m.byUri.get(u)).filter(Boolean) as VenueEvent[];
+    return [...uris]
+      .map((u) => m.byUri.get(u))
+      .filter((e): e is VenueEvent => Boolean(e))
+      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)));
   }
   const uris = await redis.sMembers(tagKey(t));
   if (!uris.length) return [];
@@ -226,7 +304,7 @@ export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
     const parsed = parseEvent(v);
     if (parsed) out.push(parsed);
   }
-  return out;
+  return joinArtists(redis, out);
 }
 
 export async function searchEvents(filters: EventFilters): Promise<VenueEvent[]> {

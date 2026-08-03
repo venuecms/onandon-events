@@ -1,14 +1,17 @@
 import "server-only";
 import WebSocket from "ws";
-import type { EventLocation, EventMode, EventUri, VenueEvent } from "./types";
+import type { VenueEvent } from "./types";
+import { EXTRAS_COLLECTION, extrasTargetUri, toArtists, toEvent } from "./parse";
 import {
   deleteEvent,
+  deleteExtras,
   getMeta,
   loadAllEvents,
   loadEventsByTag,
   setMeta,
   trimStore,
   upsertEvent,
+  upsertExtras,
 } from "./store";
 
 const DEFAULT_COLLECTIONS = [
@@ -45,85 +48,10 @@ function setInflight(r: Replay | null) {
   (globalThis as G)[replayKey] = r ?? undefined;
 }
 
-function toMode(value: unknown): EventMode | undefined {
-  if (typeof value !== "string") return undefined;
-  const tail = value.split("#").pop();
-  if (tail === "inperson" || tail === "virtual" || tail === "hybrid") return tail;
-  return undefined;
-}
-
-function toLocations(value: unknown): EventLocation[] {
-  if (!Array.isArray(value)) return [];
-  const out: EventLocation[] = [];
-  for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const r = raw as Record<string, unknown>;
-    const name = typeof r.name === "string" ? r.name : undefined;
-    const latitude = typeof r.latitude === "string" ? r.latitude : undefined;
-    const longitude = typeof r.longitude === "string" ? r.longitude : undefined;
-    if (name || latitude || longitude) out.push({ name, latitude, longitude });
-  }
-  return out;
-}
-
-function toUris(value: unknown): EventUri[] {
-  if (!Array.isArray(value)) return [];
-  const out: EventUri[] = [];
-  for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const r = raw as Record<string, unknown>;
-    const uri = typeof r.uri === "string" ? r.uri : undefined;
-    if (!uri) continue;
-    out.push({ uri, name: typeof r.name === "string" && r.name ? r.name : undefined });
-  }
-  return out;
-}
-
-function toTags(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const out = new Set<string>();
-  for (const raw of value) {
-    if (typeof raw !== "string") continue;
-    const v = raw.trim();
-    if (v) out.add(v);
-  }
-  return [...out];
-}
-
-function toEvent(
-  collection: string,
-  did: string,
-  rkey: string,
-  cid: string | undefined,
-  record: Record<string, unknown>,
-): VenueEvent | null {
-  const name = typeof record.name === "string" ? record.name.trim() : "";
-  const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
-  if (!name || !createdAt) return null;
-  return {
-    uri: `at://${did}/${collection}/${rkey}`,
-    cid,
-    did,
-    rkey,
-    name,
-    description:
-      typeof record.description === "string" ? record.description : undefined,
-    createdAt,
-    startsAt: typeof record.startsAt === "string" ? record.startsAt : undefined,
-    endsAt: typeof record.endsAt === "string" ? record.endsAt : undefined,
-    mode: toMode(record.mode),
-    status: typeof record.status === "string" ? record.status : undefined,
-    locations: toLocations(record.locations),
-    uris: toUris(record.uris),
-    tags: toTags(record.tags),
-    source: "atproto",
-  };
-}
-
 function buildUrl(cursorUs: number): string {
-  const params = COLLECTIONS.map(
-    (c) => `wantedCollections=${encodeURIComponent(c)}`,
-  ).join("&");
+  const params = [...COLLECTIONS, EXTRAS_COLLECTION]
+    .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
+    .join("&");
   return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`;
 }
 
@@ -208,8 +136,22 @@ async function runReplay(): Promise<void> {
       if (typeof msg.time_us === "number") latestTimeUs = msg.time_us;
       if (msg.kind !== "commit") return;
       const c = msg.commit;
-      if (!c || !c.collection || !COLLECTION_SET.has(c.collection)) return;
-      if (!msg.did || !c.rkey) return;
+      if (!c || !c.collection || !msg.did || !c.rkey) return;
+
+      if (c.collection === EXTRAS_COLLECTION) {
+        // Sidecar record carrying artists for a calendar event. Deletes have
+        // no record body, so they fall back to the same-rkey correlation.
+        const target = extrasTargetUri(msg.did, c.rkey, c.record ?? {});
+        if (c.operation === "delete") {
+          pending.push(deleteExtras(target).catch(() => undefined));
+        } else if (c.operation === "create" || c.operation === "update") {
+          const artists = toArtists((c.record ?? {}).artists);
+          pending.push(upsertExtras(target, artists).catch(() => undefined));
+        }
+        return;
+      }
+
+      if (!COLLECTION_SET.has(c.collection)) return;
       const uri = `at://${msg.did}/${c.collection}/${c.rkey}`;
       if (c.operation === "delete") {
         pending.push(deleteEvent(uri).catch(() => undefined));
@@ -286,6 +228,6 @@ export async function forceReplay(): Promise<{
     ranMs: Date.now() - started,
     cursorMs: cursor ? Number(cursor) : null,
     eventCount: events.length,
-    collections: COLLECTIONS,
+    collections: [...COLLECTIONS, EXTRAS_COLLECTION],
   };
 }

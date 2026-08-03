@@ -33,7 +33,9 @@ const COLLECTIONS = parseCollections(process.env.JETSTREAM_COLLECTIONS);
 const COLLECTION_SET = new Set(COLLECTIONS);
 const JETSTREAM_HOST =
   process.env.JETSTREAM_HOST ?? "jetstream2.us-east.bsky.network";
-const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 180);
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 30);
+const MAX_LOOKBACK_DAYS = Number(process.env.JETSTREAM_MAX_LOOKBACK_DAYS ?? 30);
 const REPLAY_MS = Number(process.env.JETSTREAM_REPLAY_MS ?? 55_000);
 const IDLE_MS = Number(process.env.JETSTREAM_IDLE_MS ?? 20_000);
 const REFRESH_MS = Number(process.env.JETSTREAM_REFRESH_MS ?? 60_000);
@@ -48,6 +50,24 @@ function setInflight(r: Replay | null) {
   (globalThis as G)[replayKey] = r ?? undefined;
 }
 
+// Choose the replay cursor (ms). Resume from the last recorded position, but
+// never begin more than `maxLookbackDays` in the past. Jetstream throttles
+// historical backfill (it replays the whole network's identity/account events
+// alongside our sparse commits, ~hours of event-time per run), so an unbounded
+// gap — a cold start or a long outage — would take days to reach the live edge
+// and newly-created events would never surface. Capping the lookback trades
+// deep history for freshness; on a cold start we begin `historyDays` back.
+export function computeReplayCursorMs(
+  storedMs: number | null,
+  nowMs: number,
+  historyDays: number,
+  maxLookbackDays: number,
+): number {
+  const floor = nowMs - maxLookbackDays * DAY_MS;
+  const base = storedMs ?? nowMs - historyDays * DAY_MS;
+  return Math.min(Math.max(base, floor), nowMs);
+}
+
 function buildUrl(cursorUs: number): string {
   const params = [...COLLECTIONS, EXTRAS_COLLECTION]
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
@@ -57,9 +77,14 @@ function buildUrl(cursorUs: number): string {
 
 async function runReplay(): Promise<void> {
   const cursorMsRaw = await getMeta("lastReplayEnd");
-  const cursorMs = cursorMsRaw
-    ? Number(cursorMsRaw)
-    : Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
+  const parsed = cursorMsRaw ? Number(cursorMsRaw) : NaN;
+  const storedMs = Number.isFinite(parsed) ? parsed : null;
+  const cursorMs = computeReplayCursorMs(
+    storedMs,
+    Date.now(),
+    HISTORY_DAYS,
+    MAX_LOOKBACK_DAYS,
+  );
   const cursor = cursorMs * 1000;
   const url = buildUrl(cursor);
 

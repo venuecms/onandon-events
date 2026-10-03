@@ -1,5 +1,5 @@
 import WebSocket from 'ws'
-import type { VenueEvent } from './types'
+import type { EventFilters, VenueEvent } from './types'
 import {
   EXTRAS_COLLECTION,
   atUri,
@@ -17,6 +17,7 @@ import {
   getMeta,
   loadAllEvents,
   loadEventsByTag,
+  searchEvents,
   setMeta,
   trimStore,
   upsertEvent,
@@ -311,6 +312,16 @@ async function ensureFresh(): Promise<void> {
 export async function getAllEvents(): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await loadAllEvents()
+  return events.sort(sortByStart)
+}
+
+// Store-side narrowing (text prefix index / tag set) with the same freshness
+// guarantee as getAllEvents; residual filters still run in filterEvents.
+export async function searchStoredEvents(
+  filters: EventFilters,
+): Promise<VenueEvent[]> {
+  await ensureFresh()
+  const events = await searchEvents(filters)
   return events.sort(sortByStart)
 }
 

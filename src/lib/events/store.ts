@@ -1,5 +1,6 @@
 import { createClient } from 'redis'
 import type { RedisClientType } from 'redis'
+import { MAX_PREFIX, eventPrefixes, matchesQuery, queryTokens } from './text'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
@@ -65,6 +66,9 @@ function tagKey(tag: string) {
 }
 function extrasKey(uri: string) {
   return `${KEY_PREFIX}:extras:${uri}`
+}
+function textKey(prefix: string) {
+  return `${KEY_PREFIX}:text:${prefix}`
 }
 const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
@@ -179,6 +183,16 @@ export async function upsertEvent(event: VenueEvent): Promise<void> {
     pipe.sAdd(tagKey(t), event.uri)
     pipe.sAdd(TAG_SET_KEY, t)
   }
+  // Keep the text prefix index in sync by diffing against the previous
+  // payload, so renamed events don't keep matching their old tokens.
+  const prev = existing ? eventPrefixes(existing) : new Set<string>()
+  const next = eventPrefixes(stored)
+  for (const p of prev) {
+    if (!next.has(p)) pipe.sRem(textKey(p), event.uri)
+  }
+  for (const p of next) {
+    if (!prev.has(p)) pipe.sAdd(textKey(p), event.uri)
+  }
   await pipe.exec()
 }
 
@@ -229,8 +243,9 @@ export async function deleteEvent(uri: string): Promise<void> {
   pipe.del(eventKey(uri))
   pipe.del(extrasKey(uri))
   pipe.zRem(ORDER_KEY, uri)
-  if (existing?.tags.length) {
+  if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
+    for (const p of eventPrefixes(existing)) pipe.sRem(textKey(p), uri)
   }
   await pipe.exec()
 }
@@ -266,8 +281,9 @@ export async function trimStore(): Promise<void> {
     pipe.del(extrasKey(uri))
     pipe.zRem(ORDER_KEY, uri)
     const ev = parseEvent(values[i])
-    if (ev?.tags.length) {
+    if (ev) {
       for (const t of ev.tags) pipe.sRem(tagKey(t), uri)
+      for (const p of eventPrefixes(ev)) pipe.sRem(textKey(p), uri)
     }
   }
   await pipe.exec()
@@ -351,13 +367,45 @@ export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
   return joinArtists(redis, out)
 }
 
+// Store-level candidate narrowing for text search. The redis path intersects
+// token-prefix sets instead of hauling the whole index out per keystroke; the
+// memory path scans with the same `matchesQuery` semantics, so results agree.
+async function searchEventsByText(q: string): Promise<VenueEvent[]> {
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    return [...m.byUri.values()]
+      .filter((e) => matchesQuery(e, q))
+      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
+  }
+  const tokens = [...new Set(queryTokens(q).map((t) => t.slice(0, MAX_PREFIX)))]
+  if (!tokens.length) return loadAllEvents()
+  const uris = await redis.sInter(tokens.map(textKey))
+  if (!uris.length) {
+    // Events written before the prefix index existed have no entries, so an
+    // empty intersection falls back to a full scan. A truly empty result
+    // stays empty either way, and the index self-heals as replay re-upserts.
+    const all = await loadAllEvents()
+    return all.filter((e) => matchesQuery(e, q))
+  }
+  const values = await redis.mGet(uris.map(eventKey))
+  const out: VenueEvent[] = []
+  for (const v of values) {
+    const parsed = parseEvent(v)
+    // Query tokens longer than MAX_PREFIX were truncated for the lookup, so
+    // re-verify each candidate against the untruncated query.
+    if (parsed && matchesQuery(parsed, q)) out.push(parsed)
+  }
+  return joinArtists(redis, out)
+}
+
 export async function searchEvents(
   filters: EventFilters,
 ): Promise<VenueEvent[]> {
-  const base = filters.tag
-    ? await loadEventsByTag(filters.tag)
-    : await loadAllEvents()
-  return base
+  const q = filters.q?.trim()
+  if (q) return searchEventsByText(q)
+  if (filters.tag) return loadEventsByTag(filters.tag)
+  return loadAllEvents()
 }
 
 export async function setMeta(field: string, value: string): Promise<void> {

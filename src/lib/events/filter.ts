@@ -1,6 +1,7 @@
+import { locationText, matchesQuery } from './text'
 import type { EventFilters, EventLocation, VenueEvent } from './types'
 
-const DEFAULT_RADIUS_KM = 50
+export const DEFAULT_RADIUS_KM = 50
 const EARTH_RADIUS_KM = 6371
 
 function haversineKm(
@@ -18,17 +19,19 @@ function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a))
 }
 
-function locationText(l: EventLocation): string[] {
-  return [l.name, l.locality, l.region, l.country].filter((v): v is string =>
-    Boolean(v),
-  )
+function coordsOf(l: EventLocation): { lat: number; lng: number } | null {
+  if (!l.latitude || !l.longitude) return null
+  const lat = Number(l.latitude)
+  const lng = Number(l.longitude)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+  return { lat, lng }
 }
 
 export function filterEvents(
   events: VenueEvent[],
   f: EventFilters,
 ): VenueEvent[] {
-  const q = f.q?.trim().toLowerCase()
+  const q = f.q?.trim()
   const location =
     f.location && f.location !== 'all' ? f.location.toLowerCase() : null
   const mode = f.mode && f.mode !== 'all' ? f.mode.toLowerCase() : null
@@ -62,50 +65,67 @@ export function filterEvents(
     }
     if (near) {
       const within = e.locations.some((l) => {
-        if (!l.latitude || !l.longitude) return false
-        const la = Number(l.latitude)
-        const lo = Number(l.longitude)
-        if (!Number.isFinite(la) || !Number.isFinite(lo)) return false
-        return haversineKm(lat, lng, la, lo) <= radiusKm
+        const c = coordsOf(l)
+        if (!c) return false
+        return haversineKm(lat, lng, c.lat, c.lng) <= radiusKm
       })
       if (!within) return false
     }
-    if (q) {
-      const hay = [
-        e.name,
-        e.description ?? '',
-        ...e.locations.flatMap(locationText),
-        ...e.uris.map((u) => u.name ?? u.uri),
-        ...e.tags,
-        ...(e.artists ?? []).map((a) => a.name),
-      ]
-        .join(' ')
-        .toLowerCase()
-      if (!hay.includes(q)) return false
-    }
+    if (q && !matchesQuery(e, q)) return false
     return true
   })
 }
+
+export type CityFacet = { name: string; lat: number; lng: number }
 
 export function collectFacets(events: VenueEvent[]) {
   const locations = new Set<string>()
   const modes = new Set<string>()
   const tags = new Set<string>()
   const artists = new Set<string>()
+  const cityAgg = new Map<
+    string,
+    { name: string; latSum: number; lngSum: number; n: number }
+  >()
   for (const e of events) {
+    // An event's locality and its coordinates often live in separate location
+    // entries, so fall back to the first coordinates found anywhere on the
+    // event when a locality entry has none of its own.
+    const eventCoords = e.locations.map(coordsOf).find(Boolean) ?? null
+    const seenLocalities = new Set<string>()
     for (const l of e.locations) {
       if (l.name) locations.add(l.name)
       if (l.locality) locations.add(l.locality)
       if (l.country) locations.add(l.country)
+      const c = coordsOf(l) ?? eventCoords
+      if (l.locality && c) {
+        const key = l.locality.toLowerCase()
+        if (seenLocalities.has(key)) continue
+        seenLocalities.add(key)
+        const agg = cityAgg.get(key) ?? {
+          name: l.locality,
+          latSum: 0,
+          lngSum: 0,
+          n: 0,
+        }
+        agg.latSum += c.lat
+        agg.lngSum += c.lng
+        agg.n += 1
+        cityAgg.set(key, agg)
+      }
     }
     if (e.mode) modes.add(e.mode)
     for (const t of e.tags) tags.add(t)
     for (const a of e.artists ?? []) artists.add(a.name)
   }
+  const cities: CityFacet[] = [...cityAgg.values()]
+    .map((a) => ({ name: a.name, lat: a.latSum / a.n, lng: a.lngSum / a.n }))
+    .sort((a, b) => a.name.localeCompare(b.name))
   return {
     locations: [...locations].sort((a, b) => a.localeCompare(b)),
     modes: [...modes].sort(),
     tags: [...tags].sort((a, b) => a.localeCompare(b)),
     artists: [...artists].sort((a, b) => a.localeCompare(b)),
+    cities,
   }
 }

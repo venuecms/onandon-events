@@ -1,9 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import { cleanParam } from '#/lib/search'
 import { collectFacets, filterEvents } from './filter'
-import { getAllEvents } from './jetstream'
+import { getAllEvents, searchStoredEvents } from './jetstream'
 import { eventCollections } from './parse'
-import { loadEventByUris } from './store'
+import { countEvents, loadEventByUris } from './store'
 import type { EventFilters, VenueEvent } from './types'
 
 export type EventFacets = ReturnType<typeof collectFacets>
@@ -30,11 +30,15 @@ export function toEventFilters(data: Record<string, unknown>): EventFilters {
 export const fetchEvents = createServerFn({ method: 'GET' })
   .validator((data: EventFilters) => toEventFilters(data))
   .handler(async ({ data }): Promise<EventsPayload> => {
-    const all = await getAllEvents()
+    // The store narrows by text/tag first (prefix index in redis), then the
+    // residual filters (geo, mode, artist, location) run in memory. Facets
+    // reflect the narrowed set, so pickers only offer refinements that still
+    // have matches; total stays the global store count (cheap zCard).
+    const matched = await searchStoredEvents(data)
     return {
-      events: filterEvents(all, data),
-      facets: collectFacets(all),
-      total: all.length,
+      events: filterEvents(matched, data),
+      facets: collectFacets(matched),
+      total: await countEvents(),
     }
   })
 

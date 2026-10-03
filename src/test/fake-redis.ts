@@ -94,6 +94,13 @@ export class FakeRedis {
   async sMembers(key: string): Promise<string[]> {
     return [...(this.sets.get(key) ?? [])]
   }
+  async sInter(keys: string[]): Promise<string[]> {
+    if (!keys.length) return []
+    const [first, ...rest] = keys
+    return [...(this.sets.get(first) ?? [])].filter((m) =>
+      rest.every((k) => this.sets.get(k)?.has(m) ?? false),
+    )
+  }
   async hSet(key: string, field: string, value: string): Promise<number> {
     let h = this.hashes.get(key)
     if (!h) {

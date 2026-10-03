@@ -87,6 +87,15 @@ describe('filterEvents', () => {
   it('free-text search matches locality', () => {
     expect(filterEvents(all, { q: 'stockholm' })).toEqual([stockholm])
   })
+
+  it('free-text search matches token prefixes as you type', () => {
+    expect(filterEvents(all, { q: 'stockh' })).toEqual([stockholm])
+    expect(filterEvents(all, { q: 'kali malo' })).toEqual([berlin, stockholm])
+  })
+
+  it('free-text search ignores infix fragments', () => {
+    expect(filterEvents(all, { q: 'tockholm' })).toEqual([])
+  })
 })
 
 describe('collectFacets', () => {
@@ -98,5 +107,37 @@ describe('collectFacets', () => {
     expect(facets.locations).toContain('SE')
     expect(facets.modes).toEqual(['virtual'])
     expect(facets.tags).toEqual(['drone'])
+  })
+
+  it('collects cities with coordinates for the geo picker', () => {
+    const facets = collectFacets(all)
+    // Berlin's coordinates live in a separate location entry from its
+    // locality; the facet pairs them at the event level.
+    expect(facets.cities).toEqual([
+      { name: 'Berlin', lat: 52.52, lng: 13.405 },
+      { name: 'Stockholm', lat: 59.315, lng: 18.032 },
+    ])
+  })
+
+  it('averages coordinates across events in the same city', () => {
+    const second = makeEvent({
+      rkey: 'berlin2',
+      name: 'Second Berlin Show',
+      locations: [
+        { locality: 'Berlin', latitude: '52.50', longitude: '13.40' },
+      ],
+    })
+    const facets = collectFacets([berlin, second])
+    expect(facets.cities).toHaveLength(1)
+    expect(facets.cities[0].lat).toBeCloseTo(52.51)
+    expect(facets.cities[0].lng).toBeCloseTo(13.4025)
+  })
+
+  it('skips cities without any coordinates', () => {
+    const nowhere = makeEvent({
+      rkey: 'nw',
+      locations: [{ locality: 'Nowhere' }],
+    })
+    expect(collectFacets([nowhere]).cities).toEqual([])
   })
 })

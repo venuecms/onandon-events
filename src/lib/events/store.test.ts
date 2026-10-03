@@ -5,6 +5,7 @@ import {
   deleteExtras,
   getKnownRepos,
   loadAllEvents,
+  trimStore,
   upsertEvent,
   upsertExtras,
 } from './store'
@@ -80,6 +81,50 @@ describe('extras sidecar merge (memory store)', () => {
     const events = await loadAllEvents()
     expect(events[0].name).toBe('Renamed')
     expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
+  })
+})
+
+describe('trimStore age eviction (memory store)', () => {
+  const NOW = Date.parse('2026-10-03T12:00:00Z')
+
+  function eventAt(rkey: string, overrides: Partial<VenueEvent>): VenueEvent {
+    return makeEvent({
+      ...overrides,
+      rkey,
+      uri: `at://did:plc:test/community.lexicon.calendar.event/${rkey}`,
+    })
+  }
+
+  it('evicts events that have aged past the ingest horizon, with their extras', async () => {
+    const oldUri = 'at://did:plc:test/community.lexicon.calendar.event/old'
+    await upsertEvent(
+      eventAt('old', { name: 'Old', startsAt: '2025-06-01T00:00:00Z' }),
+    )
+    await upsertExtras(oldUri, [{ name: 'Old Act', order: 0 }])
+    await upsertEvent(
+      eventAt('fresh', { name: 'Fresh', startsAt: '2026-09-20T00:00:00Z' }),
+    )
+    await trimStore(NOW)
+    const events = await loadAllEvents()
+    expect(events.map((e) => e.name)).toEqual(['Fresh'])
+    // Re-upserting the old event must not resurrect its trimmed extras.
+    await upsertEvent(
+      eventAt('old', { name: 'Old', startsAt: '2025-06-01T00:00:00Z' }),
+    )
+    const after = await loadAllEvents()
+    expect(after.find((e) => e.name === 'Old')?.artists).toBeUndefined()
+  })
+
+  it('keeps a long-running event alive on its endsAt even with an old startsAt', async () => {
+    await upsertEvent(
+      eventAt('festival', {
+        name: 'Festival',
+        startsAt: '2026-06-01T00:00:00Z',
+        endsAt: '2026-12-01T00:00:00Z',
+      }),
+    )
+    await trimStore(NOW)
+    expect((await loadAllEvents()).map((e) => e.name)).toEqual(['Festival'])
   })
 })
 

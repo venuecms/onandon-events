@@ -1,10 +1,11 @@
 import { createClient } from 'redis'
 import type { RedisClientType } from 'redis'
+import { envNumber, eventTimeMs, ingestCutoffMs } from './parse'
 import { MAX_PREFIX, eventPrefixes, matchesQuery, queryTokens } from './text'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
-const MAX_INDEXED = Number(process.env.REDIS_MAX_INDEXED ?? 5000)
+const MAX_INDEXED = envNumber(process.env.REDIS_MAX_INDEXED, 5000)
 
 const REDIS_URL = process.env.REDIS_URL
 
@@ -13,6 +14,7 @@ type MemoryStore = {
   tagIndex: Map<string, Set<string>>
   extrasByUri: Map<string, EventArtist[]>
   knownRepos: Set<string>
+  repoSync: Map<string, number>
   meta: Record<string, string>
 }
 
@@ -30,6 +32,7 @@ function memory(): MemoryStore {
     tagIndex: new Map(),
     extrasByUri: new Map(),
     knownRepos: new Set(),
+    repoSync: new Map(),
     meta: {},
   }
   g[memoryKey] = created
@@ -74,6 +77,7 @@ const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
 const REPOS_KEY = `${KEY_PREFIX}:repos`
+const REPO_SYNC_KEY = `${KEY_PREFIX}:repo-sync`
 
 function normalizeTags(tags: string[] | undefined | null): string[] {
   if (!tags) return []
@@ -87,10 +91,13 @@ function normalizeTags(tags: string[] | undefined | null): string[] {
 }
 
 function orderScore(e: VenueEvent): number {
-  const t = e.startsAt ? new Date(e.startsAt).getTime() : NaN
-  if (Number.isFinite(t)) return t
-  const c = new Date(e.createdAt).getTime()
-  return Number.isFinite(c) ? c : 0
+  // Shares the ingest horizon's notion of an event's time (see eventTimeMs),
+  // so the zset score trimStore ages out by is the same time the gate admits
+  // by — otherwise a live multi-day event admitted on its endsAt would carry
+  // an old startsAt score and be the first thing evicted. Display order is
+  // unaffected: readers re-sort in JS. No parseable timestamp scores 0 —
+  // oldest, first to age out.
+  return eventTimeMs(e) ?? 0
 }
 
 function parseEvent(raw: string | null | undefined): VenueEvent | null {
@@ -250,15 +257,23 @@ export async function deleteEvent(uri: string): Promise<void> {
   await pipe.exec()
 }
 
-export async function trimStore(): Promise<void> {
+// Bound the store two ways: by age — events whose time has fallen behind the
+// ingest horizon are evicted, which is what turns "max ~2 months" from an
+// ingest-only filter into a store invariant (indexed events age out, and a
+// stale copy left behind by a gated-out update eventually leaves too) — and
+// by count, as a capacity backstop against a flood of in-horizon records.
+export async function trimStore(nowMs: number = Date.now()): Promise<void> {
+  const cutoffMs = ingestCutoffMs(nowMs)
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    if (m.byUri.size <= MAX_INDEXED) return
     const arr = [...m.byUri.values()].sort(
       (a, b) => orderScore(b) - orderScore(a),
     )
-    const drop = arr.slice(MAX_INDEXED)
+    const drop = new Set([
+      ...arr.filter((e) => orderScore(e) < cutoffMs),
+      ...arr.slice(MAX_INDEXED),
+    ])
     for (const e of drop) {
       m.byUri.delete(e.uri)
       m.extrasByUri.delete(e.uri)
@@ -268,15 +283,47 @@ export async function trimStore(): Promise<void> {
     }
     return
   }
+  // Aged entries first; the capacity check then runs on what remains. The
+  // score is orderScore, which matches the ingest gate's eventTimeMs — but
+  // scores written before a scoring change can lag the stored record (e.g. a
+  // pre-change startsAt score on a festival that is still running), so each
+  // candidate is re-checked against the record itself: survivors are
+  // re-scored in place instead of evicted, which also keeps the redis path
+  // consistent with the memory path's live recomputation.
+  const aged = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${cutoffMs}`)
+  if (aged.length) {
+    const values = await redis.mGet(aged.map(eventKey))
+    const drop: string[] = []
+    const rescore = redis.multi()
+    let rescored = 0
+    for (let i = 0; i < aged.length; i++) {
+      const ev = parseEvent(values[i])
+      const t = ev ? eventTimeMs(ev) : null
+      if (t !== null && t >= cutoffMs) {
+        rescore.zAdd(ORDER_KEY, { score: t, value: aged[i] })
+        rescored++
+      } else {
+        drop.push(aged[i])
+      }
+    }
+    if (rescored > 0) await rescore.exec()
+    await removeIndexed(redis, drop)
+  }
   const size = await redis.zCard(ORDER_KEY)
   if (size <= MAX_INDEXED) return
-  const excess = size - MAX_INDEXED
-  const stale = await redis.zRange(ORDER_KEY, 0, excess - 1)
-  if (!stale.length) return
-  const values = await redis.mGet(stale.map(eventKey))
+  const stale = await redis.zRange(ORDER_KEY, 0, size - MAX_INDEXED - 1)
+  await removeIndexed(redis, stale)
+}
+
+async function removeIndexed(
+  redis: RedisClientType,
+  uris: string[],
+): Promise<void> {
+  if (!uris.length) return
+  const values = await redis.mGet(uris.map(eventKey))
   const pipe = redis.multi()
-  for (let i = 0; i < stale.length; i++) {
-    const uri = stale[i]
+  for (let i = 0; i < uris.length; i++) {
+    const uri = uris[i]
     pipe.del(eventKey(uri))
     pipe.del(extrasKey(uri))
     pipe.zRem(ORDER_KEY, uri)
@@ -430,14 +477,20 @@ export async function getMeta(field: string): Promise<string | null> {
 // from env seeds and from DIDs discovered live on the firehose, so a repo we
 // have seen once keeps getting fully re-synced regardless of firehose timing.
 export async function addKnownRepo(did: string): Promise<void> {
-  const d = did.trim()
-  if (!d) return
+  return addKnownRepos([did])
+}
+
+// Batched variant: discovery registers hundreds of DIDs per sweep, which must
+// be one variadic SADD, not one round trip per DID.
+export async function addKnownRepos(dids: string[]): Promise<void> {
+  const cleaned = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
+  if (cleaned.length === 0) return
   const redis = await getClient()
   if (!redis) {
-    memory().knownRepos.add(d)
+    for (const d of cleaned) memory().knownRepos.add(d)
     return
   }
-  await redis.sAdd(REPOS_KEY, d)
+  await redis.sAdd(REPOS_KEY, cleaned)
 }
 
 export async function getKnownRepos(): Promise<string[]> {
@@ -446,6 +499,37 @@ export async function getKnownRepos(): Promise<string[]> {
     return [...memory().knownRepos]
   }
   return redis.sMembers(REPOS_KEY)
+}
+
+// Per-repo timestamp (ms) of the last completed listRecords backfill. Lets the
+// periodic sweep pick only new/stale repos instead of re-pulling every known
+// repo on each cron run.
+export async function markRepoSynced(
+  repo: string,
+  atMs: number,
+): Promise<void> {
+  const key = repo.trim()
+  if (!key) return
+  const redis = await getClient()
+  if (!redis) {
+    memory().repoSync.set(key, atMs)
+    return
+  }
+  await redis.hSet(REPO_SYNC_KEY, key, String(atMs))
+}
+
+export async function getRepoSyncTimes(): Promise<Record<string, number>> {
+  const redis = await getClient()
+  if (!redis) {
+    return Object.fromEntries(memory().repoSync)
+  }
+  const raw = await redis.hGetAll(REPO_SYNC_KEY)
+  const out: Record<string, number> = {}
+  for (const [repo, value] of Object.entries(raw)) {
+    const ms = Number(value)
+    if (Number.isFinite(ms)) out[repo] = ms
+  }
+  return out
 }
 
 export async function isRedisEnabled(): Promise<boolean> {

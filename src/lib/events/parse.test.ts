@@ -1,12 +1,144 @@
 import { describe, expect, it } from 'vitest'
 import {
   EXTRAS_COLLECTION,
+  envNumber,
+  eventTimeMs,
   extrasTargetUri,
+  ingestCutoffMs,
   toArtists,
   toEvent,
   toImage,
   toLocations,
+  withinIngestHorizon,
 } from './parse'
+import type { VenueEvent } from './types'
+
+describe('envNumber', () => {
+  it('parses a numeric value', () => {
+    expect(envNumber('2500', 50)).toBe(2500)
+    expect(envNumber('0', 50)).toBe(0)
+  })
+
+  it('falls back when unset, empty, or non-numeric', () => {
+    expect(envNumber(undefined, 50)).toBe(50)
+    // Number('') === 0, which would silently disable whatever the variable
+    // configures; a set-but-empty var must mean "use the default".
+    expect(envNumber('', 50)).toBe(50)
+    expect(envNumber('   ', 50)).toBe(50)
+    expect(envNumber('abc', 50)).toBe(50)
+    expect(envNumber('Infinity', 50)).toBe(50)
+  })
+
+  it('falls back on negative values — every consumer is a size or duration', () => {
+    expect(envNumber('-1', 50)).toBe(50)
+    expect(envNumber('-21600000', 50)).toBe(50)
+  })
+})
+
+const NOW = Date.parse('2026-10-03T12:00:00Z')
+const DAY = 24 * 60 * 60 * 1000
+
+function stubEvent(times: {
+  createdAt?: string
+  startsAt?: string
+  endsAt?: string
+}): VenueEvent {
+  return {
+    uri: 'at://did:plc:x/community.lexicon.calendar.event/rk',
+    did: 'did:plc:x',
+    rkey: 'rk',
+    name: 'Show',
+    createdAt: times.createdAt ?? '2020-01-01T00:00:00Z',
+    startsAt: times.startsAt,
+    endsAt: times.endsAt,
+    locations: [],
+    uris: [],
+    tags: [],
+    source: 'atproto',
+  }
+}
+
+describe('ingestCutoffMs', () => {
+  it('defaults to a 60-day (~2 month) horizon', () => {
+    expect(ingestCutoffMs(NOW, undefined)).toBe(NOW - 60 * DAY)
+  })
+
+  it('honors the env override in days and falls back on junk or non-positive values', () => {
+    expect(ingestCutoffMs(NOW, '14')).toBe(NOW - 14 * DAY)
+    expect(ingestCutoffMs(NOW, '')).toBe(NOW - 60 * DAY)
+    expect(ingestCutoffMs(NOW, '-7')).toBe(NOW - 60 * DAY)
+    // 0 would make the cutoff "now" and reject every event that has already
+    // started — a misconfiguration, not a meaningful horizon.
+    expect(ingestCutoffMs(NOW, '0')).toBe(NOW - 60 * DAY)
+  })
+})
+
+describe('eventTimeMs', () => {
+  it('uses the later of endsAt and startsAt, so a broken endsAt cannot hide an upcoming show', () => {
+    const ends = stubEvent({
+      startsAt: '2026-09-01T00:00:00Z',
+      endsAt: '2026-09-02T00:00:00Z',
+    })
+    expect(eventTimeMs(ends)).toBe(Date.parse('2026-09-02T00:00:00Z'))
+    const brokenEnds = stubEvent({
+      startsAt: '2026-11-20T00:00:00Z',
+      endsAt: '2025-06-01T00:00:00Z',
+    })
+    expect(eventTimeMs(brokenEnds)).toBe(Date.parse('2026-11-20T00:00:00Z'))
+  })
+
+  it('falls back to createdAt only when the event carries no usable dates', () => {
+    const created = stubEvent({ createdAt: '2026-01-01T00:00:00Z' })
+    expect(eventTimeMs(created)).toBe(Date.parse('2026-01-01T00:00:00Z'))
+    // An archive import re-publishing old events gets a fresh createdAt;
+    // the event's own dates must win so the horizon still applies.
+    const archived = stubEvent({
+      createdAt: '2026-10-01T00:00:00Z',
+      startsAt: '2019-06-01T00:00:00Z',
+      endsAt: '2019-06-02T00:00:00Z',
+    })
+    expect(eventTimeMs(archived)).toBe(Date.parse('2019-06-02T00:00:00Z'))
+  })
+
+  it('returns null when nothing parses', () => {
+    expect(eventTimeMs(stubEvent({ createdAt: 'garbage' }))).toBeNull()
+  })
+})
+
+describe('withinIngestHorizon', () => {
+  const cutoff = ingestCutoffMs(NOW, undefined)
+
+  it('admits recent, running, and future events; rejects old ones', () => {
+    expect(
+      withinIngestHorizon(
+        stubEvent({ startsAt: '2026-09-10T00:00:00Z' }),
+        cutoff,
+      ),
+    ).toBe(true)
+    // Long-running: started 4 months ago, still on.
+    expect(
+      withinIngestHorizon(
+        stubEvent({
+          startsAt: '2026-06-01T00:00:00Z',
+          endsAt: '2026-12-01T00:00:00Z',
+        }),
+        cutoff,
+      ),
+    ).toBe(true)
+    expect(
+      withinIngestHorizon(
+        stubEvent({ startsAt: '2025-06-01T00:00:00Z' }),
+        cutoff,
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects events with no parseable timestamp at all', () => {
+    expect(withinIngestHorizon(stubEvent({ createdAt: 'soon' }), cutoff)).toBe(
+      false,
+    )
+  })
+})
 
 describe('toLocations', () => {
   it('parses community.lexicon.location.address entries', () => {

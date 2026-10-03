@@ -1,0 +1,131 @@
+import { isObject, paginateXrpc, timedFetch } from './backfill'
+import type { FetchLike } from './backfill'
+import { envNumber, eventCollections } from './parse'
+import { addKnownRepos, getMeta, setMeta } from './store'
+
+// Network-wide repo discovery. The relay indexes which repos hold records of a
+// given collection (com.atproto.sync.listReposByCollection), so we can find
+// every calendar-event publisher on the network without any predefined DIDs.
+// Discovered DIDs land in the store's known-repo set; the listRecords backfill
+// then pulls each repo's full history.
+
+const DEFAULT_RELAY =
+  process.env.ATPROTO_RELAY_URL ?? 'https://relay1.us-east.bsky.network'
+const PAGE_LIMIT = 2000
+// 25 pages × 2000 = 50k repos per collection — far above today's network-wide
+// publisher count, while still bounding a malformed/hostile cursor loop.
+const DEFAULT_MAX_PAGES = 25
+
+export type DiscoveryDeps = {
+  fetchFn?: FetchLike
+  relayUrl?: string
+  collections?: string[]
+  maxPages?: number
+  addKnownReposFn?: typeof addKnownRepos
+}
+
+// Enumerate every DID the relay knows to hold records in `collection`,
+// following cursor pagination. `failed` marks a walk that ended on a fetch
+// failure, so callers can treat the result as possibly incomplete.
+export async function listReposByCollection(
+  collection: string,
+  fetchFn: FetchLike,
+  relayUrl: string = DEFAULT_RELAY,
+  maxPages: number = DEFAULT_MAX_PAGES,
+): Promise<{ dids: string[]; failed: boolean }> {
+  const { rows, failed } = await paginateXrpc(
+    (cursor) => {
+      const params = new URLSearchParams({
+        collection,
+        limit: String(PAGE_LIMIT),
+      })
+      if (cursor) params.set('cursor', cursor)
+      return `${relayUrl.replace(/\/$/, '')}/xrpc/com.atproto.sync.listReposByCollection?${params.toString()}`
+    },
+    'repos',
+    fetchFn,
+    maxPages,
+  )
+  const dids: string[] = []
+  for (const repo of rows) {
+    if (isObject(repo) && typeof repo.did === 'string' && repo.did) {
+      dids.push(repo.did)
+    }
+  }
+  return { dids, failed }
+}
+
+// Sweep the relay for every repo holding any of our event collections and
+// register the distinct DIDs as known repos in one batched write. Idempotent.
+export async function discoverRepos(
+  deps: DiscoveryDeps = {},
+): Promise<{ discovered: number; failed: boolean }> {
+  const fetchFn = deps.fetchFn ?? timedFetch
+  const relayUrl = deps.relayUrl ?? DEFAULT_RELAY
+  const collections = deps.collections ?? eventCollections()
+  const maxPages = deps.maxPages ?? DEFAULT_MAX_PAGES
+  const register = deps.addKnownReposFn ?? addKnownRepos
+
+  // The per-collection walks are cursor-independent, so they run concurrently;
+  // discovery sits on the cold first-paint path and sequential walks would sum
+  // their latencies.
+  const walks = await Promise.all(
+    collections.map((collection) =>
+      listReposByCollection(collection, fetchFn, relayUrl, maxPages),
+    ),
+  )
+  const seen = new Set<string>()
+  let anyFailed = false
+  for (const { dids, failed } of walks) {
+    if (failed) anyFailed = true
+    for (const did of dids) seen.add(did)
+  }
+  if (seen.size > 0) {
+    // A failed persist must surface as a failed sweep: the DIDs were found but
+    // not stored, so stamping this run as successful would silently drop them
+    // until the next relay change.
+    try {
+      await register([...seen])
+    } catch {
+      anyFailed = true
+    }
+  }
+  return { discovered: seen.size, failed: anyFailed }
+}
+
+const DISCOVERY_INTERVAL_MS = envNumber(
+  process.env.DISCOVERY_INTERVAL_MS,
+  5 * 60_000,
+)
+const DISCOVERY_STAMP_KEY = 'lastDiscoveredAt'
+
+export type DiscoveryCadenceDeps = DiscoveryDeps & {
+  nowMs?: number
+  intervalMs?: number
+  getMetaFn?: typeof getMeta
+  setMetaFn?: typeof setMeta
+}
+
+// Relay discovery on its own persisted cadence, decoupled from the replay
+// staleness window that triggers backfills on page views — otherwise every
+// stale page view would sweep the relay. Only a sweep that both walked the
+// relay and persisted its DIDs is stamped; a failed one retries on the next
+// trigger.
+export async function discoverReposIfDue(
+  deps: DiscoveryCadenceDeps = {},
+): Promise<void> {
+  const readMeta = deps.getMetaFn ?? getMeta
+  const writeMeta = deps.setMetaFn ?? setMeta
+  const nowMs = deps.nowMs ?? Date.now()
+  const intervalMs = deps.intervalMs ?? DISCOVERY_INTERVAL_MS
+
+  const raw = await readMeta(DISCOVERY_STAMP_KEY).catch(() => null)
+  const last = raw ? Number(raw) : 0
+  if (Number.isFinite(last) && nowMs - last < intervalMs) return
+
+  // discoverRepos is total: every fetch/parse failure folds into `failed`.
+  const result = await discoverRepos(deps)
+  if (!result.failed) {
+    await writeMeta(DISCOVERY_STAMP_KEY, String(nowMs)).catch(() => undefined)
+  }
+}

@@ -68,6 +68,37 @@ export class FakeRedis {
   async zCard(key: string): Promise<number> {
     return this.zsets.get(key)?.size ?? 0
   }
+  // Supports the '-inf' / '(score' (exclusive) bound forms store.ts uses.
+  async zRangeByScore(
+    key: string,
+    min: number | string,
+    max: number | string,
+  ): Promise<string[]> {
+    const z = this.zsets.get(key)
+    if (!z) return []
+    const parse = (
+      bound: number | string,
+    ): { value: number; exclusive: boolean } => {
+      if (typeof bound === 'number') return { value: bound, exclusive: false }
+      if (bound === '-inf')
+        return { value: Number.NEGATIVE_INFINITY, exclusive: false }
+      if (bound === '+inf')
+        return { value: Number.POSITIVE_INFINITY, exclusive: false }
+      if (bound.startsWith('('))
+        return { value: Number(bound.slice(1)), exclusive: true }
+      return { value: Number(bound), exclusive: false }
+    }
+    const lo = parse(min)
+    const hi = parse(max)
+    return [...z.entries()]
+      .filter(
+        ([, score]) =>
+          (lo.exclusive ? score > lo.value : score >= lo.value) &&
+          (hi.exclusive ? score < hi.value : score <= hi.value),
+      )
+      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+      .map((e) => e[0])
+  }
   async zRange(
     key: string,
     start: number,
@@ -85,8 +116,11 @@ export class FakeRedis {
     const e = stop < 0 ? len + stop : stop
     return members.slice(s, e + 1)
   }
-  async sAdd(key: string, member: string): Promise<number> {
-    return this.sAddSync(key, member)
+  async sAdd(key: string, member: string | string[]): Promise<number> {
+    const members = Array.isArray(member) ? member : [member]
+    let added = 0
+    for (const m of members) added += this.sAddSync(key, m)
+    return added
   }
   async sRem(key: string, member: string): Promise<number> {
     return this.sRemSync(key, member)
@@ -113,6 +147,9 @@ export class FakeRedis {
   }
   async hGet(key: string, field: string): Promise<string | null> {
     return this.hashes.get(key)?.get(field) ?? null
+  }
+  async hGetAll(key: string): Promise<Record<string, string>> {
+    return Object.fromEntries(this.hashes.get(key) ?? [])
   }
   multi(): Pipeline {
     return new Pipeline(this)

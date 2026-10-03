@@ -28,6 +28,70 @@ export function parseCsvList(raw: string | undefined): string[] {
   return [...out]
 }
 
+// Numeric env override with a fallback. Number('') is 0, so a set-but-empty
+// variable would otherwise silently zero out a batch size or cadence instead
+// of using the default. Every consumer is a size or duration, so negatives
+// (a stray minus) also fall back rather than, say, making every repo
+// permanently due or firing a timeout immediately.
+export function envNumber(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? n : fallback
+}
+
+export const DAY_MS = 24 * 60 * 60 * 1000
+// Ingest horizon: events that ended more than ~2 months ago are not worth
+// indexing, and without a floor the network-wide backfill would pull every
+// repo's full multi-year history into the store.
+const DEFAULT_EVENT_MAX_AGE_DAYS = 60
+
+// Oldest event time (ms) still accepted at ingest. Shared by the listRecords
+// backfill, the firehose replay, and the store's age-based trim, so no path
+// can admit (or keep) events another would reject. A zero or negative
+// override is a misconfiguration (it would reject every event that has
+// already started), so it falls back to the default rather than emptying
+// the index.
+export function ingestCutoffMs(
+  nowMs: number,
+  raw: string | undefined = process.env.EVENT_MAX_AGE_DAYS,
+): number {
+  const days = envNumber(raw, DEFAULT_EVENT_MAX_AGE_DAYS)
+  return nowMs - (days > 0 ? days : DEFAULT_EVENT_MAX_AGE_DAYS) * DAY_MS
+}
+
+type EventTimes = Pick<VenueEvent, 'createdAt' | 'startsAt' | 'endsAt'>
+
+// The time that decides whether an event is past the horizon: the later of
+// its start and end (so a running long event stays live, and a broken
+// endsAt that predates startsAt cannot drop an upcoming show), falling back
+// to the record's createdAt only when the event carries no usable dates.
+// createdAt is deliberately not part of the max: an archive import re-pub-
+// lishing years-old events gets a fresh createdAt, and judging those by
+// publish time would defeat the horizon. Null when nothing parses — such a
+// record has no usable time for sorting or grouping either, so it is junk
+// to a calendar and callers drop it.
+export function eventTimeMs(event: EventTimes): number | null {
+  let max: number | null = null
+  for (const raw of [event.endsAt, event.startsAt]) {
+    if (!raw) continue
+    const t = Date.parse(raw)
+    if (Number.isFinite(t) && (max === null || t > max)) max = t
+  }
+  if (max !== null) return max
+  const created = Date.parse(event.createdAt)
+  return Number.isFinite(created) ? created : null
+}
+
+// The single ingest gate: both write paths call this, so the boundary
+// semantics cannot fork between backfill and the firehose.
+export function withinIngestHorizon(
+  event: EventTimes,
+  cutoffMs: number,
+): boolean {
+  const t = eventTimeMs(event)
+  return t !== null && t >= cutoffMs
+}
+
 // The single source of truth for which lexicon collections count as calendar
 // events — both the jetstream firehose subscription and the listRecords
 // backfill must consume the same set or the index splits.

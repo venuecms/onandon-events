@@ -271,4 +271,40 @@ describe('eventCoverCandidates', () => {
     )
     expect(covers).toEqual([])
   })
+
+  it('resolves venuecms site-relative artist images against the media host', () => {
+    const covers = eventCoverCandidates(
+      event({
+        artists: [
+          {
+            name: 'Oasen',
+            order: 0,
+            image: 'sites/cmja1b17100021490wrux6khb/media/eb6fac30-Oasen.png',
+          },
+        ],
+      }),
+      'feed_fullsize',
+    )
+    expect(covers).toEqual([
+      {
+        url: 'https://www.venuecms.com/media/sites/cmja1b17100021490wrux6khb/media/eb6fac30-Oasen.png',
+        alt: '',
+      },
+    ])
+  })
+
+  it('drops relative artist images that are not venuecms media paths', () => {
+    const covers = eventCoverCandidates(
+      event({
+        artists: [
+          { name: 'A', order: 0, image: 'sites/x/media/../../../etc/passwd' },
+          { name: 'B', order: 1, image: 'sites/x/media/a%2F..%2Fb.png' },
+          { name: 'C', order: 2, image: 'uploads/poster.png' },
+          { name: 'D', order: 3, image: 'sites/x/media/' },
+        ],
+      }),
+      'feed_fullsize',
+    )
+    expect(covers).toEqual([])
+  })
 })

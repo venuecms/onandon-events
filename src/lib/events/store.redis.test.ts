@@ -154,3 +154,22 @@ describe('legacy payloads and point lookups (redis path)', () => {
     expect(await store.loadEventByUris([miss])).toBeNull()
   })
 })
+
+describe('known repos and sync stamps (redis path)', () => {
+  it('round-trips repo sync times through the hash', async () => {
+    await store.markRepoSynced('did:plc:a', 1111)
+    await store.markRepoSynced('did:plc:b', 2222)
+    expect(await store.getRepoSyncTimes()).toEqual({
+      'did:plc:a': 1111,
+      'did:plc:b': 2222,
+    })
+  })
+
+  it('addKnownRepos registers a batch in one variadic SADD', async () => {
+    await store.addKnownRepos(['did:plc:a', 'did:plc:b', ' ', 'did:plc:a'])
+    expect((await store.getKnownRepos()).sort()).toEqual([
+      'did:plc:a',
+      'did:plc:b',
+    ])
+  })
+})

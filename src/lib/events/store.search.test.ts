@@ -96,9 +96,43 @@ describe('searchEvents (redis path)', () => {
         createdAt: '2026-09-01T00:00:00.000Z',
       }),
     )
-    await store.trimStore()
+    // Pin the clock so the age-based pass is inert and only capacity trims.
+    await store.trimStore(Date.parse('2026-09-15T00:00:00Z'))
     expect(await fake.sInter(['venue:v1:text:alpha'])).toEqual([])
     expect(await fake.sInter(['venue:v1:text:beta'])).toHaveLength(1)
+  })
+
+  it('age-trim re-scores an in-horizon event carrying a stale legacy score instead of evicting it', async () => {
+    const NOW = Date.parse('2026-10-03T12:00:00Z')
+    const festival = makeEvent({
+      rkey: 'fest',
+      name: 'Festival',
+      startsAt: '2026-07-01T00:00:00Z',
+      endsAt: '2026-12-01T00:00:00Z',
+    })
+    const bygone = makeEvent({
+      rkey: 'bygone',
+      name: 'Bygone',
+      startsAt: '2025-06-01T00:00:00Z',
+    })
+    await store.upsertEvent(festival)
+    await store.upsertEvent(bygone)
+    // Simulate a pre-scoring-change deployment: zset score from startsAt.
+    await fake.zAdd('venue:v1:events:by-start', {
+      value: festival.uri,
+      score: Date.parse('2026-07-01T00:00:00Z'),
+    })
+    await store.trimStore(NOW)
+    const kept = await store.loadAllEvents()
+    expect(kept.map((e) => e.name)).toEqual(['Festival'])
+    // The survivor's score was healed to its event time, not left stale.
+    expect(
+      await fake.zRangeByScore(
+        'venue:v1:events:by-start',
+        Date.parse('2026-12-01T00:00:00Z'),
+        Date.parse('2026-12-01T00:00:00Z'),
+      ),
+    ).toEqual([festival.uri])
   })
 
   it('falls back to a full scan for events that predate the index', async () => {

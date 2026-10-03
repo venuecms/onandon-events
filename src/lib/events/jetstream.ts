@@ -1,14 +1,19 @@
 import WebSocket from 'ws'
 import type { EventFilters, VenueEvent } from './types'
 import {
+  DAY_MS,
   EXTRAS_COLLECTION,
   atUri,
+  envNumber,
   eventCollections,
   extrasTargetUri,
+  ingestCutoffMs,
   toArtists,
   toEvent,
+  withinIngestHorizon,
 } from './parse'
-import { backfillAllRepos, backfillSeeds, registerSeedDids } from './backfill'
+import { backfillDueRepos, registerSeedDids } from './backfill'
+import { discoverReposIfDue } from './discovery'
 import {
   addKnownRepo,
   countEvents,
@@ -28,12 +33,11 @@ const COLLECTIONS = eventCollections()
 const COLLECTION_SET = new Set(COLLECTIONS)
 const JETSTREAM_HOST =
   process.env.JETSTREAM_HOST ?? 'jetstream2.us-east.bsky.network'
-const DAY_MS = 24 * 60 * 60 * 1000
-const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 30)
-const MAX_LOOKBACK_DAYS = Number(process.env.JETSTREAM_MAX_LOOKBACK_DAYS ?? 30)
-const REPLAY_MS = Number(process.env.JETSTREAM_REPLAY_MS ?? 55_000)
-const IDLE_MS = Number(process.env.JETSTREAM_IDLE_MS ?? 20_000)
-const REFRESH_MS = Number(process.env.JETSTREAM_REFRESH_MS ?? 60_000)
+const HISTORY_DAYS = envNumber(process.env.JETSTREAM_HISTORY_DAYS, 30)
+const MAX_LOOKBACK_DAYS = envNumber(process.env.JETSTREAM_MAX_LOOKBACK_DAYS, 30)
+const REPLAY_MS = envNumber(process.env.JETSTREAM_REPLAY_MS, 55_000)
+const IDLE_MS = envNumber(process.env.JETSTREAM_IDLE_MS, 20_000)
+const REFRESH_MS = envNumber(process.env.JETSTREAM_REFRESH_MS, 60_000)
 
 type Replay = { promise: Promise<void>; startedAt: number }
 const replayKey = '__venue_events_replay__'
@@ -87,16 +91,22 @@ function singleFlightBackfill(
 }
 
 // Retention-independent sync via listRecords (fast plain HTTP, unlike a firehose
-// replay). `seeds` is bounded and safe to await inline on a cold page load;
-// `all` also sweeps every firehose-discovered repo and belongs on the cron.
-function runBackfill(scope: 'seeds' | 'all'): Promise<void> {
-  return singleFlightBackfill(scope, async () => {
+// replay): ask the relay for every repo on the network holding our event
+// collections (no predefined DIDs needed), then backfill the due slice of the
+// known-repo set — batched, so each run stays inside serverless limits.
+// Every sweep — cold first-paint (small batchSize) or cron (full) — shares
+// one single-flight key: sync stamps are written per-repo as each finishes,
+// so two concurrent sweeps would select and re-pull the same stalest slice.
+// A joiner may get back an in-flight sweep of a different size; the remaining
+// backlog drains on the next trigger. An explicit batchSize of 0 means sweep
+// nothing (hence the undefined check, not truthiness).
+function runBackfill(batchSize?: number): Promise<void> {
+  return singleFlightBackfill('all', async () => {
     await registerSeedDids().catch(() => undefined)
-    if (scope === 'all') {
-      await backfillAllRepos().catch(() => undefined)
-    } else {
-      await backfillSeeds().catch(() => undefined)
-    }
+    await discoverReposIfDue()
+    await backfillDueRepos(batchSize !== undefined ? { batchSize } : {}).catch(
+      () => undefined,
+    )
   })
 }
 
@@ -142,6 +152,7 @@ export function applyCommit(
   msg: JetstreamMessage,
   writers: CommitWriters = storeWriters,
   eventCollections: ReadonlySet<string> = COLLECTION_SET,
+  cutoffMs = 0,
 ): Promise<void> | null {
   if (msg.kind !== 'commit') return null
   const c = msg.commit
@@ -175,7 +186,48 @@ export function applyCommit(
   if (c.operation !== 'create' && c.operation !== 'update') return null
   const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record)
   if (!event) return null
-  return writers.upsertEvent(event)
+  // Same ingest horizon as the backfill: a replayed commit is recent, but the
+  // event it carries can be dated years back and must not bypass the cap.
+  if (withinIngestHorizon(event, cutoffMs)) {
+    return writers.upsertEvent(event)
+  }
+  if (c.operation === 'update') {
+    // An update that moved an indexed event behind the cutoff (date
+    // correction, re-dated old copy) must converge: keeping the stale
+    // indexed version would serve a wrong future-dated event until trim
+    // ages its score out. Evict instead of silently skipping. Gated-out
+    // *creates* are skipped without eviction — a historical replay walks
+    // a record's early versions in order, and deleting on an old
+    // out-of-horizon create would clobber the newer in-horizon version
+    // the backfill has already indexed, hours before the replay reaches
+    // the correcting update.
+    return writers.deleteEvent(uri)
+  }
+  return null
+}
+
+// Bounded first-paint sweep for a cold store, so the first page view shows
+// network events even where the cron has never run (e.g. preview deploys).
+// Seeds sort into the head of the batch, so no separate seeds pass is needed.
+// The batch caps repo count; the budget caps wall-clock — a cold view must
+// render after COLD_SWEEP_BUDGET_MS even if a PDS crawls or the view joined
+// an in-flight full sweep, which keeps running in the background.
+const COLD_BACKFILL_BATCH = envNumber(process.env.COLD_BACKFILL_BATCH, 12)
+const COLD_SWEEP_BUDGET_MS = envNumber(process.env.COLD_SWEEP_BUDGET_MS, 8_000)
+
+async function awaitWithBudget(
+  promise: Promise<unknown>,
+  budgetMs: number,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, budgetMs)
+  })
+  try {
+    await Promise.race([promise.catch(() => undefined), expired])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function buildUrl(cursorUs: number): string {
@@ -189,14 +241,20 @@ async function runReplay(): Promise<void> {
   const cursorMsRaw = await getMeta('lastReplayEnd')
   const parsed = cursorMsRaw ? Number(cursorMsRaw) : NaN
   const storedMs = Number.isFinite(parsed) ? parsed : null
+  // One clock reading drives both the replay cursor and the ingest horizon,
+  // so the two windows describe the same instant.
+  const nowMs = Date.now()
   const cursorMs = computeReplayCursorMs(
     storedMs,
-    Date.now(),
+    nowMs,
     HISTORY_DAYS,
     MAX_LOOKBACK_DAYS,
   )
   const cursor = cursorMs * 1000
   const url = buildUrl(cursor)
+  // Same ingest horizon as the backfill: a replayed commit is recent, but the
+  // event it carries can be dated years back and must not bypass the cap.
+  const cutoffMs = ingestCutoffMs(nowMs)
 
   await new Promise<void>((resolve) => {
     let ws: WebSocket
@@ -258,7 +316,7 @@ async function runReplay(): Promise<void> {
         return
       }
       if (typeof msg.time_us === 'number') latestTimeUs = msg.time_us
-      const write = applyCommit(msg)
+      const write = applyCommit(msg, storeWriters, COLLECTION_SET, cutoffMs)
       if (write) pending.push(write.catch(() => undefined))
     })
   })
@@ -295,17 +353,23 @@ async function ensureFresh(): Promise<void> {
   // entire dataset over the wire twice per request (again in loadAllEvents).
   const cold = (await countEvents()) === 0
   const stale = Date.now() - lastRefreshed > REFRESH_MS
-  if (cold) {
-    // Seed backfill first: bounded, fast, and deterministic, so the page has
-    // data even where the cron never runs (e.g. preview deploys) or the firehose
-    // has already aged out the records. The firehose replay and the full
-    // known-repo backfill then run in the background.
-    await runBackfill('seeds')
+  // A cold store only triggers the blocking first-paint sweep when it is
+  // also stale: with the ingest horizon a store can be legitimately empty
+  // after a successful sweep, and re-paying the budgeted sweep on every
+  // page view would turn that steady state into a request-amplification
+  // loop with worst-case TTFB on each view.
+  if (cold && stale) {
+    // Budgeted first-paint sweep, then the firehose replay and the full
+    // backlog drain in the background.
+    await awaitWithBudget(
+      runBackfill(COLD_BACKFILL_BATCH),
+      COLD_SWEEP_BUDGET_MS,
+    )
     replay().catch(() => undefined)
-    runBackfill('all').catch(() => undefined)
+    runBackfill().catch(() => undefined)
   } else if (stale) {
     replay().catch(() => undefined)
-    runBackfill('all').catch(() => undefined)
+    runBackfill().catch(() => undefined)
   }
 }
 
@@ -346,13 +410,12 @@ export async function forceReplay(): Promise<{
   // listRecords backfill guarantees each known repo's full history is present
   // regardless of firehose timing/retention.
   await replay()
-  await runBackfill('all')
+  await runBackfill()
   const cursor = await getMeta('lastReplayEnd')
-  const events = await loadAllEvents()
   return {
     ranMs: Date.now() - started,
     cursorMs: cursor ? Number(cursor) : null,
-    eventCount: events.length,
+    eventCount: await countEvents(),
     collections: [...COLLECTIONS, EXTRAS_COLLECTION],
   }
 }

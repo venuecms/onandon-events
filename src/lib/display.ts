@@ -217,6 +217,24 @@ export type EventCover = {
   height?: number
 }
 
+// venuecms extras sidecars store artist images as site-relative media paths
+// ("sites/<siteId>/media/<file>"), not URLs. venuecms serves every site's
+// media at www.venuecms.com/media/<path> (immutable CDN responses), so those
+// paths resolve here at display time — indexed events render without a
+// re-ingest. The charset admits no '%', '..' segment, or empty segment, so
+// nothing can escape the /media/ prefix; unrecognized relative shapes stay
+// dropped. A crafted path from a non-venuecms repo merely points at a
+// venuecms-hosted image, which is no more than any absolute URL can do.
+const VENUECMS_MEDIA_PATH =
+  /^sites\/[A-Za-z0-9_-]+\/media(?:\/(?!\.+(?:\/|$))[A-Za-z0-9._-]+)+$/
+
+function artistImageUrl(image: string | undefined): string | undefined {
+  const direct = safeHref(image)
+  if (direct) return direct
+  if (!image || !VENUECMS_MEDIA_PATH.test(image)) return undefined
+  return `https://www.venuecms.com/media/${image}`
+}
+
 // Cover candidates in preference order: the record's own media[] cover via
 // the blob CDN, then artist images from the extras sidecar. Each candidate
 // carries its own metadata so alt/dimensions never describe a different
@@ -236,7 +254,7 @@ export function eventCoverCandidates(
     })
   }
   for (const artist of event.artists ?? []) {
-    const href = safeHref(artist.image)
+    const href = artistImageUrl(artist.image)
     if (href) covers.push({ url: href, alt: '' })
   }
   return covers

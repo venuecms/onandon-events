@@ -1,13 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  backfillDueRepos,
   backfillRepo,
   backfillRepos,
   listAllRecords,
   resolveDid,
   resolvePds,
+  selectReposToSync,
 } from './backfill'
 import type { FetchLike } from './backfill'
-import { loadAllEvents } from './store'
+import {
+  addKnownRepo,
+  getRepoSyncTimes,
+  loadAllEvents,
+  markRepoSynced,
+} from './store'
 
 const DID = 'did:plc:venue123'
 const PDS = 'https://pds.example.com'
@@ -135,6 +142,18 @@ describe('resolvePds', () => {
     expect(pds).toBe('https://w.example')
     expect(calls[0]).toBe('https://host.example/.well-known/did.json')
   })
+
+  it('resolves path-form did:web to <path>/did.json, not .well-known', async () => {
+    const calls: string[] = []
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url)
+      return jsonRes({
+        service: [{ id: '#atproto_pds', serviceEndpoint: 'https://w.example' }],
+      })
+    }
+    await resolvePds('did:web:host.example:venues:berlin', fetchFn, PLC)
+    expect(calls[0]).toBe('https://host.example/venues/berlin/did.json')
+  })
 })
 
 describe('listAllRecords', () => {
@@ -162,13 +181,70 @@ describe('listAllRecords', () => {
         ],
       },
     })
-    const recs = await listAllRecords(
+    const { records, failed } = await listAllRecords(
       PDS,
       DID,
       'community.lexicon.calendar.event',
       fetchFn,
     )
-    expect(recs.map((r) => r.uri.split('/').pop())).toEqual(['a', 'b'])
+    expect(records.map((r) => r.uri.split('/').pop())).toEqual(['a', 'b'])
+    expect(failed).toBe(false)
+  })
+
+  it('flags an HTTP failure so the repo is not treated as fully synced', async () => {
+    const fetchFn: FetchLike = async () => jsonRes({}, false, 500)
+    const { records, failed } = await listAllRecords(
+      PDS,
+      DID,
+      'community.lexicon.calendar.event',
+      fetchFn,
+    )
+    expect(records).toEqual([])
+    expect(failed).toBe(true)
+  })
+
+  it('flags a maxPages truncation as failed so the tail is not silently lost', async () => {
+    const { fetchFn } = makeFetch({
+      pages: {
+        'community.lexicon.calendar.event': [
+          {
+            cursor: '1',
+            records: [
+              {
+                rkey: 'a',
+                value: { name: 'A', createdAt: '2026-01-01T00:00:00Z' },
+              },
+            ],
+          },
+          {
+            cursor: '2',
+            records: [
+              {
+                rkey: 'b',
+                value: { name: 'B', createdAt: '2026-01-02T00:00:00Z' },
+              },
+            ],
+          },
+          {
+            records: [
+              {
+                rkey: 'c',
+                value: { name: 'C', createdAt: '2026-01-03T00:00:00Z' },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const { records, failed } = await listAllRecords(
+      PDS,
+      DID,
+      'community.lexicon.calendar.event',
+      fetchFn,
+      2, // cap below the 3 available pages: the walk ends with a live cursor
+    )
+    expect(records).toHaveLength(2)
+    expect(failed).toBe(true)
   })
 })
 
@@ -215,9 +291,16 @@ describe('backfillRepo', () => {
       plcDirectoryUrl: PLC,
       appViewUrl: APPVIEW,
       eventCollections: ['community.lexicon.calendar.event'],
+      // Pin the horizon so the fixture dates stay inside it.
+      cutoffMs: Date.parse('2026-07-01T00:00:00Z'),
     })
 
-    expect(res).toMatchObject({ did: DID, events: 1, extras: 1 })
+    expect(res).toMatchObject({
+      did: DID,
+      events: 1,
+      extras: 1,
+      complete: true,
+    })
     expect(res.error).toBeUndefined()
 
     const stored = await loadAllEvents()
@@ -230,6 +313,69 @@ describe('backfillRepo', () => {
     expect(stored[0].locations[0].latitude).toBe('59.3')
   })
 
+  it('skips events older than the ingest horizon (~2 months) but keeps recent and future ones', async () => {
+    const cutoffMs = Date.parse('2026-08-04T12:00:00Z')
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        'community.lexicon.calendar.event': [
+          {
+            rkey: 'ancient',
+            value: {
+              name: 'Last Year Fest',
+              createdAt: '2025-05-01T00:00:00Z',
+              startsAt: '2025-06-01T18:00:00Z',
+            },
+          },
+          {
+            rkey: 'recent',
+            value: {
+              name: 'Last Month Show',
+              createdAt: '2026-09-01T00:00:00Z',
+              startsAt: '2026-09-10T18:00:00Z',
+            },
+          },
+          {
+            rkey: 'future',
+            value: {
+              name: 'Next Month Show',
+              // Published long ago for a future date — must not be dropped.
+              createdAt: '2025-01-01T00:00:00Z',
+              startsAt: '2026-11-20T18:00:00Z',
+            },
+          },
+        ],
+        'com.venuecms.event.extras': [
+          // Sidecar for a skipped event: must not become an orphan key.
+          { rkey: 'ancient', value: { artists: [{ name: 'Old Act' }] } },
+          { rkey: 'recent', value: { artists: [{ name: 'Fresh Act' }] } },
+        ],
+      },
+    })
+
+    const res = await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: ['community.lexicon.calendar.event'],
+      cutoffMs,
+    })
+
+    expect(res).toMatchObject({
+      events: 2,
+      skipped: 1,
+      extras: 1,
+      complete: true,
+    })
+    const stored = await loadAllEvents()
+    expect(stored.map((e) => e.name).sort()).toEqual([
+      'Last Month Show',
+      'Next Month Show',
+    ])
+    const fresh = stored.find((e) => e.name === 'Last Month Show')
+    expect(fresh?.artists?.map((a) => a.name)).toEqual(['Fresh Act'])
+  })
+
   it('reports an error and stores nothing when the DID cannot resolve a PDS', async () => {
     const { fetchFn } = makeFetch({})
     const res = await backfillRepo(DID, {
@@ -238,6 +384,7 @@ describe('backfillRepo', () => {
       appViewUrl: APPVIEW,
     })
     expect(res.error).toBe('unresolved-pds')
+    expect(res.complete).toBe(false)
     expect(res.events).toBe(0)
     expect(await loadAllEvents()).toHaveLength(0)
   })
@@ -261,6 +408,7 @@ describe('backfillRepos', () => {
       plcDirectoryUrl: PLC,
       appViewUrl: APPVIEW,
       eventCollections: ['community.lexicon.calendar.event'],
+      cutoffMs: Date.parse('2026-07-01T00:00:00Z'),
     })
     expect(results).toHaveLength(2) // deduped
     expect(results[0].events).toBe(1)
@@ -284,5 +432,164 @@ describe('backfillRepos', () => {
       eventCollections: ['community.lexicon.calendar.event'],
     })
     expect(results.map((r) => r.did)).toEqual(dids)
+  })
+})
+
+describe('selectReposToSync', () => {
+  const now = 1_000_000_000
+
+  it('picks never-synced repos first, stalest next, and caps the batch', () => {
+    const repos = [
+      'did:plc:fresh',
+      'did:plc:old',
+      'did:plc:new',
+      'did:plc:ancient',
+    ]
+    const syncTimes = {
+      'did:plc:fresh': now - 1_000,
+      'did:plc:old': now - 50_000,
+      'did:plc:ancient': now - 90_000,
+    }
+    const due = selectReposToSync(repos, syncTimes, now, 10_000, 2)
+    expect(due).toEqual(['did:plc:new', 'did:plc:ancient'])
+  })
+
+  it('returns everything due when under the batch size', () => {
+    const due = selectReposToSync(['did:plc:a'], {}, now, 10_000, 50)
+    expect(due).toEqual(['did:plc:a'])
+  })
+
+  it('skips repos synced within the resync window', () => {
+    const due = selectReposToSync(
+      ['did:plc:a'],
+      { 'did:plc:a': now - 5_000 },
+      now,
+      10_000,
+      50,
+    )
+    expect(due).toEqual([])
+  })
+})
+
+describe('backfillDueRepos', () => {
+  it('discovered repos get backfilled and stamped; fresh ones are skipped', async () => {
+    await addKnownRepo('did:plc:venue123')
+    await addKnownRepo('did:plc:fresh')
+    const now = 1_000_000_000
+    await markRepoSynced('did:plc:fresh', now - 1_000)
+
+    const { fetchFn, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        'community.lexicon.calendar.event': [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+      },
+    })
+
+    const results = await backfillDueRepos({
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: ['community.lexicon.calendar.event'],
+      nowMs: now,
+      // The scheduling clock above is a fake epoch; disable the ingest
+      // horizon explicitly so the 2026 fixture dates are irrelevant to it.
+      cutoffMs: 0,
+      resyncMs: 10_000,
+    })
+
+    expect(results.map((r) => r.repo)).toEqual([DID])
+    expect(results[0].events).toBe(1)
+    expect((await loadAllEvents()).length).toBe(1)
+    // only the synced repo gets a fresh stamp
+    const times = await getRepoSyncTimes()
+    expect(times[DID]).toBe(now)
+    expect(times['did:plc:fresh']).toBe(now - 1_000)
+    // the fresh repo triggered no network traffic
+    expect(calls.every((u) => !u.includes('did:plc:fresh'))).toBe(true)
+  })
+
+  it('stamps a mid-way-failed read on the retry horizon, not as fully synced', async () => {
+    await addKnownRepo(DID)
+    const { fetchFn } = makeFetch({ pdsByDid: { [DID]: PDS } })
+    // Resolve identity/PDS normally, but fail every listRecords page.
+    const failing: FetchLike = async (url) =>
+      url.includes('com.atproto.repo.listRecords')
+        ? { ok: false, status: 500, json: async () => ({}) }
+        : fetchFn(url)
+    const now = 1_000_000_000
+    const results = await backfillDueRepos({
+      fetchFn: failing,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: ['community.lexicon.calendar.event'],
+      nowMs: now,
+      resyncMs: 10_000,
+      failureRetryMs: 2_000,
+    })
+    expect(results[0].complete).toBe(false)
+    expect(results[0].error).toBeUndefined()
+    // Due again 2s from now (stamp is backdated by resync - retry), not 10s.
+    expect(await getRepoSyncTimes()).toEqual({ [DID]: now - 8_000 })
+  })
+
+  it('stamps failed repos on the retry horizon so they stop heading the batch', async () => {
+    await addKnownRepo('did:plc:unreachable')
+    const { fetchFn } = makeFetch({}) // resolves nothing -> unresolved-pds
+    const now = 1_000_000_000
+    const results = await backfillDueRepos({
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: ['community.lexicon.calendar.event'],
+      nowMs: now,
+      resyncMs: 10_000,
+      failureRetryMs: 2_000,
+    })
+    expect(results[0].error).toBeTruthy()
+    expect(await getRepoSyncTimes()).toEqual({
+      'did:plc:unreachable': now - 8_000,
+    })
+  })
+
+  it('a permanently failing repo cannot starve healthy repos out of the batch', async () => {
+    // Regression: unresolvable repos used to stay unstamped, sort stalest
+    // forever, and fill every batch head — a batchSize-1 sweep would retry
+    // the same dead repo every run and never reach the healthy one.
+    await addKnownRepo('did:plc:unreachable')
+    await addKnownRepo(DID)
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        'community.lexicon.calendar.event': [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+      },
+    })
+    const deps = {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: ['community.lexicon.calendar.event'],
+      resyncMs: 10_000,
+      failureRetryMs: 2_000,
+      batchSize: 1,
+      cutoffMs: 0,
+    }
+    const now = 1_000_000_000
+    const first = await backfillDueRepos({ ...deps, nowMs: now })
+    expect(first.map((r) => r.repo)).toEqual(['did:plc:unreachable'])
+    // Next sweep: the failed repo waits out its retry horizon; the healthy
+    // never-synced repo takes the batch slot instead.
+    const second = await backfillDueRepos({ ...deps, nowMs: now + 1_000 })
+    expect(second.map((r) => r.repo)).toEqual([DID])
+    expect(second[0].events).toBe(1)
   })
 })

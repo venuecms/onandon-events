@@ -54,8 +54,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
         <SiteHeader />
-        <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
-        <footer className="mx-auto max-w-5xl px-4 py-8 text-sm text-muted-foreground">
+        <main className="mx-auto w-full max-w-[1400px] px-4 py-8 sm:px-6">
+          {children}
+        </main>
+        <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6">
           atoll.events aggregates public calendar events from the AT Protocol.
         </footer>
         <TanStackDevtools

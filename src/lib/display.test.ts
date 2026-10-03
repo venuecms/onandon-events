@@ -1,0 +1,274 @@
+import { describe, expect, it } from 'vitest'
+import {
+  TAG_CHIP_CLASSES,
+  dayKey,
+  eventCoverCandidates,
+  eventImageUrl,
+  eventStatusNote,
+  formatDateLine,
+  formatTimeRange,
+  groupByWhen,
+  locationLabel,
+  tagChipClass,
+  venueAccentClass,
+} from './display'
+import type { VenueEvent } from '#/lib/events/types'
+
+function event(overrides: Partial<VenueEvent>): VenueEvent {
+  return {
+    uri: 'at://did:plc:x/community.lexicon.calendar.event/1',
+    did: 'did:plc:x',
+    rkey: '1',
+    name: 'Event',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    locations: [],
+    uris: [],
+    tags: [],
+    source: 'atproto',
+    ...overrides,
+  }
+}
+
+describe('formatDateLine', () => {
+  it('returns null for missing or invalid input', () => {
+    expect(formatDateLine(undefined, 'UTC')).toBeNull()
+    expect(formatDateLine('not-a-date', 'UTC')).toBeNull()
+  })
+
+  it('formats as an uppercase editorial date line', () => {
+    expect(formatDateLine('2026-07-04T20:00:00.000Z', 'UTC')).toBe(
+      'SATURDAY 4 JULY 2026',
+    )
+  })
+
+  it('respects the time zone', () => {
+    // 23:30Z on the 4th is already the 5th in Stockholm.
+    expect(formatDateLine('2026-07-04T23:30:00.000Z', 'Europe/Stockholm')).toBe(
+      'SUNDAY 5 JULY 2026',
+    )
+  })
+})
+
+describe('formatTimeRange', () => {
+  it('returns null without a start', () => {
+    expect(formatTimeRange(undefined, '2026-07-04T23:00:00.000Z', 'UTC')).toBe(
+      null,
+    )
+  })
+
+  it('formats a same-day range with an en dash', () => {
+    expect(
+      formatTimeRange(
+        '2026-07-04T20:00:00.000Z',
+        '2026-07-04T23:00:00.000Z',
+        'UTC',
+      ),
+    ).toBe('20:00–23:00')
+  })
+
+  it('formats a lone start time', () => {
+    expect(formatTimeRange('2026-07-04T20:00:00.000Z', undefined, 'UTC')).toBe(
+      '20:00',
+    )
+  })
+
+  it('ignores an invalid end', () => {
+    expect(
+      formatTimeRange('2026-07-04T20:00:00.000Z', 'not-a-date', 'UTC'),
+    ).toBe('20:00')
+  })
+
+  it('spells out the end date of a multi-day event', () => {
+    expect(
+      formatTimeRange(
+        '2026-07-03T20:00:00.000Z',
+        '2026-07-05T02:00:00.000Z',
+        'UTC',
+      ),
+    ).toBe('20:00 – 5 JULY 02:00')
+  })
+})
+
+describe('dayKey', () => {
+  it('produces lexicographically comparable ISO-style keys', () => {
+    expect(dayKey(new Date('2026-07-04T20:00:00.000Z'), 'UTC')).toBe(
+      '2026-07-04',
+    )
+    expect(
+      dayKey(new Date('2026-12-31T23:30:00.000Z'), 'Europe/Stockholm'),
+    ).toBe('2027-01-01')
+  })
+})
+
+describe('groupByWhen', () => {
+  const now = new Date('2026-07-04T12:00:00.000Z')
+
+  it('buckets events into today, this week, later, and past', () => {
+    const today = event({ startsAt: '2026-07-04T20:00:00.000Z' })
+    const tomorrow = event({ startsAt: '2026-07-05T20:00:00.000Z' })
+    const nextWeek = event({ startsAt: '2026-07-11T20:00:00.000Z' })
+    const later = event({ startsAt: '2026-07-12T20:00:00.000Z' })
+    const past = event({ startsAt: '2026-07-03T20:00:00.000Z' })
+    const undated = event({})
+    const groups = groupByWhen(
+      [today, tomorrow, nextWeek, later, past, undated],
+      now,
+      'UTC',
+    )
+    expect(groups.today).toEqual([today])
+    expect(groups.thisWeek).toEqual([tomorrow, nextWeek])
+    expect(groups.later).toEqual([later, undated])
+    expect(groups.past).toEqual([past])
+  })
+
+  it('buckets by calendar day in the given zone', () => {
+    // 23:30Z today is tomorrow in Stockholm.
+    const lateTonight = event({ startsAt: '2026-07-04T23:30:00.000Z' })
+    expect(groupByWhen([lateTonight], now, 'UTC').today).toEqual([lateTonight])
+    expect(
+      groupByWhen([lateTonight], now, 'Europe/Stockholm').thisWeek,
+    ).toEqual([lateTonight])
+  })
+})
+
+describe('eventStatusNote', () => {
+  it('stays quiet for missing or default statuses', () => {
+    expect(eventStatusNote(undefined)).toBeNull()
+    expect(
+      eventStatusNote('community.lexicon.calendar.event#scheduled'),
+    ).toBeNull()
+  })
+
+  it('surfaces noteworthy statuses including planned', () => {
+    expect(eventStatusNote('community.lexicon.calendar.event#cancelled')).toBe(
+      'cancelled',
+    )
+    expect(eventStatusNote('community.lexicon.calendar.event#planned')).toBe(
+      'planned',
+    )
+  })
+})
+
+describe('tagChipClass', () => {
+  it('is deterministic and case/whitespace-insensitive', () => {
+    expect(tagChipClass('Free Jazz')).toBe(tagChipClass('  free jazz '))
+    expect(TAG_CHIP_CLASSES).toContain(tagChipClass('Free Jazz'))
+  })
+
+  it('spreads distinct tags across the palette', () => {
+    const classes = new Set(
+      ['Concert', 'Exhibition', 'Free Jazz', 'Techno', 'Painting', 'Queer'].map(
+        tagChipClass,
+      ),
+    )
+    expect(classes.size).toBeGreaterThan(1)
+  })
+})
+
+describe('venueAccentClass', () => {
+  it('is deterministic for the same venue', () => {
+    expect(venueAccentClass('Fylkingen')).toBe(venueAccentClass('Fylkingen'))
+  })
+})
+
+describe('locationLabel', () => {
+  it('returns null when nothing is usable', () => {
+    expect(locationLabel([])).toBeNull()
+    expect(locationLabel([{ latitude: '52.5', longitude: '13.4' }])).toBeNull()
+  })
+
+  it('joins name and locality', () => {
+    expect(locationLabel([{ name: 'Fylkingen', locality: 'Stockholm' }])).toBe(
+      'Fylkingen, Stockholm',
+    )
+  })
+})
+
+describe('eventImageUrl', () => {
+  it('builds a bsky CDN blob URL from the event did and cover cid', () => {
+    expect(
+      eventImageUrl(
+        event({ did: 'did:plc:abc', image: { cid: 'bafkreicover' } }),
+      ),
+    ).toBe(
+      'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:abc/bafkreicover@jpeg',
+    )
+  })
+
+  it('supports the thumbnail variant', () => {
+    expect(
+      eventImageUrl(
+        event({ did: 'did:plc:abc', image: { cid: 'bafkreicover' } }),
+        'feed_thumbnail',
+      ),
+    ).toBe(
+      'https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:abc/bafkreicover@jpeg',
+    )
+  })
+
+  it('returns null without a cover image', () => {
+    expect(eventImageUrl(event({}))).toBeNull()
+  })
+
+  it('rejects cids with path characters', () => {
+    expect(
+      eventImageUrl(event({ image: { cid: '../../etc/passwd' } })),
+    ).toBeNull()
+  })
+
+  it('rejects dids with percent-encoded characters', () => {
+    expect(
+      eventImageUrl(
+        event({ did: 'did:web:host%2f..%2fx', image: { cid: 'bafy' } }),
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('eventCoverCandidates', () => {
+  it('prefers the media[] cover with its own metadata, then artist images', () => {
+    const covers = eventCoverCandidates(
+      event({
+        did: 'did:plc:abc',
+        image: { cid: 'bafkreicover', alt: 'Poster', width: 16, height: 9 },
+        artists: [{ name: 'A', order: 0, image: 'https://img.example/a.jpg' }],
+      }),
+      'feed_thumbnail',
+    )
+    expect(covers).toEqual([
+      {
+        url: 'https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:abc/bafkreicover@jpeg',
+        alt: 'Poster',
+        width: 16,
+        height: 9,
+      },
+      { url: 'https://img.example/a.jpg', alt: '' },
+    ])
+  })
+
+  it('never attaches cover metadata to an artist fallback', () => {
+    // The media cid is unusable, so the only candidate is the artist image
+    // — with empty alt and no dimensions from the dropped cover.
+    const covers = eventCoverCandidates(
+      event({
+        image: { cid: 'not/a/cid', alt: 'Poster', width: 16, height: 9 },
+        artists: [{ name: 'A', order: 0, image: 'https://img.example/a.jpg' }],
+      }),
+      'feed_fullsize',
+    )
+    expect(covers).toEqual([{ url: 'https://img.example/a.jpg', alt: '' }])
+  })
+
+  it('skips artist images with unsafe urls', () => {
+    const covers = eventCoverCandidates(
+      event({
+        artists: [
+          { name: 'A', order: 0, image: 'javascript:alert(1)' },
+          { name: 'B', order: 1 },
+        ],
+      }),
+      'feed_fullsize',
+    )
+    expect(covers).toEqual([])
+  })
+})

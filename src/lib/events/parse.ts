@@ -1,5 +1,6 @@
 import type {
   EventArtist,
+  EventImage,
   EventLocation,
   EventMode,
   EventUri,
@@ -137,6 +138,65 @@ export function toArtists(value: unknown): EventArtist[] {
   return out.sort((a, b) => a.order - b.order)
 }
 
+// Blob refs reach us as lexicon JSON — { $type: 'blob', ref: { $link: cid },
+// mimeType, size } — from both jetstream and listRecords; a bare string ref
+// is tolerated as a cheap variant. Requiring `ref` keeps strongRef shapes
+// ({ uri, cid }) from being mistaken for blobs.
+function blobCid(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const r = value as Record<string, unknown>
+  if (r.ref && typeof r.ref === 'object') {
+    const link = cleanStr((r.ref as Record<string, unknown>).$link)
+    if (link) return link
+  }
+  if (typeof r.ref === 'string') return cleanStr(r.ref)
+  return undefined
+}
+
+function toDimension(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : undefined
+}
+
+// First usable cover from the record's media[]. Two additive extensions to
+// community.lexicon.calendar.event coexist on the firehose:
+//   - Venue's app.bsky.embed.images#image entries — blob under `image`,
+//     camelCase `aspectRatio` (see venue-platform packages/atproto).
+//   - Entries with the blob under `content`, snake_case `aspect_ratio`,
+//     and a `role` field, as observed live on jetstream.
+export function toImage(value: unknown): EventImage | undefined {
+  if (!Array.isArray(value)) return undefined
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const r = raw as Record<string, unknown>
+    const blobRaw = blobCid(r.image) ? r.image : r.content
+    const cid = blobCid(blobRaw)
+    if (!cid) continue
+    // blobCid only returns for object-shaped refs, so the cast is safe.
+    const blob = blobRaw as Record<string, unknown>
+    const mimeType = cleanStr(blob.mimeType)
+    // A declared non-image blob (video, pdf) must not become the cover.
+    if (mimeType && !mimeType.startsWith('image/')) continue
+    const image: EventImage = { cid }
+    const alt = cleanStr(r.alt)
+    if (alt) image.alt = alt
+    if (mimeType) image.mimeType = mimeType
+    const arRaw = r.aspectRatio ?? r.aspect_ratio
+    if (arRaw && typeof arRaw === 'object') {
+      const ar = arRaw as Record<string, unknown>
+      const width = toDimension(ar.width)
+      const height = toDimension(ar.height)
+      if (width && height) {
+        image.width = width
+        image.height = height
+      }
+    }
+    return image
+  }
+  return undefined
+}
+
 // Resolve which event an extras record annotates: the `event` strong ref when
 // present, otherwise the calendar event on the same rkey in the same repo.
 export function extrasTargetUri(
@@ -175,6 +235,7 @@ export function toEvent(
     locations: toLocations(record.locations),
     uris: toUris(record.uris),
     tags: toTags(record.tags),
+    image: toImage(record.media),
     source: 'atproto',
   }
 }

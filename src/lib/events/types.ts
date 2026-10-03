@@ -26,6 +26,18 @@ export type EventArtist = {
   uri?: string
 }
 
+// Cover image from the event record's media[] (app.bsky.embed.images#image
+// entries, published by venue-platform as a Venue extension to the community
+// calendar lexicon). The blob lives on the publisher's PDS, so the CID plus
+// the event's DID is enough for a blob CDN to serve it.
+export type EventImage = {
+  cid: string
+  alt?: string
+  mimeType?: string
+  width?: number
+  height?: number
+}
+
 export type VenueEvent = {
   uri: string
   cid?: string
@@ -41,6 +53,7 @@ export type VenueEvent = {
   locations: EventLocation[]
   uris: EventUri[]
   tags: string[]
+  image?: EventImage
   artists?: EventArtist[]
   source: 'atproto' | 'local'
 }

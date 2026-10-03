@@ -1,15 +1,14 @@
+import { useState } from 'react'
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
+import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { EventWhen, TagChip } from '#/components/event-chrome'
 import {
-  ArrowLeft,
-  CalendarDays,
-  ExternalLink,
-  MapPin,
-  Users,
-} from 'lucide-react'
-import { Badge } from '#/components/ui/badge'
-import { Button } from '#/components/ui/button'
-import { Separator } from '#/components/ui/separator'
-import { formatEventDate } from '#/components/event-card'
+  eventCoverCandidates,
+  eventStatusNote,
+  venueAccentClass,
+} from '#/lib/display'
+import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
+import { cn } from '#/lib/utils'
 import { RsvpButtons } from '#/components/rsvp-buttons'
 import { safeHref } from '#/lib/url'
 import { fetchEvent } from '#/lib/events/functions'
@@ -41,48 +40,61 @@ function fullLocation(l: EventLocation): string {
 
 function EventDetail() {
   const { event, rsvp } = Route.useLoaderData()
-  const starts = formatEventDate(event.startsAt)
-  const ends = formatEventDate(event.endsAt)
+  const timeZone = useViewerTimeZone()
+  // Already ordered by toArtists() at ingestion time.
   const artists = event.artists ?? []
+  const venueName = event.locations.find((l) => l.name)?.name
+  const statusNote = eventStatusNote(event.status)
+  // Same candidate chain as EventCard; step down on load errors so a dead
+  // blob falls back to an artist image instead of a broken hero.
+  const covers = eventCoverCandidates(event, 'feed_fullsize')
+  const [coverIndex, setCoverIndex] = useState(0)
+  const cover = covers.at(coverIndex)
 
   return (
-    <article className="mx-auto flex max-w-3xl flex-col gap-6">
+    <article className="mx-auto flex w-full max-w-3xl flex-col gap-8 py-4">
       <div>
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/">
-            <ArrowLeft className="size-4" aria-hidden />
-            All events
-          </Link>
-        </Button>
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden />
+          All events
+        </Link>
       </div>
 
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-bold tracking-tight">{event.name}</h1>
-        {event.status ? (
-          <div>
-            <Badge variant="outline">{event.status.split('#').pop()}</Badge>
-          </div>
+        <EventWhen
+          startsAt={event.startsAt}
+          endsAt={event.endsAt}
+          timeZone={timeZone}
+          className="text-xs"
+        />
+        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+          {event.name}
+        </h1>
+        {statusNote ? (
+          <p className="text-sm font-semibold uppercase tracking-[0.08em] text-destructive">
+            {statusNote}
+          </p>
         ) : null}
-        <div className="flex flex-col gap-1 text-muted-foreground">
-          {starts ? (
-            <span
-              className="flex items-center gap-2"
-              // Locale-formatted on both server and client; the viewer's
-              // timezone legitimately differs from the server's.
-              suppressHydrationWarning
+        <div className="flex flex-col gap-1">
+          {venueName ? (
+            <p
+              className={cn(
+                'font-display text-lg font-semibold',
+                venueAccentClass(venueName),
+              )}
             >
-              <CalendarDays className="size-4 shrink-0" aria-hidden />
-              {starts}
-              {ends ? ` — ${ends}` : null}
-            </span>
+              {venueName}
+            </p>
           ) : null}
           {event.locations.map((l) => {
             const label = fullLocation(l)
             return label ? (
-              <span key={label} className="flex items-center gap-2">
-                <MapPin className="size-4 shrink-0" aria-hidden />
+              <p key={label} className="text-sm text-muted-foreground">
                 {label}
-              </span>
+              </p>
             ) : null
           })}
         </div>
@@ -96,89 +108,92 @@ function EventDetail() {
         />
       </header>
 
+      {cover ? (
+        <img
+          src={cover.url}
+          alt={cover.alt}
+          width={cover.width}
+          height={cover.height}
+          // The hero is the page's LCP element — load it eagerly.
+          fetchPriority="high"
+          decoding="async"
+          onError={() => setCoverIndex((i) => i + 1)}
+          className="w-full rounded-lg object-cover ring-1 ring-border"
+        />
+      ) : null}
+
       {event.description ? (
-        <>
-          <Separator />
-          <p className="whitespace-pre-wrap leading-relaxed">
-            {event.description}
-          </p>
-        </>
+        <p className="whitespace-pre-wrap text-base leading-relaxed text-foreground/90">
+          {event.description}
+        </p>
       ) : null}
 
       {artists.length ? (
-        <>
-          <Separator />
-          <section className="flex flex-col gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <Users className="size-5" aria-hidden />
-              Lineup
-            </h2>
-            <ul className="flex flex-col gap-1">
-              {artists.map((a) => {
-                const href = safeHref(a.url)
-                return (
-                  <li key={`${a.name}-${a.order}`}>
-                    {href ? (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline underline-offset-4"
-                      >
-                        {a.name}
-                      </a>
-                    ) : (
-                      a.name
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        </>
+        <section className="flex flex-col gap-3 border-t border-border/60 pt-6">
+          <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+            Lineup
+          </h2>
+          <div className="flex flex-wrap gap-1.5">
+            {artists.map((a) => {
+              const href = safeHref(a.url)
+              const chip =
+                'rounded-sm bg-secondary px-2 py-1 text-sm font-medium text-secondary-foreground'
+              return href ? (
+                <a
+                  key={`${a.name}-${a.order}`}
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={cn(chip, 'transition hover:bg-accent/80')}
+                >
+                  {a.name}
+                </a>
+              ) : (
+                <span key={`${a.name}-${a.order}`} className={chip}>
+                  {a.name}
+                </span>
+              )
+            })}
+          </div>
+        </section>
       ) : null}
 
       {event.uris.length || event.tags.length ? (
-        <>
-          <Separator />
-          <section className="flex flex-col gap-3">
-            {event.uris.length ? (
-              <div className="flex flex-col gap-1">
-                {event.uris.map((u) => {
-                  const href = safeHref(u.uri)
-                  return href ? (
-                    <a
-                      key={u.uri}
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 text-sm underline underline-offset-4"
-                    >
-                      <ExternalLink className="size-4 shrink-0" aria-hidden />
-                      {u.name ?? u.uri}
-                    </a>
-                  ) : (
-                    <span
-                      key={u.uri}
-                      className="flex items-center gap-2 text-sm text-muted-foreground"
-                    >
-                      {u.name ?? u.uri}
-                    </span>
-                  )
-                })}
-              </div>
-            ) : null}
-            {event.tags.length ? (
-              <div className="flex flex-wrap gap-1">
-                {event.tags.map((t) => (
-                  <Badge key={t} variant="secondary">
-                    {t}
-                  </Badge>
-                ))}
-              </div>
-            ) : null}
-          </section>
-        </>
+        <section className="flex flex-col gap-4 border-t border-border/60 pt-6">
+          {event.uris.length ? (
+            <div className="flex flex-col gap-1.5">
+              {event.uris.map((u) => {
+                const href = safeHref(u.uri)
+                return href ? (
+                  <a
+                    key={u.uri}
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground"
+                  >
+                    <ExternalLink className="size-4 shrink-0" aria-hidden />
+                    {u.name ?? u.uri}
+                  </a>
+                ) : (
+                  <span
+                    key={u.uri}
+                    className="inline-flex items-center gap-2 text-sm text-muted-foreground"
+                  >
+                    {u.name ?? u.uri}
+                  </span>
+                )
+              })}
+            </div>
+          ) : null}
+          {event.tags.length ? (
+            <div className="flex flex-wrap gap-1">
+              {event.tags.map((t) => (
+                <TagChip key={t} tag={t} />
+              ))}
+            </div>
+          ) : null}
+        </section>
       ) : null}
     </article>
   )

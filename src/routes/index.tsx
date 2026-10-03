@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   LoaderCircleIcon,
   LocateFixedIcon,
@@ -7,6 +7,8 @@ import {
   XIcon,
 } from 'lucide-react'
 import { EventCard } from '#/components/event-card'
+import { groupByWhen } from '#/lib/display'
+import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import {
@@ -58,8 +60,12 @@ function FacetSelect({
       value={value ?? 'all'}
       onValueChange={(v) => onChange(v === 'all' ? undefined : v)}
     >
-      <SelectTrigger className="w-full sm:w-44">
-        <SelectValue placeholder={placeholder} />
+      <SelectTrigger className="w-full rounded-full sm:w-44">
+        {/* Explicit children keep the label visible during SSR; Radix only
+            resolves item text after hydration. */}
+        <SelectValue placeholder={placeholder}>
+          {value ?? placeholder}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="all">{placeholder}</SelectItem>
@@ -175,11 +181,24 @@ function Home() {
     geoActive,
   )
 
+  // SSR and first client render group in UTC so hydration matches the
+  // server HTML structurally; the hook flips to the viewer's zone after
+  // mount and the sections re-render once with local days.
+  const timeZone = useViewerTimeZone()
+  const sections = useMemo(() => {
+    const groups = groupByWhen(events, new Date(), timeZone)
+    return [
+      { title: 'Today', items: groups.today },
+      { title: 'This week', items: groups.thisWeek },
+      { title: 'Upcoming', items: groups.later },
+      { title: 'Earlier', items: groups.past },
+    ].filter((s) => s.items.length > 0)
+  }, [events, timeZone])
+
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">Upcoming events</h1>
-        <p className="text-muted-foreground">
+    <div className="flex flex-col gap-8">
+      <section className="flex flex-col gap-1 pt-2">
+        <p className="text-sm text-muted-foreground">
           {total} events aggregated from the open social web.
         </p>
       </section>
@@ -200,16 +219,19 @@ function Home() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search events, artists, places…"
-            className="pl-9"
+            className="rounded-full border-transparent bg-secondary pl-9"
             name="q"
           />
         </div>
-        <Button type="submit">Search</Button>
+        <Button type="submit" className="rounded-full">
+          Search
+        </Button>
       </form>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
+          className="rounded-full"
           onClick={locateMe}
           disabled={locating}
           aria-label="Find events near me"
@@ -226,8 +248,10 @@ function Home() {
             value={activeCity?.name ?? 'all'}
             onValueChange={(v) => applyCity(v === 'all' ? undefined : v)}
           >
-            <SelectTrigger className="w-full sm:w-44">
-              <SelectValue placeholder="City" />
+            <SelectTrigger className="w-full rounded-full sm:w-44">
+              <SelectValue placeholder="City">
+                {activeCity?.name ?? 'City'}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">City</SelectItem>
@@ -244,8 +268,10 @@ function Home() {
             value={radiusKm}
             onValueChange={(radius) => apply({ radius })}
           >
-            <SelectTrigger className="w-full sm:w-36">
-              <SelectValue placeholder="Radius" />
+            <SelectTrigger className="w-full rounded-full sm:w-36">
+              <SelectValue placeholder="Radius">
+                Within {radiusKm} km
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {RADIUS_OPTIONS.map((r) => (
@@ -322,9 +348,22 @@ function Home() {
             : 'No events in the index yet — check back soon.'}
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {events.map((event) => (
-            <EventCard key={event.uri} event={event} />
+        <div className="flex flex-col gap-10">
+          {sections.map((section) => (
+            <section key={section.title} className="flex flex-col gap-4">
+              <h2 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">
+                {section.title}
+              </h2>
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {section.items.map((event) => (
+                  <EventCard
+                    key={event.uri}
+                    event={event}
+                    timeZone={timeZone}
+                  />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}

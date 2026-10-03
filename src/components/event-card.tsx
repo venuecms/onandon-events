@@ -1,93 +1,93 @@
+import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { CalendarDays, MapPin, Users } from 'lucide-react'
-import { Badge } from '#/components/ui/badge'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '#/components/ui/card'
-import type { EventLocation, VenueEvent } from '#/lib/events/types'
+import { ArtistChip, EventWhen, TagChip } from '#/components/event-chrome'
+import { eventCoverCandidates, locationLabel } from '#/lib/display'
+import { cn } from '#/lib/utils'
+import type { VenueEvent } from '#/lib/events/types'
 
-export function formatEventDate(iso: string | undefined): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toLocaleString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-}
-
-export function locationLabel(locations: EventLocation[]): string | null {
-  for (const l of locations) {
-    const parts = [l.name, l.locality, l.country].filter((v): v is string =>
-      Boolean(v),
-    )
-    if (parts.length) return parts.join(', ')
-  }
-  return null
-}
-
-export function EventCard({ event }: { event: VenueEvent }) {
-  const when = formatEventDate(event.startsAt)
-  const where = locationLabel(event.locations)
-  const artists = (event.artists ?? []).map((a) => a.name)
+// Card anatomy per App View v0: uppercase date/time line, bold display
+// title, venue line, then artist chips and colored tag chips pinned to the
+// bottom. The photo treatment steps through eventCoverCandidates() — the
+// record's media[] cover first, then artist images — advancing on load
+// errors so a dead blob never leaves an empty photo well.
+export const EventCard = memo(function EventCard({
+  event,
+  timeZone,
+}: {
+  event: VenueEvent
+  timeZone: string
+}) {
+  const venue = locationLabel(event.locations)
+  const artists = event.artists ?? []
+  const covers = eventCoverCandidates(event, 'feed_thumbnail')
+  const [coverIndex, setCoverIndex] = useState(0)
+  const cover = covers.at(coverIndex)
 
   return (
     <Link
       to="/events/$did/$rkey"
       params={{ did: event.did, rkey: event.rkey }}
-      className="block transition-transform hover:-translate-y-0.5"
+      className={cn(
+        'group relative flex flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border transition hover:ring-foreground/25',
+        // The portrait ratio is the photo treatment; imageless cards stay
+        // compact instead of presenting a large empty well.
+        cover ? 'aspect-[3/4]' : 'min-h-[230px]',
+      )}
     >
-      <Card className="h-full">
-        <CardHeader>
-          <CardTitle className="line-clamp-2 text-base">{event.name}</CardTitle>
-          {event.description ? (
-            <CardDescription className="line-clamp-2">
-              {event.description}
-            </CardDescription>
-          ) : null}
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
-          {when ? (
-            <span
-              className="flex items-center gap-2"
-              // Locale-formatted on both server and client; the viewer's
-              // timezone legitimately differs from the server's.
-              suppressHydrationWarning
-            >
-              <CalendarDays className="size-4 shrink-0" aria-hidden />
-              {when}
-            </span>
-          ) : null}
-          {where ? (
-            <span className="flex items-center gap-2">
-              <MapPin className="size-4 shrink-0" aria-hidden />
-              {where}
-            </span>
-          ) : null}
-          {artists.length ? (
-            <span className="flex items-center gap-2">
-              <Users className="size-4 shrink-0" aria-hidden />
-              <span className="line-clamp-1">{artists.join(', ')}</span>
-            </span>
-          ) : null}
-          {event.tags.length ? (
-            <span className="flex flex-wrap gap-1 pt-1">
-              {event.tags.slice(0, 4).map((t) => (
-                <Badge key={t} variant="secondary">
-                  {t}
-                </Badge>
-              ))}
-            </span>
-          ) : null}
-        </CardContent>
-      </Card>
+      {cover ? (
+        <>
+          <img
+            src={cover.url}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => setCoverIndex((i) => i + 1)}
+            className="absolute inset-0 size-full object-cover opacity-70 transition group-hover:opacity-80"
+          />
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/25 to-black/80"
+          />
+        </>
+      ) : (
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-gradient-to-b from-white/[0.04] to-black/40"
+        />
+      )}
+
+      <div className="relative flex flex-col gap-1.5 p-4">
+        <EventWhen
+          startsAt={event.startsAt}
+          endsAt={event.endsAt}
+          timeZone={timeZone}
+          className="text-[11px]"
+        />
+        <h3 className="font-display text-xl font-bold leading-snug line-clamp-3">
+          {event.name}
+        </h3>
+        {venue ? (
+          <p className="text-sm text-foreground/75 line-clamp-1">{venue}</p>
+        ) : null}
+      </div>
+
+      <div className="relative mt-auto flex flex-col gap-1.5 p-4">
+        {artists.length ? (
+          <div className="flex flex-wrap gap-1">
+            {artists.slice(0, 3).map((a) => (
+              <ArtistChip key={`${a.name}-${a.order}`} name={a.name} />
+            ))}
+            {artists.length > 3 ? <ArtistChip name="…" /> : null}
+          </div>
+        ) : null}
+        {event.tags.length ? (
+          <div className="flex flex-wrap gap-1">
+            {event.tags.slice(0, 4).map((t) => (
+              <TagChip key={t} tag={t} />
+            ))}
+          </div>
+        ) : null}
+      </div>
     </Link>
   )
-}
+})

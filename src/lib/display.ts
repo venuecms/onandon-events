@@ -1,0 +1,253 @@
+import { safeHref } from '#/lib/url'
+import type { EventLocation, VenueEvent } from '#/lib/events/types'
+
+// Presentation helpers for the App View v0 design language: uppercase
+// editorial date lines, 24h time ranges, day-based sections, and the
+// deterministic color system for tag chips and venue accents.
+//
+// Every formatter takes an optional IANA timeZone. Callers render with
+// 'UTC' during SSR and the first client render, then re-render with the
+// viewer's zone after mount (see useViewerTimeZone) — that keeps server
+// and hydration output identical without suppressHydrationWarning.
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>()
+
+function cachedFormatter(
+  options: Intl.DateTimeFormatOptions,
+  timeZone: string | undefined,
+  cacheKey: string,
+): Intl.DateTimeFormat {
+  const key = `${cacheKey}|${timeZone ?? 'local'}`
+  let fmt = formatterCache.get(key)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-GB', { ...options, timeZone })
+    formatterCache.set(key, fmt)
+  }
+  return fmt
+}
+
+function parseDate(iso: string | undefined): Date | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+export function formatDateLine(
+  iso: string | undefined,
+  timeZone?: string,
+): string | null {
+  const d = parseDate(iso)
+  if (!d) return null
+  return cachedFormatter(
+    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+    timeZone,
+    'dateline',
+  )
+    .format(d)
+    .replaceAll(',', '')
+    .toUpperCase()
+}
+
+function formatTime(d: Date, timeZone?: string): string {
+  return cachedFormatter(
+    { hour: '2-digit', minute: '2-digit', hour12: false },
+    timeZone,
+    'time',
+  ).format(d)
+}
+
+function formatShortDate(d: Date, timeZone?: string): string {
+  return cachedFormatter(
+    { day: 'numeric', month: 'long' },
+    timeZone,
+    'shortdate',
+  )
+    .format(d)
+    .toUpperCase()
+}
+
+export function formatTimeRange(
+  startIso: string | undefined,
+  endIso: string | undefined,
+  timeZone?: string,
+): string | null {
+  const start = parseDate(startIso)
+  if (!start) return null
+  const startLabel = formatTime(start, timeZone)
+  const end = parseDate(endIso)
+  if (!end) return startLabel
+  // An end on a later calendar day gets its date spelled out so multi-day
+  // events don't read as a same-night range.
+  if (dayKey(start, timeZone) !== dayKey(end, timeZone)) {
+    return `${startLabel} – ${formatShortDate(end, timeZone)} ${formatTime(end, timeZone)}`
+  }
+  return `${startLabel}–${formatTime(end, timeZone)}`
+}
+
+// ISO-style YYYY-MM-DD keys compare lexicographically.
+export function dayKey(d: Date, timeZone?: string): string {
+  return cachedFormatter(
+    { year: 'numeric', month: '2-digit', day: '2-digit' },
+    timeZone,
+    'daykey',
+  )
+    .format(d)
+    .split('/')
+    .reverse()
+    .join('-')
+}
+
+export type WhenGroups = {
+  today: VenueEvent[]
+  thisWeek: VenueEvent[]
+  later: VenueEvent[]
+  past: VenueEvent[]
+}
+
+// Buckets by calendar day in the given zone: today, the following 7 days,
+// everything further out (undated events included), and already-started
+// days. Day keys instead of millisecond arithmetic keep DST transitions
+// from shifting events across section boundaries.
+export function groupByWhen(
+  events: VenueEvent[],
+  now: Date,
+  timeZone?: string,
+): WhenGroups {
+  const todayKey = dayKey(now, timeZone)
+  const weekLimitKey = dayKey(
+    new Date(now.getTime() + 7 * 86_400_000),
+    timeZone,
+  )
+  const groups: WhenGroups = { today: [], thisWeek: [], later: [], past: [] }
+  for (const event of events) {
+    const starts = parseDate(event.startsAt)
+    if (!starts) {
+      groups.later.push(event)
+      continue
+    }
+    const key = dayKey(starts, timeZone)
+    if (key === todayKey) groups.today.push(event)
+    else if (key < todayKey) groups.past.push(event)
+    else if (key <= weekLimitKey) groups.thisWeek.push(event)
+    else groups.later.push(event)
+  }
+  return groups
+}
+
+// The lexicon encodes status as `...#scheduled` etc. Only the default
+// confirmed state stays quiet; planned/cancelled/postponed/rescheduled are
+// information the viewer needs.
+export function eventStatusNote(status: string | undefined): string | null {
+  if (!status) return null
+  const note = status.split('#').pop()
+  if (!note || note === 'scheduled') return null
+  return note
+}
+
+// Chip palette sampled from the App View v0 frames (olive, deep teal, teal,
+// purple, magenta, green, blue, rust). Full literal class strings so the
+// Tailwind scanner picks them up.
+export const TAG_CHIP_CLASSES: readonly string[] = [
+  'bg-[#675e0c] text-[#f1ecc9]',
+  'bg-[#005a61] text-[#c8f0f2]',
+  'bg-[#206d73] text-[#d2eef0]',
+  'bg-[#6d28c9] text-[#e9dcfc]',
+  'bg-[#b82f9a] text-[#fbdcf3]',
+  'bg-[#3c8a37] text-[#d9f3d4]',
+  'bg-[#2456d6] text-[#d9e4fc]',
+  'bg-[#b0491f] text-[#fde3d7]',
+]
+
+// Venue/locality accent colors from the mobile list frames.
+export const VENUE_ACCENT_CLASSES: readonly string[] = [
+  'text-[#50a143]',
+  'text-[#2fa3c2]',
+  'text-[#d24fb6]',
+  'text-[#d9b40b]',
+  'text-[#9d6bf0]',
+  'text-[#e05c8a]',
+]
+
+function hashString(value: string): number {
+  let hash = 5381
+  for (let i = 0; i < value.length; i++) {
+    hash = (hash * 33) ^ value.charCodeAt(i)
+  }
+  return hash >>> 0
+}
+
+function pick(classes: readonly string[], value: string): string {
+  const key = value.trim().toLowerCase()
+  return classes[hashString(key) % classes.length]
+}
+
+export function tagChipClass(tag: string): string {
+  return pick(TAG_CHIP_CLASSES, tag)
+}
+
+export function venueAccentClass(venue: string): string {
+  return pick(VENUE_ACCENT_CLASSES, venue)
+}
+
+const SAFE_CID = /^[a-z0-9]+$/i
+// No '%': a percent-encoded separator must not survive into the CDN path.
+const SAFE_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:-]+$/
+
+export type ImageVariant = 'feed_thumbnail' | 'feed_fullsize'
+
+// Blob CDN URL for the event's cover image (parsed from the record's
+// media[]). cdn.bsky.app resolves the DID to its PDS and serves any public
+// blob by (did, cid), so no per-repo PDS resolution is needed here. The CDN
+// wants the DID's colons literal, so both pieces are charset-validated
+// instead of percent-encoded — neither set admits a path separator, literal
+// or percent-encoded.
+export function eventImageUrl(
+  event: VenueEvent,
+  variant: ImageVariant = 'feed_fullsize',
+): string | null {
+  const cid = event.image?.cid
+  if (!cid || !SAFE_CID.test(cid) || !SAFE_DID.test(event.did)) return null
+  return `https://cdn.bsky.app/img/${variant}/plain/${event.did}/${cid}@jpeg`
+}
+
+export type EventCover = {
+  url: string
+  alt: string
+  width?: number
+  height?: number
+}
+
+// Cover candidates in preference order: the record's own media[] cover via
+// the blob CDN, then artist images from the extras sidecar. Each candidate
+// carries its own metadata so alt/dimensions never describe a different
+// image than the one rendered; callers step down the list on load errors.
+export function eventCoverCandidates(
+  event: VenueEvent,
+  variant: ImageVariant,
+): EventCover[] {
+  const covers: EventCover[] = []
+  const url = eventImageUrl(event, variant)
+  if (url) {
+    covers.push({
+      url,
+      alt: event.image?.alt ?? '',
+      width: event.image?.width,
+      height: event.image?.height,
+    })
+  }
+  for (const artist of event.artists ?? []) {
+    const href = safeHref(artist.image)
+    if (href) covers.push({ url: href, alt: '' })
+  }
+  return covers
+}
+
+export function locationLabel(locations: EventLocation[]): string | null {
+  for (const l of locations) {
+    const parts = [l.name, l.locality, l.country].filter((v): v is string =>
+      Boolean(v),
+    )
+    if (parts.length) return parts.join(', ')
+  }
+  return null
+}

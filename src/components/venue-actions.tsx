@@ -1,0 +1,207 @@
+import { useState } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { BadgeCheck, UserPlus } from 'lucide-react'
+import { Button } from '#/components/ui/button'
+import { Input } from '#/components/ui/input'
+import { Textarea } from '#/components/ui/textarea'
+import { submitFollow } from '#/lib/curation/functions'
+import { submitVenueClaim } from '#/lib/venues/functions'
+import { safeHref } from '#/lib/url'
+import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
+import type { VenuePresence } from '#/lib/venues/types'
+
+// The one follow toggle, used by the venue page directly and composed into
+// CurationButtons on the event page. Like RsvpButtons, state flips only
+// after the server confirms, so a failed PDS write can't leave phantom
+// follow state. `hint` is the signed-out helper text; pass null when the
+// surrounding component renders its own.
+export function FollowVenueButton({
+  did,
+  signedIn,
+  initialFollowing,
+  hint = 'Sign in to follow this venue',
+}: {
+  did: string
+  signedIn: boolean
+  initialFollowing: boolean
+  hint?: string | null
+}) {
+  const [following, setFollowing] = useState(initialFollowing)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function toggleFollow() {
+    setPending(true)
+    setError(null)
+    try {
+      const result = await submitFollow({
+        data: { did, following: !following },
+      })
+      setFollowing(result.following)
+    } catch {
+      setError('Could not update your followed venues. Try again.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant={following ? 'default' : 'outline'}
+          disabled={!signedIn || pending}
+          aria-pressed={following}
+          onClick={toggleFollow}
+        >
+          <UserPlus className="size-4" aria-hidden />
+          {following ? 'Following' : 'Follow venue'}
+        </Button>
+        {!signedIn && hint ? (
+          <span className="text-sm text-muted-foreground">{hint}</span>
+        ) : null}
+      </div>
+      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+    </div>
+  )
+}
+
+// Shown only to the venue account itself (session DID === page DID).
+// Claiming writes the self-declared presence record; re-submitting is an
+// upsert, so the same form serves first claim and later edits. The page
+// header renders from the route loader, so a successful save invalidates
+// the router instead of keeping a second copy of the presence here.
+export function VenueClaimForm({
+  did,
+  initialPresence,
+}: {
+  did: string
+  initialPresence: VenuePresence | null
+}) {
+  const router = useRouter()
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(initialPresence?.name ?? '')
+  const [description, setDescription] = useState(
+    initialPresence?.description ?? '',
+  )
+  const [url, setUrl] = useState(initialPresence?.url ?? '')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const claimed = initialPresence !== null
+  const allBlank = !name.trim() && !description.trim() && !url.trim()
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    // Mirror the server's validation locally so its human-readable messages
+    // stay on the server and anything that reaches the catch below is an
+    // infrastructure failure, not something to echo verbatim.
+    if (url.trim() && !safeHref(url.trim())) {
+      setError('The link must be an http(s) URL.')
+      return
+    }
+    setPending(true)
+    setError(null)
+    try {
+      await submitVenueClaim({ data: { did, name, description, url } })
+      // The loader refetch is what updates both the page header and this
+      // form's initialPresence-derived labels; the field states are synced
+      // to the trimmed values the server stored.
+      await router.invalidate()
+      setName(name.trim())
+      setDescription(description.trim())
+      setUrl(url.trim())
+      setEditing(false)
+    } catch {
+      setError('Could not save your venue page. Try again.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function cancel() {
+    // Discard typed-but-unsaved edits; otherwise they silently reappear the
+    // next time the editor opens and can be saved by accident.
+    setName(initialPresence?.name ?? '')
+    setDescription(initialPresence?.description ?? '')
+    setUrl(initialPresence?.url ?? '')
+    setError(null)
+    setEditing(false)
+  }
+
+  if (!editing) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 p-3">
+        <BadgeCheck className="size-4 text-muted-foreground" aria-hidden />
+        <span className="text-sm text-muted-foreground">
+          {claimed
+            ? 'This is your venue — you manage this page.'
+            : 'This is your account. Claim this page to introduce your venue.'}
+        </span>
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+          {claimed ? 'Edit venue page' : 'Claim this venue'}
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <form
+      onSubmit={save}
+      className="flex max-w-md flex-col gap-3 rounded-lg border border-border/60 p-4"
+    >
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">Venue name</span>
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={PRESENCE_FIELD_MAX.name}
+          placeholder="How the venue presents itself"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">About</span>
+        <Textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={PRESENCE_FIELD_MAX.description}
+          rows={3}
+          placeholder="A short introduction"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">Link</span>
+        <Input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          maxLength={PRESENCE_FIELD_MAX.url}
+          placeholder="https://…"
+          inputMode="url"
+        />
+      </label>
+      <div className="flex items-center gap-2">
+        {/* An all-blank claim is rejected server-side (it would un-claim the
+            page); disabling here explains that before a round trip. */}
+        <Button size="sm" type="submit" disabled={pending || allBlank}>
+          {claimed ? 'Save' : 'Claim venue'}
+        </Button>
+        <Button
+          size="sm"
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={cancel}
+        >
+          Cancel
+        </Button>
+        {allBlank ? (
+          <span className="text-sm text-muted-foreground">
+            Add a name, about, or link.
+          </span>
+        ) : null}
+      </div>
+      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+    </form>
+  )
+}

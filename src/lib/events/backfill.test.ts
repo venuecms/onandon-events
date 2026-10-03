@@ -12,9 +12,15 @@ import type { FetchLike } from './backfill'
 import {
   addKnownRepo,
   getRepoSyncTimes,
+  getVenuePresence,
   loadAllEvents,
   markRepoSynced,
+  setVenuePresence,
 } from './store'
+import {
+  VENUE_PROFILE_COLLECTION,
+  VENUE_PROFILE_RKEY,
+} from '#/lib/venues/types'
 
 const DID = 'did:plc:venue123'
 const PDS = 'https://pds.example.com'
@@ -92,6 +98,26 @@ function makeFetch(config: {
           value: r.value,
         })),
       })
+    }
+    if (url.includes('com.atproto.repo.getRecord')) {
+      const u = new URL(url)
+      const collection = u.searchParams.get('collection') ?? ''
+      const rkey = u.searchParams.get('rkey') ?? ''
+      const did = u.searchParams.get('repo') ?? DID
+      const rec = config.records?.[collection]?.find((r) => r.rkey === rkey)
+      if (rec) {
+        return jsonRes({
+          uri: `at://${did}/${collection}/${rkey}`,
+          cid: `cid-${rkey}`,
+          value: rec.value,
+        })
+      }
+      // The RecordNotFound shape a reference PDS returns for a missing record.
+      return jsonRes(
+        { error: 'RecordNotFound', message: 'Could not locate record' },
+        false,
+        400,
+      )
     }
     return jsonRes({}, false, 404)
   }
@@ -387,6 +413,99 @@ describe('backfillRepo', () => {
     expect(res.complete).toBe(false)
     expect(res.events).toBe(0)
     expect(await loadAllEvents()).toHaveLength(0)
+  })
+})
+
+describe('backfillRepo presence heal (VEN-843)', () => {
+  const baseDeps = {
+    plcDirectoryUrl: PLC,
+    appViewUrl: APPVIEW,
+    eventCollections: ['community.lexicon.calendar.event'],
+    cutoffMs: 0,
+  }
+
+  it('mirrors a presence record the firehose never carried', async () => {
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        [VENUE_PROFILE_COLLECTION]: [
+          {
+            rkey: VENUE_PROFILE_RKEY,
+            value: {
+              $type: VENUE_PROFILE_COLLECTION,
+              name: 'Höjden',
+              url: 'https://hojden.example',
+              createdAt: '2026-09-01T00:00:00Z',
+            },
+          },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(res.presence).toBe('synced')
+    expect(res.complete).toBe(true)
+    // The mirror holds the raw record JSON, exactly like the jetstream path.
+    const raw = await getVenuePresence(DID)
+    expect(raw).not.toBeNull()
+    expect(JSON.parse(raw as string).name).toBe('Höjden')
+  })
+
+  it('leaves an existing mirror alone when the walk finds no record — deletes are the firehose’s job', async () => {
+    await setVenuePresence(DID, JSON.stringify({ name: 'Claimed Venue' }))
+    const { fetchFn } = makeFetch({ pdsByDid: { [DID]: PDS } })
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(res.presence).toBe('absent')
+    expect(res.complete).toBe(true)
+    // Upsert-only: a lagging PDS or a sweep racing a fresh claim must never
+    // be able to erase a live claim.
+    const raw = await getVenuePresence(DID)
+    expect(JSON.parse(raw as string).name).toBe('Claimed Venue')
+  })
+
+  it('a failed presence read keeps the mirror and does not poison the sync stamp', async () => {
+    await setVenuePresence(DID, JSON.stringify({ name: 'Kept Venue' }))
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        'community.lexicon.calendar.event': [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+      },
+    })
+    const failing: FetchLike = async (url) =>
+      url.includes(VENUE_PROFILE_COLLECTION)
+        ? jsonRes({}, false, 500)
+        : fetchFn(url)
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn: failing })
+    expect(res.presence).toBe('failed')
+    // The event walks succeeded in full; a flaky presence read must not
+    // demote the repo to the failure-retry horizon.
+    expect(res.complete).toBe(true)
+    expect(res.events).toBe(1)
+    const raw = await getVenuePresence(DID)
+    expect(JSON.parse(raw as string).name).toBe('Kept Venue')
+  })
+
+  it('refuses to mirror an oversized third-party record', async () => {
+    // Claims through this app are field-capped, but the heal reads arbitrary
+    // repos; a multi-KB record must not reach the shared presence hash.
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        [VENUE_PROFILE_COLLECTION]: [
+          {
+            rkey: VENUE_PROFILE_RKEY,
+            value: { name: 'Hostile', description: 'x'.repeat(20_000) },
+          },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(res.presence).toBe('failed')
+    expect(await getVenuePresence(DID)).toBeNull()
   })
 })
 

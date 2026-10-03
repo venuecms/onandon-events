@@ -1,7 +1,10 @@
-import { isObject, paginateXrpc, timedFetch } from './backfill'
+import '@tanstack/react-start/server-only'
+import { isObject } from '#/lib/utils'
+import { paginateXrpc, timedFetch } from './backfill'
 import type { FetchLike } from './backfill'
 import { envNumber, eventCollections } from './parse'
 import { addKnownRepos, getMeta, setMeta } from './store'
+import { VENUE_PROFILE_COLLECTION } from '#/lib/venues/types'
 
 // Network-wide repo discovery. The relay indexes which repos hold records of a
 // given collection (com.atproto.sync.listReposByCollection), so we can find
@@ -62,7 +65,15 @@ export async function discoverRepos(
 ): Promise<{ discovered: number; failed: boolean }> {
   const fetchFn = deps.fetchFn ?? timedFetch
   const relayUrl = deps.relayUrl ?? DEFAULT_RELAY
-  const collections = deps.collections ?? eventCollections()
+  // The presence collection rides along on every sweep (VEN-843): a venue
+  // that claimed its page while the app was down and has never published an
+  // event appears in no event-collection walk, so without this leg the
+  // backfill sweep would never visit it and its presence mirror could not
+  // heal. The Set guards against the collection also appearing in
+  // JETSTREAM_COLLECTIONS, which would double the relay walk.
+  const collections = [
+    ...new Set([...(deps.collections ?? eventCollections()), VENUE_PROFILE_COLLECTION]),
+  ]
   const maxPages = deps.maxPages ?? DEFAULT_MAX_PAGES
   const register = deps.addKnownReposFn ?? addKnownRepos
 
@@ -70,14 +81,18 @@ export async function discoverRepos(
   // discovery sits on the cold first-paint path and sequential walks would sum
   // their latencies.
   const walks = await Promise.all(
-    collections.map((collection) =>
-      listReposByCollection(collection, fetchFn, relayUrl, maxPages),
-    ),
+    collections.map(async (collection) => ({
+      collection,
+      ...(await listReposByCollection(collection, fetchFn, relayUrl, maxPages)),
+    })),
   )
   const seen = new Set<string>()
   let anyFailed = false
-  for (const { dids, failed } of walks) {
-    if (failed) anyFailed = true
+  for (const { collection, dids, failed } of walks) {
+    // The presence leg never gates the cadence stamp: relays have no duty to
+    // index an app-private NSID, and one permanently failing walk would
+    // otherwise collapse the discovery interval into every page view.
+    if (failed && collection !== VENUE_PROFILE_COLLECTION) anyFailed = true
     for (const did of dids) seen.add(did)
   }
   if (seen.size > 0) {

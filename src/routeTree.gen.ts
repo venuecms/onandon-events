@@ -10,7 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as FeedRouteImport } from './routes/feed'
 import { Route as SearchRouteImport } from './routes/search'
+import { Route as VenuesDidRouteImport } from './routes/venues.$did'
 import { Route as ApiCronReplayRouteImport } from './routes/api/cron/replay'
 import { Route as EventsDidRkeyRouteImport } from './routes/events.$did.$rkey'
 
@@ -19,9 +21,19 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FeedRoute = FeedRouteImport.update({
+  id: '/feed',
+  path: '/feed',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SearchRoute = SearchRouteImport.update({
   id: '/search',
   path: '/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VenuesDidRoute = VenuesDidRouteImport.update({
+  id: '/venues/$did',
+  path: '/venues/$did',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCronReplayRoute = ApiCronReplayRouteImport.update({
@@ -37,34 +49,61 @@ const EventsDidRkeyRoute = EventsDidRkeyRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/feed': typeof FeedRoute
   '/search': typeof SearchRoute
+  '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/feed': typeof FeedRoute
   '/search': typeof SearchRoute
+  '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/feed': typeof FeedRoute
   '/search': typeof SearchRoute
+  '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
+  fullPaths:
+    | '/'
+    | '/feed'
+    | '/search'
+    | '/venues/$did'
+    | '/api/cron/replay'
+    | '/events/$did/$rkey'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
-  id: '__root__' | '/' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
+  to:
+    | '/'
+    | '/feed'
+    | '/search'
+    | '/venues/$did'
+    | '/api/cron/replay'
+    | '/events/$did/$rkey'
+  id:
+    | '__root__'
+    | '/'
+    | '/feed'
+    | '/search'
+    | '/venues/$did'
+    | '/api/cron/replay'
+    | '/events/$did/$rkey'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  FeedRoute: typeof FeedRoute
   SearchRoute: typeof SearchRoute
+  VenuesDidRoute: typeof VenuesDidRoute
   ApiCronReplayRoute: typeof ApiCronReplayRoute
   EventsDidRkeyRoute: typeof EventsDidRkeyRoute
 }
@@ -78,11 +117,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/feed': {
+      id: '/feed'
+      path: '/feed'
+      fullPath: '/feed'
+      preLoaderRoute: typeof FeedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/search': {
       id: '/search'
       path: '/search'
       fullPath: '/search'
       preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/venues/$did': {
+      id: '/venues/$did'
+      path: '/venues/$did'
+      fullPath: '/venues/$did'
+      preLoaderRoute: typeof VenuesDidRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/cron/replay': {
@@ -104,7 +157,9 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  FeedRoute: FeedRoute,
   SearchRoute: SearchRoute,
+  VenuesDidRoute: VenuesDidRoute,
   ApiCronReplayRoute: ApiCronReplayRoute,
   EventsDidRkeyRoute: EventsDidRkeyRoute,
 }

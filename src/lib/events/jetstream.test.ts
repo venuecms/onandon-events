@@ -21,6 +21,12 @@ function writers() {
     deleteEvent: vi.fn<CommitWriters['deleteEvent']>(async () => undefined),
     upsertExtras: vi.fn<CommitWriters['upsertExtras']>(async () => undefined),
     deleteExtras: vi.fn<CommitWriters['deleteExtras']>(async () => undefined),
+    setVenuePresence: vi.fn<CommitWriters['setVenuePresence']>(
+      async () => undefined,
+    ),
+    deleteVenuePresence: vi.fn<CommitWriters['deleteVenuePresence']>(
+      async () => undefined,
+    ),
     rememberRepo: vi.fn<CommitWriters['rememberRepo']>(),
   }
 }
@@ -251,5 +257,58 @@ describe('computeReplayCursorMs', () => {
 
   it('never returns a cursor in the future', () => {
     expect(computeReplayCursorMs(NOW + 5 * DAY, NOW, 7, 30)).toBe(NOW)
+  })
+})
+
+describe('applyCommit venue presence', () => {
+  const PROFILE = 'events.atoll.venue.profile'
+
+  it('mirrors a presence create/update at the self rkey', async () => {
+    const w = writers()
+    const record = {
+      $type: PROFILE,
+      name: 'OHM',
+      createdAt: '2026-10-01T00:00:00Z',
+    }
+    await applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: PROFILE,
+        rkey: 'self',
+        record,
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.rememberRepo).toHaveBeenCalledWith(DID)
+    expect(w.setVenuePresence).toHaveBeenCalledWith(DID, JSON.stringify(record))
+    expect(w.upsertEvent).not.toHaveBeenCalled()
+  })
+
+  it('removes the mirror when the presence record is deleted', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({ operation: 'delete', collection: PROFILE, rkey: 'self' }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.deleteVenuePresence).toHaveBeenCalledWith(DID)
+    expect(w.setVenuePresence).not.toHaveBeenCalled()
+  })
+
+  it('ignores presence-collection records at other rkeys', async () => {
+    const w = writers()
+    const p = applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: PROFILE,
+        rkey: 'other',
+        record: { name: 'X' },
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(p).toBeNull()
+    expect(w.setVenuePresence).not.toHaveBeenCalled()
   })
 })

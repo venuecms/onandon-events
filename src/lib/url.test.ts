@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { safeHref } from './url'
+import { isDid, safeHref } from './url'
 
 describe('safeHref', () => {
   it('allows http and https URLs', () => {
@@ -21,5 +21,19 @@ describe('safeHref', () => {
     expect(safeHref(null)).toBeUndefined()
     expect(safeHref('')).toBeUndefined()
     expect(safeHref('not a url')).toBeUndefined()
+  })
+})
+
+describe('isDid', () => {
+  it('accepts the DID shapes the app stores and links', () => {
+    expect(isDid('did:plc:abc123xyz')).toBe(true)
+    expect(isDid('did:web:example.com')).toBe(true)
+  })
+
+  it('rejects junk params and separator smuggling', () => {
+    expect(isDid('ohm')).toBe(false)
+    expect(isDid('did:')).toBe(false)
+    expect(isDid('did:plc:abc/def')).toBe(false)
+    expect(isDid('did:plc:abc%2Fdef')).toBe(false)
   })
 })

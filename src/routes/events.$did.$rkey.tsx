@@ -10,24 +10,29 @@ import {
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
 import { RsvpButtons } from '#/components/rsvp-buttons'
-import { safeHref } from '#/lib/url'
+import { CurationButtons } from '#/components/curation-buttons'
+import { isDid, safeHref } from '#/lib/url'
 import { fetchEvent } from '#/lib/events/functions'
 import { fetchViewerRsvp } from '#/lib/rsvp/functions'
+import { fetchViewerCuration } from '#/lib/curation/functions'
 import type { EventLocation } from '#/lib/events/types'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params }) => {
-    const signedOut = { signedIn: false, status: null } as const
-    const [event, rsvp] = await Promise.all([
-      fetchEvent({ data: { did: params.did, rkey: params.rkey } }),
-      // Viewer RSVP state is decoration; its failure must not take the
-      // public event page down.
-      fetchViewerRsvp({ data: { did: params.did, rkey: params.rkey } }).catch(
-        () => signedOut,
+    const ref = { did: params.did, rkey: params.rkey }
+    const [event, rsvp, curation] = await Promise.all([
+      fetchEvent({ data: ref }),
+      // Viewer RSVP/curation state is decoration; its failure must not take
+      // the public event page down.
+      fetchViewerRsvp({ data: ref }).catch(
+        () => ({ signedIn: false, status: null }) as const,
+      ),
+      fetchViewerCuration({ data: ref }).catch(
+        () => ({ signedIn: false, saved: false, following: false }) as const,
       ),
     ])
     if (!event) throw notFound()
-    return { event, rsvp }
+    return { event, rsvp, curation }
   },
   component: EventDetail,
 })
@@ -39,7 +44,7 @@ function fullLocation(l: EventLocation): string {
 }
 
 function EventDetail() {
-  const { event, rsvp } = Route.useLoaderData()
+  const { event, rsvp, curation } = Route.useLoaderData()
   const timeZone = useViewerTimeZone()
   // Already ordered by toArtists() at ingestion time.
   const artists = event.artists ?? []
@@ -79,7 +84,31 @@ function EventDetail() {
           </p>
         ) : null}
         <div className="flex flex-col gap-1">
-          {venueName ? (
+          {/* The venue route 404s DIDs that fail the shared isDid charset
+              gate (e.g. percent-encoded did:web), so those render as plain
+              text instead of a guaranteed dead link. */}
+          {isDid(event.did) ? (
+            venueName ? (
+              <Link
+                to="/venues/$did"
+                params={{ did: event.did }}
+                className={cn(
+                  'self-start font-display text-lg font-semibold underline-offset-4 transition hover:underline',
+                  venueAccentClass(venueName),
+                )}
+              >
+                {venueName}
+              </Link>
+            ) : (
+              <Link
+                to="/venues/$did"
+                params={{ did: event.did }}
+                className="self-start text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
+              >
+                Venue page
+              </Link>
+            )
+          ) : venueName ? (
             <p
               className={cn(
                 'font-display text-lg font-semibold',
@@ -98,13 +127,19 @@ function EventDetail() {
             ) : null
           })}
         </div>
-        {/* Keyed so RSVP state can't leak across param-only navigations,
-            where the router reuses the component instance. */}
+        {/* Keyed so RSVP/curation state can't leak across param-only
+            navigations, where the router reuses the component instance. */}
         <RsvpButtons
           key={event.uri}
           did={event.did}
           rkey={event.rkey}
           initial={rsvp}
+        />
+        <CurationButtons
+          key={`curation-${event.uri}`}
+          did={event.did}
+          rkey={event.rkey}
+          initial={curation}
         />
       </header>
 

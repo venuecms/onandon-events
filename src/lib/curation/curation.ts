@@ -1,0 +1,205 @@
+import { isObject } from '#/lib/utils'
+import { rkeyFromUri } from '#/lib/events/backfill'
+import { parseAtUri } from '#/lib/events/parse'
+import type { AtprotoSession } from '#/lib/auth/session'
+import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from './types'
+import type { BookmarkRecord, FollowRecord } from './types'
+
+// Same availability trade as the RSVP module: "one record per subject" is an
+// application invariant, so finding it means scanning the viewer's collection.
+// The page cap bounds a pathological repo; past it an existing record is
+// invisible and a toggle may duplicate rather than rewrite.
+const PAGE_LIMIT = 100
+const MAX_PAGES = 50
+
+// Walk every page of one of the viewer's collections, yielding each record's
+// (rkey, subject). Records whose subject isn't a string are skipped — another
+// app's shape — but a matching subject always wins regardless of other fields.
+async function* subjectEntries(
+  session: AtprotoSession,
+  collection: string,
+): AsyncGenerator<{ rkey: string; subject: string }> {
+  let cursor: string | undefined
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const res = await session.listRecords({
+      collection,
+      limit: PAGE_LIMIT,
+      cursor,
+    })
+    for (const rec of res.records) {
+      const subject = isObject(rec.value) ? rec.value.subject : undefined
+      if (typeof subject !== 'string') continue
+      const rkey = rkeyFromUri(rec.uri)
+      if (!rkey) continue
+      yield { rkey, subject }
+    }
+    cursor = res.cursor
+    if (!cursor || res.records.length === 0) break
+  }
+}
+
+// Rkeys of every record whose subject the matcher accepts, collected before
+// any mutation so deletes can't invalidate pagination cursors mid-walk.
+async function matchingRkeys(
+  session: AtprotoSession,
+  collection: string,
+  matches: (subject: string) => boolean,
+): Promise<string[]> {
+  const rkeys: string[] = []
+  for await (const entry of subjectEntries(session, collection)) {
+    if (matches(entry.subject)) rkeys.push(entry.rkey)
+  }
+  return rkeys
+}
+
+async function deleteAll(
+  session: AtprotoSession,
+  collection: string,
+  rkeys: string[],
+): Promise<void> {
+  await Promise.all(
+    rkeys.map((rkey) => session.deleteRecord({ collection, rkey })),
+  )
+}
+
+// Bookmarks are matched by the (did, rkey) of their subject, not the exact
+// uri: the app addresses an event by (did, rkey) across every ingested
+// collection (see lookupEvent), and an exact-uri match would both miss a
+// bookmark saved under another collection variant of the same record and tie
+// deletability to the JETSTREAM_COLLECTIONS value at unsave time.
+function bookmarkMatcher(
+  did: string,
+  rkey: string,
+): (subject: string) => boolean {
+  return (subject) => {
+    const ref = parseAtUri(subject)
+    return ref !== null && ref.did === did && ref.rkey === rkey
+  }
+}
+
+export function buildBookmarkRecord(
+  subject: string,
+  createdAt: string,
+): BookmarkRecord {
+  return { $type: BOOKMARK_COLLECTION, subject, createdAt }
+}
+
+export function buildFollowRecord(
+  subject: string,
+  createdAt: string,
+): FollowRecord {
+  return { $type: FOLLOW_COLLECTION, subject, createdAt }
+}
+
+export async function isEventSaved(
+  session: AtprotoSession,
+  did: string,
+  rkey: string,
+): Promise<boolean> {
+  const rkeys = await matchingRkeys(
+    session,
+    BOOKMARK_COLLECTION,
+    bookmarkMatcher(did, rkey),
+  )
+  return rkeys.length > 0
+}
+
+// Idempotent: creates the bookmark only when no bookmark for the event (by
+// did/rkey identity) exists yet, so a double-save can't duplicate.
+export async function saveEvent(
+  session: AtprotoSession,
+  eventUri: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const ref = parseAtUri(eventUri)
+  const existing = await matchingRkeys(
+    session,
+    BOOKMARK_COLLECTION,
+    ref ? bookmarkMatcher(ref.did, ref.rkey) : (s) => s === eventUri,
+  )
+  if (existing.length > 0) return
+  await session.createRecord({
+    collection: BOOKMARK_COLLECTION,
+    record: buildBookmarkRecord(eventUri, now.toISOString()),
+  })
+}
+
+// Deletes every bookmark for the event, including duplicates written by
+// concurrent saves. No store lookup is involved, so unsave keeps working
+// after the event ages out of the event store.
+export async function unsaveEvent(
+  session: AtprotoSession,
+  did: string,
+  rkey: string,
+): Promise<void> {
+  const rkeys = await matchingRkeys(
+    session,
+    BOOKMARK_COLLECTION,
+    bookmarkMatcher(did, rkey),
+  )
+  await deleteAll(session, BOOKMARK_COLLECTION, rkeys)
+}
+
+export async function isVenueFollowed(
+  session: AtprotoSession,
+  venueDid: string,
+): Promise<boolean> {
+  const rkeys = await matchingRkeys(
+    session,
+    FOLLOW_COLLECTION,
+    (subject) => subject === venueDid,
+  )
+  return rkeys.length > 0
+}
+
+export async function setVenueFollowed(
+  session: AtprotoSession,
+  venueDid: string,
+  following: boolean,
+  now: Date = new Date(),
+): Promise<void> {
+  const existing = await matchingRkeys(
+    session,
+    FOLLOW_COLLECTION,
+    (subject) => subject === venueDid,
+  )
+  if (following) {
+    if (existing.length === 0) {
+      await session.createRecord({
+        collection: FOLLOW_COLLECTION,
+        record: buildFollowRecord(venueDid, now.toISOString()),
+      })
+    }
+    return
+  }
+  // Every match is deleted: two devices following concurrently each write a
+  // record, and an unfollow that removes only one leaves the venue stuck in
+  // the feed until the viewer unfollows once per duplicate.
+  await deleteAll(session, FOLLOW_COLLECTION, existing)
+}
+
+async function listSubjects(
+  session: AtprotoSession,
+  collection: string,
+): Promise<string[]> {
+  const subjects: string[] = []
+  for await (const entry of subjectEntries(session, collection)) {
+    subjects.push(entry.subject)
+  }
+  return subjects
+}
+
+// The viewer's saved subjects may include bookmarks to non-event URIs written
+// by other bookmark clients; callers intersect with the event store, so those
+// fall out naturally.
+export async function listSavedUris(
+  session: AtprotoSession,
+): Promise<string[]> {
+  return listSubjects(session, BOOKMARK_COLLECTION)
+}
+
+export async function listFollowedDids(
+  session: AtprotoSession,
+): Promise<string[]> {
+  return listSubjects(session, FOLLOW_COLLECTION)
+}

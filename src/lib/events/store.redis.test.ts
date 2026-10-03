@@ -173,3 +173,33 @@ describe('known repos and sync stamps (redis path)', () => {
     ])
   })
 })
+
+describe('per-did event lookup (redis path)', () => {
+  it('narrows by uri prefix without loading other repos', async () => {
+    await store.upsertEvent(makeEvent())
+    await store.upsertEvent(
+      makeEvent({
+        uri: 'at://did:plc:other/community.lexicon.calendar.event/rk2',
+        did: 'did:plc:other',
+        rkey: 'rk2',
+        name: 'Other venue',
+      }),
+    )
+    await store.upsertExtras(EVENT_URI, [KALI])
+    const events = await store.loadEventsByDid('did:plc:test')
+    expect(events.map((e) => e.uri)).toEqual([EVENT_URI])
+    // Extras join still applies on the narrowed path.
+    expect(events[0].artists).toEqual([KALI])
+    expect(await store.loadEventsByDid('did:plc:nobody')).toEqual([])
+    expect(await store.loadEventsByDid('  ')).toEqual([])
+  })
+})
+
+describe('venue presence mirror (redis path)', () => {
+  it('writes, reads, and deletes the per-did hash field', async () => {
+    await store.setVenuePresence('did:plc:test', '{"name":"OHM"}')
+    expect(await store.getVenuePresence('did:plc:test')).toBe('{"name":"OHM"}')
+    await store.deleteVenuePresence('did:plc:test')
+    expect(await store.getVenuePresence('did:plc:test')).toBeNull()
+  })
+})

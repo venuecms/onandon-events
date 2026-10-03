@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { collectFacets, filterEvents } from './filter'
+import {
+  collectFacetOptions,
+  collectModes,
+  filterEvents,
+  toEventFilters,
+} from './filter'
 import type { VenueEvent } from './types'
 
 function makeEvent(overrides: Partial<VenueEvent>): VenueEvent {
@@ -98,24 +103,65 @@ describe('filterEvents', () => {
   })
 })
 
-describe('collectFacets', () => {
-  it('collects artists and location names, localities, and countries', () => {
-    const facets = collectFacets(all)
-    expect(facets.artists).toEqual(['Ellen Arkbro', 'Kali Malone'])
-    expect(facets.locations).toContain('Berghain')
-    expect(facets.locations).toContain('Berlin')
-    expect(facets.locations).toContain('SE')
-    expect(facets.modes).toEqual(['virtual'])
-    expect(facets.tags).toEqual(['drone'])
+describe('collectFacetOptions', () => {
+  it('collects the same location fields the location filter matches', () => {
+    const options = collectFacetOptions(all, 'location', '', 10)
+    const values = options.map((o) => o.value)
+    expect(values).toContain('Berghain')
+    expect(values).toContain('Berlin')
+    expect(values).toContain('SE')
+    expect(options.find((o) => o.value === 'Berlin')?.count).toBe(1)
+    // locationText includes region, so the picker can offer it too.
+    const withRegion = makeEvent({
+      rkey: 'reg',
+      locations: [{ locality: 'Graz', region: 'Styria' }],
+    })
+    expect(
+      collectFacetOptions([withRegion], 'location', 'styr', 10).map(
+        (o) => o.value,
+      ),
+    ).toEqual(['Styria'])
   })
 
-  it('collects cities with coordinates for the geo picker', () => {
-    const facets = collectFacets(all)
+  it('narrows by type-ahead query with prefix semantics', () => {
+    expect(
+      collectFacetOptions(all, 'artist', 'kali', 10).map((o) => o.value),
+    ).toEqual(['Kali Malone'])
+    expect(
+      collectFacetOptions(all, 'artist', 'malo', 10).map((o) => o.value),
+    ).toEqual(['Kali Malone'])
+    expect(collectFacetOptions(all, 'artist', 'alone', 10)).toEqual([])
+  })
+
+  it('matches queries typed without diacritics', () => {
+    const malmo = makeEvent({
+      rkey: 'malmo',
+      locations: [{ locality: 'Malmö', country: 'SE' }],
+    })
+    expect(
+      collectFacetOptions([malmo], 'location', 'malmo', 10).map((o) => o.value),
+    ).toEqual(['Malmö'])
+  })
+
+  it('ranks by frequency, bounds to the limit, and dedupes case-insensitively', () => {
+    const events = [
+      makeEvent({ rkey: 'a', tags: ['Techno', 'drone'] }),
+      makeEvent({ rkey: 'b', tags: ['techno'] }),
+      makeEvent({ rkey: 'c', tags: ['techno', 'ambient'] }),
+    ]
+    const options = collectFacetOptions(events, 'tag', '', 2)
+    expect(options).toEqual([
+      { value: 'Techno', count: 3 },
+      { value: 'ambient', count: 1 },
+    ])
+  })
+
+  it('collects cities with event-level coordinate fallback', () => {
     // Berlin's coordinates live in a separate location entry from its
     // locality; the facet pairs them at the event level.
-    expect(facets.cities).toEqual([
-      { name: 'Berlin', lat: 52.52, lng: 13.405 },
-      { name: 'Stockholm', lat: 59.315, lng: 18.032 },
+    expect(collectFacetOptions(all, 'city', '', 10)).toEqual([
+      { value: 'Berlin', count: 1, lat: 52.52, lng: 13.405 },
+      { value: 'Stockholm', count: 1, lat: 59.315, lng: 18.032 },
     ])
   })
 
@@ -127,10 +173,11 @@ describe('collectFacets', () => {
         { locality: 'Berlin', latitude: '52.50', longitude: '13.40' },
       ],
     })
-    const facets = collectFacets([berlin, second])
-    expect(facets.cities).toHaveLength(1)
-    expect(facets.cities[0].lat).toBeCloseTo(52.51)
-    expect(facets.cities[0].lng).toBeCloseTo(13.4025)
+    const [city] = collectFacetOptions([berlin, second], 'city', 'berl', 10)
+    expect(city.value).toBe('Berlin')
+    expect(city.count).toBe(2)
+    expect(city.lat).toBeCloseTo(52.51)
+    expect(city.lng).toBeCloseTo(13.4025)
   })
 
   it('skips cities without any coordinates', () => {
@@ -138,6 +185,52 @@ describe('collectFacets', () => {
       rkey: 'nw',
       locations: [{ locality: 'Nowhere' }],
     })
-    expect(collectFacets([nowhere]).cities).toEqual([])
+    expect(collectFacetOptions([nowhere], 'city', '', 10)).toEqual([])
+  })
+})
+
+describe('collectModes', () => {
+  it('collects the distinct modes', () => {
+    expect(collectModes(all)).toEqual(['virtual'])
+  })
+})
+
+describe('toEventFilters', () => {
+  it('passes through trimmed string params', () => {
+    expect(
+      toEventFilters({
+        q: ' techno ',
+        location: 'Berlin',
+        tag: 'music',
+        city: ' Malmö ',
+      }),
+    ).toEqual({
+      q: 'techno',
+      location: 'Berlin',
+      mode: undefined,
+      tag: 'music',
+      artist: undefined,
+      lat: undefined,
+      lng: undefined,
+      radius: undefined,
+      city: 'Malmö',
+    })
+  })
+
+  it('drops non-string and empty params', () => {
+    const out = toEventFilters({
+      q: 42,
+      location: '',
+      mode: '   ',
+      tag: null,
+      artist: ['x'],
+      lat: '52.5',
+    })
+    expect(out.q).toBeUndefined()
+    expect(out.location).toBeUndefined()
+    expect(out.mode).toBeUndefined()
+    expect(out.tag).toBeUndefined()
+    expect(out.artist).toBeUndefined()
+    expect(out.lat).toBe('52.5')
   })
 })

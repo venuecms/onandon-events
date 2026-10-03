@@ -6,3 +6,11 @@ export function cleanParam(value: unknown): string | undefined {
   const v = value.trim()
   return v && v !== 'all' ? v : undefined
 }
+
+// Numeric companion to cleanParam: a user-supplied value coerced to a finite
+// number, or undefined when absent or unparseable.
+export function numberParam(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}

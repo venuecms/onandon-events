@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import WebSocket from 'ws'
 import type { EventFilters, VenueEvent } from './types'
 import {
@@ -14,20 +15,28 @@ import {
 } from './parse'
 import { backfillDueRepos, registerSeedDids } from './backfill'
 import { discoverReposIfDue } from './discovery'
+import { compareEventsForFeed } from './page'
 import {
   addKnownRepo,
   countEvents,
   deleteEvent,
   deleteExtras,
+  deleteVenuePresence,
   getMeta,
   loadAllEvents,
+  loadEventsByDid,
   loadEventsByTag,
   searchEvents,
   setMeta,
+  setVenuePresence,
   trimStore,
   upsertEvent,
   upsertExtras,
 } from './store'
+import {
+  VENUE_PROFILE_COLLECTION,
+  VENUE_PROFILE_RKEY,
+} from '#/lib/venues/types'
 
 const COLLECTIONS = eventCollections()
 const COLLECTION_SET = new Set(COLLECTIONS)
@@ -132,6 +141,8 @@ export type CommitWriters = {
   deleteEvent: typeof deleteEvent
   upsertExtras: typeof upsertExtras
   deleteExtras: typeof deleteExtras
+  setVenuePresence: typeof setVenuePresence
+  deleteVenuePresence: typeof deleteVenuePresence
   rememberRepo: (did: string) => void
 }
 
@@ -140,6 +151,8 @@ const storeWriters: CommitWriters = {
   deleteEvent,
   upsertExtras,
   deleteExtras,
+  setVenuePresence,
+  deleteVenuePresence,
   rememberRepo,
 }
 
@@ -157,6 +170,23 @@ export function applyCommit(
   if (msg.kind !== 'commit') return null
   const c = msg.commit
   if (!c || !c.collection || !msg.did || !c.rkey) return null
+
+  // Venue presence records flow through the same firehose, so the public
+  // mirror self-heals: edits and deletes made from any atproto client land
+  // here, and the claim-time write in submitVenueClaim is just the
+  // read-your-writes fast path. Only the fixed self rkey is a presence.
+  if (c.collection === VENUE_PROFILE_COLLECTION) {
+    if (c.rkey !== VENUE_PROFILE_RKEY) return null
+    writers.rememberRepo(msg.did)
+    if (c.operation === 'delete') {
+      return writers.deleteVenuePresence(msg.did)
+    }
+    if (c.operation === 'create' || c.operation === 'update') {
+      return writers.setVenuePresence(msg.did, JSON.stringify(c.record ?? {}))
+    }
+    return null
+  }
+
   const isExtras = c.collection === EXTRAS_COLLECTION
   if (!isExtras && !eventCollections.has(c.collection)) return null
 
@@ -231,7 +261,7 @@ async function awaitWithBudget(
 }
 
 function buildUrl(cursorUs: number): string {
-  const params = [...COLLECTIONS, EXTRAS_COLLECTION]
+  const params = [...COLLECTIONS, EXTRAS_COLLECTION, VENUE_PROFILE_COLLECTION]
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
     .join('&')
   return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`
@@ -332,18 +362,13 @@ function replay(): Promise<void> {
   return promise
 }
 
-function sortByStart(a: VenueEvent, b: VenueEvent) {
-  const now = Date.now()
-  const at = a.startsAt
-    ? new Date(a.startsAt).getTime()
-    : Number.POSITIVE_INFINITY
-  const bt = b.startsAt
-    ? new Date(b.startsAt).getTime()
-    : Number.POSITIVE_INFINITY
-  const aUpcoming = at >= now
-  const bUpcoming = bt >= now
-  if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1
-  return at - bt
+// Canonical feed order, shared with keyset pagination (see page.ts): one
+// `now` per sort so an event can't straddle the upcoming/past boundary
+// mid-sort. Callers that paginate afterwards must pass the same nowMs to
+// paginateEvents, or the cursor keys are derived under a different clock
+// than the order they walk.
+function sortForFeed(events: VenueEvent[], nowMs = Date.now()): VenueEvent[] {
+  return events.sort((a, b) => compareEventsForFeed(a, b, nowMs))
 }
 
 async function ensureFresh(): Promise<void> {
@@ -376,23 +401,33 @@ async function ensureFresh(): Promise<void> {
 export async function getAllEvents(): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await loadAllEvents()
-  return events.sort(sortByStart)
+  return sortForFeed(events)
 }
 
 // Store-side narrowing (text prefix index / tag set) with the same freshness
 // guarantee as getAllEvents; residual filters still run in filterEvents.
 export async function searchStoredEvents(
   filters: EventFilters,
+  nowMs?: number,
 ): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await searchEvents(filters)
-  return events.sort(sortByStart)
+  return sortForFeed(events, nowMs)
 }
 
 export async function getEventsByTag(tag: string): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await loadEventsByTag(tag)
-  return events.sort(sortByStart)
+  return sortForFeed(events)
+}
+
+// One repo's events with the same freshness guarantee — the venue page and
+// the follow gate must not haul the full index out to answer a per-DID
+// question (see loadEventsByDid).
+export async function getEventsByDid(did: string): Promise<VenueEvent[]> {
+  await ensureFresh()
+  const events = await loadEventsByDid(did)
+  return sortForFeed(events)
 }
 
 export async function addLocalEvent(event: VenueEvent): Promise<void> {

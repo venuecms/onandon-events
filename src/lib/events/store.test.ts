@@ -4,7 +4,10 @@ import {
   deleteEvent,
   deleteExtras,
   getKnownRepos,
+  getVenuePresence,
   loadAllEvents,
+  loadEventsByDid,
+  setVenuePresence,
   trimStore,
   upsertEvent,
   upsertExtras,
@@ -136,5 +139,42 @@ describe('known repo registry (memory store)', () => {
     await addKnownRepo('   ')
     const repos = await getKnownRepos()
     expect(repos.sort()).toEqual(['did:plc:a', 'did:plc:b'])
+  })
+})
+
+describe('venue presence mirror (memory store)', () => {
+  it('round-trips the serialized record per did and overwrites on re-claim', async () => {
+    expect(await getVenuePresence('did:plc:venue')).toBeNull()
+    await setVenuePresence('did:plc:venue', '{"name":"OHM"}')
+    await setVenuePresence('did:plc:other', '{"name":"Tresor"}')
+    expect(await getVenuePresence('did:plc:venue')).toBe('{"name":"OHM"}')
+    await setVenuePresence('did:plc:venue', '{"name":"OHM Berlin"}')
+    expect(await getVenuePresence('did:plc:venue')).toBe(
+      '{"name":"OHM Berlin"}',
+    )
+    expect(await getVenuePresence('did:plc:other')).toBe('{"name":"Tresor"}')
+  })
+
+  it('ignores blank dids instead of writing junk keys', async () => {
+    await setVenuePresence('   ', '{"name":"X"}')
+    expect(await getVenuePresence('   ')).toBeNull()
+  })
+})
+
+describe('per-did event lookup (memory store)', () => {
+  it('returns only the did’s events with extras joined', async () => {
+    await upsertEvent(makeEvent())
+    await upsertEvent(
+      makeEvent({
+        uri: 'at://did:plc:other/community.lexicon.calendar.event/rk2',
+        did: 'did:plc:other',
+        rkey: 'rk2',
+      }),
+    )
+    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
+    const events = await loadEventsByDid('did:plc:test')
+    expect(events.map((e) => e.uri)).toEqual([EVENT_URI])
+    expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
+    expect(await loadEventsByDid('did:plc:nobody')).toEqual([])
   })
 })

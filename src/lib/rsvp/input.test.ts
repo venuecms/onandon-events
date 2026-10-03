@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toRsvpInput } from './functions'
+import { toRsvpInput } from './input'
 
 describe('toRsvpInput', () => {
   it('passes through a valid RSVP', () => {

@@ -2,9 +2,9 @@ import { Link } from '@tanstack/react-router'
 import { Button } from '#/components/ui/button'
 
 // Shell nav per App View v0: brand word on the left, flat tab row, account
-// affordance on the right. Tabs whose features are still in flight (For You,
-// Saved, Map) render as muted placeholders instead of dead links.
-const UPCOMING_TABS = ['For You', 'Saved', 'Map'] as const
+// affordance on the right. Tabs whose features are still in flight (Saved,
+// Map) render as muted placeholders instead of dead links.
+const UPCOMING_TABS = ['Saved', 'Map'] as const
 
 export function SiteHeader() {
   return (
@@ -26,6 +26,16 @@ export function SiteHeader() {
             }}
           >
             All Events
+          </Link>
+          <Link
+            to="/feed"
+            className="font-medium text-muted-foreground transition hover:text-foreground"
+            activeProps={{
+              className:
+                'font-medium text-foreground underline decoration-2 underline-offset-8',
+            }}
+          >
+            For You
           </Link>
           {UPCOMING_TABS.map((label) => (
             <span

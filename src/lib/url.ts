@@ -13,3 +13,12 @@ export function safeHref(url: string | undefined | null): string | undefined {
     return undefined
   }
 }
+
+// The one DID shape the app trusts in routes, server-fn input, store keys,
+// and CDN image paths. No '%': a percent-encoded separator must not survive
+// into any of those contexts.
+const SAFE_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:-]+$/
+
+export function isDid(value: string): boolean {
+  return SAFE_DID.test(value)
+}

@@ -16,9 +16,14 @@ import {
   getKnownRepos,
   getRepoSyncTimes,
   markRepoSynced,
+  setVenuePresence,
   upsertEvent,
   upsertExtras,
 } from './store'
+import {
+  VENUE_PROFILE_COLLECTION,
+  VENUE_PROFILE_RKEY,
+} from '#/lib/venues/types'
 
 // Direct-from-PDS backfill. Jetstream only carries a repo's commits while the
 // firehose happens to be replaying them (and drops anything older than its
@@ -64,15 +69,21 @@ export type RepoBackfillResult = {
   // Records parsed fine but fell outside the ingest horizon. Lets a sweep
   // distinguish "repo is empty" from "repo is all history" in cron output.
   skipped: number
-  // True only when every listRecords walk finished without a fetch failure.
-  // A partial read still upserts what it got, but must not be stamped as a
-  // full sync or the missed tail would wait a whole resync window.
+  // True only when every event and extras walk finished without a fetch
+  // failure. A partial read still upserts what it got, but must not be
+  // stamped as a full sync or the missed tail would wait a whole resync
+  // window. The presence heal is deliberately excluded (see backfillRepo).
   complete: boolean
+  // Outcome of the venue-presence heal (policy: see backfillRepo); unset
+  // when the repo never resolved.
+  presence?: 'synced' | 'absent' | 'failed'
   error?: string
 }
 
 const DEFAULT_PLC = process.env.PLC_DIRECTORY_URL ?? 'https://plc.directory'
-const DEFAULT_APPVIEW =
+// Exported so every appview caller (backfill identity resolution, venue
+// profile lookups) reroutes together under ATPROTO_APPVIEW_URL.
+export const DEFAULT_APPVIEW =
   process.env.ATPROTO_APPVIEW_URL ?? 'https://public.api.bsky.app'
 const PAGE_LIMIT = 100
 const DEFAULT_MAX_PAGES = 50
@@ -342,8 +353,63 @@ export async function backfillRepo(
     }
   }
 
+  result.presence = await healVenuePresence(pds, did, fetchFn)
+
   result.complete = !anyFailed
   return result
+}
+
+// A claim written through this app is bounded by PRESENCE_FIELD_MAX, but the
+// heal reads arbitrary third-party repos: an oversized record must not be
+// pumped into the shared presence hash (and from there into every venue-page
+// SSR payload). Legitimate records are well under 2 KB.
+const PRESENCE_MIRROR_MAX_BYTES = 8 * 1024
+
+// Presence heal (VEN-843): jetstream only mirrors events.atoll.venue.profile
+// while it is connected, so a claim published while the app was down never
+// reaches redis until the venue re-saves. The heal is upsert-only: a found
+// self record refreshes the mirror, while absence and failures write nothing
+// — deletes stay the firehose's job, so a stale PLC document, a lagging PDS,
+// or a sweep racing a fresh claim can never erase a live claim. It runs after
+// the record walks and reads right before it writes (one getRecord), keeping
+// the clobber window against a concurrent firehose delete or edit to a single
+// round trip. The outcome stays out of `complete`: a flaky presence read must
+// not demote the repo to the failure-retry horizon and re-walk its whole
+// event history; a missed heal waits for the repo's next resync.
+async function healVenuePresence(
+  pds: string,
+  did: string,
+  fetchFn: FetchLike,
+): Promise<'synced' | 'absent' | 'failed'> {
+  const params = new URLSearchParams({
+    repo: did,
+    collection: VENUE_PROFILE_COLLECTION,
+    rkey: VENUE_PROFILE_RKEY,
+  })
+  let res
+  try {
+    res = await fetchFn(
+      `${pds}/xrpc/com.atproto.repo.getRecord?${params.toString()}`,
+    )
+  } catch {
+    return 'failed'
+  }
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    // A missing record arrives as 400 RecordNotFound from reference PDSes
+    // and as 404 through some proxies. The heal never acts on absence, so
+    // the absent/failed split is advisory and coarse status checks suffice.
+    return res.status === 400 || res.status === 404 ? 'absent' : 'failed'
+  }
+  if (!isObject(body) || !isObject(body.value)) return 'failed'
+  const json = JSON.stringify(body.value)
+  if (json.length > PRESENCE_MIRROR_MAX_BYTES) return 'failed'
+  try {
+    await setVenuePresence(did, json)
+    return 'synced'
+  } catch {
+    return 'failed'
+  }
 }
 
 const BACKFILL_CONCURRENCY = 4

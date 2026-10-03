@@ -3,6 +3,7 @@ import { getSession } from '#/lib/auth/session'
 import { isObject } from '#/lib/utils'
 import { getAllEvents } from '#/lib/events/jetstream'
 import { lookupEvent, toEventRef } from '#/lib/events/lookup'
+import { isKnownVenue } from '#/lib/venues/presence'
 import {
   isEventSaved,
   isVenueFollowed,
@@ -87,9 +88,11 @@ export const submitFollow = createServerFn({ method: 'POST' })
       return { following: false }
     }
     // Server fns are public endpoints: without this gate any string could be
-    // written into the viewer's repo as a permanent follow record.
-    const events = await getAllEvents()
-    if (!events.some((event) => event.did === data.did)) {
+    // written into the viewer's repo as a permanent follow record. The
+    // shared predicate keeps followability and venue-page existence from
+    // ever diverging (VEN-833): a claimed presence counts before the first
+    // event lands.
+    if (!(await isKnownVenue(data.did))) {
       throw new Error('Venue not found')
     }
     await setVenueFollowed(session, data.did, true)

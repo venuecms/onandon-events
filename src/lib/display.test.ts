@@ -8,6 +8,7 @@ import {
   formatDateLine,
   formatTimeRange,
   groupByWhen,
+  whenSections,
   locationLabel,
   tagChipClass,
   venueAccentClass,
@@ -306,5 +307,32 @@ describe('eventCoverCandidates', () => {
       'feed_fullsize',
     )
     expect(covers).toEqual([])
+  })
+})
+
+describe('whenSections', () => {
+  const now = new Date('2026-10-03T12:00:00Z')
+
+  it('renders the canonical section list and drops empty buckets', () => {
+    const sections = whenSections(
+      [
+        event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
+        event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
+        event({ rkey: 'undated' }),
+      ],
+      now,
+      'UTC',
+    )
+    expect(sections.map((s) => s.title)).toEqual([
+      'Today',
+      'Upcoming',
+      'Earlier',
+    ])
+    expect(sections[0].items.map((e) => e.rkey)).toEqual(['today'])
+    expect(sections[1].items.map((e) => e.rkey)).toEqual(['undated'])
+  })
+
+  it('returns no sections for no events', () => {
+    expect(whenSections([], now, 'UTC')).toEqual([])
   })
 })

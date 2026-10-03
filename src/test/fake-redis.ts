@@ -155,6 +155,9 @@ export class FakeRedis {
   async hGet(key: string, field: string): Promise<string | null> {
     return this.hashes.get(key)?.get(field) ?? null
   }
+  async hDel(key: string, field: string): Promise<number> {
+    return this.hashes.get(key)?.delete(field) ? 1 : 0
+  }
   async hGetAll(key: string): Promise<Record<string, string>> {
     return Object.fromEntries(this.hashes.get(key) ?? [])
   }

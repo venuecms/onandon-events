@@ -21,15 +21,22 @@ import {
   countEvents,
   deleteEvent,
   deleteExtras,
+  deleteVenuePresence,
   getMeta,
   loadAllEvents,
+  loadEventsByDid,
   loadEventsByTag,
   searchEvents,
   setMeta,
+  setVenuePresence,
   trimStore,
   upsertEvent,
   upsertExtras,
 } from './store'
+import {
+  VENUE_PROFILE_COLLECTION,
+  VENUE_PROFILE_RKEY,
+} from '#/lib/venues/types'
 
 const COLLECTIONS = eventCollections()
 const COLLECTION_SET = new Set(COLLECTIONS)
@@ -134,6 +141,8 @@ export type CommitWriters = {
   deleteEvent: typeof deleteEvent
   upsertExtras: typeof upsertExtras
   deleteExtras: typeof deleteExtras
+  setVenuePresence: typeof setVenuePresence
+  deleteVenuePresence: typeof deleteVenuePresence
   rememberRepo: (did: string) => void
 }
 
@@ -142,6 +151,8 @@ const storeWriters: CommitWriters = {
   deleteEvent,
   upsertExtras,
   deleteExtras,
+  setVenuePresence,
+  deleteVenuePresence,
   rememberRepo,
 }
 
@@ -159,6 +170,23 @@ export function applyCommit(
   if (msg.kind !== 'commit') return null
   const c = msg.commit
   if (!c || !c.collection || !msg.did || !c.rkey) return null
+
+  // Venue presence records flow through the same firehose, so the public
+  // mirror self-heals: edits and deletes made from any atproto client land
+  // here, and the claim-time write in submitVenueClaim is just the
+  // read-your-writes fast path. Only the fixed self rkey is a presence.
+  if (c.collection === VENUE_PROFILE_COLLECTION) {
+    if (c.rkey !== VENUE_PROFILE_RKEY) return null
+    writers.rememberRepo(msg.did)
+    if (c.operation === 'delete') {
+      return writers.deleteVenuePresence(msg.did)
+    }
+    if (c.operation === 'create' || c.operation === 'update') {
+      return writers.setVenuePresence(msg.did, JSON.stringify(c.record ?? {}))
+    }
+    return null
+  }
+
   const isExtras = c.collection === EXTRAS_COLLECTION
   if (!isExtras && !eventCollections.has(c.collection)) return null
 
@@ -233,7 +261,7 @@ async function awaitWithBudget(
 }
 
 function buildUrl(cursorUs: number): string {
-  const params = [...COLLECTIONS, EXTRAS_COLLECTION]
+  const params = [...COLLECTIONS, EXTRAS_COLLECTION, VENUE_PROFILE_COLLECTION]
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
     .join('&')
   return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`
@@ -390,6 +418,15 @@ export async function searchStoredEvents(
 export async function getEventsByTag(tag: string): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await loadEventsByTag(tag)
+  return sortForFeed(events)
+}
+
+// One repo's events with the same freshness guarantee — the venue page and
+// the follow gate must not haul the full index out to answer a per-DID
+// question (see loadEventsByDid).
+export async function getEventsByDid(did: string): Promise<VenueEvent[]> {
+  await ensureFresh()
+  const events = await loadEventsByDid(did)
   return sortForFeed(events)
 }
 

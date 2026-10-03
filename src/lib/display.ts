@@ -1,4 +1,4 @@
-import { safeHref } from '#/lib/url'
+import { isDid, safeHref } from '#/lib/url'
 import type { EventLocation, VenueEvent } from '#/lib/events/types'
 
 // Presentation helpers for the App View v0 design language: uppercase
@@ -104,6 +104,25 @@ export type WhenGroups = {
   past: VenueEvent[]
 }
 
+export type WhenSection = { title: string; items: VenueEvent[] }
+
+// The canonical section list for every event-grid page (home, feed, venue):
+// fixed titles in fixed order with empty buckets dropped, so a renamed or
+// added bucket can never drift between routes.
+export function whenSections(
+  events: VenueEvent[],
+  now: Date,
+  timeZone?: string,
+): WhenSection[] {
+  const groups = groupByWhen(events, now, timeZone)
+  return [
+    { title: 'Today', items: groups.today },
+    { title: 'This week', items: groups.thisWeek },
+    { title: 'Upcoming', items: groups.later },
+    { title: 'Earlier', items: groups.past },
+  ].filter((s) => s.items.length > 0)
+}
+
 // Buckets by calendar day in the given zone: today, the following 7 days,
 // everything further out (undated events included), and already-started
 // days. Day keys instead of millisecond arithmetic keep DST transitions
@@ -190,8 +209,6 @@ export function venueAccentClass(venue: string): string {
 }
 
 const SAFE_CID = /^[a-z0-9]+$/i
-// No '%': a percent-encoded separator must not survive into the CDN path.
-const SAFE_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:-]+$/
 
 export type ImageVariant = 'feed_thumbnail' | 'feed_fullsize'
 
@@ -206,7 +223,7 @@ export function eventImageUrl(
   variant: ImageVariant = 'feed_fullsize',
 ): string | null {
   const cid = event.image?.cid
-  if (!cid || !SAFE_CID.test(cid) || !SAFE_DID.test(event.did)) return null
+  if (!cid || !SAFE_CID.test(cid) || !isDid(event.did)) return null
   return `https://cdn.bsky.app/img/${variant}/plain/${event.did}/${cid}@jpeg`
 }
 

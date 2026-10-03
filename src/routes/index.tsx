@@ -7,9 +7,9 @@ import {
   SearchIcon,
   XIcon,
 } from 'lucide-react'
-import { EventCard } from '#/components/event-card'
+import { EventSections } from '#/components/event-sections'
 import { FacetCombobox } from '#/components/facet-combobox'
-import { groupByWhen } from '#/lib/display'
+import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
@@ -218,15 +218,10 @@ function Home() {
   // server HTML structurally; the hook flips to the viewer's zone after
   // mount and the sections re-render once with local days.
   const timeZone = useViewerTimeZone()
-  const sections = useMemo(() => {
-    const groups = groupByWhen(events, new Date(), timeZone)
-    return [
-      { title: 'Today', items: groups.today },
-      { title: 'This week', items: groups.thisWeek },
-      { title: 'Upcoming', items: groups.later },
-      { title: 'Earlier', items: groups.past },
-    ].filter((s) => s.items.length > 0)
-  }, [events, timeZone])
+  const sections = useMemo(
+    () => whenSections(events, new Date(), timeZone),
+    [events, timeZone],
+  )
 
   return (
     <div className="flex flex-col gap-8">
@@ -395,24 +390,7 @@ function Home() {
             : 'No events in the index yet — check back soon.'}
         </div>
       ) : (
-        <div className="flex flex-col gap-10">
-          {sections.map((section) => (
-            <section key={section.title} className="flex flex-col gap-4">
-              <h2 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">
-                {section.title}
-              </h2>
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {section.items.map((event) => (
-                  <EventCard
-                    key={event.uri}
-                    event={event}
-                    timeZone={timeZone}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
+        <EventSections sections={sections} timeZone={timeZone} />
       )}
 
       {error && events.length > 0 ? (

@@ -2,7 +2,8 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { BookmarkIcon, UserCheckIcon } from 'lucide-react'
 import { EventCard } from '#/components/event-card'
-import { groupByWhen } from '#/lib/display'
+import { EventSections } from '#/components/event-sections'
+import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { fetchYourFeed } from '#/lib/curation/functions'
 import type { FeedEvent } from '#/lib/curation/feed'
@@ -22,19 +23,15 @@ function YourFeed() {
     [items],
   )
   const timeZone = useViewerTimeZone()
-  const sections = useMemo(() => {
-    const groups = groupByWhen(
-      items.map((i: FeedEvent) => i.event),
-      new Date(),
-      timeZone,
-    )
-    return [
-      { title: 'Today', items: groups.today },
-      { title: 'This week', items: groups.thisWeek },
-      { title: 'Upcoming', items: groups.later },
-      { title: 'Earlier', items: groups.past },
-    ].filter((s) => s.items.length > 0)
-  }, [items, timeZone])
+  const sections = useMemo(
+    () =>
+      whenSections(
+        items.map((i: FeedEvent) => i.event),
+        new Date(),
+        timeZone,
+      ),
+    [items, timeZone],
+  )
 
   if (!signedIn) {
     return (
@@ -72,23 +69,16 @@ function YourFeed() {
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-10">
-          {sections.map((section) => (
-            <section key={section.title} className="flex flex-col gap-4">
-              <h2 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">
-                {section.title}
-              </h2>
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {section.items.map((event) => (
-                  <div key={event.uri} className="flex flex-col gap-1.5">
-                    <EventCard event={event} timeZone={timeZone} />
-                    <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
+        <EventSections
+          sections={sections}
+          timeZone={timeZone}
+          renderItem={(event) => (
+            <div className="flex flex-col gap-1.5">
+              <EventCard event={event} timeZone={timeZone} />
+              <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />
+            </div>
+          )}
+        />
       )}
     </div>
   )

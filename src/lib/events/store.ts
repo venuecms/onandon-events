@@ -17,6 +17,7 @@ type MemoryStore = {
   knownRepos: Set<string>
   repoSync: Map<string, number>
   meta: Record<string, string>
+  venuePresence: Map<string, string>
 }
 
 const memoryKey = '__venue_events_memory_store__'
@@ -35,6 +36,7 @@ function memory(): MemoryStore {
     knownRepos: new Set(),
     repoSync: new Map(),
     meta: {},
+    venuePresence: new Map(),
   }
   g[memoryKey] = created
   return created
@@ -79,6 +81,7 @@ const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
 const REPOS_KEY = `${KEY_PREFIX}:repos`
 const REPO_SYNC_KEY = `${KEY_PREFIX}:repo-sync`
+const VENUE_PRESENCE_KEY = `${KEY_PREFIX}:venue-presence`
 
 function normalizeTags(tags: string[] | undefined | null): string[] {
   if (!tags) return []
@@ -457,6 +460,35 @@ async function hydrateIndexCandidates(
   return joinArtists(redis, out)
 }
 
+// Events published by one repo, without hauling the full index out: the DID
+// is the authority segment of every stored at:// URI, so the order zset's
+// URIs (one round trip of strings, no payloads) can be narrowed by prefix
+// before any event bodies are fetched. No separate did index to migrate or
+// keep in sync.
+export async function loadEventsByDid(did: string): Promise<VenueEvent[]> {
+  const d = did.trim()
+  if (!d) return []
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    return [...m.byUri.values()]
+      .filter((e) => e.did === d)
+      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
+  }
+  const prefix = `at://${d}/`
+  const uris = (await redis.zRange(ORDER_KEY, 0, -1)).filter((u) =>
+    u.startsWith(prefix),
+  )
+  if (!uris.length) return []
+  const values = await redis.mGet(uris.map(eventKey))
+  const out: VenueEvent[] = []
+  for (const v of values) {
+    const parsed = parseEvent(v)
+    if (parsed) out.push(parsed)
+  }
+  return joinArtists(redis, out)
+}
+
 // Store-level candidate narrowing for text search. The redis path intersects
 // token-prefix sets instead of hauling the whole index out per keystroke; the
 // memory path scans with the same `matchesQuery` semantics, so results agree.
@@ -618,6 +650,49 @@ export async function getRepoSyncTimes(): Promise<Record<string, number>> {
     if (Number.isFinite(ms)) out[repo] = ms
   }
   return out
+}
+
+// Public read mirror of a venue's self-declared presence record (VEN-833).
+// The canonical copy lives in the venue's own repo (written at claim time);
+// this hash is what public venue pages read, since nothing else in the app
+// resolves arbitrary PDSes at request time. Value is the serialized record.
+export async function setVenuePresence(
+  did: string,
+  json: string,
+): Promise<void> {
+  const key = did.trim()
+  if (!key) return
+  const redis = await getClient()
+  if (!redis) {
+    memory().venuePresence.set(key, json)
+    return
+  }
+  await redis.hSet(VENUE_PRESENCE_KEY, key, json)
+}
+
+export async function getVenuePresence(did: string): Promise<string | null> {
+  const key = did.trim()
+  if (!key) return null
+  const redis = await getClient()
+  if (!redis) {
+    return memory().venuePresence.get(key) ?? null
+  }
+  const v = await redis.hGet(VENUE_PRESENCE_KEY, key)
+  return v ?? null
+}
+
+// Deleting the presence record from the venue's repo (any atproto client can)
+// must un-claim the page here too — the firehose delete path calls this so a
+// mirror entry is never immortal.
+export async function deleteVenuePresence(did: string): Promise<void> {
+  const key = did.trim()
+  if (!key) return
+  const redis = await getClient()
+  if (!redis) {
+    memory().venuePresence.delete(key)
+    return
+  }
+  await redis.hDel(VENUE_PRESENCE_KEY, key)
 }
 
 export async function isRedisEnabled(): Promise<boolean> {

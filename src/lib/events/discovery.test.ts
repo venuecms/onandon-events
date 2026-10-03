@@ -6,6 +6,7 @@ import {
   listReposByCollection,
 } from './discovery'
 import { getKnownRepos } from './store'
+import { VENUE_PROFILE_COLLECTION } from '#/lib/venues/types'
 
 const RELAY = 'https://relay.test'
 const COLLECTION = 'community.lexicon.calendar.event'
@@ -113,6 +114,42 @@ describe('discoverRepos', () => {
     expect(discovered).toBe(2)
     expect(failed).toBe(false)
     expect((await getKnownRepos()).sort()).toEqual(['did:plc:a', 'did:plc:b'])
+  })
+
+  it('sweeps the venue profile collection by default, so a presence-only venue is discovered (VEN-843)', async () => {
+    // A venue that claimed its page while the app was down and has never
+    // published an event is invisible to the event-collection walks; only
+    // the presence collection can surface it for the backfill heal.
+    const { fetchFn, calls } = makeRelayFetch({
+      '': { repos: [{ did: 'did:plc:presence-only' }] },
+    })
+    const { discovered } = await discoverRepos({ fetchFn, relayUrl: RELAY })
+    expect(discovered).toBe(1)
+    expect(
+      calls.some((u) =>
+        u.includes(`collection=${encodeURIComponent(VENUE_PROFILE_COLLECTION)}`),
+      ),
+    ).toBe(true)
+    expect(await getKnownRepos()).toEqual(['did:plc:presence-only'])
+  })
+
+  it('a failing presence leg does not fail the sweep — the relay may not index the NSID', async () => {
+    // If the presence walk gated the cadence stamp, a relay that rejects the
+    // app-private collection would collapse the discovery interval into
+    // every page view.
+    const { fetchFn } = makeRelayFetch({
+      '': { repos: [{ did: 'did:plc:a' }] },
+    })
+    const failing: FetchLike = async (url) =>
+      url.includes(encodeURIComponent(VENUE_PROFILE_COLLECTION))
+        ? jsonRes({}, false, 400)
+        : fetchFn(url)
+    const { discovered, failed } = await discoverRepos({
+      fetchFn: failing,
+      relayUrl: RELAY,
+    })
+    expect(failed).toBe(false)
+    expect(discovered).toBe(1)
   })
 
   it('dedupes across collections and registers in one batched write', async () => {

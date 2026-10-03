@@ -131,7 +131,7 @@ export function startInstantMs(startsAt: string | undefined): number {
   return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY
 }
 
-function cleanStr(value: unknown): string | undefined {
+export function cleanStr(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed ? trimmed : undefined

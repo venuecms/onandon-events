@@ -11,7 +11,7 @@ import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
 import { RsvpButtons } from '#/components/rsvp-buttons'
 import { CurationButtons } from '#/components/curation-buttons'
-import { safeHref } from '#/lib/url'
+import { isDid, safeHref } from '#/lib/url'
 import { fetchEvent } from '#/lib/events/functions'
 import { fetchViewerRsvp } from '#/lib/rsvp/functions'
 import { fetchViewerCuration } from '#/lib/curation/functions'
@@ -84,7 +84,31 @@ function EventDetail() {
           </p>
         ) : null}
         <div className="flex flex-col gap-1">
-          {venueName ? (
+          {/* The venue route 404s DIDs that fail the shared isDid charset
+              gate (e.g. percent-encoded did:web), so those render as plain
+              text instead of a guaranteed dead link. */}
+          {isDid(event.did) ? (
+            venueName ? (
+              <Link
+                to="/venues/$did"
+                params={{ did: event.did }}
+                className={cn(
+                  'self-start font-display text-lg font-semibold underline-offset-4 transition hover:underline',
+                  venueAccentClass(venueName),
+                )}
+              >
+                {venueName}
+              </Link>
+            ) : (
+              <Link
+                to="/venues/$did"
+                params={{ did: event.did }}
+                className="self-start text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
+              >
+                Venue page
+              </Link>
+            )
+          ) : venueName ? (
             <p
               className={cn(
                 'font-display text-lg font-semibold',

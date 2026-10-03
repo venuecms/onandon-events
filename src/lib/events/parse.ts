@@ -37,6 +37,13 @@ export function eventCollections(
   return parsed.length > 0 ? parsed : DEFAULT_EVENT_COLLECTIONS
 }
 
+// Single source of the at:// URI shape — store keys are derived from it, so
+// every producer (ingest, backfill, extras correlation) must build it here or
+// deletes stop matching the keys that upserts wrote.
+export function atUri(did: string, collection: string, rkey: string): string {
+  return `at://${did}/${collection}/${rkey}`
+}
+
 function cleanStr(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
@@ -139,7 +146,7 @@ export function extrasTargetUri(
 ): string {
   const ref = cleanStr(record.event)
   if (ref && ref.startsWith('at://')) return ref
-  return `at://${did}/${PRIMARY_EVENT_COLLECTION}/${rkey}`
+  return atUri(did, PRIMARY_EVENT_COLLECTION, rkey)
 }
 
 export function toEvent(
@@ -153,7 +160,7 @@ export function toEvent(
   const createdAt = typeof record.createdAt === 'string' ? record.createdAt : ''
   if (!name || !createdAt) return null
   return {
-    uri: `at://${did}/${collection}/${rkey}`,
+    uri: atUri(did, collection, rkey),
     cid,
     did,
     rkey,

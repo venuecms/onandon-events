@@ -2,6 +2,7 @@ import WebSocket from 'ws'
 import type { VenueEvent } from './types'
 import {
   EXTRAS_COLLECTION,
+  atUri,
   eventCollections,
   extrasTargetUri,
   toArtists,
@@ -98,6 +99,84 @@ function runBackfill(scope: 'seeds' | 'all'): Promise<void> {
   })
 }
 
+export type JetstreamMessage = {
+  did?: string
+  time_us?: number
+  kind?: string
+  commit?: {
+    operation?: string
+    collection?: string
+    rkey?: string
+    cid?: string
+    record?: Record<string, unknown>
+  }
+}
+
+// Store writers the commit dispatch goes through, injectable so the mapping
+// from firehose commits to store mutations is unit-testable without a socket.
+// `typeof` ties each signature to store.ts (same convention as BackfillDeps),
+// so a store signature change is a compile error here, not silent drift.
+export type CommitWriters = {
+  upsertEvent: typeof upsertEvent
+  deleteEvent: typeof deleteEvent
+  upsertExtras: typeof upsertExtras
+  deleteExtras: typeof deleteExtras
+  rememberRepo: (did: string) => void
+}
+
+const storeWriters: CommitWriters = {
+  upsertEvent,
+  deleteEvent,
+  upsertExtras,
+  deleteExtras,
+  rememberRepo,
+}
+
+// Map a single jetstream message onto the event store: calendar-event
+// creates/updates upsert the parsed record, deletes remove it, and the
+// com.venuecms.event.extras sidecar maintains its own keys. Returns the store
+// write to await, or null when the message needs no write. `eventCollections`
+// is injectable so tests don't depend on the env-derived module state.
+export function applyCommit(
+  msg: JetstreamMessage,
+  writers: CommitWriters = storeWriters,
+  eventCollections: ReadonlySet<string> = COLLECTION_SET,
+): Promise<void> | null {
+  if (msg.kind !== 'commit') return null
+  const c = msg.commit
+  if (!c || !c.collection || !msg.did || !c.rkey) return null
+  const isExtras = c.collection === EXTRAS_COLLECTION
+  if (!isExtras && !eventCollections.has(c.collection)) return null
+
+  // Discover the repo so later runs backfill its full history directly via
+  // listRecords — the firehose only carries this commit once, and drops it
+  // after ~24h, but the repo keeps publishing.
+  writers.rememberRepo(msg.did)
+  const record = c.record ?? {}
+
+  if (isExtras) {
+    // Sidecar record carrying artists for a calendar event. Deletes have
+    // no record body, so they fall back to the same-rkey correlation.
+    const target = extrasTargetUri(msg.did, c.rkey, record)
+    if (c.operation === 'delete') {
+      return writers.deleteExtras(target)
+    }
+    if (c.operation === 'create' || c.operation === 'update') {
+      return writers.upsertExtras(target, toArtists(record.artists))
+    }
+    return null
+  }
+
+  const uri = atUri(msg.did, c.collection, c.rkey)
+  if (c.operation === 'delete') {
+    return writers.deleteEvent(uri)
+  }
+  if (c.operation !== 'create' && c.operation !== 'update') return null
+  const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record)
+  if (!event) return null
+  return writers.upsertEvent(event)
+}
+
 function buildUrl(cursorUs: number): string {
   const params = [...COLLECTIONS, EXTRAS_COLLECTION]
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
@@ -171,61 +250,15 @@ async function runReplay(): Promise<void> {
     })
     ws.on('message', (buf) => {
       lastMessageAt = Date.now()
-      let msg: {
-        did?: string
-        time_us?: number
-        kind?: string
-        commit?: {
-          operation?: string
-          collection?: string
-          rkey?: string
-          cid?: string
-          record?: Record<string, unknown>
-        }
-      }
+      let msg: JetstreamMessage
       try {
         msg = JSON.parse(buf.toString())
       } catch {
         return
       }
       if (typeof msg.time_us === 'number') latestTimeUs = msg.time_us
-      if (msg.kind !== 'commit') return
-      const c = msg.commit
-      if (!c || !c.collection || !msg.did || !c.rkey) return
-
-      // Discover the repo so later runs backfill its full history directly via
-      // listRecords — the firehose only carries this commit once, and drops it
-      // after ~24h, but the repo keeps publishing.
-      if (
-        c.collection === EXTRAS_COLLECTION ||
-        COLLECTION_SET.has(c.collection)
-      ) {
-        rememberRepo(msg.did)
-      }
-
-      if (c.collection === EXTRAS_COLLECTION) {
-        // Sidecar record carrying artists for a calendar event. Deletes have
-        // no record body, so they fall back to the same-rkey correlation.
-        const target = extrasTargetUri(msg.did, c.rkey, c.record ?? {})
-        if (c.operation === 'delete') {
-          pending.push(deleteExtras(target).catch(() => undefined))
-        } else if (c.operation === 'create' || c.operation === 'update') {
-          const artists = toArtists((c.record ?? {}).artists)
-          pending.push(upsertExtras(target, artists).catch(() => undefined))
-        }
-        return
-      }
-
-      if (!COLLECTION_SET.has(c.collection)) return
-      const uri = `at://${msg.did}/${c.collection}/${c.rkey}`
-      if (c.operation === 'delete') {
-        pending.push(deleteEvent(uri).catch(() => undefined))
-        return
-      }
-      if (c.operation !== 'create' && c.operation !== 'update') return
-      const record = c.record ?? {}
-      const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record)
-      if (event) pending.push(upsertEvent(event).catch(() => undefined))
+      const write = applyCommit(msg)
+      if (write) pending.push(write.catch(() => undefined))
     })
   })
 

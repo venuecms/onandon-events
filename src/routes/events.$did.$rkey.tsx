@@ -10,17 +10,25 @@ import { Badge } from '#/components/ui/badge'
 import { Button } from '#/components/ui/button'
 import { Separator } from '#/components/ui/separator'
 import { formatEventDate } from '#/components/event-card'
+import { RsvpButtons } from '#/components/rsvp-buttons'
 import { safeHref } from '#/lib/url'
 import { fetchEvent } from '#/lib/events/functions'
+import { fetchViewerRsvp } from '#/lib/rsvp/functions'
 import type { EventLocation } from '#/lib/events/types'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params }) => {
-    const event = await fetchEvent({
-      data: { did: params.did, rkey: params.rkey },
-    })
+    const signedOut = { signedIn: false, status: null } as const
+    const [event, rsvp] = await Promise.all([
+      fetchEvent({ data: { did: params.did, rkey: params.rkey } }),
+      // Viewer RSVP state is decoration; its failure must not take the
+      // public event page down.
+      fetchViewerRsvp({ data: { did: params.did, rkey: params.rkey } }).catch(
+        () => signedOut,
+      ),
+    ])
     if (!event) throw notFound()
-    return event
+    return { event, rsvp }
   },
   component: EventDetail,
 })
@@ -32,7 +40,7 @@ function fullLocation(l: EventLocation): string {
 }
 
 function EventDetail() {
-  const event = Route.useLoaderData()
+  const { event, rsvp } = Route.useLoaderData()
   const starts = formatEventDate(event.startsAt)
   const ends = formatEventDate(event.endsAt)
   const artists = event.artists ?? []
@@ -78,6 +86,14 @@ function EventDetail() {
             ) : null
           })}
         </div>
+        {/* Keyed so RSVP state can't leak across param-only navigations,
+            where the router reuses the component instance. */}
+        <RsvpButtons
+          key={event.uri}
+          did={event.did}
+          rkey={event.rkey}
+          initial={rsvp}
+        />
       </header>
 
       {event.description ? (

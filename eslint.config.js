@@ -21,6 +21,7 @@ export default [
       '.output/**',
       '.nitro/**',
       '.tanstack/**',
+      '.vercel/**',
     ],
   },
 ]

@@ -38,20 +38,32 @@ export const fetchEvents = createServerFn({ method: 'GET' })
     }
   })
 
+// O(1) point lookup across the ingested collections; fall back to the
+// full load (which also triggers a freshness check) only on a miss, e.g.
+// a cold store hit directly on a detail URL.
+export async function lookupEvent(
+  did: string,
+  rkey: string,
+): Promise<VenueEvent | null> {
+  const candidates = eventCollections().map(
+    (collection) => `at://${did}/${collection}/${rkey}`,
+  )
+  const direct = await loadEventByUris(candidates)
+  if (direct) return direct
+  const all = await getAllEvents()
+  return all.find((e) => e.did === did && e.rkey === rkey) ?? null
+}
+
+// Shared did/rkey coercion for server fns that address one event record.
+export function toEventRef(data: { did: string; rkey: string }): {
+  did: string
+  rkey: string
+} {
+  return { did: String(data.did), rkey: String(data.rkey) }
+}
+
 export const fetchEvent = createServerFn({ method: 'GET' })
-  .validator((data: { did: string; rkey: string }) => ({
-    did: String(data.did),
-    rkey: String(data.rkey),
-  }))
+  .validator(toEventRef)
   .handler(async ({ data }): Promise<VenueEvent | null> => {
-    // O(1) point lookup across the ingested collections; fall back to the
-    // full load (which also triggers a freshness check) only on a miss, e.g.
-    // a cold store hit directly on a detail URL.
-    const candidates = eventCollections().map(
-      (collection) => `at://${data.did}/${collection}/${data.rkey}`,
-    )
-    const direct = await loadEventByUris(candidates)
-    if (direct) return direct
-    const all = await getAllEvents()
-    return all.find((e) => e.did === data.did && e.rkey === data.rkey) ?? null
+    return lookupEvent(data.did, data.rkey)
   })

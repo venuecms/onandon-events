@@ -50,11 +50,11 @@ const DEFAULT_APPVIEW =
 const PAGE_LIMIT = 100
 const DEFAULT_MAX_PAGES = 50
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function rkeyFromUri(uri: string): string {
+export function rkeyFromUri(uri: string): string {
   return uri.split('/').pop() ?? ''
 }
 

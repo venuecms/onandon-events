@@ -9,6 +9,7 @@ import {
   eventCollections,
   extrasTargetUri,
   ingestCutoffMs,
+  startInstantMs,
   toArtists,
   toEvent,
   withinIngestHorizon,
@@ -335,12 +336,8 @@ function replay(): Promise<void> {
 
 function sortByStart(a: VenueEvent, b: VenueEvent) {
   const now = Date.now()
-  const at = a.startsAt
-    ? new Date(a.startsAt).getTime()
-    : Number.POSITIVE_INFINITY
-  const bt = b.startsAt
-    ? new Date(b.startsAt).getTime()
-    : Number.POSITIVE_INFINITY
+  const at = startInstantMs(a.startsAt)
+  const bt = startInstantMs(b.startsAt)
   const aUpcoming = at >= now
   const bUpcoming = bt >= now
   if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1

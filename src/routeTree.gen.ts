@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as FeedRouteImport } from './routes/feed'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as ApiCronReplayRouteImport } from './routes/api/cron/replay'
 import { Route as EventsDidRkeyRouteImport } from './routes/events.$did.$rkey'
@@ -17,6 +18,11 @@ import { Route as EventsDidRkeyRouteImport } from './routes/events.$did.$rkey'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeedRoute = FeedRouteImport.update({
+  id: '/feed',
+  path: '/feed',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SearchRoute = SearchRouteImport.update({
@@ -37,12 +43,14 @@ const EventsDidRkeyRoute = EventsDidRkeyRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/feed': typeof FeedRoute
   '/search': typeof SearchRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/feed': typeof FeedRoute
   '/search': typeof SearchRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
@@ -50,20 +58,29 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/feed': typeof FeedRoute
   '/search': typeof SearchRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
+  fullPaths:
+    '/' | '/feed' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
-  id: '__root__' | '/' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
+  to: '/' | '/feed' | '/search' | '/api/cron/replay' | '/events/$did/$rkey'
+  id:
+    | '__root__'
+    | '/'
+    | '/feed'
+    | '/search'
+    | '/api/cron/replay'
+    | '/events/$did/$rkey'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  FeedRoute: typeof FeedRoute
   SearchRoute: typeof SearchRoute
   ApiCronReplayRoute: typeof ApiCronReplayRoute
   EventsDidRkeyRoute: typeof EventsDidRkeyRoute
@@ -76,6 +93,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/feed': {
+      id: '/feed'
+      path: '/feed'
+      fullPath: '/feed'
+      preLoaderRoute: typeof FeedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/search': {
@@ -104,6 +128,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  FeedRoute: FeedRoute,
   SearchRoute: SearchRoute,
   ApiCronReplayRoute: ApiCronReplayRoute,
   EventsDidRkeyRoute: EventsDidRkeyRoute,

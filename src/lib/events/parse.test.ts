@@ -5,6 +5,8 @@ import {
   eventTimeMs,
   extrasTargetUri,
   ingestCutoffMs,
+  parseAtUri,
+  startInstantMs,
   toArtists,
   toEvent,
   toImage,
@@ -137,6 +139,34 @@ describe('withinIngestHorizon', () => {
     expect(withinIngestHorizon(stubEvent({ createdAt: 'soon' }), cutoff)).toBe(
       false,
     )
+  })
+})
+
+describe('parseAtUri', () => {
+  it('splits a three-segment at:// reference', () => {
+    expect(parseAtUri('at://did:plc:abc/com.example.coll/rk1')).toEqual({
+      did: 'did:plc:abc',
+      collection: 'com.example.coll',
+      rkey: 'rk1',
+    })
+  })
+
+  it('rejects non-at uris and malformed segment counts', () => {
+    expect(parseAtUri('https://example.com/a/b')).toBeNull()
+    expect(parseAtUri('at://did:plc:abc/coll')).toBeNull()
+    expect(parseAtUri('at://did:plc:abc/coll/rk/extra')).toBeNull()
+    expect(parseAtUri('at://did:plc:abc//rk')).toBeNull()
+  })
+})
+
+describe('startInstantMs', () => {
+  it('parses an ISO start and sinks missing or junk values', () => {
+    expect(startInstantMs('2026-10-05T18:00:00Z')).toBe(
+      Date.parse('2026-10-05T18:00:00Z'),
+    )
+    expect(startInstantMs(undefined)).toBe(Number.POSITIVE_INFINITY)
+    expect(startInstantMs('')).toBe(Number.POSITIVE_INFINITY)
+    expect(startInstantMs('not a date')).toBe(Number.POSITIVE_INFINITY)
   })
 })
 

@@ -109,6 +109,28 @@ export function atUri(did: string, collection: string, rkey: string): string {
   return `at://${did}/${collection}/${rkey}`
 }
 
+// Inverse of atUri, for matching record subjects: null unless the string is
+// exactly a three-segment at:// record reference.
+export function parseAtUri(
+  uri: string,
+): { did: string; collection: string; rkey: string } | null {
+  if (!uri.startsWith('at://')) return null
+  const parts = uri.slice('at://'.length).split('/')
+  if (parts.length !== 3) return null
+  const [did, collection, rkey] = parts
+  if (!did || !collection || !rkey) return null
+  return { did, collection, rkey }
+}
+
+// Start instant for ordering event lists: parsed epoch ms, +Infinity when the
+// record has no parseable start, so undated events sink to the end of every
+// ascending sort instead of each caller inventing its own fallback.
+export function startInstantMs(startsAt: string | undefined): number {
+  if (!startsAt) return Number.POSITIVE_INFINITY
+  const t = Date.parse(startsAt)
+  return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY
+}
+
 function cleanStr(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()

@@ -1,3 +1,5 @@
+import '@tanstack/react-start/server-only'
+import { isObject } from '#/lib/utils'
 import {
   EXTRAS_COLLECTION,
   envNumber,
@@ -85,10 +87,6 @@ const FETCH_TIMEOUT_MS = envNumber(
 // limit kills the whole request.
 export const timedFetch: FetchLike = (url) =>
   globalThis.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
 
 // Walk a cursor-paginated XRPC list endpoint, concatenating each page's rows.
 // `failed` distinguishes a fetch/HTTP/parse failure — or hitting the page cap

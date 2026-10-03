@@ -1,4 +1,5 @@
-import { isObject, resolvePds, rkeyFromUri } from '#/lib/events/backfill'
+import { resolvePds, rkeyFromUri } from '#/lib/events/backfill'
+import { isObject } from '#/lib/utils'
 import type { FetchLike } from '#/lib/events/backfill'
 import type { AtprotoSession, RecordRef } from '#/lib/auth/session'
 import { RSVP_COLLECTION, RSVP_STATUSES } from './types'
@@ -18,7 +19,7 @@ export function rsvpStatusRef(status: RsvpStatus): RsvpStatusRef {
 // Liberal parse for records already in a repo: Smoke Signal / atmo.rsvp write
 // the fully-qualified token ref (`community.lexicon.calendar.rsvp#going`),
 // but accept a bare tail too. Write-path input validation is stricter — see
-// toRsvpInput in ./functions.ts.
+// toRsvpInput in ./input.ts.
 export function parseRsvpStatus(value: unknown): RsvpStatus | null {
   if (typeof value !== 'string') return null
   const tail = value.split('#').pop()?.trim() ?? ''

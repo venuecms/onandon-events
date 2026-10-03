@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import { createClient } from 'redis'
 import type { RedisClientType } from 'redis'
 import { envNumber, eventTimeMs, ingestCutoffMs } from './parse'

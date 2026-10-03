@@ -1,3 +1,5 @@
+import '@tanstack/react-start/server-only'
+
 // Server-side auth seam. ATProto OAuth login (VEN-824) replaces the stub
 // getSession below with a real cookie-backed OAuth session; record-writing
 // features (RSVP, saved feeds) depend only on this interface so they can land

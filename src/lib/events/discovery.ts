@@ -1,4 +1,6 @@
-import { isObject, paginateXrpc, timedFetch } from './backfill'
+import '@tanstack/react-start/server-only'
+import { isObject } from '#/lib/utils'
+import { paginateXrpc, timedFetch } from './backfill'
 import type { FetchLike } from './backfill'
 import { envNumber, eventCollections } from './parse'
 import { addKnownRepos, getMeta, setMeta } from './store'

@@ -1,8 +1,26 @@
+import { cleanParam } from '#/lib/search'
 import { locationText, matchesQuery } from './text'
 import type { EventFilters, EventLocation, VenueEvent } from './types'
 
 export const DEFAULT_RADIUS_KM = 50
 const EARTH_RADIUS_KM = 6371
+
+// The single normalizer for filter params, shared by the route's
+// validateSearch and the server fn's validator. It lives here (not in
+// functions.ts) so client code can import it without dragging the redis
+// store into the browser bundle — see client-safe-imports.test.ts.
+export function toEventFilters(data: Record<string, unknown>): EventFilters {
+  return {
+    q: cleanParam(data.q),
+    location: cleanParam(data.location),
+    mode: cleanParam(data.mode),
+    tag: cleanParam(data.tag),
+    artist: cleanParam(data.artist),
+    lat: cleanParam(data.lat),
+    lng: cleanParam(data.lng),
+    radius: cleanParam(data.radius),
+  }
+}
 
 function haversineKm(
   lat1: number,

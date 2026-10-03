@@ -18,9 +18,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '#/components/ui/select'
-import { DEFAULT_RADIUS_KM } from '#/lib/events/filter'
+import { DEFAULT_RADIUS_KM, toEventFilters } from '#/lib/events/filter'
 import type { CityFacet } from '#/lib/events/filter'
-import { fetchEvents, toEventFilters } from '#/lib/events/functions'
+import { fetchEvents } from '#/lib/events/functions'
 import { cleanParam } from '#/lib/search'
 import type { EventFilters } from '#/lib/events/types'
 

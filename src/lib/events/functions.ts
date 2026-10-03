@@ -1,9 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
-import { cleanParam } from '#/lib/search'
-import { collectFacets, filterEvents } from './filter'
-import { getAllEvents, searchStoredEvents } from './jetstream'
-import { eventCollections } from './parse'
-import { countEvents, loadEventByUris } from './store'
+import { collectFacets, filterEvents, toEventFilters } from './filter'
+import { searchStoredEvents } from './jetstream'
+import { lookupEvent, toEventRef } from './lookup'
+import { countEvents } from './store'
 import type { EventFilters, VenueEvent } from './types'
 
 export type EventFacets = ReturnType<typeof collectFacets>
@@ -12,19 +11,6 @@ export type EventsPayload = {
   events: VenueEvent[]
   facets: EventFacets
   total: number
-}
-
-export function toEventFilters(data: Record<string, unknown>): EventFilters {
-  return {
-    q: cleanParam(data.q),
-    location: cleanParam(data.location),
-    mode: cleanParam(data.mode),
-    tag: cleanParam(data.tag),
-    artist: cleanParam(data.artist),
-    lat: cleanParam(data.lat),
-    lng: cleanParam(data.lng),
-    radius: cleanParam(data.radius),
-  }
 }
 
 export const fetchEvents = createServerFn({ method: 'GET' })
@@ -41,30 +27,6 @@ export const fetchEvents = createServerFn({ method: 'GET' })
       total: await countEvents(),
     }
   })
-
-// O(1) point lookup across the ingested collections; fall back to the
-// full load (which also triggers a freshness check) only on a miss, e.g.
-// a cold store hit directly on a detail URL.
-export async function lookupEvent(
-  did: string,
-  rkey: string,
-): Promise<VenueEvent | null> {
-  const candidates = eventCollections().map(
-    (collection) => `at://${did}/${collection}/${rkey}`,
-  )
-  const direct = await loadEventByUris(candidates)
-  if (direct) return direct
-  const all = await getAllEvents()
-  return all.find((e) => e.did === did && e.rkey === rkey) ?? null
-}
-
-// Shared did/rkey coercion for server fns that address one event record.
-export function toEventRef(data: { did: string; rkey: string }): {
-  did: string
-  rkey: string
-} {
-  return { did: String(data.did), rkey: String(data.rkey) }
-}
 
 export const fetchEvent = createServerFn({ method: 'GET' })
   .validator(toEventRef)

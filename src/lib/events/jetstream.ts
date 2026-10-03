@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import WebSocket from 'ws'
 import type { EventFilters, VenueEvent } from './types'
 import {

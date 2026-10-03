@@ -1,8 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
-import { isObject } from '#/lib/events/backfill'
+import { isObject } from '#/lib/utils'
 import { getAllEvents } from '#/lib/events/jetstream'
-import { lookupEvent, toEventRef } from '#/lib/events/functions'
+import { lookupEvent, toEventRef } from '#/lib/events/lookup'
 import {
   isEventSaved,
   isVenueFollowed,

@@ -1,4 +1,5 @@
-import { isObject, rkeyFromUri } from '#/lib/events/backfill'
+import { isObject } from '#/lib/utils'
+import { rkeyFromUri } from '#/lib/events/backfill'
 import { parseAtUri } from '#/lib/events/parse'
 import type { AtprotoSession } from '#/lib/auth/session'
 import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from './types'

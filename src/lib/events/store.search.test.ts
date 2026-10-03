@@ -163,6 +163,112 @@ describe('searchEvents (redis path)', () => {
   })
 })
 
+describe('facetCandidateEvents (redis path)', () => {
+  let fake: FakeRedis
+
+  beforeEach(async () => {
+    vi.resetModules()
+    vi.stubEnv('REDIS_URL', 'redis://fake')
+    fake = new FakeRedis()
+    const g = globalThis as Record<string, unknown>
+    delete g['__venue_events_memory_store__']
+    g['__venue_events_redis_client__'] = Promise.resolve(fake)
+    store = await import('./store')
+  })
+
+  it('narrows candidates through the prefix index and joins artists', async () => {
+    await store.upsertEvent(berlin)
+    await store.upsertEvent(stockholm)
+    await store.upsertExtras(berlin.uri, [KALI])
+
+    const hits = await store.facetCandidateEvents('berl', 10)
+    expect(hits.map((e) => e.rkey)).toEqual(['berlin'])
+    expect(hits[0].artists).toEqual([KALI])
+  })
+
+  it('caps the candidate set', async () => {
+    for (let i = 0; i < 5; i++) {
+      await store.upsertEvent(
+        makeEvent({ rkey: `b${i}`, name: `Berlin Show ${i}` }),
+      )
+    }
+    expect(await store.facetCandidateEvents('berlin', 3)).toHaveLength(3)
+    expect(await store.facetCandidateEvents('berlin', 10)).toHaveLength(5)
+  })
+
+  it('serves soonest-upcoming events as the browse slice when no query is given', async () => {
+    const soon = new Date(Date.now() + 86_400_000).toISOString()
+    const far = new Date(Date.now() + 30 * 86_400_000).toISOString()
+    await store.upsertEvent(
+      makeEvent({ rkey: 'soon', name: 'Soon', startsAt: soon }),
+    )
+    await store.upsertEvent(
+      makeEvent({ rkey: 'far', name: 'Far', startsAt: far }),
+    )
+    const hits = await store.facetCandidateEvents('', 1)
+    expect(hits.map((e) => e.rkey)).toEqual(['soon'])
+  })
+
+  it('tops up the browse slice with recent past events when upcoming is short', async () => {
+    const soon = new Date(Date.now() + 86_400_000).toISOString()
+    await store.upsertEvent(
+      makeEvent({ rkey: 'soon', name: 'Soon', startsAt: soon }),
+    )
+    await store.upsertEvent(
+      makeEvent({
+        rkey: 'old',
+        name: 'Old',
+        startsAt: '2026-08-01T00:00:00.000Z',
+      }),
+    )
+    await store.upsertEvent(
+      makeEvent({
+        rkey: 'recent',
+        name: 'Recent',
+        startsAt: '2026-09-25T00:00:00.000Z',
+      }),
+    )
+    const hits = await store.facetCandidateEvents('', 2)
+    expect(hits.map((e) => e.rkey).sort()).toEqual(['recent', 'soon'])
+  })
+
+  it('tops up from the far end of the index when nothing is upcoming', async () => {
+    const early = makeEvent({
+      rkey: 'early',
+      name: 'Early',
+      startsAt: '2026-08-01T00:00:00.000Z',
+    })
+    const late = makeEvent({
+      rkey: 'late',
+      name: 'Late',
+      startsAt: '2026-09-01T00:00:00.000Z',
+    })
+    await store.upsertEvent(early)
+    await store.upsertEvent(late)
+    const hits = await store.facetCandidateEvents('', 1)
+    expect(hits.map((e) => e.rkey)).toEqual(['late'])
+  })
+
+  it('serves the browse slice for queries that tokenize to nothing', async () => {
+    await store.upsertEvent(berlin)
+    // Punctuation-only input must not call sInter with zero keys.
+    const hits = await store.facetCandidateEvents('!!!', 10)
+    expect(hits.map((e) => e.rkey)).toEqual(['berlin'])
+  })
+
+  it('self-heals pre-index events from the bounded browse slice, not a full scan', async () => {
+    await fake.set(`venue:v1:event:${berlin.uri}`, JSON.stringify(berlin))
+    await fake.zAdd('venue:v1:events:by-start', {
+      score: 1,
+      value: berlin.uri,
+    })
+    const hits = await store.facetCandidateEvents('berlin', 10)
+    expect(hits.map((e) => e.rkey)).toEqual(['berlin'])
+    // A non-matching query still returns empty through the same path.
+    expect(await store.facetCandidateEvents('zzz', 10)).toEqual([])
+  })
+})
+
 describe('searchEvents (memory path)', () => {
   beforeEach(async () => {
     vi.resetModules()

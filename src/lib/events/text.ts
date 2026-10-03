@@ -61,16 +61,26 @@ export function eventPrefixes(e: VenueEvent): Set<string> {
   return out
 }
 
-// As-you-type semantics shared by both stores: every query token must be a
-// prefix of some event token. "berl" matches Berlin; "rlin" does not.
-export function matchesQuery(e: VenueEvent, q: string): boolean {
-  const tokens = queryTokens(q)
-  if (!tokens.length) return true
-  const hay = eventTokens(e)
-  return tokens.every((qt) => {
+// The single as-you-type predicate: every query token must be a prefix of
+// some haystack token. Shared by event search and facet value matching so
+// the pickers always agree with what the filter will match.
+export function tokensMatchPrefixes(
+  hay: Iterable<string>,
+  qTokens: string[],
+): boolean {
+  if (!qTokens.length) return true
+  return qTokens.every((qt) => {
     for (const ht of hay) {
       if (ht.startsWith(qt)) return true
     }
     return false
   })
+}
+
+// As-you-type semantics shared by both stores: "berl" matches Berlin;
+// "rlin" does not.
+export function matchesQuery(e: VenueEvent, q: string): boolean {
+  const tokens = queryTokens(q)
+  if (!tokens.length) return true
+  return tokensMatchPrefixes(eventTokens(e), tokens)
 }

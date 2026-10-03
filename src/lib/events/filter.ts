@@ -1,5 +1,11 @@
 import { cleanParam } from '#/lib/search'
-import { locationText, matchesQuery } from './text'
+import {
+  locationText,
+  matchesQuery,
+  queryTokens,
+  tokenize,
+  tokensMatchPrefixes,
+} from './text'
 import type { EventFilters, EventLocation, VenueEvent } from './types'
 
 export const DEFAULT_RADIUS_KM = 50
@@ -19,6 +25,7 @@ export function toEventFilters(data: Record<string, unknown>): EventFilters {
     lat: cleanParam(data.lat),
     lng: cleanParam(data.lng),
     radius: cleanParam(data.radius),
+    city: cleanParam(data.city),
   }
 }
 
@@ -94,56 +101,128 @@ export function filterEvents(
   })
 }
 
-export type CityFacet = { name: string; lat: number; lng: number }
+export type FacetKind = 'location' | 'tag' | 'artist' | 'city'
 
-export function collectFacets(events: VenueEvent[]) {
-  const locations = new Set<string>()
-  const modes = new Set<string>()
-  const tags = new Set<string>()
-  const artists = new Set<string>()
-  const cityAgg = new Map<
-    string,
-    { name: string; latSum: number; lngSum: number; n: number }
-  >()
+export const FACET_KINDS: readonly FacetKind[] = [
+  'location',
+  'tag',
+  'artist',
+  'city',
+]
+
+// One selectable value in a type-ahead facet picker. `count` is how many of
+// the scanned events carry the value; cities also carry the coordinates the
+// geo filter needs.
+export type FacetOption = {
+  value: string
+  count: number
+  lat?: number
+  lng?: number
+}
+
+// Coordinates round-trip through the URL as fixed-precision strings so a
+// selected city can be recognized again from the search params alone.
+export function coordParam(n: number): string {
+  return n.toFixed(4)
+}
+
+type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
+
+// Cities with coordinates, aggregated across events: an event's locality and
+// its coordinates often live in separate location entries, so each locality
+// falls back to the first coordinates found anywhere on the event.
+function collectCities(events: VenueEvent[]): Map<string, CityAgg> {
+  const cityAgg = new Map<string, CityAgg>()
   for (const e of events) {
-    // An event's locality and its coordinates often live in separate location
-    // entries, so fall back to the first coordinates found anywhere on the
-    // event when a locality entry has none of its own.
     const eventCoords = e.locations.map(coordsOf).find(Boolean) ?? null
     const seenLocalities = new Set<string>()
     for (const l of e.locations) {
-      if (l.name) locations.add(l.name)
-      if (l.locality) locations.add(l.locality)
-      if (l.country) locations.add(l.country)
       const c = coordsOf(l) ?? eventCoords
-      if (l.locality && c) {
-        const key = l.locality.toLowerCase()
-        if (seenLocalities.has(key)) continue
-        seenLocalities.add(key)
-        const agg = cityAgg.get(key) ?? {
-          name: l.locality,
-          latSum: 0,
-          lngSum: 0,
-          n: 0,
-        }
-        agg.latSum += c.lat
-        agg.lngSum += c.lng
-        agg.n += 1
-        cityAgg.set(key, agg)
+      if (!l.locality || !c) continue
+      const key = l.locality.toLowerCase()
+      if (seenLocalities.has(key)) continue
+      seenLocalities.add(key)
+      const agg = cityAgg.get(key) ?? {
+        name: l.locality,
+        latSum: 0,
+        lngSum: 0,
+        n: 0,
+      }
+      agg.latSum += c.lat
+      agg.lngSum += c.lng
+      agg.n += 1
+      cityAgg.set(key, agg)
+    }
+  }
+  return cityAgg
+}
+
+export function collectModes(events: VenueEvent[]): string[] {
+  const modes = new Set<string>()
+  for (const e of events) {
+    if (e.mode) modes.add(e.mode)
+  }
+  return [...modes].sort()
+}
+
+// Same as-you-type semantics as event search (tokensMatchPrefixes), applied
+// to one facet value.
+function valueMatches(value: string, qTokens: string[]): boolean {
+  return tokensMatchPrefixes(tokenize(value), qTokens)
+}
+
+// The values an event contributes to a non-city facet. Locations go through
+// locationText so the picker offers exactly the fields the location filter
+// matches against.
+function facetValuesOf(e: VenueEvent, facet: FacetKind): string[] {
+  if (facet === 'location') return e.locations.flatMap(locationText)
+  if (facet === 'tag') return e.tags
+  return (e.artists ?? []).map((a) => a.name)
+}
+
+// Bounded top-N facet values from a candidate set of events, for the
+// searchable filter pickers. Values are deduped case-insensitively (first
+// spelling seen wins), counted per event, and ranked by count so the most
+// common matches surface first regardless of how many values exist overall.
+export function collectFacetOptions(
+  events: VenueEvent[],
+  facet: FacetKind,
+  q: string,
+  limit: number,
+): FacetOption[] {
+  const qTokens = queryTokens(q)
+  const options: FacetOption[] = []
+  if (facet === 'city') {
+    for (const agg of collectCities(events).values()) {
+      if (!valueMatches(agg.name, qTokens)) continue
+      options.push({
+        value: agg.name,
+        count: agg.n,
+        lat: agg.latSum / agg.n,
+        lng: agg.lngSum / agg.n,
+      })
+    }
+  } else {
+    const counts = new Map<string, { value: string; count: number }>()
+    for (const e of events) {
+      // Dedupe case-insensitively per event so each event counts a value
+      // at most once, regardless of how many fields repeat it.
+      const seen = new Set<string>()
+      for (const v of facetValuesOf(e, facet)) {
+        const key = v.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        const entry = counts.get(key) ?? { value: v, count: 0 }
+        entry.count += 1
+        counts.set(key, entry)
       }
     }
-    if (e.mode) modes.add(e.mode)
-    for (const t of e.tags) tags.add(t)
-    for (const a of e.artists ?? []) artists.add(a.name)
+    for (const entry of counts.values()) {
+      if (!valueMatches(entry.value, qTokens)) continue
+      options.push(entry)
+    }
   }
-  const cities: CityFacet[] = [...cityAgg.values()]
-    .map((a) => ({ name: a.name, lat: a.latSum / a.n, lng: a.lngSum / a.n }))
-    .sort((a, b) => a.name.localeCompare(b.name))
-  return {
-    locations: [...locations].sort((a, b) => a.localeCompare(b)),
-    modes: [...modes].sort(),
-    tags: [...tags].sort((a, b) => a.localeCompare(b)),
-    artists: [...artists].sort((a, b) => a.localeCompare(b)),
-    cities,
-  }
+  return options
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+    .slice(0, limit)
 }

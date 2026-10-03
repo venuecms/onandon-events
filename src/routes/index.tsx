@@ -1,4 +1,5 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   LoaderCircleIcon,
@@ -7,6 +8,7 @@ import {
   XIcon,
 } from 'lucide-react'
 import { EventCard } from '#/components/event-card'
+import { FacetCombobox } from '#/components/facet-combobox'
 import { groupByWhen } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
@@ -18,71 +20,78 @@ import {
   SelectTrigger,
   SelectValue,
 } from '#/components/ui/select'
-import { DEFAULT_RADIUS_KM, toEventFilters } from '#/lib/events/filter'
-import type { CityFacet } from '#/lib/events/filter'
-import { fetchEvents } from '#/lib/events/functions'
+import {
+  DEFAULT_RADIUS_KM,
+  coordParam,
+  toEventFilters,
+} from '#/lib/events/filter'
+import { dedupeByUri } from '#/lib/events/page'
+import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { cleanParam } from '#/lib/search'
+import type { ErrorComponentProps } from '@tanstack/react-router'
+import type { FacetOption } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 
 type EventsSearch = EventFilters
 
 const RADIUS_OPTIONS = ['10', '25', '50', '100', '250']
 
-// Coordinates round-trip through the URL as fixed-precision strings so a
-// selected city can be recognized again from the search params alone.
-function coordParam(n: number): string {
-  return n.toFixed(4)
-}
-
 export const Route = createFileRoute('/')({
   // toEventFilters is the single normalizer for filter params; it runs on
   // every navigation, so apply() below can patch the search object raw.
   validateSearch: toEventFilters,
   loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => fetchEvents({ data: deps }),
+  // Prime the first page in the shared query cache: SSR renders it, and
+  // back-navigation finds every page loaded so far under the same key. The
+  // resolved data is deliberately not returned — the component reads the
+  // query cache, and returning it here would serialize the page into the
+  // SSR payload a second time.
+  loader: async ({ deps, context }) => {
+    await context.queryClient.ensureInfiniteQueryData(eventsInfiniteQuery(deps))
+  },
   component: Home,
+  errorComponent: FeedError,
 })
 
-function FacetSelect({
-  placeholder,
-  value,
-  options,
-  onChange,
-}: {
-  placeholder: string
-  value: string | undefined
-  options: string[]
-  onChange: (value: string | undefined) => void
-}) {
-  if (options.length === 0) return null
+// A failed page fetch rethrows out of useSuspenseInfiniteQuery; catch it at
+// the route boundary with a retry instead of the router's default stack dump.
+function FeedError({ reset }: ErrorComponentProps) {
+  const router = useRouter()
   return (
-    <Select
-      value={value ?? 'all'}
-      onValueChange={(v) => onChange(v === 'all' ? undefined : v)}
-    >
-      <SelectTrigger className="w-full rounded-full sm:w-44">
-        {/* Explicit children keep the label visible during SSR; Radix only
-            resolves item text after hydration. */}
-        <SelectValue placeholder={placeholder}>
-          {value ?? placeholder}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">{placeholder}</SelectItem>
-        {options.map((o) => (
-          <SelectItem key={o} value={o}>
-            {o}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+      <p>The feed couldn’t be loaded right now.</p>
+      <Button
+        variant="outline"
+        className="mt-4 rounded-full"
+        onClick={() => {
+          void router.invalidate()
+          reset()
+        }}
+      >
+        Try again
+      </Button>
+    </div>
   )
 }
 
 function Home() {
-  const { events, facets, total } = Route.useLoaderData()
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
+  // Non-suspense on purpose: a failed fetchNextPage must degrade to an
+  // inline "load more" error instead of rethrowing and unmounting every
+  // already-rendered page. The loader guarantees the cache is primed, so
+  // `data` is only ever missing if the loader itself failed — which the
+  // route errorComponent already handles.
+  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useInfiniteQuery(eventsInfiniteQuery(search))
+  const pages = useMemo(() => data?.pages ?? [], [data])
+  // Dedupe across pages as defense in depth (see dedupeByUri).
+  const events = useMemo(
+    () => dedupeByUri(pages.flatMap((p) => p.events)),
+    [pages],
+  )
+  // Summary fields are only present on the first (cursor-less) page.
+  const { total = 0, modes = [], matched = 0 } = pages[0] ?? {}
   const [query, setQuery] = useState(search.q ?? '')
   const [locating, setLocating] = useState(false)
   const [geoError, setGeoError] = useState<string | null>(null)
@@ -124,24 +133,51 @@ function Home() {
     }
   }, [search.q])
 
+  // Infinite scroll: load the next page when the sentinel below the grid
+  // approaches the viewport. rootMargin starts the fetch before the user
+  // actually reaches the end.
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || !hasNextPage) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          // cancelRefetch: false makes this a no-op while a page fetch is in
+          // flight, so the observer doesn't need rebuilding per fetch cycle.
+          void fetchNextPage({ cancelRefetch: false })
+        }
+      },
+      { rootMargin: '600px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasNextPage, fetchNextPage])
+
   const geoActive = Boolean(search.lat && search.lng)
-  const activeCity = geoActive
-    ? facets.cities.find(
-        (c: CityFacet) =>
-          coordParam(c.lat) === search.lat && coordParam(c.lng) === search.lng,
-      )
-    : undefined
   const radiusKm = search.radius ?? String(DEFAULT_RADIUS_KM)
 
-  const applyCity = (name: string | undefined) => {
+  const clearGeo = () => {
     setGeoError(null)
-    if (!name) {
-      apply({ lat: undefined, lng: undefined, radius: undefined })
+    apply({
+      lat: undefined,
+      lng: undefined,
+      radius: undefined,
+      city: undefined,
+    })
+  }
+
+  const applyCity = (option: FacetOption | undefined) => {
+    if (!option || option.lat === undefined || option.lng === undefined) {
+      clearGeo()
       return
     }
-    const city = facets.cities.find((c: CityFacet) => c.name === name)
-    if (!city) return
-    apply({ lat: coordParam(city.lat), lng: coordParam(city.lng) })
+    setGeoError(null)
+    apply({
+      lat: coordParam(option.lat),
+      lng: coordParam(option.lng),
+      city: option.value,
+    })
   }
 
   const locateMe = () => {
@@ -157,6 +193,7 @@ function Home() {
         apply({
           lat: coordParam(pos.coords.latitude),
           lng: coordParam(pos.coords.longitude),
+          city: undefined,
         })
       },
       () => {
@@ -167,17 +204,13 @@ function Home() {
     )
   }
 
-  const clearGeo = () => {
-    setGeoError(null)
-    apply({ lat: undefined, lng: undefined, radius: undefined })
-  }
-
   const hasFilters = Boolean(
     search.q ||
     search.location ||
     search.mode ||
     search.tag ||
     search.artist ||
+    search.city ||
     geoActive,
   )
 
@@ -200,6 +233,7 @@ function Home() {
       <section className="flex flex-col gap-1 pt-2">
         <p className="text-sm text-muted-foreground">
           {total} events aggregated from the open social web.
+          {hasFilters ? ` ${matched} match these filters.` : ''}
         </p>
       </section>
 
@@ -243,69 +277,82 @@ function Home() {
           )}
           Near me
         </Button>
-        {facets.cities.length > 0 ? (
-          <Select
-            value={activeCity?.name ?? 'all'}
-            onValueChange={(v) => applyCity(v === 'all' ? undefined : v)}
-          >
-            <SelectTrigger className="w-full rounded-full sm:w-44">
-              <SelectValue placeholder="City">
-                {activeCity?.name ?? 'City'}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">City</SelectItem>
-              {facets.cities.map((c: CityFacet) => (
-                <SelectItem key={c.name} value={c.name}>
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        {/* An empty index has nothing to pick from (mirrors the old selects,
+            which hid themselves without options). */}
+        {total > 0 ? (
+          <>
+            <FacetCombobox
+              facet="city"
+              placeholder="City"
+              value={search.city}
+              label={geoActive && !search.city ? 'Current location' : undefined}
+              onSelect={applyCity}
+            />
+            {geoActive ? (
+              <Select
+                value={radiusKm}
+                onValueChange={(radius) => apply({ radius })}
+              >
+                <SelectTrigger className="w-full rounded-full sm:w-36">
+                  <SelectValue placeholder="Radius">
+                    Within {radiusKm} km
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {RADIUS_OPTIONS.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      Within {r} km
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            <FacetCombobox
+              facet="location"
+              placeholder="Location"
+              value={search.location}
+              onSelect={(option) => apply({ location: option?.value })}
+            />
+            <FacetCombobox
+              facet="tag"
+              placeholder="Tag"
+              value={search.tag}
+              onSelect={(option) => apply({ tag: option?.value })}
+            />
+            <FacetCombobox
+              facet="artist"
+              placeholder="Artist"
+              value={search.artist}
+              onSelect={(option) => apply({ artist: option?.value })}
+            />
+            {/* Also rendered while a mode param is active with no matching
+                options, so the filter stays clearable from its own control. */}
+            {modes.length > 0 || search.mode ? (
+              <Select
+                value={search.mode ?? 'all'}
+                onValueChange={(v) =>
+                  apply({ mode: v === 'all' ? undefined : v })
+                }
+              >
+                <SelectTrigger className="w-full rounded-full sm:w-44">
+                  {/* Explicit children keep the label visible during SSR;
+                      Radix only resolves item text after hydration. */}
+                  <SelectValue placeholder="Mode">
+                    {search.mode ?? 'Mode'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Mode</SelectItem>
+                  {modes.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+          </>
         ) : null}
-        {geoActive ? (
-          <Select
-            value={radiusKm}
-            onValueChange={(radius) => apply({ radius })}
-          >
-            <SelectTrigger className="w-full rounded-full sm:w-36">
-              <SelectValue placeholder="Radius">
-                Within {radiusKm} km
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {RADIUS_OPTIONS.map((r) => (
-                <SelectItem key={r} value={r}>
-                  Within {r} km
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-        <FacetSelect
-          placeholder="Location"
-          value={search.location}
-          options={facets.locations}
-          onChange={(location) => apply({ location })}
-        />
-        <FacetSelect
-          placeholder="Tag"
-          value={search.tag}
-          options={facets.tags}
-          onChange={(tag) => apply({ tag })}
-        />
-        <FacetSelect
-          placeholder="Artist"
-          value={search.artist}
-          options={facets.artists}
-          onChange={(artist) => apply({ artist })}
-        />
-        <FacetSelect
-          placeholder="Mode"
-          value={search.mode}
-          options={facets.modes}
-          onChange={(mode) => apply({ mode })}
-        />
         {hasFilters ? (
           <Button
             variant="ghost"
@@ -324,7 +371,7 @@ function Home() {
       {geoActive ? (
         <p className="flex items-center gap-1 text-sm text-muted-foreground">
           Showing events within {radiusKm} km of{' '}
-          {activeCity?.name ?? 'your location'}.
+          {search.city ?? 'your location'}.
           <button
             type="button"
             onClick={clearGeo}
@@ -367,6 +414,28 @@ function Home() {
           ))}
         </div>
       )}
+
+      {error && events.length > 0 ? (
+        <p className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+          Couldn’t load more events.
+          <button
+            type="button"
+            onClick={() => void fetchNextPage()}
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            Retry
+          </button>
+        </p>
+      ) : hasNextPage ? (
+        <div ref={sentinelRef} className="flex justify-center py-6" aria-hidden>
+          {isFetchingNextPage ? (
+            <LoaderCircleIcon
+              className="size-5 animate-spin text-muted-foreground"
+              aria-hidden
+            />
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -67,4 +67,8 @@ export type EventFilters = {
   lat?: string
   lng?: string
   radius?: string
+  // Display-only: the name of the city the lat/lng were chosen from. The geo
+  // filter itself only reads lat/lng, but keeping the name in the URL means
+  // the UI can label the active filter without re-deriving it from data.
+  city?: string
 }

@@ -415,18 +415,55 @@ export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
   return joinArtists(redis, out)
 }
 
+// Query tokens truncated to the index's prefix length, deduped.
+function indexTokens(q: string): string[] {
+  return [...new Set(queryTokens(q).map((t) => t.slice(0, MAX_PREFIX)))]
+}
+
+// Memory-path scan shared by text search and facet candidates, with the same
+// matchesQuery semantics as the redis paths so the two stores agree. cap
+// bounds the result the way the redis paths bound their hauls.
+function scanMemoryEvents(q: string, cap = Infinity): VenueEvent[] {
+  const m = memory()
+  const out: VenueEvent[] = []
+  for (const e of m.byUri.values()) {
+    // Join the extras sidecar before matching so artist names that only
+    // exist in extras are searchable, same as any field on the event.
+    const merged = mergeArtists(e, m.extrasByUri.get(e.uri))
+    if (q && !matchesQuery(merged, q)) continue
+    out.push(merged)
+    if (out.length >= cap) break
+  }
+  return out
+}
+
+// Load events for a set of candidate URIs from the prefix index. Query
+// tokens longer than MAX_PREFIX were truncated for the index lookup, so
+// candidates are re-verified against the untruncated query — but only when a
+// token actually was truncated; otherwise the intersection is already exact.
+async function hydrateIndexCandidates(
+  redis: RedisClientType,
+  uris: string[],
+  q: string,
+): Promise<VenueEvent[]> {
+  if (!uris.length) return []
+  const needsVerify = queryTokens(q).some((t) => t.length > MAX_PREFIX)
+  const values = await redis.mGet(uris.map(eventKey))
+  const out: VenueEvent[] = []
+  for (const v of values) {
+    const parsed = parseEvent(v)
+    if (parsed && (!needsVerify || matchesQuery(parsed, q))) out.push(parsed)
+  }
+  return joinArtists(redis, out)
+}
+
 // Store-level candidate narrowing for text search. The redis path intersects
 // token-prefix sets instead of hauling the whole index out per keystroke; the
 // memory path scans with the same `matchesQuery` semantics, so results agree.
 async function searchEventsByText(q: string): Promise<VenueEvent[]> {
   const redis = await getClient()
-  if (!redis) {
-    const m = memory()
-    return [...m.byUri.values()]
-      .filter((e) => matchesQuery(e, q))
-      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
-  }
-  const tokens = [...new Set(queryTokens(q).map((t) => t.slice(0, MAX_PREFIX)))]
+  if (!redis) return scanMemoryEvents(q)
+  const tokens = indexTokens(q)
   if (!tokens.length) return loadAllEvents()
   const uris = await redis.sInter(tokens.map(textKey))
   if (!uris.length) {
@@ -436,15 +473,65 @@ async function searchEventsByText(q: string): Promise<VenueEvent[]> {
     const all = await loadAllEvents()
     return all.filter((e) => matchesQuery(e, q))
   }
-  const values = await redis.mGet(uris.map(eventKey))
-  const out: VenueEvent[] = []
-  for (const v of values) {
-    const parsed = parseEvent(v)
-    // Query tokens longer than MAX_PREFIX were truncated for the lookup, so
-    // re-verify each candidate against the untruncated query.
-    if (parsed && matchesQuery(parsed, q)) out.push(parsed)
+  return hydrateIndexCandidates(redis, uris, q)
+}
+
+// The browse set offered before the user types: upcoming events (soonest
+// first — what the feed leads with), topped up with the most recent past
+// events when fewer than cap are upcoming. The upcoming read is LIMIT-bounded
+// server-side; the past read returns URIs only (strings, bounded by the
+// store's MAX_INDEXED cap) before slicing.
+async function browseCandidateUris(
+  redis: RedisClientType,
+  cap: number,
+): Promise<string[]> {
+  const nowMs = Date.now()
+  const upcoming = await redis.zRangeByScore(ORDER_KEY, nowMs, '+inf', {
+    LIMIT: { offset: 0, count: cap },
+  })
+  const need = cap - upcoming.length
+  if (need <= 0) return upcoming
+  const past = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${nowMs}`)
+  return [...upcoming, ...past.slice(-need)]
+}
+
+// Bounded candidate set for facet type-ahead lookups. With a query, the
+// token-prefix index narrows first (the same VEN-828 index event search
+// uses); without one, a bounded browse slice of the by-start zset serves as
+// the sample. Every path caps the redis haul before hydrating, so one
+// keystroke never pulls more than `cap` events — independent of whatever
+// filters currently narrow the feed.
+export async function facetCandidateEvents(
+  q: string,
+  cap: number,
+): Promise<VenueEvent[]> {
+  const query = q.trim()
+  const redis = await getClient()
+  if (!redis) return scanMemoryEvents(query, cap)
+  const tokens = query ? indexTokens(query) : []
+  if (!tokens.length) {
+    // No usable tokens (empty box, punctuation-only input): serve the browse
+    // slice instead of intersecting zero index sets.
+    const uris = await browseCandidateUris(redis, cap)
+    return hydrateIndexCandidates(redis, uris, '')
   }
-  return joinArtists(redis, out)
+  const uris = await redis.sInter(tokens.map(textKey))
+  if (!uris.length) {
+    // Pre-index events have no entries (see searchEventsByText). Unlike the
+    // search path this self-heal stays bounded — a full-store haul per missed
+    // keystroke is exactly what the cap exists to prevent — so only the
+    // browse slice is scanned for matches.
+    const recent = await hydrateIndexCandidates(
+      redis,
+      await browseCandidateUris(redis, cap),
+      '',
+    )
+    return recent.filter((e) => matchesQuery(e, query))
+  }
+  // An unordered intersection larger than cap is sliced arbitrarily: the
+  // options become a bounded sample rather than an exact census, which is
+  // the documented trade for keeping type-ahead cost flat.
+  return hydrateIndexCandidates(redis, uris.slice(0, cap), query)
 }
 
 export async function searchEvents(

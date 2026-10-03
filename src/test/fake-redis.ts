@@ -68,11 +68,13 @@ export class FakeRedis {
   async zCard(key: string): Promise<number> {
     return this.zsets.get(key)?.size ?? 0
   }
-  // Supports the '-inf' / '(score' (exclusive) bound forms store.ts uses.
+  // Supports the '-inf' / '(score' (exclusive) bound forms and the LIMIT
+  // option store.ts uses.
   async zRangeByScore(
     key: string,
     min: number | string,
     max: number | string,
+    opts?: { LIMIT?: { offset: number; count: number } },
   ): Promise<string[]> {
     const z = this.zsets.get(key)
     if (!z) return []
@@ -90,7 +92,7 @@ export class FakeRedis {
     }
     const lo = parse(min)
     const hi = parse(max)
-    return [...z.entries()]
+    const members = [...z.entries()]
       .filter(
         ([, score]) =>
           (lo.exclusive ? score > lo.value : score >= lo.value) &&
@@ -98,6 +100,11 @@ export class FakeRedis {
       )
       .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
       .map((e) => e[0])
+    if (!opts?.LIMIT) return members
+    return members.slice(
+      opts.LIMIT.offset,
+      opts.LIMIT.offset + opts.LIMIT.count,
+    )
   }
   async zRange(
     key: string,

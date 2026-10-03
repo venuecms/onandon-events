@@ -9,13 +9,13 @@ import {
   eventCollections,
   extrasTargetUri,
   ingestCutoffMs,
-  startInstantMs,
   toArtists,
   toEvent,
   withinIngestHorizon,
 } from './parse'
 import { backfillDueRepos, registerSeedDids } from './backfill'
 import { discoverReposIfDue } from './discovery'
+import { compareEventsForFeed } from './page'
 import {
   addKnownRepo,
   countEvents,
@@ -334,14 +334,13 @@ function replay(): Promise<void> {
   return promise
 }
 
-function sortByStart(a: VenueEvent, b: VenueEvent) {
-  const now = Date.now()
-  const at = startInstantMs(a.startsAt)
-  const bt = startInstantMs(b.startsAt)
-  const aUpcoming = at >= now
-  const bUpcoming = bt >= now
-  if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1
-  return at - bt
+// Canonical feed order, shared with keyset pagination (see page.ts): one
+// `now` per sort so an event can't straddle the upcoming/past boundary
+// mid-sort. Callers that paginate afterwards must pass the same nowMs to
+// paginateEvents, or the cursor keys are derived under a different clock
+// than the order they walk.
+function sortForFeed(events: VenueEvent[], nowMs = Date.now()): VenueEvent[] {
+  return events.sort((a, b) => compareEventsForFeed(a, b, nowMs))
 }
 
 async function ensureFresh(): Promise<void> {
@@ -374,23 +373,24 @@ async function ensureFresh(): Promise<void> {
 export async function getAllEvents(): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await loadAllEvents()
-  return events.sort(sortByStart)
+  return sortForFeed(events)
 }
 
 // Store-side narrowing (text prefix index / tag set) with the same freshness
 // guarantee as getAllEvents; residual filters still run in filterEvents.
 export async function searchStoredEvents(
   filters: EventFilters,
+  nowMs?: number,
 ): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await searchEvents(filters)
-  return events.sort(sortByStart)
+  return sortForFeed(events, nowMs)
 }
 
 export async function getEventsByTag(tag: string): Promise<VenueEvent[]> {
   await ensureFresh()
   const events = await loadEventsByTag(tag)
-  return events.sort(sortByStart)
+  return sortForFeed(events)
 }
 
 export async function addLocalEvent(event: VenueEvent): Promise<void> {

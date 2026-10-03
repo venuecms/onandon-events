@@ -1,8 +1,16 @@
-import "server-only";
-import WebSocket from "ws";
-import type { VenueEvent } from "./types";
-import { EXTRAS_COLLECTION, extrasTargetUri, toArtists, toEvent } from "./parse";
+import WebSocket from 'ws'
+import type { VenueEvent } from './types'
 import {
+  EXTRAS_COLLECTION,
+  eventCollections,
+  extrasTargetUri,
+  toArtists,
+  toEvent,
+} from './parse'
+import { backfillAllRepos, backfillSeeds, registerSeedDids } from './backfill'
+import {
+  addKnownRepo,
+  countEvents,
   deleteEvent,
   deleteExtras,
   getMeta,
@@ -12,42 +20,27 @@ import {
   trimStore,
   upsertEvent,
   upsertExtras,
-} from "./store";
+} from './store'
 
-const DEFAULT_COLLECTIONS = [
-  "community.lexicon.calendar.event",
-  "events.smokesignal.calendar.event",
-];
-
-function parseCollections(raw: string | undefined): string[] {
-  if (!raw) return DEFAULT_COLLECTIONS;
-  const out = new Set<string>();
-  for (const part of raw.split(",")) {
-    const v = part.trim();
-    if (v) out.add(v);
-  }
-  return out.size > 0 ? [...out] : DEFAULT_COLLECTIONS;
-}
-
-const COLLECTIONS = parseCollections(process.env.JETSTREAM_COLLECTIONS);
-const COLLECTION_SET = new Set(COLLECTIONS);
+const COLLECTIONS = eventCollections()
+const COLLECTION_SET = new Set(COLLECTIONS)
 const JETSTREAM_HOST =
-  process.env.JETSTREAM_HOST ?? "jetstream2.us-east.bsky.network";
-const DAY_MS = 24 * 60 * 60 * 1000;
-const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 30);
-const MAX_LOOKBACK_DAYS = Number(process.env.JETSTREAM_MAX_LOOKBACK_DAYS ?? 30);
-const REPLAY_MS = Number(process.env.JETSTREAM_REPLAY_MS ?? 55_000);
-const IDLE_MS = Number(process.env.JETSTREAM_IDLE_MS ?? 20_000);
-const REFRESH_MS = Number(process.env.JETSTREAM_REFRESH_MS ?? 60_000);
+  process.env.JETSTREAM_HOST ?? 'jetstream2.us-east.bsky.network'
+const DAY_MS = 24 * 60 * 60 * 1000
+const HISTORY_DAYS = Number(process.env.JETSTREAM_HISTORY_DAYS ?? 30)
+const MAX_LOOKBACK_DAYS = Number(process.env.JETSTREAM_MAX_LOOKBACK_DAYS ?? 30)
+const REPLAY_MS = Number(process.env.JETSTREAM_REPLAY_MS ?? 55_000)
+const IDLE_MS = Number(process.env.JETSTREAM_IDLE_MS ?? 20_000)
+const REFRESH_MS = Number(process.env.JETSTREAM_REFRESH_MS ?? 60_000)
 
-type Replay = { promise: Promise<void>; startedAt: number };
-const replayKey = "__venue_events_replay__";
-type G = typeof globalThis & Record<string, Replay | undefined>;
+type Replay = { promise: Promise<void>; startedAt: number }
+const replayKey = '__venue_events_replay__'
+type G = typeof globalThis & Record<string, Replay | undefined>
 function getInflight(): Replay | null {
-  return (globalThis as G)[replayKey] ?? null;
+  return (globalThis as G)[replayKey] ?? null
 }
 function setInflight(r: Replay | null) {
-  (globalThis as G)[replayKey] = r ?? undefined;
+  ;(globalThis as G)[replayKey] = r ?? undefined
 }
 
 // Choose the replay cursor (ms). Resume from the last recorded position, but
@@ -63,196 +56,259 @@ export function computeReplayCursorMs(
   historyDays: number,
   maxLookbackDays: number,
 ): number {
-  const floor = nowMs - maxLookbackDays * DAY_MS;
-  const base = storedMs ?? nowMs - historyDays * DAY_MS;
-  return Math.min(Math.max(base, floor), nowMs);
+  const floor = nowMs - maxLookbackDays * DAY_MS
+  const base = storedMs ?? nowMs - historyDays * DAY_MS
+  return Math.min(Math.max(base, floor), nowMs)
+}
+
+// Per-process cache of DIDs already persisted this lifetime, so a busy repo
+// doesn't issue a redis write on every single commit.
+const registeredRepos = new Set<string>()
+function rememberRepo(did: string) {
+  if (registeredRepos.has(did)) return
+  registeredRepos.add(did)
+  void addKnownRepo(did).catch(() => undefined)
+}
+
+// Single-flight guards so overlapping cold-load / stale-refresh / cron triggers
+// don't run duplicate concurrent backfills (mirrors the replay() inflight guard).
+const backfillInflight = new Map<string, Promise<void>>()
+function singleFlightBackfill(
+  scope: string,
+  run: () => Promise<void>,
+): Promise<void> {
+  const existing = backfillInflight.get(scope)
+  if (existing) return existing
+  const promise = run().finally(() => backfillInflight.delete(scope))
+  backfillInflight.set(scope, promise)
+  return promise
+}
+
+// Retention-independent sync via listRecords (fast plain HTTP, unlike a firehose
+// replay). `seeds` is bounded and safe to await inline on a cold page load;
+// `all` also sweeps every firehose-discovered repo and belongs on the cron.
+function runBackfill(scope: 'seeds' | 'all'): Promise<void> {
+  return singleFlightBackfill(scope, async () => {
+    await registerSeedDids().catch(() => undefined)
+    if (scope === 'all') {
+      await backfillAllRepos().catch(() => undefined)
+    } else {
+      await backfillSeeds().catch(() => undefined)
+    }
+  })
 }
 
 function buildUrl(cursorUs: number): string {
   const params = [...COLLECTIONS, EXTRAS_COLLECTION]
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
-    .join("&");
-  return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`;
+    .join('&')
+  return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`
 }
 
 async function runReplay(): Promise<void> {
-  const cursorMsRaw = await getMeta("lastReplayEnd");
-  const parsed = cursorMsRaw ? Number(cursorMsRaw) : NaN;
-  const storedMs = Number.isFinite(parsed) ? parsed : null;
+  const cursorMsRaw = await getMeta('lastReplayEnd')
+  const parsed = cursorMsRaw ? Number(cursorMsRaw) : NaN
+  const storedMs = Number.isFinite(parsed) ? parsed : null
   const cursorMs = computeReplayCursorMs(
     storedMs,
     Date.now(),
     HISTORY_DAYS,
     MAX_LOOKBACK_DAYS,
-  );
-  const cursor = cursorMs * 1000;
-  const url = buildUrl(cursor);
+  )
+  const cursor = cursorMs * 1000
+  const url = buildUrl(cursor)
 
   await new Promise<void>((resolve) => {
-    let ws: WebSocket;
+    let ws: WebSocket
     try {
-      ws = new WebSocket(url);
+      ws = new WebSocket(url)
     } catch {
-      resolve();
-      return;
+      resolve()
+      return
     }
 
-    let lastMessageAt = Date.now();
-    let latestTimeUs = 0;
-    const pending: Promise<unknown>[] = [];
+    let lastMessageAt = Date.now()
+    let latestTimeUs = 0
+    const pending: Promise<unknown>[] = []
     const stop = async (record = true) => {
       try {
-        ws.close();
+        ws.close()
       } catch {
         /* ignore */
       }
       try {
-        await Promise.allSettled(pending);
+        await Promise.allSettled(pending)
       } catch {
         /* ignore */
       }
       if (record) {
         const endMs =
-          latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now();
-        await setMeta("lastReplayEnd", String(endMs));
-        await setMeta("lastRefreshedAt", String(Date.now()));
+          latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now()
+        await setMeta('lastReplayEnd', String(endMs))
+        await setMeta('lastRefreshedAt', String(Date.now()))
       }
-      resolve();
-    };
+      resolve()
+    }
 
-    const hardTimer = setTimeout(() => void stop(true), REPLAY_MS);
+    const hardTimer = setTimeout(() => void stop(true), REPLAY_MS)
     const idleTimer = setInterval(() => {
       if (Date.now() - lastMessageAt > IDLE_MS) {
-        clearInterval(idleTimer);
-        clearTimeout(hardTimer);
-        void stop(true);
+        clearInterval(idleTimer)
+        clearTimeout(hardTimer)
+        void stop(true)
       }
-    }, 1000);
+    }, 1000)
 
-    ws.on("error", () => {
-      clearInterval(idleTimer);
-      clearTimeout(hardTimer);
-      void stop(false);
-    });
-    ws.on("close", () => {
-      clearInterval(idleTimer);
-      clearTimeout(hardTimer);
-      void stop(false);
-    });
-    ws.on("message", (buf) => {
-      lastMessageAt = Date.now();
+    ws.on('error', () => {
+      clearInterval(idleTimer)
+      clearTimeout(hardTimer)
+      void stop(false)
+    })
+    ws.on('close', () => {
+      clearInterval(idleTimer)
+      clearTimeout(hardTimer)
+      void stop(false)
+    })
+    ws.on('message', (buf) => {
+      lastMessageAt = Date.now()
       let msg: {
-        did?: string;
-        time_us?: number;
-        kind?: string;
+        did?: string
+        time_us?: number
+        kind?: string
         commit?: {
-          operation?: string;
-          collection?: string;
-          rkey?: string;
-          cid?: string;
-          record?: Record<string, unknown>;
-        };
-      };
-      try {
-        msg = JSON.parse(buf.toString());
-      } catch {
-        return;
+          operation?: string
+          collection?: string
+          rkey?: string
+          cid?: string
+          record?: Record<string, unknown>
+        }
       }
-      if (typeof msg.time_us === "number") latestTimeUs = msg.time_us;
-      if (msg.kind !== "commit") return;
-      const c = msg.commit;
-      if (!c || !c.collection || !msg.did || !c.rkey) return;
+      try {
+        msg = JSON.parse(buf.toString())
+      } catch {
+        return
+      }
+      if (typeof msg.time_us === 'number') latestTimeUs = msg.time_us
+      if (msg.kind !== 'commit') return
+      const c = msg.commit
+      if (!c || !c.collection || !msg.did || !c.rkey) return
+
+      // Discover the repo so later runs backfill its full history directly via
+      // listRecords — the firehose only carries this commit once, and drops it
+      // after ~24h, but the repo keeps publishing.
+      if (
+        c.collection === EXTRAS_COLLECTION ||
+        COLLECTION_SET.has(c.collection)
+      ) {
+        rememberRepo(msg.did)
+      }
 
       if (c.collection === EXTRAS_COLLECTION) {
         // Sidecar record carrying artists for a calendar event. Deletes have
         // no record body, so they fall back to the same-rkey correlation.
-        const target = extrasTargetUri(msg.did, c.rkey, c.record ?? {});
-        if (c.operation === "delete") {
-          pending.push(deleteExtras(target).catch(() => undefined));
-        } else if (c.operation === "create" || c.operation === "update") {
-          const artists = toArtists((c.record ?? {}).artists);
-          pending.push(upsertExtras(target, artists).catch(() => undefined));
+        const target = extrasTargetUri(msg.did, c.rkey, c.record ?? {})
+        if (c.operation === 'delete') {
+          pending.push(deleteExtras(target).catch(() => undefined))
+        } else if (c.operation === 'create' || c.operation === 'update') {
+          const artists = toArtists((c.record ?? {}).artists)
+          pending.push(upsertExtras(target, artists).catch(() => undefined))
         }
-        return;
+        return
       }
 
-      if (!COLLECTION_SET.has(c.collection)) return;
-      const uri = `at://${msg.did}/${c.collection}/${c.rkey}`;
-      if (c.operation === "delete") {
-        pending.push(deleteEvent(uri).catch(() => undefined));
-        return;
+      if (!COLLECTION_SET.has(c.collection)) return
+      const uri = `at://${msg.did}/${c.collection}/${c.rkey}`
+      if (c.operation === 'delete') {
+        pending.push(deleteEvent(uri).catch(() => undefined))
+        return
       }
-      if (c.operation !== "create" && c.operation !== "update") return;
-      const record = c.record ?? {};
-      const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record);
-      if (event) pending.push(upsertEvent(event).catch(() => undefined));
-    });
-  });
+      if (c.operation !== 'create' && c.operation !== 'update') return
+      const record = c.record ?? {}
+      const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record)
+      if (event) pending.push(upsertEvent(event).catch(() => undefined))
+    })
+  })
 
-  await trimStore().catch(() => undefined);
+  await trimStore().catch(() => undefined)
 }
 
 function replay(): Promise<void> {
-  const existing = getInflight();
-  if (existing) return existing.promise;
-  const promise = runReplay().finally(() => setInflight(null));
-  setInflight({ promise, startedAt: Date.now() });
-  return promise;
+  const existing = getInflight()
+  if (existing) return existing.promise
+  const promise = runReplay().finally(() => setInflight(null))
+  setInflight({ promise, startedAt: Date.now() })
+  return promise
 }
 
 function sortByStart(a: VenueEvent, b: VenueEvent) {
-  const now = Date.now();
-  const at = a.startsAt ? new Date(a.startsAt).getTime() : Number.POSITIVE_INFINITY;
-  const bt = b.startsAt ? new Date(b.startsAt).getTime() : Number.POSITIVE_INFINITY;
-  const aUpcoming = at >= now;
-  const bUpcoming = bt >= now;
-  if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
-  return at - bt;
+  const now = Date.now()
+  const at = a.startsAt
+    ? new Date(a.startsAt).getTime()
+    : Number.POSITIVE_INFINITY
+  const bt = b.startsAt
+    ? new Date(b.startsAt).getTime()
+    : Number.POSITIVE_INFINITY
+  const aUpcoming = at >= now
+  const bUpcoming = bt >= now
+  if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1
+  return at - bt
 }
 
 async function ensureFresh(): Promise<void> {
-  const lastRefreshedRaw = await getMeta("lastRefreshedAt");
-  const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0;
-  const stored = await loadAllEvents();
-  const cold = stored.length === 0;
-  const stale = Date.now() - lastRefreshed > REFRESH_MS;
+  const lastRefreshedRaw = await getMeta('lastRefreshedAt')
+  const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0
+  // zCard-only coldness probe: loading the full index here would move the
+  // entire dataset over the wire twice per request (again in loadAllEvents).
+  const cold = (await countEvents()) === 0
+  const stale = Date.now() - lastRefreshed > REFRESH_MS
   if (cold) {
-    await replay();
+    // Seed backfill first: bounded, fast, and deterministic, so the page has
+    // data even where the cron never runs (e.g. preview deploys) or the firehose
+    // has already aged out the records. The firehose replay and the full
+    // known-repo backfill then run in the background.
+    await runBackfill('seeds')
+    replay().catch(() => undefined)
+    runBackfill('all').catch(() => undefined)
   } else if (stale) {
-    replay().catch(() => undefined);
+    replay().catch(() => undefined)
+    runBackfill('all').catch(() => undefined)
   }
 }
 
 export async function getAllEvents(): Promise<VenueEvent[]> {
-  await ensureFresh();
-  const events = await loadAllEvents();
-  return events.sort(sortByStart);
+  await ensureFresh()
+  const events = await loadAllEvents()
+  return events.sort(sortByStart)
 }
 
 export async function getEventsByTag(tag: string): Promise<VenueEvent[]> {
-  await ensureFresh();
-  const events = await loadEventsByTag(tag);
-  return events.sort(sortByStart);
+  await ensureFresh()
+  const events = await loadEventsByTag(tag)
+  return events.sort(sortByStart)
 }
 
 export async function addLocalEvent(event: VenueEvent): Promise<void> {
-  await upsertEvent(event);
+  await upsertEvent(event)
 }
 
 export async function forceReplay(): Promise<{
-  ranMs: number;
-  cursorMs: number | null;
-  eventCount: number;
-  collections: string[];
+  ranMs: number
+  cursorMs: number | null
+  eventCount: number
+  collections: string[]
 }> {
-  const started = Date.now();
-  await replay();
-  const cursor = await getMeta("lastReplayEnd");
-  const events = await loadAllEvents();
+  const started = Date.now()
+  // Firehose replay tracks the live edge and discovers repos; the direct
+  // listRecords backfill guarantees each known repo's full history is present
+  // regardless of firehose timing/retention.
+  await replay()
+  await runBackfill('all')
+  const cursor = await getMeta('lastReplayEnd')
+  const events = await loadAllEvents()
   return {
     ranMs: Date.now() - started,
     cursorMs: cursor ? Number(cursor) : null,
     eventCount: events.length,
     collections: [...COLLECTIONS, EXTRAS_COLLECTION],
-  };
+  }
 }

@@ -4,100 +4,130 @@ import type {
   EventMode,
   EventUri,
   VenueEvent,
-} from "./types";
+} from './types'
 
 // Venue's companion record: published on the same rkey as the calendar event
 // so consumers can correlate by (repo, rkey) even without the `event` ref.
-export const EXTRAS_COLLECTION = "com.venuecms.event.extras";
-export const PRIMARY_EVENT_COLLECTION = "community.lexicon.calendar.event";
+export const EXTRAS_COLLECTION = 'com.venuecms.event.extras'
+export const PRIMARY_EVENT_COLLECTION = 'community.lexicon.calendar.event'
+
+export const DEFAULT_EVENT_COLLECTIONS = [
+  PRIMARY_EVENT_COLLECTION,
+  'events.smokesignal.calendar.event',
+]
+
+// Comma-separated env list → trimmed, deduped values.
+export function parseCsvList(raw: string | undefined): string[] {
+  if (!raw) return []
+  const out = new Set<string>()
+  for (const part of raw.split(',')) {
+    const v = part.trim()
+    if (v) out.add(v)
+  }
+  return [...out]
+}
+
+// The single source of truth for which lexicon collections count as calendar
+// events — both the jetstream firehose subscription and the listRecords
+// backfill must consume the same set or the index splits.
+export function eventCollections(
+  raw: string | undefined = process.env.JETSTREAM_COLLECTIONS,
+): string[] {
+  const parsed = parseCsvList(raw)
+  return parsed.length > 0 ? parsed : DEFAULT_EVENT_COLLECTIONS
+}
 
 function cleanStr(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed ? trimmed : undefined
 }
 
 export function toMode(value: unknown): EventMode | undefined {
-  if (typeof value !== "string") return undefined;
-  const tail = value.split("#").pop();
-  if (tail === "inperson" || tail === "virtual" || tail === "hybrid") return tail;
-  return undefined;
+  if (typeof value !== 'string') return undefined
+  const tail = value.split('#').pop()
+  if (tail === 'inperson' || tail === 'virtual' || tail === 'hybrid')
+    return tail
+  return undefined
 }
 
 export function toLocations(value: unknown): EventLocation[] {
-  if (!Array.isArray(value)) return [];
-  const out: EventLocation[] = [];
+  if (!Array.isArray(value)) return []
+  const out: EventLocation[] = []
   for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const r = raw as Record<string, unknown>;
-    const loc: EventLocation = {};
-    const name = cleanStr(r.name);
-    if (name) loc.name = name;
-    const latitude = cleanStr(r.latitude);
-    if (latitude) loc.latitude = latitude;
-    const longitude = cleanStr(r.longitude);
-    if (longitude) loc.longitude = longitude;
-    const street = cleanStr(r.street);
-    if (street) loc.street = street;
-    const locality = cleanStr(r.locality);
-    if (locality) loc.locality = locality;
-    const region = cleanStr(r.region);
-    if (region) loc.region = region;
-    const country = cleanStr(r.country);
-    if (country) loc.country = country;
-    const postalCode = cleanStr(r.postalCode);
-    if (postalCode) loc.postalCode = postalCode;
-    if (Object.keys(loc).length > 0) out.push(loc);
+    if (!raw || typeof raw !== 'object') continue
+    const r = raw as Record<string, unknown>
+    const loc: EventLocation = {}
+    const name = cleanStr(r.name)
+    if (name) loc.name = name
+    const latitude = cleanStr(r.latitude)
+    if (latitude) loc.latitude = latitude
+    const longitude = cleanStr(r.longitude)
+    if (longitude) loc.longitude = longitude
+    const street = cleanStr(r.street)
+    if (street) loc.street = street
+    const locality = cleanStr(r.locality)
+    if (locality) loc.locality = locality
+    const region = cleanStr(r.region)
+    if (region) loc.region = region
+    const country = cleanStr(r.country)
+    if (country) loc.country = country
+    const postalCode = cleanStr(r.postalCode)
+    if (postalCode) loc.postalCode = postalCode
+    if (Object.keys(loc).length > 0) out.push(loc)
   }
-  return out;
+  return out
 }
 
 export function toUris(value: unknown): EventUri[] {
-  if (!Array.isArray(value)) return [];
-  const out: EventUri[] = [];
+  if (!Array.isArray(value)) return []
+  const out: EventUri[] = []
   for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const r = raw as Record<string, unknown>;
-    const uri = typeof r.uri === "string" ? r.uri : undefined;
-    if (!uri) continue;
-    out.push({ uri, name: typeof r.name === "string" && r.name ? r.name : undefined });
+    if (!raw || typeof raw !== 'object') continue
+    const r = raw as Record<string, unknown>
+    const uri = typeof r.uri === 'string' ? r.uri : undefined
+    if (!uri) continue
+    out.push({
+      uri,
+      name: typeof r.name === 'string' && r.name ? r.name : undefined,
+    })
   }
-  return out;
+  return out
 }
 
 export function toTags(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const out = new Set<string>();
+  if (!Array.isArray(value)) return []
+  const out = new Set<string>()
   for (const raw of value) {
-    if (typeof raw !== "string") continue;
-    const v = raw.trim();
-    if (v) out.add(v);
+    if (typeof raw !== 'string') continue
+    const v = raw.trim()
+    if (v) out.add(v)
   }
-  return [...out];
+  return [...out]
 }
 
 export function toArtists(value: unknown): EventArtist[] {
-  if (!Array.isArray(value)) return [];
-  const out: EventArtist[] = [];
+  if (!Array.isArray(value)) return []
+  const out: EventArtist[] = []
   for (let i = 0; i < value.length; i++) {
-    const raw = value[i];
-    if (!raw || typeof raw !== "object") continue;
-    const r = raw as Record<string, unknown>;
-    const name = cleanStr(r.name);
-    if (!name) continue;
+    const raw = value[i]
+    if (!raw || typeof raw !== 'object') continue
+    const r = raw as Record<string, unknown>
+    const name = cleanStr(r.name)
+    if (!name) continue
     const artist: EventArtist = {
       name,
-      order: typeof r.order === "number" ? r.order : i,
-    };
-    const url = cleanStr(r.url);
-    if (url) artist.url = url;
-    const image = cleanStr(r.image);
-    if (image) artist.image = image;
-    const uri = cleanStr(r.uri);
-    if (uri) artist.uri = uri;
-    out.push(artist);
+      order: typeof r.order === 'number' ? r.order : i,
+    }
+    const url = cleanStr(r.url)
+    if (url) artist.url = url
+    const image = cleanStr(r.image)
+    if (image) artist.image = image
+    const uri = cleanStr(r.uri)
+    if (uri) artist.uri = uri
+    out.push(artist)
   }
-  return out.sort((a, b) => a.order - b.order);
+  return out.sort((a, b) => a.order - b.order)
 }
 
 // Resolve which event an extras record annotates: the `event` strong ref when
@@ -107,9 +137,9 @@ export function extrasTargetUri(
   rkey: string,
   record: Record<string, unknown>,
 ): string {
-  const ref = cleanStr(record.event);
-  if (ref && ref.startsWith("at://")) return ref;
-  return `at://${did}/${PRIMARY_EVENT_COLLECTION}/${rkey}`;
+  const ref = cleanStr(record.event)
+  if (ref && ref.startsWith('at://')) return ref
+  return `at://${did}/${PRIMARY_EVENT_COLLECTION}/${rkey}`
 }
 
 export function toEvent(
@@ -119,9 +149,9 @@ export function toEvent(
   cid: string | undefined,
   record: Record<string, unknown>,
 ): VenueEvent | null {
-  const name = typeof record.name === "string" ? record.name.trim() : "";
-  const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
-  if (!name || !createdAt) return null;
+  const name = typeof record.name === 'string' ? record.name.trim() : ''
+  const createdAt = typeof record.createdAt === 'string' ? record.createdAt : ''
+  if (!name || !createdAt) return null
   return {
     uri: `at://${did}/${collection}/${rkey}`,
     cid,
@@ -129,15 +159,15 @@ export function toEvent(
     rkey,
     name,
     description:
-      typeof record.description === "string" ? record.description : undefined,
+      typeof record.description === 'string' ? record.description : undefined,
     createdAt,
-    startsAt: typeof record.startsAt === "string" ? record.startsAt : undefined,
-    endsAt: typeof record.endsAt === "string" ? record.endsAt : undefined,
+    startsAt: typeof record.startsAt === 'string' ? record.startsAt : undefined,
+    endsAt: typeof record.endsAt === 'string' ? record.endsAt : undefined,
     mode: toMode(record.mode),
-    status: typeof record.status === "string" ? record.status : undefined,
+    status: typeof record.status === 'string' ? record.status : undefined,
     locations: toLocations(record.locations),
     uris: toUris(record.uris),
     tags: toTags(record.tags),
-    source: "atproto",
-  };
+    source: 'atproto',
+  }
 }

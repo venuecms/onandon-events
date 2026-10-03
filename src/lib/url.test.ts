@@ -1,27 +1,25 @@
-import { describe, expect, it } from "vitest";
-import { safeHref } from "./url";
+import { describe, expect, it } from 'vitest'
+import { safeHref } from './url'
 
-describe("safeHref", () => {
-  it("passes through http(s) links", () => {
-    expect(safeHref("https://artist.example/page")).toBe(
-      "https://artist.example/page",
-    );
-    expect(safeHref("http://artist.example")).toBe("http://artist.example");
-  });
+describe('safeHref', () => {
+  it('allows http and https URLs', () => {
+    expect(safeHref('https://example.com/tickets')).toBe(
+      'https://example.com/tickets',
+    )
+    expect(safeHref('http://example.com')).toBe('http://example.com')
+  })
 
-  it("drops dangerous, non-navigable, or unknown schemes", () => {
-    expect(safeHref("javascript:alert(1)")).toBeUndefined();
-    expect(safeHref("data:text/html,<script>alert(1)</script>")).toBeUndefined();
-    expect(safeHref("vbscript:msgbox(1)")).toBeUndefined();
-    expect(
-      safeHref("at://did:plc:abc/app.bsky.actor.profile/self"),
-    ).toBeUndefined();
-  });
+  it('drops dangerous or non-navigable schemes', () => {
+    expect(safeHref('javascript:alert(document.cookie)')).toBeUndefined()
+    expect(safeHref('data:text/html,<script>1</script>')).toBeUndefined()
+    expect(safeHref('vbscript:msgbox(1)')).toBeUndefined()
+    expect(safeHref('at://did:plc:abc/app.bsky.feed.post/1')).toBeUndefined()
+  })
 
-  it("drops empty, nullish, and unparseable values", () => {
-    expect(safeHref(undefined)).toBeUndefined();
-    expect(safeHref(null)).toBeUndefined();
-    expect(safeHref("")).toBeUndefined();
-    expect(safeHref("not a url")).toBeUndefined();
-  });
-});
+  it('drops empty and malformed values', () => {
+    expect(safeHref(undefined)).toBeUndefined()
+    expect(safeHref(null)).toBeUndefined()
+    expect(safeHref('')).toBeUndefined()
+    expect(safeHref('not a url')).toBeUndefined()
+  })
+})

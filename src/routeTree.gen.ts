@@ -11,7 +11,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as FeedRouteImport } from './routes/feed'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as SearchRouteImport } from './routes/search'
+import { Route as OauthCallbackRouteImport } from './routes/oauth.callback'
+import { Route as OauthClientMetadataDotjsonRouteImport } from './routes/oauth.client-metadata[.]json'
 import { Route as VenuesDidRouteImport } from './routes/venues.$did'
 import { Route as ApiCronReplayRouteImport } from './routes/api/cron/replay'
 import { Route as EventsDidRkeyRouteImport } from './routes/events.$did.$rkey'
@@ -26,11 +29,27 @@ const FeedRoute = FeedRouteImport.update({
   path: '/feed',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SearchRoute = SearchRouteImport.update({
   id: '/search',
   path: '/search',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthCallbackRoute = OauthCallbackRouteImport.update({
+  id: '/oauth/callback',
+  path: '/oauth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthClientMetadataDotjsonRoute =
+  OauthClientMetadataDotjsonRouteImport.update({
+    id: '/oauth/client-metadata.json',
+    path: '/oauth/client-metadata.json',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const VenuesDidRoute = VenuesDidRouteImport.update({
   id: '/venues/$did',
   path: '/venues/$did',
@@ -50,7 +69,10 @@ const EventsDidRkeyRoute = EventsDidRkeyRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/feed': typeof FeedRoute
+  '/login': typeof LoginRoute
   '/search': typeof SearchRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
@@ -58,7 +80,10 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/feed': typeof FeedRoute
+  '/login': typeof LoginRoute
   '/search': typeof SearchRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
@@ -67,7 +92,10 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/feed': typeof FeedRoute
+  '/login': typeof LoginRoute
   '/search': typeof SearchRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
@@ -77,7 +105,10 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/feed'
+    | '/login'
     | '/search'
+    | '/oauth/callback'
+    | '/oauth/client-metadata.json'
     | '/venues/$did'
     | '/api/cron/replay'
     | '/events/$did/$rkey'
@@ -85,7 +116,10 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/feed'
+    | '/login'
     | '/search'
+    | '/oauth/callback'
+    | '/oauth/client-metadata.json'
     | '/venues/$did'
     | '/api/cron/replay'
     | '/events/$did/$rkey'
@@ -93,7 +127,10 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/feed'
+    | '/login'
     | '/search'
+    | '/oauth/callback'
+    | '/oauth/client-metadata.json'
     | '/venues/$did'
     | '/api/cron/replay'
     | '/events/$did/$rkey'
@@ -102,7 +139,10 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   FeedRoute: typeof FeedRoute
+  LoginRoute: typeof LoginRoute
   SearchRoute: typeof SearchRoute
+  OauthCallbackRoute: typeof OauthCallbackRoute
+  OauthClientMetadataDotjsonRoute: typeof OauthClientMetadataDotjsonRoute
   VenuesDidRoute: typeof VenuesDidRoute
   ApiCronReplayRoute: typeof ApiCronReplayRoute
   EventsDidRkeyRoute: typeof EventsDidRkeyRoute
@@ -124,11 +164,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FeedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/search': {
       id: '/search'
       path: '/search'
       fullPath: '/search'
       preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/callback': {
+      id: '/oauth/callback'
+      path: '/oauth/callback'
+      fullPath: '/oauth/callback'
+      preLoaderRoute: typeof OauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/client-metadata.json': {
+      id: '/oauth/client-metadata.json'
+      path: '/oauth/client-metadata.json'
+      fullPath: '/oauth/client-metadata.json'
+      preLoaderRoute: typeof OauthClientMetadataDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/venues/$did': {
@@ -158,7 +219,10 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   FeedRoute: FeedRoute,
+  LoginRoute: LoginRoute,
   SearchRoute: SearchRoute,
+  OauthCallbackRoute: OauthCallbackRoute,
+  OauthClientMetadataDotjsonRoute: OauthClientMetadataDotjsonRoute,
   VenuesDidRoute: VenuesDidRoute,
   ApiCronReplayRoute: ApiCronReplayRoute,
   EventsDidRkeyRoute: EventsDidRkeyRoute,

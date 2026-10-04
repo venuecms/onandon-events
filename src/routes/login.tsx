@@ -1,0 +1,131 @@
+import { createFileRoute, redirect } from '@tanstack/react-router'
+import { AtSign, Loader2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Button } from '#/components/ui/button'
+import { Input } from '#/components/ui/input'
+import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/functions'
+import type { LoginErrorCode } from '#/lib/auth/functions'
+
+interface LoginSearch {
+  error?: LoginErrorCode
+}
+
+export const Route = createFileRoute('/login')({
+  // Unknown ?error= values (the search param is unconstrained on the wire)
+  // degrade to the generic oauth message here, so the component only ever
+  // sees a valid code.
+  validateSearch: (search: Record<string, unknown>): LoginSearch =>
+    typeof search.error === 'string'
+      ? { error: isLoginErrorCode(search.error) ? search.error : 'oauth' }
+      : {},
+  // Gate on a *working* OAuth session, not the app-session cookie alone:
+  // with a dead grant (revoked upstream, lost KV entry) the cookie is still
+  // truthy, and redirecting away here would make re-authenticating
+  // impossible while every feature renders signed-out.
+  beforeLoad: async () => {
+    if (await hasActiveSession()) throw redirect({ to: '/' })
+  },
+  component: Login,
+})
+
+const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
+  'invalid-handle':
+    'That does not look like a valid handle. Try handle.bsky.social.',
+  'resolve-failed':
+    'Could not resolve that handle. Check the spelling and try again.',
+  oauth: 'Sign-in was cancelled or failed. Please try again.',
+}
+
+function isLoginErrorCode(value: string): value is LoginErrorCode {
+  return value in ERROR_MESSAGES
+}
+
+function Login() {
+  const { error: searchError } = Route.useSearch()
+  const [handle, setHandle] = useState('')
+  const [formError, setFormError] = useState<LoginErrorCode | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  const errorKey = formError ?? searchError ?? null
+  const errorMessage = errorKey ? ERROR_MESSAGES[errorKey] : null
+
+  // Returning via the browser Back button from the PDS authorize page
+  // restores this page from the bfcache with `submitting` still true —
+  // which would leave the form disabled on "Redirecting…" forever.
+  useEffect(() => {
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) setSubmitting(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
+
+  async function handleSubmit(submitEvent: React.FormEvent<HTMLFormElement>) {
+    submitEvent.preventDefault()
+    setFormError(null)
+    setSubmitting(true)
+    try {
+      const result = await startAtprotoLogin({ data: { handle } })
+      if (result.ok) {
+        window.location.href = result.url
+        return
+      }
+      setFormError(result.error)
+    } catch {
+      setFormError('oauth')
+    }
+    setSubmitting(false)
+  }
+
+  return (
+    <div className="mx-auto max-w-sm pt-12">
+      <div className="rounded-2xl border border-border/60 bg-card p-6 shadow-sm">
+        <h1 className="font-display text-xl font-bold tracking-tight">
+          Sign in
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Use your Bluesky or AT Protocol handle. You&apos;ll be sent to your
+          account host to approve the sign-in.
+        </p>
+        <form className="mt-5 space-y-3" onSubmit={handleSubmit}>
+          <div className="relative">
+            <AtSign
+              className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              className="pl-8"
+              placeholder="handle.bsky.social"
+              value={handle}
+              onChange={(changeEvent) => {
+                setHandle(changeEvent.target.value)
+                setFormError(null)
+              }}
+              autoComplete="username"
+              disabled={submitting}
+            />
+          </div>
+          {errorMessage ? (
+            <p role="alert" className="text-sm text-destructive">
+              {errorMessage}
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            className="w-full rounded-full"
+            disabled={handle.trim() === '' || submitting}
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+                Redirecting…
+              </>
+            ) : (
+              'Continue'
+            )}
+          </Button>
+        </form>
+      </div>
+    </div>
+  )
+}

@@ -68,14 +68,26 @@ export async function findViewerRsvp(
   return null
 }
 
+// `knownRkey` is the client's view of the viewer's existing RSVP record key
+// (from a prior fetchViewerRsvp): a string targets it, `null` asserts none
+// exists, `undefined` means unknown and triggers the scan. Stale client
+// state degrades safely — a duplicate or missed rewrite in the viewer's own
+// repo — which we trade for not rescanning on every submit (VEN-845); the
+// read path only ever reports an rkey from a completed scan.
 export async function setRsvp(
   session: AtprotoSession,
   subject: RecordRef,
   status: RsvpStatus,
   now: Date = new Date(),
+  knownRkey?: string | null,
 ): Promise<ViewerRsvp> {
   const record = buildRsvpRecord(subject, status, now.toISOString())
-  const existing = await findViewerRsvp(session, subject.uri)
+  const existing =
+    knownRkey !== undefined
+      ? knownRkey === null
+        ? null
+        : { rkey: knownRkey }
+      : await findViewerRsvp(session, subject.uri)
   if (existing) {
     await session.putRecord({
       collection: RSVP_COLLECTION,
@@ -94,12 +106,16 @@ export async function setRsvp(
 export async function clearRsvp(
   session: AtprotoSession,
   subjectUri: string,
+  knownRkey?: string | null,
 ): Promise<boolean> {
-  const existing = await findViewerRsvp(session, subjectUri)
-  if (!existing) return false
+  const rkey =
+    knownRkey !== undefined
+      ? knownRkey
+      : ((await findViewerRsvp(session, subjectUri))?.rkey ?? null)
+  if (rkey === null) return false
   await session.deleteRecord({
     collection: RSVP_COLLECTION,
-    rkey: existing.rkey,
+    rkey,
   })
   return true
 }

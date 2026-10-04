@@ -7,6 +7,7 @@ import {
   getVenuePresence,
   loadAllEvents,
   loadEventsByDid,
+  setEventCid,
   setVenuePresence,
   trimStore,
   upsertEvent,
@@ -176,5 +177,38 @@ describe('per-did event lookup (memory store)', () => {
     expect(events.map((e) => e.uri)).toEqual([EVENT_URI])
     expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
     expect(await loadEventsByDid('did:plc:nobody')).toEqual([])
+  })
+})
+
+describe('setEventCid (memory store)', () => {
+  it('patches a missing cid onto the stored event', async () => {
+    await upsertEvent(makeEvent())
+    await setEventCid(EVENT_URI, 'bafyrecovered')
+    const events = await loadAllEvents()
+    expect(events[0].cid).toBe('bafyrecovered')
+  })
+
+  it('never overwrites an existing cid', async () => {
+    await upsertEvent(makeEvent({ cid: 'bafyoriginal' }))
+    await setEventCid(EVENT_URI, 'bafyother')
+    const events = await loadAllEvents()
+    expect(events[0].cid).toBe('bafyoriginal')
+  })
+
+  it('is a no-op for an unknown uri', async () => {
+    await setEventCid('at://did:plc:nobody/c/x', 'bafy')
+    expect(await loadAllEvents()).toEqual([])
+  })
+
+  it('does not bake the joined artists sidecar into the stored record', async () => {
+    await upsertEvent(makeEvent())
+    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
+    await setEventCid(EVENT_URI, 'bafyrecovered')
+    // Deleting the sidecar must remove the artists from the read view; if
+    // setEventCid had persisted the joined object they would survive here.
+    await deleteExtras(EVENT_URI)
+    const events = await loadAllEvents()
+    expect(events[0].cid).toBe('bafyrecovered')
+    expect(events[0].artists ?? []).toEqual([])
   })
 })

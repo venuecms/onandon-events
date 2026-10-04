@@ -24,7 +24,14 @@ export type ViewerRsvp = {
   status: RsvpStatus | null
 }
 
+// `rkey` is the viewer's own RSVP record key, threaded back through submits
+// so the server can write directly instead of rescanning the repo (VEN-845).
+// Tri-state on purpose: a string targets that record, `null` means the scan
+// ran and found none, and *absent* means unknown (scan failed) — the server
+// must rescan on submit rather than treat a read failure as "no RSVP",
+// which would mint duplicate records.
 export type ViewerRsvpState = {
   signedIn: boolean
   status: RsvpStatus | null
+  rkey?: string | null
 }

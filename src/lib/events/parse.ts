@@ -284,15 +284,21 @@ export function toImage(value: unknown): EventImage | undefined {
 }
 
 // Resolve which event an extras record annotates: the `event` strong ref when
-// present, otherwise the calendar event on the same rkey in the same repo.
-export function extrasTargetUri(
+// present, otherwise the calendar event on the same rkey in the same repo —
+// one candidate per configured event collection, since the sidecar's rkey
+// alone cannot say which collection its event lives in. Callers narrow the
+// candidates against what is actually ingested (backfill) or apply to all of
+// them idempotently (firehose deletes/upserts).
+export function extrasTargetUris(
   did: string,
   rkey: string,
   record: Record<string, unknown>,
-): string {
+  collections: readonly string[],
+): string[] {
   const ref = cleanStr(record.event)
-  if (ref && ref.startsWith('at://')) return ref
-  return atUri(did, PRIMARY_EVENT_COLLECTION, rkey)
+  if (ref && ref.startsWith('at://')) return [ref]
+  const cols = collections.length ? collections : [PRIMARY_EVENT_COLLECTION]
+  return cols.map((c) => atUri(did, c, rkey))
 }
 
 export function toEvent(

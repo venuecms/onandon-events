@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyCommit, computeReplayCursorMs } from './jetstream'
+import {
+  applyCommit,
+  canJoinReplay,
+  computeReplayCursorMs,
+  ensureFresh,
+  ingestThenTrim,
+} from './jetstream'
 import type { CommitWriters, JetstreamMessage } from './jetstream'
 import { DEFAULT_EVENT_COLLECTIONS } from './parse'
 
@@ -162,7 +168,7 @@ describe('applyCommit', () => {
     expect(w.rememberRepo).toHaveBeenCalledWith(DID)
   })
 
-  it('falls back to same-rkey correlation when extras lack an event ref', async () => {
+  it('falls back to one same-rkey candidate per configured collection when extras lack an event ref', async () => {
     const w = writers()
     await applyCommit(
       commitMsg({
@@ -174,20 +180,23 @@ describe('applyCommit', () => {
       w,
       COLLECTIONS,
     )
-    expect(w.upsertExtras.mock.calls[0][0]).toBe(
-      `at://${DID}/${EVENT_COLLECTION}/abc`,
+    // The commit can't say which collection the target event lives in, so
+    // every configured collection gets the write; only the candidate that
+    // joins to a real event ever surfaces at read time.
+    expect(w.upsertExtras.mock.calls.map((c) => c[0]).sort()).toEqual(
+      [...COLLECTIONS].map((c) => `at://${DID}/${c}/abc`).sort(),
     )
   })
 
-  it('deletes extras via same-rkey correlation (deletes carry no record)', async () => {
+  it('deletes extras for every same-rkey candidate (deletes carry no record)', async () => {
     const w = writers()
     await applyCommit(
       commitMsg({ operation: 'delete', collection: EXTRAS, rkey: 'abc' }),
       w,
       COLLECTIONS,
     )
-    expect(w.deleteExtras).toHaveBeenCalledWith(
-      `at://${DID}/${EVENT_COLLECTION}/abc`,
+    expect(w.deleteExtras.mock.calls.map((c) => c[0]).sort()).toEqual(
+      [...COLLECTIONS].map((c) => `at://${DID}/${c}/abc`).sort(),
     )
     expect(w.deleteEvent).not.toHaveBeenCalled()
   })
@@ -310,5 +319,208 @@ describe('applyCommit venue presence', () => {
     )
     expect(p).toBeNull()
     expect(w.setVenuePresence).not.toHaveBeenCalled()
+  })
+})
+
+describe('ingestThenTrim (VEN-835)', () => {
+  it('sequences the backfill after the replay and the trim after both', async () => {
+    // The walk must land last to stay authoritative: a replay cut off by its
+    // hard timer writes an older version of any record edited after that
+    // cutoff, and the rev-skip would then stamp the repo fully covered, so a
+    // stale payload would never heal. The trim must come last of all — it
+    // clears the evicted repos' cached revs, and a sweep worker finishing
+    // afterwards would re-stamp one from its pre-trim snapshot.
+    const order: string[] = []
+    let releaseReplay = () => {}
+    let releaseBackfill = () => {}
+    const replayFn = () =>
+      new Promise<void>((resolve) => {
+        releaseReplay = () => {
+          order.push('replay')
+          resolve()
+        }
+      })
+    const backfillFn = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseBackfill = () => {
+            order.push('backfill')
+            resolve()
+          }
+        }),
+    )
+    const trimFn = vi.fn(async () => {
+      order.push('trim')
+    })
+
+    const done = ingestThenTrim(backfillFn, replayFn, trimFn)
+    await Promise.resolve()
+    // The sweep has not even started while the replay is still writing.
+    expect(backfillFn).not.toHaveBeenCalled()
+    releaseReplay()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(backfillFn).toHaveBeenCalledTimes(1)
+    expect(trimFn).not.toHaveBeenCalled()
+    releaseBackfill()
+    await done
+    expect(order).toEqual(['replay', 'backfill', 'trim'])
+  })
+
+  it('still sweeps and trims when the replay fails', async () => {
+    // A dead socket must not cost the cron its listRecords sweep.
+    const backfillFn = vi.fn(async () => undefined)
+    const trimFn = vi.fn(async () => undefined)
+    await expect(
+      ingestThenTrim(
+        backfillFn,
+        async () => {
+          throw new Error('socket refused')
+        },
+        trimFn,
+      ),
+    ).resolves.toEqual({ replay: 'socket refused' })
+    expect(backfillFn).toHaveBeenCalledTimes(1)
+    expect(trimFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('still trims when the sweep fails', async () => {
+    const trimFn = vi.fn(async () => undefined)
+    await expect(
+      ingestThenTrim(
+        async () => {
+          throw new Error('pds down')
+        },
+        async () => undefined,
+        trimFn,
+      ),
+    ).resolves.toEqual({ backfill: 'pds down' })
+    expect(trimFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reject when the trim fails', async () => {
+    await expect(
+      ingestThenTrim(
+        async () => undefined,
+        async () => undefined,
+        async () => {
+          throw new Error('store down')
+        },
+      ),
+    ).resolves.toEqual({ trim: 'store down' })
+  })
+})
+
+describe('ensureFresh (VEN-835)', () => {
+  function deps(overrides: Parameters<typeof ensureFresh>[0] = {}) {
+    const setMetaFn = vi.fn(async () => undefined)
+    const backfillFn = vi.fn(async (_batchSize?: number) => undefined)
+    return {
+      setMetaFn,
+      backfillFn,
+      base: {
+        getMetaFn: async () => null,
+        countEventsFn: async () => 0,
+        leaseHeldFn: async () => false,
+        setMetaFn,
+        backfillFn,
+        nowMs: NOW,
+        ...overrides,
+      },
+    }
+  }
+
+  it('does nothing while the stored refresh stamp is fresh', async () => {
+    const d = deps({ getMetaFn: async () => String(NOW - 1_000) })
+    await ensureFresh(d.base)
+    expect(d.setMetaFn).not.toHaveBeenCalled()
+    expect(d.backfillFn).not.toHaveBeenCalled()
+  })
+
+  it('never starts a replay from a page render', async () => {
+    // A page function gets ~15s; only /api/cron/replay has the 300s needed
+    // for a ~55s replay. Starting one here would die mid-socket having made
+    // partial out-of-order writes that the rev-skip then pins.
+    const d = deps()
+    await ensureFresh(d.base)
+    // The only work is the bounded, batch-capped walk.
+    expect(d.backfillFn).toHaveBeenCalledTimes(1)
+    expect(d.backfillFn.mock.calls[0][0]).toBeTypeOf('number')
+  })
+
+  it('never blocks a warm render on the sweep budget', async () => {
+    // The sweep blocks the render, so a warm-but-stale store must not pay it:
+    // that would put the budget on the TTFB of every SSR path that outlived
+    // the refresh window, for repos the cron is already sweeping.
+    const d = deps({ countEventsFn: async () => 5 })
+    await ensureFresh(d.base)
+    expect(d.backfillFn).not.toHaveBeenCalled()
+    expect(d.setMetaFn).not.toHaveBeenCalled()
+  })
+
+  it('skips the sweep while the cron holds the ingest lease', async () => {
+    // A walk landing inside the cron's replay window gets overwritten by that
+    // replay's older record versions.
+    const d = deps({ leaseHeldFn: async () => true })
+    await ensureFresh(d.base)
+    expect(d.backfillFn).not.toHaveBeenCalled()
+    expect(d.setMetaFn).not.toHaveBeenCalled()
+  })
+
+  it('skips the sweep when the lease probe fails, rather than racing blind', async () => {
+    const d = deps({
+      leaseHeldFn: async () => {
+        throw new Error('store down')
+      },
+    })
+    await ensureFresh(d.base)
+    expect(d.backfillFn).not.toHaveBeenCalled()
+  })
+
+  it('stamps before sweeping so a cut-off sweep is not re-paid immediately', async () => {
+    const order: string[] = []
+    const d = deps()
+    d.setMetaFn.mockImplementation(async () => {
+      order.push('stamp')
+    })
+    d.backfillFn.mockImplementation(async () => {
+      order.push('sweep')
+    })
+    await ensureFresh(d.base)
+    expect(order).toEqual(['stamp', 'sweep'])
+    expect(d.setMetaFn).toHaveBeenCalledWith('lastRefreshedAt', String(NOW))
+  })
+
+  it('returns once the budget expires even if the sweep is still running', async () => {
+    // awaitWithBudget abandons a slow sweep so the view still renders.
+    const d = deps({ backfillFn: () => new Promise<void>(() => {}) })
+    vi.useFakeTimers()
+    try {
+      const done = ensureFresh(d.base)
+      await vi.advanceTimersByTimeAsync(10_000)
+      await expect(done).resolves.toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('canJoinReplay (VEN-835)', () => {
+  const STALE = 110_000
+
+  it('joins a replay that is still within its own hard cap', () => {
+    expect(canJoinReplay(NOW - 10_000, NOW, STALE)).toBe(true)
+  })
+
+  it('abandons a replay promise left behind by a frozen invocation', () => {
+    // The guard lives on globalThis, so a serverless function frozen
+    // mid-replay hands the next invocation a promise that never settles —
+    // and the trim and the cron response both await it.
+    expect(canJoinReplay(NOW - STALE, NOW, STALE)).toBe(false)
+    expect(canJoinReplay(NOW - 10 * STALE, NOW, STALE)).toBe(false)
+  })
+
+  it('starts a replay when there is none in flight', () => {
+    expect(canJoinReplay(null, NOW, STALE)).toBe(false)
   })
 })

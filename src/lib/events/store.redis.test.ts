@@ -203,3 +203,269 @@ describe('venue presence mirror (redis path)', () => {
     expect(await store.getVenuePresence('did:plc:test')).toBeNull()
   })
 })
+
+describe('upsertEvents batching (VEN-835)', () => {
+  function eventAt(
+    rkey: string,
+    overrides: Partial<VenueEvent> = {},
+  ): VenueEvent {
+    return makeEvent({
+      uri: `at://did:plc:test/community.lexicon.calendar.event/${rkey}`,
+      rkey,
+      name: `Event ${rkey}`,
+      ...overrides,
+    })
+  }
+
+  it('writes a batch with one MGET and one pipeline, not a round trip per record', async () => {
+    const mGet = vi.spyOn(fake, 'mGet')
+    const multi = vi.spyOn(fake, 'multi')
+    await store.upsertEvents([
+      eventAt('a', { tags: ['techno'] }),
+      eventAt('b'),
+      eventAt('c'),
+    ])
+    expect(mGet).toHaveBeenCalledTimes(1)
+    expect(multi).toHaveBeenCalledTimes(1)
+    const events = await store.loadAllEvents()
+    expect(events.map((e) => e.rkey).sort()).toEqual(['a', 'b', 'c'])
+  })
+
+  it('diffs tag and text indexes against the pre-batch payload', async () => {
+    await store.upsertEvents([eventAt('a', { tags: ['techno'] })])
+    await store.upsertEvents([eventAt('a', { tags: ['ambient'] })])
+    const byOldTag = await store.loadEventsByTag('techno')
+    expect(byOldTag).toHaveLength(0)
+    const byNewTag = await store.loadEventsByTag('ambient')
+    expect(byNewTag.map((e) => e.rkey)).toEqual(['a'])
+  })
+
+  it('last write wins when a batch repeats a URI', async () => {
+    await store.upsertEvents([
+      eventAt('a', { name: 'First' }),
+      eventAt('a', { name: 'Second' }),
+    ])
+    const events = await store.loadAllEvents()
+    expect(events).toHaveLength(1)
+    expect(events[0].name).toBe('Second')
+  })
+
+  it('chunks oversized batches so one pipeline stays bounded', async () => {
+    const mGet = vi.spyOn(fake, 'mGet')
+    const multi = vi.spyOn(fake, 'multi')
+    const batch = Array.from({ length: 150 }, (_, i) => eventAt(`rk${i}`))
+    await store.upsertEvents(batch)
+    // One MGET + one MULTI per chunk of UPSERT_CHUNK (25), not per record.
+    expect(mGet).toHaveBeenCalledTimes(6)
+    expect(multi).toHaveBeenCalledTimes(6)
+    expect(await store.countEvents()).toBe(150)
+  })
+
+  it('queues one variadic command per index key, not one per record', async () => {
+    // Events from one repo share most text prefixes; without per-key
+    // aggregation a chunk of description-heavy events queues one command per
+    // record × prefix — easily six figures in a single MULTI.
+    const sAdd = vi.fn()
+    const zAdd = vi.fn()
+    vi.spyOn(fake, 'multi').mockReturnValue({
+      set: () => undefined,
+      del: () => undefined,
+      sAdd,
+      sRem: () => undefined,
+      zAdd,
+      zRem: () => undefined,
+      exec: async () => [],
+    } as unknown as ReturnType<typeof fake.multi>)
+    await store.upsertEvents([
+      eventAt('a', { tags: ['techno'], name: 'Techno Night' }),
+      eventAt('b', { tags: ['techno'], name: 'Techno Night' }),
+      eventAt('c', { tags: ['techno'], name: 'Techno Night' }),
+    ])
+    // One zAdd for the whole chunk's order entries.
+    expect(zAdd).toHaveBeenCalledTimes(1)
+    expect(zAdd.mock.calls[0][1]).toHaveLength(3)
+    // Three events sharing a tag and a title: every sAdd key is distinct, and
+    // the shared ones carry all three URIs in one call.
+    const keys = sAdd.mock.calls.map((c: unknown[]) => c[0] as string)
+    expect(new Set(keys).size).toBe(keys.length)
+    const tagCall = sAdd.mock.calls.find((c: unknown[]) =>
+      (c[0] as string).includes(':tag:techno'),
+    )
+    expect(tagCall?.[1]).toHaveLength(3)
+  })
+
+  it('re-asserts tag membership on every upsert so a lost tag set heals', async () => {
+    // loadEventsByTag has no full-scan fallback (unlike searchEventsByText),
+    // so a tag set lost to eviction that a re-upsert declined to repair would
+    // leave that tag's view permanently short an event.
+    await store.upsertEvents([eventAt('a', { tags: ['techno'] })])
+    await fake.del('venue:v1:tag:techno')
+    expect(await store.loadEventsByTag('techno')).toHaveLength(0)
+    await store.upsertEvents([eventAt('a', { tags: ['techno'] })])
+    expect((await store.loadEventsByTag('techno')).map((e) => e.rkey)).toEqual([
+      'a',
+    ])
+  })
+
+  it('clears the retagged URI from its old tag set in a single batch', async () => {
+    // Removals and additions are aggregated separately, so the pipeline must
+    // still order them removals-first for a URI that moves between keys.
+    await store.upsertEvents([eventAt('a', { tags: ['techno'] })])
+    await store.upsertEvents([
+      eventAt('a', { tags: ['ambient'] }),
+      eventAt('b', { tags: ['techno'] }),
+    ])
+    expect((await store.loadEventsByTag('techno')).map((e) => e.rkey)).toEqual([
+      'b',
+    ])
+    expect((await store.loadEventsByTag('ambient')).map((e) => e.rkey)).toEqual(
+      ['a'],
+    )
+  })
+})
+
+describe('repo state cache (redis path)', () => {
+  it('round-trips pds, pdsAt and rev and returns {} for unknown repos', async () => {
+    expect(await store.getRepoState('did:plc:test')).toEqual({})
+    await store.setRepoState('did:plc:test', {
+      pds: 'https://pds.example.com',
+      pdsAt: 1_700_000_000_000,
+      rev: 'rev-1',
+    })
+    expect(await store.getRepoState('did:plc:test')).toEqual({
+      pds: 'https://pds.example.com',
+      pdsAt: 1_700_000_000_000,
+      rev: 'rev-1',
+    })
+  })
+
+  it('drops a non-numeric pdsAt instead of caching it', async () => {
+    await fake.hSet(
+      'venue:v1:repo-state',
+      'did:plc:test',
+      JSON.stringify({ pds: 'https://pds.example.com', pdsAt: 'soon' }),
+    )
+    expect(await store.getRepoState('did:plc:test')).toEqual({
+      pds: 'https://pds.example.com',
+    })
+  })
+
+  it('bulk-reads the requested repo states in one HMGET', async () => {
+    await store.setRepoState('did:plc:a', { pds: 'https://a.example' })
+    await store.setRepoState('did:plc:b', { pds: 'https://b.example' })
+    const hmGet = vi.spyOn(fake, 'hmGet')
+    const hGet = vi.spyOn(fake, 'hGet')
+    const hGetAll = vi.spyOn(fake, 'hGetAll')
+    expect(
+      await store.getRepoStates(['did:plc:a', 'did:plc:b', 'did:plc:a']),
+    ).toEqual({
+      'did:plc:a': { pds: 'https://a.example' },
+      'did:plc:b': { pds: 'https://b.example' },
+    })
+    expect(hmGet).toHaveBeenCalledTimes(1)
+    // Deduped, and never the whole hash — it grows with network discovery.
+    expect(hmGet.mock.calls[0][1]).toEqual(['did:plc:a', 'did:plc:b'])
+    expect(hGet).not.toHaveBeenCalled()
+    expect(hGetAll).not.toHaveBeenCalled()
+  })
+
+  it('omits unknown repos and reads nothing for an empty request', async () => {
+    const hmGet = vi.spyOn(fake, 'hmGet')
+    expect(await store.getRepoStates([])).toEqual({})
+    expect(await store.getRepoStates(['  '])).toEqual({})
+    expect(hmGet).not.toHaveBeenCalled()
+    await store.setRepoState('did:plc:a', { pds: 'https://a.example' })
+    expect(await store.getRepoStates(['did:plc:a', 'did:plc:gone'])).toEqual({
+      'did:plc:a': { pds: 'https://a.example' },
+    })
+  })
+})
+
+describe('trimStore capacity eviction (VEN-835)', () => {
+  it('drops the evicted repos cached revs along with their events', async () => {
+    // The rev-skip's invariant is "a matching rev means the index already
+    // holds everything that walk saw". Capacity eviction (unlike age
+    // eviction) drops events a re-walk would re-ingest, so it just broke
+    // that invariant for the evicted repos.
+    vi.resetModules()
+    vi.stubEnv('REDIS_MAX_INDEXED', '1')
+    const scoped = await import('./store')
+    const soon = new Date(Date.now() + 86_400_000).toISOString()
+    const later = new Date(Date.now() + 2 * 86_400_000).toISOString()
+    const evicted = makeEvent({
+      uri: 'at://did:plc:old/community.lexicon.calendar.event/rk1',
+      did: 'did:plc:old',
+      startsAt: soon,
+    })
+    const kept = makeEvent({
+      uri: 'at://did:plc:new/community.lexicon.calendar.event/rk1',
+      did: 'did:plc:new',
+      startsAt: later,
+    })
+    await scoped.upsertEvents([evicted, kept])
+    await scoped.setRepoState('did:plc:old', {
+      pds: 'https://a',
+      pdsAt: 1_700_000_000_000,
+      rev: 'rev-1',
+    })
+    await scoped.setRepoState('did:plc:new', { pds: 'https://b', rev: 'rev-2' })
+
+    await scoped.trimStore()
+
+    expect(await scoped.countEvents()).toBe(1)
+    // Only the rev goes: nothing about a capacity eviction says the repo
+    // moved, and re-resolving it would cost a PLC round trip per sweep.
+    expect(await scoped.getRepoState('did:plc:old')).toEqual({
+      pds: 'https://a',
+      pdsAt: 1_700_000_000_000,
+    })
+    // The surviving repo keeps its rev — nothing of its was dropped.
+    expect(await scoped.getRepoState('did:plc:new')).toEqual({
+      pds: 'https://b',
+      rev: 'rev-2',
+    })
+  })
+})
+
+describe('ingest lease (redis path)', () => {
+  it('grants the lease once and refuses it while held', async () => {
+    expect(await store.acquireIngestLease(60_000)).toBe('acquired')
+    expect(await store.acquireIngestLease(60_000)).toBe('held')
+  })
+
+  it('reports a store failure as error, never as held', async () => {
+    // Treating a failed write (maxmemory, read-only replica, MISCONF) as a
+    // live lease would make the cron stand down silently and forever.
+    vi.spyOn(fake, 'set').mockRejectedValue(new Error('MISCONF'))
+    expect(await store.acquireIngestLease(60_000)).toBe('error')
+  })
+
+  it('sets the lease with an expiry so a killed holder cannot wedge ingestion', async () => {
+    const set = vi.spyOn(fake, 'set')
+    await store.acquireIngestLease(1_234)
+    expect(set.mock.calls[0][2]).toEqual({
+      condition: 'NX',
+      expiration: { type: 'PX', value: 1_234 },
+    })
+  })
+})
+
+describe('ingest lease probe (redis path)', () => {
+  it('reports whether a lease is held without taking it', async () => {
+    expect(await store.isIngestLeaseHeld()).toBe(false)
+    await store.acquireIngestLease(60_000)
+    expect(await store.isIngestLeaseHeld()).toBe(true)
+    // The probe is read-only, so the holder keeps it.
+    expect(await store.isIngestLeaseHeld()).toBe(true)
+    expect(await store.acquireIngestLease(60_000)).toBe('held')
+  })
+})
+
+describe('ingest lease release (redis path)', () => {
+  it('frees the lease so the next run does not wait out the TTL', async () => {
+    expect(await store.acquireIngestLease(300_000)).toBe('acquired')
+    await store.releaseIngestLease()
+    expect(await store.isIngestLeaseHeld()).toBe(false)
+    expect(await store.acquireIngestLease(300_000)).toBe('acquired')
+  })
+})

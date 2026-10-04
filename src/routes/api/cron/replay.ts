@@ -13,7 +13,10 @@ export const Route = createFileRoute('/api/cron/replay')({
           }
         }
         const result = await forceReplay()
-        return Response.json({ ok: true, ...result })
+        // A stage that failed must show up as a failed invocation, not an
+        // ok response — Vercel's cron log is the only signal that the ingest
+        // pipeline is broken.
+        return Response.json(result, { status: result.ok ? 200 : 500 })
       },
     },
   },

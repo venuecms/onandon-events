@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_EVENT_COLLECTIONS,
   EXTRAS_COLLECTION,
   envNumber,
   eventTimeMs,
-  extrasTargetUri,
+  extrasTargetUris,
   ingestCutoffMs,
   parseAtUri,
   startInstantMs,
@@ -242,25 +243,59 @@ describe('toArtists', () => {
   })
 })
 
-describe('extrasTargetUri', () => {
-  it("prefers the record's event strong ref", () => {
-    const uri = extrasTargetUri('did:plc:abc', 'rkey1', {
-      $type: EXTRAS_COLLECTION,
-      event: 'at://did:plc:abc/community.lexicon.calendar.event/other',
-    })
-    expect(uri).toBe('at://did:plc:abc/community.lexicon.calendar.event/other')
+describe('extrasTargetUris', () => {
+  it("prefers the record's event strong ref as the only candidate", () => {
+    const uris = extrasTargetUris(
+      'did:plc:abc',
+      'rkey1',
+      {
+        $type: EXTRAS_COLLECTION,
+        event: 'at://did:plc:abc/community.lexicon.calendar.event/other',
+      },
+      DEFAULT_EVENT_COLLECTIONS,
+    )
+    expect(uris).toEqual([
+      'at://did:plc:abc/community.lexicon.calendar.event/other',
+    ])
   })
 
-  it('falls back to the same-rkey calendar event uri', () => {
-    const uri = extrasTargetUri('did:plc:abc', 'rkey1', {})
-    expect(uri).toBe('at://did:plc:abc/community.lexicon.calendar.event/rkey1')
+  it('falls back to one same-rkey candidate per configured collection', () => {
+    const uris = extrasTargetUris(
+      'did:plc:abc',
+      'rkey1',
+      {},
+      DEFAULT_EVENT_COLLECTIONS,
+    )
+    expect(uris).toEqual([
+      'at://did:plc:abc/community.lexicon.calendar.event/rkey1',
+      'at://did:plc:abc/events.smokesignal.calendar.event/rkey1',
+    ])
+  })
+
+  it('follows a non-default collection set instead of hardcoding the primary', () => {
+    const uris = extrasTargetUris('did:plc:abc', 'rkey1', {}, [
+      'com.example.custom.event',
+    ])
+    expect(uris).toEqual(['at://did:plc:abc/com.example.custom.event/rkey1'])
+  })
+
+  it('falls back to the primary collection when the set is empty', () => {
+    const uris = extrasTargetUris('did:plc:abc', 'rkey1', {}, [])
+    expect(uris).toEqual([
+      'at://did:plc:abc/community.lexicon.calendar.event/rkey1',
+    ])
   })
 
   it('ignores non-at:// event values', () => {
-    const uri = extrasTargetUri('did:plc:abc', 'rkey1', {
-      event: 'https://example.com',
-    })
-    expect(uri).toBe('at://did:plc:abc/community.lexicon.calendar.event/rkey1')
+    const uris = extrasTargetUris(
+      'did:plc:abc',
+      'rkey1',
+      { event: 'https://example.com' },
+      ['community.lexicon.calendar.event'],
+    )
+    expect(uris).toEqual([
+      'at://did:plc:abc/community.lexicon.calendar.event/rkey1',
+    ])
   })
 })
 

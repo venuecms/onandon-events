@@ -4,7 +4,7 @@ import {
   EXTRAS_COLLECTION,
   envNumber,
   eventCollections,
-  extrasTargetUri,
+  extrasTargetUris,
   ingestCutoffMs,
   parseCsvList,
   toArtists,
@@ -12,14 +12,19 @@ import {
   withinIngestHorizon,
 } from './parse'
 import {
-  addKnownRepo,
+  addKnownRepos,
   getKnownRepos,
+  getRepoState,
+  getRepoStates,
   getRepoSyncTimes,
   markRepoSynced,
+  setRepoState,
   setVenuePresence,
-  upsertEvent,
+  upsertEvents,
   upsertExtras,
 } from './store'
+import type { RepoState } from './store'
+import type { VenueEvent } from './types'
 import {
   VENUE_PROFILE_COLLECTION,
   VENUE_PROFILE_RKEY,
@@ -54,8 +59,14 @@ export type BackfillDeps = {
   // due can never shift which events are accepted.
   cutoffMs?: number
   // Injectable store writers keep unit tests independent of the store module.
-  upsertEventFn?: typeof upsertEvent
+  upsertEventsFn?: typeof upsertEvents
   upsertExtrasFn?: typeof upsertExtras
+  // Cached DID→PDS endpoint and last fully-walked repo rev (see RepoState).
+  getRepoStateFn?: typeof getRepoState
+  setRepoStateFn?: typeof setRepoState
+  // How long a cached DID→PDS resolution is trusted before the DID document
+  // is consulted again (bounds how long a repo migration can go unnoticed).
+  pdsTtlMs?: number
   // Invoked as each repo finishes, so progress (e.g. sync stamps) is recorded
   // even if the batch is killed partway through by a serverless time limit.
   onResult?: (result: RepoBackfillResult) => Promise<void> | void
@@ -74,6 +85,9 @@ export type RepoBackfillResult = {
   // stamped as a full sync or the missed tail would wait a whole resync
   // window. The presence heal is deliberately excluded (see backfillRepo).
   complete: boolean
+  // True when the walk was skipped because the repo's latest commit rev
+  // matches the last complete walk's — nothing to re-pull.
+  unchanged?: boolean
   // Outcome of the venue-presence heal (policy: see backfillRepo); unset
   // when the repo never resolved.
   presence?: 'synced' | 'absent' | 'failed'
@@ -87,6 +101,10 @@ export const DEFAULT_APPVIEW =
   process.env.ATPROTO_APPVIEW_URL ?? 'https://public.api.bsky.app'
 const PAGE_LIMIT = 100
 const DEFAULT_MAX_PAGES = 50
+const DEFAULT_PDS_TTL_MS = envNumber(
+  process.env.BACKFILL_PDS_TTL_MS,
+  24 * 60 * 60 * 1000,
+)
 const FETCH_TIMEOUT_MS = envNumber(
   process.env.BACKFILL_FETCH_TIMEOUT_MS,
   10_000,
@@ -254,8 +272,65 @@ export async function listAllRecords(
   return { records, failed }
 }
 
+// Current repo rev from com.atproto.sync.getLatestCommit. `repoMissing`
+// separates "this host does not have the repo" (4xx — re-resolve the PDS)
+// from a transient failure (timeout, 429, 5xx — keep the cached endpoint and
+// fall back to a full walk; re-resolving would just re-probe the same busy
+// host and turn one failed round trip into three).
+async function latestCommitRev(
+  pds: string,
+  did: string,
+  fetchFn: FetchLike,
+): Promise<{ rev: string | null; repoMissing: boolean; repoGone: boolean }> {
+  try {
+    const res = await fetchFn(
+      `${pds}/xrpc/com.atproto.sync.getLatestCommit?did=${encodeURIComponent(did)}`,
+    )
+    if (!res.ok) {
+      // Only an explicit "that repo is not here" invalidates the cached
+      // endpoint. A bare 404 does not qualify: a PDS that simply doesn't route
+      // getLatestCommit answers 404 for every repo it holds, and treating that
+      // as a migration would discard a known-good endpoint on every sweep —
+      // and, since probeSaidGone suppresses the cached fallback, strand the
+      // repo as unresolved-pds through any PLC hiccup. 429/5xx are transient.
+      const err = await res
+        .json()
+        .catch(() => null)
+        .then((b) =>
+          isObject(b) && typeof b.error === 'string' ? b.error : '',
+        )
+      // "Not here" and "not anywhere" need different handling. RepoNotFound
+      // means this host doesn't hold the repo — it may have migrated, so
+      // re-resolve. Deactivated/takendown/tombstoned means the account itself
+      // is unavailable wherever it lives: re-resolving returns the same host
+      // and walking it just spends a listRecords per collection to be told
+      // the same thing, every retry cycle, at the head of every batch.
+      const gone =
+        res.status === 410 ||
+        err === 'RepoDeactivated' ||
+        err === 'RepoTakendown' ||
+        err === 'AccountDeactivated'
+      return {
+        rev: null,
+        repoMissing: gone || err === 'RepoNotFound',
+        repoGone: gone,
+      }
+    }
+    const body = await res.json().catch(() => null)
+    if (isObject(body) && typeof body.rev === 'string' && body.rev) {
+      return { rev: body.rev, repoMissing: false, repoGone: false }
+    }
+  } catch {
+    /* ignore */
+  }
+  return { rev: null, repoMissing: false, repoGone: false }
+}
+
 // Backfill a single repo (handle or DID): its calendar events and, if present,
-// its com.venuecms.event.extras artist sidecars.
+// its com.venuecms.event.extras artist sidecars. The repo-state cache keeps
+// the sweep incremental: the DID→PDS resolution is reused across sweeps, and
+// a repo whose latest commit rev matches the last complete walk's is skipped
+// without touching listRecords at all.
 export async function backfillRepo(
   handleOrDid: string,
   deps: BackfillDeps = {},
@@ -265,8 +340,11 @@ export async function backfillRepo(
   const appViewUrl = deps.appViewUrl ?? DEFAULT_APPVIEW
   const collections = deps.eventCollections ?? eventCollections()
   const maxPages = deps.maxPages ?? DEFAULT_MAX_PAGES
-  const writeEvent = deps.upsertEventFn ?? upsertEvent
+  const writeEvents = deps.upsertEventsFn ?? upsertEvents
   const writeExtras = deps.upsertExtrasFn ?? upsertExtras
+  const readState = deps.getRepoStateFn ?? getRepoState
+  const writeState = deps.setRepoStateFn ?? setRepoState
+  const pdsTtlMs = deps.pdsTtlMs ?? DEFAULT_PDS_TTL_MS
   const cutoffMs = deps.cutoffMs ?? ingestCutoffMs(Date.now())
 
   const result: RepoBackfillResult = {
@@ -285,14 +363,94 @@ export async function backfillRepo(
   }
   result.did = did
 
-  const pds = await resolvePds(did, fetchFn, plcUrl)
+  const state: RepoState = await readState(did).catch(() => ({}))
+  const nowMs = Date.now()
+
+  // Probe the cached PDS first — but only while its resolution is fresh. A
+  // migrated repo's old host can keep answering getLatestCommit with a
+  // frozen rev indefinitely, so without the TTL the DID document would never
+  // be consulted again and post-migration events would be invisible forever.
+  // A probe that says the repo isn't on this host re-resolves immediately; a
+  // transient probe failure keeps the cached endpoint and walks instead.
+  let pds: string | null = null
+  let pdsAt = state.pdsAt ?? 0
+  let rev: string | null = null
+  let probedPds: string | null = null
+  let probeSaidGone = false
+  if (state.pds && nowMs - pdsAt < pdsTtlMs) {
+    pds = state.pds
+    probedPds = pds
+    const probe = await latestCommitRev(pds, did, fetchFn)
+    rev = probe.rev
+    // An unavailable account is not a migration: stop here instead of
+    // re-resolving to the same host and walking it per collection.
+    if (probe.repoGone) {
+      result.error = 'repo-unavailable'
+      return result
+    }
+    if (probe.repoMissing) {
+      pds = null
+      probeSaidGone = true
+    }
+  }
   if (!pds) {
-    result.error = 'unresolved-pds'
+    const resolved = await resolvePds(did, fetchFn, plcUrl)
+    if (resolved) {
+      pds = resolved
+      pdsAt = nowMs
+      // Skip the second probe when resolution landed on the host that just
+      // answered (or just said the repo is gone) — the answer wouldn't change.
+      if (pds !== probedPds) {
+        const probe = await latestCommitRev(pds, did, fetchFn)
+        if (probe.repoGone) {
+          result.error = 'repo-unavailable'
+          return result
+        }
+        rev = probe.rev
+      }
+    } else if (state.pds && !probeSaidGone) {
+      // A PLC outage or rate-limit is no reason to drop a known-good endpoint
+      // on the floor: keep walking the cached PDS and leave pdsAt untouched so
+      // the re-resolution is retried on the next sweep. Only a probe that said
+      // the repo is not on that host invalidates it — then there is nothing
+      // left to fall back to.
+      pds = state.pds
+    } else {
+      result.error = 'unresolved-pds'
+      return result
+    }
+  }
+
+  // Unchanged since the last complete walk: every record (events, extras,
+  // presence) is covered by that walk, so there is nothing to re-pull. The
+  // rev only ever comes from a probe made *before* its walk, so commits that
+  // raced the walk surface as a rev change on the next sweep.
+  if (rev !== null && state.rev === rev) {
+    result.complete = true
+    result.unchanged = true
+    // One exception to "nothing to re-pull": a presence heal that failed on
+    // the walk that stamped this rev. Retrying just that one getRecord keeps
+    // the mirror reachable without re-walking the event history, and is why
+    // the rev can be stamped despite a failed heal.
+    const presenceDue = state.presenceFailed === true
+    if (presenceDue) {
+      result.presence = await healVenuePresence(pds, did, fetchFn)
+    }
+    const next: RepoState = { pds, pdsAt, rev }
+    if (result.presence === 'failed') next.presenceFailed = true
+    if (
+      state.pds !== pds ||
+      state.pdsAt !== pdsAt ||
+      presenceDue !== (next.presenceFailed === true)
+    ) {
+      await writeState(did, next).catch(() => undefined)
+    }
     return result
   }
 
   let anyFailed = false
   const ingested = new Set<string>()
+  const batch: VenueEvent[] = []
   for (const collection of collections) {
     const { records, failed } = await listAllRecords(
       pds,
@@ -319,14 +477,27 @@ export async function backfillRepo(
         result.skipped++
         continue
       }
-      try {
-        await writeEvent(event)
-        result.events++
-        ingested.add(event.uri)
-      } catch {
-        /* skip a single bad write */
-      }
+      batch.push(event)
     }
+  }
+  if (batch.length) {
+    try {
+      // One batched store write for the whole walk (internally chunked)
+      // instead of a round trip per record.
+      await writeEvents(batch)
+      result.events += batch.length
+    } catch {
+      // A failed store write loses the walk's tail; the retry horizon
+      // re-pulls the repo rather than stamping it fully synced.
+      anyFailed = true
+    }
+    // The sidecar pass resolves against the whole batch either way: the write
+    // is chunked and non-atomic, so a rejection can still have committed most
+    // of it, and keying off the failure would drop every sidecar in the repo
+    // including those whose events did land. A sidecar written for an event
+    // that did not land is transient — anyFailed puts the repo on the retry
+    // horizon, and that walk ingests the event.
+    for (const event of batch) ingested.add(event.uri)
   }
 
   const { records: extras, failed: extrasFailed } = await listAllRecords(
@@ -338,24 +509,66 @@ export async function backfillRepo(
   )
   if (extrasFailed) anyFailed = true
   for (const rec of extras) {
-    const target = extrasTargetUri(did, rkeyFromUri(rec.uri), rec.value)
+    const candidates = extrasTargetUris(
+      did,
+      rkeyFromUri(rec.uri),
+      rec.value,
+      collections,
+    )
     // A sidecar for an event the horizon just skipped must not be written:
     // extras keys are only ever reclaimed alongside an indexed event, so each
-    // one would be a permanent orphan re-created on every sweep. Cross-repo
-    // strong refs can't be checked against this repo's walk and pass through.
-    if (target.startsWith(`at://${did}/`) && !ingested.has(target)) continue
+    // one would be a permanent orphan re-created on every sweep. Same-repo
+    // candidates resolve against this walk's ingested set (which also picks
+    // the right collection for a same-rkey fallback); a cross-repo strong ref
+    // (always a single candidate) can't be checked against this repo's walk
+    // and passes through.
+    const sameRepo = candidates[0]?.startsWith(`at://${did}/`)
+    const target = sameRepo
+      ? candidates.find((u) => ingested.has(u))
+      : candidates[0]
+    // Not reaped here: applyCommit's same-rkey fan-out leaves an orphan
+    // extras key on each non-matching collection, and this walk knows which
+    // candidate is real. Clearing them would cost a write per sidecar per
+    // walk — the per-record round trip this whole path exists to remove — to
+    // reclaim a key that is inert at read time (it only surfaces when joined
+    // to an indexed event, and no event lives at that URI). The real fix is
+    // to key extras by (did, rkey) instead of by full event URI, so the
+    // sidecar has one home and the fan-out disappears; that is a storage
+    // migration, tracked separately.
+    if (!target) continue
     const artists = toArtists(rec.value.artists)
     try {
       await writeExtras(target, artists)
-      result.extras++
+      // An empty-artist sidecar is a delete of the extras, not a synced
+      // sidecar — it must not inflate the extras count in cron output.
+      if (artists.length) result.extras++
     } catch {
-      /* skip a single bad write */
+      // Same reasoning as a failed event write: with the rev-skip in place, a
+      // swallowed sidecar failure would be stamped as a complete walk and the
+      // lost artists would never be retried until the repo publishes again.
+      anyFailed = true
     }
   }
 
   result.presence = await healVenuePresence(pds, did, fetchFn)
 
   result.complete = !anyFailed
+  // The rev is only stamped after a complete walk (a partial one hasn't seen
+  // everything up to that rev); the PDS endpoint is cached either way. A
+  // complete walk whose rev probe failed keeps the previous rev: the walk
+  // superset-covers that older rev, so a later matching probe still means
+  // nothing newer to pull. A failed presence heal does *not* block the stamp
+  // — a repo with a permanently unreadable presence record (oversized,
+  // malformed, a PDS that always rejects getRecord) would otherwise re-walk
+  // its whole event history on every sweep forever. It is recorded instead,
+  // and the unchanged-skip retries that one read on the next sweep.
+  const next: RepoState = {
+    pds,
+    pdsAt,
+    rev: result.complete ? (rev ?? state.rev) : state.rev,
+  }
+  if (result.presence === 'failed') next.presenceFailed = true
+  await writeState(did, next).catch(() => undefined)
   return result
 }
 
@@ -507,6 +720,7 @@ export type SweepDeps = BackfillDeps & {
   batchSize?: number
   failureRetryMs?: number
   getRepoSyncTimesFn?: typeof getRepoSyncTimes
+  getRepoStatesFn?: typeof getRepoStates
   markRepoSyncedFn?: typeof markRepoSynced
 }
 
@@ -521,6 +735,8 @@ export async function backfillDueRepos(
   const nowMs = deps.nowMs ?? Date.now()
   const resyncMs = deps.resyncMs ?? DEFAULT_RESYNC_MS
   const failureRetryMs = deps.failureRetryMs ?? DEFAULT_FAILURE_RETRY_MS
+
+  const readStates = deps.getRepoStatesFn ?? getRepoStates
 
   const seeds = seedDids()
   const [known, syncTimes] = await Promise.all([
@@ -538,6 +754,18 @@ export async function backfillDueRepos(
     deps.batchSize,
   )
 
+  // One HMGET for the batch, after selection — the repo-state hash grows with
+  // network-wide discovery, so reading all of it to answer at most batchSize
+  // lookups would make the sweep's fixed cost scale with the whole network.
+  // Keeping it off the workers' critical path still saves a per-repo HGET. A
+  // failed read degrades to no cache (every repo walks), never to a skip; a
+  // handle-form seed degrades the same way, since state is keyed by the DID
+  // it resolves to and the walk is what resolves it.
+  const noStates: Record<string, RepoState> = {}
+  const repoStates = await readStates(
+    due.filter((repo) => repo.startsWith('did:')),
+  ).catch(() => noStates)
+
   // A failed or partial repo is stamped on a shorter retry horizon instead of
   // not at all: an unstamped repo sorts stalest forever, so a handful of
   // permanently unresolvable DIDs (inevitable in a network-wide sweep) would
@@ -553,6 +781,8 @@ export async function backfillDueRepos(
   // here are swallowed by backfillRepos's catch around onResult.
   return backfillRepos(due, {
     ...deps,
+    getRepoStateFn:
+      deps.getRepoStateFn ?? (async (did) => repoStates[did] ?? {}),
     onResult: async (result) => {
       const stampMs = !result.error && result.complete ? nowMs : failureStampMs
       const stamps = [writeSyncTime(result.repo, stampMs)]
@@ -565,9 +795,10 @@ export async function backfillDueRepos(
 }
 
 // Register the seed DIDs into the store's known-repo set so later runs pick
-// them up via discovery too. Idempotent.
+// them up via discovery too. One batched SADD per trigger; the write is
+// idempotent in redis, so no process-level guard — a guard pinned to the
+// lambda's lifetime would keep this a no-op after a store flush/eviction and
+// silently drop the seeds from the known-repo set until a restart.
 export async function registerSeedDids(): Promise<void> {
-  for (const did of seedDids()) {
-    if (did.startsWith('did:')) await addKnownRepo(did).catch(() => undefined)
-  }
+  await addKnownRepos(seedDids().filter((did) => did.startsWith('did:')))
 }

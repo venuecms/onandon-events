@@ -7,7 +7,7 @@ import {
   atUri,
   envNumber,
   eventCollections,
-  extrasTargetUri,
+  extrasTargetUris,
   ingestCutoffMs,
   toArtists,
   toEvent,
@@ -17,15 +17,17 @@ import { backfillDueRepos, registerSeedDids } from './backfill'
 import { discoverReposIfDue } from './discovery'
 import { compareEventsForFeed } from './page'
 import {
+  acquireIngestLease,
   addKnownRepo,
   countEvents,
   deleteEvent,
   deleteExtras,
   deleteVenuePresence,
   getMeta,
+  isIngestLeaseHeld,
   loadAllEvents,
   loadEventsByDid,
-  loadEventsByTag,
+  releaseIngestLease,
   searchEvents,
   setMeta,
   setVenuePresence,
@@ -47,6 +49,17 @@ const MAX_LOOKBACK_DAYS = envNumber(process.env.JETSTREAM_MAX_LOOKBACK_DAYS, 30)
 const REPLAY_MS = envNumber(process.env.JETSTREAM_REPLAY_MS, 55_000)
 const IDLE_MS = envNumber(process.env.JETSTREAM_IDLE_MS, 20_000)
 const REFRESH_MS = envNumber(process.env.JETSTREAM_REFRESH_MS, 60_000)
+// Cross-instance lease held for one cron run, so a pipeline that outlives its
+// own invocation cannot be overlapped by the next tick. There is no release —
+// the TTL is the contract — which pins it to the deployment config: it must
+// cover the whole run (/api/cron/replay has maxDuration 300 in
+// nitro.config.ts, so a shorter TTL would leave the run's tail unleased and
+// invite exactly the overlap ingestThenTrim forbids) and it must not outlast
+// the cron interval (*/5 in vercel.json, so a wedged lease expires by the
+// next tick instead of skipping ticks forever). Those bound it from both
+// sides at 300s. A run that genuinely uses its full budget may make the next
+// tick stand down; that is the intended outcome, not a stall.
+const INGEST_LEASE_MS = envNumber(process.env.INGEST_LEASE_MS, 300_000)
 
 type Replay = { promise: Promise<void>; startedAt: number }
 const replayKey = '__venue_events_replay__'
@@ -87,16 +100,35 @@ function rememberRepo(did: string) {
 
 // Single-flight guards so overlapping cold-load / stale-refresh / cron triggers
 // don't run duplicate concurrent backfills (mirrors the replay() inflight guard).
-const backfillInflight = new Map<string, Promise<void>>()
+// The staleness guard matters for the same reason it does on replay(): the map
+// is module-scoped, so a sweep abandoned by awaitWithBudget and then frozen by
+// the end of its invocation leaves an entry that will never settle. Joining it
+// unbounded would hang the pipeline's backfill stage for the whole run and
+// never reach the trim.
+const backfillInflight = new Map<
+  string,
+  { promise: Promise<void>; startedAt: number }
+>()
+const BACKFILL_STALE_MS = envNumber(process.env.BACKFILL_STALE_MS, 300_000)
+
 function singleFlightBackfill(
   scope: string,
   run: () => Promise<void>,
+  nowMs: number = Date.now(),
 ): Promise<void> {
   const existing = backfillInflight.get(scope)
-  if (existing) return existing
-  const promise = run().finally(() => backfillInflight.delete(scope))
-  backfillInflight.set(scope, promise)
-  return promise
+  if (existing && nowMs - existing.startedAt < BACKFILL_STALE_MS) {
+    return existing.promise
+  }
+  const entry: { promise: Promise<void>; startedAt: number } = {
+    promise: Promise.resolve(),
+    startedAt: nowMs,
+  }
+  entry.promise = run().finally(() => {
+    if (backfillInflight.get(scope) === entry) backfillInflight.delete(scope)
+  })
+  backfillInflight.set(scope, entry)
+  return entry.promise
 }
 
 // Retention-independent sync via listRecords (fast plain HTTP, unlike a firehose
@@ -159,12 +191,12 @@ const storeWriters: CommitWriters = {
 // Map a single jetstream message onto the event store: calendar-event
 // creates/updates upsert the parsed record, deletes remove it, and the
 // com.venuecms.event.extras sidecar maintains its own keys. Returns the store
-// write to await, or null when the message needs no write. `eventCollections`
+// write to await, or null when the message needs no write. `collections`
 // is injectable so tests don't depend on the env-derived module state.
 export function applyCommit(
   msg: JetstreamMessage,
   writers: CommitWriters = storeWriters,
-  eventCollections: ReadonlySet<string> = COLLECTION_SET,
+  collections: ReadonlySet<string> = COLLECTION_SET,
   cutoffMs = 0,
 ): Promise<void> | null {
   if (msg.kind !== 'commit') return null
@@ -188,7 +220,7 @@ export function applyCommit(
   }
 
   const isExtras = c.collection === EXTRAS_COLLECTION
-  if (!isExtras && !eventCollections.has(c.collection)) return null
+  if (!isExtras && !collections.has(c.collection)) return null
 
   // Discover the repo so later runs backfill its full history directly via
   // listRecords — the firehose only carries this commit once, and drops it
@@ -197,14 +229,36 @@ export function applyCommit(
   const record = c.record ?? {}
 
   if (isExtras) {
-    // Sidecar record carrying artists for a calendar event. Deletes have
-    // no record body, so they fall back to the same-rkey correlation.
-    const target = extrasTargetUri(msg.did, c.rkey, record)
+    // Sidecar record carrying artists for a calendar event. Deletes have no
+    // record body, so they fall back to the same-rkey correlation — one
+    // candidate per configured event collection, since a commit carries no
+    // way to tell which collection the target event lives in. Writes apply
+    // to every candidate: extras live in their own keys and only surface
+    // when joined to an actual event at read time, so the non-matching
+    // candidates are inert, and applying all keeps the dispatch synchronous
+    // (no store read) and order-independent with the event's own commit.
+    //
+    // Narrowing to the one indexed candidate would need a store read, which
+    // cannot work here: the firehose delivers no ordering guarantee between a
+    // sidecar and the event it describes, so a sidecar arriving first would
+    // find nothing indexed and be dropped. The cost of the fan-out is one
+    // orphan extras key per sidecar per extra configured collection (two by
+    // default, so at most one) — removeIndexed only reclaims the key of an
+    // indexed URI, so a candidate that never becomes an event is never
+    // collected. Bounded by sidecar count, inert at read time, and the price
+    // of not losing early-arriving artists. Unlike here, the backfill walks a
+    // whole repo at once and so can narrow against its ingested set.
+    const targets = extrasTargetUris(msg.did, c.rkey, record, [...collections])
     if (c.operation === 'delete') {
-      return writers.deleteExtras(target)
+      return Promise.all(targets.map((t) => writers.deleteExtras(t))).then(
+        () => undefined,
+      )
     }
     if (c.operation === 'create' || c.operation === 'update') {
-      return writers.upsertExtras(target, toArtists(record.artists))
+      const artists = toArtists(record.artists)
+      return Promise.all(
+        targets.map((t) => writers.upsertExtras(t, artists)),
+      ).then(() => undefined)
     }
     return null
   }
@@ -350,16 +404,98 @@ async function runReplay(): Promise<void> {
       if (write) pending.push(write.catch(() => undefined))
     })
   })
-
-  await trimStore().catch(() => undefined)
 }
 
-function replay(): Promise<void> {
+// A replay promise can outlive the invocation that created it: the guard lives
+// on globalThis, and a serverless function frozen mid-replay leaves behind a
+// promise that will never settle in the next invocation that finds it. Since
+// the trim and the cron's own response now await this, an unchecked handoff
+// would hang them forever — hence the staleness check `startedAt` exists for.
+// The window is the replay's own hard cap plus margin, so a genuinely running
+// replay is always joined rather than duplicated.
+const REPLAY_STALE_MS = REPLAY_MS * 2
+
+export function canJoinReplay(
+  startedAt: number | null,
+  nowMs: number,
+  staleMs: number = REPLAY_STALE_MS,
+): boolean {
+  return startedAt !== null && nowMs - startedAt < staleMs
+}
+
+function replay(nowMs: number = Date.now()): Promise<void> {
   const existing = getInflight()
-  if (existing) return existing.promise
-  const promise = runReplay().finally(() => setInflight(null))
-  setInflight({ promise, startedAt: Date.now() })
+  if (existing && canJoinReplay(existing.startedAt, nowMs)) {
+    // Joined, but never awaited unbounded: the staleness check only rules out
+    // a promise that was *registered* long ago, not one registered moments ago
+    // by an invocation that then froze. Capping the join at the replay's own
+    // deadline means the sweep and the trim still run — the pipeline degrades
+    // to "no new firehose data this tick" instead of burning the whole run.
+    const remaining = existing.startedAt + REPLAY_STALE_MS - nowMs
+    return awaitWithBudget(existing.promise, Math.max(1, remaining))
+  }
+  // Clear the slot only if it still holds *this* replay. A superseded one can
+  // settle long after its successor registered, and a blind reset would erase
+  // the live entry — letting a third replay start alongside it, and letting a
+  // walk overlap a replay that ingestThenTrim believes has finished.
+  const promise: Promise<void> = runReplay().finally(() => {
+    if (getInflight()?.promise === promise) setInflight(null)
+  })
+  setInflight({ promise, startedAt: nowMs })
   return promise
+}
+
+// Replay, then backfill, then trim — strictly ordered, and each step matters.
+//
+// The replay cannot overlap the backfill: it applies historical commits in
+// order and is cut off by a hard timer mid-history, so for any record edited
+// after that cutoff it writes an *older* version than the listRecords walk
+// reads. Sequencing the walk last makes it authoritative. Overlapping them
+// makes the winner arbitrary, and the rev-skip then stamps the repo as fully
+// covered — so unlike before the skip existed, a stale payload would never
+// heal on a later resync. The replay is the cheap half of the cron anyway
+// (~55s mostly idle on a socket); correctness is worth the wall-clock.
+//
+// The trim cannot overlap either writer: its capacity pass clears the evicted
+// repos' cached revs, and a sweep worker finishing afterwards re-stamps the
+// rev it just cleared from a pre-trim snapshot, resurrecting a "fully
+// covered" claim over events the trim dropped. Its age pass is unsafe in the
+// other direction too, acting on a pre-upsert read of events a concurrent
+// walk may have just corrected.
+//
+// A failing stage never aborts the ones after it — a dead socket must not
+// cost the cron its listRecords sweep — but each failure is reported back so
+// callers (the cron endpoint) can surface a broken pipeline instead of
+// answering ok.
+//
+// The collaborators are injectable so the ordering is testable without a
+// live socket.
+export type IngestFailures = {
+  replay?: string
+  backfill?: string
+  trim?: string
+}
+
+function reason(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+export async function ingestThenTrim(
+  backfillFn: () => Promise<void>,
+  replayFn: () => Promise<void> = replay,
+  trimFn: () => Promise<void> = trimStore,
+): Promise<IngestFailures> {
+  const failed: IngestFailures = {}
+  await replayFn().catch((err: unknown) => {
+    failed.replay = reason(err)
+  })
+  await backfillFn().catch((err: unknown) => {
+    failed.backfill = reason(err)
+  })
+  await trimFn().catch((err: unknown) => {
+    failed.trim = reason(err)
+  })
+  return failed
 }
 
 // Canonical feed order, shared with keyset pagination (see page.ts): one
@@ -371,31 +507,62 @@ function sortForFeed(events: VenueEvent[], nowMs = Date.now()): VenueEvent[] {
   return events.sort((a, b) => compareEventsForFeed(a, b, nowMs))
 }
 
-async function ensureFresh(): Promise<void> {
-  const lastRefreshedRaw = await getMeta('lastRefreshedAt')
+// Collaborators of the page-driven refresh, injectable so the decision is
+// testable without a live jetstream socket.
+export type RefreshDeps = {
+  getMetaFn?: typeof getMeta
+  setMetaFn?: typeof setMeta
+  countEventsFn?: typeof countEvents
+  leaseHeldFn?: typeof isIngestLeaseHeld
+  backfillFn?: (batchSize?: number) => Promise<void>
+  nowMs?: number
+}
+
+// Ingestion is the cron's job (/api/cron/replay, the only route with a 300s
+// maxDuration). A page render gets the platform default — roughly 15s — which
+// is not enough for a ~55s replay, so a page must never start one: the
+// function would die mid-socket having done partial, out-of-order writes, and
+// with the rev-skip in place an out-of-order write is pinned rather than
+// healed on the next resync.
+//
+// What a page still does is the cold-store first paint: a *bounded*
+// listRecords sweep, at most once per REFRESH_MS, so a deploy with no cron
+// history renders a populated feed instead of an empty one. That is safe where
+// a replay is not — the walk writes each repo's authoritative current state,
+// so two overlapping walks converge, and being cut off early just leaves work
+// for the next trigger. It is skipped while the cron holds the ingest lease,
+// because a walk landing inside the cron's replay window would be overwritten
+// by that replay's older record versions.
+export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
+  const readMeta = deps.getMetaFn ?? getMeta
+  const writeMeta = deps.setMetaFn ?? setMeta
+  const count = deps.countEventsFn ?? countEvents
+  const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
+  const backfill = deps.backfillFn ?? runBackfill
+  const nowMs = deps.nowMs ?? Date.now()
+
+  const lastRefreshedRaw = await readMeta('lastRefreshedAt')
   const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0
-  // zCard-only coldness probe: loading the full index here would move the
-  // entire dataset over the wire twice per request (again in loadAllEvents).
-  const cold = (await countEvents()) === 0
-  const stale = Date.now() - lastRefreshed > REFRESH_MS
-  // A cold store only triggers the blocking first-paint sweep when it is
-  // also stale: with the ingest horizon a store can be legitimately empty
-  // after a successful sweep, and re-paying the budgeted sweep on every
-  // page view would turn that steady state into a request-amplification
-  // loop with worst-case TTFB on each view.
-  if (cold && stale) {
-    // Budgeted first-paint sweep, then the firehose replay and the full
-    // backlog drain in the background.
-    await awaitWithBudget(
-      runBackfill(COLD_BACKFILL_BATCH),
-      COLD_SWEEP_BUDGET_MS,
-    )
-    replay().catch(() => undefined)
-    runBackfill().catch(() => undefined)
-  } else if (stale) {
-    replay().catch(() => undefined)
-    runBackfill().catch(() => undefined)
-  }
+  // Nothing to do, and nothing to measure: the coldness probe below is a round
+  // trip of its own, so it stays behind this gate — the fresh case is every
+  // SSR render in steady state.
+  if (nowMs - lastRefreshed <= REFRESH_MS) return
+
+  // Only an *empty* store pays this inline. The sweep blocks the render, so
+  // running it for a warm-but-stale store would put its budget on the TTFB of
+  // every SSR path that outlived the refresh window (getAllEvents,
+  // searchStoredEvents, getEventsByDid) in exchange for a batch of repos the
+  // cron is already sweeping. An empty feed is worth 8s; a populated one is
+  // not. The cost: an environment where the cron never runs stops advancing
+  // once this batch lands, and has to be driven by hitting /api/cron/replay.
+  if ((await count()) !== 0) return
+  if (await leaseHeld().catch(() => true)) return
+
+  // Stamp before sweeping, not after: this is the rate limit on re-paying the
+  // budget, and a sweep that fails or gets cut off must not let the next view
+  // pay it again immediately.
+  await writeMeta('lastRefreshedAt', String(nowMs)).catch(() => undefined)
+  await awaitWithBudget(backfill(COLD_BACKFILL_BATCH), COLD_SWEEP_BUDGET_MS)
 }
 
 export async function getAllEvents(): Promise<VenueEvent[]> {
@@ -415,12 +582,6 @@ export async function searchStoredEvents(
   return sortForFeed(events, nowMs)
 }
 
-export async function getEventsByTag(tag: string): Promise<VenueEvent[]> {
-  await ensureFresh()
-  const events = await loadEventsByTag(tag)
-  return sortForFeed(events)
-}
-
 // One repo's events with the same freshness guarantee — the venue page and
 // the follow gate must not haul the full index out to answer a per-DID
 // question (see loadEventsByDid).
@@ -430,27 +591,56 @@ export async function getEventsByDid(did: string): Promise<VenueEvent[]> {
   return sortForFeed(events)
 }
 
-export async function addLocalEvent(event: VenueEvent): Promise<void> {
-  await upsertEvent(event)
-}
-
 export async function forceReplay(): Promise<{
+  ok: boolean
   ranMs: number
   cursorMs: number | null
   eventCount: number
   collections: string[]
+  failed?: IngestFailures
+  skipped?: string
 }> {
   const started = Date.now()
+  // Hold the pipeline lease for the whole run: a pipeline that outlives its
+  // own invocation would otherwise be overlapped by the next tick. Standing
+  // down because another run owns it is a normal outcome, not a failure (ok
+  // stays true), but it is reported so the cron log distinguishes it from a
+  // run that actually ingested. A lease the store could not answer for is
+  // *not* treated as held — that would turn a redis outage into a silent,
+  // permanent stand-down; the run proceeds and its real failures surface.
+  if ((await acquireIngestLease(INGEST_LEASE_MS)) === 'held') {
+    return {
+      ok: true,
+      skipped: 'ingest-in-progress',
+      ranMs: Date.now() - started,
+      cursorMs: null,
+      eventCount: await countEvents().catch(() => 0),
+      collections: [...COLLECTIONS, EXTRAS_COLLECTION],
+    }
+  }
+  // Stamp the freshness window now that this run owns the pipeline, so a page
+  // render doesn't pay a cold first-paint sweep underneath it (the stamp
+  // otherwise only lands when the replay ends).
+  await setMeta('lastRefreshedAt', String(started)).catch(() => undefined)
   // Firehose replay tracks the live edge and discovers repos; the direct
   // listRecords backfill guarantees each known repo's full history is present
-  // regardless of firehose timing/retention.
-  await replay()
-  await runBackfill()
+  // regardless of firehose timing/retention. The two are independent — the
+  // backfill's due-selection reads the known-repo set up front, so repos the
+  // replay discovers wait for the next cron tick either way. The order is
+  // load-bearing (see ingestThenTrim): the walk must land after the replay.
+  const failed = await ingestThenTrim(() => runBackfill())
+  // Hand the lease back immediately rather than letting the TTL run: a run
+  // that finishes in 70s must not make the next tick stand down for the
+  // remaining 230s.
+  await releaseIngestLease()
   const cursor = await getMeta('lastReplayEnd')
+  const anyFailed = Object.keys(failed).length > 0
   return {
+    ok: !anyFailed,
     ranMs: Date.now() - started,
     cursorMs: cursor ? Number(cursor) : null,
     eventCount: await countEvents(),
     collections: [...COLLECTIONS, EXTRAS_COLLECTION],
+    ...(anyFailed ? { failed } : {}),
   }
 }

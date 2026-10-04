@@ -4,6 +4,10 @@
 
 type ZMember = { value: string; score: number }
 
+function asArray<T>(v: T | T[]): T[] {
+  return Array.isArray(v) ? v : [v]
+}
+
 class Pipeline {
   private readonly ops: Array<() => void> = []
   constructor(private readonly db: FakeRedis) {}
@@ -16,20 +20,39 @@ class Pipeline {
     this.ops.push(() => this.db.delSync(key))
     return this
   }
-  zAdd(key: string, member: ZMember) {
-    this.ops.push(() => this.db.zAddSync(key, member))
+  // The real client takes a single member or an array for these; store.ts
+  // batches an entire chunk's index diff into one variadic command per key, so
+  // the fake has to honour both forms or the batched writes silently no-op.
+  zAdd(key: string, member: ZMember | ZMember[]) {
+    this.ops.push(() => {
+      for (const m of asArray(member)) this.db.zAddSync(key, m)
+    })
     return this
   }
-  zRem(key: string, value: string) {
-    this.ops.push(() => this.db.zRemSync(key, value))
+  zRem(key: string, value: string | string[]) {
+    this.ops.push(() => {
+      for (const v of asArray(value)) this.db.zRemSync(key, v)
+    })
     return this
   }
-  sAdd(key: string, member: string) {
-    this.ops.push(() => this.db.sAddSync(key, member))
+  sAdd(key: string, member: string | string[]) {
+    this.ops.push(() => {
+      for (const m of asArray(member)) this.db.sAddSync(key, m)
+    })
     return this
   }
-  sRem(key: string, member: string) {
-    this.ops.push(() => this.db.sRemSync(key, member))
+  sRem(key: string, member: string | string[]) {
+    this.ops.push(() => {
+      for (const m of asArray(member)) this.db.sRemSync(key, m)
+    })
+    return this
+  }
+  hSet(key: string, field: string, value: string) {
+    this.ops.push(() => void this.db.hSet(key, field, value))
+    return this
+  }
+  hDel(key: string, field: string | string[]) {
+    this.ops.push(() => void this.db.hDel(key, field))
     return this
   }
   async exec() {
@@ -52,18 +75,33 @@ export class FakeRedis {
   async get(key: string): Promise<string | null> {
     return this.strings.get(key) ?? null
   }
-  async set(key: string, value: string): Promise<string> {
+  // Mirrors the real client's SET options object; NX makes the call a no-op
+  // (returning null) when the key already exists, which is what the ingest
+  // lease relies on.
+  async set(
+    key: string,
+    value: string,
+    options?: {
+      condition?: 'NX'
+      expiration?: { type: 'PX'; value: number }
+    },
+  ): Promise<string | null> {
+    if (options?.condition === 'NX' && this.strings.has(key)) return null
     this.setSync(key, value)
     return 'OK'
   }
   async del(key: string): Promise<number> {
     return this.delSync(key)
   }
-  async zAdd(key: string, member: ZMember): Promise<number> {
-    return this.zAddSync(key, member)
+  async zAdd(key: string, member: ZMember | ZMember[]): Promise<number> {
+    let added = 0
+    for (const m of asArray(member)) added += this.zAddSync(key, m)
+    return added
   }
-  async zRem(key: string, value: string): Promise<number> {
-    return this.zRemSync(key, value)
+  async zRem(key: string, value: string | string[]): Promise<number> {
+    let removed = 0
+    for (const v of asArray(value)) removed += this.zRemSync(key, v)
+    return removed
   }
   async zCard(key: string): Promise<number> {
     return this.zsets.get(key)?.size ?? 0
@@ -129,8 +167,10 @@ export class FakeRedis {
     for (const m of members) added += this.sAddSync(key, m)
     return added
   }
-  async sRem(key: string, member: string): Promise<number> {
-    return this.sRemSync(key, member)
+  async sRem(key: string, member: string | string[]): Promise<number> {
+    let removed = 0
+    for (const m of asArray(member)) removed += this.sRemSync(key, m)
+    return removed
   }
   async sMembers(key: string): Promise<string[]> {
     return [...(this.sets.get(key) ?? [])]
@@ -155,8 +195,18 @@ export class FakeRedis {
   async hGet(key: string, field: string): Promise<string | null> {
     return this.hashes.get(key)?.get(field) ?? null
   }
-  async hDel(key: string, field: string): Promise<number> {
-    return this.hashes.get(key)?.delete(field) ? 1 : 0
+  // Positional like the real client: one slot per requested field, null for
+  // the ones the hash doesn't hold.
+  async hmGet(key: string, fields: string[]): Promise<Array<string | null>> {
+    const h = this.hashes.get(key)
+    return fields.map((f) => h?.get(f) ?? null)
+  }
+  async hDel(key: string, field: string | string[]): Promise<number> {
+    const h = this.hashes.get(key)
+    if (!h) return 0
+    let removed = 0
+    for (const f of asArray(field)) if (h.delete(f)) removed++
+    return removed
   }
   async hGetAll(key: string): Promise<Record<string, string>> {
     return Object.fromEntries(this.hashes.get(key) ?? [])

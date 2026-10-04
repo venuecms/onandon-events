@@ -1,9 +1,12 @@
 import { createServerFn } from '@tanstack/react-start'
+import { ACTIVITY_LIMIT, joinActivity } from '#/lib/activity/feed'
 import { getSession } from '#/lib/auth/session'
 import { isObject } from '#/lib/utils'
 import { getAllEvents } from '#/lib/events/jetstream'
 import { lookupEvent, toEventRef } from '#/lib/events/lookup'
+import { loadActivity } from '#/lib/events/store'
 import { isKnownVenue } from '#/lib/venues/presence'
+import type { ActivityPayload } from '#/lib/activity/types'
 import {
   isEventSaved,
   isVenueFollowed,
@@ -107,26 +110,55 @@ export type FeedPayload = {
   degraded: boolean
 }
 
-export const fetchYourFeed = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<FeedPayload> => {
-    const session = await getSession()
-    if (!session) return { signedIn: false, items: [], degraded: false }
+export type ForYouPayload = {
+  feed: FeedPayload
+  activity: ActivityPayload
+}
+
+// The For You page needs the personal feed and the activity column from one
+// loader. A single server fn reads the store once (getAllEvents serves both
+// composeFeed and the activity join) and walks the viewer's bookmarks once,
+// instead of two fns independently paying both.
+export const fetchForYou = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<ForYouPayload> => {
+    // Session restore can pay a redis read plus an OAuth token refresh; the
+    // public store reads don't depend on it, so they must not wait for it.
+    const sessionPromise = getSession().catch(() => null)
+    let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
-      const [events, savedUris, followedDids] = await Promise.all([
-        getAllEvents(),
-        listSavedUris(session),
-        listFollowedDids(session),
-      ])
+      // getAllEvents runs first: its ensureFresh cold-start sweep is what
+      // populates the activity log a fresh deploy would otherwise read as
+      // empty.
+      const events = await getAllEvents()
+      const entries = await loadActivity(ACTIVITY_LIMIT)
+      session = await sessionPromise
+      const [savedUris, followedDids] = session
+        ? await Promise.all([listSavedUris(session), listFollowedDids(session)])
+        : [[], []]
+      const signedIn = session !== null
+      const saved = new Set(savedUris)
       return {
-        signedIn: true,
-        did: session.did,
-        items: composeFeed(events, savedUris, followedDids),
-        degraded: false,
+        feed: {
+          signedIn,
+          did: session?.did,
+          items: signedIn ? composeFeed(events, savedUris, followedDids) : [],
+          degraded: false,
+        },
+        activity: {
+          signedIn,
+          items: joinActivity(entries, events, saved),
+          degraded: false,
+        },
       }
     } catch {
-      // A flaky viewer PDS (or store) must degrade the feed, not crash the
+      // A flaky viewer PDS (or store) must degrade the page, not crash the
       // route — the event page treats the same failures as non-fatal.
-      return { signedIn: true, did: session.did, items: [], degraded: true }
+      session ??= await sessionPromise
+      const signedIn = session !== null
+      return {
+        feed: { signedIn, did: session?.did, items: [], degraded: true },
+        activity: { signedIn, items: [], degraded: true },
+      }
     }
   },
 )

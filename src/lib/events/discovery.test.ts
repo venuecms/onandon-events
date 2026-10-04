@@ -127,7 +127,9 @@ describe('discoverRepos', () => {
     expect(discovered).toBe(1)
     expect(
       calls.some((u) =>
-        u.includes(`collection=${encodeURIComponent(VENUE_PROFILE_COLLECTION)}`),
+        u.includes(
+          `collection=${encodeURIComponent(VENUE_PROFILE_COLLECTION)}`,
+        ),
       ),
     ).toBe(true)
     expect(await getKnownRepos()).toEqual(['did:plc:presence-only'])

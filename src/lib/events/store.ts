@@ -1,12 +1,21 @@
 import '@tanstack/react-start/server-only'
 import { createClient } from 'redis'
 import type { RedisClientType } from 'redis'
+import {
+  activityMember,
+  activityMembersForUri,
+  activityScore,
+  deriveActivity,
+  parseActivityEntry,
+} from '#/lib/activity/derive'
 import { envNumber, eventTimeMs, ingestCutoffMs } from './parse'
 import { MAX_PREFIX, eventPrefixes, matchesQuery, queryTokens } from './text'
+import type { ActivityEntry } from '#/lib/activity/types'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
 const MAX_INDEXED = envNumber(process.env.REDIS_MAX_INDEXED, 5000)
+const MAX_ACTIVITY = envNumber(process.env.REDIS_MAX_ACTIVITY, 500)
 
 const REDIS_URL = process.env.REDIS_URL
 
@@ -19,6 +28,9 @@ type MemoryStore = {
   repoState: Map<string, RepoState>
   meta: Record<string, string>
   venuePresence: Map<string, string>
+  // Mirrors the redis activity zset: serialized entry → score, so re-adding
+  // an identical member updates its score instead of duplicating.
+  activity: Map<string, number>
 }
 
 const memoryKey = '__venue_events_memory_store__'
@@ -39,6 +51,7 @@ function memory(): MemoryStore {
     repoState: new Map(),
     meta: {},
     venuePresence: new Map(),
+    activity: new Map(),
   }
   g[memoryKey] = created
   return created
@@ -82,6 +95,7 @@ function textKey(prefix: string) {
   return `${KEY_PREFIX}:text:${prefix}`
 }
 const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
+const ACTIVITY_KEY = `${KEY_PREFIX}:activity`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
 const REPOS_KEY = `${KEY_PREFIX}:repos`
@@ -164,6 +178,28 @@ export async function upsertEvent(event: VenueEvent): Promise<void> {
   return upsertEvents([event])
 }
 
+// Keep the serialized-member map a faithful zset model: identical members
+// re-score, and the oldest falls off past the capacity bound. One insert
+// can overflow by at most one, so eviction is a single min-score scan.
+function pushActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
+  m.activity.set(activityMember(entry), activityScore(entry))
+  while (m.activity.size > MAX_ACTIVITY) {
+    let min: [string, number] | undefined
+    for (const e of m.activity) {
+      if (!min || e[1] < min[1]) min = e
+    }
+    if (!min) return
+    m.activity.delete(min[0])
+  }
+}
+
+// Mirror of the redis removal paths: an event leaving the store takes its
+// activity members with it, so the log never pages over permanently
+// unjoinable entries.
+function removeActivityMemory(m: MemoryStore, uri: string): void {
+  for (const member of activityMembersForUri(uri)) m.activity.delete(member)
+}
+
 function upsertEventMemory(m: MemoryStore, stored: VenueEvent): void {
   const existing = m.byUri.get(stored.uri)
   if (existing) {
@@ -194,7 +230,10 @@ function upsertEventMemory(m: MemoryStore, stored: VenueEvent): void {
 // records while still cutting round trips ~25x versus one per record.
 const UPSERT_CHUNK = 25
 
-export async function upsertEvents(events: VenueEvent[]): Promise<void> {
+export async function upsertEvents(
+  events: VenueEvent[],
+  nowMs: number = Date.now(),
+): Promise<void> {
   if (!events.length) return
   // Dedupe within the batch (last write wins) so the tag/text diff for each
   // URI runs once against the pre-batch payload, not a half-applied one.
@@ -207,7 +246,11 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    for (const stored of batch) upsertEventMemory(m, stored)
+    for (const stored of batch) {
+      const entry = deriveActivity(m.byUri.get(stored.uri), stored, nowMs)
+      upsertEventMemory(m, stored)
+      if (entry) pushActivityMemory(m, entry)
+    }
     return
   }
 
@@ -223,6 +266,7 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
     const additions = new Map<string, string[]>()
     const tagNames = new Set<string>()
     const zAdds: Array<{ score: number; value: string }> = []
+    const activityAdds: Array<{ score: number; value: string }> = []
     const push = (map: Map<string, string[]>, key: string, member: string) => {
       const arr = map.get(key)
       if (arr) arr.push(member)
@@ -262,6 +306,19 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
       }
       pipe.set(eventKey(stored.uri), JSON.stringify(stored))
       zAdds.push({ score: orderScore(stored), value: stored.uri })
+      // The activity log rides the same chunk read: `existing` is the
+      // pre-batch payload, so add-vs-update classification costs no extra
+      // round trip. Re-walked unchanged records derive to null.
+      const entry = deriveActivity(existing, stored, nowMs)
+      if (entry) {
+        // Member excludes the timestamp (the score carries it), so a
+        // replayed or repeated write re-scores the one existing member
+        // instead of stacking duplicate feed items (see activityMember).
+        activityAdds.push({
+          score: activityScore(entry),
+          value: activityMember(entry),
+        })
+      }
     }
     // Removals before additions: a member in both (impossible per event, but
     // cheap to guarantee) must end present.
@@ -269,8 +326,32 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
     for (const [key, members] of additions) pipe.sAdd(key, members)
     if (zAdds.length) pipe.zAdd(ORDER_KEY, zAdds)
     if (tagNames.size) pipe.sAdd(TAG_SET_KEY, [...tagNames])
+    if (activityAdds.length) {
+      pipe.zAdd(ACTIVITY_KEY, activityAdds)
+      // Capacity bound inline with the write — the log must not grow
+      // unboundedly between trimStore sweeps during a large backfill.
+      pipe.zRemRangeByRank(ACTIVITY_KEY, 0, -(MAX_ACTIVITY + 1))
+    }
     await pipe.exec()
   }
+}
+
+// Newest-first page of the activity log. Entries are not joined to events
+// here: the log may reference events that were since deleted or aged out,
+// and the read path drops those at hydration instead of the store scanning
+// members on every event removal.
+export async function loadActivity(limit = 100): Promise<ActivityEntry[]> {
+  if (limit <= 0) return []
+  const redis = await getClient()
+  const raw = redis
+    ? await redis.zRangeWithScores(ACTIVITY_KEY, 0, limit - 1, { REV: true })
+    : [...memory().activity.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, limit)
+        .map(([value, score]) => ({ value, score }))
+  return raw
+    .map((m) => parseActivityEntry(m.value, m.score))
+    .filter((e): e is ActivityEntry => e !== null)
 }
 
 // Upsert the com.venuecms.event.extras sidecar for the event at `targetUri`.
@@ -335,6 +416,7 @@ export async function deleteEvent(uri: string): Promise<void> {
     }
     m.byUri.delete(uri)
     m.extrasByUri.delete(uri)
+    removeActivityMemory(m, uri)
     return
   }
   const existing = parseEvent(await redis.get(eventKey(uri)))
@@ -343,6 +425,7 @@ export async function deleteEvent(uri: string): Promise<void> {
   pipe.del(extrasKey(uri))
   pipe.del(cidKey(uri))
   pipe.zRem(ORDER_KEY, uri)
+  pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
   if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
     for (const p of eventPrefixes(existing)) pipe.sRem(textKey(p), uri)
@@ -375,9 +458,15 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
     for (const e of drop) {
       m.byUri.delete(e.uri)
       m.extrasByUri.delete(e.uri)
+      removeActivityMemory(m, e.uri)
       for (const t of e.tags) {
         m.tagIndex.get(t.toLowerCase())?.delete(e.uri)
       }
+    }
+    // Activity shares the ingest horizon: entries about events old enough
+    // to age out of the store are no longer news.
+    for (const [member, score] of m.activity) {
+      if (score < cutoffMs) m.activity.delete(member)
     }
     // Same as the redis path: drop only the rev of a capacity-evicted repo,
     // keeping its resolved endpoint.
@@ -397,6 +486,9 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   // candidate is re-checked against the record itself: survivors are
   // re-scored in place instead of evicted, which also keeps the redis path
   // consistent with the memory path's live recomputation.
+  // Activity shares the ingest horizon: entries about events old enough to
+  // age out of the store are no longer news.
+  await redis.zRemRangeByScore(ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
   const aged = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${cutoffMs}`)
   if (aged.length) {
     const values = await redis.mGet(aged.map(eventKey))
@@ -478,6 +570,10 @@ async function removeIndexed(
     pipe.del(extrasKey(uri))
     pipe.del(cidKey(uri))
     pipe.zRem(ORDER_KEY, uri)
+    // An evicted event's activity goes with it — otherwise recent entries
+    // for capacity-evicted events sit unjoinable at the top of the log,
+    // shrinking every page the feed loads.
+    pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
     const ev = parseEvent(values[i])
     if (ev) {
       for (const t of ev.tags) pipe.sRem(tagKey(t), uri)
@@ -546,6 +642,25 @@ export async function loadEventByUris(
     }
   }
   return null
+}
+
+// Batch point lookup for the activity join: exactly the requested URIs
+// (one MGET), artists joined, misses dropped — never the whole index.
+export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
+  if (!uris.length) return []
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    return uris
+      .map((u) => m.byUri.get(u))
+      .filter((e): e is VenueEvent => Boolean(e))
+      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
+  }
+  const values = await redis.mGet(uris.map(eventKey))
+  const events = values
+    .map(parseEvent)
+    .filter((e): e is VenueEvent => e !== null)
+  return joinArtists(redis, events)
 }
 
 export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {

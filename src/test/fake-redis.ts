@@ -35,6 +35,10 @@ class Pipeline {
     })
     return this
   }
+  zRemRangeByRank(key: string, start: number, stop: number) {
+    this.ops.push(() => void this.db.zRemRangeByRankSync(key, start, stop))
+    return this
+  }
   sAdd(key: string, member: string | string[]) {
     this.ops.push(() => {
       for (const m of asArray(member)) this.db.sAddSync(key, m)
@@ -144,6 +148,17 @@ export class FakeRedis {
       opts.LIMIT.offset + opts.LIMIT.count,
     )
   }
+  async zRangeWithScores(
+    key: string,
+    start: number,
+    stop: number,
+    opts?: { REV?: boolean },
+  ): Promise<ZMember[]> {
+    const z = this.zsets.get(key)
+    if (!z) return []
+    const members = await this.zRange(key, start, stop, opts)
+    return members.map((value) => ({ value, score: z.get(value) ?? 0 }))
+  }
   async zRange(
     key: string,
     start: number,
@@ -160,6 +175,16 @@ export class FakeRedis {
     const s = start < 0 ? Math.max(len + start, 0) : start
     const e = stop < 0 ? len + stop : stop
     return members.slice(s, e + 1)
+  }
+  async zRemRangeByScore(
+    key: string,
+    min: number | string,
+    max: number | string,
+  ): Promise<number> {
+    const members = await this.zRangeByScore(key, min, max)
+    let removed = 0
+    for (const m of members) removed += this.zRemSync(key, m)
+    return removed
   }
   async sAdd(key: string, member: string | string[]): Promise<number> {
     const members = Array.isArray(member) ? member : [member]
@@ -239,6 +264,19 @@ export class FakeRedis {
   }
   zRemSync(key: string, value: string): number {
     return this.zsets.get(key)?.delete(value) ? 1 : 0
+  }
+  zRemRangeByRankSync(key: string, start: number, stop: number): number {
+    const z = this.zsets.get(key)
+    if (!z) return 0
+    const members = [...z.entries()]
+      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+      .map((e) => e[0])
+    const len = members.length
+    const s = start < 0 ? Math.max(len + start, 0) : start
+    const e = stop < 0 ? len + stop : Math.min(stop, len - 1)
+    let removed = 0
+    for (const m of members.slice(s, e + 1)) removed += this.zRemSync(key, m)
+    return removed
   }
   sAddSync(key: string, member: string): number {
     let s = this.sets.get(key)

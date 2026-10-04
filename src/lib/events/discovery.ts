@@ -72,7 +72,10 @@ export async function discoverRepos(
   // heal. The Set guards against the collection also appearing in
   // JETSTREAM_COLLECTIONS, which would double the relay walk.
   const collections = [
-    ...new Set([...(deps.collections ?? eventCollections()), VENUE_PROFILE_COLLECTION]),
+    ...new Set([
+      ...(deps.collections ?? eventCollections()),
+      VENUE_PROFILE_COLLECTION,
+    ]),
   ]
   const maxPages = deps.maxPages ?? DEFAULT_MAX_PAGES
   const register = deps.addKnownReposFn ?? addKnownRepos

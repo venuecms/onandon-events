@@ -1,20 +1,92 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { BookmarkIcon, CalendarPlusIcon, UserCheckIcon } from 'lucide-react'
+import { ActivityFeed } from '#/components/activity-feed'
 import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
+import { Button } from '#/components/ui/button'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
-import { fetchYourFeed } from '#/lib/curation/functions'
+import { fetchForYou } from '#/lib/curation/functions'
+import type { ActivityPayload } from '#/lib/activity/types'
 import type { FeedEvent } from '#/lib/curation/feed'
 
 export const Route = createFileRoute('/feed')({
-  loader: () => fetchYourFeed(),
-  component: YourFeed,
+  loader: () => fetchForYou(),
+  component: ForYou,
 })
 
+// For You per App View v0: the personal feed beside the Activity Feed
+// column. The column collapses below lg — small screens reach the same
+// feed through the bottom nav's Activity tab.
+function ForYou() {
+  const { activity } = Route.useLoaderData()
+  const timeZone = useViewerTimeZone()
+  return (
+    <div className="flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10">
+      <YourFeed />
+      <ActivityColumn payload={activity} timeZone={timeZone} />
+    </div>
+  )
+}
+
+const ACTIVITY_CLOSED_KEY = 'atoll:activity-feed-closed'
+
+// Closable per the design's ✕. The preference is read after mount (same
+// pattern as CalendarExport's origin) so SSR and first client render agree;
+// nothing renders until it's known, because painting the open column first
+// and then collapsing it would shift the whole page for viewers who closed
+// it.
+function ActivityColumn({
+  payload,
+  timeZone,
+}: {
+  payload: ActivityPayload
+  timeZone: string
+}) {
+  const [closed, setClosed] = useState<boolean | null>(null)
+  useEffect(() => {
+    setClosed(window.localStorage.getItem(ACTIVITY_CLOSED_KEY) === '1')
+  }, [])
+
+  function setClosedPersisted(next: boolean) {
+    setClosed(next)
+    try {
+      if (next) window.localStorage.setItem(ACTIVITY_CLOSED_KEY, '1')
+      else window.localStorage.removeItem(ACTIVITY_CLOSED_KEY)
+    } catch {
+      // Storage can be unavailable (private mode); the toggle still works
+      // for the session.
+    }
+  }
+
+  return (
+    <aside className="hidden lg:block">
+      {closed === null ? null : closed ? (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setClosedPersisted(false)}
+          >
+            Show activity
+          </Button>
+        </div>
+      ) : (
+        <ActivityFeed
+          items={payload.items}
+          signedIn={payload.signedIn}
+          timeZone={timeZone}
+          degraded={payload.degraded}
+          onClose={() => setClosedPersisted(true)}
+        />
+      )}
+    </aside>
+  )
+}
+
 function YourFeed() {
-  const { signedIn, did, items, degraded } = Route.useLoaderData()
+  const { signedIn, did, items, degraded } = Route.useLoaderData().feed
 
   // Reason badges render per card, so grouping works on the bare events and
   // the reasons are joined back by uri.
@@ -34,13 +106,22 @@ function YourFeed() {
   )
 
   if (!signedIn) {
+    // Signed-out hero per the For You frame; the activity column stays
+    // visible beside it because event-derived activity is public.
     return (
-      <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-        <p className="font-medium text-foreground">Your feed is personal.</p>
-        <p className="mt-1 text-sm">
-          Sign in to save events and follow venues — they show up here.
+      <section className="flex flex-col items-start gap-4 py-8">
+        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+          Find and share events with your friends.
+        </h1>
+        <p className="max-w-xl text-muted-foreground">
+          Login with an existing Bluesky, Venue or other ATproto account or
+          create a new account for tailored feeds, calendar subscriptions and
+          event reminders.
         </p>
-      </div>
+        <Button asChild className="rounded-full">
+          <Link to="/login">Sign in</Link>
+        </Button>
+      </section>
     )
   }
 

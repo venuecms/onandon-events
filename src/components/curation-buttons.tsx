@@ -1,14 +1,12 @@
-import { useState } from 'react'
 import { Bookmark } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { FollowVenueButton } from '#/components/venue-actions'
-import { submitSave } from '#/lib/curation/functions'
+import { useSaveToggle } from '#/lib/curation/use-save-toggle'
 import type { ViewerCurationState } from '#/lib/curation/types'
 
 // Save-this-event toggle plus the shared follow-this-venue toggle for the
-// event detail page. Save is optimistic-free: state flips only after the
-// server confirms, same as RsvpButtons, so a failed PDS write can't leave
-// phantom curation state.
+// event detail page. The save state machine is shared with the activity
+// feed's star (useSaveToggle).
 export function CurationButtons({
   did,
   rkey,
@@ -18,22 +16,12 @@ export function CurationButtons({
   rkey: string
   initial: ViewerCurationState
 }) {
-  const [saved, setSaved] = useState(initial.saved)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function toggleSave() {
-    setPending(true)
-    setError(null)
-    try {
-      const result = await submitSave({ data: { did, rkey, saved: !saved } })
-      setSaved(result.saved)
-    } catch {
-      setError('Could not update your saved events. Try again.')
-    } finally {
-      setPending(false)
-    }
-  }
+  const {
+    saved,
+    pending,
+    error,
+    toggle: toggleSave,
+  } = useSaveToggle(did, rkey, initial.saved)
 
   return (
     <div className="flex flex-col gap-1">

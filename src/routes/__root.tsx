@@ -8,6 +8,7 @@ import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
 
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
+import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
 import { getCurrentUser } from '../lib/auth/functions'
 
@@ -66,9 +67,10 @@ function RootLayout() {
       <main className="mx-auto w-full max-w-[1400px] px-4 py-8 sm:px-6">
         <Outlet />
       </main>
-      <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6">
+      <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 pb-24 text-sm text-muted-foreground sm:px-6 lg:pb-8">
         atoll.events aggregates public calendar events from the AT Protocol.
       </footer>
+      <MobileNav />
     </>
   )
 }

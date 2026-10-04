@@ -1,12 +1,21 @@
 import '@tanstack/react-start/server-only'
 import { createClient } from 'redis'
 import type { RedisClientType } from 'redis'
+import {
+  activityMember,
+  activityMembersForUri,
+  activityScore,
+  deriveActivity,
+  parseActivityEntry,
+} from '#/lib/activity/derive'
 import { envNumber, eventTimeMs, ingestCutoffMs } from './parse'
 import { MAX_PREFIX, eventPrefixes, matchesQuery, queryTokens } from './text'
+import type { ActivityEntry } from '#/lib/activity/types'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
 const MAX_INDEXED = envNumber(process.env.REDIS_MAX_INDEXED, 5000)
+const MAX_ACTIVITY = envNumber(process.env.REDIS_MAX_ACTIVITY, 500)
 
 const REDIS_URL = process.env.REDIS_URL
 
@@ -16,8 +25,12 @@ type MemoryStore = {
   extrasByUri: Map<string, EventArtist[]>
   knownRepos: Set<string>
   repoSync: Map<string, number>
+  repoState: Map<string, RepoState>
   meta: Record<string, string>
   venuePresence: Map<string, string>
+  // Mirrors the redis activity zset: serialized entry → score, so re-adding
+  // an identical member updates its score instead of duplicating.
+  activity: Map<string, number>
 }
 
 const memoryKey = '__venue_events_memory_store__'
@@ -35,8 +48,10 @@ function memory(): MemoryStore {
     extrasByUri: new Map(),
     knownRepos: new Set(),
     repoSync: new Map(),
+    repoState: new Map(),
     meta: {},
     venuePresence: new Map(),
+    activity: new Map(),
   }
   g[memoryKey] = created
   return created
@@ -80,10 +95,12 @@ function textKey(prefix: string) {
   return `${KEY_PREFIX}:text:${prefix}`
 }
 const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
+const ACTIVITY_KEY = `${KEY_PREFIX}:activity`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
 const REPOS_KEY = `${KEY_PREFIX}:repos`
 const REPO_SYNC_KEY = `${KEY_PREFIX}:repo-sync`
+const REPO_STATE_KEY = `${KEY_PREFIX}:repo-state`
 const VENUE_PRESENCE_KEY = `${KEY_PREFIX}:venue-presence`
 
 function normalizeTags(tags: string[] | undefined | null): string[] {
@@ -158,56 +175,183 @@ async function joinArtists(
 // during replay; because their writes touch different keys there is no
 // read-modify-write race, and `loadAll`/`loadByTag` recombine them at read.
 export async function upsertEvent(event: VenueEvent): Promise<void> {
-  const tags = normalizeTags(event.tags)
-  const stored: VenueEvent = { ...event, tags }
-  const score = orderScore(stored)
+  return upsertEvents([event])
+}
+
+// Keep the serialized-member map a faithful zset model: identical members
+// re-score, and the oldest falls off past the capacity bound. One insert
+// can overflow by at most one, so eviction is a single min-score scan.
+function pushActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
+  m.activity.set(activityMember(entry), activityScore(entry))
+  while (m.activity.size > MAX_ACTIVITY) {
+    let min: [string, number] | undefined
+    for (const e of m.activity) {
+      if (!min || e[1] < min[1]) min = e
+    }
+    if (!min) return
+    m.activity.delete(min[0])
+  }
+}
+
+// Mirror of the redis removal paths: an event leaving the store takes its
+// activity members with it, so the log never pages over permanently
+// unjoinable entries.
+function removeActivityMemory(m: MemoryStore, uri: string): void {
+  for (const member of activityMembersForUri(uri)) m.activity.delete(member)
+}
+
+function upsertEventMemory(m: MemoryStore, stored: VenueEvent): void {
+  const existing = m.byUri.get(stored.uri)
+  if (existing) {
+    for (const t of existing.tags) {
+      m.tagIndex.get(t.toLowerCase())?.delete(stored.uri)
+    }
+  }
+  m.byUri.set(stored.uri, stored)
+  for (const t of stored.tags) {
+    const key = t.toLowerCase()
+    let set = m.tagIndex.get(key)
+    if (!set) {
+      set = new Set()
+      m.tagIndex.set(key, set)
+    }
+    set.add(stored.uri)
+  }
+}
+
+// Pipeline-size bound: one MGET of existing payloads plus one MULTI of writes
+// per chunk, instead of a GET + MULTI round trip per record (what made the
+// listRecords backfill O(2n) redis round trips in the record count).
+// Deliberately small. Per-key aggregation below collapses the *shared* index
+// keys (tags, short title prefixes) into one command each, but the long
+// prefixes of a description are event-specific and aggregate with nothing, so
+// the command count still scales with chunk × distinct prefixes per event. 25
+// keeps one MULTI in the low thousands of commands for description-heavy
+// records while still cutting round trips ~25x versus one per record.
+const UPSERT_CHUNK = 25
+
+export async function upsertEvents(
+  events: VenueEvent[],
+  nowMs: number = Date.now(),
+): Promise<void> {
+  if (!events.length) return
+  // Dedupe within the batch (last write wins) so the tag/text diff for each
+  // URI runs once against the pre-batch payload, not a half-applied one.
+  const byUri = new Map<string, VenueEvent>()
+  for (const event of events) {
+    byUri.set(event.uri, { ...event, tags: normalizeTags(event.tags) })
+  }
+  const batch = [...byUri.values()]
 
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    const existing = m.byUri.get(event.uri)
-    if (existing) {
-      for (const t of existing.tags) {
-        m.tagIndex.get(t.toLowerCase())?.delete(event.uri)
-      }
-    }
-    m.byUri.set(event.uri, stored)
-    for (const t of tags) {
-      const key = t.toLowerCase()
-      let set = m.tagIndex.get(key)
-      if (!set) {
-        set = new Set()
-        m.tagIndex.set(key, set)
-      }
-      set.add(event.uri)
+    for (const stored of batch) {
+      const entry = deriveActivity(m.byUri.get(stored.uri), stored, nowMs)
+      upsertEventMemory(m, stored)
+      if (entry) pushActivityMemory(m, entry)
     }
     return
   }
 
-  const existing = parseEvent(await redis.get(eventKey(event.uri)))
-  const pipe = redis.multi()
-  if (existing?.tags.length) {
-    for (const t of existing.tags) {
-      pipe.sRem(tagKey(t), event.uri)
+  for (let start = 0; start < batch.length; start += UPSERT_CHUNK) {
+    const chunk = batch.slice(start, start + UPSERT_CHUNK)
+    const existingRaw = await redis.mGet(chunk.map((e) => eventKey(e.uri)))
+    // Aggregate the tag/text index diffs per key across the chunk, so the
+    // pipeline carries one variadic SADD/SREM per distinct key. Events from
+    // one repo share most prefixes; without this, a chunk of
+    // description-heavy events queues one command per record × prefix —
+    // easily six figures in a single MULTI.
+    const removals = new Map<string, string[]>()
+    const additions = new Map<string, string[]>()
+    const tagNames = new Set<string>()
+    const zAdds: Array<{ score: number; value: string }> = []
+    const activityAdds: Array<{ score: number; value: string }> = []
+    const push = (map: Map<string, string[]>, key: string, member: string) => {
+      const arr = map.get(key)
+      if (arr) arr.push(member)
+      else map.set(key, [member])
     }
+    const pipe = redis.multi()
+    for (let i = 0; i < chunk.length; i++) {
+      const stored = chunk[i]
+      const existing = parseEvent(existingRaw[i])
+      // Diff tags against the pre-batch payload so a retagged event leaves its
+      // old tag sets. Only the *removals* are diffed: additions are re-asserted
+      // on every upsert, because loadEventsByTag has no full-scan fallback
+      // (unlike searchEventsByText), so an evicted tag set that a re-upsert
+      // declined to repair would leave that tag's view permanently short an
+      // event. Re-asserting costs no extra command — members are aggregated
+      // per key below.
+      const prevTags = new Set(
+        (existing?.tags ?? []).map((t) => t.toLowerCase()),
+      )
+      const nextTags = new Set(stored.tags.map((t) => t.toLowerCase()))
+      for (const t of prevTags) {
+        if (!nextTags.has(t)) push(removals, tagKey(t), stored.uri)
+      }
+      for (const t of stored.tags) {
+        push(additions, tagKey(t), stored.uri)
+        tagNames.add(t)
+      }
+      // Keep the text prefix index in sync by diffing against the previous
+      // payload, so renamed events don't keep matching their old tokens.
+      const prev = existing ? eventPrefixes(existing) : new Set<string>()
+      const next = eventPrefixes(stored)
+      for (const p of prev) {
+        if (!next.has(p)) push(removals, textKey(p), stored.uri)
+      }
+      for (const p of next) {
+        if (!prev.has(p)) push(additions, textKey(p), stored.uri)
+      }
+      pipe.set(eventKey(stored.uri), JSON.stringify(stored))
+      zAdds.push({ score: orderScore(stored), value: stored.uri })
+      // The activity log rides the same chunk read: `existing` is the
+      // pre-batch payload, so add-vs-update classification costs no extra
+      // round trip. Re-walked unchanged records derive to null.
+      const entry = deriveActivity(existing, stored, nowMs)
+      if (entry) {
+        // Member excludes the timestamp (the score carries it), so a
+        // replayed or repeated write re-scores the one existing member
+        // instead of stacking duplicate feed items (see activityMember).
+        activityAdds.push({
+          score: activityScore(entry),
+          value: activityMember(entry),
+        })
+      }
+    }
+    // Removals before additions: a member in both (impossible per event, but
+    // cheap to guarantee) must end present.
+    for (const [key, members] of removals) pipe.sRem(key, members)
+    for (const [key, members] of additions) pipe.sAdd(key, members)
+    if (zAdds.length) pipe.zAdd(ORDER_KEY, zAdds)
+    if (tagNames.size) pipe.sAdd(TAG_SET_KEY, [...tagNames])
+    if (activityAdds.length) {
+      pipe.zAdd(ACTIVITY_KEY, activityAdds)
+      // Capacity bound inline with the write — the log must not grow
+      // unboundedly between trimStore sweeps during a large backfill.
+      pipe.zRemRangeByRank(ACTIVITY_KEY, 0, -(MAX_ACTIVITY + 1))
+    }
+    await pipe.exec()
   }
-  pipe.set(eventKey(event.uri), JSON.stringify(stored))
-  pipe.zAdd(ORDER_KEY, { score, value: event.uri })
-  for (const t of tags) {
-    pipe.sAdd(tagKey(t), event.uri)
-    pipe.sAdd(TAG_SET_KEY, t)
-  }
-  // Keep the text prefix index in sync by diffing against the previous
-  // payload, so renamed events don't keep matching their old tokens.
-  const prev = existing ? eventPrefixes(existing) : new Set<string>()
-  const next = eventPrefixes(stored)
-  for (const p of prev) {
-    if (!next.has(p)) pipe.sRem(textKey(p), event.uri)
-  }
-  for (const p of next) {
-    if (!prev.has(p)) pipe.sAdd(textKey(p), event.uri)
-  }
-  await pipe.exec()
+}
+
+// Newest-first page of the activity log. Entries are not joined to events
+// here: the log may reference events that were since deleted or aged out,
+// and the read path drops those at hydration instead of the store scanning
+// members on every event removal.
+export async function loadActivity(limit = 100): Promise<ActivityEntry[]> {
+  if (limit <= 0) return []
+  const redis = await getClient()
+  const raw = redis
+    ? await redis.zRangeWithScores(ACTIVITY_KEY, 0, limit - 1, { REV: true })
+    : [...memory().activity.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, limit)
+        .map(([value, score]) => ({ value, score }))
+  return raw
+    .map((m) => parseActivityEntry(m.value, m.score))
+    .filter((e): e is ActivityEntry => e !== null)
 }
 
 // Upsert the com.venuecms.event.extras sidecar for the event at `targetUri`.
@@ -272,6 +416,7 @@ export async function deleteEvent(uri: string): Promise<void> {
     }
     m.byUri.delete(uri)
     m.extrasByUri.delete(uri)
+    removeActivityMemory(m, uri)
     return
   }
   const existing = parseEvent(await redis.get(eventKey(uri)))
@@ -280,6 +425,7 @@ export async function deleteEvent(uri: string): Promise<void> {
   pipe.del(extrasKey(uri))
   pipe.del(cidKey(uri))
   pipe.zRem(ORDER_KEY, uri)
+  pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
   if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
     for (const p of eventPrefixes(existing)) pipe.sRem(textKey(p), uri)
@@ -297,19 +443,39 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    const arr = [...m.byUri.values()].sort(
-      (a, b) => orderScore(b) - orderScore(a),
-    )
+    // Age first, then capacity on what remains — the same order as the redis
+    // path, so the memory store stays a faithful model of it (the capacity
+    // overflow is what clears repo revs, and computing it pre-age would clear
+    // revs redis would keep).
+    const arr = [...m.byUri.values()]
+      .sort((a, b) => orderScore(b) - orderScore(a))
+      .filter((e) => orderScore(e) >= cutoffMs)
+    const overflow = arr.slice(MAX_INDEXED)
     const drop = new Set([
-      ...arr.filter((e) => orderScore(e) < cutoffMs),
-      ...arr.slice(MAX_INDEXED),
+      ...[...m.byUri.values()].filter((e) => orderScore(e) < cutoffMs),
+      ...overflow,
     ])
     for (const e of drop) {
       m.byUri.delete(e.uri)
       m.extrasByUri.delete(e.uri)
+      removeActivityMemory(m, e.uri)
       for (const t of e.tags) {
         m.tagIndex.get(t.toLowerCase())?.delete(e.uri)
       }
+    }
+    // Activity shares the ingest horizon: entries about events old enough
+    // to age out of the store are no longer news.
+    for (const [member, score] of m.activity) {
+      if (score < cutoffMs) m.activity.delete(member)
+    }
+    // Same as the redis path: drop only the rev of a capacity-evicted repo,
+    // keeping its resolved endpoint.
+    for (const did of didsOfUris(overflow.map((e) => e.uri))) {
+      const state = m.repoState.get(did)
+      if (!state?.rev) continue
+      const { rev: _rev, ...rest } = state
+      if (rest.pds) m.repoState.set(did, rest)
+      else m.repoState.delete(did)
     }
     return
   }
@@ -320,6 +486,9 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   // candidate is re-checked against the record itself: survivors are
   // re-scored in place instead of evicted, which also keeps the redis path
   // consistent with the memory path's live recomputation.
+  // Activity shares the ingest horizon: entries about events old enough to
+  // age out of the store are no longer news.
+  await redis.zRemRangeByScore(ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
   const aged = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${cutoffMs}`)
   if (aged.length) {
     const values = await redis.mGet(aged.map(eventKey))
@@ -343,6 +512,49 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   if (size <= MAX_INDEXED) return
   const stale = await redis.zRange(ORDER_KEY, 0, size - MAX_INDEXED - 1)
   await removeIndexed(redis, stale)
+  // Capacity eviction (unlike age eviction) drops events a repo walk would
+  // re-ingest, so the evicted repos' cached revs must go with them — the
+  // rev-skip's invariant is "a matching rev means the index already holds
+  // everything that walk saw", and these URIs just broke it. Aged-out events
+  // are behind the ingest horizon; a re-walk would skip them anyway.
+  //
+  // Accepted cost: a store held permanently over MAX_INDEXED invalidates the
+  // same oldest-event repos on every trim, so those repos re-walk every
+  // sweep — the rev-skip stops paying off for exactly the history-heavy
+  // repos. Correctness wins over the saved walk here: the alternative keeps a
+  // rev that claims coverage of events no longer indexed, which is invisible
+  // and permanent. The real fix is to stop evicting at capacity (raise
+  // REDIS_MAX_INDEXED, or shrink the ingest horizon so the age pass does the
+  // work), not to keep a lying rev.
+  //
+  // Only the rev is dropped: the cached pds/pdsAt stay valid (nothing about
+  // the eviction says the repo moved), and dropping the whole field would
+  // re-pay a PLC round trip per affected repo per sweep — in the very steady
+  // state this comment accepts.
+  const dids = didsOfUris(stale)
+  if (!dids.length) return
+  const states = await redis.hmGet(REPO_STATE_KEY, dids)
+  const pipe = redis.multi()
+  let queued = 0
+  for (let i = 0; i < dids.length; i++) {
+    const state = parseRepoState(states[i])
+    if (state.rev === undefined) continue
+    delete state.rev
+    queued++
+    if (state.pds) pipe.hSet(REPO_STATE_KEY, dids[i], JSON.stringify(state))
+    else pipe.hDel(REPO_STATE_KEY, dids[i])
+  }
+  if (queued > 0) await pipe.exec()
+}
+
+function didsOfUris(uris: string[]): string[] {
+  const dids = new Set<string>()
+  for (const uri of uris) {
+    if (!uri.startsWith('at://')) continue
+    const did = uri.slice('at://'.length).split('/')[0]
+    if (did) dids.add(did)
+  }
+  return [...dids]
 }
 
 async function removeIndexed(
@@ -358,6 +570,10 @@ async function removeIndexed(
     pipe.del(extrasKey(uri))
     pipe.del(cidKey(uri))
     pipe.zRem(ORDER_KEY, uri)
+    // An evicted event's activity goes with it — otherwise recent entries
+    // for capacity-evicted events sit unjoinable at the top of the log,
+    // shrinking every page the feed loads.
+    pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
     const ev = parseEvent(values[i])
     if (ev) {
       for (const t of ev.tags) pipe.sRem(tagKey(t), uri)
@@ -426,6 +642,25 @@ export async function loadEventByUris(
     }
   }
   return null
+}
+
+// Batch point lookup for the activity join: exactly the requested URIs
+// (one MGET), artists joined, misses dropped — never the whole index.
+export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
+  if (!uris.length) return []
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    return uris
+      .map((u) => m.byUri.get(u))
+      .filter((e): e is VenueEvent => Boolean(e))
+      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
+  }
+  const values = await redis.mGet(uris.map(eventKey))
+  const events = values
+    .map(parseEvent)
+    .filter((e): e is VenueEvent => e !== null)
+  return joinArtists(redis, events)
 }
 
 export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
@@ -627,6 +862,60 @@ export async function getMeta(field: string): Promise<string | null> {
   return v ?? null
 }
 
+// Non-blocking cross-instance lease for the ingest pipeline (VEN-835). The
+// freshness stamp cannot double as this: it leases only REFRESH_MS, while a
+// pipeline (replay + full sweep + trim) runs for minutes, so a later trigger
+// would start a second replay alongside a live walk — the overlap the ordering
+// in ingestThenTrim exists to prevent, and one the rev-skip now pins. SET NX
+// PX, so a holder killed mid-pipeline (serverless timeout) releases on expiry
+// rather than wedging ingestion; there is no unlock, the TTL is the contract.
+// A caller that loses the race skips its run rather than waiting — another
+// instance is already doing the work.
+const INGEST_LEASE_KEY = `${KEY_PREFIX}:ingest-lease`
+
+// 'acquired' — this caller owns the pipeline. 'held' — somebody else does, so
+// stand down. 'error' — the store could not answer, which is NOT the same as
+// held: treating a failed write (maxmemory, read-only replica, MISCONF) as a
+// live lease would make the cron stand down silently and forever, hiding the
+// outage behind a clean skip. Callers proceed on 'error' and let the pipeline
+// surface the real failure.
+export type LeaseOutcome = 'acquired' | 'held' | 'error'
+
+export async function acquireIngestLease(ttlMs: number): Promise<LeaseOutcome> {
+  const redis = await getClient()
+  if (!redis) {
+    // Single-process dev/test: the in-process single flights already cover it.
+    return 'acquired'
+  }
+  try {
+    const res = await redis.set(INGEST_LEASE_KEY, '1', {
+      condition: 'NX',
+      expiration: { type: 'PX', value: Math.max(1, Math.floor(ttlMs)) },
+    })
+    return res === null ? 'held' : 'acquired'
+  } catch {
+    return 'error'
+  }
+}
+
+// Released on completion, so a pipeline that finishes in 70s doesn't keep the
+// next cron tick standing down for the rest of the TTL. The TTL is only the
+// crash net for a holder that never gets here.
+export async function releaseIngestLease(): Promise<void> {
+  const redis = await getClient()
+  if (!redis) return
+  await redis.del(INGEST_LEASE_KEY).catch(() => undefined)
+}
+
+// Read-only probe for callers that must not *take* the lease: a page render
+// has no business holding it (its function dies long before a pipeline ends),
+// but it does need to know whether a pipeline is running before it writes.
+export async function isIngestLeaseHeld(): Promise<boolean> {
+  const redis = await getClient()
+  if (!redis) return false
+  return (await redis.get(INGEST_LEASE_KEY).catch(() => null)) !== null
+}
+
 // Persisted set of repo DIDs to backfill directly via listRecords. Populated
 // from env seeds and from DIDs discovered live on the firehose, so a repo we
 // have seen once keeps getting fully re-synced regardless of firehose timing.
@@ -686,6 +975,104 @@ export async function getRepoSyncTimes(): Promise<Record<string, number>> {
   return out
 }
 
+// Cached resolution/sync state for a known repo (VEN-835): the PDS endpoint
+// its DID resolved to (saves a PLC round trip per repo per sweep, re-checked
+// after pdsAt ages past the TTL so a migrated repo can't pin to a retired
+// host that still answers), and the repo rev of the last complete listRecords
+// walk (lets the sweep skip the walk entirely when
+// com.atproto.sync.getLatestCommit reports no change). Living in the same
+// store as the event index means a flushed index also loses its revs, so a
+// skip can never hide events the flush dropped; trimStore's capacity eviction
+// clears the affected revs for the same reason.
+//
+// That covers the two ways *this code* drops indexed events. It does not
+// cover redis dropping them on its own: under an `allkeys-lru`-style policy
+// the cold per-event payload keys are evicted first while this hot hash
+// survives, and a matching rev would then skip the walk that would re-ingest
+// them — a gap with no self-heal. The deployment therefore has to keep the
+// event index non-evicting (`noeviction`, the default on Vercel's managed
+// redis); size it with REDIS_MAX_INDEXED and the ingest horizon, which trim
+// enforces explicitly, rather than leaving it to eviction.
+export type RepoState = {
+  pds?: string
+  // When the PDS endpoint was last resolved from the DID document (ms).
+  pdsAt?: number
+  rev?: string
+  // The presence heal on the walk that stamped `rev` failed. The rev is still
+  // stamped (a repo with a permanently unreadable presence record must not
+  // re-walk its event history forever), so this is what tells the next
+  // unchanged-skip to retry that one getRecord.
+  presenceFailed?: true
+}
+
+function parseRepoState(raw: string | null | undefined): RepoState {
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const state: RepoState = {}
+    if (typeof parsed.pds === 'string' && parsed.pds) state.pds = parsed.pds
+    if (typeof parsed.pdsAt === 'number' && Number.isFinite(parsed.pdsAt)) {
+      state.pdsAt = parsed.pdsAt
+    }
+    if (typeof parsed.rev === 'string' && parsed.rev) state.rev = parsed.rev
+    if (parsed.presenceFailed === true) state.presenceFailed = true
+    return state
+  } catch {
+    return {}
+  }
+}
+
+export async function getRepoState(did: string): Promise<RepoState> {
+  const key = did.trim()
+  if (!key) return {}
+  const redis = await getClient()
+  if (!redis) {
+    return { ...(memory().repoState.get(key) ?? {}) }
+  }
+  return parseRepoState(await redis.hGet(REPO_STATE_KEY, key))
+}
+
+// Bulk read for the sweep: one HMGET for the whole batch instead of one HGET
+// per repo on each worker's critical path. Scoped to the requested DIDs rather
+// than HGETALL — the hash grows with network-wide discovery, and a sweep only
+// ever needs its own batch. Unknown DIDs are simply absent from the result.
+export async function getRepoStates(
+  dids: string[],
+): Promise<Record<string, RepoState>> {
+  const keys = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
+  if (!keys.length) return {}
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    const out: Record<string, RepoState> = {}
+    for (const did of keys) {
+      const state = m.repoState.get(did)
+      if (state) out[did] = { ...state }
+    }
+    return out
+  }
+  const raw = await redis.hmGet(REPO_STATE_KEY, keys)
+  const out: Record<string, RepoState> = {}
+  for (let i = 0; i < keys.length; i++) {
+    if (raw[i] != null) out[keys[i]] = parseRepoState(raw[i])
+  }
+  return out
+}
+
+export async function setRepoState(
+  did: string,
+  state: RepoState,
+): Promise<void> {
+  const key = did.trim()
+  if (!key) return
+  const redis = await getClient()
+  if (!redis) {
+    memory().repoState.set(key, { ...state })
+    return
+  }
+  await redis.hSet(REPO_STATE_KEY, key, JSON.stringify(state))
+}
+
 // Public read mirror of a venue's self-declared presence record (VEN-833).
 // The canonical copy lives in the venue's own repo (written at claim time);
 // this hash is what public venue pages read, since nothing else in the app
@@ -727,9 +1114,4 @@ export async function deleteVenuePresence(did: string): Promise<void> {
     return
   }
   await redis.hDel(VENUE_PRESENCE_KEY, key)
-}
-
-export async function isRedisEnabled(): Promise<boolean> {
-  const c = await getClient()
-  return c !== null
 }

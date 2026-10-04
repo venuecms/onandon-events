@@ -1,20 +1,92 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { useMemo } from 'react'
-import { BookmarkIcon, UserCheckIcon } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { BookmarkIcon, CalendarPlusIcon, UserCheckIcon } from 'lucide-react'
+import { ActivityFeed } from '#/components/activity-feed'
 import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
+import { Button } from '#/components/ui/button'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
-import { fetchYourFeed } from '#/lib/curation/functions'
+import { fetchForYou } from '#/lib/curation/functions'
+import type { ActivityPayload } from '#/lib/activity/types'
 import type { FeedEvent } from '#/lib/curation/feed'
 
 export const Route = createFileRoute('/feed')({
-  loader: () => fetchYourFeed(),
-  component: YourFeed,
+  loader: () => fetchForYou(),
+  component: ForYou,
 })
 
+// For You per App View v0: the personal feed beside the Activity Feed
+// column. The column collapses below lg — small screens reach the same
+// feed through the bottom nav's Activity tab.
+function ForYou() {
+  const { activity } = Route.useLoaderData()
+  const timeZone = useViewerTimeZone()
+  return (
+    <div className="flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10">
+      <YourFeed />
+      <ActivityColumn payload={activity} timeZone={timeZone} />
+    </div>
+  )
+}
+
+const ACTIVITY_CLOSED_KEY = 'atoll:activity-feed-closed'
+
+// Closable per the design's ✕. The preference is read after mount (same
+// pattern as CalendarExport's origin) so SSR and first client render agree;
+// nothing renders until it's known, because painting the open column first
+// and then collapsing it would shift the whole page for viewers who closed
+// it.
+function ActivityColumn({
+  payload,
+  timeZone,
+}: {
+  payload: ActivityPayload
+  timeZone: string
+}) {
+  const [closed, setClosed] = useState<boolean | null>(null)
+  useEffect(() => {
+    setClosed(window.localStorage.getItem(ACTIVITY_CLOSED_KEY) === '1')
+  }, [])
+
+  function setClosedPersisted(next: boolean) {
+    setClosed(next)
+    try {
+      if (next) window.localStorage.setItem(ACTIVITY_CLOSED_KEY, '1')
+      else window.localStorage.removeItem(ACTIVITY_CLOSED_KEY)
+    } catch {
+      // Storage can be unavailable (private mode); the toggle still works
+      // for the session.
+    }
+  }
+
+  return (
+    <aside className="hidden lg:block">
+      {closed === null ? null : closed ? (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setClosedPersisted(false)}
+          >
+            Show activity
+          </Button>
+        </div>
+      ) : (
+        <ActivityFeed
+          items={payload.items}
+          signedIn={payload.signedIn}
+          timeZone={timeZone}
+          degraded={payload.degraded}
+          onClose={() => setClosedPersisted(true)}
+        />
+      )}
+    </aside>
+  )
+}
+
 function YourFeed() {
-  const { signedIn, items, degraded } = Route.useLoaderData()
+  const { signedIn, did, items, degraded } = Route.useLoaderData().feed
 
   // Reason badges render per card, so grouping works on the bare events and
   // the reasons are joined back by uri.
@@ -34,22 +106,32 @@ function YourFeed() {
   )
 
   if (!signedIn) {
+    // Signed-out hero per the For You frame; the activity column stays
+    // visible beside it because event-derived activity is public.
     return (
-      <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-        <p className="font-medium text-foreground">Your feed is personal.</p>
-        <p className="mt-1 text-sm">
-          Sign in to save events and follow venues — they show up here.
+      <section className="flex flex-col items-start gap-4 py-8">
+        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+          Find and share events with your friends.
+        </h1>
+        <p className="max-w-xl text-muted-foreground">
+          Login with an existing Bluesky, Venue or other ATproto account or
+          create a new account for tailored feeds, calendar subscriptions and
+          event reminders.
         </p>
-      </div>
+        <Button asChild className="rounded-full">
+          <Link to="/login">Sign in</Link>
+        </Button>
+      </section>
     )
   }
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-1 pt-2">
+      <section className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <p className="text-sm text-muted-foreground">
           Events you saved and venues you follow.
         </p>
+        {did && items.length > 0 ? <CalendarExport did={did} /> : null}
       </section>
 
       {degraded ? (
@@ -81,6 +163,39 @@ function YourFeed() {
         />
       )}
     </div>
+  )
+}
+
+// "Add these events to your iCal or Google Calendar" (Saved view, App View
+// v0). Both links point calendar apps at the public /api/calendar.ics feed:
+// webcal:// opens the system calendar's subscribe flow, and Google Calendar
+// takes the same URL via its add-by-URL cid parameter. Origin comes from the
+// browser after mount — the subscription URL must match whatever host the
+// viewer is on, and reading window during SSR would mismatch hydration.
+function CalendarExport({ did }: { did: string }) {
+  const [origin, setOrigin] = useState('')
+  useEffect(() => setOrigin(window.location.origin), [])
+  if (!origin) return null
+  const icsUrl = `${origin}/api/calendar.ics?did=${encodeURIComponent(did)}`
+  const webcalUrl = icsUrl.replace(/^https?:\/\//, 'webcal://')
+  const googleUrl = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcalUrl)}`
+  return (
+    <p className="inline-flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+      <CalendarPlusIcon className="size-3.5" aria-hidden />
+      Add these events to your{' '}
+      <a href={webcalUrl} className="underline underline-offset-4">
+        iCal
+      </a>{' '}
+      or{' '}
+      <a
+        href={googleUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="underline underline-offset-4"
+      >
+        Google Calendar
+      </a>
+    </p>
   )
 }
 

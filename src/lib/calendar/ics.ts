@@ -1,0 +1,142 @@
+import { parseAtUri, startInstantMs } from '#/lib/events/parse'
+import type { VenueEvent } from '#/lib/events/types'
+
+// iCalendar (RFC 5545) export of saved events. Pure string assembly with no
+// server imports so it stays unit-testable and client-safe; the /api route
+// does the PDS/store reads and hands plain events in.
+
+export type CalendarOptions = {
+  // Origin for per-event URL properties, e.g. https://atoll.events
+  origin: string
+}
+
+const CRLF = '\r\n'
+const MAX_LINE_OCTETS = 75
+
+export function icsEscape(text: string): string {
+  return text
+    .replace(/\\/g, '\\\\')
+    .replace(/\r/g, '')
+    .replace(/\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+}
+
+// ICS UTC timestamp (YYYYMMDDTHHMMSSZ) from any Date.parse-able string;
+// null when the value doesn't parse, so callers can skip the property.
+export function icsUtc(value: string | undefined): string | null {
+  if (!value) return null
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms)) return null
+  return new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '')
+}
+
+// RFC 5545 §3.1 line folding: content lines are capped at 75 octets;
+// continuation lines begin with a single space that counts toward the cap.
+// Folds on character boundaries so multibyte text is never split mid-rune.
+const encoder = new TextEncoder()
+
+function foldLine(line: string): string[] {
+  if (encoder.encode(line).length <= MAX_LINE_OCTETS) return [line]
+  const out: string[] = []
+  let current = ''
+  let octets = 0
+  for (const ch of line) {
+    const width = encoder.encode(ch).length
+    if (octets + width > MAX_LINE_OCTETS) {
+      out.push(current)
+      current = ' '
+      octets = 1
+    }
+    current += ch
+    octets += width
+  }
+  out.push(current)
+  return out
+}
+
+// The lexicon encodes status as `<nsid>#scheduled` etc. (see
+// eventStatusNote); ICS only distinguishes confirmed/tentative/cancelled.
+function icsStatus(status: string | undefined): string {
+  const note = status?.split('#').pop()
+  if (note === 'cancelled') return 'CANCELLED'
+  if (note === 'postponed' || note === 'planned') return 'TENTATIVE'
+  return 'CONFIRMED'
+}
+
+function locationText(event: VenueEvent): string | null {
+  const loc = event.locations.at(0)
+  if (!loc) return null
+  const parts = [loc.name, loc.street, loc.locality, loc.country].filter(
+    (p): p is string => typeof p === 'string' && p.length > 0,
+  )
+  return parts.length > 0 ? parts.join(', ') : null
+}
+
+function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
+  const start = icsUtc(event.startsAt)
+  // DTSTART is mandatory on a VEVENT; an undated event has no place on a
+  // calendar grid, so it is omitted rather than pinned to a fake time.
+  if (!start) return []
+  const lines = [
+    'BEGIN:VEVENT',
+    `UID:${event.did}.${event.rkey}@atoll.events`,
+    `DTSTAMP:${icsUtc(event.createdAt) ?? start}`,
+    `DTSTART:${start}`,
+  ]
+  const end = icsUtc(event.endsAt)
+  if (end && end > start) lines.push(`DTEND:${end}`)
+  lines.push(`SUMMARY:${icsEscape(event.name)}`)
+  if (event.description) {
+    lines.push(`DESCRIPTION:${icsEscape(event.description)}`)
+  }
+  const location = locationText(event)
+  if (location) lines.push(`LOCATION:${icsEscape(location)}`)
+  lines.push(`URL:${opts.origin}/events/${event.did}/${event.rkey}`)
+  if (event.tags.length > 0) {
+    lines.push(`CATEGORIES:${event.tags.map(icsEscape).join(',')}`)
+  }
+  lines.push(`STATUS:${icsStatus(event.status)}`, 'END:VEVENT')
+  return lines
+}
+
+export function buildCalendar(
+  events: VenueEvent[],
+  opts: CalendarOptions,
+): string {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//atoll.events//saved events//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-CALNAME:atoll.events — saved',
+  ]
+  for (const event of events) lines.push(...eventLines(event, opts))
+  lines.push('END:VCALENDAR')
+  return lines.flatMap(foldLine).join(CRLF) + CRLF
+}
+
+// Dids and rkeys cannot contain '/', so this join is unambiguous (same
+// identity rule as composeFeed: bookmarks match by (did, rkey), not exact
+// uri, so a bookmark under another collection variant still counts).
+function refKey(did: string, rkey: string): string {
+  return `${did}/${rkey}`
+}
+
+export function selectSavedEvents(
+  events: VenueEvent[],
+  savedUris: Iterable<string>,
+): VenueEvent[] {
+  const saved = new Set<string>()
+  for (const uri of savedUris) {
+    const ref = parseAtUri(uri)
+    if (ref) saved.add(refKey(ref.did, ref.rkey))
+  }
+  return events
+    .filter((event) => saved.has(refKey(event.did, event.rkey)))
+    .sort((a, b) => startInstantMs(a.startsAt) - startInstantMs(b.startsAt))
+}

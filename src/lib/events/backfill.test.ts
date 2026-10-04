@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   backfillDueRepos,
   backfillRepo,
   backfillRepos,
   listAllRecords,
+  registerSeedDids,
   resolveDid,
   resolvePds,
   selectReposToSync,
@@ -11,11 +12,15 @@ import {
 import type { FetchLike } from './backfill'
 import {
   addKnownRepo,
+  getKnownRepos,
+  getRepoState,
   getRepoSyncTimes,
   getVenuePresence,
   loadAllEvents,
   markRepoSynced,
+  setRepoState,
   setVenuePresence,
+  upsertExtras,
 } from './store'
 import {
   VENUE_PROFILE_COLLECTION,
@@ -39,6 +44,9 @@ function makeFetch(config: {
     string,
     Array<{ rkey: string; value: Record<string, unknown> }>
   >
+  // did -> current repo rev served by com.atproto.sync.getLatestCommit on
+  // that did's real PDS (any other host 404s, like a retired endpoint would).
+  revByDid?: Record<string, string>
   // collection -> pages of records (for pagination tests)
   pages?: Record<
     string,
@@ -98,6 +106,19 @@ function makeFetch(config: {
           value: r.value,
         })),
       })
+    }
+    if (url.includes('com.atproto.sync.getLatestCommit')) {
+      const u = new URL(url)
+      const did = u.searchParams.get('did') ?? ''
+      const rev = config.revByDid?.[did]
+      const pds = config.pdsByDid?.[did]
+      if (rev && pds && url.startsWith(pds)) {
+        return jsonRes({ cid: 'commit-cid', rev })
+      }
+      // How a reference PDS answers for a repo it does not hold (a retired
+      // endpoint after a migration). A host that simply doesn't route the
+      // method answers a bare 404 — see the dedicated test.
+      return jsonRes({ error: 'RepoNotFound' }, false, 400)
     }
     if (url.includes('com.atproto.repo.getRecord')) {
       const u = new URL(url)
@@ -710,5 +731,559 @@ describe('backfillDueRepos', () => {
     const second = await backfillDueRepos({ ...deps, nowMs: now + 1_000 })
     expect(second.map((r) => r.repo)).toEqual([DID])
     expect(second[0].events).toBe(1)
+  })
+})
+
+describe('backfillRepo incremental sync (VEN-835)', () => {
+  const EVENT_COLLECTION = 'community.lexicon.calendar.event'
+  const baseDeps = {
+    plcDirectoryUrl: PLC,
+    appViewUrl: APPVIEW,
+    eventCollections: [EVENT_COLLECTION],
+    cutoffMs: Date.parse('2026-07-01T00:00:00Z'),
+  }
+  const RECORDS: Record<
+    string,
+    Array<{ rkey: string; value: Record<string, unknown> }>
+  > = {
+    [EVENT_COLLECTION]: [
+      {
+        rkey: 'evt1',
+        value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+      },
+    ],
+  }
+
+  it('skips the walk entirely when the repo rev is unchanged', async () => {
+    const { fetchFn, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    })
+    const first = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(first).toMatchObject({ events: 1, complete: true })
+    expect(first.unchanged).toBeUndefined()
+
+    const mark = calls.length
+    const second = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(second).toMatchObject({
+      events: 0,
+      complete: true,
+      unchanged: true,
+    })
+    const since = calls.slice(mark)
+    // Cached PDS + matching rev: one getLatestCommit probe, nothing else —
+    // no PLC document, no listRecords walk, no presence read.
+    expect(since).toHaveLength(1)
+    expect(since[0]).toContain('com.atproto.sync.getLatestCommit')
+  })
+
+  it('re-walks when the rev changes, reusing the cached PDS resolution', async () => {
+    const config = {
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    }
+    const { fetchFn, calls } = makeFetch(config)
+    await backfillRepo(DID, { ...baseDeps, fetchFn })
+
+    config.revByDid[DID] = 'rev-2'
+    const mark = calls.length
+    const second = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(second).toMatchObject({ events: 1, complete: true })
+    const since = calls.slice(mark)
+    expect(since.some((u) => u.includes('listRecords'))).toBe(true)
+    expect(since.some((u) => u.startsWith(PLC))).toBe(false)
+  })
+
+  it('falls back to a fresh PDS resolution when the cached endpoint is dead', async () => {
+    await setRepoState(DID, {
+      pds: 'https://dead.example',
+      pdsAt: Date.now(),
+      rev: 'rev-old',
+    })
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    })
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(res).toMatchObject({ events: 1, complete: true })
+    // The healed state points at the live PDS with the fresh rev.
+    expect(await getRepoState(DID)).toMatchObject({ pds: PDS, rev: 'rev-1' })
+  })
+
+  it('does not stamp a rev for an incomplete walk', async () => {
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    })
+    const failing: FetchLike = async (url) =>
+      url.includes('com.atproto.repo.listRecords')
+        ? jsonRes({}, false, 500)
+        : fetchFn(url)
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn: failing })
+    expect(res.complete).toBe(false)
+    // The PDS resolution is still cached, but a partial walk must not let a
+    // later matching rev probe skip the tail it never saw.
+    const state = await getRepoState(DID)
+    expect(state.pds).toBe(PDS)
+    expect(state.rev).toBeUndefined()
+  })
+
+  it('walks normally when the PDS does not answer getLatestCommit', async () => {
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: RECORDS,
+    })
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(res).toMatchObject({ events: 1, complete: true })
+    const state = await getRepoState(DID)
+    expect(state.pds).toBe(PDS)
+    expect(state.rev).toBeUndefined()
+  })
+
+  it('re-resolves the DID document once the cached PDS ages past the TTL', async () => {
+    // A migrated repo's old host can answer getLatestCommit with a frozen rev
+    // forever, so the cache must not be self-renewing: without the TTL the
+    // DID document would never be consulted again.
+    const { fetchFn, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    })
+    await backfillRepo(DID, { ...baseDeps, fetchFn })
+    const cached = await getRepoState(DID)
+    expect(cached.pdsAt).toBeTypeOf('number')
+
+    // Age the resolution out, leaving the matching rev in place.
+    const agedAt = Date.now() - 60_000
+    await setRepoState(DID, { ...cached, pdsAt: agedAt })
+    const mark = calls.length
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      pdsTtlMs: 30_000,
+    })
+    const since = calls.slice(mark)
+    expect(since.some((u) => u.startsWith(PLC))).toBe(true)
+    // Re-resolution landed on the same live host and the rev still matches, so
+    // the walk is still skipped — the TTL costs one PLC round trip, not a walk.
+    expect(res).toMatchObject({ unchanged: true, complete: true })
+    expect(since.some((u) => u.includes('listRecords'))).toBe(false)
+    expect((await getRepoState(DID)).pdsAt).toBeGreaterThan(agedAt)
+  })
+
+  it('probes getLatestCommit once when re-resolution lands on the probed host', async () => {
+    // The cached endpoint is fresh and correct but the probe failed
+    // transiently; re-resolving must not re-ask the same host for the same
+    // answer.
+    const { fetchFn, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: RECORDS,
+    })
+    await setRepoState(DID, { pds: PDS, pdsAt: Date.now() - 60_000 })
+    await backfillRepo(DID, { ...baseDeps, fetchFn, pdsTtlMs: 30_000 })
+    const probes = calls.filter((u) =>
+      u.includes('com.atproto.sync.getLatestCommit'),
+    )
+    expect(probes).toHaveLength(1)
+  })
+
+  it('keeps the cached PDS when the rev probe fails transiently', async () => {
+    // 429/5xx/timeout says nothing about where the repo lives. Re-resolving
+    // would turn one failed round trip into three against the same busy host.
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    })
+    await backfillRepo(DID, { ...baseDeps, fetchFn })
+
+    const { fetchFn: live, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    })
+    const throttled: FetchLike = async (url) =>
+      url.includes('com.atproto.sync.getLatestCommit')
+        ? jsonRes({}, false, 429)
+        : live(url)
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn: throttled })
+    // No PLC lookup, and the walk runs because the rev is unknown — never
+    // skipped on an unverified rev.
+    expect(calls.some((u) => u.startsWith(PLC))).toBe(false)
+    expect(res).toMatchObject({ events: 1, complete: true })
+    expect(res.unchanged).toBeUndefined()
+    // The complete walk supersets the stored rev, so it survives the failure.
+    expect((await getRepoState(DID)).rev).toBe('rev-1')
+  })
+
+  it('stamps the rev after a failed presence heal and retries just the heal', async () => {
+    // A repo whose presence record is permanently unreadable must not re-walk
+    // its whole event history on every sweep — the failure is recorded on the
+    // state instead, and the unchanged-skip retries that one getRecord.
+    const config = {
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    }
+    const { fetchFn } = makeFetch(config)
+    let failPresence = true
+    const flaky: FetchLike = async (url) =>
+      failPresence && url.includes('com.atproto.repo.getRecord')
+        ? jsonRes({}, false, 500)
+        : fetchFn(url)
+
+    const first = await backfillRepo(DID, { ...baseDeps, fetchFn: flaky })
+    expect(first).toMatchObject({ presence: 'failed', complete: true })
+    // A flaky presence read must not re-walk the event history early either.
+    expect(await getRepoState(DID)).toMatchObject({
+      pds: PDS,
+      rev: 'rev-1',
+      presenceFailed: true,
+    })
+
+    // Next sweep: the rev still matches, so the walk is skipped — but the
+    // recorded failure means the presence read is retried.
+    config.records[VENUE_PROFILE_COLLECTION] = [
+      { rkey: VENUE_PROFILE_RKEY, value: { name: 'OHM' } },
+    ]
+    failPresence = false
+    const second = await backfillRepo(DID, { ...baseDeps, fetchFn: flaky })
+    expect(second).toMatchObject({
+      unchanged: true,
+      events: 0,
+      presence: 'synced',
+    })
+    expect(await getVenuePresence(DID)).toContain('OHM')
+    // Healed: the flag is cleared, so later skips cost nothing again.
+    expect((await getRepoState(DID)).presenceFailed).toBeUndefined()
+
+    const third = await backfillRepo(DID, { ...baseDeps, fetchFn: flaky })
+    expect(third.presence).toBeUndefined()
+  })
+
+  it('walks the cached PDS when the DID document cannot be re-resolved', async () => {
+    // A PLC outage or rate-limit is no reason to drop a known-good endpoint:
+    // the repo would error out as unresolved-pds without a single listRecords
+    // call, even with a working host in hand.
+    await setRepoState(DID, { pds: PDS, pdsAt: Date.now() - 60_000 })
+    const { fetchFn } = makeFetch({ records: RECORDS }) // PLC 404s: no pdsByDid
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      pdsTtlMs: 30_000,
+    })
+    expect(res).toMatchObject({ events: 1, complete: true })
+    expect(res.error).toBeUndefined()
+    // pdsAt is left stale so the re-resolution is retried next sweep.
+    expect((await getRepoState(DID)).pdsAt).toBeLessThan(Date.now() - 30_000)
+  })
+
+  it('keeps the cached PDS when the probe 404s without saying the repo moved', async () => {
+    // A PDS that simply does not route getLatestCommit answers 404 for every
+    // repo it holds. Reading that as a migration would discard a known-good
+    // endpoint every sweep and strand the repo as unresolved-pds through any
+    // PLC hiccup.
+    await setRepoState(DID, { pds: PDS, pdsAt: Date.now() })
+    const { fetchFn } = makeFetch({ records: RECORDS }) // PLC 404s too
+    const unrouted: FetchLike = async (url) =>
+      url.includes('com.atproto.sync.getLatestCommit')
+        ? jsonRes({}, false, 404)
+        : fetchFn(url)
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn: unrouted })
+    expect(res).toMatchObject({ events: 1, complete: true })
+    expect(res.error).toBeUndefined()
+    expect((await getRepoState(DID)).pds).toBe(PDS)
+  })
+
+  it('errors out when the probe says the repo is gone and resolution fails', async () => {
+    // Nothing left to fall back to: the cached host disowned the repo.
+    await setRepoState(DID, { pds: 'https://dead.example', pdsAt: Date.now() })
+    const { fetchFn } = makeFetch({ records: RECORDS })
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(res.error).toBe('unresolved-pds')
+  })
+})
+
+describe('backfillDueRepos repo-state prefetch (VEN-835)', () => {
+  const EVENT_COLLECTION = 'community.lexicon.calendar.event'
+
+  it('hands workers the bulk-read states instead of a per-repo lookup', async () => {
+    await addKnownRepo(DID)
+    const { fetchFn, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+      },
+    })
+    const getRepoStateFn = vi.fn(async () => ({}))
+    const results = await backfillDueRepos({
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      cutoffMs: 0,
+      getRepoStatesFn: async () => ({
+        [DID]: { pds: PDS, pdsAt: Date.now(), rev: 'rev-1' },
+      }),
+      getRepoStateFn,
+    })
+    // An explicit per-repo reader still wins (callers can override), but the
+    // sweep's own default comes from the single bulk read.
+    expect(getRepoStateFn).toHaveBeenCalled()
+    expect(calls.some((u) => u.includes('listRecords'))).toBe(true)
+
+    const getRepoStatesFn = vi.fn(async (_dids: string[]) => ({
+      [DID]: { pds: PDS, pdsAt: Date.now(), rev: 'rev-1' },
+    }))
+    const second = await backfillDueRepos({
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      cutoffMs: 0,
+      resyncMs: 0,
+      getRepoStatesFn,
+    })
+    expect(results).toHaveLength(1)
+    expect(second[0]).toMatchObject({ unchanged: true, complete: true })
+    // Scoped to the batch, not the whole repo-state hash.
+    expect(getRepoStatesFn).toHaveBeenCalledTimes(1)
+    expect(getRepoStatesFn.mock.calls[0][0]).toEqual([DID])
+  })
+
+  it('does not ask for state under a handle-form seed', async () => {
+    // State is keyed by the DID a repo resolves to, and the walk is what
+    // resolves it — a handle can never be a hash field.
+    vi.stubEnv('VENUE_SEED_DIDS', 'venue.example')
+    const { fetchFn } = makeFetch({
+      handleDid: { 'venue.example': DID },
+      pdsByDid: { [DID]: PDS },
+      records: {},
+    })
+    const getRepoStatesFn = vi.fn(async (_dids: string[]) => ({}))
+    await backfillDueRepos({
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      cutoffMs: 0,
+      getRepoStatesFn,
+    })
+    expect(getRepoStatesFn.mock.calls[0][0]).toEqual([])
+    vi.unstubAllEnvs()
+  })
+})
+
+describe('backfillRepo extras target resolution (VEN-835)', () => {
+  const PRIMARY = 'community.lexicon.calendar.event'
+  const SMOKESIGNAL = 'events.smokesignal.calendar.event'
+  const baseDeps = {
+    plcDirectoryUrl: PLC,
+    appViewUrl: APPVIEW,
+    cutoffMs: Date.parse('2026-07-01T00:00:00Z'),
+  }
+
+  it('attaches a same-rkey sidecar to the event in a non-primary configured collection', async () => {
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        [SMOKESIGNAL]: [
+          {
+            rkey: 'evt1',
+            value: { name: 'Smoke Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+        'com.venuecms.event.extras': [
+          { rkey: 'evt1', value: { artists: [{ name: 'Headliner' }] } },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      eventCollections: [PRIMARY, SMOKESIGNAL],
+    })
+    expect(res).toMatchObject({ events: 1, extras: 1, complete: true })
+    const stored = await loadAllEvents()
+    expect(stored).toHaveLength(1)
+    expect(stored[0].uri).toBe(`at://${DID}/${SMOKESIGNAL}/evt1`)
+    expect(stored[0].artists?.map((a) => a.name)).toEqual(['Headliner'])
+  })
+
+  it('treats an empty-artist sidecar as a delete, not a synced extra', async () => {
+    const eventUri = `at://${DID}/${PRIMARY}/evt1`
+    // A stale sidecar from an earlier sync that the publisher has since
+    // emptied out must be deleted, and must not count as a synced extra.
+    await upsertExtras(eventUri, [{ name: 'Stale Act', order: 0 }])
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        [PRIMARY]: [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+        'com.venuecms.event.extras': [{ rkey: 'evt1', value: { artists: [] } }],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      eventCollections: [PRIMARY],
+    })
+    expect(res).toMatchObject({ events: 1, extras: 0, complete: true })
+    const stored = await loadAllEvents()
+    expect(stored[0].artists).toBeUndefined()
+  })
+
+  it('still resolves sidecars when the batched event write rejects', async () => {
+    // upsertEvents is chunked and non-atomic, so a rejection can still have
+    // committed most of the batch. Keying the sidecar pass off the failure
+    // would drop every sidecar in the repo, including those whose events
+    // landed.
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        [PRIMARY]: [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+        'com.venuecms.event.extras': [
+          { rkey: 'evt1', value: { artists: [{ name: 'Headliner' }] } },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      eventCollections: [PRIMARY],
+      upsertEventsFn: async () => {
+        throw new Error('store down')
+      },
+    })
+    // The walk is incomplete (so it retries soon) but the sidecar was written.
+    expect(res).toMatchObject({ events: 0, extras: 1, complete: false })
+  })
+
+  it('does not stamp a rev when a sidecar write fails', async () => {
+    // With the rev-skip in place, a swallowed sidecar failure would be stamped
+    // as a complete walk and the lost artists would never be retried until the
+    // repo publishes again.
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [PRIMARY]: [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+        'com.venuecms.event.extras': [
+          { rkey: 'evt1', value: { artists: [{ name: 'Headliner' }] } },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      eventCollections: [PRIMARY],
+      upsertExtrasFn: async () => {
+        throw new Error('store down')
+      },
+    })
+    expect(res).toMatchObject({ events: 1, extras: 0, complete: false })
+    expect((await getRepoState(DID)).rev).toBeUndefined()
+  })
+})
+
+describe('registerSeedDids', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('registers env seed DIDs in one batch, dropping handles', async () => {
+    vi.stubEnv('VENUE_SEED_DIDS', 'did:plc:a, venue.example, did:plc:b')
+    await registerSeedDids()
+    expect((await getKnownRepos()).sort()).toEqual(['did:plc:a', 'did:plc:b'])
+  })
+
+  it('re-registers after the store loses the known-repo set', async () => {
+    // Deliberately not guarded per process: a guard pinned to the lambda's
+    // lifetime would keep this a no-op after a store flush/eviction and
+    // silently drop the seeds until a restart. The SADD is idempotent, so the
+    // repeat costs one write per trigger.
+    vi.stubEnv('VENUE_SEED_DIDS', 'did:plc:a')
+    await registerSeedDids()
+    delete (globalThis as Record<string, unknown>)[
+      '__venue_events_memory_store__'
+    ]
+    await registerSeedDids()
+    expect(await getKnownRepos()).toEqual(['did:plc:a'])
+  })
+
+  it('registers nothing when no seeds are configured', async () => {
+    vi.stubEnv('VENUE_SEED_DIDS', '')
+    await registerSeedDids()
+    expect(await getKnownRepos()).toEqual([])
+  })
+})
+
+describe('unavailable accounts (VEN-835)', () => {
+  const EVENT_COLLECTION = 'community.lexicon.calendar.event'
+  const baseDeps = {
+    plcDirectoryUrl: PLC,
+    appViewUrl: APPVIEW,
+    eventCollections: [EVENT_COLLECTION],
+    cutoffMs: 0,
+  }
+
+  it('stops without walking when the probe says the account is gone', async () => {
+    // Deactivated/takendown/tombstoned is not a migration: re-resolving
+    // returns the same host, and walking it spends a listRecords per
+    // collection to be told the same thing on every retry cycle.
+    await setRepoState(DID, { pds: PDS, pdsAt: Date.now() })
+    const { fetchFn, calls } = makeFetch({ pdsByDid: { [DID]: PDS } })
+    const gone: FetchLike = async (url) =>
+      url.includes('com.atproto.sync.getLatestCommit')
+        ? jsonRes({ error: 'RepoDeactivated' }, false, 400)
+        : fetchFn(url)
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn: gone })
+    expect(res.error).toBe('repo-unavailable')
+    expect(calls.some((u) => u.includes('listRecords'))).toBe(false)
+    expect(calls.some((u) => u.startsWith(PLC))).toBe(false)
+  })
+
+  it('re-resolves a migrated repo rather than giving up on it', async () => {
+    // RepoNotFound only says "not on this host".
+    await setRepoState(DID, { pds: 'https://old.example', pdsAt: Date.now() })
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'evt1',
+            value: { name: 'Show', createdAt: '2026-08-01T00:00:00Z' },
+          },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(res).toMatchObject({ events: 1, complete: true })
+    expect((await getRepoState(DID)).pds).toBe(PDS)
   })
 })

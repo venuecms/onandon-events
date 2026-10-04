@@ -4,13 +4,17 @@ import {
   deleteEvent,
   deleteExtras,
   getKnownRepos,
+  getRepoState,
   getVenuePresence,
   loadAllEvents,
   loadEventsByDid,
+  loadEventsByTag,
   setEventCid,
+  setRepoState,
   setVenuePresence,
   trimStore,
   upsertEvent,
+  upsertEvents,
   upsertExtras,
 } from './store'
 import type { VenueEvent } from './types'
@@ -210,5 +214,34 @@ describe('setEventCid (memory store)', () => {
     const events = await loadAllEvents()
     expect(events[0].cid).toBe('bafyrecovered')
     expect(events[0].artists ?? []).toEqual([])
+  })
+})
+
+describe('upsertEvents (memory store)', () => {
+  it('upserts a batch and keeps the tag index consistent', async () => {
+    const other = 'at://did:plc:test/community.lexicon.calendar.event/rk2'
+    await upsertEvents([
+      makeEvent({ tags: ['techno'] }),
+      makeEvent({ uri: other, rkey: 'rk2', name: 'Second' }),
+    ])
+    expect((await loadAllEvents()).map((e) => e.name).sort()).toEqual([
+      'Event',
+      'Second',
+    ])
+    await upsertEvents([makeEvent({ tags: ['ambient'] })])
+    expect(await loadEventsByTag('techno')).toHaveLength(0)
+    expect((await loadEventsByTag('ambient')).map((e) => e.uri)).toEqual([
+      EVENT_URI,
+    ])
+  })
+})
+
+describe('repo state cache (memory store)', () => {
+  it('round-trips pds and rev and returns {} for unknown repos', async () => {
+    expect(await getRepoState('did:plc:test')).toEqual({})
+    await setRepoState('did:plc:test', { pds: 'https://pds.example.com' })
+    expect(await getRepoState('did:plc:test')).toEqual({
+      pds: 'https://pds.example.com',
+    })
   })
 })

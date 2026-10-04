@@ -1,4 +1,4 @@
-import { cleanParam } from '#/lib/search'
+import { cleanParam, numberParam } from '#/lib/search'
 import {
   locationText,
   matchesQuery,
@@ -22,14 +22,54 @@ export function toEventFilters(data: Record<string, unknown>): EventFilters {
     mode: cleanParam(data.mode),
     tag: cleanParam(data.tag),
     artist: cleanParam(data.artist),
-    lat: cleanParam(data.lat),
-    lng: cleanParam(data.lng),
-    radius: cleanParam(data.radius),
+    lat: numberParam(data.lat),
+    lng: numberParam(data.lng),
+    radius: numberParam(data.radius),
     city: cleanParam(data.city),
   }
 }
 
-function haversineKm(
+// Whether any filter is narrowing the feed. Shared so the filter bar, the
+// result summary, and the empty-state copy can't disagree about what
+// "filtered" means. Geo counts as active once both coordinates are present —
+// `city` alone is a label for them, and `radius` alone does nothing.
+export function hasActiveFilters(f: EventFilters): boolean {
+  return Boolean(
+    f.q ||
+    f.location ||
+    f.mode ||
+    f.tag ||
+    f.artist ||
+    f.city ||
+    (f.lat !== undefined && f.lng !== undefined),
+  )
+}
+
+// Whether the URL carries any filter param at all, narrowing or not. This is
+// the Clear button's question, and a wider one than hasActiveFilters: a
+// half-specified `?lat=52.5` or an orphaned `?radius=250` narrows nothing, so
+// the copy is right to call the feed unfiltered — but with no Clear button
+// offered the param rides along on every later navigation, and a stale radius
+// then silently resizes the next "Near me" search.
+export function hasFilterParams(f: EventFilters): boolean {
+  return (
+    hasActiveFilters(f) ||
+    f.lat !== undefined ||
+    f.lng !== undefined ||
+    f.radius !== undefined
+  )
+}
+
+// The radius actually applied, which is not always the one in the URL: the
+// coordinates are the filter and the radius only sizes it, so a missing,
+// zero, or negative value falls back instead of matching nothing. Shared so
+// the radius the filter bar displays is the radius the feed used — reading
+// `f.radius` directly for display labelled `?radius=0` as "within 0 km".
+export function effectiveRadiusKm(f: EventFilters): number {
+  return f.radius && f.radius > 0 ? f.radius : DEFAULT_RADIUS_KM
+}
+
+export function haversineKm(
   lat1: number,
   lng1: number,
   lat2: number,
@@ -44,7 +84,13 @@ function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a))
 }
 
-function coordsOf(l: EventLocation): { lat: number; lng: number } | null {
+// One location entry's coordinates, or null when it carries none that
+// parse. Exported so the map projection reads coordinates off a record by
+// exactly the same rule the geo filter does (see lib/map/points.ts, which
+// adds the range checks a renderer needs on top).
+export function locationCoords(
+  l: EventLocation,
+): { lat: number; lng: number } | null {
   if (!l.latitude || !l.longitude) return null
   const lat = Number(l.latitude)
   const lng = Number(l.longitude)
@@ -63,12 +109,10 @@ export function filterEvents(
   const tag = f.tag && f.tag !== 'all' ? f.tag.toLowerCase() : null
   const artist = f.artist && f.artist !== 'all' ? f.artist.toLowerCase() : null
 
-  const lat = f.lat ? Number(f.lat) : NaN
-  const lng = f.lng ? Number(f.lng) : NaN
-  const near = Number.isFinite(lat) && Number.isFinite(lng)
-  const radiusRaw = f.radius ? Number(f.radius) : NaN
-  const radiusKm =
-    Number.isFinite(radiusRaw) && radiusRaw > 0 ? radiusRaw : DEFAULT_RADIUS_KM
+  const lat = f.lat
+  const lng = f.lng
+  const near = lat !== undefined && lng !== undefined
+  const radiusKm = effectiveRadiusKm(f)
 
   return events.filter((e) => {
     if (mode && (e.mode ?? '').toLowerCase() !== mode) return false
@@ -90,7 +134,7 @@ export function filterEvents(
     }
     if (near) {
       const within = e.locations.some((l) => {
-        const c = coordsOf(l)
+        const c = locationCoords(l)
         if (!c) return false
         return haversineKm(lat, lng, c.lat, c.lng) <= radiusKm
       })
@@ -120,10 +164,11 @@ export type FacetOption = {
   lng?: number
 }
 
-// Coordinates round-trip through the URL as fixed-precision strings so a
-// selected city can be recognized again from the search params alone.
-export function coordParam(n: number): string {
-  return n.toFixed(4)
+// Coordinates go into the URL at fixed precision — enough to place a venue
+// to ~10 m, short enough to keep a shared link readable, and stable enough
+// that a selected city can be recognized again from the params alone.
+export function coordParam(n: number): number {
+  return Number(n.toFixed(4))
 }
 
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
@@ -134,10 +179,10 @@ type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 function collectCities(events: VenueEvent[]): Map<string, CityAgg> {
   const cityAgg = new Map<string, CityAgg>()
   for (const e of events) {
-    const eventCoords = e.locations.map(coordsOf).find(Boolean) ?? null
+    const eventCoords = e.locations.map(locationCoords).find(Boolean) ?? null
     const seenLocalities = new Set<string>()
     for (const l of e.locations) {
-      const c = coordsOf(l) ?? eventCoords
+      const c = locationCoords(l) ?? eventCoords
       if (!l.locality || !c) continue
       const key = l.locality.toLowerCase()
       if (seenLocalities.has(key)) continue

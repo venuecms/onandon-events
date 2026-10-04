@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_RADIUS_KM,
   collectFacetOptions,
   collectModes,
+  effectiveRadiusKm,
   filterEvents,
+  hasActiveFilters,
+  hasFilterParams,
   toEventFilters,
 } from './filter'
 import type { VenueEvent } from './types'
@@ -74,15 +78,43 @@ describe('filterEvents', () => {
 
   it('filters by proximity to a point', () => {
     // ~5km from Berlin center: only the Berlin event is within 50km.
-    expect(filterEvents(all, { lat: '52.5', lng: '13.45' })).toEqual([berlin])
+    expect(filterEvents(all, { lat: 52.5, lng: 13.45 })).toEqual([berlin])
     // Huge radius covers both geo-tagged events.
-    expect(
-      filterEvents(all, { lat: '52.5', lng: '13.45', radius: '2000' }),
-    ).toEqual([berlin, stockholm])
+    expect(filterEvents(all, { lat: 52.5, lng: 13.45, radius: 2000 })).toEqual([
+      berlin,
+      stockholm,
+    ])
   })
 
-  it('ignores invalid geo params', () => {
-    expect(filterEvents(all, { lat: 'abc', lng: '13.45' })).toEqual(all)
+  it('ignores geo params that did not parse', () => {
+    expect(
+      filterEvents(all, toEventFilters({ lat: 'abc', lng: '13.45' })),
+    ).toEqual(all)
+  })
+
+  it('falls back to the default radius rather than matching nothing', () => {
+    // The coordinates are the filter; a missing or nonsensical radius must
+    // only affect how wide it is.
+    expect(filterEvents(all, { lat: 52.5, lng: 13.45, radius: 0 })).toEqual([
+      berlin,
+    ])
+    expect(filterEvents(all, { lat: 52.5, lng: 13.45, radius: -10 })).toEqual([
+      berlin,
+    ])
+  })
+
+  it('applies the same radius the filter bar displays', () => {
+    // The bar labels the active radius with effectiveRadiusKm; reading
+    // f.radius directly showed "within 0 km" while 50 km was in force.
+    expect(effectiveRadiusKm({})).toBe(DEFAULT_RADIUS_KM)
+    expect(effectiveRadiusKm({ radius: 0 })).toBe(DEFAULT_RADIUS_KM)
+    expect(effectiveRadiusKm({ radius: -10 })).toBe(DEFAULT_RADIUS_KM)
+    expect(effectiveRadiusKm({ radius: 25 })).toBe(25)
+  })
+
+  it('treats the equator and prime meridian as real coordinates', () => {
+    // lat/lng of 0 are valid; a truthiness check would silently ignore them.
+    expect(filterEvents(all, { lat: 0, lng: 0 })).toEqual([])
   })
 
   it('free-text search matches artist names', () => {
@@ -217,20 +249,83 @@ describe('toEventFilters', () => {
     })
   })
 
-  it('drops non-string and empty params', () => {
+  it('drops non-scalar and empty params', () => {
     const out = toEventFilters({
-      q: 42,
       location: '',
       mode: '   ',
       tag: null,
       artist: ['x'],
       lat: '52.5',
     })
-    expect(out.q).toBeUndefined()
     expect(out.location).toBeUndefined()
     expect(out.mode).toBeUndefined()
     expect(out.tag).toBeUndefined()
     expect(out.artist).toBeUndefined()
-    expect(out.lat).toBe('52.5')
+    expect(out.lat).toBe(52.5)
+  })
+
+  it('keeps the numbers the router parses out of the URL', () => {
+    // These arrive as numbers, not strings (the router runs JSON.parse over
+    // each param). Dropping them put the URL back without them on every
+    // navigation, so geo filtering never took effect.
+    const out = toEventFilters({
+      q: 2026,
+      lat: 52.5111,
+      lng: 13.4432,
+      radius: 25,
+    })
+    // Coordinates stay numbers so JSON.stringify writes them back bare;
+    // typing them as strings produced `?lat="52.5111"` on every navigation.
+    expect(out).toMatchObject({
+      q: '2026',
+      lat: 52.5111,
+      lng: 13.4432,
+      radius: 25,
+    })
+  })
+})
+
+describe('hasActiveFilters', () => {
+  it('is false for an unfiltered feed', () => {
+    expect(hasActiveFilters(toEventFilters({}))).toBe(false)
+  })
+
+  it('is true for any narrowing param', () => {
+    for (const key of ['q', 'location', 'mode', 'tag', 'artist', 'city']) {
+      expect(hasActiveFilters(toEventFilters({ [key]: 'x' }))).toBe(true)
+    }
+  })
+
+  it('needs both coordinates before geo counts as active', () => {
+    expect(hasActiveFilters(toEventFilters({ lat: 52.5 }))).toBe(false)
+    expect(hasActiveFilters(toEventFilters({ lng: 13.4 }))).toBe(false)
+    expect(hasActiveFilters(toEventFilters({ lat: 52.5, lng: 13.4 }))).toBe(
+      true,
+    )
+  })
+
+  it('counts 0,0 as an active location', () => {
+    expect(hasActiveFilters(toEventFilters({ lat: 0, lng: 0 }))).toBe(true)
+  })
+
+  it('ignores a radius with no coordinates to apply it to', () => {
+    expect(hasActiveFilters(toEventFilters({ radius: 25 }))).toBe(false)
+  })
+})
+
+describe('hasFilterParams', () => {
+  it('matches hasActiveFilters on params that actually narrow', () => {
+    expect(hasFilterParams(toEventFilters({}))).toBe(false)
+    expect(hasFilterParams(toEventFilters({ tag: 'drone' }))).toBe(true)
+    expect(hasFilterParams(toEventFilters({ lat: 52.5, lng: 13.4 }))).toBe(true)
+  })
+
+  it('also catches geo params left half-specified', () => {
+    // These narrow nothing, so the copy calls the feed unfiltered — but the
+    // Clear button still has to offer a way to get rid of them, or they ride
+    // along forever and resize the next "Near me" search.
+    expect(hasFilterParams(toEventFilters({ lat: 52.5 }))).toBe(true)
+    expect(hasFilterParams(toEventFilters({ lng: 13.4 }))).toBe(true)
+    expect(hasFilterParams(toEventFilters({ radius: 250 }))).toBe(true)
   })
 })

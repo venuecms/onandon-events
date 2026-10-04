@@ -1,5 +1,6 @@
 import {
   HeadContent,
+  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
@@ -8,6 +9,7 @@ import { TanStackDevtools } from '@tanstack/react-devtools'
 
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { SiteHeader } from '../components/site-header'
+import { getCurrentUser } from '../lib/auth/functions'
 
 import appCss from '../styles.css?url'
 
@@ -18,6 +20,15 @@ interface MyRouterContext {
 }
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
+  // The signed-in user for the header. The session only changes through
+  // login/logout, which invalidate the router explicitly — don't refetch
+  // on every navigation. The catch matters: there is no root error
+  // boundary, so a failed serverFn round trip (e.g. a network blip during
+  // the post-logout invalidate) must degrade to signed-out, not unmount
+  // the whole app.
+  loader: () => getCurrentUser().catch(() => null),
+  staleTime: Infinity,
+  shouldReload: false,
   head: () => ({
     meta: [
       {
@@ -43,8 +54,24 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       },
     ],
   }),
+  component: RootLayout,
   shellComponent: RootDocument,
 })
+
+function RootLayout() {
+  const user = Route.useLoaderData()
+  return (
+    <>
+      <SiteHeader user={user} />
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-8 sm:px-6">
+        <Outlet />
+      </main>
+      <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6">
+        atoll.events aggregates public calendar events from the AT Protocol.
+      </footer>
+    </>
+  )
+}
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
@@ -53,13 +80,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        <SiteHeader />
-        <main className="mx-auto w-full max-w-[1400px] px-4 py-8 sm:px-6">
-          {children}
-        </main>
-        <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6">
-          atoll.events aggregates public calendar events from the AT Protocol.
-        </footer>
+        {children}
         <TanStackDevtools
           config={{
             position: 'bottom-right',

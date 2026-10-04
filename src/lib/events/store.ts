@@ -73,6 +73,9 @@ function tagKey(tag: string) {
 function extrasKey(uri: string) {
   return `${KEY_PREFIX}:extras:${uri}`
 }
+function cidKey(uri: string) {
+  return `${KEY_PREFIX}:cid:${uri}`
+}
 function textKey(prefix: string) {
   return `${KEY_PREFIX}:text:${prefix}`
 }
@@ -235,6 +238,28 @@ export async function deleteExtras(targetUri: string): Promise<void> {
   await redis.del(extrasKey(targetUri))
 }
 
+// Persist a recovered cid (the RSVP write path fetches it from the owning
+// PDS — see resolveSubject). Like the extras sidecar, it lives in its own
+// key rather than being written back into the event payload: jetstream's
+// upsertEvent may commit a newer version of the record between a read and a
+// write here, and a read-modify-write of the event key would revert that
+// update while leaving the tag/text indexes pointing at the new one. An
+// inline cid always wins at read time, so the sidecar only ever fills gaps.
+export async function setEventCid(uri: string, cid: string): Promise<void> {
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    const existing = m.byUri.get(uri)
+    if (existing && !existing.cid) m.byUri.set(uri, { ...existing, cid })
+    return
+  }
+  // Existence probe only bounds orphan keys (a concurrent delete can still
+  // strand one, which deleteEvent/removeIndexed clean up); correctness does
+  // not depend on it because the event key itself is never written.
+  if (!(await redis.exists(eventKey(uri)))) return
+  await redis.set(cidKey(uri), cid)
+}
+
 export async function deleteEvent(uri: string): Promise<void> {
   const redis = await getClient()
   if (!redis) {
@@ -253,6 +278,7 @@ export async function deleteEvent(uri: string): Promise<void> {
   const pipe = redis.multi()
   pipe.del(eventKey(uri))
   pipe.del(extrasKey(uri))
+  pipe.del(cidKey(uri))
   pipe.zRem(ORDER_KEY, uri)
   if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
@@ -330,6 +356,7 @@ async function removeIndexed(
     const uri = uris[i]
     pipe.del(eventKey(uri))
     pipe.del(extrasKey(uri))
+    pipe.del(cidKey(uri))
     pipe.zRem(ORDER_KEY, uri)
     const ev = parseEvent(values[i])
     if (ev) {
@@ -388,6 +415,13 @@ export async function loadEventByUris(
     const parsed = parseEvent(v)
     if (parsed) {
       const [joined] = await joinArtists(redis, [parsed])
+      // Point lookups feed the RSVP path, the only cid consumer, so the
+      // recovered-cid sidecar is joined here and nowhere else. Inline cid
+      // (from jetstream) wins; the sidecar only fills a backfill gap.
+      if (!joined.cid) {
+        const recovered = await redis.get(cidKey(joined.uri))
+        if (recovered) return { ...joined, cid: recovered }
+      }
       return joined
     }
   }

@@ -23,18 +23,28 @@ export function RsvpButtons({
   rkey: string
   initial: ViewerRsvpState
 }) {
-  const [status, setStatus] = useState<RsvpStatus | null>(initial.status)
+  // One cell for the server-confirmed RSVP: status plus the viewer's own
+  // record key, threaded back through submits so the server writes directly
+  // instead of rescanning their repo (VEN-845). A single cell so the pair
+  // can never desynchronize; `rkey` stays undefined ("unknown, server must
+  // scan") when the initial fetch couldn't complete its scan.
+  const [rsvp, setRsvp] = useState<{
+    status: RsvpStatus | null
+    rkey?: string | null
+  }>({ status: initial.status, rkey: initial.rkey })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function select(next: RsvpStatus) {
     // Clicking the active status toggles the RSVP off.
-    const target = status === next ? null : next
+    const target = rsvp.status === next ? null : next
     setPending(true)
     setError(null)
     try {
-      const result = await submitRsvp({ data: { did, rkey, status: target } })
-      setStatus(result.status)
+      const result = await submitRsvp({
+        data: { did, rkey, status: target, knownRkey: rsvp.rkey },
+      })
+      setRsvp(result)
     } catch {
       setError('Could not save your RSVP. Try again.')
     } finally {
@@ -42,6 +52,7 @@ export function RsvpButtons({
     }
   }
 
+  const status = rsvp.status
   const disabled = !initial.signedIn || pending
 
   return (

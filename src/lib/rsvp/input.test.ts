@@ -30,6 +30,40 @@ describe('toRsvpInput', () => {
     ).toThrow()
   })
 
+  it('threads a known viewer rkey through', () => {
+    expect(
+      toRsvpInput({
+        did: 'did:plc:abc',
+        rkey: 'xyz',
+        status: 'going',
+        knownRkey: 'my-rsvp-1',
+      }),
+    ).toEqual({
+      did: 'did:plc:abc',
+      rkey: 'xyz',
+      status: 'going',
+      knownRkey: 'my-rsvp-1',
+    })
+    expect(
+      toRsvpInput({ did: 'did:plc:abc', rkey: 'xyz', knownRkey: null }),
+    ).toEqual({
+      did: 'did:plc:abc',
+      rkey: 'xyz',
+      status: null,
+      knownRkey: null,
+    })
+  })
+
+  it('rejects malformed known rkeys', () => {
+    // '.' and '..' are the spec's named exclusions — the lax-regex
+    // approach this guard replaced let them through.
+    for (const knownRkey of ['', 'bad key', 'a/b', '.', '..', 42, {}]) {
+      expect(() =>
+        toRsvpInput({ did: 'did:plc:abc', rkey: 'xyz', knownRkey }),
+      ).toThrow('invalid rsvp rkey')
+    }
+  })
+
   it('rejects non-object input instead of crashing', () => {
     expect(() => toRsvpInput(null)).toThrow('invalid rsvp input')
     expect(() => toRsvpInput('going')).toThrow('invalid rsvp input')

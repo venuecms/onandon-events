@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { buildClientMetadata, OAUTH_SCOPE } from '#/lib/auth/client-metadata'
+
+describe('buildClientMetadata', () => {
+  it('builds a loopback client when no app url is configured', () => {
+    const metadata = buildClientMetadata(undefined)
+    expect(metadata.client_id.startsWith('http://localhost?')).toBe(true)
+    expect(metadata.redirect_uris).toEqual([
+      'http://127.0.0.1:3000/oauth/callback',
+    ])
+    expect(metadata.scope).toBe(OAUTH_SCOPE)
+  })
+
+  it('treats any non-https app url as loopback', () => {
+    for (const url of ['http://localhost:3000', 'http://127.0.0.1:3000']) {
+      const metadata = buildClientMetadata(url)
+      expect(metadata.client_id.startsWith('http://localhost?')).toBe(true)
+    }
+  })
+
+  it('builds a discoverable public client from the app url', () => {
+    const metadata = buildClientMetadata('https://atoll.events')
+    expect(metadata.client_id).toBe(
+      'https://atoll.events/oauth/client-metadata.json',
+    )
+    expect(metadata.redirect_uris).toEqual([
+      'https://atoll.events/oauth/callback',
+    ])
+    expect(metadata.token_endpoint_auth_method).toBe('none')
+    expect(metadata.dpop_bound_access_tokens).toBe(true)
+    expect(metadata.grant_types).toContain('refresh_token')
+  })
+
+  it('normalizes the app url to its origin', () => {
+    const metadata = buildClientMetadata('https://atoll.events/some/path')
+    expect(metadata.client_id).toBe(
+      'https://atoll.events/oauth/client-metadata.json',
+    )
+  })
+})

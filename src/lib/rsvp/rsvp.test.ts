@@ -25,11 +25,15 @@ type Op =
     }
   | { kind: 'delete'; collection: string; rkey: string }
 
-function fakeSession(pages: ListedRecord[][]): AtprotoSession & { ops: Op[] } {
+function fakeSession(
+  pages: ListedRecord[][],
+): AtprotoSession & { ops: Op[]; counters: { list: number } } {
   const ops: Op[] = []
+  const counters = { list: 0 }
   return {
     did: 'did:plc:viewer',
     ops,
+    counters,
     async createRecord({ collection, record }) {
       ops.push({ kind: 'create', collection, record })
       return {
@@ -48,6 +52,7 @@ function fakeSession(pages: ListedRecord[][]): AtprotoSession & { ops: Op[] } {
       ops.push({ kind: 'delete', collection, rkey })
     },
     async listRecords({ cursor }) {
+      counters.list++
       const index = cursor ? Number(cursor) : 0
       const records = pages[index] ?? []
       const next = index + 1 < pages.length ? String(index + 1) : undefined
@@ -215,6 +220,36 @@ describe('setRsvp', () => {
     expect(result).toEqual({ rkey: 'foreign', status: 'going' })
     expect(session.ops[0]).toMatchObject({ kind: 'put', rkey: 'foreign' })
   })
+
+  it('writes directly to a client-known rkey without scanning the repo', async () => {
+    const session = fakeSession([
+      [rsvpRecord('existing', EVENT_URI, rsvpStatusRef('interested'))],
+    ])
+    const result = await setRsvp(
+      session,
+      SUBJECT,
+      'going',
+      new Date('2026-10-03T12:00:00Z'),
+      'existing',
+    )
+    expect(result).toEqual({ rkey: 'existing', status: 'going' })
+    expect(session.ops[0]).toMatchObject({ kind: 'put', rkey: 'existing' })
+    expect(session.counters.list).toBe(0)
+  })
+
+  it('creates without scanning when the client asserts no RSVP exists', async () => {
+    const session = fakeSession([])
+    const result = await setRsvp(
+      session,
+      SUBJECT,
+      'going',
+      new Date('2026-10-03T12:00:00Z'),
+      null,
+    )
+    expect(result).toEqual({ rkey: 'created1', status: 'going' })
+    expect(session.ops[0]).toMatchObject({ kind: 'create' })
+    expect(session.counters.list).toBe(0)
+  })
 })
 
 describe('clearRsvp', () => {
@@ -232,6 +267,26 @@ describe('clearRsvp', () => {
     const session = fakeSession([])
     expect(await clearRsvp(session, EVENT_URI)).toBe(false)
     expect(session.ops).toEqual([])
+  })
+
+  it('deletes a client-known rkey without scanning the repo', async () => {
+    const session = fakeSession([
+      [rsvpRecord('existing', EVENT_URI, rsvpStatusRef('going'))],
+    ])
+    expect(await clearRsvp(session, EVENT_URI, 'existing')).toBe(true)
+    expect(session.ops).toEqual([
+      { kind: 'delete', collection: RSVP_COLLECTION, rkey: 'existing' },
+    ])
+    expect(session.counters.list).toBe(0)
+  })
+
+  it('skips the scan when the client asserts no RSVP exists', async () => {
+    const session = fakeSession([
+      [rsvpRecord('existing', EVENT_URI, rsvpStatusRef('going'))],
+    ])
+    expect(await clearRsvp(session, EVENT_URI, null)).toBe(false)
+    expect(session.ops).toEqual([])
+    expect(session.counters.list).toBe(0)
   })
 })
 

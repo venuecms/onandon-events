@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as FeedRouteImport } from './routes/feed'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SearchRouteImport } from './routes/search'
+import { Route as ApiCalendarDoticsRouteImport } from './routes/api/calendar[.]ics'
 import { Route as OauthCallbackRouteImport } from './routes/oauth.callback'
 import { Route as OauthClientMetadataDotjsonRouteImport } from './routes/oauth.client-metadata[.]json'
 import { Route as VenuesDidRouteImport } from './routes/venues.$did'
@@ -37,6 +38,11 @@ const LoginRoute = LoginRouteImport.update({
 const SearchRoute = SearchRouteImport.update({
   id: '/search',
   path: '/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCalendarDoticsRoute = ApiCalendarDoticsRouteImport.update({
+  id: '/api/calendar.ics',
+  path: '/api/calendar.ics',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OauthCallbackRoute = OauthCallbackRouteImport.update({
@@ -71,6 +77,7 @@ export interface FileRoutesByFullPath {
   '/feed': typeof FeedRoute
   '/login': typeof LoginRoute
   '/search': typeof SearchRoute
+  '/api/calendar.ics': typeof ApiCalendarDoticsRoute
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByTo {
   '/feed': typeof FeedRoute
   '/login': typeof LoginRoute
   '/search': typeof SearchRoute
+  '/api/calendar.ics': typeof ApiCalendarDoticsRoute
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/feed': typeof FeedRoute
   '/login': typeof LoginRoute
   '/search': typeof SearchRoute
+  '/api/calendar.ics': typeof ApiCalendarDoticsRoute
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
@@ -107,6 +116,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/login'
     | '/search'
+    | '/api/calendar.ics'
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
@@ -118,6 +128,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/login'
     | '/search'
+    | '/api/calendar.ics'
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
@@ -129,6 +140,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/login'
     | '/search'
+    | '/api/calendar.ics'
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
@@ -141,6 +153,7 @@ export interface RootRouteChildren {
   FeedRoute: typeof FeedRoute
   LoginRoute: typeof LoginRoute
   SearchRoute: typeof SearchRoute
+  ApiCalendarDoticsRoute: typeof ApiCalendarDoticsRoute
   OauthCallbackRoute: typeof OauthCallbackRoute
   OauthClientMetadataDotjsonRoute: typeof OauthClientMetadataDotjsonRoute
   VenuesDidRoute: typeof VenuesDidRoute
@@ -176,6 +189,13 @@ declare module '@tanstack/react-router' {
       path: '/search'
       fullPath: '/search'
       preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/calendar.ics': {
+      id: '/api/calendar.ics'
+      path: '/api/calendar.ics'
+      fullPath: '/api/calendar.ics'
+      preLoaderRoute: typeof ApiCalendarDoticsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/oauth/callback': {
@@ -221,6 +241,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeedRoute: FeedRoute,
   LoginRoute: LoginRoute,
   SearchRoute: SearchRoute,
+  ApiCalendarDoticsRoute: ApiCalendarDoticsRoute,
   OauthCallbackRoute: OauthCallbackRoute,
   OauthClientMetadataDotjsonRoute: OauthClientMetadataDotjsonRoute,
   VenuesDidRoute: VenuesDidRoute,

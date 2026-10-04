@@ -101,6 +101,8 @@ export const submitFollow = createServerFn({ method: 'POST' })
 
 export type FeedPayload = {
   signedIn: boolean
+  // Viewer DID, for building the public /api/calendar.ics subscription URL.
+  did?: string
   items: FeedEvent[]
   degraded: boolean
 }
@@ -117,13 +119,14 @@ export const fetchYourFeed = createServerFn({ method: 'GET' }).handler(
       ])
       return {
         signedIn: true,
+        did: session.did,
         items: composeFeed(events, savedUris, followedDids),
         degraded: false,
       }
     } catch {
       // A flaky viewer PDS (or store) must degrade the feed, not crash the
       // route — the event page treats the same failures as non-fatal.
-      return { signedIn: true, items: [], degraded: true }
+      return { signedIn: true, did: session.did, items: [], degraded: true }
     }
   },
 )

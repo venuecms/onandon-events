@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { atprotoSessionFromRepo } from '#/lib/auth/session'
-import type { RepoClient } from '#/lib/auth/session'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TokenRefreshError } from '@atproto/oauth-client-node'
+import { atprotoSessionFromRepo, resolveSession } from '#/lib/auth/session'
+import type { RepoClient, SessionDeps } from '#/lib/auth/session'
+import type { SessionUser } from '#/lib/auth/app-session'
 
 const DID = 'did:plc:viewer'
+const SID = 'sid-1'
+const USER: SessionUser = { did: DID, handle: 'viewer.bsky.social' }
 
 function fakeRepo() {
   const calls: Array<{ method: string; input: Record<string, unknown> }> = []
@@ -38,6 +42,20 @@ function fakeRepo() {
   }
   return { repo, calls }
 }
+
+function sessionDeps(overrides: Partial<SessionDeps> = {}): SessionDeps {
+  return {
+    readSid: () => SID,
+    loadAppSession: async () => USER,
+    restoreRepo: async () => fakeRepo().repo,
+    endAppSession: async () => {},
+    ...overrides,
+  }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('atprotoSessionFromRepo', () => {
   it('pins every call to the viewer repo', async () => {
@@ -76,5 +94,94 @@ describe('atprotoSessionFromRepo', () => {
     })
     // A non-object record value degrades to an empty object, never a crash.
     expect(res.records[1].value).toEqual({})
+  })
+})
+
+describe('resolveSession', () => {
+  it("returns a session pinned to the app session's did", async () => {
+    const session = await resolveSession(sessionDeps())
+    expect(session?.did).toBe(DID)
+  })
+
+  it('reports nobody when there is no cookie, without touching the store', async () => {
+    const loadAppSession = vi.fn(async () => USER)
+
+    expect(
+      await resolveSession(
+        sessionDeps({ readSid: () => undefined, loadAppSession }),
+      ),
+    ).toBeNull()
+    expect(loadAppSession).not.toHaveBeenCalled()
+  })
+
+  it('reports nobody when the cookie names no app session', async () => {
+    expect(
+      await resolveSession(sessionDeps({ loadAppSession: async () => null })),
+    ).toBeNull()
+  })
+
+  // The VEN-856 regression: an app session that outlives its grant leaves the
+  // header showing an account every gated feature reports as signed-out.
+  it('ends the app session when the grant is gone for good', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const endAppSession = vi.fn(async () => {})
+
+    const session = await resolveSession(
+      sessionDeps({
+        restoreRepo: () =>
+          Promise.reject(new TokenRefreshError(DID, 'The session was revoked')),
+        endAppSession,
+      }),
+    )
+
+    expect(session).toBeNull()
+    expect(endAppSession).toHaveBeenCalledWith(SID)
+  })
+
+  // The opposite failure: redis blinking or a PDS timing out must not sign
+  // people out of a session that is still perfectly good.
+  it('keeps the app session when the restore failure is transient', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const endAppSession = vi.fn(async () => {})
+
+    const session = await resolveSession(
+      sessionDeps({
+        restoreRepo: () => Promise.reject(new Error('redis unreachable')),
+        endAppSession,
+      }),
+    )
+
+    expect(session).toBeNull()
+    expect(endAppSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps the app session when the store itself cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const endAppSession = vi.fn(async () => {})
+
+    const session = await resolveSession(
+      sessionDeps({
+        loadAppSession: () => Promise.reject(new Error('redis unreachable')),
+        endAppSession,
+      }),
+    )
+
+    expect(session).toBeNull()
+    expect(endAppSession).not.toHaveBeenCalled()
+  })
+
+  it('still reports signed out when the teardown itself fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(
+      resolveSession(
+        sessionDeps({
+          restoreRepo: () =>
+            Promise.reject(new TokenRefreshError(DID, 'revoked')),
+          endAppSession: () => Promise.reject(new Error('redis unreachable')),
+        }),
+      ),
+    ).resolves.toBeNull()
   })
 })

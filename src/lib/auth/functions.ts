@@ -7,17 +7,13 @@ import {
 import { deleteAppSession, getAppSession } from '#/lib/auth/app-session'
 import type { SessionUser } from '#/lib/auth/app-session'
 import { clearSessionCookie, SESSION_COOKIE_NAME } from '#/lib/auth/cookie'
-import { normalizeLoginInput } from '#/lib/auth/handle'
+import { startLogin } from '#/lib/auth/login'
+import type { StartLoginResult } from '#/lib/auth/login-errors'
 import { getAuthKv, getOAuthClient, isSecureContext } from '#/lib/auth/oauth'
 import { createSessionStore } from '#/lib/auth/oauth-stores'
 import { getSession } from '#/lib/auth/session'
 
-/** Error codes shared between the server fns, the callback redirect, and the login UI. */
-export type LoginErrorCode = 'invalid-handle' | 'resolve-failed' | 'oauth'
-
-export type StartLoginResult =
-  | { ok: true; url: string }
-  | { ok: false; error: Exclude<LoginErrorCode, 'oauth'> }
+export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
 
 /**
  * Kick off the atproto OAuth flow for a handle or DID. Returns the
@@ -31,20 +27,20 @@ export const startAtprotoLogin = createServerFn({ method: 'POST' })
     }
     return { handle }
   })
-  .handler(async ({ data }): Promise<StartLoginResult> => {
-    const identifier = normalizeLoginInput(data.handle)
-    if (identifier === null) {
-      return { ok: false, error: 'invalid-handle' }
-    }
-    try {
-      const url = await getOAuthClient().authorize(identifier)
-      return { ok: true, url: url.toString() }
-    } catch (error) {
-      console.error('atproto authorize failed', error)
-      return { ok: false, error: 'resolve-failed' }
-    }
-  })
+  .handler(async ({ data }): Promise<StartLoginResult> =>
+    startLogin(data.handle),
+  )
 
+/**
+ * Who the header should show. Deliberately the cheap read — one KV get, no
+ * token refresh and no distributed lock, on a path every page render takes.
+ *
+ * It can therefore lag a grant that has just died, but no longer *outlives*
+ * one: `resolveSession` deletes the app session as soon as it finds the grant
+ * gone, so the first gated feature to look converges this to signed-out. That
+ * missing teardown, not the cheap read, is what left the account menu up for
+ * the cookie's full month (VEN-856).
+ */
 export const getCurrentUser = createServerFn({ method: 'GET' }).handler(
   async (): Promise<SessionUser | null> => {
     const sid = getCookie(SESSION_COOKIE_NAME)
@@ -62,10 +58,10 @@ export const getCurrentUser = createServerFn({ method: 'GET' }).handler(
 
 /**
  * Whether the viewer holds a *working* OAuth session, not just an app-session
- * cookie. The login page gates on this rather than getCurrentUser: a revoked
- * or expired grant leaves the cookie alive while every feature reports
- * signed-out, and gating on the cookie would lock the user out of
- * re-authenticating.
+ * cookie. The login page gates on this rather than getCurrentUser, and the
+ * asymmetry is the point: the strict answer must guard the one page that can
+ * repair a session, or a cookie whose grant has died would redirect the
+ * viewer away from signing in again.
  */
 export const hasActiveSession = createServerFn({ method: 'GET' }).handler(
   async (): Promise<boolean> => (await getSession()) !== null,

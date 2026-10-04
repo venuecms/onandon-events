@@ -8,6 +8,7 @@ import { cleanStr, startInstantMs } from '#/lib/events/parse'
 import { addKnownRepo, setVenuePresence } from '#/lib/events/store'
 import { fetchActorProfile } from './appview'
 import { claimVenue } from './claim'
+import { loadVenueLabel } from './label'
 import { loadVenuePresence } from './presence'
 import { sharedVenueName } from './profile'
 import { PRESENCE_FIELD_MAX } from './types'
@@ -106,6 +107,16 @@ export const fetchVenuePage = createServerFn({ method: 'GET' })
         isOwner,
       },
     }
+  })
+
+// Identity-only slice of the venue page, for callers that link to a venue and
+// need its label to name the same entity the link lands on (VEN-844). Wrapped
+// in an object so a later caller can ask for more identity without changing
+// the shape of this response.
+export const fetchVenueLabel = createServerFn({ method: 'GET' })
+  .validator(toVenueRef)
+  .handler(async ({ data }): Promise<{ label: string | null }> => {
+    return { label: await loadVenueLabel(data.did) }
   })
 
 export const submitVenueClaim = createServerFn({ method: 'POST' })

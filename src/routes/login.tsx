@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/functions'
-import type { LoginErrorCode } from '#/lib/auth/functions'
+import { isLoginErrorCode, LOGIN_ERROR_MESSAGES } from '#/lib/auth/login-errors'
+import type { LoginErrorCode } from '#/lib/auth/login-errors'
 
 interface LoginSearch {
   error?: LoginErrorCode
@@ -28,26 +29,28 @@ export const Route = createFileRoute('/login')({
   component: Login,
 })
 
-const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
-  'invalid-handle':
-    'That does not look like a valid handle. Try handle.bsky.social.',
-  'resolve-failed':
-    'Could not resolve that handle. Check the spelling and try again.',
-  oauth: 'Sign-in was cancelled or failed. Please try again.',
-}
-
-function isLoginErrorCode(value: string): value is LoginErrorCode {
-  return value in ERROR_MESSAGES
-}
-
 function Login() {
   const { error: searchError } = Route.useSearch()
   const [handle, setHandle] = useState('')
   const [formError, setFormError] = useState<LoginErrorCode | null>(null)
+  const [staleSearchError, setStaleSearchError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
-  const errorKey = formError ?? searchError ?? null
-  const errorMessage = errorKey ? ERROR_MESSAGES[errorKey] : null
+  const errorKey = formError ?? (staleSearchError ? null : searchError) ?? null
+  const errorMessage = errorKey ? LOGIN_ERROR_MESSAGES[errorKey] : null
+
+  // A failed callback lands on /login?error=…, and that param outlives the
+  // attempt that produced it. Clearing `formError` alone left the previous
+  // failure's message sitting under the input while the viewer typed and
+  // submitted again, so one bad attempt read as "every handle I enter is
+  // rejected" (VEN-856). Retired in state rather than by rewriting the
+  // search param: a navigation per keystroke would re-run `beforeLoad`, and
+  // one rejected `hasActiveSession()` would swap the form for the router's
+  // error UI and lose what they had typed.
+  function startFreshAttempt() {
+    setFormError(null)
+    setStaleSearchError(true)
+  }
 
   // Returning via the browser Back button from the PDS authorize page
   // restores this page from the bfcache with `submitting` still true —
@@ -62,7 +65,7 @@ function Login() {
 
   async function handleSubmit(submitEvent: React.FormEvent<HTMLFormElement>) {
     submitEvent.preventDefault()
-    setFormError(null)
+    startFreshAttempt()
     setSubmitting(true)
     try {
       const result = await startAtprotoLogin({ data: { handle } })
@@ -99,7 +102,7 @@ function Login() {
               value={handle}
               onChange={(changeEvent) => {
                 setHandle(changeEvent.target.value)
-                setFormError(null)
+                startFreshAttempt()
               }}
               autoComplete="username"
               disabled={submitting}

@@ -15,6 +15,7 @@ import { isDid, safeHref } from '#/lib/url'
 import { fetchEvent } from '#/lib/events/functions'
 import { fetchViewerRsvp } from '#/lib/rsvp/functions'
 import { fetchViewerCuration } from '#/lib/curation/functions'
+import { fetchVenueLabel } from '#/lib/venues/functions'
 import type { EventLocation } from '#/lib/events/types'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
@@ -32,7 +33,23 @@ export const Route = createFileRoute('/events/$did/$rkey')({
       ),
     ])
     if (!event) throw notFound()
-    return { event, rsvp, curation }
+    // The venue link's label has to describe the DID it points at: since
+    // network discovery the publishing repo may be an aggregator carrying many
+    // venues' events, where this event's own location names one venue but
+    // /venues/$did is the aggregator's page (VEN-844).
+    //
+    // After the event, not alongside it: a cold store fills itself inside
+    // fetchEvent, so resolving the label here reads the index that fill
+    // produced instead of racing it — and a 404 pays nothing. The event lookup
+    // is a point read, so the appview round trip inside this call dominates
+    // either ordering. Decoration like the viewer state above, and only asked
+    // for DIDs the venue route (and this fn's validator) will accept.
+    const venue = isDid(params.did)
+      ? await fetchVenueLabel({ data: { did: params.did } }).catch(
+          () => ({ label: null }) as const,
+        )
+      : { label: null }
+    return { event, rsvp, curation, venueLabel: venue.label }
   },
   component: EventDetail,
 })
@@ -44,7 +61,7 @@ function fullLocation(l: EventLocation): string {
 }
 
 function EventDetail() {
-  const { event, rsvp, curation } = Route.useLoaderData()
+  const { event, rsvp, curation, venueLabel } = Route.useLoaderData()
   const timeZone = useViewerTimeZone()
   // Already ordered by toArtists() at ingestion time.
   const artists = event.artists ?? []
@@ -84,20 +101,26 @@ function EventDetail() {
           </p>
         ) : null}
         <div className="flex flex-col gap-1">
-          {/* The venue route 404s DIDs that fail the shared isDid charset
-              gate (e.g. percent-encoded did:web), so those render as plain
-              text instead of a guaranteed dead link. */}
+          {/* Linked: the label is the publishing repo's resolved identity, so
+              it names whatever /venues/$did is titled after — never this
+              event's own location, which may be one of many venues an
+              aggregator repo publishes (VEN-844). The place this event names
+              still shows in the address lines below either way.
+              Unlinked: the venue route 404s DIDs that fail the shared isDid
+              charset gate (e.g. percent-encoded did:web), so those render the
+              event's own venue name as plain text — with no link there is no
+              destination to disagree with — instead of a dead link. */}
           {isDid(event.did) ? (
-            venueName ? (
+            venueLabel ? (
               <Link
                 to="/venues/$did"
                 params={{ did: event.did }}
                 className={cn(
                   'self-start font-display text-lg font-semibold underline-offset-4 transition hover:underline',
-                  venueAccentClass(venueName),
+                  venueAccentClass(venueLabel),
                 )}
               >
-                {venueName}
+                {venueLabel}
               </Link>
             ) : (
               <Link

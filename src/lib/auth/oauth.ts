@@ -1,7 +1,7 @@
 import '@tanstack/react-start/server-only'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
 import { buildClientMetadata } from '#/lib/auth/client-metadata'
-import { DEFAULT_APPVIEW } from '#/lib/events/backfill'
+import { getHandleResolver } from '#/lib/auth/handle-resolver'
 import { InMemoryAuthKv } from '#/lib/auth/kv'
 import type { AuthKv } from '#/lib/auth/kv'
 import { oauthRequestLock } from '#/lib/auth/lock'
@@ -133,9 +133,7 @@ export function getOAuthClient(): NodeOAuthClient {
     responseMode: 'query',
     stateStore: createStateStore(lazyKv),
     sessionStore: createSessionStore(lazyKv),
-    // Shared appview constant so ATPROTO_APPVIEW_URL reroutes login handle
-    // resolution together with backfill and venue profile lookups.
-    handleResolver: DEFAULT_APPVIEW,
+    handleResolver: getHandleResolver(),
     requestLock: oauthRequestLock,
   })
   return oauthClient

@@ -64,9 +64,14 @@ export type EventFilters = {
   mode?: string
   tag?: string
   artist?: string
-  lat?: string
-  lng?: string
-  radius?: string
+  // Numbers, not strings. The router parses each search param with
+  // JSON.parse and re-serializes with JSON.stringify, so a value that looks
+  // numeric only survives a round trip when it is actually typed as a number
+  // — storing these as strings rewrote `?lat=52.5` to `?lat="52.5"` on every
+  // navigation (and, before that, dropped them entirely).
+  lat?: number
+  lng?: number
+  radius?: number
   // Display-only: the name of the city the lat/lng were chosen from. The geo
   // filter itself only reads lat/lng, but keeping the name in the URL means
   // the UI can label the active filter without re-deriving it from data.

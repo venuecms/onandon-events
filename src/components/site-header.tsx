@@ -5,9 +5,16 @@ import { logout } from '#/lib/auth/functions'
 import type { SessionUser } from '#/lib/auth/app-session'
 
 // Shell nav per App View v0: brand word on the left, flat tab row, account
-// affordance on the right. Tabs whose features are still in flight (Saved,
-// Map) render as muted placeholders instead of dead links.
-const UPCOMING_TABS = ['Saved', 'Map'] as const
+// affordance on the right. Tabs whose features are still in flight (Saved)
+// render as muted placeholders instead of dead links.
+const UPCOMING_TABS = ['Saved'] as const
+
+// whitespace-nowrap: the nav is a min-w-0 flex row inside a fixed-height
+// header, and three tabs on a narrow phone would otherwise wrap mid-label.
+const TAB_CLASS =
+  'whitespace-nowrap font-medium text-muted-foreground transition hover:text-foreground'
+const TAB_ACTIVE_CLASS =
+  'font-medium text-foreground underline decoration-2 underline-offset-8'
 
 function AccountMenu({ user }: { user: SessionUser }) {
   const router = useRouter()
@@ -62,25 +69,31 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
           atoll.events
         </Link>
         <nav className="flex min-w-0 items-center gap-5 text-sm sm:gap-6">
+          {/* All Events and Map read the same filter params, so switching
+              between them carries the current search across rather than
+              silently resetting it. /feed takes no filters. */}
           <Link
             to="/"
-            className="font-medium text-muted-foreground transition hover:text-foreground"
-            activeProps={{
-              className:
-                'font-medium text-foreground underline decoration-2 underline-offset-8',
-            }}
+            search={true}
+            className={TAB_CLASS}
+            activeProps={{ className: TAB_ACTIVE_CLASS }}
           >
             All Events
           </Link>
           <Link
             to="/feed"
-            className="font-medium text-muted-foreground transition hover:text-foreground"
-            activeProps={{
-              className:
-                'font-medium text-foreground underline decoration-2 underline-offset-8',
-            }}
+            className={TAB_CLASS}
+            activeProps={{ className: TAB_ACTIVE_CLASS }}
           >
             For You
+          </Link>
+          <Link
+            to="/map"
+            search={true}
+            className={TAB_CLASS}
+            activeProps={{ className: TAB_ACTIVE_CLASS }}
+          >
+            Map
           </Link>
           {UPCOMING_TABS.map((label) => (
             <span

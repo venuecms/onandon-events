@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import { mapCoverageNote } from './coverage'
+
+describe('mapCoverageNote', () => {
+  it('blames the filters only when there are filters', () => {
+    const empty = { matched: 0, plottable: 0, plotted: 0 }
+    expect(mapCoverageNote(empty, true)).toBe('No events match these filters.')
+    // An unfiltered empty index is a cold start, not a bad query.
+    expect(mapCoverageNote(empty, false)).toBe(
+      'No events in the index yet — check back soon.',
+    )
+  })
+
+  it('explains an empty map that has matches behind it', () => {
+    // The common failure to pre-empt: records without coordinates are the
+    // rule, so an empty map is usually data, not a bug.
+    expect(
+      mapCoverageNote({ matched: 48, plottable: 0, plotted: 0 }, true),
+    ).toBe('None of the 48 matching events publish map coordinates.')
+  })
+
+  it('discloses the cap when the map is truncated', () => {
+    expect(
+      mapCoverageNote({ matched: 3000, plottable: 1200, plotted: 500 }, true),
+    ).toBe(
+      'Showing the 500 soonest of 1200 matching events with map coordinates.',
+    )
+    expect(
+      mapCoverageNote({ matched: 3000, plottable: 1200, plotted: 500 }, false),
+    ).toBe('Showing the 500 soonest of 1200 events with map coordinates.')
+  })
+
+  it('reports full coverage without a confusing ratio', () => {
+    expect(
+      mapCoverageNote({ matched: 12, plottable: 12, plotted: 12 }, true),
+    ).toBe('All 12 matching events are on the map.')
+  })
+
+  it('reports partial coverage', () => {
+    expect(
+      mapCoverageNote({ matched: 40, plottable: 9, plotted: 9 }, true),
+    ).toBe('9 of 40 matching events have map coordinates.')
+  })
+
+  it('does not call events "matching" when nothing is being matched', () => {
+    // On an unfiltered map "3 of 48 matching events" invites the question
+    // "matching what?" — these are just the events in the index.
+    expect(
+      mapCoverageNote({ matched: 48, plottable: 3, plotted: 3 }, false),
+    ).toBe('3 of 48 events have map coordinates.')
+    expect(
+      mapCoverageNote({ matched: 48, plottable: 0, plotted: 0 }, false),
+    ).toBe('None of the 48 events publish map coordinates.')
+    expect(
+      mapCoverageNote({ matched: 12, plottable: 12, plotted: 12 }, false),
+    ).toBe('All 12 events are on the map.')
+    expect(
+      mapCoverageNote({ matched: 1, plottable: 1, plotted: 1 }, false),
+    ).toBe('The one event is on the map.')
+  })
+
+  it('reads correctly for a single match', () => {
+    expect(
+      mapCoverageNote({ matched: 1, plottable: 0, plotted: 0 }, true),
+    ).toBe('The one matching event publishes no map coordinates.')
+    expect(
+      mapCoverageNote({ matched: 1, plottable: 1, plotted: 1 }, true),
+    ).toBe('The one matching event is on the map.')
+  })
+})

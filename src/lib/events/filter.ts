@@ -189,6 +189,19 @@ export function coordParam(n: number): number {
   return Number(n.toFixed(4))
 }
 
+// The geo filter triple exactly as the filter bar writes it, shared with the
+// welcome screen's region step so every surface that seeds a location into
+// the URL produces the same params. `city` is the display label travelling
+// with the coordinates; omitted (geolocation has no name), the explicit
+// undefined clears any stale label on merge.
+export function geoFilterPatch(
+  lat: number,
+  lng: number,
+  city?: string,
+): { lat: number; lng: number; city: string | undefined } {
+  return { lat: coordParam(lat), lng: coordParam(lng), city }
+}
+
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 
 // Cities with coordinates, aggregated across events: an event's locality and

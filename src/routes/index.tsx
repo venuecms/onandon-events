@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
+import { InterestChips, WelcomeNudge } from '#/components/onboarding'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
@@ -114,6 +115,8 @@ function Home() {
 
   return (
     <div className="flex flex-col gap-8">
+      <WelcomeNudge />
+
       <section className="flex flex-col gap-1 pt-2">
         <p className="text-sm text-muted-foreground">
           {total} events aggregated from the open social web.
@@ -128,6 +131,8 @@ function Home() {
         onApply={apply}
         onClear={clear}
       />
+
+      <InterestChips tag={search.tag} onApply={apply} />
 
       {events.length === 0 ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">

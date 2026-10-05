@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setVenuePresence } from '#/lib/events/store'
-import { loadVenueLabel } from './label'
+import { loadVenueLabel, loadVenueLabels } from './label'
 import { VENUE_PROFILE_COLLECTION } from './types'
 import type { ActorProfile } from './types'
 import type { VenueEvent } from '#/lib/events/types'
@@ -148,5 +148,59 @@ describe('loadVenueLabel', () => {
     expect(await loadVenueLabel(DID, { ...unknown, nowMs: 301_001 })).toBe(
       'OHM',
     )
+  })
+})
+
+describe('loadVenueLabels', () => {
+  const OTHER = 'did:plc:other'
+
+  function otherEvent(venue: string): VenueEvent {
+    return { ...makeEvent(venue), did: OTHER, uri: `at://${OTHER}/e/${venue}` }
+  }
+
+  it('settles claimed names from presence and batches the rest through one profiles call', async () => {
+    await setVenuePresence(
+      DID,
+      JSON.stringify({
+        $type: VENUE_PROFILE_COLLECTION,
+        name: 'OHM Berlin',
+        createdAt: '2026-10-03T00:00:00.000Z',
+      }),
+    )
+    const fetchProfiles = vi.fn(
+      async () =>
+        new Map<string, ActorProfile>([[OTHER, { handle: 'chi.events' }]]),
+    )
+    const loadEvents = vi.fn(async (did: string) =>
+      did === OTHER ? [otherEvent('Empty Bottle'), otherEvent('Hideout')] : [],
+    )
+    const labels = await loadVenueLabels([DID, OTHER, DID], {
+      fetchProfiles,
+      loadEvents,
+    })
+    expect(labels.get(DID)).toBe('OHM Berlin')
+    expect(labels.get(OTHER)).toBe('chi.events')
+    // The claimed DID never reaches the profile fetch; the rest go in one
+    // deduped batch.
+    expect(fetchProfiles).toHaveBeenCalledTimes(1)
+    expect(fetchProfiles).toHaveBeenCalledWith([OTHER])
+  })
+
+  it('shares the single-path memo and gates unknown DIDs without a profile fetch', async () => {
+    const fetchProfiles = vi.fn(async () => new Map<string, ActorProfile>())
+    const loadEvents = vi.fn(async () => [])
+    const first = await loadVenueLabels([DID], {
+      fetchProfiles,
+      loadEvents,
+      nowMs: 1_000,
+    })
+    // No presence, no events: gated to null, and getProfiles never fires.
+    expect(first.get(DID)).toBeNull()
+    expect(fetchProfiles).not.toHaveBeenCalled()
+    // The null is memoised where loadVenueLabel will find it.
+    expect(
+      await loadVenueLabel(DID, { loadEvents, nowMs: 2_000 }),
+    ).toBeNull()
+    expect(loadEvents).toHaveBeenCalledTimes(1)
   })
 })

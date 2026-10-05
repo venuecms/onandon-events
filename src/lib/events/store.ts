@@ -1202,6 +1202,31 @@ export async function loadEventsByDids(dids: string[]): Promise<VenueEvent[]> {
   return joinArtists(redis, out)
 }
 
+// Which of these repos have at least one indexed event — the follow gate's
+// question, answered from the order zset's URI strings alone: no event
+// bodies, no parses, no artists join, where loadEventsByDids would haul
+// every event those publishers ever indexed just to be counted.
+export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
+  const wanted = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
+  const out = new Set<string>()
+  if (!wanted.length) return out
+  const redis = await getClient()
+  if (!redis) {
+    const set = new Set(wanted)
+    for (const e of memory().byUri.values()) {
+      if (set.has(e.did)) out.add(e.did)
+    }
+    return out
+  }
+  const prefixes = wanted.map((d) => [`at://${d}/`, d] as const)
+  for (const uri of await redis.zRange(ORDER_KEY, 0, -1)) {
+    const hit = prefixes.find(([p]) => uri.startsWith(p))
+    if (hit) out.add(hit[1])
+    if (out.size === wanted.length) break
+  }
+  return out
+}
+
 // Store-level candidate narrowing for text search. The redis path intersects
 // token-prefix sets instead of hauling the whole index out per keystroke; the
 // memory path scans with the same `matchesQuery` semantics, so results agree.

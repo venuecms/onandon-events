@@ -1,0 +1,159 @@
+import { createServerFn } from '@tanstack/react-start'
+import { getSession } from '#/lib/auth/session'
+import { followVenues, listFollowedDids } from '#/lib/curation/curation'
+import { collectFacetOptions } from '#/lib/events/filter'
+import { ensureFresh } from '#/lib/events/jetstream'
+import { facetCandidateEvents } from '#/lib/events/store'
+import { isDid } from '#/lib/url'
+import { isObject } from '#/lib/utils'
+import { knownVenueDids } from '#/lib/venues/presence'
+import { loadVenueLabels } from '#/lib/venues/label'
+import { MAX_PACK_VENUES, resolvePacks } from './packs'
+import type { FacetOption } from '#/lib/events/filter'
+import type { VenueEvent } from '#/lib/events/types'
+import type { ResolvedStarterPack, StarterPackVenue } from './packs'
+
+// Enough options to make the pickers feel like a choice, few enough that
+// onboarding stays one screen.
+const INTEREST_OPTION_LIMIT = 12
+const CITY_OPTION_LIMIT = 8
+// The browse slice packs and pickers are computed from — the same bound the
+// facet endpoint uses (FACET_SCAN_CAP). The order index is feed-ordered, so
+// this is the current window of the network, which is also what the packs
+// promise ("busiest right now"): an unbounded scan would both haul the full
+// index on the /welcome critical path and let a long-dead prolific
+// publisher outrank every live venue.
+const ONBOARDING_SCAN_CAP = 1000
+
+// The half of the payload that depends on the event store, grouped so the
+// degraded path can replace it wholesale instead of restating fields.
+type OnboardingStoreFields = {
+  // Curated packs resolved against the live index; packs that resolved to
+  // no venues are dropped rather than shown empty.
+  packs: ResolvedStarterPack[]
+  // Top tags / cities across the index, for the interests and region steps.
+  interestOptions: FacetOption[]
+  cityOptions: FacetOption[]
+  degraded: boolean
+}
+
+export type OnboardingPayload = OnboardingStoreFields & {
+  signedIn: boolean
+  // DIDs the signed-in viewer already follows, so pack cards can show
+  // "Following" instead of re-offering a no-op. A flaky viewer PDS degrades
+  // this to [] without flagging the payload, the same trade fetchActivity
+  // makes for saved stars: it is decoration on a public page.
+  followedDids: string[]
+}
+
+export type FollowPackInput = { dids: string[] }
+
+export function toFollowPackInput(data: unknown): FollowPackInput {
+  if (!isObject(data)) throw new Error('invalid pack input')
+  // The client sends the DIDs its pack card displayed, so the viewer follows
+  // exactly what they saw — a re-resolution here could follow publishers the
+  // index ranked up after the card rendered. The handler still verifies each
+  // DID against the index before any write.
+  if (!Array.isArray(data.dids)) throw new Error('dids are required')
+  const dids = [
+    ...new Set(
+      data.dids.filter((d): d is string => typeof d === 'string' && isDid(d)),
+    ),
+  ]
+  if (dids.length === 0) throw new Error('dids are required')
+  if (dids.length > MAX_PACK_VENUES) throw new Error('too many venues')
+  return { dids }
+}
+
+async function storeFields(): Promise<OnboardingStoreFields> {
+  let events: VenueEvent[]
+  try {
+    await ensureFresh()
+    events = await facetCandidateEvents('', ONBOARDING_SCAN_CAP)
+  } catch (error) {
+    // A flaky store degrades the page to its static shell instead of
+    // crashing the route.
+    console.error('onboarding store read failed', error)
+    return { packs: [], interestOptions: [], cityOptions: [], degraded: true }
+  }
+  // The facet pickers need only the events already in hand; the pack labels
+  // additionally touch presence and the appview. Caught separately so a
+  // label-layer fault empties the packs, not steps 1 and 2 with them.
+  let packs: ResolvedStarterPack[] = []
+  let degraded = false
+  try {
+    packs = await resolvePacksWithLabels(events)
+  } catch (error) {
+    console.error('onboarding pack resolution failed', error)
+    degraded = true
+  }
+  return {
+    packs,
+    interestOptions: collectFacetOptions(
+      events,
+      'tag',
+      '',
+      INTEREST_OPTION_LIMIT,
+    ),
+    cityOptions: collectFacetOptions(events, 'city', '', CITY_OPTION_LIMIT),
+    degraded,
+  }
+}
+
+async function resolvePacksWithLabels(
+  events: VenueEvent[],
+): Promise<ResolvedStarterPack[]> {
+  const resolved = resolvePacks(events)
+  // Packs overlap (the most-active publishers also dominate the themed
+  // packs); loadVenueLabels dedupes the DIDs, serves memo hits, and batches
+  // the store and appview reads for the rest.
+  const labels = await loadVenueLabels(
+    resolved.flatMap((p) => p.refs.map((r) => r.did)),
+  )
+  return resolved.map(({ def, refs }) => ({
+    slug: def.slug,
+    title: def.title,
+    description: def.description,
+    venues: refs.map((ref): StarterPackVenue => ({
+      ...ref,
+      label: labels.get(ref.did) ?? null,
+    })),
+  }))
+}
+
+export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<OnboardingPayload> => {
+    // Same shape as fetchForYou: the public store reads must not wait on —
+    // or fail with — session restore, and the viewer's follow list (session
+    // only) resolves alongside them rather than behind them.
+    const sessionPromise = getSession().catch(() => null)
+    const followedPromise = sessionPromise.then((session) =>
+      session ? listFollowedDids(session).catch(() => []) : [],
+    )
+    const [fields, session, followedDids] = await Promise.all([
+      storeFields(),
+      sessionPromise,
+      followedPromise,
+    ])
+    return { signedIn: session !== null, followedDids, ...fields }
+  },
+)
+
+export const submitFollowPack = createServerFn({ method: 'POST' })
+  .validator(toFollowPackInput)
+  .handler(async ({ data }): Promise<{ followedDids: string[] }> => {
+    const session = await getSession()
+    if (!session) throw new Error('Sign in to follow venues')
+    // Server fns are public endpoints: each DID must be one the index knows
+    // (knownVenueDids is the batch form of the isKnownVenue gate submitFollow
+    // applies) before it can be written into the viewer's repo. A venue
+    // whose events aged out between render and click just drops out; only an
+    // entirely unknown set — a stale page or a forged request — is an error.
+    // The DIDs actually followed go back so the client can update its
+    // followed-set (and report skips) without re-fetching the whole payload.
+    const knownSet = await knownVenueDids(data.dids)
+    const known = data.dids.filter((did) => knownSet.has(did))
+    if (known.length === 0) throw new Error('Venue not found')
+    await followVenues(session, known)
+    return { followedDids: known }
+  })

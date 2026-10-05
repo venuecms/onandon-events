@@ -1,0 +1,132 @@
+import type { VenueEvent } from '#/lib/events/types'
+
+// A starter pack is curated as a *rule*, not a list of DIDs: the index is an
+// open firehose whose publishers churn, so a hand-kept DID list would rot
+// within weeks. Each pack's venues are resolved at request time by ranking
+// publishers by how many of their indexed events match the selector —
+// static curation of themes, live curation of membership (VEN-850).
+export type StarterPackDef = {
+  slug: string
+  title: string
+  description: string
+  // A venue qualifies through events carrying ANY of these tags
+  // (case-insensitive). Combined with `city` as AND when both are set.
+  tags?: readonly string[]
+  // Match against any location's locality, case-insensitively.
+  city?: string
+}
+
+// One venue inside a resolved pack, as the onboarding payload ships it.
+// `label` is resolved the way the venue page titles itself; null when
+// nothing but the DID identifies the publisher.
+export type StarterPackVenue = {
+  did: string
+  label: string | null
+  eventCount: number
+}
+
+export type ResolvedStarterPack = {
+  slug: string
+  title: string
+  description: string
+  venues: StarterPackVenue[]
+}
+
+export const MAX_PACK_VENUES = 5
+
+// The curated definitions. Themes are broad on purpose: the firehose carries
+// everything from club nights to yoga courses, and a pack that resolves to
+// nothing is dropped from the payload rather than shown empty — so a tag
+// list here only has to be generous, not precise. The selector-less pack
+// guarantees a sparse index still offers something to follow in one tap.
+export const STARTER_PACKS: readonly StarterPackDef[] = [
+  {
+    slug: 'most-active',
+    title: 'Most active organizers',
+    description: 'The busiest event publishers on the network right now.',
+  },
+  {
+    slug: 'music',
+    title: 'Music & live sound',
+    description: 'Concerts, club nights, and venues that put sound first.',
+    tags: ['music', 'concert', 'live music', 'livemusic', 'dj', 'jazz', 'club'],
+  },
+  {
+    slug: 'art',
+    title: 'Art & exhibitions',
+    description: 'Galleries, openings, and screenings worth leaving home for.',
+    tags: ['art', 'exhibition', 'gallery', 'opening', 'film', 'screening'],
+  },
+  {
+    slug: 'workshops',
+    title: 'Workshops & classes',
+    description: 'Learn something — courses, classes, and hands-on sessions.',
+    tags: ['workshop', 'class', 'course', 'education', 'talk', 'lecture'],
+  },
+  {
+    slug: 'community',
+    title: 'Community & wellness',
+    description: 'Meetups, movement, and gatherings that keep a scene alive.',
+    tags: ['community', 'meetup', 'yoga', 'meditation', 'wellness', 'social'],
+  },
+]
+
+export type PackVenueRef = { did: string; eventCount: number }
+
+// Selectors lowercased once up front — matching runs per event, and
+// re-lowercasing a static tag list inside that loop is pure waste.
+type PackSelector = { tags: readonly string[] | null; city: string | null }
+
+function compileSelector(def: StarterPackDef): PackSelector {
+  return {
+    // `?.length` on purpose: an empty tag list means "no tag constraint",
+    // like the absent field — not "match nothing", which would silently
+    // vanish the pack from onboarding.
+    tags: def.tags?.length ? def.tags.map((t) => t.toLowerCase()) : null,
+    city: def.city?.toLowerCase() ?? null,
+  }
+}
+
+function rank(counts: Map<string, number>, max: number): PackVenueRef[] {
+  return [...counts.entries()]
+    .map(([did, eventCount]) => ({ did, eventCount }))
+    .sort((a, b) => b.eventCount - a.eventCount || a.did.localeCompare(b.did))
+    .slice(0, max)
+}
+
+export type ResolvedPackRefs = { def: StarterPackDef; refs: PackVenueRef[] }
+
+// Publishers per pack, ranked by matching event count (ties broken by DID so
+// the order is stable across requests), capped at `max` each; packs that
+// match no venue are dropped rather than returned empty. One pass over the
+// index however many packs there are, with each event's tag and locality
+// keys lowercased once — not once per selector entry. Tag matching is
+// lowercased equality, the same rule filterEvents applies for the feed's tag
+// filter, so pack membership can't diverge from what the matching tag chip
+// shows. Pure so the ranking is testable without a store; the server fn
+// supplies labels on top.
+export function resolvePacks(
+  events: VenueEvent[],
+  defs: readonly StarterPackDef[] = STARTER_PACKS,
+  max: number = MAX_PACK_VENUES,
+): ResolvedPackRefs[] {
+  const selectors = defs.map(compileSelector)
+  const counts = defs.map(() => new Map<string, number>())
+  for (const event of events) {
+    const tagKeys = new Set(event.tags.map((t) => t.toLowerCase()))
+    const localityKeys = new Set(
+      event.locations.flatMap((l) =>
+        l.locality ? [l.locality.toLowerCase()] : [],
+      ),
+    )
+    selectors.forEach((sel, i) => {
+      if (sel.tags && !sel.tags.some((t) => tagKeys.has(t))) return
+      if (sel.city && !localityKeys.has(sel.city)) return
+      const c = counts[i]
+      c.set(event.did, (c.get(event.did) ?? 0) + 1)
+    })
+  }
+  return defs
+    .map((def, i) => ({ def, refs: rank(counts[i], max) }))
+    .filter(({ refs }) => refs.length > 0)
+}

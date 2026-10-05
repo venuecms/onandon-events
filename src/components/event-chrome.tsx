@@ -46,6 +46,41 @@ export function TagChip({ tag }: { tag: string }) {
   )
 }
 
+// The pressable tag chip the onboarding surfaces share (interest picker on
+// /welcome, interest shortcuts on the feed). One component for the same
+// reason TagChip exists: the active/inactive treatment is a visual contract,
+// and two copies of it would drift.
+export function TagChipButton({
+  tag,
+  active,
+  disabled,
+  onClick,
+}: {
+  tag: string
+  active: boolean
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'rounded-full px-3 py-1 text-sm font-semibold transition',
+        tagChipClass(tag),
+        active
+          ? 'ring-2 ring-ring ring-offset-2 ring-offset-background'
+          : 'opacity-70 hover:opacity-100',
+        disabled && 'cursor-not-allowed opacity-40 hover:opacity-40',
+      )}
+    >
+      {tag}
+    </button>
+  )
+}
+
 export function ArtistChip({ name }: { name: string }) {
   return (
     <span className="rounded-sm bg-black/55 px-1.5 py-0.5 text-[11px] font-medium text-white/90">

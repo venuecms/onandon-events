@@ -1,5 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
-import { ACTIVITY_LIMIT, joinActivity } from '#/lib/activity/feed'
+import {
+  ACTIVITY_LIMIT,
+  activityActorDids,
+  joinActivity,
+} from '#/lib/activity/feed'
+import { fetchActorProfiles } from '#/lib/venues/appview'
 import { getSession } from '#/lib/auth/session'
 import { isObject } from '#/lib/utils'
 import { ensureFresh } from '#/lib/events/jetstream'
@@ -151,12 +156,15 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // Deduped because the two reads overlap by design — a saved event
       // published by a followed venue is in both — and composeFeed would
       // otherwise emit it as two feed cards.
-      const [byUri, byRepo] = await Promise.all([
+      const [byUri, byRepo, actorProfiles] = await Promise.all([
         loadEventsByUris([
           ...entries.map((e) => e.uri),
           ...savedCandidateUris(savedUris),
         ]),
         loadEventsByDids(followedDids),
+        // Actor identity for RSVP entries; resolves what it can and never
+        // throws, so it can ride the same gather.
+        fetchActorProfiles(activityActorDids(entries)),
       ])
       const events = dedupeByUri([...byUri, ...byRepo])
       return {
@@ -168,7 +176,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         },
         activity: {
           signedIn,
-          items: joinActivity(entries, events, saved),
+          items: joinActivity(entries, events, saved, actorProfiles),
           degraded: false,
         },
       }

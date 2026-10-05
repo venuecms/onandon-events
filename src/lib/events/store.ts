@@ -6,7 +6,10 @@ import {
   activityMembersForUri,
   activityScore,
   deriveActivity,
+  deriveRsvpActivity,
+  membersForUris,
   parseActivityEntry,
+  rsvpMembersFor,
 } from '#/lib/activity/derive'
 import { isIndexOnlyFilter } from './filter'
 import { envNumber, eventTimeMs, ingestCutoffMs, startInstantMs } from './parse'
@@ -24,6 +27,7 @@ import {
 import { MAX_PREFIX, eventPrefixes, matchesQuery, queryTokens } from './text'
 import type { FeedCursor, FeedKey } from './page'
 import type { ActivityEntry } from '#/lib/activity/types'
+import type { RsvpStatus } from '#/lib/rsvp/types'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
@@ -41,9 +45,13 @@ type MemoryStore = {
   repoState: Map<string, RepoState>
   meta: Record<string, string>
   venuePresence: Map<string, string>
-  // Mirrors the redis activity zset: serialized entry → score, so re-adding
+  // Mirror the redis activity zsets: serialized entry → score, so re-adding
   // an identical member updates its score instead of duplicating.
   activity: Map<string, number>
+  socialActivity: Map<string, number>
+  // Mirrors the redis rsvp ref keys: `${actor}\u0000${rkey}` → subject uri,
+  // so a delete (which carries no record body) can find the members to drop.
+  rsvpRefs: Map<string, string>
 }
 
 const memoryKey = '__venue_events_memory_store__'
@@ -65,6 +73,8 @@ function memory(): MemoryStore {
     meta: {},
     venuePresence: new Map(),
     activity: new Map(),
+    socialActivity: new Map(),
+    rsvpRefs: new Map(),
   }
   g[memoryKey] = created
   return created
@@ -106,6 +116,11 @@ function cidKey(uri: string) {
 }
 function textKey(prefix: string) {
   return `${KEY_PREFIX}:text:${prefix}`
+}
+// Maps an actor's RSVP record to its subject event uri, so deletes and
+// retargets (which carry no record body) can find the log members to drop.
+function rsvpKey(actor: string, rkey: string) {
+  return `${KEY_PREFIX}:rsvp:${actor}:${rkey}`
 }
 const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
 // Feed-order index: the same members as ORDER_KEY, scored by the event's
@@ -151,6 +166,11 @@ const FEED_KEY = `${KEY_PREFIX}:events:by-start-instant:v1`
 // fetchFacetOptions.
 const MODES_KEY = `${KEY_PREFIX}:modes`
 const ACTIVITY_KEY = `${KEY_PREFIX}:activity`
+// Social (actor-bearing) activity lives in its own zset so network RSVP
+// volume competes with itself, never with event news: one popular event's
+// RSVP burst must not evict added/cancelled entries. Each key carries its
+// own MAX_ACTIVITY cap, and loadActivity pages them per category.
+const SOCIAL_ACTIVITY_KEY = `${KEY_PREFIX}:activity:social`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
 const REPOS_KEY = `${KEY_PREFIX}:repos`
@@ -233,26 +253,32 @@ export async function upsertEvent(event: VenueEvent): Promise<void> {
   return upsertEvents([event])
 }
 
-// Keep the serialized-member map a faithful zset model: identical members
+// Keep a serialized-member map a faithful zset model: identical members
 // re-score, and the oldest falls off past the capacity bound. One insert
 // can overflow by at most one, so eviction is a single min-score scan.
-function pushActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
-  m.activity.set(activityMember(entry), activityScore(entry))
-  while (m.activity.size > MAX_ACTIVITY) {
+function pushBoundedMember(
+  map: Map<string, number>,
+  entry: ActivityEntry,
+): void {
+  map.set(activityMember(entry), activityScore(entry))
+  while (map.size > MAX_ACTIVITY) {
     let min: [string, number] | undefined
-    for (const e of m.activity) {
+    for (const e of map) {
       if (!min || e[1] < min[1]) min = e
     }
     if (!min) return
-    m.activity.delete(min[0])
+    map.delete(min[0])
   }
 }
 
 // Mirror of the redis removal paths: an event leaving the store takes its
-// activity members with it, so the log never pages over permanently
-// unjoinable entries.
+// activity members with it — the event kinds by enumeration, the social
+// members (whose actors can't be enumerated) by scanning the bounded social
+// log — so neither log pages over permanently unjoinable entries.
 function removeActivityMemory(m: MemoryStore, uri: string): void {
   for (const member of activityMembersForUri(uri)) m.activity.delete(member)
+  const social = membersForUris([...m.socialActivity.keys()], new Set([uri]))
+  for (const member of social) m.socialActivity.delete(member)
 }
 
 function upsertEventMemory(m: MemoryStore, stored: VenueEvent): void {
@@ -304,7 +330,7 @@ export async function upsertEvents(
     for (const stored of batch) {
       const entry = deriveActivity(m.byUri.get(stored.uri), stored, nowMs)
       upsertEventMemory(m, stored)
-      if (entry) pushActivityMemory(m, entry)
+      if (entry) pushBoundedMember(m.activity, entry)
     }
     return
   }
@@ -397,22 +423,200 @@ export async function upsertEvents(
   }
 }
 
-// Newest-first page of the activity log. Entries are not joined to events
-// here: the log may reference events that were since deleted or aged out,
-// and the read path drops those at hydration instead of the store scanning
-// members on every event removal.
+// Newest-first page of the activity log, merged across the event and social
+// zsets. The limit applies per category — a network-wide RSVP burst can
+// outnumber event news at the head of a merged ranking, and a single shared
+// page would leave the feed's EVENTS tab empty while event entries sit just
+// past the cut. Entries are not joined to events here: the log may
+// reference events that were since deleted or aged out, and the read path
+// drops those at hydration instead of the store scanning members on every
+// event removal.
 export async function loadActivity(limit = 100): Promise<ActivityEntry[]> {
   if (limit <= 0) return []
   const redis = await getClient()
-  const raw = redis
-    ? await redis.zRangeWithScores(ACTIVITY_KEY, 0, limit - 1, { REV: true })
-    : [...memory().activity.entries()]
+  let raw: Array<{ value: string; score: number }>
+  if (redis) {
+    const [events, social] = await Promise.all([
+      redis.zRangeWithScores(ACTIVITY_KEY, 0, limit - 1, { REV: true }),
+      redis.zRangeWithScores(SOCIAL_ACTIVITY_KEY, 0, limit - 1, { REV: true }),
+    ])
+    raw = [...events, ...social]
+  } else {
+    const m = memory()
+    const top = (map: Map<string, number>) =>
+      [...map.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, limit)
         .map(([value, score]) => ({ value, score }))
+    raw = [...top(m.activity), ...top(m.socialActivity)]
+  }
   return raw
+    .sort((a, b) => b.score - a.score)
     .map((m) => parseActivityEntry(m.value, m.score))
     .filter((e): e is ActivityEntry => e !== null)
+}
+
+// Social members stranded by an RSVP write racing their event's removal in
+// one replay sweep (the two paths are not mutually ordered) are invisible
+// to readers — joinActivity drops them — but occupy capacity. One sweep per
+// trim bounds their lifetime to the cron interval.
+async function pruneUnjoinableSocial(redis: RedisClientType): Promise<void> {
+  const members = await redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1)
+  if (!members.length) return
+  const uris = new Set<string>()
+  for (const raw of members) {
+    const entry = parseActivityEntry(raw, 0)
+    if (entry) uris.add(entry.uri)
+  }
+  const list = [...uris]
+  if (!list.length) return
+  const values = await redis.mGet(list.map(eventKey))
+  const gone = new Set(list.filter((_, i) => !values[i]))
+  if (!gone.size) return
+  const stranded = membersForUris(members, gone)
+  if (stranded.length) await redis.zRem(SOCIAL_ACTIVITY_KEY, stranded)
+}
+
+export type RsvpActivityUpsert = {
+  actor: string
+  rkey: string
+  uri: string
+  status: RsvpStatus
+  createdAt: string
+}
+
+function memRsvpRefKey(actor: string, rkey: string): string {
+  return `${actor}\u0000${rkey}`
+}
+
+// RSVP writes are read-modify-write (ref read + existence probe, then a
+// pipeline), so unlike the append-only event path they must not interleave:
+// the replay loop fires commit writes without awaiting each one, and a
+// create→delete pair for the same record committing in reverse order would
+// leave a ghost "going" item for an RSVP the user already removed. This
+// process-wide chain applies them in arrival (= firehose) order; RSVP
+// volume is negligible next to events, and cross-instance overlap is
+// already excluded by the ingest lease.
+let rsvpWriteChain: Promise<void> = Promise.resolve()
+function chainRsvpWrite(run: () => Promise<void>): Promise<void> {
+  const next = rsvpWriteChain.then(run, run)
+  rsvpWriteChain = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
+}
+
+// Twice the ingest horizon: strictly longer than any member the ref could
+// ever need to clean up can live, with margin for the horizon being raised.
+function rsvpRefTtlSec(nowMs: number): number {
+  return Math.max(60, Math.ceil(((nowMs - ingestCutoffMs(nowMs)) * 2) / 1000))
+}
+
+// Record a network RSVP in the social activity log. Only RSVPs for events
+// the store indexes are kept — one referencing anything else (an event
+// outside the ingest horizon, a subject we never index) is dropped rather
+// than parked as a permanently unjoinable member in the capacity-bounded
+// log. An RSVP racing its own event's create inside one replay sweep can be
+// dropped by that gate too; accepted — a later status change or replay
+// re-fire re-asserts it, and the alternative is parking members for events
+// that may never arrive. A status flip moves the actor's one member between
+// kinds; notgoing (or an RSVP retargeted at another event) clears it.
+export function upsertRsvpActivity(
+  input: RsvpActivityUpsert,
+  nowMs: number = Date.now(),
+): Promise<void> {
+  return chainRsvpWrite(() => applyRsvpUpsert(input, nowMs))
+}
+
+async function applyRsvpUpsert(
+  input: RsvpActivityUpsert,
+  nowMs: number,
+): Promise<void> {
+  const { actor, rkey, uri, status, createdAt } = input
+  const entry = deriveRsvpActivity(status, uri, actor, createdAt, nowMs)
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    const refKey = memRsvpRefKey(actor, rkey)
+    const prevUri = m.rsvpRefs.get(refKey)
+    if (prevUri && prevUri !== uri) {
+      for (const member of rsvpMembersFor(actor, prevUri)) {
+        m.socialActivity.delete(member)
+      }
+    }
+    for (const member of rsvpMembersFor(actor, uri)) {
+      m.socialActivity.delete(member)
+    }
+    if (!entry || !m.byUri.has(uri)) {
+      m.rsvpRefs.delete(refKey)
+      return
+    }
+    pushBoundedMember(m.socialActivity, entry)
+    m.rsvpRefs.set(refKey, uri)
+    return
+  }
+  const key = rsvpKey(actor, rkey)
+  const [prevUri, exists] = await Promise.all([
+    redis.get(key),
+    entry ? redis.exists(eventKey(uri)) : Promise.resolve(0),
+  ])
+  const addable = entry !== null && exists !== 0
+  // Pure miss — nothing stored for this record and nothing to store. The
+  // steady-state majority of network RSVPs (out-of-horizon or unindexed
+  // subjects) ends here without paying a write pipeline; safe because the
+  // ref strictly outlives any member it could need to clean up.
+  if (!prevUri && !addable) return
+  const pipe = redis.multi()
+  if (prevUri && prevUri !== uri) {
+    pipe.zRem(SOCIAL_ACTIVITY_KEY, rsvpMembersFor(actor, prevUri))
+  }
+  // Clear both kinds before re-adding the current one, so going→interested
+  // is a move, not a second member.
+  pipe.zRem(SOCIAL_ACTIVITY_KEY, rsvpMembersFor(actor, uri))
+  if (!addable) {
+    pipe.del(key)
+  } else {
+    pipe.zAdd(SOCIAL_ACTIVITY_KEY, {
+      score: activityScore(entry),
+      value: activityMember(entry),
+    })
+    pipe.zRemRangeByRank(SOCIAL_ACTIVITY_KEY, 0, -(MAX_ACTIVITY + 1))
+    pipe.set(key, uri, {
+      expiration: { type: 'EX', value: rsvpRefTtlSec(nowMs) },
+    })
+  }
+  await pipe.exec()
+}
+
+// An RSVP record was deleted: drop the actor's members for its subject. The
+// commit carries no record body, so the subject comes from the ref written
+// at upsert; no ref (expired, or the RSVP was never indexed) means nothing
+// to drop.
+export function deleteRsvpActivity(actor: string, rkey: string): Promise<void> {
+  return chainRsvpWrite(() => applyRsvpDelete(actor, rkey))
+}
+
+async function applyRsvpDelete(actor: string, rkey: string): Promise<void> {
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    const refKey = memRsvpRefKey(actor, rkey)
+    const uri = m.rsvpRefs.get(refKey)
+    if (!uri) return
+    for (const member of rsvpMembersFor(actor, uri)) {
+      m.socialActivity.delete(member)
+    }
+    m.rsvpRefs.delete(refKey)
+    return
+  }
+  const key = rsvpKey(actor, rkey)
+  const uri = await redis.get(key)
+  if (!uri) return
+  const pipe = redis.multi()
+  pipe.zRem(SOCIAL_ACTIVITY_KEY, rsvpMembersFor(actor, uri))
+  pipe.del(key)
+  await pipe.exec()
 }
 
 // Upsert the com.venuecms.event.extras sidecar for the event at `targetUri`.
@@ -480,7 +684,14 @@ export async function deleteEvent(uri: string): Promise<void> {
     removeActivityMemory(m, uri)
     return
   }
-  const existing = parseEvent(await redis.get(eventKey(uri)))
+  // Social members carry an actor and can't be enumerated like the event
+  // kinds; one read of the capacity-bounded social log finds them.
+  const [existingRaw, socialMembers] = await Promise.all([
+    redis.get(eventKey(uri)),
+    redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
+  ])
+  const existing = parseEvent(existingRaw)
+  const socialDrops = membersForUris(socialMembers, new Set([uri]))
   const pipe = redis.multi()
   pipe.del(eventKey(uri))
   pipe.del(extrasKey(uri))
@@ -488,6 +699,7 @@ export async function deleteEvent(uri: string): Promise<void> {
   pipe.zRem(ORDER_KEY, uri)
   pipe.zRem(FEED_KEY, uri)
   pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
+  if (socialDrops.length) pipe.zRem(SOCIAL_ACTIVITY_KEY, socialDrops)
   if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
     for (const p of eventPrefixes(existing)) pipe.sRem(textKey(p), uri)
@@ -530,6 +742,21 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
     for (const [member, score] of m.activity) {
       if (score < cutoffMs) m.activity.delete(member)
     }
+    for (const [member, score] of m.socialActivity) {
+      if (score < cutoffMs) m.socialActivity.delete(member)
+    }
+    // Social members stranded by a write racing their event's removal (the
+    // replay loop doesn't order the two) are pruned here, bounding how long
+    // they occupy capacity to one sweep interval.
+    const gone = new Set<string>()
+    for (const member of m.socialActivity.keys()) {
+      const entry = parseActivityEntry(member, 0)
+      if (entry && !m.byUri.has(entry.uri)) gone.add(entry.uri)
+    }
+    if (gone.size) {
+      const stranded = membersForUris([...m.socialActivity.keys()], gone)
+      for (const member of stranded) m.socialActivity.delete(member)
+    }
     // Same as the redis path: drop only the rev of a capacity-evicted repo,
     // keeping its resolved endpoint.
     for (const did of didsOfUris(overflow.map((e) => e.uri))) {
@@ -551,6 +778,8 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   // Activity shares the ingest horizon: entries about events old enough to
   // age out of the store are no longer news.
   await redis.zRemRangeByScore(ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
+  await redis.zRemRangeByScore(SOCIAL_ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
+  await pruneUnjoinableSocial(redis)
   const aged = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${cutoffMs}`)
   if (aged.length) {
     const values = await redis.mGet(aged.map(eventKey))
@@ -624,8 +853,15 @@ async function removeIndexed(
   uris: string[],
 ): Promise<void> {
   if (!uris.length) return
-  const values = await redis.mGet(uris.map(eventKey))
+  // One scan of the capacity-bounded social log covers the whole batch's
+  // social members (actor-bearing, unenumerable).
+  const [values, socialMembers] = await Promise.all([
+    redis.mGet(uris.map(eventKey)),
+    redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
+  ])
+  const socialDrops = membersForUris(socialMembers, new Set(uris))
   const pipe = redis.multi()
+  if (socialDrops.length) pipe.zRem(SOCIAL_ACTIVITY_KEY, socialDrops)
   for (let i = 0; i < uris.length; i++) {
     const uri = uris[i]
     pipe.del(eventKey(uri))

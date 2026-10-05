@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { joinActivity } from './feed'
+import { activityActorDids, joinActivity } from './feed'
 import type { ActivityEntry } from './types'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -70,5 +70,61 @@ describe('joinActivity', () => {
       new Set([makeEvent('b').uri]),
     )
     expect(items.map((i) => i.saved)).toEqual([false, true])
+  })
+})
+
+describe('joinActivity social entries', () => {
+  const actor = 'did:plc:actor'
+
+  function socialEntry(rkey: string, at = '2026-10-02T00:00:00.000Z') {
+    return {
+      kind: 'going' as const,
+      uri: makeEvent(rkey).uri,
+      at,
+      actor,
+    }
+  }
+
+  it('keeps a social entry alongside an event entry for the same event', () => {
+    const items = joinActivity(
+      [socialEntry('a'), entryFor('a')],
+      [makeEvent('a')],
+      new Set(),
+    )
+    expect(items.map((i) => i.entry.kind)).toEqual(['going', 'added'])
+  })
+
+  it('keeps only the newest entry per (event, actor)', () => {
+    const items = joinActivity(
+      [
+        socialEntry('a', '2026-10-03T00:00:00.000Z'),
+        socialEntry('a', '2026-10-02T00:00:00.000Z'),
+      ],
+      [makeEvent('a')],
+      new Set(),
+    )
+    expect(items).toHaveLength(1)
+    expect(items[0].entry.at).toBe('2026-10-03T00:00:00.000Z')
+  })
+
+  it('attaches the resolved actor profile, null when unresolved', () => {
+    const items = joinActivity(
+      [socialEntry('a')],
+      [makeEvent('a')],
+      new Set(),
+      new Map([[actor, { handle: 'alice.test' }]]),
+    )
+    expect(items[0].actor).toEqual({
+      did: actor,
+      profile: { handle: 'alice.test' },
+    })
+    const bare = joinActivity([socialEntry('a')], [makeEvent('a')], new Set())
+    expect(bare[0].actor).toEqual({ did: actor, profile: null })
+  })
+
+  it('collects unique actor dids for profile resolution', () => {
+    expect(
+      activityActorDids([socialEntry('a'), socialEntry('b'), entryFor('a')]),
+    ).toEqual([actor])
   })
 })

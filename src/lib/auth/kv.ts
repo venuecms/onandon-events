@@ -56,3 +56,41 @@ export class InMemoryAuthKv implements AuthKv {
     this.entries.delete(key)
   }
 }
+
+/**
+ * JSON codec + TTL + corrupt-entry recovery over an AuthKv. Nothing
+ * OAuth-specific lives here: the OAuth stores and discovery prefs both
+ * build on it, so its semantics (delete-on-corrupt, undefined for missing)
+ * are owned by the storage layer rather than any one consumer.
+ */
+export interface JsonStore<TValue> {
+  get: (key: string) => Promise<TValue | undefined>
+  set: (key: string, value: TValue) => Promise<void>
+  del: (key: string) => Promise<void>
+}
+
+export function createJsonStore<TValue extends NonNullable<unknown>>(
+  kv: AuthKv,
+  keyFor: (key: string) => string,
+  ttlSeconds: number,
+): JsonStore<TValue> {
+  return {
+    async get(key) {
+      const raw = await kv.get(keyFor(key))
+      if (raw === null) return undefined
+      try {
+        return JSON.parse(raw) as TValue
+      } catch {
+        // A corrupt entry must not 500 every request that touches it.
+        await kv.del(keyFor(key))
+        return undefined
+      }
+    },
+    async set(key, value) {
+      await kv.set(keyFor(key), JSON.stringify(value), ttlSeconds)
+    },
+    async del(key) {
+      await kv.del(keyFor(key))
+    },
+  }
+}

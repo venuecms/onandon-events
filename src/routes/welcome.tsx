@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import {
+  AtSignIcon,
   CheckIcon,
   LoaderCircleIcon,
   LocateFixedIcon,
@@ -18,17 +19,24 @@ import { geoFilterPatch } from '#/lib/events/filter'
 import {
   MAX_INTERESTS,
   markOnboarded,
+  picksSearch,
   readInterests,
+  readRegion,
   saveInterests,
+  saveRegion,
   tagKey,
 } from '#/lib/onboarding/first-run'
-import { fetchOnboarding, submitFollowPack } from '#/lib/onboarding/functions'
+import {
+  fetchOnboarding,
+  submitDiscoveryPrefs,
+  submitFollowPack,
+} from '#/lib/onboarding/functions'
 import { cleanParam } from '#/lib/search'
 import { useLocateMe } from '#/lib/use-locate-me'
 import { cn } from '#/lib/utils'
 import type { OnboardingPayload } from '#/lib/onboarding/functions'
+import type { SavedRegion } from '#/lib/onboarding/first-run'
 import type { FacetOption } from '#/lib/events/filter'
-import type { EventFilters } from '#/lib/events/types'
 import type { ResolvedStarterPack } from '#/lib/onboarding/packs'
 
 // The server fn already degrades store failures into this shape; the catch
@@ -41,6 +49,7 @@ const TRANSPORT_FAILED: OnboardingPayload = {
   interestOptions: [],
   cityOptions: [],
   followedDids: [],
+  prefs: null,
   degraded: true,
 }
 
@@ -55,16 +64,15 @@ export const Route = createFileRoute('/welcome')({
   component: Welcome,
 })
 
-// The region the viewer picked: the feed's geo params, held locally until
-// "Show me events" writes them into the URL.
-type Region = ReturnType<typeof geoFilterPatch>
-
 function Welcome() {
   const payload = Route.useLoaderData()
   const navigate = useNavigate()
   const router = useRouter()
 
-  const [region, setRegion] = useState<Region | null>(null)
+  // The region the viewer picked: the feed's geo params (geoFilterPatch
+  // mints them, so they are already URL-rounded), held locally until
+  // "Show me events" applies them.
+  const [region, setRegion] = useState<SavedRegion | null>(null)
   const [interests, setInterests] = useState<string[]>([])
   // Packs overlap, and followVenues is scan-then-create: two packs followed
   // concurrently could both miss the overlap mid-flight and write duplicate
@@ -74,19 +82,33 @@ function Welcome() {
     (coords) => setRegion(geoFilterPatch(coords.latitude, coords.longitude)),
   )
 
-  // Saved interests load after mount so SSR and the first client render
-  // agree (same pattern as the feed's ActivityColumn preference). Once
-  // loaded, every change writes straight back — selections must survive a
-  // viewer who leaves through a pack's venue link instead of the finish
-  // button.
-  const [interestsLoaded, setInterestsLoaded] = useState(false)
+  // Saved picks load after mount so SSR and the first client render agree
+  // (same pattern as the feed's ActivityColumn preference). localStorage
+  // wins over account prefs — it is this device's latest state, including
+  // picks made seconds ago while signed out before the sign-in round trip —
+  // and the account copy fills in whenever the device holds nothing.
+  // Seeded exactly once per mount ([] deps): the degraded banner's "Try
+  // again" re-runs the loader, and a mid-edit re-seed would wipe
+  // in-progress picks. Once loaded, every change writes straight back:
+  // selections must survive a viewer who leaves through a pack's venue
+  // link or the sign-in redirect instead of the finish button.
+  const [picksLoaded, setPicksLoaded] = useState(false)
   useEffect(() => {
-    setInterests(readInterests())
-    setInterestsLoaded(true)
+    const localInterests = readInterests()
+    setInterests(
+      localInterests.length > 0
+        ? localInterests
+        : (payload.prefs?.interests ?? []),
+    )
+    setRegion(readRegion() ?? payload.prefs?.region ?? null)
+    setPicksLoaded(true)
   }, [])
   useEffect(() => {
-    if (interestsLoaded) saveInterests(interests)
-  }, [interests, interestsLoaded])
+    if (picksLoaded) saveInterests(interests)
+  }, [interests, picksLoaded])
+  useEffect(() => {
+    if (picksLoaded) saveRegion(region)
+  }, [region, picksLoaded])
 
   // Every selected interest must be visible as a chip, or it could neither
   // be seen nor removed: a previously saved tag that fell out of the index's
@@ -138,13 +160,36 @@ function Welcome() {
     setRegion(geoFilterPatch(option.lat, option.lng, option.value))
   }
 
-  // Finishing seeds the main feed: the chosen region goes into the URL (the
-  // same params the filter bar writes); interests are already persisted by
-  // the write-through effect above.
+  // Finishing lands the viewer where their picks apply. Signed in, the picks
+  // are saved to the account (so they survive this device) and the
+  // destination is For You — the signed-in landing page, whose "Your picks"
+  // row links back into the filtered feed. Signed out, the chosen region
+  // goes into the All Events URL (the same params the filter bar writes);
+  // interests are already persisted by the write-through effect above and
+  // render as quick filters there.
   function finish() {
     markOnboarded()
-    const search: EventFilters = region ? { ...region } : {}
-    void navigate({ to: '/', search })
+    if (payload.signedIn) {
+      // Fire and forget: the save must not be able to trap the viewer here
+      // (a hung KV would otherwise pin the button on a spinner), and the
+      // picks already live in localStorage either way. Empty picks are
+      // never written: a blank form can mean a failed prefs read or a
+      // device that was never seeded, and overwriting the account on those
+      // paths would wipe picks the viewer never saw. The cost is that
+      // deselecting everything leaves the account copy stale — recoverable;
+      // a silent wipe is not.
+      if (region !== null || interests.length > 0) {
+        void submitDiscoveryPrefs({ data: { region, interests } }).catch(
+          () => {},
+        )
+      }
+      void navigate({ to: '/feed' })
+      return
+    }
+    // The feed filters by one tag at a time; starting on the first pick
+    // makes "filters applied" visible immediately, and the interest chips
+    // row offers the rest one tap away.
+    void navigate({ to: '/', search: picksSearch(region, interests.at(0)) })
   }
 
   return (
@@ -173,6 +218,31 @@ function Welcome() {
             Try again
           </Button>
         </div>
+      ) : null}
+
+      {/* Signing in first is what lets the rest of the flow stick: picks are
+          saved to the account instead of this browser, and starter packs
+          become followable. returnTo brings the viewer straight back here —
+          region and interests reload from localStorage on the way back. */}
+      {!payload.signedIn ? (
+        <section className="flex items-center gap-3 rounded-2xl border border-border/60 bg-card p-4">
+          <AtSignIcon
+            className="hidden size-5 shrink-0 text-muted-foreground sm:block"
+            aria-hidden
+          />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">Have a Bluesky or AT Protocol account?</p>
+            <p className="text-sm text-muted-foreground">
+              Sign in to save your picks to your account and follow venues —
+              you&apos;ll come right back here.
+            </p>
+          </div>
+          <Button className="shrink-0 rounded-full" asChild>
+            <Link to="/login" search={{ returnTo: '/welcome' }}>
+              Sign in
+            </Link>
+          </Button>
+        </section>
       ) : null}
 
       <section className="flex flex-col gap-3">
@@ -273,6 +343,7 @@ function Welcome() {
           <p className="text-sm text-muted-foreground">
             <Link
               to="/login"
+              search={{ returnTo: '/welcome' }}
               className="underline underline-offset-2 hover:text-foreground"
             >
               Sign in

@@ -3,8 +3,12 @@ import {
   MAX_INTERESTS,
   isOnboarded,
   markOnboarded,
+  clearSavedPicks,
+  parseRegion,
   readInterests,
+  readRegion,
   saveInterests,
+  saveRegion,
 } from './first-run'
 import type { StorageLike } from '#/lib/client-prefs'
 
@@ -84,5 +88,71 @@ describe('interests', () => {
       readInterests(fakeStorage({ 'atoll:interests': '[1,2,{"x":3}]' })),
     ).toEqual([])
     expect(readInterests(null)).toEqual([])
+  })
+})
+
+describe('region', () => {
+  it('round-trips through storage', () => {
+    const storage = fakeStorage()
+    saveRegion({ lat: 52.52, lng: 13.405, city: 'Berlin' }, storage)
+    expect(readRegion(storage)).toEqual({
+      lat: 52.52,
+      lng: 13.405,
+      city: 'Berlin',
+    })
+  })
+
+  it('clears with null', () => {
+    const storage = fakeStorage()
+    saveRegion({ lat: 1, lng: 2 }, storage)
+    saveRegion(null, storage)
+    expect(readRegion(storage)).toBeNull()
+  })
+
+  it('reads a missing or corrupt value as null', () => {
+    expect(readRegion(fakeStorage())).toBeNull()
+    expect(readRegion(fakeStorage({ 'atoll:region': 'not json' }))).toBeNull()
+    expect(readRegion(fakeStorage({ 'atoll:region': '[1,2]' }))).toBeNull()
+  })
+
+  it('rejects out-of-range or non-numeric coordinates', () => {
+    expect(parseRegion({ lat: 91, lng: 0 })).toBeNull()
+    expect(parseRegion({ lat: 0, lng: -181 })).toBeNull()
+    expect(parseRegion({ lat: '52', lng: 13 })).toBeNull()
+    expect(parseRegion({ lat: Number.NaN, lng: 13 })).toBeNull()
+    expect(parseRegion(null)).toBeNull()
+  })
+
+  it('drops an unusable city instead of the whole region', () => {
+    expect(parseRegion({ lat: 1, lng: 2, city: '  ' })).toEqual({
+      lat: 1,
+      lng: 2,
+    })
+    expect(parseRegion({ lat: 1, lng: 2, city: 42 })).toEqual({
+      lat: 1,
+      lng: 2,
+    })
+  })
+})
+
+describe('clearSavedPicks', () => {
+  it('removes region and interests but keeps the onboarded flag', () => {
+    const storage = fakeStorage()
+    markOnboarded(storage)
+    saveInterests(['music'], storage)
+    saveRegion({ lat: 1, lng: 2 }, storage)
+    clearSavedPicks(storage)
+    expect(readInterests(storage)).toEqual([])
+    expect(readRegion(storage)).toBeNull()
+    expect(isOnboarded(storage)).toBe(true)
+  })
+})
+
+describe('coordinate rounding', () => {
+  it('stores regions at URL precision so copies compare equal', () => {
+    expect(parseRegion({ lat: 52.520008, lng: 13.404954 })).toEqual({
+      lat: 52.52,
+      lng: 13.405,
+    })
   })
 })

@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
-import { getSession } from '#/lib/auth/session'
+import { getAuthKv } from '#/lib/auth/oauth'
+import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import { followVenues, listFollowedDids } from '#/lib/curation/curation'
 import { collectFacetOptions } from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
@@ -9,9 +10,15 @@ import { isObject } from '#/lib/utils'
 import { knownVenueDids } from '#/lib/venues/presence'
 import { loadVenueLabels } from '#/lib/venues/label'
 import { MAX_PACK_VENUES, resolvePacks } from './packs'
+import {
+  readDiscoveryPrefs,
+  toDiscoveryPrefs,
+  writeDiscoveryPrefs,
+} from './prefs'
 import type { FacetOption } from '#/lib/events/filter'
 import type { VenueEvent } from '#/lib/events/types'
 import type { ResolvedStarterPack, StarterPackVenue } from './packs'
+import type { DiscoveryPrefs } from './prefs'
 
 // Enough options to make the pickers feel like a choice, few enough that
 // onboarding stays one screen.
@@ -44,6 +51,12 @@ export type OnboardingPayload = OnboardingStoreFields & {
   // this to [] without flagging the payload, the same trade fetchActivity
   // makes for saved stars: it is decoration on a public page.
   followedDids: string[]
+  // Discovery prefs saved to the account, so a signed-in viewer on a new
+  // device starts from their saved picks instead of a blank screen. null
+  // when signed out, never saved, or the read failed — the client never
+  // writes empties over the account (finish() only saves actual picks), so
+  // collapsing "unreadable" into "none" is safe.
+  prefs: DiscoveryPrefs | null
 }
 
 export type FollowPackInput = { dids: string[] }
@@ -130,14 +143,36 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
     const followedPromise = sessionPromise.then((session) =>
       session ? listFollowedDids(session).catch(() => []) : [],
     )
-    const [fields, session, followedDids] = await Promise.all([
+    // Prefs only need the viewer DID, which the app session already holds —
+    // reading it through getAppSessionUser keeps the prefs GET off the full
+    // session restore's critical path (lock, possible PDS token refresh)
+    // and in parallel with it.
+    const prefsPromise = (async () => {
+      const user = await getAppSessionUser()
+      return user ? readDiscoveryPrefs(getAuthKv(), user.did) : null
+    })().catch(() => null)
+    const [fields, session, followedDids, prefs] = await Promise.all([
       storeFields(),
       sessionPromise,
       followedPromise,
+      prefsPromise,
     ])
-    return { signedIn: session !== null, followedDids, ...fields }
+    return { signedIn: session !== null, followedDids, prefs, ...fields }
   },
 )
+
+// "Save my filters": the region and interests the viewer picked, written to
+// the account so finishing onboarding signed-in means the picks are not
+// device-local. Gated on the app session only — enough trust for app-side
+// preferences, which never touch the viewer's repo; repo writes
+// (submitFollowPack) keep paying for the full getSession.
+export const submitDiscoveryPrefs = createServerFn({ method: 'POST' })
+  .validator(toDiscoveryPrefs)
+  .handler(async ({ data }): Promise<void> => {
+    const user = await getAppSessionUser()
+    if (!user) throw new Error('Sign in to save your picks')
+    await writeDiscoveryPrefs(getAuthKv(), user.did, data)
+  })
 
 export const submitFollowPack = createServerFn({ method: 'POST' })
   .validator(toFollowPackInput)

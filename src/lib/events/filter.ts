@@ -189,6 +189,16 @@ export function coordParam(n: number): number {
   return Number(n.toFixed(4))
 }
 
+// The one answer to "can these coordinates be used as a location": inside
+// WGS84 bounds (maplibre throws outside them) and not the 0,0
+// missing-coordinate sentinel, whose plot drags a viewport into the
+// Atlantic. Shared by the map's plotting gate and the saved-region parser
+// so the two can't disagree about what a usable point is.
+export function usableCoords(lat: number, lng: number): boolean {
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return false
+  return !(lat === 0 && lng === 0)
+}
+
 // The geo filter triple exactly as the filter bar writes it, shared with the
 // welcome screen's region step so every surface that seeds a location into
 // the URL produces the same params. `city` is the display label travelling

@@ -215,3 +215,16 @@ function defaultSessionDeps(): SessionDeps {
 export function getSession(): Promise<AtprotoSession | null> {
   return resolveSession(defaultSessionDeps())
 }
+
+/**
+ * The cheap identity read: who the app-session cookie says the viewer is,
+ * from one KV get — no OAuth restore, no lock, no token refresh. The one
+ * place "cookie → app session" is spelled out for callers that don't need a
+ * working grant (header chrome, app-side preferences); repo writes keep
+ * paying for getSession.
+ */
+export async function getAppSessionUser(): Promise<SessionUser | null> {
+  const sid = getCookie(SESSION_COOKIE_NAME)
+  if (!sid) return null
+  return getAppSession(getAuthKv(), sid)
+}

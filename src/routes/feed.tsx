@@ -4,6 +4,7 @@ import { BookmarkIcon, CalendarPlusIcon, UserCheckIcon } from 'lucide-react'
 import { ActivityFeed } from '#/components/activity-feed'
 import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
+import { SavedPicks, WelcomeNudge } from '#/components/onboarding'
 import { Button } from '#/components/ui/button'
 import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
@@ -114,7 +115,9 @@ function YourFeed() {
           event reminders.
         </p>
         <Button asChild className="rounded-full">
-          <Link to="/login">Sign in</Link>
+          <Link to="/login" search={{ returnTo: '/feed' }}>
+            Sign in
+          </Link>
         </Button>
       </section>
     )
@@ -122,6 +125,12 @@ function YourFeed() {
 
   return (
     <div className="flex flex-col gap-8">
+      {/* For You is the signed-in landing page, so the onboarding entry
+          point and the picks it produced must be reachable from here, not
+          only from All Events. */}
+      <WelcomeNudge />
+      <SavedPicks />
+
       <section className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <p className="text-sm text-muted-foreground">
           Events you saved and venues you follow.

@@ -1,4 +1,4 @@
-import { haversineKm, locationCoords } from '#/lib/events/filter'
+import { haversineKm, locationCoords, usableCoords } from '#/lib/events/filter'
 import { locationLabel } from '#/lib/display'
 import type { EventLocation, VenueEvent } from '#/lib/events/types'
 
@@ -100,8 +100,7 @@ function plottableCoords(
   for (const location of event.locations) {
     const coords = locationCoords(location)
     if (!coords) continue
-    if (Math.abs(coords.lat) > 90 || Math.abs(coords.lng) > 180) continue
-    if (coords.lat === 0 && coords.lng === 0) continue
+    if (!usableCoords(coords.lat, coords.lng)) continue
     if (!near) return { location, ...coords }
     const km = haversineKm(near.lat, near.lng, coords.lat, coords.lng)
     if (km < bestKm) {

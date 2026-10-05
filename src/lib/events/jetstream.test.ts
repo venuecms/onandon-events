@@ -33,6 +33,12 @@ function writers() {
     deleteVenuePresence: vi.fn<CommitWriters['deleteVenuePresence']>(
       async () => undefined,
     ),
+    upsertRsvpActivity: vi.fn<CommitWriters['upsertRsvpActivity']>(
+      async () => undefined,
+    ),
+    deleteRsvpActivity: vi.fn<CommitWriters['deleteRsvpActivity']>(
+      async () => undefined,
+    ),
     rememberRepo: vi.fn<CommitWriters['rememberRepo']>(),
   }
 }
@@ -522,5 +528,107 @@ describe('canJoinReplay (VEN-835)', () => {
 
   it('starts a replay when there is none in flight', () => {
     expect(canJoinReplay(null, NOW, STALE)).toBe(false)
+  })
+})
+
+describe('applyCommit rsvp dispatch', () => {
+  const RSVP = 'community.lexicon.calendar.rsvp'
+  const SUBJECT = `at://did:plc:venue/${EVENT_COLLECTION}/evt1`
+
+  function rsvpRecord(status: string, subjectUri: string = SUBJECT) {
+    return {
+      $type: RSVP,
+      subject: { uri: subjectUri, cid: 'cid-subj' },
+      status,
+      createdAt: '2026-10-02T00:00:00Z',
+    }
+  }
+
+  it('routes a create to upsertRsvpActivity with the parsed payload', async () => {
+    const w = writers()
+    const p = applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: RSVP,
+        rkey: 'r1',
+        record: rsvpRecord(`${RSVP}#going`),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(p).not.toBeNull()
+    await p
+    expect(w.upsertRsvpActivity).toHaveBeenCalledWith({
+      actor: DID,
+      rkey: 'r1',
+      uri: SUBJECT,
+      status: 'going',
+      createdAt: '2026-10-02T00:00:00Z',
+    })
+    // The actor is a user, not an event repo — it must not enter discovery.
+    expect(w.rememberRepo).not.toHaveBeenCalled()
+  })
+
+  it('accepts a bare status token', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({
+        operation: 'update',
+        collection: RSVP,
+        rkey: 'r1',
+        record: rsvpRecord('interested'),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.upsertRsvpActivity).toHaveBeenCalledTimes(1)
+    expect(w.upsertRsvpActivity.mock.calls[0][0].status).toBe('interested')
+  })
+
+  it('clears instead of upserting when the subject is not an event record', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({
+        operation: 'update',
+        collection: RSVP,
+        rkey: 'r1',
+        record: rsvpRecord(
+          `${RSVP}#going`,
+          'at://did:plc:x/app.bsky.feed.post/abc',
+        ),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.upsertRsvpActivity).not.toHaveBeenCalled()
+    // The record is the actor's latest intent; whatever its old version
+    // put in the log must not linger as a stale "going" item.
+    expect(w.deleteRsvpActivity).toHaveBeenCalledWith(DID, 'r1')
+  })
+
+  it('clears instead of upserting on an unknown status token', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: RSVP,
+        rkey: 'r1',
+        record: rsvpRecord('maybe'),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.upsertRsvpActivity).not.toHaveBeenCalled()
+    expect(w.deleteRsvpActivity).toHaveBeenCalledWith(DID, 'r1')
+  })
+
+  it('routes a delete to deleteRsvpActivity', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({ operation: 'delete', collection: RSVP, rkey: 'r1' }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.deleteRsvpActivity).toHaveBeenCalledWith(DID, 'r1')
   })
 })

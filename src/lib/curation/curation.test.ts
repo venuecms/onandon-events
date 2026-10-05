@@ -3,6 +3,7 @@ import type { AtprotoSession, ListedRecord } from '#/lib/auth/session'
 import {
   buildBookmarkRecord,
   buildFollowRecord,
+  followVenues,
   isEventSaved,
   isVenueFollowed,
   listFollowedDids,
@@ -196,6 +197,38 @@ describe('setVenueFollowed', () => {
     expect(removed.ops).toEqual([
       { kind: 'delete', collection: FOLLOW_COLLECTION, rkey: 'f1' },
     ])
+  })
+
+  it('follows a batch with one collection scan, creating only the missing', async () => {
+    const session = fakeSession({
+      [FOLLOW_COLLECTION]: [
+        [follow('f1', 'did:plc:a')],
+        [follow('f2', 'did:plc:b')],
+      ],
+    })
+    let scans = 0
+    const inner = session.listRecords.bind(session)
+    session.listRecords = async (input) => {
+      if (!input.cursor) scans += 1
+      return inner(input)
+    }
+    await followVenues(session, ['did:plc:a', 'did:plc:c', 'did:plc:d'])
+    expect(scans).toBe(1)
+    expect(session.ops.map((op) => op.kind)).toEqual(['create', 'create'])
+    expect(
+      session.ops.flatMap((op) =>
+        op.kind === 'create' ? [op.record.subject] : [],
+      ),
+    ).toEqual(['did:plc:c', 'did:plc:d'])
+  })
+
+  it('follow batch writes nothing when every venue is already followed', async () => {
+    const session = fakeSession({
+      [FOLLOW_COLLECTION]: [[follow('f1', VENUE_DID)]],
+    })
+    await followVenues(session, [VENUE_DID])
+    await followVenues(session, [])
+    expect(session.ops).toEqual([])
   })
 
   it('unfollow removes every duplicate follow record', async () => {

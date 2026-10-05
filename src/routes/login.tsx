@@ -5,32 +5,45 @@ import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/functions'
 import { isLoginErrorCode, LOGIN_ERROR_MESSAGES } from '#/lib/auth/login-errors'
+import { sanitizeReturnTo } from '#/lib/auth/return-to'
 import type { LoginErrorCode } from '#/lib/auth/login-errors'
 
 interface LoginSearch {
   error?: LoginErrorCode
+  // Sanitized app-internal path to land on after sign-in — onboarding sends
+  // viewers here mid-flow and needs them back where they left off.
+  returnTo?: string
 }
 
 export const Route = createFileRoute('/login')({
   // Unknown ?error= values (the search param is unconstrained on the wire)
   // degrade to the generic oauth message here, so the component only ever
-  // sees a valid code.
-  validateSearch: (search: Record<string, unknown>): LoginSearch =>
-    typeof search.error === 'string'
-      ? { error: isLoginErrorCode(search.error) ? search.error : 'oauth' }
-      : {},
+  // sees a valid code. returnTo gets the same treatment: an unusable value
+  // degrades to the default landing instead of erroring the login page.
+  validateSearch: (search: Record<string, unknown>): LoginSearch => {
+    const error =
+      typeof search.error === 'string'
+        ? isLoginErrorCode(search.error)
+          ? search.error
+          : 'oauth'
+        : undefined
+    return { error, returnTo: sanitizeReturnTo(search.returnTo) }
+  },
   // Gate on a *working* OAuth session, not the app-session cookie alone:
   // with a dead grant (revoked upstream, lost KV entry) the cookie is still
   // truthy, and redirecting away here would make re-authenticating
   // impossible while every feature renders signed-out.
-  beforeLoad: async () => {
-    if (await hasActiveSession()) throw redirect({ to: '/' })
+  beforeLoad: async ({ search }) => {
+    if (await hasActiveSession()) {
+      // validateSearch already sanitized returnTo to an app-internal path.
+      throw redirect({ href: search.returnTo ?? '/' })
+    }
   },
   component: Login,
 })
 
 function Login() {
-  const { error: searchError } = Route.useSearch()
+  const { error: searchError, returnTo } = Route.useSearch()
   const [handle, setHandle] = useState('')
   const [formError, setFormError] = useState<LoginErrorCode | null>(null)
   const [staleSearchError, setStaleSearchError] = useState(false)
@@ -68,7 +81,7 @@ function Login() {
     startFreshAttempt()
     setSubmitting(true)
     try {
-      const result = await startAtprotoLogin({ data: { handle } })
+      const result = await startAtprotoLogin({ data: { handle, returnTo } })
       if (result.ok) {
         window.location.href = result.url
         return

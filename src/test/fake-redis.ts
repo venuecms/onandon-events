@@ -4,6 +4,14 @@
 
 type ZMember = { value: string; score: number }
 
+// Equal scores order by member, and redis compares the raw bytes — not a
+// locale collation. The feed index's keyset pagination depends on that order
+// matching compareKeys in src/lib/events/page.ts, which uses the same plain
+// string comparison, so the fake has to as well.
+function byMember(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 function asArray<T>(v: T | T[]): T[] {
   return Array.isArray(v) ? v : [v]
 }
@@ -110,6 +118,12 @@ export class FakeRedis {
   async zCard(key: string): Promise<number> {
     return this.zsets.get(key)?.size ?? 0
   }
+  // Positional like the real client: one slot per requested member, null for
+  // the ones the sorted set doesn't hold.
+  async zmScore(key: string, members: string[]): Promise<Array<number | null>> {
+    const z = this.zsets.get(key)
+    return members.map((m) => z?.get(m) ?? null)
+  }
   // Supports the '-inf' / '(score' (exclusive) bound forms and the LIMIT
   // option store.ts uses.
   async zRangeByScore(
@@ -140,13 +154,26 @@ export class FakeRedis {
           (lo.exclusive ? score > lo.value : score >= lo.value) &&
           (hi.exclusive ? score < hi.value : score <= hi.value),
       )
-      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+      .sort((a, b) => a[1] - b[1] || byMember(a[0], b[0]))
       .map((e) => e[0])
     if (!opts?.LIMIT) return members
     return members.slice(
       opts.LIMIT.offset,
       opts.LIMIT.offset + opts.LIMIT.count,
     )
+  }
+  // The WITHSCORES form of the range above: the feed page needs each member's
+  // score to build its next cursor, so it reads them in the same round trip.
+  async zRangeByScoreWithScores(
+    key: string,
+    min: number | string,
+    max: number | string,
+    opts?: { LIMIT?: { offset: number; count: number } },
+  ): Promise<ZMember[]> {
+    const z = this.zsets.get(key)
+    if (!z) return []
+    const members = await this.zRangeByScore(key, min, max, opts)
+    return members.map((value) => ({ value, score: z.get(value) ?? 0 }))
   }
   async zRangeWithScores(
     key: string,
@@ -168,7 +195,7 @@ export class FakeRedis {
     const z = this.zsets.get(key)
     if (!z) return []
     const members = [...z.entries()]
-      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+      .sort((a, b) => a[1] - b[1] || byMember(a[0], b[0]))
       .map((e) => e[0])
     if (opts?.REV) members.reverse()
     const len = members.length
@@ -196,6 +223,9 @@ export class FakeRedis {
     let removed = 0
     for (const m of asArray(member)) removed += this.sRemSync(key, m)
     return removed
+  }
+  async sCard(key: string): Promise<number> {
+    return this.sets.get(key)?.size ?? 0
   }
   async sMembers(key: string): Promise<string[]> {
     return [...(this.sets.get(key) ?? [])]
@@ -269,7 +299,7 @@ export class FakeRedis {
     const z = this.zsets.get(key)
     if (!z) return 0
     const members = [...z.entries()]
-      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+      .sort((a, b) => a[1] - b[1] || byMember(a[0], b[0]))
       .map((e) => e[0])
     const len = members.length
     const s = start < 0 ? Math.max(len + start, 0) : start

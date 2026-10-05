@@ -1,6 +1,13 @@
 import { eventStatusNote } from '#/lib/display'
-import { ACTIVITY_KINDS } from './types'
+import { isObject } from '#/lib/utils'
+import {
+  ACTIVITY_CATEGORY,
+  ACTIVITY_KINDS,
+  EVENT_ACTIVITY_KINDS,
+  RSVP_ACTIVITY_KINDS,
+} from './types'
 import type { ActivityEntry, ActivityKind } from './types'
+import type { RsvpStatus } from '#/lib/rsvp/types'
 import type { VenueEvent } from '#/lib/events/types'
 
 // eventStatusNote owns the lexicon status-tail parse (and stays quiet for
@@ -55,31 +62,90 @@ export function deriveActivity(
   return { kind: 'updated', uri: next.uri, at }
 }
 
+// Classify an RSVP record for the activity log. Only going/interested are
+// news; notgoing (and anything else) returns null and the store removes any
+// members the actor previously held for the event. Ordered like 'added': by
+// the record's own createdAt, clamped to now so a claimed future timestamp
+// can't pin the feed, with an unparseable createdAt scoring as epoch so it
+// ages straight out.
+export function deriveRsvpActivity(
+  status: RsvpStatus,
+  uri: string,
+  actor: string,
+  createdAt: string,
+  nowMs: number,
+): ActivityEntry | null {
+  if (status !== 'going' && status !== 'interested') return null
+  const created = Date.parse(createdAt)
+  const atMs = Number.isFinite(created) ? Math.min(created, nowMs) : 0
+  return { kind: status, uri, actor, at: new Date(atMs).toISOString() }
+}
+
 export function activityScore(entry: ActivityEntry): number {
   const t = Date.parse(entry.at)
   return Number.isFinite(t) ? t : 0
 }
 
 // The zset member deliberately excludes the timestamp — the score carries
-// it. Identical (kind, uri) pairs then collapse via ZADD's re-score, so a
-// venue that edits one event across seven sweeps yields one 'updated'
-// entry at the newest time, not seven feed items. This also bounds the
-// cost of jetstream replays re-applying historical record versions over
-// newer indexed state: each re-fired transition re-scores its one member
-// (old news may resurface near the top after a cold replay, but never
-// multiplies).
+// it. Identical (kind, uri[, actor]) tuples then collapse via ZADD's
+// re-score, so a venue that edits one event across seven sweeps yields one
+// 'updated' entry at the newest time, not seven feed items. This also
+// bounds the cost of jetstream replays re-applying historical record
+// versions over newer indexed state: each re-fired transition re-scores its
+// one member (old news may resurface near the top after a cold replay, but
+// never multiplies). Social members carry the actor, so two people RSVPing
+// one event are two entries.
 export function activityMember(entry: ActivityEntry): string {
-  return JSON.stringify({ kind: entry.kind, uri: entry.uri })
+  return entry.actor
+    ? JSON.stringify({ kind: entry.kind, uri: entry.uri, actor: entry.actor })
+    : JSON.stringify({ kind: entry.kind, uri: entry.uri })
 }
 
-// Every member an event could have in the log — the removal set for event
-// deletion/eviction. Only possible because members are timestamp-free.
+// Every member one RSVP record could hold for one event — the removal set
+// for a status change, deletion, or retargeting. Deliberately only the
+// RSVP-derived kinds: an RSVP change must never clear an actor's other
+// social items (a future post or invite) about the same event. An actor
+// has at most one live RSVP record per event, so clearing both kinds
+// before re-adding the current one keeps a going→interested flip a move,
+// not a duplicate.
+export function rsvpMembersFor(actor: string, uri: string): string[] {
+  return RSVP_ACTIVITY_KINDS.map((kind) => JSON.stringify({ kind, uri, actor }))
+}
+
+// Every actor-less member an event could have in the event log — the
+// removal set for event deletion/eviction. Only possible because members
+// are timestamp-free. Social members carry unenumerable actors; the
+// removal paths find those with membersForUris over the (bounded) social
+// log instead.
 export function activityMembersForUri(uri: string): string[] {
-  return ACTIVITY_KINDS.map((kind) => JSON.stringify({ kind, uri }))
+  return EVENT_ACTIVITY_KINDS.map((kind) => JSON.stringify({ kind, uri }))
+}
+
+// Filter raw log members down to those about the given events, regardless
+// of kind or actor — the scan-side complement to activityMembersForUri for
+// members that can't be enumerated. Unparseable members don't match (the
+// read path drops them anyway).
+export function membersForUris(
+  members: readonly string[],
+  uris: ReadonlySet<string>,
+): string[] {
+  const out: string[] = []
+  for (const raw of members) {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (!isObject(parsed)) continue
+      if (typeof parsed.uri === 'string' && uris.has(parsed.uri)) out.push(raw)
+    } catch {
+      // skip
+    }
+  }
+  return out
 }
 
 // Inverse of activityMember + score; anything unparseable (hand edits,
-// schema drift) is dropped rather than crashing the feed.
+// schema drift) is dropped rather than crashing the feed. A social kind
+// without its actor is schema drift too — there is nobody to phrase the
+// item about.
 export function parseActivityEntry(
   raw: string,
   scoreMs: number,
@@ -87,7 +153,7 @@ export function parseActivityEntry(
   try {
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return null
-    const { kind, uri } = parsed as Record<string, unknown>
+    const { kind, uri, actor } = parsed as Record<string, unknown>
     if (typeof uri !== 'string' || !uri) return null
     if (
       typeof kind !== 'string' ||
@@ -95,8 +161,14 @@ export function parseActivityEntry(
     ) {
       return null
     }
+    const known = kind as ActivityKind
     const atMs = Number.isFinite(scoreMs) ? scoreMs : 0
-    return { kind: kind as ActivityKind, uri, at: new Date(atMs).toISOString() }
+    const at = new Date(atMs).toISOString()
+    if (ACTIVITY_CATEGORY[known] === 'social') {
+      if (typeof actor !== 'string' || !actor) return null
+      return { kind: known, uri, at, actor }
+    }
+    return { kind: known, uri, at }
   } catch {
     return null
   }

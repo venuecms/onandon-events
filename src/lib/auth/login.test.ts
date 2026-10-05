@@ -32,7 +32,7 @@ afterEach(() => {
 
 describe('startLogin', () => {
   it('returns the authorization url for a resolvable handle', async () => {
-    await expect(startLogin('alice.bsky.social', deps())).resolves.toEqual({
+    await expect(startLogin('alice.bsky.social', undefined, deps())).resolves.toEqual({
       ok: true,
       url: AUTHORIZE_URL.toString(),
     })
@@ -41,11 +41,27 @@ describe('startLogin', () => {
   it('rejects input that is not a handle or a DID', async () => {
     const authorize = vi.fn(async () => AUTHORIZE_URL)
 
-    await expect(startLogin('alice', deps({ authorize }))).resolves.toEqual({
+    await expect(startLogin('alice', undefined, deps({ authorize }))).resolves.toEqual({
       ok: false,
       error: 'invalid-handle',
     })
     expect(authorize).not.toHaveBeenCalled()
+  })
+
+  it('threads returnTo through as the OAuth state parameter', async () => {
+    const authorize = vi.fn(async () => AUTHORIZE_URL)
+
+    await startLogin('alice.bsky.social', '/welcome', deps({ authorize }))
+
+    expect(authorize).toHaveBeenCalledWith('alice.bsky.social', '/welcome')
+  })
+
+  it('sends no state when there is nowhere to return to', async () => {
+    const authorize = vi.fn(async () => AUTHORIZE_URL)
+
+    await startLogin('alice.bsky.social', undefined, deps({ authorize }))
+
+    expect(authorize).toHaveBeenCalledWith('alice.bsky.social', undefined)
   })
 
   it('does not resolve the handle at all when sign-in succeeds', async () => {
@@ -54,7 +70,7 @@ describe('startLogin', () => {
     const resolveHandle = vi.fn(async () => DID)
 
     await expect(
-      startLogin('alice.bsky.social', deps({ resolveHandle })),
+      startLogin('alice.bsky.social', undefined, deps({ resolveHandle })),
     ).resolves.toEqual({ ok: true, url: AUTHORIZE_URL.toString() })
     expect(resolveHandle).not.toHaveBeenCalled()
   })
@@ -70,7 +86,7 @@ describe('startLogin', () => {
       // authorize() throws for every handle, and the form accused the user
       // of a typo.
       await expect(
-        startLogin('alice.bsky.social', deps({ authorize: rejectsAtOurEnd })),
+        startLogin('alice.bsky.social', undefined, deps({ authorize: rejectsAtOurEnd })),
       ).resolves.toEqual({ ok: false, error: 'unavailable' })
     })
 
@@ -79,6 +95,7 @@ describe('startLogin', () => {
 
       await startLogin(
         'alice.bsky.social',
+        undefined,
         deps({ resolveHandle, authorize: rejectsAtOurEnd }),
       )
 
@@ -87,7 +104,7 @@ describe('startLogin', () => {
 
     it('reports a DID the same way', async () => {
       await expect(
-        startLogin(SOME_DID, deps({ authorize: rejectsAtOurEnd })),
+        startLogin(SOME_DID, undefined, deps({ authorize: rejectsAtOurEnd })),
       ).resolves.toEqual({ ok: false, error: 'unavailable' })
     })
   })
@@ -103,10 +120,11 @@ describe('startLogin', () => {
 
       await startLogin(
         ' @Alice.Bsky.Social ',
+        undefined,
         deps({ resolveHandle, authorize }),
       )
 
-      expect(authorize).toHaveBeenCalledWith('alice.bsky.social')
+      expect(authorize).toHaveBeenCalledWith('alice.bsky.social', undefined)
       expect(resolveHandle).toHaveBeenCalledWith(
         'alice.bsky.social',
         expect.anything(),
@@ -118,6 +136,7 @@ describe('startLogin', () => {
 
       await startLogin(
         'alice.bsky.social',
+        undefined,
         deps({ resolveHandle, authorize: rejectsAtIdentity }),
       )
 
@@ -130,6 +149,7 @@ describe('startLogin', () => {
       await expect(
         startLogin(
           'nope.example.com',
+          undefined,
           deps({
             resolveHandle: async () => null,
             authorize: rejectsAtIdentity,
@@ -143,7 +163,7 @@ describe('startLogin', () => {
       // still fails authorize()'s bi-directional check. Neither "check the
       // spelling" nor "try again in a moment" would ever come true.
       await expect(
-        startLogin('alice.bsky.social', deps({ authorize: rejectsAtIdentity })),
+        startLogin('alice.bsky.social', undefined, deps({ authorize: rejectsAtIdentity })),
       ).resolves.toEqual({ ok: false, error: 'start-failed' })
     })
 
@@ -151,7 +171,7 @@ describe('startLogin', () => {
       // The app never resolves a DID itself, so it cannot tell a DID that
       // does not exist from a host that refused.
       await expect(
-        startLogin(SOME_DID, deps({ authorize: rejectsAtIdentity })),
+        startLogin(SOME_DID, undefined, deps({ authorize: rejectsAtIdentity })),
       ).resolves.toEqual({ ok: false, error: 'start-failed' })
     })
 
@@ -159,6 +179,7 @@ describe('startLogin', () => {
       await expect(
         startLogin(
           'alice.bsky.social',
+          undefined,
           deps({
             resolveHandle: () => Promise.reject(new Error('dns unavailable')),
             authorize: rejectsAtIdentity,

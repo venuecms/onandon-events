@@ -4,7 +4,9 @@ import { BookmarkIcon, CalendarPlusIcon, UserCheckIcon } from 'lucide-react'
 import { ActivityFeed } from '#/components/activity-feed'
 import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
+import { SavedPicks, WelcomeNudge } from '#/components/onboarding'
 import { Button } from '#/components/ui/button'
+import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { fetchForYou } from '#/lib/curation/functions'
@@ -46,18 +48,12 @@ function ActivityColumn({
 }) {
   const [closed, setClosed] = useState<boolean | null>(null)
   useEffect(() => {
-    setClosed(window.localStorage.getItem(ACTIVITY_CLOSED_KEY) === '1')
+    setClosed(readPref(ACTIVITY_CLOSED_KEY) === '1')
   }, [])
 
   function setClosedPersisted(next: boolean) {
     setClosed(next)
-    try {
-      if (next) window.localStorage.setItem(ACTIVITY_CLOSED_KEY, '1')
-      else window.localStorage.removeItem(ACTIVITY_CLOSED_KEY)
-    } catch {
-      // Storage can be unavailable (private mode); the toggle still works
-      // for the session.
-    }
+    writePref(ACTIVITY_CLOSED_KEY, next ? '1' : null)
   }
 
   return (
@@ -119,7 +115,9 @@ function YourFeed() {
           event reminders.
         </p>
         <Button asChild className="rounded-full">
-          <Link to="/login">Sign in</Link>
+          <Link to="/login" search={{ returnTo: '/feed' }}>
+            Sign in
+          </Link>
         </Button>
       </section>
     )
@@ -127,6 +125,12 @@ function YourFeed() {
 
   return (
     <div className="flex flex-col gap-8">
+      {/* For You is the signed-in landing page, so the onboarding entry
+          point and the picks it produced must be reachable from here, not
+          only from All Events. */}
+      <WelcomeNudge />
+      <SavedPicks />
+
       <section className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <p className="text-sm text-muted-foreground">
           Events you saved and venues you follow.

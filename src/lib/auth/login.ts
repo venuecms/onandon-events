@@ -8,14 +8,20 @@ import { getOAuthClient } from '#/lib/auth/oauth'
 
 export interface LoginDeps {
   resolveHandle: HandleResolver['resolve']
-  authorize: (identifier: string) => Promise<URL>
+  // `state` is the sanitized returnTo path; the options-object shape the
+  // OAuth client wants stays confined to this adapter.
+  authorize: (identifier: string, state?: string) => Promise<URL>
 }
 
 function defaultDeps(): LoginDeps {
   return {
     resolveHandle: (handle, options) =>
       getHandleResolver().resolve(handle, options),
-    authorize: (identifier) => getOAuthClient().authorize(identifier),
+    authorize: (identifier, state) =>
+      getOAuthClient().authorize(
+        identifier,
+        state === undefined ? undefined : { state },
+      ),
   }
 }
 
@@ -56,6 +62,9 @@ const RESOLVE_TIMEOUT_MS = 5000
  */
 export async function startLogin(
   raw: string,
+  // Already-sanitized app-internal path (see sanitizeReturnTo); rides the
+  // OAuth state parameter so the callback knows where to land the viewer.
+  returnTo?: string,
   deps: LoginDeps = defaultDeps(),
 ): Promise<StartLoginResult> {
   const identifier = normalizeLoginInput(raw)
@@ -64,7 +73,7 @@ export async function startLogin(
   }
 
   try {
-    const url = await deps.authorize(identifier)
+    const url = await deps.authorize(identifier, returnTo)
     return { ok: true, url: url.toString() }
   } catch (error) {
     console.error('atproto authorize failed', identifier, error)

@@ -26,9 +26,20 @@ type CursorKey = {
 // pages can neither skip nor duplicate on account of the clock.
 export type FeedCursor = CursorKey & { nowMs: number }
 
+// The (t, uri) half of a sort key — everything needed to order an event in
+// the feed without its payload. The store's feed-order index stores exactly
+// this, which is what lets a page be sliced before any event body is read.
+export type FeedKey = {
+  t: number
+  uri: string
+}
+
+function keyOf(k: FeedKey, nowMs: number): CursorKey {
+  return { bucket: k.t >= nowMs ? 0 : 1, t: k.t, uri: k.uri }
+}
+
 function sortKey(e: VenueEvent, nowMs: number): CursorKey {
-  const t = startInstantMs(e.startsAt)
-  return { bucket: t >= nowMs ? 0 : 1, t, uri: e.uri }
+  return keyOf({ t: startInstantMs(e.startsAt), uri: e.uri }, nowMs)
 }
 
 function compareKeys(a: CursorKey, b: CursorKey): number {
@@ -65,6 +76,14 @@ export function encodeCursor(cursor: FeedCursor): string {
 
 // Returns null for anything that doesn't parse — an unknown version or a
 // mangled cursor degrades to the first page instead of throwing.
+//
+// The bucket is *derived* from (t, nowMs), not taken from the wire. Cursors
+// come back from the client, so a hand-edited one could otherwise carry a
+// bucket that contradicts its own timestamp — and the store's keyset walk
+// turns that into a score range starting in the wrong bucket, serving past
+// events as upcoming. The wire field is still required and validated, so the
+// format stays stable and a garbled cursor is still rejected rather than
+// quietly reinterpreted; it just cannot outvote the timestamp it travels with.
 export function decodeCursor(
   cursor: string | undefined | null,
 ): FeedCursor | null {
@@ -78,7 +97,7 @@ export function decodeCursor(
   if (decodedT === null) return null
   const uri = uriParts.join('|')
   if (!uri) return null
-  return { nowMs, bucket: bucket === '0' ? 0 : 1, t: decodedT, uri }
+  return { nowMs, ...keyOf({ t: decodedT, uri }, nowMs) }
 }
 
 // One clamp for every user-supplied limit: falls back on absent/zero/NaN,
@@ -113,9 +132,65 @@ export function paginateEvents(
   const hasMore = from + limit < sorted.length
   return {
     events,
-    nextCursor: hasMore
-      ? encodeCursor({ nowMs, ...sortKey(events[events.length - 1], nowMs) })
-      : null,
+    nextCursor: hasMore ? feedCursorOf(events[events.length - 1], nowMs) : null,
+  }
+}
+
+// Score domain of the store's feed-order index. An undated event sorts last
+// among the upcoming ones (t = +Infinity above), but a sorted-set score has
+// to round-trip as a finite double through redis and its clients, so those
+// events are indexed at a sentinel beyond any representable event time
+// instead. Nothing real can collide with it, though the margin is narrower
+// than it looks: the largest timestamp a JavaScript Date can hold is 8.64e15
+// ms, only ~4% below MAX_SAFE_INTEGER. Strictly below is all the ordering
+// needs, and it is pinned by a test — but this is not a sentinel with room to
+// spare, so don't derive a second one by adding to it.
+export const UNDATED_SCORE = Number.MAX_SAFE_INTEGER
+
+export function feedScore(startsAt: string | undefined): number {
+  const t = startInstantMs(startsAt)
+  return t === Number.POSITIVE_INFINITY ? UNDATED_SCORE : t
+}
+
+// Inverse of feedScore: index scores come back as the sentinel, the sort
+// works in the +Infinity domain. `>=` rather than `===` so a score written
+// by an older build (or nudged by a float round trip) still reads as undated
+// instead of sorting as a date 285,000 years from now.
+export function feedScoreToT(score: number): number {
+  return score >= UNDATED_SCORE ? Number.POSITIVE_INFINITY : score
+}
+
+// The cursor that addresses a feed position — what a page hands back so the
+// next one resumes immediately after it. Taken from a sort key rather than an
+// event on purpose: a page whose payloads vanished between the index read and
+// the hydration still has to hand back somewhere to resume from, or the
+// infinite scroll stops with candidates still to come.
+export function cursorOfFeedKey(key: FeedKey, nowMs: number): string {
+  return encodeCursor({ nowMs, ...keyOf(key, nowMs) })
+}
+
+export function feedCursorOf(event: VenueEvent, nowMs: number): string {
+  return encodeCursor({ nowMs, ...sortKey(event, nowMs) })
+}
+
+// Keyset slice over sort keys instead of events: order the candidates, skip
+// everything at or before the cursor, and return the window so the caller
+// fetches only those payloads. Same semantics as paginateEvents (which needs
+// the events themselves, because it also *returns* them) — one more key than
+// the page is inspected so `hasMore` costs no extra count.
+export function sliceFeedKeys(
+  keys: Array<FeedKey>,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): { keys: FeedKey[]; hasMore: boolean } {
+  const after = decodeCursor(opts.cursor)
+  const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
+  const sorted = keys.map((k) => keyOf(k, nowMs)).sort(compareKeys)
+  const from = after ? sorted.findIndex((k) => compareKeys(k, after) > 0) : 0
+  if (from === -1) return { keys: [], hasMore: false }
+  return {
+    keys: sorted.slice(from, from + limit).map((k) => ({ t: k.t, uri: k.uri })),
+    hasMore: from + limit < sorted.length,
   }
 }
 

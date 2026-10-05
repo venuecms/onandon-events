@@ -291,3 +291,36 @@ describe('searchEvents (memory path)', () => {
     expect(await store.searchEvents({ q: '' })).toHaveLength(2)
   })
 })
+
+describe('didsWithEvents', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    vi.stubEnv('REDIS_URL', 'redis://fake')
+    const fake = new FakeRedis()
+    const g = globalThis as Record<string, unknown>
+    delete g['__venue_events_memory_store__']
+    g['__venue_events_redis_client__'] = Promise.resolve(fake)
+    store = await import('./store')
+  })
+
+  it('answers publisher existence from the order index URIs alone', async () => {
+    const other = makeEvent({
+      rkey: 'other',
+      did: 'did:plc:other',
+      uri: 'at://did:plc:other/community.lexicon.calendar.event/other',
+    })
+    await store.upsertEvent(berlin)
+    await store.upsertEvent(other)
+    expect(
+      await store.didsWithEvents([
+        'did:plc:test',
+        'did:plc:other',
+        'did:plc:nobody',
+      ]),
+    ).toEqual(new Set(['did:plc:test', 'did:plc:other']))
+    // A DID that merely prefixes another must not match: the authority
+    // segment is terminated by the slash.
+    expect(await store.didsWithEvents(['did:plc:tes'])).toEqual(new Set())
+    expect(await store.didsWithEvents([])).toEqual(new Set())
+  })
+})

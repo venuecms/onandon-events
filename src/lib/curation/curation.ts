@@ -158,24 +158,47 @@ export async function setVenueFollowed(
   following: boolean,
   now: Date = new Date(),
 ): Promise<void> {
+  // The follow branch is the batch of one, so "create only when no record
+  // exists" lives in exactly one place.
+  if (following) return followVenues(session, [venueDid], now)
+  // Every match is deleted: two devices following concurrently each write a
+  // record, and an unfollow that removes only one leaves the venue stuck in
+  // the feed until the viewer unfollows once per duplicate.
   const existing = await matchingRkeys(
     session,
     FOLLOW_COLLECTION,
     (subject) => subject === venueDid,
   )
-  if (following) {
-    if (existing.length === 0) {
-      await session.createRecord({
-        collection: FOLLOW_COLLECTION,
-        record: buildFollowRecord(venueDid, now.toISOString()),
-      })
-    }
-    return
-  }
-  // Every match is deleted: two devices following concurrently each write a
-  // record, and an unfollow that removes only one leaves the venue stuck in
-  // the feed until the viewer unfollows once per duplicate.
   await deleteAll(session, FOLLOW_COLLECTION, existing)
+}
+
+// Follow several venues with one collection scan: setVenueFollowed per DID
+// would walk the viewer's whole follow collection once per venue,
+// concurrently — a starter pack's five follows racing hundreds of redundant
+// listRecords calls into the PDS. Idempotent the same way: only DIDs without
+// an existing follow record get one created. Hand-rolled over subjectEntries
+// rather than listSubjects because the scan can stop at the page where the
+// last wanted DID turns out to be already followed.
+export async function followVenues(
+  session: AtprotoSession,
+  venueDids: string[],
+  now: Date = new Date(),
+): Promise<void> {
+  const wanted = new Set(venueDids)
+  if (wanted.size === 0) return
+  for await (const entry of subjectEntries(session, FOLLOW_COLLECTION)) {
+    wanted.delete(entry.subject)
+    if (wanted.size === 0) return
+  }
+  const createdAt = now.toISOString()
+  await Promise.all(
+    [...wanted].map((did) =>
+      session.createRecord({
+        collection: FOLLOW_COLLECTION,
+        record: buildFollowRecord(did, createdAt),
+      }),
+    ),
+  )
 }
 
 async function listSubjects(

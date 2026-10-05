@@ -1,7 +1,8 @@
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { logout } from '#/lib/auth/functions'
+import { clearSavedPicks } from '#/lib/onboarding/first-run'
 import type { SessionUser } from '#/lib/auth/app-session'
 
 // Shell nav per App View v0: brand word on the left, flat tab row, account
@@ -22,6 +23,13 @@ function AccountMenu({ user }: { user: SessionUser }) {
   async function handleSignOut() {
     try {
       await logout()
+      // The device-local discovery picks belong to the account that just
+      // left (they were saved to it from /welcome); the next viewer on a
+      // shared browser must not inherit them — or upload them to their own
+      // account. Only after a successful logout: a failed one leaves the
+      // viewer signed in, and wiping their picks then would lose state for
+      // nothing.
+      clearSavedPicks()
     } catch (error) {
       console.error('sign out failed', error)
     } finally {
@@ -59,6 +67,12 @@ function AccountMenu({ user }: { user: SessionUser }) {
 }
 
 export function SiteHeader({ user }: { user: SessionUser | null }) {
+  // Signing in from anywhere should land the viewer back where they were —
+  // the same returnTo the onboarding flow uses. The login page's sanitizer
+  // drops unusable values (including /login itself, which would loop).
+  const returnTo = useRouterState({
+    select: (state) => state.location.href,
+  })
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-8 px-4 sm:px-6">
@@ -115,7 +129,9 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
               className="rounded-full"
               asChild
             >
-              <Link to="/login">Sign in</Link>
+              <Link to="/login" search={{ returnTo }}>
+                Sign in
+              </Link>
             </Button>
           )}
         </div>

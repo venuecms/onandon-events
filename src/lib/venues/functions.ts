@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
 import { isVenueFollowed } from '#/lib/curation/curation'
 import { isObject } from '#/lib/utils'
@@ -116,7 +117,13 @@ export const fetchVenuePage = createServerFn({ method: 'GET' })
 export const fetchVenueLabel = createServerFn({ method: 'GET' })
   .validator(toVenueRef)
   .handler(async ({ data }): Promise<{ label: string | null }> => {
-    return { label: await loadVenueLabel(data.did) }
+    const label = await loadVenueLabel(data.did)
+    // Public and session-free, unlike fetchVenuePage, which carries viewer
+    // state and therefore must not be cached. The resolved identity of a repo
+    // changes rarely, so the edge can answer repeats; an unresolved label
+    // stays dynamic.
+    if (label) cachePublicly()
+    return { label }
   })
 
 export const submitVenueClaim = createServerFn({ method: 'POST' })

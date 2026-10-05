@@ -1,16 +1,21 @@
 import { createServerFn } from '@tanstack/react-start'
+import { cachePublicly } from '#/lib/http/public-cache'
 import { cleanParam, numberParam } from '#/lib/search'
 import {
   FACET_KINDS,
   collectFacetOptions,
-  collectModes,
   filterEvents,
   toEventFilters,
 } from './filter'
-import { searchStoredEvents } from './jetstream'
+import { ensureFresh, sortedStoredEvents } from './jetstream'
 import { lookupEvent, toEventRef } from './lookup'
 import { clampLimit, decodeCursor, paginateEvents } from './page'
-import { countEvents, facetCandidateEvents } from './store'
+import {
+  countEvents,
+  facetCandidateEvents,
+  loadFeedPage,
+  loadModes,
+} from './store'
 import type { FacetKind, FacetOption } from './filter'
 import type { EventFilters, VenueEvent } from './types'
 
@@ -31,6 +36,14 @@ export type EventsPayload = {
   modes?: string[]
 }
 
+// The first page's summary fields. Independent of each other and of the page,
+// so they share one round trip; and shared by both read paths, so the mode
+// picker's options do not depend on which one served the request.
+async function summaryFields(): Promise<{ total: number; modes: string[] }> {
+  const [total, modes] = await Promise.all([countEvents(), loadModes()])
+  return { total, modes }
+}
+
 function toEventsRequest(data: Record<string, unknown>): EventsRequest {
   return {
     ...toEventFilters(data),
@@ -49,29 +62,77 @@ export const fetchEvents = createServerFn({ method: 'GET' })
     // consistent — an event whose start time passes mid-session can't flip
     // buckets between pages and duplicate or get skipped.
     const now = decodeCursor(cursor)?.nowMs ?? Date.now()
-    // The store narrows by text/tag first (prefix index in redis) and returns
-    // the canonical feed order; the residual filters (geo, mode, artist,
-    // location) run in memory and preserve it. The keyset cursor then slices
-    // one page out of the filtered feed, so a client never ships more than
-    // `limit` events per request no matter how large the match set is.
-    const matched = await searchStoredEvents(filters, now)
+    // Once, around both paths: a decline from the index path is followed by
+    // the scan below, and neither should re-pay the freshness check.
+    await ensureFresh()
+    // Preferred path: slice the page out of the store's indexes and read only
+    // the payloads it returns. It declines (null) whatever it cannot answer
+    // exactly — payload-dependent filters, an index mid-backfill — and the
+    // scan below is the fallback for those.
+    const fast = await loadFeedPage(filters, { cursor, limit }, now)
+    if (fast) {
+      // An empty store is not an answer worth keeping: on a fresh deploy
+      // ingestion may be seconds away (ensureFresh stands down while the cron
+      // holds the lease), and pinning "0 events" at the edge would outlast it
+      // by the whole window. A merely empty *result* — filters that match
+      // nothing against a populated store — is a real answer and caches.
+      if (fast.total > 0) cachePublicly()
+      if (cursor) {
+        return {
+          events: fast.events,
+          nextCursor: fast.nextCursor,
+          matched: fast.matched,
+        }
+      }
+      return {
+        events: fast.events,
+        nextCursor: fast.nextCursor,
+        matched: fast.matched,
+        total: fast.total,
+        modes: fast.modes,
+      }
+    }
+    // Fallback: the store narrows by text/tag first (prefix index in redis)
+    // and returns the canonical feed order; the residual filters (geo, mode,
+    // artist, location) run in memory and preserve it. The keyset cursor then
+    // slices one page out of the filtered feed, so a client never ships more
+    // than `limit` events per request no matter how large the match set is —
+    // but unlike the fast path above, every candidate's payload is read to
+    // get there.
+    const matched = await sortedStoredEvents(filters, now)
     const filtered = filterEvents(matched, filters)
     const page = paginateEvents(filtered, { cursor, limit }, now)
     if (cursor) {
+      // Cacheability is about the store, not the result: an empty result is a
+      // real answer, while an empty store is one that ingestion may fill
+      // seconds from now. A page with events already proves the store is
+      // populated, so the extra probe is only paid when it is empty — and
+      // that is the case most worth caching, because a text query matching
+      // nothing is exactly what sends searchEventsByText through a full store
+      // read on every request.
+      if (page.events.length > 0 || (await countEvents()) > 0) cachePublicly()
       return {
         events: page.events,
         nextCursor: page.nextCursor,
         matched: filtered.length,
       }
     }
+    // Global store count and mode options, both read from the store rather
+    // than derived from `matched`. The index path cannot derive them (that is
+    // the point — it never reads the whole match set), so deriving them here
+    // would make the same request answer with a different mode list depending
+    // on which path served it. Same answer either way now.
+    //
+    // Awaited before the header is set, not after: a redis blip in this read
+    // throws, and an error response already carrying s-maxage is the one thing
+    // cachePublicly's contract forbids.
+    const summary = await summaryFields()
+    if (summary.total > 0) cachePublicly()
     return {
       events: page.events,
       nextCursor: page.nextCursor,
       matched: filtered.length,
-      // Global store count (cheap zCard) and the mode picker's options (few
-      // by nature — high-cardinality facets go through fetchFacetOptions).
-      total: await countEvents(),
-      modes: collectModes(matched),
+      ...summary,
     }
   })
 
@@ -111,11 +172,27 @@ export const fetchFacetOptions = createServerFn({ method: 'GET' })
   .validator(toFacetRequest)
   .handler(async ({ data }): Promise<FacetOption[]> => {
     const candidates = await facetCandidateEvents(data.q, FACET_SCAN_CAP)
-    return collectFacetOptions(candidates, data.facet, data.q, data.limit)
+    const options = collectFacetOptions(
+      candidates,
+      data.facet,
+      data.q,
+      data.limit,
+    )
+    // No options means either a cold store or a query that matches nothing,
+    // and this endpoint cannot tell them apart — the type-ahead's candidate
+    // set is capped, so an empty result is not evidence the store is empty.
+    // Caching it would pin dead filter pickers at the edge, so it stays
+    // dynamic.
+    if (options.length > 0) cachePublicly()
+    return options
   })
 
 export const fetchEvent = createServerFn({ method: 'GET' })
   .validator(toEventRef)
   .handler(async ({ data }): Promise<VenueEvent | null> => {
-    return lookupEvent(data.did, data.rkey)
+    const event = await lookupEvent(data.did, data.rkey)
+    // A miss stays dynamic: an event that lands moments later must not be
+    // answered 404 from the edge for the rest of the window.
+    if (event) cachePublicly()
+    return event
   })

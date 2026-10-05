@@ -9,6 +9,7 @@ import {
   eventCollections,
   extrasTargetUris,
   ingestCutoffMs,
+  parseAtUri,
   toArtists,
   toEvent,
   withinIngestHorizon,
@@ -22,11 +23,13 @@ import {
   countEvents,
   deleteEvent,
   deleteExtras,
+  deleteRsvpActivity,
   deleteVenuePresence,
   getMeta,
   isIngestLeaseHeld,
   loadAllEvents,
   loadEventsByDid,
+  rebuildFeedIndex,
   releaseIngestLease,
   searchEvents,
   setMeta,
@@ -34,11 +37,16 @@ import {
   trimStore,
   upsertEvent,
   upsertExtras,
+  upsertRsvpActivity,
 } from './store'
 import {
   VENUE_PROFILE_COLLECTION,
   VENUE_PROFILE_RKEY,
 } from '#/lib/venues/types'
+import { RSVP_COLLECTION } from '#/lib/rsvp/types'
+import { parseRsvpStatus } from '#/lib/rsvp/rsvp'
+import { isObject } from '#/lib/utils'
+import type { RsvpActivityUpsert } from './store'
 
 const COLLECTIONS = eventCollections()
 const COLLECTION_SET = new Set(COLLECTIONS)
@@ -175,6 +183,8 @@ export type CommitWriters = {
   deleteExtras: typeof deleteExtras
   setVenuePresence: typeof setVenuePresence
   deleteVenuePresence: typeof deleteVenuePresence
+  upsertRsvpActivity: typeof upsertRsvpActivity
+  deleteRsvpActivity: typeof deleteRsvpActivity
   rememberRepo: (did: string) => void
 }
 
@@ -185,7 +195,38 @@ const storeWriters: CommitWriters = {
   deleteExtras,
   setVenuePresence,
   deleteVenuePresence,
+  upsertRsvpActivity,
+  deleteRsvpActivity,
   rememberRepo,
+}
+
+// Map a firehose RSVP commit onto the store write, or null when it can't
+// feed the log: no parseable status (parseRsvpStatus shares the liberal
+// read the viewer path uses), or a subject outside the configured event
+// collections (RSVPs can reference any record; only calendar events are
+// ever indexed here).
+export function toRsvpUpsert(
+  did: string,
+  rkey: string,
+  record: Record<string, unknown>,
+  collections: ReadonlySet<string>,
+): RsvpActivityUpsert | null {
+  const status = parseRsvpStatus(record.status)
+  if (!status) return null
+  const subject = record.subject
+  const ref =
+    isObject(subject) && typeof subject.uri === 'string'
+      ? parseAtUri(subject.uri)
+      : null
+  if (!ref || !collections.has(ref.collection)) return null
+  const createdAt = typeof record.createdAt === 'string' ? record.createdAt : ''
+  return {
+    actor: did,
+    rkey,
+    uri: atUri(ref.did, ref.collection, ref.rkey),
+    status,
+    createdAt,
+  }
 }
 
 // Map a single jetstream message onto the event store: calendar-event
@@ -217,6 +258,26 @@ export function applyCommit(
       return writers.setVenuePresence(msg.did, JSON.stringify(c.record ?? {}))
     }
     return null
+  }
+
+  // RSVPs feed the activity log only. The actor is a user, not an event
+  // repo, so no rememberRepo: backfill walking RSVP-only repos would find
+  // no events, and the log is news — the replay window is its backfill.
+  if (c.collection === RSVP_COLLECTION) {
+    if (c.operation === 'delete') {
+      return writers.deleteRsvpActivity(msg.did, c.rkey)
+    }
+    if (c.operation !== 'create' && c.operation !== 'update') return null
+    const rsvp = toRsvpUpsert(msg.did, c.rkey, c.record ?? {}, collections)
+    if (!rsvp) {
+      // A record this parse can't use still expresses the actor's latest
+      // intent — an update retargeted off an event, or a status token from
+      // a newer lexicon. Clear whatever the old version put in the log
+      // rather than leaving a stale "going" item; with nothing stored this
+      // is a no-op.
+      return writers.deleteRsvpActivity(msg.did, c.rkey)
+    }
+    return writers.upsertRsvpActivity(rsvp)
   }
 
   const isExtras = c.collection === EXTRAS_COLLECTION
@@ -315,7 +376,12 @@ async function awaitWithBudget(
 }
 
 function buildUrl(cursorUs: number): string {
-  const params = [...COLLECTIONS, EXTRAS_COLLECTION, VENUE_PROFILE_COLLECTION]
+  const params = [
+    ...COLLECTIONS,
+    EXTRAS_COLLECTION,
+    VENUE_PROFILE_COLLECTION,
+    RSVP_COLLECTION,
+  ]
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
     .join('&')
   return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`
@@ -474,6 +540,7 @@ export type IngestFailures = {
   replay?: string
   backfill?: string
   trim?: string
+  feedIndex?: string
 }
 
 function reason(err: unknown): string {
@@ -484,6 +551,7 @@ export async function ingestThenTrim(
   backfillFn: () => Promise<void>,
   replayFn: () => Promise<void> = replay,
   trimFn: () => Promise<void> = trimStore,
+  feedIndexFn: () => Promise<number> = rebuildFeedIndex,
 ): Promise<IngestFailures> {
   const failed: IngestFailures = {}
   await replayFn().catch((err: unknown) => {
@@ -494,6 +562,15 @@ export async function ingestThenTrim(
   })
   await trimFn().catch((err: unknown) => {
     failed.trim = reason(err)
+  })
+  // Last, and inside the lease: the feed-order index is derived from the
+  // event payloads, so backfilling it has to see the state the writers and
+  // the trim leave behind — a pass that ran first would re-index members the
+  // trim then evicts, and one that ran outside the lease could race a
+  // concurrent removal. It is a no-op once the index is whole (every write
+  // maintains it inline), so this costs nothing on a steady-state run.
+  await feedIndexFn().catch((err: unknown) => {
+    failed.feedIndex = reason(err)
   })
   return failed
 }
@@ -571,13 +648,13 @@ export async function getAllEvents(): Promise<VenueEvent[]> {
   return sortForFeed(events)
 }
 
-// Store-side narrowing (text prefix index / tag set) with the same freshness
-// guarantee as getAllEvents; residual filters still run in filterEvents.
-export async function searchStoredEvents(
+// Store-side narrowing (text prefix index / tag set) in canonical feed order;
+// residual filters still run in filterEvents. No freshness check — see
+// storedFeedPage, whose caller owns that for both paths.
+export async function sortedStoredEvents(
   filters: EventFilters,
   nowMs?: number,
 ): Promise<VenueEvent[]> {
-  await ensureFresh()
   const events = await searchEvents(filters)
   return sortForFeed(events, nowMs)
 }

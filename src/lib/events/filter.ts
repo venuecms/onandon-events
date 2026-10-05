@@ -69,6 +69,24 @@ export function effectiveRadiusKm(f: EventFilters): number {
   return f.radius && f.radius > 0 ? f.radius : DEFAULT_RADIUS_KM
 }
 
+// 'all' is the pickers' clear-the-filter sentinel; filterEvents ignores it,
+// so a caller deciding whether a filter is active has to as well.
+function active(value: string | undefined): boolean {
+  return Boolean(value && value !== 'all')
+}
+
+// Whether the store can answer these filters from its own indexes alone.
+// `q` and `tag` narrow through the token-prefix and tag sets, so a page of
+// matches can be sliced before any payload is read. The rest (mode, artist,
+// location, and the geo pair) are only decidable by looking at an event, so
+// a request carrying one has to fall back to loading the candidates and
+// filtering them in memory. `city` is excluded on purpose: it is the label
+// that travels with lat/lng for display and filterEvents never reads it.
+export function isIndexOnlyFilter(f: EventFilters): boolean {
+  if (active(f.mode) || active(f.artist) || active(f.location)) return false
+  return f.lat === undefined || f.lng === undefined
+}
+
 export function haversineKm(
   lat1: number,
   lng1: number,
@@ -171,6 +189,29 @@ export function coordParam(n: number): number {
   return Number(n.toFixed(4))
 }
 
+// The one answer to "can these coordinates be used as a location": inside
+// WGS84 bounds (maplibre throws outside them) and not the 0,0
+// missing-coordinate sentinel, whose plot drags a viewport into the
+// Atlantic. Shared by the map's plotting gate and the saved-region parser
+// so the two can't disagree about what a usable point is.
+export function usableCoords(lat: number, lng: number): boolean {
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return false
+  return !(lat === 0 && lng === 0)
+}
+
+// The geo filter triple exactly as the filter bar writes it, shared with the
+// welcome screen's region step so every surface that seeds a location into
+// the URL produces the same params. `city` is the display label travelling
+// with the coordinates; omitted (geolocation has no name), the explicit
+// undefined clears any stale label on merge.
+export function geoFilterPatch(
+  lat: number,
+  lng: number,
+  city?: string,
+): { lat: number; lng: number; city: string | undefined } {
+  return { lat: coordParam(lat), lng: coordParam(lng), city }
+}
+
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 
 // Cities with coordinates, aggregated across events: an event's locality and
@@ -200,14 +241,6 @@ function collectCities(events: VenueEvent[]): Map<string, CityAgg> {
     }
   }
   return cityAgg
-}
-
-export function collectModes(events: VenueEvent[]): string[] {
-  const modes = new Set<string>()
-  for (const e of events) {
-    if (e.mode) modes.add(e.mode)
-  }
-  return [...modes].sort()
 }
 
 // Same as-you-type semantics as event search (tokensMatchPrefixes), applied

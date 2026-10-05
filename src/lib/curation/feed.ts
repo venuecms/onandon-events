@@ -1,4 +1,9 @@
-import { parseAtUri, startInstantMs } from '#/lib/events/parse'
+import {
+  atUri,
+  eventCollections,
+  parseAtUri,
+  startInstantMs,
+} from '#/lib/events/parse'
 import type { VenueEvent } from '#/lib/events/types'
 
 export type FeedReason = 'saved' | 'following'
@@ -11,6 +16,35 @@ export type FeedEvent = {
 // Dids and rkeys cannot contain '/', so this join is unambiguous.
 function refKey(did: string, rkey: string): string {
   return `${did}/${rkey}`
+}
+
+// The store URIs a set of bookmark subjects could be indexed under, so the
+// feed can point-read exactly its own candidates instead of scanning the
+// index. composeFeed matches bookmarks by (did, rkey) and the collection is
+// not recoverable from a subject alone, so each ingested collection gets a
+// candidate — the same fan-out lookupEvent uses for a single event. Subjects
+// that are not record references (another app's bookmarks) contribute
+// nothing, exactly as they match nothing in composeFeed.
+//
+// Bounded by eventCollections(), which is the one behavioural difference from
+// the whole-index scan this replaced: a bookmark of an event indexed under a
+// collection this deployment no longer ingests resolves to no candidate, where
+// the scan still matched it by (did, rkey). That needs JETSTREAM_COLLECTIONS
+// to have been narrowed after ingestion, and such events stop being refreshed
+// and age out of the store within the ingest horizon anyway — so the window is
+// narrow and closing. The alternative, a per-repo read for every unresolved
+// bookmark, would pull an aggregator's entire history on every load for a
+// bookmark of a since-deleted event.
+export function savedCandidateUris(savedUris: Iterable<string>): string[] {
+  const out = new Set<string>()
+  for (const uri of savedUris) {
+    const ref = parseAtUri(uri)
+    if (!ref) continue
+    for (const collection of eventCollections()) {
+      out.add(atUri(ref.did, collection, ref.rkey))
+    }
+  }
+  return [...out]
 }
 
 // Your feed = events the viewer saved ∪ events from venues they follow,

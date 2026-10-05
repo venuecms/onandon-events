@@ -1,6 +1,6 @@
 import '@tanstack/react-start/server-only'
-import { getVenuePresence } from '#/lib/events/store'
-import { getEventsByDid } from '#/lib/events/jetstream'
+import { didsWithEvents, getVenuePresence } from '#/lib/events/store'
+import { ensureFresh } from '#/lib/events/jetstream'
 import { presenceFromRecord } from './profile'
 import type { VenuePresence } from './types'
 
@@ -21,11 +21,23 @@ export async function loadVenuePresence(
   }
 }
 
-// The single "is this a venue this app knows" predicate: it claimed a
-// presence here, or it published events we indexed. Presence first — one
-// mirror read settles the claimed case without touching the event index.
+// The single "is this a venue this app knows" rule: it claimed a presence
+// here, or it published events we indexed. One body for any batch size, so
+// the single-DID follow gate and the pack follow gate cannot diverge.
+// Presence first — the mirror reads settle the claimed case without touching
+// the event index, and the index is then scanned once for whatever remains.
+export async function knownVenueDids(dids: string[]): Promise<Set<string>> {
+  const unique = [...new Set(dids)]
+  const presences = await Promise.all(unique.map((d) => loadVenuePresence(d)))
+  const known = new Set(unique.filter((_, i) => presences[i] !== null))
+  const residue = unique.filter((d) => !known.has(d))
+  if (residue.length > 0) {
+    await ensureFresh()
+    for (const did of await didsWithEvents(residue)) known.add(did)
+  }
+  return known
+}
+
 export async function isKnownVenue(did: string): Promise<boolean> {
-  if (await loadVenuePresence(did)) return true
-  const events = await getEventsByDid(did)
-  return events.length > 0
+  return (await knownVenueDids([did])).has(did)
 }

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_RADIUS_KM,
   collectFacetOptions,
-  collectModes,
   effectiveRadiusKm,
   filterEvents,
   hasActiveFilters,
   hasFilterParams,
+  isIndexOnlyFilter,
   toEventFilters,
 } from './filter'
 import type { VenueEvent } from './types'
@@ -221,12 +221,6 @@ describe('collectFacetOptions', () => {
   })
 })
 
-describe('collectModes', () => {
-  it('collects the distinct modes', () => {
-    expect(collectModes(all)).toEqual(['virtual'])
-  })
-})
-
 describe('toEventFilters', () => {
   it('passes through trimmed string params', () => {
     expect(
@@ -327,5 +321,43 @@ describe('hasFilterParams', () => {
     expect(hasFilterParams(toEventFilters({ lat: 52.5 }))).toBe(true)
     expect(hasFilterParams(toEventFilters({ lng: 13.4 }))).toBe(true)
     expect(hasFilterParams(toEventFilters({ radius: 250 }))).toBe(true)
+  })
+})
+
+describe('isIndexOnlyFilter', () => {
+  it('accepts the filters the store can narrow by itself', () => {
+    // No filters, and the two the store has indexes for.
+    expect(isIndexOnlyFilter({})).toBe(true)
+    expect(isIndexOnlyFilter({ q: 'techno' })).toBe(true)
+    expect(isIndexOnlyFilter({ tag: 'ambient' })).toBe(true)
+    expect(isIndexOnlyFilter({ q: 'techno', tag: 'ambient' })).toBe(true)
+  })
+
+  it('rejects the filters only an event payload can decide', () => {
+    expect(isIndexOnlyFilter({ mode: 'inperson' })).toBe(false)
+    expect(isIndexOnlyFilter({ artist: 'Kali Malone' })).toBe(false)
+    expect(isIndexOnlyFilter({ location: 'Berlin' })).toBe(false)
+    expect(isIndexOnlyFilter({ lat: 52.52, lng: 13.405 })).toBe(false)
+  })
+
+  it("treats the pickers' clear sentinel as no filter, like filterEvents", () => {
+    for (const f of [{ mode: 'all' }, { artist: 'all' }, { location: 'all' }]) {
+      expect(filterEvents([], f)).toEqual([])
+      expect(isIndexOnlyFilter(f)).toBe(true)
+    }
+  })
+
+  it('ignores city, which labels the geo filter rather than narrowing', () => {
+    // filterEvents never reads city — only the lat/lng pair it travels with.
+    expect(isIndexOnlyFilter({ city: 'Berlin' })).toBe(true)
+    expect(
+      isIndexOnlyFilter({ city: 'Berlin', lat: 52.52, lng: 13.4 }),
+    ).toBe(false)
+  })
+
+  it('treats a half-specified geo pair as no filter, like filterEvents', () => {
+    // One coordinate alone cannot filter (and unparseable params never get
+    // this far — toEventFilters drops them), so the index path is correct.
+    expect(isIndexOnlyFilter({ lat: 52.52 })).toBe(true)
   })
 })

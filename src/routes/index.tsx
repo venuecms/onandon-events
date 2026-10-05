@@ -1,13 +1,24 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  redirect,
+  useNavigate,
+  useRouter,
+} from '@tanstack/react-router'
+import { hasSessionCookie } from '#/lib/auth/functions'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
+import { InterestChips, WelcomeNudge } from '#/components/onboarding'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
-import { hasActiveFilters, toEventFilters } from '#/lib/events/filter'
+import {
+  hasActiveFilters,
+  hasFilterParams,
+  toEventFilters,
+} from '#/lib/events/filter'
 import { dedupeByUri } from '#/lib/events/page'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -17,6 +28,21 @@ export const Route = createFileRoute('/')({
   // toEventFilters is the single normalizer for filter params; it runs on
   // every navigation, so apply() below can patch the search object raw.
   validateSearch: toEventFilters,
+  // For You is the landing page for a signed-in viewer, not All Events —
+  // but only on the initial page load (SSR), and only for the bare URL:
+  // any search param (even a non-narrowing one like a lone radius) is a
+  // deliberate destination, and client-side navigations are the viewer
+  // choosing the All Events tab, which must stay reachable. Cookie
+  // *presence* decides, not a KV read — this is the highest-traffic SSR
+  // path, and a dead grant only lands the viewer on For You's signed-out
+  // hero, which offers sign-in.
+  beforeLoad: async ({ search }) => {
+    if (typeof document !== 'undefined') return
+    if (hasFilterParams(search)) return
+    if (await hasSessionCookie().catch(() => false)) {
+      throw redirect({ to: '/feed' })
+    }
+  },
   loaderDeps: ({ search }) => search,
   // Prime the first page in the shared query cache: SSR renders it, and
   // back-navigation finds every page loaded so far under the same key. The
@@ -114,6 +140,8 @@ function Home() {
 
   return (
     <div className="flex flex-col gap-8">
+      <WelcomeNudge />
+
       <section className="flex flex-col gap-1 pt-2">
         <p className="text-sm text-muted-foreground">
           {total} events aggregated from the open social web.
@@ -128,6 +156,8 @@ function Home() {
         onApply={apply}
         onClear={clear}
       />
+
+      <InterestChips tag={search.tag} onApply={apply} />
 
       {events.length === 0 ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">

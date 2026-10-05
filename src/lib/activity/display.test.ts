@@ -48,3 +48,24 @@ describe('activityPhrase', () => {
     ).toBe('Drone Night was cancelled.')
   })
 })
+
+describe('activityPhrase social kinds', () => {
+  it('names the actor by display name, then handle, then Someone', () => {
+    expect(
+      activityPhrase('going', makeEvent(), {
+        profile: { displayName: 'Alice', handle: 'alice.test' },
+      }),
+    ).toEqual({ headline: 'Alice is going to:', namesEvent: false })
+    expect(
+      activityPhrase('interested', makeEvent(), {
+        profile: { handle: 'alice.test' },
+      }).headline,
+    ).toBe('@alice.test is interested in:')
+    expect(
+      activityPhrase('going', makeEvent(), { profile: null }).headline,
+    ).toBe('Someone is going to:')
+    expect(activityPhrase('going', makeEvent()).headline).toBe(
+      'Someone is going to:',
+    )
+  })
+})

@@ -4,9 +4,12 @@ import {
   activityMembersForUri,
   activityScore,
   deriveActivity,
+  deriveRsvpActivity,
   isCancelledStatus,
   isSoldOutStatus,
+  membersForUris,
   parseActivityEntry,
+  rsvpMembersFor,
 } from './derive'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -150,5 +153,87 @@ describe('member round trip', () => {
     expect(activityMember(a!)).toBe(activityMember(b!))
     expect(activityMembersForUri(URI)).toContain(activityMember(a!))
     expect(activityMembersForUri(URI)).toHaveLength(4)
+  })
+})
+
+describe('rsvp activity', () => {
+  it('derives going/interested entries with the actor, clamped to now', () => {
+    const entry = deriveRsvpActivity(
+      'going',
+      URI,
+      'did:plc:actor',
+      '2026-10-02T00:00:00.000Z',
+      NOW,
+    )
+    expect(entry).toEqual({
+      kind: 'going',
+      uri: URI,
+      actor: 'did:plc:actor',
+      at: '2026-10-02T00:00:00.000Z',
+    })
+    expect(
+      deriveRsvpActivity(
+        'interested',
+        URI,
+        'did:plc:actor',
+        '2030-01-01T00:00:00.000Z',
+        NOW,
+      )?.at,
+    ).toBe(new Date(NOW).toISOString())
+  })
+
+  it('returns null for notgoing', () => {
+    expect(
+      deriveRsvpActivity(
+        'notgoing',
+        URI,
+        'did:plc:actor',
+        '2026-10-02T00:00:00.000Z',
+        NOW,
+      ),
+    ).toBeNull()
+  })
+
+  it('scores an unparseable createdAt as epoch', () => {
+    expect(
+      deriveRsvpActivity('going', URI, 'did:plc:actor', 'garbage', NOW)?.at,
+    ).toBe(new Date(0).toISOString())
+  })
+
+  it('round-trips an actor-bearing member through the zset encoding', () => {
+    const entry = {
+      kind: 'going' as const,
+      uri: URI,
+      actor: 'did:plc:actor',
+      at: new Date(NOW).toISOString(),
+    }
+    const member = activityMember(entry)
+    expect(parseActivityEntry(member, NOW)).toEqual(entry)
+  })
+
+  it('rejects a social member without an actor', () => {
+    expect(
+      parseActivityEntry(JSON.stringify({ kind: 'going', uri: URI }), NOW),
+    ).toBeNull()
+  })
+
+  it('enumerates the removal set for one actor and event', () => {
+    expect(rsvpMembersFor('did:plc:actor', URI)).toEqual([
+      JSON.stringify({ kind: 'going', uri: URI, actor: 'did:plc:actor' }),
+      JSON.stringify({ kind: 'interested', uri: URI, actor: 'did:plc:actor' }),
+    ])
+  })
+
+  it('filters raw members to those about the given uris', () => {
+    const members = [
+      JSON.stringify({ kind: 'added', uri: URI }),
+      JSON.stringify({ kind: 'going', uri: URI, actor: 'did:plc:actor' }),
+      JSON.stringify({ kind: 'going', uri: 'at://other', actor: 'did:x' }),
+      'not json',
+    ]
+    expect(membersForUris(members, new Set([URI]))).toEqual([
+      members[0],
+      members[1],
+    ])
   })
 })

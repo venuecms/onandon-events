@@ -9,9 +9,10 @@ import type { SessionUser } from '#/lib/auth/app-session'
 import { clearSessionCookie, SESSION_COOKIE_NAME } from '#/lib/auth/cookie'
 import { startLogin } from '#/lib/auth/login'
 import type { StartLoginResult } from '#/lib/auth/login-errors'
+import { sanitizeReturnTo } from '#/lib/auth/return-to'
 import { getAuthKv, getOAuthClient, isSecureContext } from '#/lib/auth/oauth'
 import { createSessionStore } from '#/lib/auth/oauth-stores'
-import { getSession } from '#/lib/auth/session'
+import { getAppSessionUser, getSession } from '#/lib/auth/session'
 
 export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
 
@@ -20,15 +21,17 @@ export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
  * authorization URL the browser should navigate to.
  */
 export const startAtprotoLogin = createServerFn({ method: 'POST' })
-  .validator((input: unknown): { handle: string } => {
-    const handle = (input as { handle?: unknown } | null)?.handle
-    if (typeof handle !== 'string') {
+  .validator((input: unknown): { handle: string; returnTo?: string } => {
+    const record = input as { handle?: unknown; returnTo?: unknown } | null
+    if (typeof record?.handle !== 'string') {
       throw new Error('expected { handle: string }')
     }
-    return { handle }
+    // An unusable returnTo degrades to the default landing rather than
+    // failing the sign-in over a value the user never typed.
+    return { handle: record.handle, returnTo: sanitizeReturnTo(record.returnTo) }
   })
   .handler(async ({ data }): Promise<StartLoginResult> =>
-    startLogin(data.handle),
+    startLogin(data.handle, data.returnTo),
   )
 
 /**
@@ -43,10 +46,8 @@ export const startAtprotoLogin = createServerFn({ method: 'POST' })
  */
 export const getCurrentUser = createServerFn({ method: 'GET' }).handler(
   async (): Promise<SessionUser | null> => {
-    const sid = getCookie(SESSION_COOKIE_NAME)
-    if (!sid) return null
     try {
-      return await getAppSession(getAuthKv(), sid)
+      return await getAppSessionUser()
     } catch (error) {
       // An unreachable session store must not take down every page render —
       // the visitor just appears signed out until it recovers.
@@ -54,6 +55,19 @@ export const getCurrentUser = createServerFn({ method: 'GET' }).handler(
       return null
     }
   },
+)
+
+/**
+ * Whether the request carries a session cookie at all — no KV read, no
+ * token refresh. The landing redirect ('/' → /feed for signed-in viewers)
+ * keys on this: it runs on the highest-traffic SSR path, where even one KV
+ * round trip is too expensive for a decision that a dead grant only softens
+ * (the viewer lands on For You's signed-out hero, which offers sign-in).
+ */
+export const hasSessionCookie = createServerFn({ method: 'GET' }).handler(
+  // Truthiness, not presence: a just-cleared cookie can still arrive as
+  // `atoll_sid=` (empty value), which is as signed-out as no cookie at all.
+  async (): Promise<boolean> => Boolean(getCookie(SESSION_COOKIE_NAME)),
 )
 
 /**

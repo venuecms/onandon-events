@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { VenueEvent } from '#/lib/events/types'
-import { composeFeed } from './feed'
+import { eventCollections } from '#/lib/events/parse'
+import { composeFeed, savedCandidateUris } from './feed'
 
 function event(rkey: string, did: string, startsAt?: string): VenueEvent {
   return {
@@ -87,5 +88,53 @@ describe('composeFeed', () => {
       [],
     )
     expect(feed).toEqual([])
+  })
+})
+
+describe('savedCandidateUris', () => {
+  it('fans a bookmark subject out across the ingested collections', () => {
+    const uris = savedCandidateUris([
+      'at://did:plc:venue/community.lexicon.calendar.event/rk1',
+    ])
+    // The collection is not recoverable from a (did, rkey) bookmark, so every
+    // collection the app ingests gets a candidate — composeFeed then matches
+    // whichever one the store actually holds.
+    expect(uris).toEqual(
+      eventCollections().map((c) => `at://did:plc:venue/${c}/rk1`),
+    )
+  })
+
+  it('keeps the subject rkey and did, not the bookmarked collection', () => {
+    // A bookmark written against another collection variant of the same
+    // record still addresses the same event.
+    expect(
+      savedCandidateUris([
+        'at://did:plc:venue/events.smokesignal.calendar.event/rk1',
+      ]),
+    ).toEqual(
+      savedCandidateUris([
+        'at://did:plc:venue/community.lexicon.calendar.event/rk1',
+      ]),
+    )
+  })
+
+  it('drops subjects that are not record references', () => {
+    expect(
+      savedCandidateUris([
+        'https://example.com/thing',
+        'at://did:plc:venue',
+        'at://did:plc:venue/only/two/three/four',
+        '',
+      ]),
+    ).toEqual([])
+  })
+
+  it('dedupes repeated subjects', () => {
+    const one = 'at://did:plc:venue/community.lexicon.calendar.event/rk1'
+    expect(savedCandidateUris([one, one])).toEqual(savedCandidateUris([one]))
+  })
+
+  it('is empty for an empty bookmark list, so nothing is read', () => {
+    expect(savedCandidateUris([])).toEqual([])
   })
 })

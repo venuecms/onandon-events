@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { setVenuePresence } from '#/lib/events/store'
 import { VENUE_PROFILE_COLLECTION } from './types'
-import { loadVenuePresence } from './presence'
+import { isKnownVenue, knownVenueDids, loadVenuePresence } from './presence'
 
 const DID = 'did:plc:venue'
 
@@ -47,5 +47,22 @@ describe('loadVenuePresence', () => {
 
     await setVenuePresence(DID, 'not json {')
     expect(await loadVenuePresence(DID)).toBeNull()
+  })
+})
+
+describe('knownVenueDids', () => {
+  it('settles presence-claimed DIDs without touching the event index', async () => {
+    await setVenuePresence(
+      DID,
+      JSON.stringify({
+        $type: VENUE_PROFILE_COLLECTION,
+        name: 'OHM',
+        createdAt: '2026-10-03T00:00:00.000Z',
+      }),
+    )
+    // Duplicates collapse; the claimed DID is known with no residue left to
+    // scan the index for, and the single-DID predicate rides the same body.
+    expect(await knownVenueDids([DID, DID])).toEqual(new Set([DID]))
+    expect(await isKnownVenue(DID)).toBe(true)
   })
 })

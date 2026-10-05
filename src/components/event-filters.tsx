@@ -16,11 +16,12 @@ import {
   SelectValue,
 } from '#/components/ui/select'
 import {
-  coordParam,
   effectiveRadiusKm,
+  geoFilterPatch,
   hasFilterParams,
 } from '#/lib/events/filter'
 import { cleanParam } from '#/lib/search'
+import { useLocateMe } from '#/lib/use-locate-me'
 import type { FacetOption } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
@@ -67,8 +68,9 @@ export function EventFilters({
   onClear: () => void
 }) {
   const [query, setQuery] = useState(search.q ?? '')
-  const [locating, setLocating] = useState(false)
-  const [geoError, setGeoError] = useState<string | null>(null)
+  const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
+    (coords) => onApply(geoFilterPatch(coords.latitude, coords.longitude)),
+  )
 
   const geoActive = search.lat !== undefined && search.lng !== undefined
   // The radius the feed actually applied, not the raw param — see
@@ -88,16 +90,6 @@ export function EventFilters({
     applyRef.current = onApply
   }, [onApply])
 
-  // The geolocation prompt outlives the component: the viewer can open it,
-  // navigate to another tab, and only then grant permission. Without this
-  // guard the late callback navigates them back to the page they left.
-  const mountedRef = useRef(true)
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
   useEffect(() => {
     const next = cleanParam(query)
     if (next === search.q) {
@@ -126,7 +118,7 @@ export function EventFilters({
   }, [search.q])
 
   function clearGeo() {
-    setGeoError(null)
+    cancelLocate()
     onApply({
       lat: undefined,
       lng: undefined,
@@ -140,38 +132,8 @@ export function EventFilters({
       clearGeo()
       return
     }
-    setGeoError(null)
-    onApply({
-      lat: coordParam(option.lat),
-      lng: coordParam(option.lng),
-      city: option.value,
-    })
-  }
-
-  function locateMe() {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      setGeoError('Location is not available in this browser.')
-      return
-    }
-    setLocating(true)
-    setGeoError(null)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (!mountedRef.current) return
-        setLocating(false)
-        onApply({
-          lat: coordParam(pos.coords.latitude),
-          lng: coordParam(pos.coords.longitude),
-          city: undefined,
-        })
-      },
-      () => {
-        if (!mountedRef.current) return
-        setLocating(false)
-        setGeoError('Could not get your location — check browser permissions.')
-      },
-      { maximumAge: 60_000, timeout: 10_000 },
-    )
+    cancelLocate()
+    onApply(geoFilterPatch(option.lat, option.lng, option.value))
   }
 
   return (
@@ -311,7 +273,7 @@ export function EventFilters({
               // schedule a patch that merges `q` back into the filters we are
               // dropping.
               setQuery('')
-              setGeoError(null)
+              cancelLocate()
               lastAppliedQ.current = undefined
               onClear()
             }}

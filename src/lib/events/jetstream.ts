@@ -23,6 +23,8 @@ import {
   countEvents,
   deleteEvent,
   deleteExtras,
+  deletePostActivities,
+  deletePostActivity,
   deleteRsvpActivity,
   deleteVenuePresence,
   getMeta,
@@ -37,6 +39,7 @@ import {
   trimStore,
   upsertEvent,
   upsertExtras,
+  upsertPostActivity,
   upsertRsvpActivity,
 } from './store'
 import {
@@ -45,8 +48,10 @@ import {
 } from '#/lib/venues/types'
 import { RSVP_COLLECTION } from '#/lib/rsvp/types'
 import { parseRsvpStatus } from '#/lib/rsvp/rsvp'
+import { POST_COLLECTION } from '#/lib/posts/types'
+import { quotedEventPost } from '#/lib/posts/embed'
 import { isObject } from '#/lib/utils'
-import type { RsvpActivityUpsert } from './store'
+import type { PostRef, RsvpActivityUpsert } from './store'
 
 const COLLECTIONS = eventCollections()
 const COLLECTION_SET = new Set(COLLECTIONS)
@@ -56,6 +61,22 @@ const HISTORY_DAYS = envNumber(process.env.JETSTREAM_HISTORY_DAYS, 30)
 const MAX_LOOKBACK_DAYS = envNumber(process.env.JETSTREAM_MAX_LOOKBACK_DAYS, 30)
 const REPLAY_MS = envNumber(process.env.JETSTREAM_REPLAY_MS, 55_000)
 const IDLE_MS = envNumber(process.env.JETSTREAM_IDLE_MS, 20_000)
+// The posts replay gets its own budget and cursor: app.bsky.feed.post is
+// the firehose's biggest collection, so sharing the event replay's cursor
+// would let post volume starve event history behind the shared hard timer.
+// The lookback is minutes, not days — post items are news, the replay
+// window is their backfill (like RSVPs), and a deep cold-start cursor
+// would spend whole cron runs replaying old posts at throttled speed while
+// fresh ones never surface. Within the lookback an interrupted run
+// converges (the cursor records how far the stream actually got, and
+// filtered socket throughput far exceeds the network's real-time post
+// rate); a gap *longer* than the lookback is abandoned by design — the
+// cursor clamps forward and that window's posts never surface, the same
+// trade the event replay makes at day scale, accepted here because posts
+// have no listRecords backfill to recover through and stale "X posted
+// about" items are not worth a multi-run catch-up crawl.
+const POST_REPLAY_MS = envNumber(process.env.POST_REPLAY_MS, 45_000)
+const POST_LOOKBACK_MIN = envNumber(process.env.POST_LOOKBACK_MIN, 60)
 const REFRESH_MS = envNumber(process.env.JETSTREAM_REFRESH_MS, 60_000)
 // Cross-instance lease held for one cron run, so a pipeline that outlives its
 // own invocation cannot be overlapped by the next tick. There is no release —
@@ -185,6 +206,8 @@ export type CommitWriters = {
   deleteVenuePresence: typeof deleteVenuePresence
   upsertRsvpActivity: typeof upsertRsvpActivity
   deleteRsvpActivity: typeof deleteRsvpActivity
+  upsertPostActivity: typeof upsertPostActivity
+  deletePostActivity: typeof deletePostActivity
   rememberRepo: (did: string) => void
 }
 
@@ -197,6 +220,8 @@ const storeWriters: CommitWriters = {
   deleteVenuePresence,
   upsertRsvpActivity,
   deleteRsvpActivity,
+  upsertPostActivity,
+  deletePostActivity,
   rememberRepo,
 }
 
@@ -258,6 +283,36 @@ export function applyCommit(
       return writers.setVenuePresence(msg.did, JSON.stringify(c.record ?? {}))
     }
     return null
+  }
+
+  // Posts feed the activity log only, and arrive on their own socket at
+  // firehose scale, so this branch is the volume filter the design hangs
+  // on: a create whose embed doesn't quote one of our event collections —
+  // the overwhelming steady state — returns null after pure string work,
+  // never touching the store. Updates are the one exception: an edit that
+  // dropped its event quote must clear the stale item (app.bsky treats
+  // posts as immutable, but the repo layer allows puts). Deletes carry no
+  // body, so they can't be filtered here; the store bounds them to one
+  // point read against the post ref. No rememberRepo — the actor is a
+  // user, not an event repo (same reasoning as RSVPs below).
+  if (c.collection === POST_COLLECTION) {
+    if (c.operation === 'delete') {
+      return writers.deletePostActivity(msg.did, c.rkey)
+    }
+    if (c.operation !== 'create' && c.operation !== 'update') return null
+    const quoted = quotedEventPost(c.record ?? {}, collections)
+    if (!quoted) {
+      return c.operation === 'update'
+        ? writers.deletePostActivity(msg.did, c.rkey)
+        : null
+    }
+    return writers.upsertPostActivity({
+      actor: msg.did,
+      rkey: c.rkey,
+      uri: quoted.eventUri,
+      text: quoted.text,
+      createdAt: quoted.createdAt,
+    })
   }
 
   // RSVPs feed the activity log only. The actor is a user, not an event
@@ -375,16 +430,132 @@ async function awaitWithBudget(
   }
 }
 
-function buildUrl(cursorUs: number): string {
-  const params = [
-    ...COLLECTIONS,
-    EXTRAS_COLLECTION,
-    VENUE_PROFILE_COLLECTION,
-    RSVP_COLLECTION,
-  ]
+// One source of the subscribe URL shape for every socket leg.
+function buildUrl(collections: string[], cursorUs: number): string {
+  const params = collections
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
     .join('&')
   return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`
+}
+
+// Cheap time_us extraction for messages the parse filter skips: the cursor
+// must still advance past them or the next run re-streams what this one
+// deliberately ignored. Jetstream emits machine-generated JSON with this
+// exact key, so a regex read is reliable where a full parse is waste.
+const TIME_US_RE = /"time_us"\s*:\s*(\d+)/
+
+export function readTimeUs(text: string): number {
+  const m = TIME_US_RE.exec(text)
+  if (!m) return 0
+  const t = Number(m[1])
+  return Number.isFinite(t) ? t : 0
+}
+
+// One bounded jetstream socket run: apply each commit, then on any natural
+// end (budget, idle, live edge) record how far the stream actually got —
+// as ms, the unit every cursor meta key stores — so the next run resumes
+// there. Socket errors/closures resolve without recording: progress since
+// the last successful run is replayed again rather than skipped.
+type SocketRun = {
+  url: string
+  budgetMs: number
+  // Stop once the stream's own clock passes this instant (µs). The event
+  // collections go quiet and end on idle, but the posts firehose never
+  // idles — reaching "now" is its only natural end, and without this
+  // every steady-state run would burn its full budget streaming live
+  // posts. Optional rather than a zero sentinel: "absent" must not be
+  // representable as a timestamp.
+  liveEdgeUs?: number
+  // Return true to skip JSON.parse (and apply) for a raw message. The
+  // posts leg lives on this: parsing the whole network's post payloads to
+  // find the handful quoting an event would spend the budget on CPU.
+  skipParse?: (text: string) => boolean
+  apply: (msg: JetstreamMessage) => Promise<void> | null
+  record: (endMs: number) => Promise<void>
+}
+
+function runSocket(opts: SocketRun): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let ws: WebSocket
+    try {
+      ws = new WebSocket(opts.url)
+    } catch {
+      resolve()
+      return
+    }
+
+    let lastMessageAt = Date.now()
+    let latestTimeUs = 0
+    // Single-fire gate. Without it the live-edge exit is a mess of races:
+    // every message still buffered behind the first finish(true) re-fires
+    // it (re-running the cursor write), the ws 'close' that follows our own
+    // close() races a stop(false) against the in-flight stop(true) — and
+    // whichever resolves first ends the run, possibly before the cursor
+    // write was awaited. Set synchronously before any await, it also
+    // freezes the pending set, so the Promise.allSettled drain below is a
+    // complete snapshot rather than racing late arrivals.
+    let stopped = false
+    const pending: Promise<unknown>[] = []
+    const stop = async (record: boolean) => {
+      if (stopped) return
+      stopped = true
+      try {
+        ws.close()
+      } catch {
+        /* ignore */
+      }
+      try {
+        await Promise.allSettled(pending)
+      } catch {
+        /* ignore */
+      }
+      if (record) {
+        const endMs =
+          latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now()
+        await opts.record(endMs)
+      }
+      resolve()
+    }
+
+    const hardTimer = setTimeout(() => finish(true), opts.budgetMs)
+    const idleTimer = setInterval(() => {
+      if (Date.now() - lastMessageAt > IDLE_MS) finish(true)
+    }, 1000)
+    function finish(record: boolean) {
+      clearInterval(idleTimer)
+      clearTimeout(hardTimer)
+      void stop(record)
+    }
+
+    ws.on('error', () => finish(false))
+    ws.on('close', () => finish(false))
+    ws.on('message', (buf) => {
+      if (stopped) return
+      lastMessageAt = Date.now()
+      const text = buf.toString()
+      if (opts.skipParse?.(text)) {
+        const t = readTimeUs(text)
+        if (t > latestTimeUs) latestTimeUs = t
+      } else {
+        let msg: JetstreamMessage
+        try {
+          msg = JSON.parse(text)
+        } catch {
+          return
+        }
+        // Monotonic, like the skip branch: one out-of-order frame must not
+        // rewind the cursor past commits already applied.
+        if (typeof msg.time_us === 'number' && msg.time_us > latestTimeUs) {
+          latestTimeUs = msg.time_us
+        }
+        const write = opts.apply(msg)
+        if (write) pending.push(write.catch(() => undefined))
+      }
+      if (opts.liveEdgeUs !== undefined && latestTimeUs >= opts.liveEdgeUs) {
+        finish(true)
+      }
+    })
+  })
 }
 
 async function runReplay(): Promise<void> {
@@ -400,75 +571,111 @@ async function runReplay(): Promise<void> {
     HISTORY_DAYS,
     MAX_LOOKBACK_DAYS,
   )
-  const cursor = cursorMs * 1000
-  const url = buildUrl(cursor)
   // Same ingest horizon as the backfill: a replayed commit is recent, but the
   // event it carries can be dated years back and must not bypass the cap.
   const cutoffMs = ingestCutoffMs(nowMs)
 
-  await new Promise<void>((resolve) => {
-    let ws: WebSocket
-    try {
-      ws = new WebSocket(url)
-    } catch {
-      resolve()
-      return
-    }
+  await runSocket({
+    url: buildUrl(
+      [
+        ...COLLECTIONS,
+        EXTRAS_COLLECTION,
+        VENUE_PROFILE_COLLECTION,
+        RSVP_COLLECTION,
+      ],
+      cursorMs * 1000,
+    ),
+    budgetMs: REPLAY_MS,
+    apply: (msg) => applyCommit(msg, storeWriters, COLLECTION_SET, cutoffMs),
+    record: async (endMs) => {
+      await setMeta('lastReplayEnd', String(endMs))
+      await setMeta('lastRefreshedAt', String(Date.now()))
+    },
+  })
+}
 
-    let lastMessageAt = Date.now()
-    let latestTimeUs = 0
-    const pending: Promise<unknown>[] = []
-    const stop = async (record = true) => {
-      try {
-        ws.close()
-      } catch {
-        /* ignore */
-      }
-      try {
-        await Promise.allSettled(pending)
-      } catch {
-        /* ignore */
-      }
-      if (record) {
-        const endMs =
-          latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now()
-        await setMeta('lastReplayEnd', String(endMs))
-        await setMeta('lastRefreshedAt', String(Date.now()))
-      }
-      resolve()
-    }
+// Raw-text filter for the posts socket. Only creates are ever skipped —
+// they are the firehose's bulk, and a create matters only if it quotes one
+// of our event collections, whose NSID then appears verbatim in the embed
+// uri (probed behind a single cheap check for the record-embed type that
+// both quote shapes share). Deletes (no body to inspect), updates (an edit
+// that *dropped* its event quote must still clear the stale item), and
+// anything unrecognized all parse. Keying the skip on the create marker
+// also makes wire-format drift fail open: if jetstream ever reserializes
+// the envelope, the filter degrades to parsing everything instead of
+// silently discarding deletes.
+export function shouldSkipPostMessage(
+  text: string,
+  collections: Iterable<string> = COLLECTION_SET,
+): boolean {
+  if (!text.includes('"operation":"create"')) return false
+  if (!text.includes('app.bsky.embed.record')) return true
+  for (const c of collections) {
+    if (text.includes(c)) return false
+  }
+  return true
+}
 
-    const hardTimer = setTimeout(() => void stop(true), REPLAY_MS)
-    const idleTimer = setInterval(() => {
-      if (Date.now() - lastMessageAt > IDLE_MS) {
-        clearInterval(idleTimer)
-        clearTimeout(hardTimer)
-        void stop(true)
+// The posts leg of the replay: its own socket, cursor and budget (see
+// POST_REPLAY_MS above for why it can't share the event replay's). Runs
+// only inside the leased cron pipeline, which is also its overlap
+// exclusion — unlike replay() there is no page-driven caller to guard
+// against, so it carries no inflight slot of its own.
+//
+// Deletes are collected rather than applied inline: the socket sees every
+// post delete on the network, and probing each with its own serialized
+// redis read would hold the pipeline far past the socket budget on a deep
+// window (see deletePostActivities). The flush runs inside record — after
+// the upsert drain, before the cursor write — so a cursor only ever
+// advances past deletes that actually landed; on an error exit neither
+// happens and the window replays.
+async function runPostReplay(): Promise<void> {
+  const raw = await getMeta('lastPostReplayEnd')
+  const parsed = raw ? Number(raw) : NaN
+  const storedMs = Number.isFinite(parsed) ? parsed : null
+  const nowMs = Date.now()
+  // Minutes-scale lookback, clamped in ms directly — posts deliberately
+  // have no analogue of the event replay's day-scale history/lookback
+  // distinction.
+  const floorMs = nowMs - POST_LOOKBACK_MIN * 60_000
+  const cursorMs = Math.min(Math.max(storedMs ?? floorMs, floorMs), nowMs)
+  const deletes: PostRef[] = []
+  const writers: CommitWriters = {
+    ...storeWriters,
+    deletePostActivity: async (actor, rkey) => {
+      deletes.push({ actor, rkey })
+    },
+    // Deferring deletes reorders them after every upsert in the window, so
+    // a later commit for the same record must cancel the queued delete —
+    // otherwise a quote-dropping edit (or a delete) followed by a
+    // re-quoting commit would have its restored entry flushed away at the
+    // end. Commits arrive in firehose order, so "later upsert wins" is
+    // exactly the record's true final state.
+    upsertPostActivity: (input) => {
+      for (let i = deletes.length - 1; i >= 0; i--) {
+        if (
+          deletes[i].actor === input.actor &&
+          deletes[i].rkey === input.rkey
+        ) {
+          deletes.splice(i, 1)
+        }
       }
-    }, 1000)
-
-    ws.on('error', () => {
-      clearInterval(idleTimer)
-      clearTimeout(hardTimer)
-      void stop(false)
-    })
-    ws.on('close', () => {
-      clearInterval(idleTimer)
-      clearTimeout(hardTimer)
-      void stop(false)
-    })
-    ws.on('message', (buf) => {
-      lastMessageAt = Date.now()
-      let msg: JetstreamMessage
-      try {
-        msg = JSON.parse(buf.toString())
-      } catch {
-        return
-      }
-      if (typeof msg.time_us === 'number') latestTimeUs = msg.time_us
-      const write = applyCommit(msg, storeWriters, COLLECTION_SET, cutoffMs)
-      if (write) pending.push(write.catch(() => undefined))
-    })
+      return storeWriters.upsertPostActivity(input)
+    },
+  }
+  await runSocket({
+    url: buildUrl([POST_COLLECTION], cursorMs * 1000),
+    budgetMs: POST_REPLAY_MS,
+    liveEdgeUs: nowMs * 1000,
+    skipParse: shouldSkipPostMessage,
+    // cutoffMs only gates the event-record branch, which this socket's
+    // messages never reach; the posted entries' own ordering clamp lives
+    // in derivePostActivity.
+    apply: (msg) => applyCommit(msg, writers, COLLECTION_SET, 0),
+    record: async (endMs) => {
+      await deletePostActivities(deletes)
+      await setMeta('lastPostReplayEnd', String(endMs))
+    },
   })
 }
 
@@ -538,6 +745,7 @@ function replay(nowMs: number = Date.now()): Promise<void> {
 // live socket.
 export type IngestFailures = {
   replay?: string
+  postReplay?: string
   backfill?: string
   trim?: string
   feedIndex?: string
@@ -547,18 +755,41 @@ function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+// A deps object, not positional parameters: four of these share the exact
+// signature, and transposing two of them would compile cleanly while
+// silently reordering pipeline legs — the one hazard this function exists
+// to rule out.
+export type IngestDeps = {
+  replayFn?: () => Promise<void>
+  postReplayFn?: () => Promise<void>
+  trimFn?: () => Promise<void>
+  feedIndexFn?: () => Promise<number>
+}
+
 export async function ingestThenTrim(
   backfillFn: () => Promise<void>,
-  replayFn: () => Promise<void> = replay,
-  trimFn: () => Promise<void> = trimStore,
-  feedIndexFn: () => Promise<number> = rebuildFeedIndex,
+  deps: IngestDeps = {},
 ): Promise<IngestFailures> {
+  const replayFn = deps.replayFn ?? replay
+  const postReplayFn = deps.postReplayFn ?? runPostReplay
+  const trimFn = deps.trimFn ?? trimStore
+  const feedIndexFn = deps.feedIndexFn ?? rebuildFeedIndex
   const failed: IngestFailures = {}
   await replayFn().catch((err: unknown) => {
     failed.replay = reason(err)
   })
   await backfillFn().catch((err: unknown) => {
     failed.backfill = reason(err)
+  })
+  // The posts leg runs after the backfill on purpose: a post upsert is
+  // gated on its quoted event existing in the store, and unlike RSVPs
+  // (which re-fire on status changes) a dropped post has no second chance
+  // once the cursor passes it — posts have no listRecords backfill. Events
+  // the replay just discovered are indexed by the walk above before their
+  // quoting posts are judged. It is a writer too, so it stays inside the
+  // lease and ahead of the trim.
+  await postReplayFn().catch((err: unknown) => {
+    failed.postReplay = reason(err)
   })
   await trimFn().catch((err: unknown) => {
     failed.trim = reason(err)

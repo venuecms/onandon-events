@@ -20,8 +20,8 @@ type TabKey = (typeof TABS)[number]['key']
 // Activity tab): EVENTS | ALL tabs, items of "<actor> added:" over a quoted
 // event card, cancellation/sold-out sentences, and a social action row per
 // item. EVENTS shows event-derived items only; ALL additionally admits the
-// social kinds (RSVP going/interested today; posts and invites when their
-// ingestion lands).
+// social kinds — RSVP going/interested, and posts (invites) quoting an
+// event, which carry their text and a live action row.
 export function ActivityFeed({
   items,
   signedIn,
@@ -88,7 +88,7 @@ export function ActivityFeed({
         <ol className="flex flex-col gap-5">
           {visible.map((item) => (
             <ActivityFeedItem
-              key={`${item.entry.kind}:${item.entry.uri}:${item.entry.actor ?? ''}`}
+              key={`${item.entry.kind}:${item.entry.uri}:${item.entry.actor ?? ''}:${item.entry.rkey ?? ''}`}
               item={item}
               signedIn={signedIn}
               timeZone={timeZone}
@@ -120,6 +120,11 @@ function ActivityFeedItem({
       >
         {phrase.headline}
       </p>
+      {item.entry.text ? (
+        <p className="border-l-2 border-border/60 pl-3 text-sm text-muted-foreground">
+          {item.entry.text}
+        </p>
+      ) : null}
       <ActivityEventRef
         item={item}
         timeZone={timeZone}
@@ -130,6 +135,7 @@ function ActivityFeedItem({
         rkey={item.event.rkey}
         signedIn={signedIn}
         initialSaved={item.saved}
+        post={item.post}
       />
     </li>
   )

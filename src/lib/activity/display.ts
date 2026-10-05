@@ -79,5 +79,10 @@ export function activityPhrase(
         headline: `${actorName(actor)} is interested in:`,
         namesEvent: false,
       }
+    case 'posted':
+      return {
+        headline: `${actorName(actor)} posted about:`,
+        namesEvent: false,
+      }
   }
 }

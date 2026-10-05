@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityActorDids, joinActivity } from './feed'
+import { activityActorDids, activityPostUris, joinActivity } from './feed'
 import type { ActivityEntry } from './types'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -126,5 +126,87 @@ describe('joinActivity social entries', () => {
     expect(
       activityActorDids([socialEntry('a'), socialEntry('b'), entryFor('a')]),
     ).toEqual([actor])
+  })
+})
+
+describe('joinActivity posted entries (VEN-867)', () => {
+  const actor = 'did:plc:actor'
+  const postUri = `at://${actor}/app.bsky.feed.post/p1`
+
+  function postedEntry(
+    rkey: string,
+    postRkey = 'p1',
+    at = '2026-10-02T00:00:00.000Z',
+  ): ActivityEntry {
+    return {
+      kind: 'posted',
+      uri: makeEvent(rkey).uri,
+      at,
+      actor,
+      rkey: postRkey,
+      text: 'come!',
+    }
+  }
+
+  it('keeps a post and an RSVP by one actor as separate items', () => {
+    const rsvp: ActivityEntry = {
+      kind: 'going',
+      uri: makeEvent('a').uri,
+      at: '2026-10-02T00:00:00.000Z',
+      actor,
+    }
+    const items = joinActivity(
+      [postedEntry('a'), rsvp],
+      [makeEvent('a')],
+      new Set(),
+    )
+    expect(items.map((i) => i.entry.kind)).toEqual(['posted', 'going'])
+  })
+
+  it('keeps only the newest post per (event, actor)', () => {
+    const items = joinActivity(
+      [
+        postedEntry('a', 'p2', '2026-10-03T00:00:00.000Z'),
+        postedEntry('a', 'p1', '2026-10-02T00:00:00.000Z'),
+      ],
+      [makeEvent('a')],
+      new Set(),
+    )
+    expect(items).toHaveLength(1)
+    expect(items[0].entry.rkey).toBe('p2')
+  })
+
+  it('attaches the quoting post with its appview stats', () => {
+    const items = joinActivity(
+      [postedEntry('a')],
+      [makeEvent('a')],
+      new Set(),
+      undefined,
+      new Map([[postUri, { cid: 'c1', likeCount: 2, replyCount: 1 }]]),
+    )
+    expect(items[0].post).toEqual({
+      uri: postUri,
+      did: actor,
+      rkey: 'p1',
+      cid: 'c1',
+      likeCount: 2,
+      replyCount: 1,
+    })
+  })
+
+  it('attaches the post without stats when the appview had none', () => {
+    const items = joinActivity([postedEntry('a')], [makeEvent('a')], new Set())
+    expect(items[0].post).toEqual({ uri: postUri, did: actor, rkey: 'p1' })
+  })
+
+  it('collects unique post uris for the getPosts batch', () => {
+    expect(
+      activityPostUris([
+        postedEntry('a'),
+        postedEntry('b'),
+        { kind: 'going', uri: makeEvent('a').uri, at: '', actor },
+        entryFor('a'),
+      ]),
+    ).toEqual([postUri])
   })
 })

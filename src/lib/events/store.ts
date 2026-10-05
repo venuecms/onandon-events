@@ -6,9 +6,11 @@ import {
   activityMembersForUri,
   activityScore,
   deriveActivity,
+  derivePostActivity,
   deriveRsvpActivity,
   membersForUris,
   parseActivityEntry,
+  postedMembersFor,
   rsvpMembersFor,
 } from '#/lib/activity/derive'
 import { isIndexOnlyFilter } from './filter'
@@ -52,6 +54,10 @@ type MemoryStore = {
   // Mirrors the redis rsvp ref keys: `${actor}\u0000${rkey}` → subject uri,
   // so a delete (which carries no record body) can find the members to drop.
   rsvpRefs: Map<string, string>
+  // Mirrors the redis post ref keys: same composite key → the exact
+  // social-log member the post's upsert stored (members carry the snippet,
+  // so they can't be re-derived from a bodyless delete commit).
+  postRefs: Map<string, string>
 }
 
 const memoryKey = '__venue_events_memory_store__'
@@ -75,6 +81,7 @@ function memory(): MemoryStore {
     activity: new Map(),
     socialActivity: new Map(),
     rsvpRefs: new Map(),
+    postRefs: new Map(),
   }
   g[memoryKey] = created
   return created
@@ -121,6 +128,13 @@ function textKey(prefix: string) {
 // retargets (which carry no record body) can find the log members to drop.
 function rsvpKey(actor: string, rkey: string) {
   return `${KEY_PREFIX}:rsvp:${actor}:${rkey}`
+}
+// Maps an actor's post record to the exact social-log member its upsert
+// stored. Unlike the RSVP ref (subject uri, members re-derived per kind),
+// this holds the member itself: posted members carry the text snippet, so
+// an edit or bodyless delete could not reconstruct the string to ZREM.
+function postKey(actor: string, rkey: string) {
+  return `${KEY_PREFIX}:post:${actor}:${rkey}`
 }
 const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
 // Feed-order index: the same members as ORDER_KEY, scored by the event's
@@ -485,22 +499,24 @@ export type RsvpActivityUpsert = {
   createdAt: string
 }
 
-function memRsvpRefKey(actor: string, rkey: string): string {
+function memSocialRefKey(actor: string, rkey: string): string {
   return `${actor}\u0000${rkey}`
 }
 
-// RSVP writes are read-modify-write (ref read + existence probe, then a
-// pipeline), so unlike the append-only event path they must not interleave:
-// the replay loop fires commit writes without awaiting each one, and a
-// create→delete pair for the same record committing in reverse order would
-// leave a ghost "going" item for an RSVP the user already removed. This
-// process-wide chain applies them in arrival (= firehose) order; RSVP
-// volume is negligible next to events, and cross-instance overlap is
-// already excluded by the ingest lease.
-let rsvpWriteChain: Promise<void> = Promise.resolve()
-function chainRsvpWrite(run: () => Promise<void>): Promise<void> {
-  const next = rsvpWriteChain.then(run, run)
-  rsvpWriteChain = next.then(
+// RSVP and post-activity writes are read-modify-write (ref read + existence
+// probe, then a pipeline), so unlike the append-only event path they must
+// not interleave: the replay loop fires commit writes without awaiting each
+// one, and a create→delete pair for the same record committing in reverse
+// order would leave a ghost item for a record the user already removed.
+// This process-wide chain applies them in arrival (= firehose) order; the
+// chained volume is small — RSVPs are negligible next to events, and the
+// posts socket filters to event-quoting creates plus raw delete commits
+// (hundreds per window) before anything reaches the store — and
+// cross-instance overlap is already excluded by the ingest lease.
+let socialWriteChain: Promise<void> = Promise.resolve()
+function chainSocialWrite(run: () => Promise<void>): Promise<void> {
+  const next = socialWriteChain.then(run, run)
+  socialWriteChain = next.then(
     () => undefined,
     () => undefined,
   )
@@ -509,7 +525,7 @@ function chainRsvpWrite(run: () => Promise<void>): Promise<void> {
 
 // Twice the ingest horizon: strictly longer than any member the ref could
 // ever need to clean up can live, with margin for the horizon being raised.
-function rsvpRefTtlSec(nowMs: number): number {
+function socialRefTtlSec(nowMs: number): number {
   return Math.max(60, Math.ceil(((nowMs - ingestCutoffMs(nowMs)) * 2) / 1000))
 }
 
@@ -526,7 +542,7 @@ export function upsertRsvpActivity(
   input: RsvpActivityUpsert,
   nowMs: number = Date.now(),
 ): Promise<void> {
-  return chainRsvpWrite(() => applyRsvpUpsert(input, nowMs))
+  return chainSocialWrite(() => applyRsvpUpsert(input, nowMs))
 }
 
 async function applyRsvpUpsert(
@@ -538,7 +554,7 @@ async function applyRsvpUpsert(
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    const refKey = memRsvpRefKey(actor, rkey)
+    const refKey = memSocialRefKey(actor, rkey)
     const prevUri = m.rsvpRefs.get(refKey)
     if (prevUri && prevUri !== uri) {
       for (const member of rsvpMembersFor(actor, prevUri)) {
@@ -583,7 +599,7 @@ async function applyRsvpUpsert(
     })
     pipe.zRemRangeByRank(SOCIAL_ACTIVITY_KEY, 0, -(MAX_ACTIVITY + 1))
     pipe.set(key, uri, {
-      expiration: { type: 'EX', value: rsvpRefTtlSec(nowMs) },
+      expiration: { type: 'EX', value: socialRefTtlSec(nowMs) },
     })
   }
   await pipe.exec()
@@ -594,14 +610,14 @@ async function applyRsvpUpsert(
 // at upsert; no ref (expired, or the RSVP was never indexed) means nothing
 // to drop.
 export function deleteRsvpActivity(actor: string, rkey: string): Promise<void> {
-  return chainRsvpWrite(() => applyRsvpDelete(actor, rkey))
+  return chainSocialWrite(() => applyRsvpDelete(actor, rkey))
 }
 
 async function applyRsvpDelete(actor: string, rkey: string): Promise<void> {
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    const refKey = memRsvpRefKey(actor, rkey)
+    const refKey = memSocialRefKey(actor, rkey)
     const uri = m.rsvpRefs.get(refKey)
     if (!uri) return
     for (const member of rsvpMembersFor(actor, uri)) {
@@ -617,6 +633,162 @@ async function applyRsvpDelete(actor: string, rkey: string): Promise<void> {
   pipe.zRem(SOCIAL_ACTIVITY_KEY, rsvpMembersFor(actor, uri))
   pipe.del(key)
   await pipe.exec()
+}
+
+export type PostActivityUpsert = {
+  actor: string
+  rkey: string
+  // The quoted event's uri — the member's join key, like every other entry.
+  uri: string
+  text: string
+  createdAt: string
+}
+
+// Record a network post quoting an indexed event in the social activity
+// log. Shares the RSVP path's whole contract: only posts about events the
+// store indexes are kept (the socket already filtered for embed presence;
+// this is the existence gate), a post racing its own event's create inside
+// one replay sweep can be dropped (a replay re-fire re-asserts it), and
+// writes ride the same serialized chain so a create→delete pair for one
+// record can't commit in reverse order. The ref stores the exact member so
+// the delete path (bodyless commit) can ZREM it; an edited post replaces
+// its member rather than accumulating one per version.
+export function upsertPostActivity(
+  input: PostActivityUpsert,
+  nowMs: number = Date.now(),
+): Promise<void> {
+  return chainSocialWrite(() => applyPostUpsert(input, nowMs))
+}
+
+async function applyPostUpsert(
+  input: PostActivityUpsert,
+  nowMs: number,
+): Promise<void> {
+  const { actor, rkey, uri, text, createdAt } = input
+  const entry = derivePostActivity(uri, actor, rkey, text, createdAt, nowMs)
+  const member = activityMember(entry)
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    const refKey = memSocialRefKey(actor, rkey)
+    const prev = m.postRefs.get(refKey)
+    if (prev) m.socialActivity.delete(prev)
+    for (const other of postedMembersFor(
+      [...m.socialActivity.keys()],
+      actor,
+      uri,
+    )) {
+      m.socialActivity.delete(other)
+    }
+    if (!m.byUri.has(uri)) {
+      m.postRefs.delete(refKey)
+      return
+    }
+    pushBoundedMember(m.socialActivity, entry)
+    m.postRefs.set(refKey, member)
+    return
+  }
+  const key = postKey(actor, rkey)
+  // The full (capacity-bounded) social log rides the read so the write can
+  // enforce one live posted member per (actor, event) — the reader dedups
+  // to one item anyway, and without this a post-spamming actor's members
+  // would evict everyone else's. Quoting posts are rare enough that the
+  // extra range read costs nothing at the volume this path sees.
+  const [prev, exists, socialMembers] = await Promise.all([
+    redis.get(key),
+    redis.exists(eventKey(uri)),
+    redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
+  ])
+  const sameSubject = postedMembersFor(socialMembers, actor, uri)
+  const addable = exists !== 0
+  // Pure miss — nothing stored for this record and nothing to store (the
+  // quoted event is out of horizon or was never indexed). Ends without a
+  // write pipeline, like the RSVP path's steady-state majority.
+  if (!prev && !addable && !sameSubject.length) return
+  const pipe = redis.multi()
+  // Unconditional, like the RSVP path: a re-fired commit whose event has
+  // since left the store (prev === member, not addable) must take the
+  // stranded member with the ref, or the member outlives its only removal
+  // route. When addable re-adds the same member below, the remove is a
+  // harmless re-score. The same-subject set covers the actor's other posts
+  // about this event (and usually contains prev); prev is still removed
+  // separately because a retargeted record's old member is about a
+  // *different* event uri.
+  const drops = new Set(sameSubject)
+  if (prev) drops.add(prev)
+  if (drops.size) pipe.zRem(SOCIAL_ACTIVITY_KEY, [...drops])
+  if (!addable) {
+    pipe.del(key)
+  } else {
+    pipe.zAdd(SOCIAL_ACTIVITY_KEY, {
+      score: activityScore(entry),
+      value: member,
+    })
+    pipe.zRemRangeByRank(SOCIAL_ACTIVITY_KEY, 0, -(MAX_ACTIVITY + 1))
+    pipe.set(key, member, {
+      expiration: { type: 'EX', value: socialRefTtlSec(nowMs) },
+    })
+  }
+  await pipe.exec()
+}
+
+// A post record was deleted: drop the exact member its upsert stored. The
+// single-record case of the batch below, so there is exactly one
+// implementation of the ref→member removal contract.
+export function deletePostActivity(actor: string, rkey: string): Promise<void> {
+  return deletePostActivities([{ actor, rkey }])
+}
+
+export type PostRef = { actor: string; rkey: string }
+
+// One MGET per chunk instead of a point GET per delete.
+const POST_DELETE_CHUNK = 500
+
+// Batch form of deletePostActivity, for the posts replay: the socket sees
+// every post delete on the network, and a deep (cold-start) window carries
+// tens of thousands of them — probing each with a serialized point GET
+// would hold the cron far past its budget, so the replay collects them and
+// flushes here after its upserts drain. The misses (almost all of them)
+// cost one MGET slot each and nothing more. Deferring deletes to the end
+// of the window is order-safe: a record's delete commit always follows its
+// create/update commits in firehose time, so applying it last converges to
+// the same state.
+export function deletePostActivities(refs: PostRef[]): Promise<void> {
+  if (!refs.length) return Promise.resolve()
+  return chainSocialWrite(() => applyPostDeletes(refs))
+}
+
+async function applyPostDeletes(refs: PostRef[]): Promise<void> {
+  const redis = await getClient()
+  if (!redis) {
+    const m = memory()
+    for (const { actor, rkey } of refs) {
+      const refKey = memSocialRefKey(actor, rkey)
+      const member = m.postRefs.get(refKey)
+      if (!member) continue
+      m.socialActivity.delete(member)
+      m.postRefs.delete(refKey)
+    }
+    return
+  }
+  for (let start = 0; start < refs.length; start += POST_DELETE_CHUNK) {
+    const chunk = refs.slice(start, start + POST_DELETE_CHUNK)
+    const keys = chunk.map((r) => postKey(r.actor, r.rkey))
+    const members = await redis.mGet(keys)
+    const drops: string[] = []
+    const keyDrops: string[] = []
+    for (let i = 0; i < chunk.length; i++) {
+      const member = members[i]
+      if (!member) continue
+      drops.push(member)
+      keyDrops.push(keys[i])
+    }
+    if (!drops.length) continue
+    const pipe = redis.multi()
+    pipe.zRem(SOCIAL_ACTIVITY_KEY, drops)
+    pipe.del(keyDrops)
+    await pipe.exec()
+  }
 }
 
 // Upsert the com.venuecms.event.extras sidecar for the event at `targetUri`.

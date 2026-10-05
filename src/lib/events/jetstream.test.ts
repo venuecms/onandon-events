@@ -5,6 +5,8 @@ import {
   computeReplayCursorMs,
   ensureFresh,
   ingestThenTrim,
+  readTimeUs,
+  shouldSkipPostMessage,
 } from './jetstream'
 import type { CommitWriters, JetstreamMessage } from './jetstream'
 import { DEFAULT_EVENT_COLLECTIONS } from './parse'
@@ -37,6 +39,12 @@ function writers() {
       async () => undefined,
     ),
     deleteRsvpActivity: vi.fn<CommitWriters['deleteRsvpActivity']>(
+      async () => undefined,
+    ),
+    upsertPostActivity: vi.fn<CommitWriters['upsertPostActivity']>(
+      async () => undefined,
+    ),
+    deletePostActivity: vi.fn<CommitWriters['deletePostActivity']>(
       async () => undefined,
     ),
     rememberRepo: vi.fn<CommitWriters['rememberRepo']>(),
@@ -275,6 +283,113 @@ describe('computeReplayCursorMs', () => {
   })
 })
 
+describe('applyCommit posts (VEN-867)', () => {
+  const POST = 'app.bsky.feed.post'
+  const EVENT_URI = `at://${DID}/community.lexicon.calendar.event/ev1`
+
+  function postRecord(embed?: unknown): Record<string, unknown> {
+    return {
+      $type: POST,
+      text: 'come!',
+      createdAt: '2026-10-05T10:00:00.000Z',
+      ...(embed !== undefined ? { embed } : {}),
+    }
+  }
+
+  const eventEmbed = {
+    $type: 'app.bsky.embed.record',
+    record: { uri: EVENT_URI, cid: 'cid-ev' },
+  }
+
+  it('upserts post activity for a create quoting an indexed-collection event', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: POST,
+        rkey: 'p1',
+        record: postRecord(eventEmbed),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.upsertPostActivity).toHaveBeenCalledWith({
+      actor: DID,
+      rkey: 'p1',
+      uri: EVENT_URI,
+      text: 'come!',
+      createdAt: '2026-10-05T10:00:00.000Z',
+    })
+    // A user posting is not an event repo — it must not enter the backfill
+    // rotation.
+    expect(w.rememberRepo).not.toHaveBeenCalled()
+  })
+
+  it('touches no writer for a create without an event quote', async () => {
+    const w = writers()
+    const result = applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: POST,
+        rkey: 'p1',
+        record: postRecord(),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    // The socket-side volume filter: the overwhelming majority of posts
+    // must cost nothing — not even a delete probe.
+    expect(result).toBeNull()
+    expect(w.upsertPostActivity).not.toHaveBeenCalled()
+    expect(w.deletePostActivity).not.toHaveBeenCalled()
+  })
+
+  it('ignores quotes of records outside the event collections', async () => {
+    const w = writers()
+    const result = applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: POST,
+        rkey: 'p1',
+        record: postRecord({
+          $type: 'app.bsky.embed.record',
+          record: { uri: `at://${DID}/app.bsky.feed.post/x`, cid: 'c' },
+        }),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(result).toBeNull()
+    expect(w.upsertPostActivity).not.toHaveBeenCalled()
+  })
+
+  it('clears post activity when an update dropped its event quote', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({
+        operation: 'update',
+        collection: POST,
+        rkey: 'p1',
+        record: postRecord(),
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.deletePostActivity).toHaveBeenCalledWith(DID, 'p1')
+  })
+
+  it('clears post activity on delete', async () => {
+    const w = writers()
+    await applyCommit(
+      commitMsg({ operation: 'delete', collection: POST, rkey: 'p1' }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.deletePostActivity).toHaveBeenCalledWith(DID, 'p1')
+    expect(w.upsertPostActivity).not.toHaveBeenCalled()
+  })
+})
+
 describe('applyCommit venue presence', () => {
   const PROFILE = 'events.atoll.venue.profile'
 
@@ -358,34 +473,72 @@ describe('ingestThenTrim (VEN-835)', () => {
     const trimFn = vi.fn(async () => {
       order.push('trim')
     })
+    const feedIndexFn = vi.fn(async () => 0)
+    const postReplayFn = vi.fn(async () => {
+      order.push('posts')
+    })
 
-    const done = ingestThenTrim(backfillFn, replayFn, trimFn)
+    const done = ingestThenTrim(backfillFn, {
+      replayFn,
+      trimFn,
+      feedIndexFn,
+      postReplayFn,
+    })
     await Promise.resolve()
-    // The sweep has not even started while the replay is still writing.
+    // Neither the sweep nor the posts leg has started while the replay is
+    // still writing.
     expect(backfillFn).not.toHaveBeenCalled()
+    expect(postReplayFn).not.toHaveBeenCalled()
     releaseReplay()
-    await Promise.resolve()
-    await Promise.resolve()
+    for (let i = 0; i < 8; i++) await Promise.resolve()
     expect(backfillFn).toHaveBeenCalledTimes(1)
+    // The posts leg waits for the walk: post upserts are gated on their
+    // quoted event existing, and a dropped post has no backfill to
+    // recover through.
+    expect(postReplayFn).not.toHaveBeenCalled()
     expect(trimFn).not.toHaveBeenCalled()
     releaseBackfill()
     await done
-    expect(order).toEqual(['replay', 'backfill', 'trim'])
+    expect(order).toEqual(['replay', 'backfill', 'posts', 'trim'])
   })
+
+  // Stub every leg: the defaults open real sockets / hit the store.
+  const base = {
+    replayFn: async () => undefined,
+    postReplayFn: async () => undefined,
+    trimFn: async () => undefined,
+    feedIndexFn: async () => 0,
+  }
 
   it('still sweeps and trims when the replay fails', async () => {
     // A dead socket must not cost the cron its listRecords sweep.
     const backfillFn = vi.fn(async () => undefined)
     const trimFn = vi.fn(async () => undefined)
     await expect(
-      ingestThenTrim(
-        backfillFn,
-        async () => {
+      ingestThenTrim(backfillFn, {
+        ...base,
+        replayFn: async () => {
           throw new Error('socket refused')
         },
         trimFn,
-      ),
+      }),
     ).resolves.toEqual({ replay: 'socket refused' })
+    expect(backfillFn).toHaveBeenCalledTimes(1)
+    expect(trimFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('still sweeps and trims when the posts leg fails', async () => {
+    const backfillFn = vi.fn(async () => undefined)
+    const trimFn = vi.fn(async () => undefined)
+    await expect(
+      ingestThenTrim(backfillFn, {
+        ...base,
+        postReplayFn: async () => {
+          throw new Error('posts socket refused')
+        },
+        trimFn,
+      }),
+    ).resolves.toEqual({ postReplay: 'posts socket refused' })
     expect(backfillFn).toHaveBeenCalledTimes(1)
     expect(trimFn).toHaveBeenCalledTimes(1)
   })
@@ -397,8 +550,7 @@ describe('ingestThenTrim (VEN-835)', () => {
         async () => {
           throw new Error('pds down')
         },
-        async () => undefined,
-        trimFn,
+        { ...base, trimFn },
       ),
     ).resolves.toEqual({ backfill: 'pds down' })
     expect(trimFn).toHaveBeenCalledTimes(1)
@@ -406,13 +558,12 @@ describe('ingestThenTrim (VEN-835)', () => {
 
   it('does not reject when the trim fails', async () => {
     await expect(
-      ingestThenTrim(
-        async () => undefined,
-        async () => undefined,
-        async () => {
+      ingestThenTrim(async () => undefined, {
+        ...base,
+        trimFn: async () => {
           throw new Error('store down')
         },
-      ),
+      }),
     ).resolves.toEqual({ trim: 'store down' })
   })
 })
@@ -630,5 +781,78 @@ describe('applyCommit rsvp dispatch', () => {
       COLLECTIONS,
     )
     expect(w.deleteRsvpActivity).toHaveBeenCalledWith(DID, 'r1')
+  })
+})
+
+describe('posts socket parse filter (VEN-867 review)', () => {
+  // Realistic compact frames, as jetstream emits them.
+  const frame = (commit: Record<string, unknown>) =>
+    JSON.stringify({ did: DID, time_us: 123, kind: 'commit', commit })
+
+  it('keeps creates whose embed quotes an event collection', () => {
+    const quoting = frame({
+      operation: 'create',
+      collection: 'app.bsky.feed.post',
+      rkey: 'p1',
+      record: {
+        text: 'come!',
+        embed: {
+          $type: 'app.bsky.embed.record',
+          record: { uri: `at://${DID}/${EVENT_COLLECTION}/r`, cid: 'c' },
+        },
+      },
+    })
+    expect(shouldSkipPostMessage(quoting, COLLECTIONS)).toBe(false)
+  })
+
+  it('skips the ordinary create bulk — no embed, or a non-event quote', () => {
+    expect(
+      shouldSkipPostMessage(
+        frame({ operation: 'create', record: { text: 'hi' } }),
+        COLLECTIONS,
+      ),
+    ).toBe(true)
+    expect(
+      shouldSkipPostMessage(
+        frame({
+          operation: 'create',
+          record: {
+            embed: {
+              $type: 'app.bsky.embed.record',
+              record: { uri: `at://${DID}/app.bsky.feed.post/x`, cid: 'c' },
+            },
+          },
+        }),
+        COLLECTIONS,
+      ),
+    ).toBe(true)
+  })
+
+  it('never skips deletes, updates, or unrecognized operations', () => {
+    // Deletes carry no body to inspect; updates must reach the clearing
+    // path even when the new record no longer mentions an event; anything
+    // unrecognized parses so wire drift fails open.
+    expect(
+      shouldSkipPostMessage(
+        frame({ operation: 'delete', rkey: 'p1' }),
+        COLLECTIONS,
+      ),
+    ).toBe(false)
+    expect(
+      shouldSkipPostMessage(
+        frame({ operation: 'update', record: { text: 'edited away' } }),
+        COLLECTIONS,
+      ),
+    ).toBe(false)
+    expect(shouldSkipPostMessage('{"kind":"identity"}', COLLECTIONS)).toBe(
+      false,
+    )
+  })
+
+  it('reads time_us from skipped raw messages for the cursor', () => {
+    expect(readTimeUs('{"did":"x","time_us":1700000000000123}')).toBe(
+      1700000000000123,
+    )
+    expect(readTimeUs('{"did":"x"}')).toBe(0)
   })
 })

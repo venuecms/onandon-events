@@ -81,6 +81,38 @@ export function deriveRsvpActivity(
   return { kind: status, uri, actor, at: new Date(atMs).toISOString() }
 }
 
+// Posts carry prose; the member (and so the feed item) keeps a bounded
+// snippet, not an unbounded payload, in the capacity-counted log.
+export const POST_TEXT_MAX = 300
+
+// Classify a post quoting an indexed event for the activity log. Ordered
+// like 'added': by the record's own createdAt, clamped to now so a claimed
+// future timestamp can't pin the feed, with an unparseable createdAt
+// scoring as epoch so it ages straight out.
+export function derivePostActivity(
+  uri: string,
+  actor: string,
+  rkey: string,
+  text: string,
+  createdAt: string,
+  nowMs: number,
+): ActivityEntry {
+  const created = Date.parse(createdAt)
+  const atMs = Number.isFinite(created) ? Math.min(created, nowMs) : 0
+  // Slice by code points, not UTF-16 units: a cut surrogate pair would
+  // round-trip through redis as U+FFFD and never compare equal to the
+  // member recomputed here, churning a remove+add on every replay re-fire.
+  const snippet = [...text.trim()].slice(0, POST_TEXT_MAX).join('')
+  return {
+    kind: 'posted',
+    uri,
+    actor,
+    rkey,
+    at: new Date(atMs).toISOString(),
+    ...(snippet ? { text: snippet } : {}),
+  }
+}
+
 export function activityScore(entry: ActivityEntry): number {
   const t = Date.parse(entry.at)
   return Number.isFinite(t) ? t : 0
@@ -94,11 +126,19 @@ export function activityScore(entry: ActivityEntry): number {
 // versions over newer indexed state: each re-fired transition re-scores its
 // one member (old news may resurface near the top after a cold replay, but
 // never multiplies). Social members carry the actor, so two people RSVPing
-// one event are two entries.
+// one event are two entries. Posted members additionally carry the quoting
+// post's rkey and snippet — two posts by one actor about one event are two
+// members, and the post delete path removes the exact member its upsert
+// stored (via the post ref) rather than enumerating variants here.
 export function activityMember(entry: ActivityEntry): string {
-  return entry.actor
-    ? JSON.stringify({ kind: entry.kind, uri: entry.uri, actor: entry.actor })
-    : JSON.stringify({ kind: entry.kind, uri: entry.uri })
+  if (!entry.actor) return JSON.stringify({ kind: entry.kind, uri: entry.uri })
+  return JSON.stringify({
+    kind: entry.kind,
+    uri: entry.uri,
+    actor: entry.actor,
+    ...(entry.rkey ? { rkey: entry.rkey } : {}),
+    ...(entry.text ? { text: entry.text } : {}),
+  })
 }
 
 // Every member one RSVP record could hold for one event — the removal set
@@ -119,6 +159,32 @@ export function rsvpMembersFor(actor: string, uri: string): string[] {
 // log instead.
 export function activityMembersForUri(uri: string): string[] {
   return EVENT_ACTIVITY_KINDS.map((kind) => JSON.stringify({ kind, uri }))
+}
+
+// Every posted member one actor holds for one event, regardless of rkey
+// or snippet — the removal set enforcing one live posted item per (actor,
+// event) at write time. The feed reader dedups to one item per (actor,
+// event) anyway, so extra members would only consume capacity (and a
+// post-spamming actor could evict everyone else's entries). Members embed
+// prose, so unlike rsvpMembersFor this filters the (bounded) log instead
+// of enumerating.
+export function postedMembersFor(
+  members: readonly string[],
+  actor: string,
+  uri: string,
+): string[] {
+  const out: string[] = []
+  for (const raw of members) {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (!isObject(parsed)) continue
+      if (parsed.kind !== 'posted') continue
+      if (parsed.actor === actor && parsed.uri === uri) out.push(raw)
+    } catch {
+      // skip
+    }
+  }
+  return out
 }
 
 // Filter raw log members down to those about the given events, regardless
@@ -145,7 +211,8 @@ export function membersForUris(
 // Inverse of activityMember + score; anything unparseable (hand edits,
 // schema drift) is dropped rather than crashing the feed. A social kind
 // without its actor is schema drift too — there is nobody to phrase the
-// item about.
+// item about — and a posted member without its rkey likewise: the rkey is
+// what the social action row acts on.
 export function parseActivityEntry(
   raw: string,
   scoreMs: number,
@@ -153,7 +220,7 @@ export function parseActivityEntry(
   try {
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return null
-    const { kind, uri, actor } = parsed as Record<string, unknown>
+    const { kind, uri, actor, rkey, text } = parsed as Record<string, unknown>
     if (typeof uri !== 'string' || !uri) return null
     if (
       typeof kind !== 'string' ||
@@ -166,7 +233,20 @@ export function parseActivityEntry(
     const at = new Date(atMs).toISOString()
     if (ACTIVITY_CATEGORY[known] === 'social') {
       if (typeof actor !== 'string' || !actor) return null
-      return { kind: known, uri, at, actor }
+      // rkey/text are restored for any social kind that carries them (the
+      // member encoder is field-generic), but only 'posted' requires the
+      // rkey — it is what the social action row acts on.
+      if (known === 'posted' && (typeof rkey !== 'string' || !rkey)) {
+        return null
+      }
+      return {
+        kind: known,
+        uri,
+        at,
+        actor,
+        ...(typeof rkey === 'string' && rkey ? { rkey } : {}),
+        ...(typeof text === 'string' && text ? { text } : {}),
+      }
     }
     return { kind: known, uri, at }
   } catch {

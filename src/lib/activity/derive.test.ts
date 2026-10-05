@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   activityMember,
   activityMembersForUri,
+  POST_TEXT_MAX,
   activityScore,
   deriveActivity,
+  derivePostActivity,
   deriveRsvpActivity,
   isCancelledStatus,
   isSoldOutStatus,
@@ -235,5 +237,97 @@ describe('rsvp activity', () => {
       members[0],
       members[1],
     ])
+  })
+})
+
+describe('posted entries (VEN-867)', () => {
+  const ACTOR = 'did:plc:poster'
+
+  it('derives a posted entry ordered by the post createdAt, clamped to now', () => {
+    const entry = derivePostActivity(
+      URI,
+      ACTOR,
+      'p1',
+      ' come to this! ',
+      new Date(NOW - 1000).toISOString(),
+      NOW,
+    )
+    expect(entry).toEqual({
+      kind: 'posted',
+      uri: URI,
+      actor: ACTOR,
+      rkey: 'p1',
+      text: 'come to this!',
+      at: new Date(NOW - 1000).toISOString(),
+    })
+    expect(
+      derivePostActivity(URI, ACTOR, 'p1', 'x', '2999-01-01T00:00:00Z', NOW).at,
+    ).toBe(new Date(NOW).toISOString())
+    expect(derivePostActivity(URI, ACTOR, 'p1', 'x', 'garbage', NOW).at).toBe(
+      new Date(0).toISOString(),
+    )
+  })
+
+  it('bounds the stored snippet and omits empty text', () => {
+    const long = 'a'.repeat(500)
+    expect(
+      derivePostActivity(URI, ACTOR, 'p1', long, '', NOW).text,
+    ).toHaveLength(POST_TEXT_MAX)
+    expect(
+      derivePostActivity(URI, ACTOR, 'p1', '   ', '', NOW).text,
+    ).toBeUndefined()
+  })
+
+  it('round-trips a posted member through the zset encoding', () => {
+    const entry = derivePostActivity(
+      URI,
+      ACTOR,
+      'p1',
+      'come!',
+      new Date(NOW).toISOString(),
+      NOW,
+    )
+    expect(parseActivityEntry(activityMember(entry), NOW)).toEqual(entry)
+  })
+
+  it('rejects a posted member without its rkey', () => {
+    expect(
+      parseActivityEntry(
+        JSON.stringify({ kind: 'posted', uri: URI, actor: ACTOR }),
+        NOW,
+      ),
+    ).toBeNull()
+  })
+
+  it('keeps posted members out of the RSVP removal set', () => {
+    // An RSVP change must never clear an actor's post about the same event.
+    const member = activityMember(
+      derivePostActivity(URI, ACTOR, 'p1', '', '', NOW),
+    )
+    expect(rsvpMembersFor(ACTOR, URI)).not.toContain(member)
+  })
+
+  it('matches posted members in membersForUris for event cleanup', () => {
+    const member = activityMember(
+      derivePostActivity(URI, ACTOR, 'p1', 'come!', '', NOW),
+    )
+    expect(membersForUris([member], new Set([URI]))).toEqual([member])
+  })
+})
+
+describe('posted snippet encoding safety (VEN-867 review)', () => {
+  it('never splits a surrogate pair at the snippet bound', () => {
+    const text = 'a'.repeat(POST_TEXT_MAX - 1) + '😀 and more'
+    const snippet = derivePostActivity(
+      URI,
+      'did:plc:p',
+      'p1',
+      text,
+      '',
+      NOW,
+    ).text
+    expect(snippet).toBe('a'.repeat(POST_TEXT_MAX - 1) + '😀')
+    // Round-trips through UTF-8 without replacement characters.
+    expect(snippet?.includes('�')).toBe(false)
   })
 })

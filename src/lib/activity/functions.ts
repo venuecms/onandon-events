@@ -4,7 +4,13 @@ import { listSavedUris } from '#/lib/curation/curation'
 import { ensureFresh } from '#/lib/events/jetstream'
 import { loadActivity, loadEventsByUris } from '#/lib/events/store'
 import { fetchActorProfiles } from '#/lib/venues/appview'
-import { ACTIVITY_LIMIT, activityActorDids, joinActivity } from './feed'
+import { fetchPostStats } from '#/lib/posts/appview'
+import {
+  ACTIVITY_LIMIT,
+  activityActorDids,
+  activityPostUris,
+  joinActivity,
+} from './feed'
 import type { ActivityPayload } from './types'
 
 // Standalone activity read for the /activity route. The For You page gets
@@ -22,12 +28,13 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       // whole index, to hydrate ≤ACTIVITY_LIMIT entries.
       await ensureFresh()
       const entries = await loadActivity(ACTIVITY_LIMIT)
-      // Actor identity for RSVP entries is decoration with its own
-      // degradation (fetchActorProfiles resolves what it can); it rides
+      // Actor identity and post counts are decoration with their own
+      // degradation (both appview fetches resolve what they can); they ride
       // alongside the event hydration instead of serializing after it.
-      const [events, actorProfiles, session] = await Promise.all([
+      const [events, actorProfiles, postStats, session] = await Promise.all([
         loadEventsByUris(entries.map((e) => e.uri)),
         fetchActorProfiles(activityActorDids(entries)),
+        fetchPostStats(activityPostUris(entries)),
         sessionPromise,
       ])
       // Saved stars are decoration; a failing PDS must not take the public
@@ -37,7 +44,13 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
         : []
       return {
         signedIn: session !== null,
-        items: joinActivity(entries, events, new Set(savedList), actorProfiles),
+        items: joinActivity(
+          entries,
+          events,
+          new Set(savedList),
+          actorProfiles,
+          postStats,
+        ),
         degraded: false,
       }
     } catch {

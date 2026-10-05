@@ -69,3 +69,16 @@ describe('activityPhrase social kinds', () => {
     )
   })
 })
+
+describe('activityPhrase posted (VEN-867)', () => {
+  it('phrases a quoting post about the actor', () => {
+    expect(
+      activityPhrase('posted', makeEvent(), {
+        profile: { displayName: 'Alice', handle: 'alice.test' },
+      }),
+    ).toEqual({ headline: 'Alice posted about:', namesEvent: false })
+    expect(activityPhrase('posted', makeEvent()).headline).toBe(
+      'Someone posted about:',
+    )
+  })
+})

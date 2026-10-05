@@ -350,9 +350,9 @@ describe('isIndexOnlyFilter', () => {
   it('ignores city, which labels the geo filter rather than narrowing', () => {
     // filterEvents never reads city — only the lat/lng pair it travels with.
     expect(isIndexOnlyFilter({ city: 'Berlin' })).toBe(true)
-    expect(
-      isIndexOnlyFilter({ city: 'Berlin', lat: 52.52, lng: 13.4 }),
-    ).toBe(false)
+    expect(isIndexOnlyFilter({ city: 'Berlin', lat: 52.52, lng: 13.4 })).toBe(
+      false,
+    )
   })
 
   it('treats a half-specified geo pair as no filter, like filterEvents', () => {

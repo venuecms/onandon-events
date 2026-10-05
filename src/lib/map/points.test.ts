@@ -234,8 +234,8 @@ describe('toMapPins', () => {
 
 describe('toMapEventsPayload', () => {
   it('reports matched, plottable and plotted separately', () => {
-    const candidates = [berghain, online, stockholm, berghainLater]
-    const payload = toMapEventsPayload(candidates, candidates, 7700, 10)
+    const matched = [berghain, online, stockholm, berghainLater]
+    const payload = toMapEventsPayload(matched, 7700, [], 10)
     expect(payload).toMatchObject({
       total: 7700,
       matched: 4,
@@ -246,33 +246,22 @@ describe('toMapEventsPayload', () => {
   })
 
   it('counts plottable events the cap left off the map', () => {
-    const payload = toMapEventsPayload(
-      [berghain, stockholm],
-      [berghain, stockholm],
-      2,
-      1,
-    )
+    const payload = toMapEventsPayload([berghain, stockholm], 2, [], 1)
     expect(payload).toMatchObject({ matched: 2, plottable: 2, plotted: 1 })
   })
 
-  it('builds the mode picker from the candidates, not the matches', () => {
+  it('passes the store-wide mode set through, not one from the matches', () => {
     // With mode=virtual applied, the matches hold only virtual events. Modes
-    // taken from them would collapse the picker to the one already selected,
-    // so there would be no way to switch to another mode without clearing.
-    const candidates = [online, berghain]
-    const matched = [online]
-    expect(toMapEventsPayload(candidates, matched, 2).modes).toEqual([
-      'virtual',
-    ])
-    const inperson = makeEvent({ rkey: 'ip', mode: 'inperson' })
-    expect(toMapEventsPayload([online, inperson], [online], 2).modes).toEqual([
-      'inperson',
-      'virtual',
-    ])
+    // derived from them would collapse the picker to the one already
+    // selected, so the payload carries the index-wide set the feed also
+    // reads (loadModes) and never recomputes it from the matches.
+    expect(
+      toMapEventsPayload([online], 2, ['inperson', 'virtual']).modes,
+    ).toEqual(['inperson', 'virtual'])
   })
 
   it('is empty, not broken, with nothing to plot', () => {
-    expect(toMapEventsPayload([online], [online], 1)).toMatchObject({
+    expect(toMapEventsPayload([online], 1, [])).toMatchObject({
       pins: [],
       matched: 1,
       plottable: 0,

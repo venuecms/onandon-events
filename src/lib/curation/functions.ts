@@ -2,9 +2,14 @@ import { createServerFn } from '@tanstack/react-start'
 import { ACTIVITY_LIMIT, joinActivity } from '#/lib/activity/feed'
 import { getSession } from '#/lib/auth/session'
 import { isObject } from '#/lib/utils'
-import { getAllEvents } from '#/lib/events/jetstream'
+import { ensureFresh } from '#/lib/events/jetstream'
 import { lookupEvent, toEventRef } from '#/lib/events/lookup'
-import { loadActivity } from '#/lib/events/store'
+import { dedupeByUri } from '#/lib/events/page'
+import {
+  loadActivity,
+  loadEventsByDids,
+  loadEventsByUris,
+} from '#/lib/events/store'
 import { isKnownVenue } from '#/lib/venues/presence'
 import type { ActivityPayload } from '#/lib/activity/types'
 import {
@@ -16,7 +21,7 @@ import {
   setVenueFollowed,
   unsaveEvent,
 } from './curation'
-import { composeFeed } from './feed'
+import { composeFeed, savedCandidateUris } from './feed'
 import type { FeedEvent } from './feed'
 import type { ViewerCurationState } from './types'
 
@@ -116,9 +121,8 @@ export type ForYouPayload = {
 }
 
 // The For You page needs the personal feed and the activity column from one
-// loader. A single server fn reads the store once (getAllEvents serves both
-// composeFeed and the activity join) and walks the viewer's bookmarks once,
-// instead of two fns independently paying both.
+// loader. A single server fn reads the store once and walks the viewer's
+// bookmarks once, instead of two fns independently paying both.
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
     // Session restore can pay a redis read plus an OAuth token refresh; the
@@ -126,10 +130,11 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
     const sessionPromise = getSession().catch(() => null)
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
-      // getAllEvents runs first: its ensureFresh cold-start sweep is what
-      // populates the activity log a fresh deploy would otherwise read as
-      // empty.
-      const events = await getAllEvents()
+      // ensureFresh first, on its own: the cold-start sweep is what populates
+      // the activity log a fresh deploy would otherwise read as empty, and it
+      // was the only reason this handler used to load the entire index up
+      // front.
+      await ensureFresh()
       const entries = await loadActivity(ACTIVITY_LIMIT)
       session = await sessionPromise
       const [savedUris, followedDids] = session
@@ -137,6 +142,23 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         : [[], []]
       const signedIn = session !== null
       const saved = new Set(savedUris)
+      // Exactly the events these two columns can show, by point read: the
+      // activity log's entries, the viewer's bookmarks, and the repos they
+      // follow. composeFeed and joinActivity both narrow a candidate set, so
+      // a targeted superset gives the same answer the whole index did — and
+      // for a signed-out viewer that is just the activity entries, where the
+      // old full load was pure waste.
+      // Deduped because the two reads overlap by design — a saved event
+      // published by a followed venue is in both — and composeFeed would
+      // otherwise emit it as two feed cards.
+      const [byUri, byRepo] = await Promise.all([
+        loadEventsByUris([
+          ...entries.map((e) => e.uri),
+          ...savedCandidateUris(savedUris),
+        ]),
+        loadEventsByDids(followedDids),
+      ])
+      const events = dedupeByUri([...byUri, ...byRepo])
       return {
         feed: {
           signedIn,

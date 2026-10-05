@@ -1,4 +1,4 @@
-import { collectModes, haversineKm, locationCoords } from '#/lib/events/filter'
+import { haversineKm, locationCoords } from '#/lib/events/filter'
 import { locationLabel } from '#/lib/display'
 import type { EventLocation, VenueEvent } from '#/lib/events/types'
 
@@ -183,17 +183,16 @@ export function toMapPins(points: MapEventPoint[]): MapPin[] {
 // `near` is the active geo filter's centre, if any; it decides which of an
 // event's coordinates gets plotted (see plottableCoords).
 //
-// `candidates` is the set before the in-memory filters ran and `matched` the
-// set after. They are separate arguments because the mode picker has to be
-// built from the former: options derived from the matches would collapse to
-// the single mode already selected, leaving no way to switch to another one
-// without clearing the filter first. The feed computes its modes at the same
-// point, which is what keeps the shared filter bar behaving identically on
-// both routes.
+// `modes` is passed through from the store's index-wide mode set (see
+// loadModes) rather than derived from `matched`: options derived from the
+// matches would collapse to the single mode already selected, leaving no way
+// to switch to another one without clearing the filter first. The feed reads
+// its modes from the same set, which is what keeps the shared filter bar
+// behaving identically on both routes.
 export function toMapEventsPayload(
-  candidates: VenueEvent[],
   matched: VenueEvent[],
   total: number,
+  modes: string[],
   cap: number = MAP_POINT_CAP,
   near?: NearPoint,
 ): MapEventsPayload {
@@ -204,7 +203,7 @@ export function toMapEventsPayload(
     matched: matched.length,
     plottable: matched.reduce((n, e) => n + (isPlottable(e) ? 1 : 0), 0),
     plotted: points.length,
-    modes: collectModes(candidates),
+    modes,
   }
 }
 

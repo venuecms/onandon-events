@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { filterEvents, toEventFilters } from '#/lib/events/filter'
-import { searchStoredEvents } from '#/lib/events/jetstream'
-import { countEvents } from '#/lib/events/store'
+import { ensureFresh, sortedStoredEvents } from '#/lib/events/jetstream'
+import { countEvents, loadModes } from '#/lib/events/store'
 import { MAP_POINT_CAP, toMapEventsPayload } from './points'
 import type { MapEventsPayload } from './points'
 
@@ -17,9 +17,10 @@ export const fetchMapEvents = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<MapEventsPayload> => {
     // Same two-step narrowing as the feed: the store's text/tag index first,
     // then the residual filters (geo, mode, artist, location) in memory. The
-    // map therefore shows exactly the set the feed would list. Both sets go
-    // to the payload — the mode picker is built from the wider one.
-    const candidates = await searchStoredEvents(data)
+    // map therefore shows exactly the set the feed would list, and its mode
+    // picker reads the same index-wide set the feed's does.
+    await ensureFresh()
+    const candidates = await sortedStoredEvents(data)
     const matched = filterEvents(candidates, data)
     // An active geo filter also decides which coordinate of a multi-location
     // event gets pinned — the one that put it in range.
@@ -27,11 +28,6 @@ export const fetchMapEvents = createServerFn({ method: 'GET' })
       data.lat !== undefined && data.lng !== undefined
         ? { lat: data.lat, lng: data.lng }
         : undefined
-    return toMapEventsPayload(
-      candidates,
-      matched,
-      await countEvents(),
-      MAP_POINT_CAP,
-      near,
-    )
+    const [total, modes] = await Promise.all([countEvents(), loadModes()])
+    return toMapEventsPayload(matched, total, modes, MAP_POINT_CAP, near)
   })

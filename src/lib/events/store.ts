@@ -8,8 +8,21 @@ import {
   deriveActivity,
   parseActivityEntry,
 } from '#/lib/activity/derive'
-import { envNumber, eventTimeMs, ingestCutoffMs } from './parse'
+import { isIndexOnlyFilter } from './filter'
+import { envNumber, eventTimeMs, ingestCutoffMs, startInstantMs } from './parse'
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  UNDATED_SCORE,
+  clampLimit,
+  cursorOfFeedKey,
+  decodeCursor,
+  feedScore,
+  feedScoreToT,
+  sliceFeedKeys,
+} from './page'
 import { MAX_PREFIX, eventPrefixes, matchesQuery, queryTokens } from './text'
+import type { FeedCursor, FeedKey } from './page'
 import type { ActivityEntry } from '#/lib/activity/types'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
 
@@ -95,6 +108,48 @@ function textKey(prefix: string) {
   return `${KEY_PREFIX}:text:${prefix}`
 }
 const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
+// Feed-order index: the same members as ORDER_KEY, scored by the event's
+// *start* instant instead of its retention time. The two cannot be one key.
+// ORDER_KEY's score is eventTimeMs — the latest of start/end, which is what
+// the ingest horizon and trimStore age out by — while the feed buckets and
+// sorts by startInstantMs, so they disagree for exactly the events that
+// matter most: a festival running right now scores by its end (future) but
+// belongs in the past bucket, and an undated event scores 0 (oldest) but
+// sorts last among the upcoming. Keeping a second zset is what lets a page be
+// sliced out of redis instead of hauling every payload to sort in JS.
+//
+// The version suffix is load-bearing. rebuildFeedIndex gates on cardinality,
+// so it fills members that are *missing* but never re-scores one that is
+// present — unlike ORDER_KEY, which trimStore re-scores from the record for
+// exactly that hazard. A full re-score per run would mean reading every
+// payload every five minutes, which is the cost this index exists to avoid.
+// So: any change to what feedScore computes must bump this version. A fresh
+// key is empty, loadFeedPage declines until the backfill fills it, and the
+// scan path serves correct pages meanwhile — instead of cursor pagination
+// silently walking scores from the old definition with no self-heal and no
+// signal. (The superseded key is left behind; delete it out of band.)
+const FEED_KEY = `${KEY_PREFIX}:events:by-start-instant:v1`
+// The modes present in the index, maintained at write time so the feed's
+// first page can offer the mode picker's options without reading a single
+// event body.
+//
+// Append-only: no removal path SREMs it, so a mode whose last event left the
+// store is still offered. The cost is one picker option that matches nothing,
+// which the empty-state copy already handles and the user can clear; the cost
+// of keeping it exact would be a full scan per read, or a reference count on a
+// three-value lexicon enum. `mode` is that enum (inperson, virtual, hybrid),
+// so the set saturates rather than drifting.
+//
+// It heals the same way the tag sets do, and for the same reason: every
+// upsert re-asserts its event's mode unconditionally, so a key lost to
+// eviction refills from ordinary ingestion rather than needing a repair pass.
+// What that does *not* cover is a store whose events were all written before
+// this key existed — there is nothing left to re-upsert. rebuildFeedIndex
+// fills it in the same pass that backfills the feed index, which is the
+// migration path; until that first cron run the picker is empty. High-
+// cardinality facets never come through here — they go through
+// fetchFacetOptions.
+const MODES_KEY = `${KEY_PREFIX}:modes`
 const ACTIVITY_KEY = `${KEY_PREFIX}:activity`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
@@ -266,6 +321,8 @@ export async function upsertEvents(
     const additions = new Map<string, string[]>()
     const tagNames = new Set<string>()
     const zAdds: Array<{ score: number; value: string }> = []
+    const feedAdds: Array<{ score: number; value: string }> = []
+    const modeNames = new Set<string>()
     const activityAdds: Array<{ score: number; value: string }> = []
     const push = (map: Map<string, string[]>, key: string, member: string) => {
       const arr = map.get(key)
@@ -306,6 +363,8 @@ export async function upsertEvents(
       }
       pipe.set(eventKey(stored.uri), JSON.stringify(stored))
       zAdds.push({ score: orderScore(stored), value: stored.uri })
+      feedAdds.push({ score: feedScore(stored.startsAt), value: stored.uri })
+      if (stored.mode) modeNames.add(stored.mode)
       // The activity log rides the same chunk read: `existing` is the
       // pre-batch payload, so add-vs-update classification costs no extra
       // round trip. Re-walked unchanged records derive to null.
@@ -325,6 +384,8 @@ export async function upsertEvents(
     for (const [key, members] of removals) pipe.sRem(key, members)
     for (const [key, members] of additions) pipe.sAdd(key, members)
     if (zAdds.length) pipe.zAdd(ORDER_KEY, zAdds)
+    if (feedAdds.length) pipe.zAdd(FEED_KEY, feedAdds)
+    if (modeNames.size) pipe.sAdd(MODES_KEY, [...modeNames])
     if (tagNames.size) pipe.sAdd(TAG_SET_KEY, [...tagNames])
     if (activityAdds.length) {
       pipe.zAdd(ACTIVITY_KEY, activityAdds)
@@ -425,6 +486,7 @@ export async function deleteEvent(uri: string): Promise<void> {
   pipe.del(extrasKey(uri))
   pipe.del(cidKey(uri))
   pipe.zRem(ORDER_KEY, uri)
+  pipe.zRem(FEED_KEY, uri)
   pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
   if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
@@ -570,6 +632,7 @@ async function removeIndexed(
     pipe.del(extrasKey(uri))
     pipe.del(cidKey(uri))
     pipe.zRem(ORDER_KEY, uri)
+    pipe.zRem(FEED_KEY, uri)
     // An evicted event's activity goes with it — otherwise recent entries
     // for capacity-evicted events sit unjoinable at the top of the log,
     // shrinking every page the feed loads.
@@ -610,6 +673,374 @@ export async function countEvents(): Promise<number> {
   return redis.zCard(ORDER_KEY)
 }
 
+// The modes present in the index (see MODES_KEY), for the feed's mode picker.
+export async function loadModes(): Promise<string[]> {
+  const redis = await getClient()
+  if (!redis) {
+    const modes = new Set<string>()
+    for (const e of memory().byUri.values()) if (e.mode) modes.add(e.mode)
+    return [...modes].sort()
+  }
+  const members = await redis.sMembers(MODES_KEY)
+  return members.filter((m) => m !== MODES_BUILT_MARKER).sort()
+}
+
+// One page of the feed, read without hauling the index out of redis.
+//
+// `null` means "this request is not servable from the indexes" and the caller
+// must fall back to the load-everything path. That is the contract rather
+// than a silent partial answer, because the fallback is still correct for
+// every case — it is only slow — so the fast path is free to decline anything
+// it cannot answer exactly: payload-dependent filters (see
+// isIndexOnlyFilter), a feed index that has not finished backfilling, and the
+// text index's pre-index self-heal.
+export type FeedPage = {
+  events: VenueEvent[]
+  nextCursor: string | null
+  matched: number
+  total: number
+  modes: string[]
+}
+
+// Index sets to intersect for these filters, or null when nothing narrows
+// (the whole feed). Mirrors searchEvents/filterEvents: a `q` goes through the
+// token-prefix sets, a `tag` through its tag set, and both intersect — which
+// the scan path reaches by narrowing on `q` and re-checking the tag in
+// filterEvents, for the same result.
+function narrowingKeys(filters: EventFilters): string[] | null {
+  const keys: string[] = []
+  const q = filters.q?.trim()
+  if (q) keys.push(...indexTokens(q).map(textKey))
+  const tag = filters.tag?.trim()
+  if (tag && tag !== 'all') keys.push(tagKey(tag))
+  return keys.length ? keys : null
+}
+
+// The next `want` sort keys after `after` in feed order, straight out of the
+// feed-order index. Upcoming events are the score range [nowMs, +inf] and
+// past events [-inf, nowMs) — walked in that order, which is the feed's
+// bucket order — and within a range redis orders by (score, member bytes),
+// which is exactly compareKeys. So the walk emits feed order natively and
+// never reads a payload.
+//
+// Scores come back WITHSCORES rather than being re-read, because the page's
+// next cursor is built from the last key of the window: deriving it from the
+// last hydrated *event* instead would hand back a null cursor whenever a
+// window's payloads all vanished concurrently, stalling the infinite scroll
+// with candidates still to come.
+async function walkFeedKeys(
+  redis: RedisClientType,
+  nowMs: number,
+  after: FeedCursor | null,
+  want: number,
+): Promise<FeedKey[]> {
+  const buckets: Array<{
+    bucket: 0 | 1
+    min: number | string
+    max: number | string
+  }> = [
+    { bucket: 0, min: nowMs, max: '+inf' },
+    { bucket: 1, min: '-inf', max: `(${nowMs}` },
+  ]
+  const out: FeedKey[] = []
+  for (const range of buckets) {
+    if (out.length >= want) break
+    // The cursor's bucket is behind this one, so this whole range precedes it.
+    if (after && after.bucket > range.bucket) continue
+    let min = range.min
+    let offset = 0
+    if (after && after.bucket === range.bucket) {
+      // Resume inside the cursor's own score. Equal scores order by member in
+      // both redis and compareKeys, so the members of that score at or before
+      // the cursor uri are exactly what the range has to skip. The run is read
+      // in full to count them: normally one member, and bounded in the worst
+      // case (every undated event shares UNDATED_SCORE) by a single read of
+      // uris with no payloads attached.
+      const score =
+        after.t === Number.POSITIVE_INFINITY ? UNDATED_SCORE : after.t
+      const run = await redis.zRangeByScore(FEED_KEY, score, score)
+      offset = run.filter((uri) => uri <= after.uri).length
+      min = score
+    }
+    const page = await redis.zRangeByScoreWithScores(FEED_KEY, min, range.max, {
+      LIMIT: { offset, count: want - out.length },
+    })
+    for (const m of page) {
+      out.push({ t: feedScoreToT(m.score), uri: m.value })
+    }
+  }
+  return out
+}
+
+// Hydrate an ordered uri window into events, preserving the order. A uri with
+// no payload is dropped rather than faked: the two keys are written in one
+// MULTI, so a hole means a concurrent removal. Dropping one shortens the page
+// without breaking it, because the next cursor comes from the window's last
+// *sort key*, not from the last event — so the following page resumes past the
+// hole even if the whole window turned out to be holes.
+async function hydrateWindow(
+  redis: RedisClientType,
+  uris: string[],
+): Promise<VenueEvent[]> {
+  if (!uris.length) return []
+  const values = await redis.mGet(uris.map(eventKey))
+  const out: VenueEvent[] = []
+  for (const v of values) {
+    const parsed = parseEvent(v)
+    if (parsed) out.push(parsed)
+  }
+  return joinArtists(redis, out)
+}
+
+// `nowMs` must be the clock the cursor pinned (see FeedCursor) — fetchEvents
+// reads it off the cursor for exactly that reason. The cursor itself is
+// decoded here rather than passed in alongside: taking both let a caller hand
+// over a cursor and a disagreeing decode, and the two branches below read
+// different ones — a mismatch would have silently re-served page one with its
+// own cursor back, which is a `getNextPageParam` that never terminates.
+export async function loadFeedPage(
+  filters: EventFilters,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<FeedPage | null> {
+  const after = decodeCursor(opts.cursor)
+  // mode/artist/location/geo are only decidable from a payload, so they would
+  // need the whole candidate set read anyway — and `matched` could not be
+  // counted without it.
+  if (!isIndexOnlyFilter(filters)) return null
+  const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
+  const q = filters.q?.trim()
+  // Tokens longer than the index's prefix length were truncated for the
+  // lookup, so the candidates are a superset that only a payload re-check can
+  // narrow (see hydrateIndexCandidates) — and `matched` would overcount.
+  if (q && queryTokens(q).some((t) => t.length > MAX_PREFIX)) return null
+
+  const redis = await getClient()
+  if (!redis) return memoryFeedPage(filters, opts, nowMs, limit)
+
+  // Both cardinalities are independent of each other and of the page, so they
+  // travel with the first round trip rather than adding two to it. The mode
+  // set joins them only on the first page: fetchEvents discards `modes` for
+  // cursor pages, so reading it per scroll page would be a wasted round trip
+  // in a change whose point is removing them.
+  const wantSummary = !opts.cursor
+  const [total, feedCard, modes] = await Promise.all([
+    redis.zCard(ORDER_KEY),
+    redis.zCard(FEED_KEY),
+    wantSummary ? loadModes() : [],
+  ])
+  if (total === 0) return emptyPage(0, modes)
+  // A short feed index would silently drop the events missing from it. Decline
+  // until the backfill (rebuildFeedIndex, run by the ingest pipeline) catches
+  // up; the scan path answers correctly meanwhile.
+  if (feedCard < total) return null
+
+  const narrowing = narrowingKeys(filters)
+  let window: FeedKey[]
+  let hasMore: boolean
+  let matched: number
+  if (narrowing) {
+    const candidates =
+      narrowing.length === 1
+        ? await redis.sMembers(narrowing[0])
+        : await redis.sInter(narrowing)
+    // An empty intersection is ambiguous for a text query: events written
+    // before the prefix index existed have no entries, which searchEventsByText
+    // answers with a full scan. Only the scan can tell that apart from a
+    // genuinely empty result, so hand it back.
+    if (!candidates.length) return q ? null : emptyPage(total, modes)
+    const scores = await redis.zmScore(FEED_KEY, candidates)
+    const keys: FeedKey[] = []
+    for (let i = 0; i < candidates.length; i++) {
+      const score = scores[i]
+      // A candidate missing from the feed index is an index entry for an event
+      // that is gone; the readiness check above means it cannot be a backfill
+      // gap.
+      if (score === null) continue
+      keys.push({ t: feedScoreToT(score), uri: candidates[i] })
+    }
+    matched = keys.length
+    const slice = sliceFeedKeys(keys, { cursor: opts.cursor, limit }, nowMs)
+    window = slice.keys
+    hasMore = slice.hasMore
+  } else {
+    // Nothing narrows: every indexed event matches, so the count is the index's
+    // own cardinality and the window comes straight off the zset.
+    matched = total
+    const walked = await walkFeedKeys(redis, nowMs, after, limit + 1)
+    hasMore = walked.length > limit
+    window = walked.slice(0, limit)
+  }
+
+  const events = await hydrateWindow(
+    redis,
+    window.map((k) => k.uri),
+  )
+  // From the window's last sort key, not the last hydrated event: a window
+  // whose payloads all vanished concurrently would otherwise hand back a null
+  // cursor and strand the rest of the feed for that session.
+  const last = window.at(-1)
+  return {
+    events,
+    nextCursor: hasMore && last ? cursorOfFeedKey(last, nowMs) : null,
+    matched,
+    total,
+    modes,
+  }
+}
+
+function emptyPage(total: number, modes: string[]): FeedPage {
+  // Carries the real mode list: an empty *result* is not an empty store, and
+  // hiding the picker here would make the same request offer different
+  // filters depending on which read path served it.
+  return { events: [], nextCursor: null, matched: 0, total, modes }
+}
+
+// Memory-store counterpart, so dev and tests exercise the same page shape
+// (and the same ordering) without a redis server. The store is a Map in this
+// process, so narrowing and ordering are plain scans — the point of the redis
+// path is avoiding network round trips, which do not exist here.
+function memoryFeedPage(
+  filters: EventFilters,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+  limit: number,
+): FeedPage {
+  const m = memory()
+  const q = filters.q?.trim()
+  const tag = filters.tag?.trim()
+  const modes = new Set<string>()
+  const candidates: VenueEvent[] = []
+  for (const raw of m.byUri.values()) {
+    if (raw.mode) modes.add(raw.mode)
+    const e = mergeArtists(raw, m.extrasByUri.get(raw.uri))
+    if (q && !matchesQuery(e, q)) continue
+    if (tag && tag !== 'all') {
+      if (!e.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) continue
+    }
+    candidates.push(e)
+  }
+  const byUri = new Map(candidates.map((e) => [e.uri, e]))
+  const keys: FeedKey[] = candidates.map((e) => ({
+    t: startInstantMs(e.startsAt),
+    uri: e.uri,
+  }))
+  const slice = sliceFeedKeys(keys, { cursor: opts.cursor, limit }, nowMs)
+  const events = slice.keys.flatMap((k) => {
+    const e = byUri.get(k.uri)
+    return e ? [e] : []
+  })
+  const last = slice.keys.at(-1)
+  return {
+    events,
+    nextCursor: slice.hasMore && last ? cursorOfFeedKey(last, nowMs) : null,
+    matched: candidates.length,
+    total: m.byUri.size,
+    modes: [...modes].sort(),
+  }
+}
+
+// Members inspected per chunk while backfilling. Scores are checked for the
+// whole chunk in one ZMSCORE (numbers, no payloads) and only the members that
+// still need one have their payload read, so a resumed run pays a cheap scan
+// over what it already did rather than re-reading it.
+const FEED_BACKFILL_CHUNK = 500
+
+// Written into MODES_KEY by a completed walk that found no event carrying a
+// mode, so "the set is empty" and "the set was never built" stay
+// distinguishable. Without it, a store with no moded events looks
+// indistinguishable from a lost key and re-walks on every cron run forever.
+// Filtered out at read (see loadModes); it is not a lexicon value, so it can
+// never collide with a real mode.
+const MODES_BUILT_MARKER = '\u0000built'
+
+// Backfill the feed-order index and the mode set for events indexed before
+// they existed. Returns how many feed members were written, for the cron log.
+//
+// Convergence is the whole point: loadFeedPage declines every request until
+// the feed index covers ORDER_KEY, and fetchEvents sources the mode picker
+// from MODES_KEY on both read paths. If either can fail to finish, the feed
+// stays on the scan path or the picker stays empty — silently, with the cron
+// re-hauling the whole store every five minutes to no effect. Three things
+// make it terminate:
+//
+//  - It is resumable. Each chunk's scores are checked first, so members
+//    already indexed cost a number each and no payload. A run cut short by
+//    the cron budget therefore makes progress on the next tick instead of
+//    repeating its own prefix.
+//  - A member of ORDER_KEY whose payload is missing can never be scored —
+//    there is nothing to read a start time from — so it would hold the
+//    cardinalities apart forever. Those are dead index entries (payload and
+//    zset entries are written and removed in one MULTI, so the only way to
+//    have one without the other is an interrupted removal) and every reader
+//    already drops them, so pruning is both the repair and the termination.
+//  - The mode set gets its own readiness probe rather than riding the feed
+//    index's cardinality. It has to: once the feed index is whole this would
+//    otherwise short-circuit, and a lost MODES_KEY would never be rebuilt —
+//    not even by ingestion, because the rev-skip means an unchanged repo's
+//    events are never re-upserted. The marker above is what keeps that probe
+//    from re-walking a store that genuinely has no moded events.
+export async function rebuildFeedIndex(): Promise<number> {
+  const redis = await getClient()
+  if (!redis) return 0
+  const [feedCard, orderCard, modeCard] = await Promise.all([
+    redis.zCard(FEED_KEY),
+    redis.zCard(ORDER_KEY),
+    redis.sCard(MODES_KEY),
+  ])
+  const needFeed = feedCard < orderCard
+  const needModes = modeCard === 0 && orderCard > 0
+  if (!needFeed && !needModes) return 0
+
+  const uris = await redis.zRange(ORDER_KEY, 0, -1)
+  let written = 0
+  const orphans: string[] = []
+  const modeNames = new Set<string>()
+  for (let i = 0; i < uris.length; i += FEED_BACKFILL_CHUNK) {
+    const chunk = uris.slice(i, i + FEED_BACKFILL_CHUNK)
+    // Which members of this chunk still need a score. When only the mode set
+    // is missing every payload has to be read anyway, since a mode is only
+    // recoverable from the record.
+    const scores = needFeed ? await redis.zmScore(FEED_KEY, chunk) : null
+    const unscored = scores ? chunk.filter((_, j) => scores[j] === null) : []
+    const toRead = needModes ? chunk : unscored
+    if (!toRead.length) continue
+    const needsScore = new Set(unscored)
+    const values = await redis.mGet(toRead.map(eventKey))
+    const adds: Array<{ score: number; value: string }> = []
+    for (let j = 0; j < toRead.length; j++) {
+      const uri = toRead[j]
+      const ev = parseEvent(values[j])
+      if (!ev) {
+        // Only a member this run tried to score is known to be dead; one read
+        // purely for its mode may simply have been removed concurrently.
+        if (needsScore.has(uri)) orphans.push(uri)
+        continue
+      }
+      if (needsScore.has(uri)) {
+        adds.push({ score: feedScore(ev.startsAt), value: uri })
+      }
+      if (ev.mode) modeNames.add(ev.mode)
+    }
+    if (adds.length) {
+      await redis.zAdd(FEED_KEY, adds)
+      written += adds.length
+    }
+  }
+  // One write for the whole walk: a partial mode set would satisfy the probe
+  // above and stop the next run from finishing the job.
+  if (needModes) {
+    await redis.sAdd(
+      MODES_KEY,
+      modeNames.size ? [...modeNames] : [MODES_BUILT_MARKER],
+    )
+  } else if (modeNames.size) {
+    await redis.sAdd(MODES_KEY, [...modeNames])
+  }
+  if (orphans.length) await removeIndexed(redis, orphans)
+  return written
+}
+
 // Point lookup: the first URI with a stored event wins. Callers pass one
 // candidate URI per ingested collection since the collection isn't recoverable
 // from (did, rkey) alone.
@@ -644,19 +1075,23 @@ export async function loadEventByUris(
   return null
 }
 
-// Batch point lookup for the activity join: exactly the requested URIs
-// (one MGET), artists joined, misses dropped — never the whole index.
+// Batch point lookup for the activity join and the For You feed: exactly the
+// requested URIs (one MGET), artists joined, misses dropped — never the whole
+// index. Deduped first, because callers union several candidate sets (activity
+// entries, a bookmark's collection variants, …) that legitimately overlap, and
+// a repeated key is a wasted slot in the MGET and a duplicate event out.
 export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
-  if (!uris.length) return []
+  const wanted = [...new Set(uris)]
+  if (!wanted.length) return []
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    return uris
+    return wanted
       .map((u) => m.byUri.get(u))
       .filter((e): e is VenueEvent => Boolean(e))
       .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
   }
-  const values = await redis.mGet(uris.map(eventKey))
+  const values = await redis.mGet(wanted.map(eventKey))
   const events = values
     .map(parseEvent)
     .filter((e): e is VenueEvent => e !== null)
@@ -735,18 +1170,27 @@ async function hydrateIndexCandidates(
 // before any event bodies are fetched. No separate did index to migrate or
 // keep in sync.
 export async function loadEventsByDid(did: string): Promise<VenueEvent[]> {
-  const d = did.trim()
-  if (!d) return []
+  return loadEventsByDids([did])
+}
+
+// Several repos at once, for callers that have a set of them — the For You
+// feed's followed venues. The uri list is one read no matter how many DIDs
+// are asked for, so following ten venues costs one scan of the order zset's
+// strings instead of ten.
+export async function loadEventsByDids(dids: string[]): Promise<VenueEvent[]> {
+  const wanted = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
+  if (!wanted.length) return []
   const redis = await getClient()
   if (!redis) {
     const m = memory()
+    const set = new Set(wanted)
     return [...m.byUri.values()]
-      .filter((e) => e.did === d)
+      .filter((e) => set.has(e.did))
       .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
   }
-  const prefix = `at://${d}/`
+  const prefixes = wanted.map((d) => `at://${d}/`)
   const uris = (await redis.zRange(ORDER_KEY, 0, -1)).filter((u) =>
-    u.startsWith(prefix),
+    prefixes.some((p) => u.startsWith(p)),
   )
   if (!uris.length) return []
   const values = await redis.mGet(uris.map(eventKey))
@@ -840,7 +1284,16 @@ export async function searchEvents(
 ): Promise<VenueEvent[]> {
   const q = filters.q?.trim()
   if (q) return searchEventsByText(q)
-  if (filters.tag) return loadEventsByTag(filters.tag)
+  // 'all' is the pickers' clear-the-filter sentinel, which filterEvents and
+  // narrowingKeys both ignore; taking it literally here would narrow to a tag
+  // set nobody writes, so the two read paths would answer the same filters
+  // differently. Not reachable over HTTP — cleanParam already maps 'all' to
+  // undefined at both the route boundary and the server fn validator — so
+  // this is agreement between the store's own entry points rather than a live
+  // bug, which is exactly why it is worth stating: nothing downstream would
+  // notice if it broke.
+  const tag = filters.tag?.trim()
+  if (tag && tag !== 'all') return loadEventsByTag(tag)
   return loadAllEvents()
 }
 

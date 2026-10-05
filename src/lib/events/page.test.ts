@@ -2,13 +2,21 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  UNDATED_SCORE,
   clampLimit,
   compareEventsForFeed,
   decodeCursor,
   dedupeByUri,
   encodeCursor,
+  cursorOfFeedKey,
+  feedCursorOf,
+  feedScore,
+  feedScoreToT,
   paginateEvents,
+  sliceFeedKeys,
 } from './page'
+import { startInstantMs } from './parse'
+import type { FeedCursor, FeedKey } from './page'
 import type { VenueEvent } from './types'
 
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
@@ -67,16 +75,35 @@ describe('compareEventsForFeed', () => {
 describe('cursor codec', () => {
   it('round-trips dated, undated, and pipe-containing uris', () => {
     for (const e of [today, past1, undated]) {
-      const cursor = {
+      const t = Date.parse(e.startsAt ?? '') || Number.POSITIVE_INFINITY
+      const cursor: FeedCursor = {
         nowMs: NOW,
-        bucket: 0 as const,
-        t: Date.parse(e.startsAt ?? '') || Number.POSITIVE_INFINITY,
+        // The bucket a decoded cursor reports always follows from its own
+        // timestamp, so that is what the round trip has to produce.
+        bucket: t >= NOW ? 0 : 1,
+        t,
         uri: e.uri,
       }
       expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor)
     }
     const weird = { nowMs: NOW, bucket: 1 as const, t: 123, uri: 'at://x/a|b' }
     expect(decodeCursor(encodeCursor(weird))).toEqual(weird)
+  })
+
+  it('derives the bucket from the timestamp instead of trusting the wire', () => {
+    // Cursors come back from the client. A hand-edited one claiming the
+    // upcoming bucket for a past timestamp would otherwise make the store's
+    // keyset walk start its upcoming range at that score and serve past
+    // events as upcoming.
+    const past = Date.parse('2026-09-20T20:00:00.000Z')
+    expect(decodeCursor(`v1|${NOW}|0|${past}|at://x`)?.bucket).toBe(1)
+    const future = Date.parse('2026-11-01T20:00:00.000Z')
+    expect(decodeCursor(`v1|${NOW}|1|${future}|at://x`)?.bucket).toBe(0)
+    // An undated cursor is always upcoming, whatever the wire says.
+    expect(decodeCursor(`v1|${NOW}|1|inf|at://x`)?.bucket).toBe(0)
+    // Still rejected outright if the field itself is garbage, so the format
+    // stays strict rather than merely advisory.
+    expect(decodeCursor(`v1|${NOW}|2|${past}|at://x`)).toBeNull()
   })
 
   it('rejects malformed cursors instead of throwing', () => {
@@ -220,5 +247,149 @@ describe('dedupeByUri', () => {
       'Event today',
       'Event past1',
     ])
+  })
+})
+
+describe('feedScore', () => {
+  it('is the start instant for dated events', () => {
+    expect(feedScore('2026-10-03T20:00:00.000Z')).toBe(
+      Date.parse('2026-10-03T20:00:00.000Z'),
+    )
+  })
+
+  it('maps undated and unparseable starts onto the sentinel', () => {
+    // startInstantMs gives these +Infinity, which no sorted-set score can
+    // hold — the sentinel is what survives the round trip.
+    expect(startInstantMs(undefined)).toBe(Number.POSITIVE_INFINITY)
+    expect(feedScore(undefined)).toBe(UNDATED_SCORE)
+    expect(feedScore('not a date')).toBe(UNDATED_SCORE)
+  })
+
+  it('round-trips back to the sort domain', () => {
+    expect(feedScoreToT(feedScore(undefined))).toBe(Number.POSITIVE_INFINITY)
+    expect(feedScoreToT(feedScore('2026-10-03T20:00:00.000Z'))).toBe(
+      Date.parse('2026-10-03T20:00:00.000Z'),
+    )
+    // Any score at or beyond the sentinel reads as undated, so a value
+    // written by an older build cannot sort as a far-future date.
+    expect(feedScoreToT(UNDATED_SCORE + 1000)).toBe(Number.POSITIVE_INFINITY)
+  })
+
+  it('sorts the sentinel after every real event time', () => {
+    // The last instant a JavaScript Date can represent still has to land
+    // before the sentinel, or an extreme event would displace undated ones.
+    expect(feedScore('+275760-09-13T00:00:00.000Z')).toBeLessThan(UNDATED_SCORE)
+  })
+})
+
+describe('sliceFeedKeys', () => {
+  const all = [past1, past2, today, nextWeek, later, undated]
+  const keys: FeedKey[] = all.map((e) => ({
+    t: startInstantMs(e.startsAt),
+    uri: e.uri,
+  }))
+
+  function rkeys(window: FeedKey[]): string[] {
+    return window.map((k) => k.uri.split('/').pop() ?? '')
+  }
+
+  it('orders candidates exactly like the event comparator', () => {
+    const window = sliceFeedKeys(keys, { limit: 10 }, NOW).keys
+    expect(rkeys(window)).toEqual(sorted(all).map((e) => e.rkey))
+  })
+
+  it('walks the whole feed one page at a time without gaps or repeats', () => {
+    const seen: string[] = []
+    let cursor: string | null = null
+    for (let guard = 0; guard < 10; guard++) {
+      const page = sliceFeedKeys(keys, { cursor, limit: 2 }, NOW)
+      seen.push(...rkeys(page.keys))
+      if (!page.hasMore) break
+      // The caller builds the next cursor from the last sort key of the
+      // window — never from a hydrated event, so a vanished payload cannot
+      // strand the walk.
+      const last = page.keys.at(-1)
+      cursor = last ? cursorOfFeedKey(last, NOW) : null
+    }
+    expect(seen).toEqual(sorted(all).map((e) => e.rkey))
+  })
+
+  it('reports hasMore only while candidates remain beyond the window', () => {
+    expect(sliceFeedKeys(keys, { limit: 5 }, NOW).hasMore).toBe(true)
+    expect(sliceFeedKeys(keys, { limit: 6 }, NOW).hasMore).toBe(false)
+    expect(sliceFeedKeys(keys, { limit: 60 }, NOW).hasMore).toBe(false)
+  })
+
+  it('resumes after an undated cursor with nothing left', () => {
+    const cursor = feedCursorOf(undated, NOW)
+    // Undated sorts last in the upcoming bucket, so the past bucket still
+    // follows it.
+    const page = sliceFeedKeys(keys, { cursor, limit: 10 }, NOW)
+    expect(rkeys(page.keys)).toEqual(['past1', 'past2'])
+  })
+
+  it('returns an empty page when the cursor is past every candidate', () => {
+    const cursor = feedCursorOf(past2, NOW)
+    expect(sliceFeedKeys(keys, { cursor, limit: 10 }, NOW)).toEqual({
+      keys: [],
+      hasMore: false,
+    })
+  })
+
+  it('breaks equal start times by uri, like the keyset cursor', () => {
+    const tie = Date.parse('2026-10-20T20:00:00.000Z')
+    const tied: FeedKey[] = [
+      { t: tie, uri: 'at://did:plc:test/c/bbb' },
+      { t: tie, uri: 'at://did:plc:test/c/aaa' },
+      { t: tie, uri: 'at://did:plc:test/c/ccc' },
+    ]
+    expect(
+      sliceFeedKeys(tied, { limit: 10 }, NOW).keys.map((k) => k.uri),
+    ).toEqual([
+      'at://did:plc:test/c/aaa',
+      'at://did:plc:test/c/bbb',
+      'at://did:plc:test/c/ccc',
+    ])
+  })
+
+  it('agrees with paginateEvents on the same candidate set', () => {
+    const feedOrder = sorted(all)
+    for (const cursor of [
+      null,
+      feedCursorOf(today, NOW),
+      feedCursorOf(later, NOW),
+      feedCursorOf(undated, NOW),
+    ]) {
+      const viaEvents = paginateEvents(feedOrder, { cursor, limit: 2 }, NOW)
+      const viaKeys = sliceFeedKeys(keys, { cursor, limit: 2 }, NOW)
+      expect(viaKeys.keys.map((k) => k.uri)).toEqual(
+        viaEvents.events.map((e) => e.uri),
+      )
+      expect(viaKeys.hasMore).toBe(viaEvents.nextCursor !== null)
+      // The two cursor builders agree, so a page served off the index can be
+      // resumed by one served off the scan and vice versa.
+      const lastKey = viaKeys.keys.at(-1)
+      const lastEvent = viaEvents.events.at(-1)
+      if (lastKey && lastEvent) {
+        expect(cursorOfFeedKey(lastKey, NOW)).toBe(feedCursorOf(lastEvent, NOW))
+      }
+    }
+  })
+})
+
+describe('feedCursorOf', () => {
+  it('encodes the event position under the given clock', () => {
+    expect(decodeCursor(feedCursorOf(today, NOW))).toEqual({
+      nowMs: NOW,
+      bucket: 0,
+      t: Date.parse('2026-10-03T20:00:00.000Z'),
+      uri: today.uri,
+    })
+  })
+
+  it('round-trips an undated event through the inf timestamp form', () => {
+    const cursor = feedCursorOf(undated, NOW)
+    expect(cursor).toContain('|inf|')
+    expect(decodeCursor(cursor)?.t).toBe(Number.POSITIVE_INFINITY)
   })
 })

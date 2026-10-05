@@ -69,6 +69,24 @@ export function effectiveRadiusKm(f: EventFilters): number {
   return f.radius && f.radius > 0 ? f.radius : DEFAULT_RADIUS_KM
 }
 
+// 'all' is the pickers' clear-the-filter sentinel; filterEvents ignores it,
+// so a caller deciding whether a filter is active has to as well.
+function active(value: string | undefined): boolean {
+  return Boolean(value && value !== 'all')
+}
+
+// Whether the store can answer these filters from its own indexes alone.
+// `q` and `tag` narrow through the token-prefix and tag sets, so a page of
+// matches can be sliced before any payload is read. The rest (mode, artist,
+// location, and the geo pair) are only decidable by looking at an event, so
+// a request carrying one has to fall back to loading the candidates and
+// filtering them in memory. `city` is excluded on purpose: it is the label
+// that travels with lat/lng for display and filterEvents never reads it.
+export function isIndexOnlyFilter(f: EventFilters): boolean {
+  if (active(f.mode) || active(f.artist) || active(f.location)) return false
+  return f.lat === undefined || f.lng === undefined
+}
+
 export function haversineKm(
   lat1: number,
   lng1: number,
@@ -200,14 +218,6 @@ function collectCities(events: VenueEvent[]): Map<string, CityAgg> {
     }
   }
   return cityAgg
-}
-
-export function collectModes(events: VenueEvent[]): string[] {
-  const modes = new Set<string>()
-  for (const e of events) {
-    if (e.mode) modes.add(e.mode)
-  }
-  return [...modes].sort()
 }
 
 // Same as-you-type semantics as event search (tokensMatchPrefixes), applied

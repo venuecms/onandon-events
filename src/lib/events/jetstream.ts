@@ -27,6 +27,7 @@ import {
   isIngestLeaseHeld,
   loadAllEvents,
   loadEventsByDid,
+  rebuildFeedIndex,
   releaseIngestLease,
   searchEvents,
   setMeta,
@@ -474,6 +475,7 @@ export type IngestFailures = {
   replay?: string
   backfill?: string
   trim?: string
+  feedIndex?: string
 }
 
 function reason(err: unknown): string {
@@ -484,6 +486,7 @@ export async function ingestThenTrim(
   backfillFn: () => Promise<void>,
   replayFn: () => Promise<void> = replay,
   trimFn: () => Promise<void> = trimStore,
+  feedIndexFn: () => Promise<number> = rebuildFeedIndex,
 ): Promise<IngestFailures> {
   const failed: IngestFailures = {}
   await replayFn().catch((err: unknown) => {
@@ -494,6 +497,15 @@ export async function ingestThenTrim(
   })
   await trimFn().catch((err: unknown) => {
     failed.trim = reason(err)
+  })
+  // Last, and inside the lease: the feed-order index is derived from the
+  // event payloads, so backfilling it has to see the state the writers and
+  // the trim leave behind — a pass that ran first would re-index members the
+  // trim then evicts, and one that ran outside the lease could race a
+  // concurrent removal. It is a no-op once the index is whole (every write
+  // maintains it inline), so this costs nothing on a steady-state run.
+  await feedIndexFn().catch((err: unknown) => {
+    failed.feedIndex = reason(err)
   })
   return failed
 }
@@ -571,13 +583,13 @@ export async function getAllEvents(): Promise<VenueEvent[]> {
   return sortForFeed(events)
 }
 
-// Store-side narrowing (text prefix index / tag set) with the same freshness
-// guarantee as getAllEvents; residual filters still run in filterEvents.
-export async function searchStoredEvents(
+// Store-side narrowing (text prefix index / tag set) in canonical feed order;
+// residual filters still run in filterEvents. No freshness check — see
+// storedFeedPage, whose caller owns that for both paths.
+export async function sortedStoredEvents(
   filters: EventFilters,
   nowMs?: number,
 ): Promise<VenueEvent[]> {
-  await ensureFresh()
   const events = await searchEvents(filters)
   return sortForFeed(events, nowMs)
 }

@@ -11,7 +11,8 @@ import {
   postedMembersFor,
   rsvpMembersFor,
 } from '#/lib/activity/derive'
-import { isIndexOnlyFilter } from './filter'
+import { effectiveRadiusKm, filterEvents, isExactlyIndexed } from './filter'
+import { geoCellsOf, geoCoveringCells } from './geo'
 import {
   DEFAULT_EVENT_COLLECTIONS,
   atUri,
@@ -28,10 +29,12 @@ import {
   MAX_PAGE_SIZE,
   UNDATED_SCORE,
   clampLimit,
+  cursorKeyOf,
   cursorOfFeedKey,
   decodeCursor,
   feedScore,
   feedScoreToT,
+  orderFeedKeysAfter,
   sliceFeedKeys,
 } from './page'
 import { MAX_PREFIX, eventPrefixes, matchesQuery, queryTokens } from './text'
@@ -153,11 +156,36 @@ function extrasIdOfUri(uri: string): string | null {
   const id = parseAtUri(uri)
   return id ? extrasId(id.did, id.rkey) : null
 }
+// Sidecar keys for a list of event URIs, positionally aligned with them, for
+// a caller that holds URIs but not yet the parsed records — so it can fetch
+// payloads and sidecars in one round trip instead of one after the other. An
+// unparseable URI reads the bare prefix, a key nothing ever writes, which
+// comes back null and so joins as "no sidecar".
+function extrasKeysOfUris(uris: string[]): string[] {
+  return uris.map((u) => {
+    const id = extrasIdOfUri(u)
+    return id ? EXTRAS_PREFIX + id : EXTRAS_PREFIX
+  })
+}
 function cidKey(uri: string) {
   return `${KEY_PREFIX}:cid:${uri}`
 }
 function textKey(prefix: string) {
   return `${KEY_PREFIX}:text:${prefix}`
+}
+// The three facet indexes a narrowed feed page intersects alongside the text
+// and tag sets, so mode/artist/geo pages are sliced out of redis instead of
+// read out of it. Each is the same shape as a tag set — key per value,
+// members are uris — and each is maintained at write time and backfilled by
+// rebuildFeedIndex (see FACET_INDEX_META).
+function modeKey(mode: string) {
+  return `${KEY_PREFIX}:mode:${mode.toLowerCase()}`
+}
+function artistKey(name: string) {
+  return `${KEY_PREFIX}:artist:${name.toLowerCase()}`
+}
+function geoCellKey(cell: string) {
+  return `${KEY_PREFIX}:geo:${cell}`
 }
 // Maps an actor's RSVP record to its subject event uri, so deletes and
 // retargets (which carry no record body) can find the log members to drop.
@@ -214,6 +242,24 @@ const FEED_KEY = `${KEY_PREFIX}:events:by-start-instant:v1`
 // cardinality facets never come through here — they go through
 // fetchFacetOptions.
 const MODES_KEY = `${KEY_PREFIX}:modes`
+// Whether the facet indexes (mode, artist, geo cells) cover the whole store,
+// recorded as a meta field by the walk that backfilled them.
+//
+// A marker rather than a cardinality probe, and that distinction is the whole
+// safety argument: ordinary ingestion writes into these sets too, so "the
+// mode sets are non-empty" would read as ready the moment one new event
+// landed — while every event stored before this index existed was still
+// missing from them. A page narrowed through a half-filled set does not
+// degrade, it silently omits events, with no cardinality to compare against
+// and no self-heal. Only a completed walk writes this field, so a store that
+// has not been walked narrows nothing and pays the streaming filter instead.
+//
+// Versioned for the same reason FEED_KEY is: any change to what goes into
+// these sets bumps it, so the walk reruns rather than a reader trusting
+// entries written under the old rule. An evicted field also reads as
+// not-ready, which is the safe direction — the next cron run rebuilds.
+const FACET_INDEX_META = 'facet-index'
+const FACET_INDEX_VERSION = 'v1'
 // The event-derived activity log (added/updated/cancelled news) was
 // removed in VEN-869 — the feed shows what people are doing, never
 // event-record housekeeping. Nothing writes or reads this key anymore;
@@ -276,6 +322,60 @@ function parseArtists(raw: string | null | undefined): EventArtist[] | null {
   } catch {
     return null
   }
+}
+
+// Artist names worth indexing, lowercased and deduped. Takes `unknown`
+// rather than the declared type on purpose: these come out of JSON written
+// by older builds or repaired by hand, and parseEvent does not normalize
+// `artists` the way it does the other array fields. An index write that threw
+// on a malformed entry would take the whole ingest pipeline down with it.
+function artistNames(artists: unknown): string[] {
+  const out = new Set<string>()
+  if (!Array.isArray(artists)) return []
+  for (const entry of artists) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const name = (entry as { name?: unknown }).name
+    if (typeof name !== 'string') continue
+    const trimmed = name.trim()
+    if (trimmed) out.add(trimmed.toLowerCase())
+  }
+  return [...out]
+}
+
+// The facet-index keys an event's *payload* puts it in, read by exactly the
+// rules the filters match on: mode straight off the record, geo cells for
+// every location carrying coordinates (see geo.ts), and the record's own
+// artists.
+//
+// The sidecar's artists are the other half of the artist index and belong to
+// upsertExtras — artists only ever reach the store through that record, so
+// this covers locally-authored events and nothing else. The two halves make
+// the index the *union* of record and sidecar artists, which is a superset of
+// the merged set a reader sees (mergeArtists lets a non-empty sidecar win),
+// hence a narrowing aid rather than an exact answer. See isExactlyIndexed.
+//
+// Both writers read the other half before removing anything, which is what
+// keeps the union whole no matter which commit lands first: upsertEvents
+// folds the stored sidecar's credits into its additions, and upsertExtras
+// reads the record so a dropped sidecar credit cannot un-index an event the
+// record still carries.
+function facetEntries(e: VenueEvent): string[] {
+  const out: string[] = []
+  if (e.mode) out.push(modeKey(e.mode))
+  for (const name of artistNames(e.artists)) out.push(artistKey(name))
+  for (const cell of geoCellsOf(e.locations)) out.push(geoCellKey(cell))
+  return out
+}
+
+// Every facet-index membership an event has, across both writers — what a
+// removal has to undo.
+function facetRemovals(
+  event: VenueEvent | null,
+  extras: EventArtist[] | null,
+): string[] {
+  const out = event ? facetEntries(event) : []
+  for (const name of artistNames(extras)) out.push(artistKey(name))
+  return out
 }
 
 // Read-time join: overlay sidecar artists onto an event without mutating the
@@ -389,7 +489,18 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
 
   for (let start = 0; start < batch.length; start += UPSERT_CHUNK) {
     const chunk = batch.slice(start, start + UPSERT_CHUNK)
-    const existingRaw = await redis.mGet(chunk.map((e) => eventKey(e.uri)))
+    // The sidecars ride alongside the previous payloads because the artist
+    // index is the union of record and sidecar credits, and the sidecar is
+    // the only place artists actually come from. Reading it here is what
+    // makes the two commits order-independent: jetstream applies an event
+    // and its extras concurrently (see runSocket), so the sidecar may
+    // already be stored when the event lands, and nothing would index it
+    // afterwards — upsertExtras only indexes events it can already see, and
+    // the backfill rev-skips a repo that has not published since.
+    const [existingRaw, extrasRaw] = await Promise.all([
+      redis.mGet(chunk.map((e) => eventKey(e.uri))),
+      redis.mGet(chunk.map((e) => extrasKey(e.did, e.rkey))),
+    ])
     // Aggregate the tag/text index diffs per key across the chunk, so the
     // pipeline carries one variadic SADD/SREM per distinct key. Events from
     // one repo share most prefixes; without this, a chunk of
@@ -438,6 +549,25 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
       for (const p of next) {
         if (!prev.has(p)) push(additions, textKey(p), stored.uri)
       }
+      // Facet sets (mode, artist, geo cell), diffed the way the tag sets are
+      // and re-asserted for the same reason: a narrowed feed page has no
+      // full-scan self-heal behind it (unlike searchEventsByText), so a set
+      // key lost to eviction that a re-upsert declined to repair would leave
+      // that facet's pages permanently short an event. Re-asserting costs no
+      // extra command — members are aggregated per key below.
+      const prevFacets = existing ? facetEntries(existing) : []
+      const nextFacets = new Set(facetEntries(stored))
+      // The sidecar's half of the union, folded into `next` rather than
+      // diffed: it belongs to the event whatever the record says, so it is
+      // always re-asserted and never removed — which is also what stops a
+      // record that drops a credit from un-indexing one the sidecar keeps.
+      for (const name of artistNames(parseArtists(extrasRaw[i]))) {
+        nextFacets.add(artistKey(name))
+      }
+      for (const k of prevFacets) {
+        if (!nextFacets.has(k)) push(removals, k, stored.uri)
+      }
+      for (const k of nextFacets) push(additions, k, stored.uri)
       pipe.set(eventKey(stored.uri), JSON.stringify(stored))
       zAdds.push({ score: orderScore(stored), value: stored.uri })
       feedAdds.push({ score: feedScore(stored.startsAt), value: stored.uri })
@@ -814,6 +944,29 @@ async function applyPostDeletes(refs: PostRef[]): Promise<void> {
   }
 }
 
+// The indexed events a sidecar's artists apply to, each with the artist
+// names its own record asserts.
+//
+// The sidecar is keyed by (did, rkey) and shared across every configured
+// collection (see siblingUris), while the artist index is keyed by event
+// URI — so this is the join the index writes have to make, and the reason
+// they cost a read the plain sidecar write did not. Unindexed twins are
+// skipped: a set entry for an event that is not in the store would be an
+// orphan the feed index drops anyway.
+async function indexedExtrasTargets(
+  redis: RedisClientType,
+  target: ExtrasTarget,
+): Promise<Array<{ uri: string; own: Set<string> }>> {
+  const uris = eventCollections().map((c) => atUri(target.did, c, target.rkey))
+  const values = await redis.mGet(uris.map(eventKey))
+  const out: Array<{ uri: string; own: Set<string> }> = []
+  for (let i = 0; i < uris.length; i++) {
+    const ev = parseEvent(values[i])
+    if (ev) out.push({ uri: uris[i], own: new Set(artistNames(ev.artists)) })
+  }
+  return out
+}
+
 // Upsert the com.venuecms.event.extras sidecar for the event at `target`.
 // The sidecar may arrive before its event during replay, so it is stored in
 // its own key and only combined with the event at read time.
@@ -830,7 +983,30 @@ export async function upsertExtras(
     memory().extrasByTarget.set(extrasId(target.did, target.rkey), artists)
     return
   }
-  await redis.set(extrasKey(target.did, target.rkey), JSON.stringify(artists))
+  // Read the sidecar before replacing it, so a re-credited event leaves the
+  // artist sets it no longer belongs to. This writer owns the artist index
+  // for every atproto event — the calendar lexicon carries no artists, so the
+  // sidecar is the only place they come from (facetEntries covers the
+  // locally-authored remainder).
+  const [prevRaw, targets] = await Promise.all([
+    redis.get(extrasKey(target.did, target.rkey)),
+    indexedExtrasTargets(redis, target),
+  ])
+  const prev = artistNames(parseArtists(prevRaw))
+  const next = new Set(artistNames(artists))
+  const pipe = redis.multi()
+  for (const { uri, own } of targets) {
+    // Only the credits the record does not also carry are this sidecar's to
+    // remove — the artist set is the union of both halves (see facetEntries).
+    for (const name of prev) {
+      if (!next.has(name) && !own.has(name)) pipe.sRem(artistKey(name), uri)
+    }
+    // Re-asserted rather than diffed, like the tag and facet sets in
+    // upsertEvents: an evicted artist set has no reader-side self-heal.
+    for (const name of next) pipe.sAdd(artistKey(name), uri)
+  }
+  pipe.set(extrasKey(target.did, target.rkey), JSON.stringify(artists))
+  await pipe.exec()
 }
 
 export async function deleteExtras(target: ExtrasTarget): Promise<void> {
@@ -851,7 +1027,23 @@ export async function deleteExtras(target: ExtrasTarget): Promise<void> {
       keys.push(extrasKeyOfId(atUri(target.did, c, target.rkey)))
     }
   }
-  await redis.del(keys)
+  // Same union rule as upsertExtras: only the credits the record does not
+  // also carry are this sidecar's to remove.
+  const [prevRaw, targets] = await Promise.all([
+    redis.get(extrasKey(target.did, target.rkey)),
+    indexedExtrasTargets(redis, target),
+  ])
+  const prev = artistNames(parseArtists(prevRaw))
+  const pipe = redis.multi()
+  for (const { uri, own } of targets) {
+    for (const name of prev) {
+      if (!own.has(name)) pipe.sRem(artistKey(name), uri)
+    }
+  }
+  // The legacy copies go with the real key: both are this sidecar's, and the
+  // artist removals above already account for everything it credited.
+  pipe.del(keys)
+  await pipe.exec()
 }
 
 // One-time rewrite of pre-VEN-847 extras keys, which carried the full event
@@ -914,6 +1106,15 @@ export async function migrateExtrasKeys(): Promise<number> {
     // A rejected NX set replies null; anything else means the key landed.
     for (const i of setAt) if (replies[i] != null) moved++
   }
+  // Sidecars that only just arrived at the keys the facet walk reads: a walk
+  // that already ran saw nothing at them and wrote no artist credits, yet
+  // marked itself complete. Clearing the marker sends the next rebuild back
+  // over the store now that the artists are findable. Nothing else heals
+  // this — the rewrite above writes payloads with a raw SET rather than
+  // through upsertExtras, and the backfill rev-skips a repo that has not
+  // published since. Gated on `moved` so the steady-state run (and the first
+  // run on a store with no legacy keys) leaves a good marker alone.
+  if (moved) await redis.hDel(META_KEY, FACET_INDEX_META)
   await setMeta(EXTRAS_MIGRATED_META, '1')
   extrasMigratedMemo = true
   return moved
@@ -973,18 +1174,24 @@ export async function deleteEvent(uri: string): Promise<void> {
     return
   }
   // Social members carry an actor and can't be enumerated like the event
-  // kinds; one read of the capacity-bounded social log finds them.
+  // kinds; one read of the capacity-bounded social log finds them. The
+  // sidecar is read, not just deleted: its artists are index memberships
+  // that only it knows about (see facetRemovals).
   const siblings = siblingUris(uri)
-  const [existingRaw, socialMembers, siblingRaws] = await Promise.all([
-    redis.get(eventKey(uri)),
-    redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
-    siblings.length ? redis.mGet(siblings.map(eventKey)) : Promise.resolve([]),
-  ])
+  const eid = extrasIdOfUri(uri)
+  const [existingRaw, extrasRaw, socialMembers, siblingRaws] =
+    await Promise.all([
+      redis.get(eventKey(uri)),
+      eid ? redis.get(EXTRAS_PREFIX + eid) : Promise.resolve(null),
+      redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
+      siblings.length
+        ? redis.mGet(siblings.map(eventKey))
+        : Promise.resolve([]),
+    ])
   const existing = parseEvent(existingRaw)
   const socialDrops = membersForUris(socialMembers, new Set([uri]))
   const pipe = redis.multi()
   pipe.del(eventKey(uri))
-  const eid = extrasIdOfUri(uri)
   if (eid && !siblingRaws.some(Boolean)) pipe.del(extrasKeyOfId(eid))
   pipe.del(cidKey(uri))
   pipe.zRem(ORDER_KEY, uri)
@@ -993,6 +1200,9 @@ export async function deleteEvent(uri: string): Promise<void> {
   if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
     for (const p of eventPrefixes(existing)) pipe.sRem(textKey(p), uri)
+  }
+  for (const k of facetRemovals(existing, parseArtists(extrasRaw))) {
+    pipe.sRem(k, uri)
   }
   await pipe.exec()
 }
@@ -1155,9 +1365,12 @@ async function removeIndexed(
   )
   const siblingProbe = [...new Set(siblingsOf.flat())]
   // One scan of the capacity-bounded social log covers the whole batch's
-  // social members (actor-bearing, unenumerable).
-  const [values, socialMembers, siblingRaws] = await Promise.all([
+  // social members (actor-bearing, unenumerable). The sidecars ride along in
+  // one MGET because their artists are index memberships nothing else knows
+  // about (see facetRemovals).
+  const [values, extrasValues, socialMembers, siblingRaws] = await Promise.all([
     redis.mGet(uris.map(eventKey)),
+    redis.mGet(extrasKeysOfUris(uris)),
     redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
     siblingProbe.length
       ? redis.mGet(siblingProbe.map(eventKey))
@@ -1183,6 +1396,9 @@ async function removeIndexed(
     if (ev) {
       for (const t of ev.tags) pipe.sRem(tagKey(t), uri)
       for (const p of eventPrefixes(ev)) pipe.sRem(textKey(p), uri)
+    }
+    for (const k of facetRemovals(ev, parseArtists(extrasValues[i]))) {
+      pipe.sRem(k, uri)
     }
   }
   await pipe.exec()
@@ -1228,32 +1444,93 @@ export async function loadModes(): Promise<string[]> {
 // One page of the feed, read without hauling the index out of redis.
 //
 // `null` means "this request is not servable from the indexes" and the caller
-// must fall back to the load-everything path. That is the contract rather
-// than a silent partial answer, because the fallback is still correct for
-// every case — it is only slow — so the fast path is free to decline anything
-// it cannot answer exactly: payload-dependent filters (see
-// isIndexOnlyFilter), a feed index that has not finished backfilling, and the
-// text index's pre-index self-heal.
+// must fall back to the load-everything path. Only one thing declines now: a
+// feed index that has not finished backfilling, where serving a page would
+// silently drop the events still missing from it. Filters that need a payload
+// to decide no longer decline — they are served by streaming the ordered
+// candidates a window at a time (see streamFeedPage).
 export type FeedPage = {
   events: VenueEvent[]
   nextCursor: string | null
   matched: number
+  // Whether `matched` is the match count or a floor under it. False when a
+  // payload-dependent filter stopped the walk with candidates left to
+  // inspect; the UI renders that as "N+". See isExactlyIndexed.
+  matchedExact: boolean
   total: number
   modes: string[]
 }
 
-// Index sets to intersect for these filters, or null when nothing narrows
-// (the whole feed). Mirrors searchEvents/filterEvents: a `q` goes through the
-// token-prefix sets, a `tag` through its tag set, and both intersect — which
-// the scan path reaches by narrowing on `q` and re-checking the tag in
-// filterEvents, for the same result.
-function narrowingKeys(filters: EventFilters): string[] | null {
+// Candidates for one filtered page, narrowed through the indexes as far as
+// they go.
+type FeedCandidates = {
+  // Matching uris, or null for "every event in the feed index" — which is
+  // both the unfiltered feed and the fallback when narrowing cannot be
+  // trusted. An empty array is a real empty result, not an absence.
+  uris: string[] | null
+  // Whether these candidates are already exactly the match set, so the page
+  // is their first slice and `matched` is their size.
+  exact: boolean
+}
+
+// The geo filter's covering cells, or null when there is no geo filter or the
+// search is too wide for the grid to narrow (see geoCoveringCells).
+function geoFilterCells(filters: EventFilters): string[] | null {
+  if (filters.lat === undefined || filters.lng === undefined) return null
+  return geoCoveringCells(filters.lat, filters.lng, effectiveRadiusKm(filters))
+}
+
+// Narrow a filtered page through the index sets. Mirrors filterEvents: `q`
+// goes through the token-prefix sets, `tag` through its tag set, `mode` and
+// `artist` through theirs, and they all intersect — then the geo cells are
+// unioned and intersected in memory, because a radius is a union of keys
+// where every other facet is a single one.
+//
+// `location`, and anything the facet indexes are not yet built for, narrow
+// nothing here and are left to the streaming filter's payload re-check.
+async function narrowFeedCandidates(
+  redis: RedisClientType,
+  filters: EventFilters,
+  facetsIndexed: boolean,
+): Promise<FeedCandidates> {
+  let exact = isExactlyIndexed(filters, facetsIndexed)
   const keys: string[] = []
   const q = filters.q?.trim()
   if (q) keys.push(...indexTokens(q).map(textKey))
   const tag = filters.tag?.trim()
   if (tag && tag !== 'all') keys.push(tagKey(tag))
-  return keys.length ? keys : null
+  if (facetsIndexed) {
+    const mode = filters.mode?.trim()
+    if (mode && mode !== 'all') keys.push(modeKey(mode))
+    const artist = filters.artist?.trim()
+    if (artist && artist !== 'all') keys.push(artistKey(artist))
+  }
+
+  let uris: string[] | null = null
+  if (keys.length) {
+    uris =
+      keys.length === 1
+        ? await redis.sMembers(keys[0])
+        : await redis.sInter(keys)
+    // An empty intersection is ambiguous for a text query: events written
+    // before the prefix index existed have no entries at all, so "no
+    // candidates" can mean "not indexed" rather than "no matches". Widening
+    // to the whole feed index hands the question to the streaming filter,
+    // whose payload re-check answers it correctly either way — and costs the
+    // same walk the old scan fallback did, while self-healing as replay
+    // re-upserts. The other sets are authoritative, so their empties stand.
+    if (!uris.length && q) {
+      uris = null
+      exact = false
+    }
+  }
+
+  const cells = facetsIndexed ? geoFilterCells(filters) : null
+  if (!cells) return { uris, exact }
+  const inCells = await redis.sUnion(cells.map(geoCellKey))
+  if (!uris) return { uris: inCells, exact }
+  const keep = new Set(inCells)
+  return { uris: uris.filter((u) => keep.has(u)), exact }
 }
 
 // The next `want` sort keys after `after` in feed order, straight out of the
@@ -1318,18 +1595,157 @@ async function walkFeedKeys(
 // without breaking it, because the next cursor comes from the window's last
 // *sort key*, not from the last event — so the following page resumes past the
 // hole even if the whole window turned out to be holes.
+// The sidecars are fetched alongside the payloads rather than after them,
+// which joinArtists cannot do (it only has parsed events, so it learns the
+// keys too late). The extras key is derivable from the uri, so both reads are
+// known up front — and halving the round trips per window is what keeps the
+// streaming filter's doubling walk cheap, since it pays this per window
+// rather than once per page.
 async function hydrateWindow(
   redis: RedisClientType,
   uris: string[],
 ): Promise<VenueEvent[]> {
   if (!uris.length) return []
-  const values = await redis.mGet(uris.map(eventKey))
+  const [values, extras] = await Promise.all([
+    redis.mGet(uris.map(eventKey)),
+    redis.mGet(extrasKeysOfUris(uris)),
+  ])
   const out: VenueEvent[] = []
-  for (const v of values) {
-    const parsed = parseEvent(v)
-    if (parsed) out.push(parsed)
+  for (let i = 0; i < uris.length; i++) {
+    const parsed = parseEvent(values[i])
+    if (parsed) out.push(mergeArtists(parsed, parseArtists(extras[i])))
   }
-  return joinArtists(redis, out)
+  return out
+}
+
+// The next `want` candidate sort keys in feed order, or fewer when the
+// candidates run out — which is how the streaming walk learns it reached the
+// end rather than paying a round trip to find out.
+type FeedKeySource = (want: number) => Promise<FeedKey[]>
+
+// Source over a narrowed candidate list. The keys are already in hand (one
+// ZMSCORE of the narrowed uris), so a window is a slice and costs nothing.
+function candidateKeySource(
+  keys: FeedKey[],
+  after: FeedCursor | null,
+  nowMs: number,
+): FeedKeySource {
+  const rest = orderFeedKeysAfter(keys, after, nowMs)
+  let at = 0
+  return (want) => {
+    const out = rest.slice(at, at + want)
+    at += out.length
+    return Promise.resolve(out)
+  }
+}
+
+// Source straight off the feed-order index, for a request nothing narrowed.
+// Each window resumes from the last key of the one before, so the walk never
+// re-reads a key it has already seen.
+function feedKeySource(
+  redis: RedisClientType,
+  nowMs: number,
+  after: FeedCursor | null,
+): FeedKeySource {
+  let from = after
+  return async (want) => {
+    const batch = await walkFeedKeys(redis, nowMs, from, want)
+    const last = batch.at(-1)
+    if (last) from = cursorKeyOf(last, nowMs)
+    return batch
+  }
+}
+
+// Ceiling on a streaming window. Past this the doubling stops paying — one
+// MGET of a thousand payloads is already transfer-bound rather than
+// round-trip-bound, and a bigger one only raises the cost of the window that
+// overshoots the page.
+const STREAM_WINDOW_MAX = 1000
+
+// Candidates a first page will read in one window to count the matches
+// exactly rather than reporting a floor. Only the first page carries
+// `matched` to the client (fetchEvents drops it from cursor pages), so only
+// the first page pays this, and only when the candidate count is known — a
+// walk over the whole feed index cannot be counted within any budget, so it
+// does not try and reports a floor instead of reading a thousand payloads to
+// still report one.
+const STREAM_COUNT_BUDGET = 1000
+
+// Fill one page by walking the ordered candidates in windows, hydrating each
+// and applying the real filter predicate, until the page is full and one
+// further match proves there is a next page — or the candidates run out.
+//
+// This is what replaces reading every candidate to serve one page. The whole
+// filter runs on each window (not just the payload-dependent part), so the
+// index narrowing above only ever has to be *conservative*: a superset costs
+// a wider walk and never a wrong answer, and the two notions of "matches"
+// cannot drift apart because there is only one.
+//
+// Windows start at the page plus one — so a filter that matches nearly
+// everything pays exactly what the non-streaming path would — and double
+// from there. Doubling is the part that matters: a fixed window would turn
+// one big read into hundreds of small ones, and on a network redis the round
+// trips, not the bytes, are what the page waits on. Sparse filters therefore
+// reach the end of the store in a logarithmic number of round trips.
+async function streamFeedPage(
+  redis: RedisClientType,
+  next: FeedKeySource,
+  filters: EventFilters,
+  limit: number,
+  firstWant: number,
+): Promise<{
+  events: VenueEvent[]
+  last: FeedKey | null
+  hasMore: boolean
+  matched: number
+  matchedExact: boolean
+}> {
+  const events: VenueEvent[] = []
+  let last: FeedKey | null = null
+  let matched = 0
+  let full = false
+  let hasMore = false
+  let want = firstWant
+  for (;;) {
+    const batch = await next(want)
+    const exhausted = batch.length < want
+    if (batch.length) {
+      const kept = new Map(
+        filterEvents(
+          await hydrateWindow(
+            redis,
+            batch.map((k) => k.uri),
+          ),
+          filters,
+        ).map((e) => [e.uri, e] as const),
+      )
+      for (const key of batch) {
+        const event = kept.get(key.uri)
+        if (event) matched++
+        if (full) {
+          // The page is already full, so the next match is where the
+          // following page has to resume: `last` must stop short of it.
+          // Non-matching candidates past that point are counted but not
+          // consumed either — they belong to the next page's walk.
+          if (event) hasMore = true
+        } else {
+          // Consumed by this page, match or not: a candidate the filter
+          // rejected, or whose payload vanished, is one the next page must
+          // not revisit.
+          last = key
+          if (event) {
+            events.push(event)
+            full = events.length >= limit
+          }
+        }
+      }
+    }
+    // Exhausting the candidates is the only thing that makes `matched` the
+    // real count; stopping early makes it a floor.
+    if (exhausted) return { events, last, hasMore, matched, matchedExact: true }
+    if (hasMore) return { events, last, hasMore, matched, matchedExact: false }
+    want = Math.min(want * 2, STREAM_WINDOW_MAX)
+  }
 }
 
 // `nowMs` must be the clock the cursor pinned (see FeedCursor) — fetchEvents
@@ -1344,30 +1760,22 @@ export async function loadFeedPage(
   nowMs: number,
 ): Promise<FeedPage | null> {
   const after = decodeCursor(opts.cursor)
-  // mode/artist/location/geo are only decidable from a payload, so they would
-  // need the whole candidate set read anyway — and `matched` could not be
-  // counted without it.
-  if (!isIndexOnlyFilter(filters)) return null
   const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
-  const q = filters.q?.trim()
-  // Tokens longer than the index's prefix length were truncated for the
-  // lookup, so the candidates are a superset that only a payload re-check can
-  // narrow (see hydrateIndexCandidates) — and `matched` would overcount.
-  if (q && queryTokens(q).some((t) => t.length > MAX_PREFIX)) return null
 
   const redis = await getClient()
   if (!redis) return memoryFeedPage(filters, opts, nowMs, limit)
 
-  // Both cardinalities are independent of each other and of the page, so they
-  // travel with the first round trip rather than adding two to it. The mode
-  // set joins them only on the first page: fetchEvents discards `modes` for
-  // cursor pages, so reading it per scroll page would be a wasted round trip
-  // in a change whose point is removing them.
+  // All independent of each other and of the page, so they travel with the
+  // first round trip rather than adding three to it. The mode set joins them
+  // only on the first page: fetchEvents discards `modes` for cursor pages, so
+  // reading it per scroll page would be a wasted round trip in a change whose
+  // point is removing them.
   const wantSummary = !opts.cursor
-  const [total, feedCard, modes] = await Promise.all([
+  const [total, feedCard, modes, facetVersion] = await Promise.all([
     redis.zCard(ORDER_KEY),
     redis.zCard(FEED_KEY),
     wantSummary ? loadModes() : [],
+    getMeta(FACET_INDEX_META),
   ])
   if (total === 0) return emptyPage(0, modes)
   // A short feed index would silently drop the events missing from it. Decline
@@ -1375,55 +1783,97 @@ export async function loadFeedPage(
   // up; the scan path answers correctly meanwhile.
   if (feedCard < total) return null
 
-  const narrowing = narrowingKeys(filters)
-  let window: FeedKey[]
-  let hasMore: boolean
-  let matched: number
-  if (narrowing) {
-    const candidates =
-      narrowing.length === 1
-        ? await redis.sMembers(narrowing[0])
-        : await redis.sInter(narrowing)
-    // An empty intersection is ambiguous for a text query: events written
-    // before the prefix index existed have no entries, which searchEventsByText
-    // answers with a full scan. Only the scan can tell that apart from a
-    // genuinely empty result, so hand it back.
-    if (!candidates.length) return q ? null : emptyPage(total, modes)
-    const scores = await redis.zmScore(FEED_KEY, candidates)
-    const keys: FeedKey[] = []
-    for (let i = 0; i < candidates.length; i++) {
+  const facetsIndexed = facetVersion === FACET_INDEX_VERSION
+  const { uris, exact } = await narrowFeedCandidates(
+    redis,
+    filters,
+    facetsIndexed,
+  )
+  if (uris && !uris.length) return emptyPage(total, modes)
+
+  // The narrowed candidates in feed order. A candidate missing from the feed
+  // index is an index entry for an event that is gone; the readiness check
+  // above means it cannot be a backfill gap.
+  const keys: FeedKey[] = []
+  if (uris) {
+    const scores = await redis.zmScore(FEED_KEY, uris)
+    for (let i = 0; i < uris.length; i++) {
       const score = scores[i]
-      // A candidate missing from the feed index is an index entry for an event
-      // that is gone; the readiness check above means it cannot be a backfill
-      // gap.
       if (score === null) continue
-      keys.push({ t: feedScoreToT(score), uri: candidates[i] })
+      keys.push({ t: feedScoreToT(score), uri: uris[i] })
     }
-    matched = keys.length
-    const slice = sliceFeedKeys(keys, { cursor: opts.cursor, limit }, nowMs)
-    window = slice.keys
-    hasMore = slice.hasMore
-  } else {
-    // Nothing narrows: every indexed event matches, so the count is the index's
-    // own cardinality and the window comes straight off the zset.
-    matched = total
-    const walked = await walkFeedKeys(redis, nowMs, after, limit + 1)
-    hasMore = walked.length > limit
-    window = walked.slice(0, limit)
   }
 
-  const events = await hydrateWindow(
+  if (exact) {
+    // The candidates are the matches, so the page is their first slice: one
+    // window of payloads, and the count is a key count. This is the whole
+    // point of the index path, so it stays a straight slice rather than
+    // routing through the streaming walk for one extra payload read.
+    let window: FeedKey[]
+    let hasMore: boolean
+    let matched: number
+    if (uris) {
+      matched = keys.length
+      const slice = sliceFeedKeys(keys, { cursor: opts.cursor, limit }, nowMs)
+      window = slice.keys
+      hasMore = slice.hasMore
+    } else {
+      // Nothing narrows: every indexed event matches, so the count is the
+      // index's own cardinality and the window comes straight off the zset.
+      matched = total
+      const walked = await walkFeedKeys(redis, nowMs, after, limit + 1)
+      hasMore = walked.length > limit
+      window = walked.slice(0, limit)
+    }
+    const events = await hydrateWindow(
+      redis,
+      window.map((k) => k.uri),
+    )
+    // From the window's last sort key, not the last hydrated event: a window
+    // whose payloads all vanished concurrently would otherwise hand back a
+    // null cursor and strand the rest of the feed for that session.
+    const last = window.at(-1)
+    return {
+      events,
+      nextCursor: hasMore && last ? cursorOfFeedKey(last, nowMs) : null,
+      matched,
+      matchedExact: true,
+      total,
+      modes,
+    }
+  }
+
+  // Inexact candidates: only a payload decides, so walk them in windows.
+  // When the candidate count is known and small enough, the first window
+  // covers all of it — one MGET that both fills the page and makes `matched`
+  // the real count instead of a floor, which is the common shape of a geo or
+  // artist filter. A walk over the whole feed index has no such bound and
+  // starts at the page size.
+  const countable =
+    wantSummary && uris !== null && keys.length <= STREAM_COUNT_BUDGET
+  // One more than the whole candidate set, so consuming all of it comes back
+  // short and the walk *knows* it reached the end — the same trick the page
+  // uses for hasMore. Asking for exactly the count would hit the window
+  // boundary and report a floor over a set it had in fact counted. The extra
+  // slot is free: the source is an in-memory slice.
+  const firstWant = countable ? Math.max(limit + 1, keys.length + 1) : limit + 1
+  const streamed = await streamFeedPage(
     redis,
-    window.map((k) => k.uri),
+    uris
+      ? candidateKeySource(keys, after, nowMs)
+      : feedKeySource(redis, nowMs, after),
+    filters,
+    limit,
+    firstWant,
   )
-  // From the window's last sort key, not the last hydrated event: a window
-  // whose payloads all vanished concurrently would otherwise hand back a null
-  // cursor and strand the rest of the feed for that session.
-  const last = window.at(-1)
   return {
-    events,
-    nextCursor: hasMore && last ? cursorOfFeedKey(last, nowMs) : null,
-    matched,
+    events: streamed.events,
+    nextCursor:
+      streamed.hasMore && streamed.last
+        ? cursorOfFeedKey(streamed.last, nowMs)
+        : null,
+    matched: streamed.matched,
+    matchedExact: streamed.matchedExact,
     total,
     modes,
   }
@@ -1433,7 +1883,14 @@ function emptyPage(total: number, modes: string[]): FeedPage {
   // Carries the real mode list: an empty *result* is not an empty store, and
   // hiding the picker here would make the same request offer different
   // filters depending on which read path served it.
-  return { events: [], nextCursor: null, matched: 0, total, modes }
+  return {
+    events: [],
+    nextCursor: null,
+    matched: 0,
+    matchedExact: true,
+    total,
+    modes,
+  }
 }
 
 // Memory-store counterpart, so dev and tests exercise the same page shape
@@ -1447,19 +1904,16 @@ function memoryFeedPage(
   limit: number,
 ): FeedPage {
   const m = memory()
-  const q = filters.q?.trim()
-  const tag = filters.tag?.trim()
   const modes = new Set<string>()
-  const candidates: VenueEvent[] = []
+  const all: VenueEvent[] = []
   for (const raw of m.byUri.values()) {
     if (raw.mode) modes.add(raw.mode)
-    const e = joinMemoryArtists(m, raw)
-    if (q && !matchesQuery(e, q)) continue
-    if (tag && tag !== 'all') {
-      if (!e.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) continue
-    }
-    candidates.push(e)
+    all.push(joinMemoryArtists(m, raw))
   }
+  // The same predicate the redis path re-checks each window with, over the
+  // whole store at once — so every filter is answered here, including the
+  // payload-dependent ones, and `matched` is always the real count.
+  const candidates = filterEvents(all, filters)
   const byUri = new Map(candidates.map((e) => [e.uri, e]))
   const keys: FeedKey[] = candidates.map((e) => ({
     t: startInstantMs(e.startsAt),
@@ -1475,6 +1929,7 @@ function memoryFeedPage(
     events,
     nextCursor: slice.hasMore && last ? cursorOfFeedKey(last, nowMs) : null,
     matched: candidates.length,
+    matchedExact: true,
     total: m.byUri.size,
     modes: [...modes].sort(),
   }
@@ -1494,14 +1949,16 @@ const FEED_BACKFILL_CHUNK = 500
 // never collide with a real mode.
 const MODES_BUILT_MARKER = '\u0000built'
 
-// Backfill the feed-order index and the mode set for events indexed before
-// they existed. Returns how many feed members were written, for the cron log.
+// Backfill the feed-order index, the mode picker's set, and the facet
+// indexes for events indexed before each existed. Returns how many feed
+// members were written, for the cron log.
 //
 // Convergence is the whole point: loadFeedPage declines every request until
-// the feed index covers ORDER_KEY, and fetchEvents sources the mode picker
-// from MODES_KEY on both read paths. If either can fail to finish, the feed
-// stays on the scan path or the picker stays empty — silently, with the cron
-// re-hauling the whole store every five minutes to no effect. Three things
+// the feed index covers ORDER_KEY, narrows nothing by mode/artist/geo until
+// the facet indexes are marked built, and fetchEvents sources the mode picker
+// from MODES_KEY on both read paths. If any of the three can fail to finish,
+// the feed stays slow or the picker stays empty — silently, with the cron
+// re-hauling the whole store every five minutes to no effect. Four things
 // make it terminate:
 //
 //  - It is resumable. Each chunk's scores are checked first, so members
@@ -1520,17 +1977,24 @@ const MODES_BUILT_MARKER = '\u0000built'
 //    not even by ingestion, because the rev-skip means an unchanged repo's
 //    events are never re-upserted. The marker above is what keeps that probe
 //    from re-walking a store that genuinely has no moded events.
+//  - The facet indexes get a *version marker* rather than any cardinality
+//    probe, written only once the walk has covered every member. Ingestion
+//    writes into the same sets, so a count could never tell a built index
+//    from a half-filled one — and the readers of a half-filled one lose
+//    events instead of slowing down (see FACET_INDEX_META).
 export async function rebuildFeedIndex(): Promise<number> {
   const redis = await getClient()
   if (!redis) return 0
-  const [feedCard, orderCard, modeCard] = await Promise.all([
+  const [feedCard, orderCard, modeCard, facetVersion] = await Promise.all([
     redis.zCard(FEED_KEY),
     redis.zCard(ORDER_KEY),
     redis.sCard(MODES_KEY),
+    getMeta(FACET_INDEX_META),
   ])
   const needFeed = feedCard < orderCard
   const needModes = modeCard === 0 && orderCard > 0
-  if (!needFeed && !needModes) return 0
+  const needFacets = facetVersion !== FACET_INDEX_VERSION && orderCard > 0
+  if (!needFeed && !needModes && !needFacets) return 0
 
   const uris = await redis.zRange(ORDER_KEY, 0, -1)
   let written = 0
@@ -1538,16 +2002,22 @@ export async function rebuildFeedIndex(): Promise<number> {
   const modeNames = new Set<string>()
   for (let i = 0; i < uris.length; i += FEED_BACKFILL_CHUNK) {
     const chunk = uris.slice(i, i + FEED_BACKFILL_CHUNK)
-    // Which members of this chunk still need a score. When only the mode set
-    // is missing every payload has to be read anyway, since a mode is only
-    // recoverable from the record.
+    // Which members of this chunk still need a score. When the mode set or
+    // the facet indexes are missing, every payload has to be read anyway —
+    // a mode, an artist, and a coordinate are only recoverable from records.
     const scores = needFeed ? await redis.zmScore(FEED_KEY, chunk) : null
     const unscored = scores ? chunk.filter((_, j) => scores[j] === null) : []
-    const toRead = needModes ? chunk : unscored
+    const toRead = needModes || needFacets ? chunk : unscored
     if (!toRead.length) continue
     const needsScore = new Set(unscored)
-    const values = await redis.mGet(toRead.map(eventKey))
+    // The sidecars ride alongside only when the facet indexes are being
+    // built: they carry the artists, which live nowhere else.
+    const [values, extrasValues] = await Promise.all([
+      redis.mGet(toRead.map(eventKey)),
+      needFacets ? redis.mGet(extrasKeysOfUris(toRead)) : null,
+    ])
     const adds: Array<{ score: number; value: string }> = []
+    const facetAdds = new Map<string, string[]>()
     for (let j = 0; j < toRead.length; j++) {
       const uri = toRead[j]
       const ev = parseEvent(values[j])
@@ -1561,10 +2031,31 @@ export async function rebuildFeedIndex(): Promise<number> {
         adds.push({ score: feedScore(ev.startsAt), value: uri })
       }
       if (ev.mode) modeNames.add(ev.mode)
+      if (extrasValues) {
+        // Both halves of the artist index, same as the two writers produce
+        // between them (facetEntries plus upsertExtras).
+        const entries = facetEntries(ev)
+        for (const name of artistNames(parseArtists(extrasValues[j]))) {
+          entries.push(artistKey(name))
+        }
+        // Aggregated per key across the chunk, like the upsert path: events
+        // from one city share a geo cell, and one variadic SADD per key beats
+        // one command per event.
+        for (const key of entries) {
+          const members = facetAdds.get(key)
+          if (members) members.push(uri)
+          else facetAdds.set(key, [uri])
+        }
+      }
     }
     if (adds.length) {
       await redis.zAdd(FEED_KEY, adds)
       written += adds.length
+    }
+    if (facetAdds.size) {
+      const pipe = redis.multi()
+      for (const [key, members] of facetAdds) pipe.sAdd(key, members)
+      await pipe.exec()
     }
   }
   // One write for the whole walk: a partial mode set would satisfy the probe
@@ -1577,6 +2068,10 @@ export async function rebuildFeedIndex(): Promise<number> {
   } else if (modeNames.size) {
     await redis.sAdd(MODES_KEY, [...modeNames])
   }
+  // Last, and only on a walk that ran to completion: this is what lets
+  // readers trust the facet sets, so a run the cron cut short must leave it
+  // unset and be re-walked rather than half-believed.
+  if (needFacets) await setMeta(FACET_INDEX_META, FACET_INDEX_VERSION)
   if (orphans.length) await removeIndexed(redis, orphans)
   return written
 }
@@ -1850,7 +2345,7 @@ export async function searchEvents(
   const q = filters.q?.trim()
   if (q) return searchEventsByText(q)
   // 'all' is the pickers' clear-the-filter sentinel, which filterEvents and
-  // narrowingKeys both ignore; taking it literally here would narrow to a tag
+  // narrowFeedCandidates both ignore; taking it literally here would narrow to a tag
   // set nobody writes, so the two read paths would answer the same filters
   // differently. Not reachable over HTTP — cleanParam already maps 'all' to
   // undefined at both the route boundary and the server fn validator — so

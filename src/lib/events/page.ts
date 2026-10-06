@@ -169,8 +169,31 @@ export function cursorOfFeedKey(key: FeedKey, nowMs: number): string {
   return encodeCursor({ nowMs, ...keyOf(key, nowMs) })
 }
 
+// The same position as a decoded cursor rather than a wire string, for a
+// caller that resumes a walk from where the last one stopped without a
+// round trip through encode/decode (see the store's streaming filter).
+export function cursorKeyOf(key: FeedKey, nowMs: number): FeedCursor {
+  return { nowMs, ...keyOf(key, nowMs) }
+}
+
 export function feedCursorOf(event: VenueEvent, nowMs: number): string {
   return encodeCursor({ nowMs, ...sortKey(event, nowMs) })
+}
+
+// Candidate sort keys in feed order with everything at or before `after`
+// dropped — the keyset skip without the page bound, for a caller that pages
+// through the remainder itself in windows (see the store's streaming filter).
+export function orderFeedKeysAfter(
+  keys: Array<FeedKey>,
+  after: FeedCursor | null,
+  nowMs: number,
+): FeedKey[] {
+  const sorted = keys.map((k) => keyOf(k, nowMs)).sort(compareKeys)
+  const from = after ? sorted.findIndex((k) => compareKeys(k, after) > 0) : 0
+  // -1 is a cursor past the last candidate: nothing remains, which is not the
+  // same as starting from the top.
+  if (from === -1) return []
+  return sorted.slice(from).map((k) => ({ t: k.t, uri: k.uri }))
 }
 
 // Keyset slice over sort keys instead of events: order the candidates, skip
@@ -183,15 +206,9 @@ export function sliceFeedKeys(
   opts: { cursor?: string | null; limit?: number },
   nowMs: number,
 ): { keys: FeedKey[]; hasMore: boolean } {
-  const after = decodeCursor(opts.cursor)
   const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
-  const sorted = keys.map((k) => keyOf(k, nowMs)).sort(compareKeys)
-  const from = after ? sorted.findIndex((k) => compareKeys(k, after) > 0) : 0
-  if (from === -1) return { keys: [], hasMore: false }
-  return {
-    keys: sorted.slice(from, from + limit).map((k) => ({ t: k.t, uri: k.uri })),
-    hasMore: from + limit < sorted.length,
-  }
+  const rest = orderFeedKeysAfter(keys, decodeCursor(opts.cursor), nowMs)
+  return { keys: rest.slice(0, limit), hasMore: rest.length > limit }
 }
 
 // Client-side flatten for infinite pages: defense in depth against repeats —

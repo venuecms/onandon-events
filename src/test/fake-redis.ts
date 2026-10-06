@@ -249,6 +249,13 @@ export class FakeRedis {
       rest.every((k) => this.sets.get(k)?.has(m) ?? false),
     )
   }
+  async sUnion(keys: string[]): Promise<string[]> {
+    const out = new Set<string>()
+    for (const k of keys) {
+      for (const m of this.sets.get(k) ?? []) out.add(m)
+    }
+    return [...out]
+  }
   async hSet(key: string, field: string, value: string): Promise<number> {
     let h = this.hashes.get(key)
     if (!h) {

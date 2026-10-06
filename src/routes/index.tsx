@@ -94,7 +94,17 @@ function Home() {
     [pages],
   )
   // Summary fields are only present on the first (cursor-less) page.
-  const { total = 0, modes = [], matched = 0 } = pages[0] ?? {}
+  const {
+    total = 0,
+    modes = [],
+    matched = 0,
+    matchedExact = true,
+  } = pages[0] ?? {}
+  // A floor, not a count: the store stopped counting once the page was full
+  // because the rest would have cost a payload read each (see
+  // EventsPayload.matchedExact). "24+ match" is honest; "24 match" would not
+  // be.
+  const matchedLabel = matchedExact ? `${matched}` : `${matched}+`
 
   const apply = useCallback(
     (patch: Partial<Filters>) => {
@@ -145,7 +155,7 @@ function Home() {
       <section className="flex flex-col gap-1 pt-2">
         <p className="text-sm text-muted-foreground">
           {total} events aggregated from the open social web.
-          {hasFilters ? ` ${matched} match these filters.` : ''}
+          {hasFilters ? ` ${matchedLabel} match these filters.` : ''}
         </p>
       </section>
 
@@ -161,9 +171,15 @@ function Home() {
 
       {events.length === 0 ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          {hasFilters
-            ? 'No events match these filters yet.'
-            : 'No events in the index yet — check back soon.'}
+          {/* A page can come back empty with a cursor still to follow: a
+              narrow filter whose first window of candidates all missed. That
+              is a walk in progress, not an answer, so it must not read as
+              one — the sentinel below is already fetching the next window. */}
+          {hasNextPage
+            ? 'Looking for more events…'
+            : hasFilters
+              ? 'No events match these filters yet.'
+              : 'No events in the index yet — check back soon.'}
         </div>
       ) : (
         <EventSections sections={sections} timeZone={timeZone} />

@@ -237,6 +237,24 @@ describe('extras sidecar merge (redis path)', () => {
       expect(await store.migrateExtrasKeys()).toBe(0)
       expect(fake.rawGet(LEGACY_KEY)).not.toBeNull()
     })
+
+    // The facet walk reads sidecars for their artists (VEN-863). A walk that
+    // ran while the sidecars were still at their legacy keys found none,
+    // wrote no credits, and marked itself complete — so a migration that
+    // lands afterwards has to send it back over the store.
+    it('reopens the facet index for the artists it just made findable', async () => {
+      await store.upsertEvent(makeEvent())
+      await store.rebuildFeedIndex()
+      expect(await store.getMeta('facet-index')).toBe('v1')
+      await fake.set(LEGACY_KEY, JSON.stringify([KALI]))
+      expect(await store.migrateExtrasKeys()).toBe(1)
+      expect(await store.getMeta('facet-index')).toBeNull()
+      // And the re-walk picks the credit up.
+      await store.rebuildFeedIndex()
+      expect(await fake.sMembers('venue:v1:artist:kali malone')).toEqual([
+        EVENT_URI,
+      ])
+    })
   })
 })
 
@@ -337,7 +355,7 @@ describe('upsertEvents batching (VEN-835)', () => {
     })
   }
 
-  it('writes a batch with one MGET and one pipeline, not a round trip per record', async () => {
+  it('writes a batch in a fixed number of round trips, not one per record', async () => {
     const mGet = vi.spyOn(fake, 'mGet')
     const multi = vi.spyOn(fake, 'multi')
     await store.upsertEvents([
@@ -345,7 +363,12 @@ describe('upsertEvents batching (VEN-835)', () => {
       eventAt('b'),
       eventAt('c'),
     ])
-    expect(mGet).toHaveBeenCalledTimes(1)
+    // Two MGETs — the previous payloads and the extras sidecars, issued
+    // together so they cost one round trip (VEN-863 needs the sidecars to
+    // keep the artist index whole whichever commit lands first) — and one
+    // pipeline. What matters is that all three are per *batch*, not per
+    // record.
+    expect(mGet).toHaveBeenCalledTimes(2)
     expect(multi).toHaveBeenCalledTimes(1)
     const events = await store.loadAllEvents()
     expect(events.map((e) => e.rkey).sort()).toEqual(['a', 'b', 'c'])
@@ -375,8 +398,8 @@ describe('upsertEvents batching (VEN-835)', () => {
     const multi = vi.spyOn(fake, 'multi')
     const batch = Array.from({ length: 150 }, (_, i) => eventAt(`rk${i}`))
     await store.upsertEvents(batch)
-    // One MGET + one MULTI per chunk of UPSERT_CHUNK (25), not per record.
-    expect(mGet).toHaveBeenCalledTimes(6)
+    // Two MGETs + one MULTI per chunk of UPSERT_CHUNK (25), not per record.
+    expect(mGet).toHaveBeenCalledTimes(12)
     expect(multi).toHaveBeenCalledTimes(6)
     expect(await store.countEvents()).toBe(150)
   })
@@ -606,8 +629,6 @@ describe('legacy event-activity cleanup (VEN-869)', () => {
     // Stamped: a later sweep leaves a (hypothetical) same-named key alone.
     await fake.zAdd(LEGACY_ACTIVITY_KEY, { score: 2, value: 'unrelated' })
     await store.trimStore()
-    expect(await fake.zRange(LEGACY_ACTIVITY_KEY, 0, -1)).toEqual([
-      'unrelated',
-    ])
+    expect(await fake.zRange(LEGACY_ACTIVITY_KEY, 0, -1)).toEqual(['unrelated'])
   })
 })

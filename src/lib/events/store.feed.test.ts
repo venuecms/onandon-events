@@ -224,8 +224,8 @@ describe('loadFeedPage (redis path)', () => {
   })
 })
 
-describe('loadFeedPage declines what it cannot answer exactly', () => {
-  it('hands back payload-dependent filters', async () => {
+describe('loadFeedPage declines only an index mid-backfill', () => {
+  it('serves every payload-dependent filter instead of handing it back', async () => {
     await loadFixture()
     for (const filters of [
       { mode: 'inperson' },
@@ -233,7 +233,10 @@ describe('loadFeedPage declines what it cannot answer exactly', () => {
       { location: 'Berlin' },
       { lat: 52.52, lng: 13.405 },
     ] satisfies EventFilters[]) {
-      expect(await store.loadFeedPage(filters, { limit: 3 }, NOW)).toBeNull()
+      expect(
+        await store.loadFeedPage(filters, { limit: 3 }, NOW),
+        `${JSON.stringify(filters)} should be served from the indexes`,
+      ).not.toBeNull()
     }
   })
 
@@ -252,22 +255,42 @@ describe('loadFeedPage declines what it cannot answer exactly', () => {
     }
   })
 
-  it('hands back a query whose tokens outrun the prefix index', async () => {
-    await loadFixture()
-    // Longer than MAX_PREFIX, so the index answer is a superset only a
-    // payload re-check can narrow — and `matched` would overcount.
-    expect(
-      await store.loadFeedPage({ q: 'extraordinarily' }, { limit: 3 }, NOW),
-    ).toBeNull()
+  it('narrows a query whose tokens outrun the prefix index, then re-checks it', async () => {
+    await store.upsertEvents([
+      makeEvent('long', {
+        name: 'Extraordinarily loud',
+        startsAt: '2026-10-04T20:00:00.000Z',
+      }),
+      makeEvent('near', {
+        // Shares every prefix up to MAX_PREFIX ('extraordina'), so the
+        // index cannot tell the two apart and the payload must.
+        name: 'Extraordinarentwurf',
+        startsAt: '2026-10-05T20:00:00.000Z',
+      }),
+    ])
+    await store.rebuildFeedIndex()
+    const page = await store.loadFeedPage(
+      { q: 'extraordinarily' },
+      { limit: 10 },
+      NOW,
+    )
+    expect(page?.events.map((e) => e.rkey)).toEqual(['long'])
+    // The truncated lookup over-matched; the window's re-check trimmed it,
+    // and exhausting the candidates is what makes the count exact.
+    expect(page?.matched).toBe(1)
+    expect(page?.matchedExact).toBe(true)
   })
 
-  it('hands back a text query the prefix index cannot vouch for', async () => {
+  it('answers a text query the prefix index cannot vouch for by walking the feed', async () => {
     await loadFixture()
     // An empty intersection means either no match or an event written before
-    // the index existed; only the scan path can tell those apart.
-    expect(
-      await store.loadFeedPage({ q: 'absent' }, { limit: 3 }, NOW),
-    ).toBeNull()
+    // the index existed. The streaming walk's payload re-check answers both
+    // correctly, where the old path handed the request back to a full scan.
+    const page = await store.loadFeedPage({ q: 'absent' }, { limit: 3 }, NOW)
+    expect(page?.events).toEqual([])
+    expect(page?.matched).toBe(0)
+    expect(page?.matchedExact).toBe(true)
+    expect(page?.nextCursor).toBeNull()
   })
 
   it('hands back pages until the feed index finishes backfilling', async () => {
@@ -369,11 +392,17 @@ describe('loadFeedPage (memory path)', () => {
     expect(page?.modes).toEqual(['inperson', 'virtual'])
   })
 
-  it('declines payload-dependent filters, like the redis path', async () => {
+  it('serves payload-dependent filters, like the redis path', async () => {
     await store.upsertEvents(EVENTS)
-    expect(
-      await store.loadFeedPage({ mode: 'inperson' }, { limit: 3 }, NOW),
-    ).toBeNull()
+    const page = await store.loadFeedPage(
+      { mode: 'inperson' },
+      { limit: 3 },
+      NOW,
+    )
+    expect(page?.events.map((e) => e.rkey)).toEqual(['up2'])
+    // The whole store is one Map here, so the count is never a floor.
+    expect(page?.matched).toBe(1)
+    expect(page?.matchedExact).toBe(true)
   })
 
   it('has no feed index to rebuild', async () => {
@@ -522,6 +551,7 @@ describe('loadFeedPage summary fields', () => {
       events: [],
       nextCursor: null,
       matched: 0,
+      matchedExact: true,
       total: 0,
       modes: [],
     })

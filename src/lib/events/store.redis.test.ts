@@ -403,13 +403,12 @@ describe('upsertEvents batching (VEN-835)', () => {
       eventAt('c', { tags: ['techno'], name: 'Techno Night' }),
     ])
     // One zAdd for the whole chunk's retention entries, one for its feed-order
-    // entries, one for the activity log it derives — never one per record.
-    expect(zAdd).toHaveBeenCalledTimes(3)
+    // entries — never one per record.
+    expect(zAdd).toHaveBeenCalledTimes(2)
     const zAddFor = (suffix: string) =>
       zAdd.mock.calls.find((c: unknown[]) => (c[0] as string).endsWith(suffix))
     expect(zAddFor(':events:by-start')?.[1]).toHaveLength(3)
     expect(zAddFor(':events:by-start-instant:v1')?.[1]).toHaveLength(3)
-    expect(zAddFor(':activity')?.[1]).toHaveLength(3)
     // Three events sharing a tag and a title: every sAdd key is distinct, and
     // the shared ones carry all three URIs in one call.
     const keys = sAdd.mock.calls.map((c: unknown[]) => c[0] as string)
@@ -593,5 +592,22 @@ describe('ingest lease release (redis path)', () => {
     await store.releaseIngestLease()
     expect(await store.isIngestLeaseHeld()).toBe(false)
     expect(await store.acquireIngestLease(300_000)).toBe('acquired')
+  })
+})
+
+describe('legacy event-activity cleanup (VEN-869)', () => {
+  const LEGACY_ACTIVITY_KEY = 'venue:v1:activity'
+
+  it('reclaims the stranded zset once and stamps itself done', async () => {
+    await fake.zAdd(LEGACY_ACTIVITY_KEY, { score: 1, value: 'old-news' })
+    await store.trimStore()
+    expect(await fake.zRange(LEGACY_ACTIVITY_KEY, 0, -1)).toEqual([])
+    expect(await store.getMeta('eventActivityRemoved')).toBe('1')
+    // Stamped: a later sweep leaves a (hypothetical) same-named key alone.
+    await fake.zAdd(LEGACY_ACTIVITY_KEY, { score: 2, value: 'unrelated' })
+    await store.trimStore()
+    expect(await fake.zRange(LEGACY_ACTIVITY_KEY, 0, -1)).toEqual([
+      'unrelated',
+    ])
   })
 })

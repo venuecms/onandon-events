@@ -3,9 +3,7 @@ import { createClient } from 'redis'
 import type { RedisClientType } from 'redis'
 import {
   activityMember,
-  activityMembersForUri,
   activityScore,
-  deriveActivity,
   derivePostActivity,
   deriveRsvpActivity,
   membersForUris,
@@ -57,9 +55,8 @@ type MemoryStore = {
   repoState: Map<string, RepoState>
   meta: Record<string, string>
   venuePresence: Map<string, string>
-  // Mirror the redis activity zsets: serialized entry → score, so re-adding
-  // an identical member updates its score instead of duplicating.
-  activity: Map<string, number>
+  // Mirror the redis social-activity zset: serialized entry → score, so
+  // re-adding an identical member updates its score instead of duplicating.
   socialActivity: Map<string, number>
   // Mirrors the redis rsvp ref keys: `${actor}\u0000${rkey}` → subject uri,
   // so a delete (which carries no record body) can find the members to drop.
@@ -88,7 +85,6 @@ function memory(): MemoryStore {
     repoState: new Map(),
     meta: {},
     venuePresence: new Map(),
-    activity: new Map(),
     socialActivity: new Map(),
     rsvpRefs: new Map(),
     postRefs: new Map(),
@@ -218,11 +214,16 @@ const FEED_KEY = `${KEY_PREFIX}:events:by-start-instant:v1`
 // cardinality facets never come through here — they go through
 // fetchFacetOptions.
 const MODES_KEY = `${KEY_PREFIX}:modes`
-const ACTIVITY_KEY = `${KEY_PREFIX}:activity`
-// Social (actor-bearing) activity lives in its own zset so network RSVP
-// volume competes with itself, never with event news: one popular event's
-// RSVP burst must not evict added/cancelled entries. Each key carries its
-// own MAX_ACTIVITY cap, and loadActivity pages them per category.
+// The event-derived activity log (added/updated/cancelled news) was
+// removed in VEN-869 — the feed shows what people are doing, never
+// event-record housekeeping. Nothing writes or reads this key anymore;
+// trimStore reclaims the stranded zset once, gated on a meta field plus a
+// process memo (the migrateExtrasKeys pattern), so the cleanup retires
+// itself instead of running every sweep forever.
+const LEGACY_EVENT_ACTIVITY_KEY = `${KEY_PREFIX}:activity`
+const LEGACY_ACTIVITY_CLEANED_META = 'eventActivityRemoved'
+let legacyActivityCleanedMemo = false
+// People-activity (RSVPs, posts), capacity-capped at MAX_ACTIVITY.
 const SOCIAL_ACTIVITY_KEY = `${KEY_PREFIX}:activity:social`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
@@ -312,13 +313,11 @@ export async function upsertEvent(event: VenueEvent): Promise<void> {
   return upsertEvents([event])
 }
 
-// Keep a serialized-member map a faithful zset model: identical members
+// Keep the memory social log a faithful zset model: identical members
 // re-score, and the oldest falls off past the capacity bound. One insert
 // can overflow by at most one, so eviction is a single min-score scan.
-function pushBoundedMember(
-  map: Map<string, number>,
-  entry: ActivityEntry,
-): void {
+function pushSocialActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
+  const map = m.socialActivity
   map.set(activityMember(entry), activityScore(entry))
   while (map.size > MAX_ACTIVITY) {
     let min: [string, number] | undefined
@@ -331,11 +330,10 @@ function pushBoundedMember(
 }
 
 // Mirror of the redis removal paths: an event leaving the store takes its
-// activity members with it — the event kinds by enumeration, the social
-// members (whose actors can't be enumerated) by scanning the bounded social
-// log — so neither log pages over permanently unjoinable entries.
+// activity members with it, found by scanning the bounded social log (the
+// actors can't be enumerated) — so the log never pages over permanently
+// unjoinable entries.
 function removeActivityMemory(m: MemoryStore, uri: string): void {
-  for (const member of activityMembersForUri(uri)) m.activity.delete(member)
   const social = membersForUris([...m.socialActivity.keys()], new Set([uri]))
   for (const member of social) m.socialActivity.delete(member)
 }
@@ -370,10 +368,7 @@ function upsertEventMemory(m: MemoryStore, stored: VenueEvent): void {
 // records while still cutting round trips ~25x versus one per record.
 const UPSERT_CHUNK = 25
 
-export async function upsertEvents(
-  events: VenueEvent[],
-  nowMs: number = Date.now(),
-): Promise<void> {
+export async function upsertEvents(events: VenueEvent[]): Promise<void> {
   if (!events.length) return
   // Dedupe within the batch (last write wins) so the tag/text diff for each
   // URI runs once against the pre-batch payload, not a half-applied one.
@@ -387,9 +382,7 @@ export async function upsertEvents(
   if (!redis) {
     const m = memory()
     for (const stored of batch) {
-      const entry = deriveActivity(m.byUri.get(stored.uri), stored, nowMs)
       upsertEventMemory(m, stored)
-      if (entry) pushBoundedMember(m.activity, entry)
     }
     return
   }
@@ -408,7 +401,6 @@ export async function upsertEvents(
     const zAdds: Array<{ score: number; value: string }> = []
     const feedAdds: Array<{ score: number; value: string }> = []
     const modeNames = new Set<string>()
-    const activityAdds: Array<{ score: number; value: string }> = []
     const push = (map: Map<string, string[]>, key: string, member: string) => {
       const arr = map.get(key)
       if (arr) arr.push(member)
@@ -450,19 +442,6 @@ export async function upsertEvents(
       zAdds.push({ score: orderScore(stored), value: stored.uri })
       feedAdds.push({ score: feedScore(stored.startsAt), value: stored.uri })
       if (stored.mode) modeNames.add(stored.mode)
-      // The activity log rides the same chunk read: `existing` is the
-      // pre-batch payload, so add-vs-update classification costs no extra
-      // round trip. Re-walked unchanged records derive to null.
-      const entry = deriveActivity(existing, stored, nowMs)
-      if (entry) {
-        // Member excludes the timestamp (the score carries it), so a
-        // replayed or repeated write re-scores the one existing member
-        // instead of stacking duplicate feed items (see activityMember).
-        activityAdds.push({
-          score: activityScore(entry),
-          value: activityMember(entry),
-        })
-      }
     }
     // Removals before additions: a member in both (impossible per event, but
     // cheap to guarantee) must end present.
@@ -472,45 +451,32 @@ export async function upsertEvents(
     if (feedAdds.length) pipe.zAdd(FEED_KEY, feedAdds)
     if (modeNames.size) pipe.sAdd(MODES_KEY, [...modeNames])
     if (tagNames.size) pipe.sAdd(TAG_SET_KEY, [...tagNames])
-    if (activityAdds.length) {
-      pipe.zAdd(ACTIVITY_KEY, activityAdds)
-      // Capacity bound inline with the write — the log must not grow
-      // unboundedly between trimStore sweeps during a large backfill.
-      pipe.zRemRangeByRank(ACTIVITY_KEY, 0, -(MAX_ACTIVITY + 1))
-    }
     await pipe.exec()
   }
 }
 
-// Newest-first page of the activity log, merged across the event and social
-// zsets. The limit applies per category — a network-wide RSVP burst can
-// outnumber event news at the head of a merged ranking, and a single shared
-// page would leave the feed's EVENTS tab empty while event entries sit just
-// past the cut. Entries are not joined to events here: the log may
-// reference events that were since deleted or aged out, and the read path
-// drops those at hydration instead of the store scanning members on every
-// event removal.
-export async function loadActivity(limit = 100): Promise<ActivityEntry[]> {
-  if (limit <= 0) return []
+// The activity feed's candidate read (VEN-869): the whole social zset,
+// newest-first. Whole, not a fixed page: the viewer's follow graph filters
+// these after the read, and a page sized before scoping would let one
+// network-wide RSVP burst starve a follower's feed. Bounded by the log's
+// own write-time MAX_ACTIVITY cap. Entries are not joined to events here:
+// the log may reference events that were since deleted or aged out, and
+// the read path drops those at hydration instead of the store scanning
+// members on every event removal.
+export async function loadSocialActivity(): Promise<ActivityEntry[]> {
   const redis = await getClient()
   let raw: Array<{ value: string; score: number }>
   if (redis) {
-    const [events, social] = await Promise.all([
-      redis.zRangeWithScores(ACTIVITY_KEY, 0, limit - 1, { REV: true }),
-      redis.zRangeWithScores(SOCIAL_ACTIVITY_KEY, 0, limit - 1, { REV: true }),
-    ])
-    raw = [...events, ...social]
+    raw = await redis.zRangeWithScores(SOCIAL_ACTIVITY_KEY, 0, -1, {
+      REV: true,
+    })
   } else {
     const m = memory()
-    const top = (map: Map<string, number>) =>
-      [...map.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, limit)
-        .map(([value, score]) => ({ value, score }))
-    raw = [...top(m.activity), ...top(m.socialActivity)]
+    raw = [...m.socialActivity.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([value, score]) => ({ value, score }))
   }
   return raw
-    .sort((a, b) => b.score - a.score)
     .map((m) => parseActivityEntry(m.value, m.score))
     .filter((e): e is ActivityEntry => e !== null)
 }
@@ -519,6 +485,18 @@ export async function loadActivity(limit = 100): Promise<ActivityEntry[]> {
 // one replay sweep (the two paths are not mutually ordered) are invisible
 // to readers — joinActivity drops them — but occupy capacity. One sweep per
 // trim bounds their lifetime to the cron interval.
+// One-shot reclaim of the legacy event-news zset (see
+// LEGACY_EVENT_ACTIVITY_KEY): DEL once, stamp the meta field, and never
+// touch it again — steady-state sweeps pay one getMeta per fresh process.
+async function cleanupLegacyActivity(redis: RedisClientType): Promise<void> {
+  if (legacyActivityCleanedMemo) return
+  if (!(await getMeta(LEGACY_ACTIVITY_CLEANED_META))) {
+    await redis.del(LEGACY_EVENT_ACTIVITY_KEY)
+    await setMeta(LEGACY_ACTIVITY_CLEANED_META, '1')
+  }
+  legacyActivityCleanedMemo = true
+}
+
 async function pruneUnjoinableSocial(redis: RedisClientType): Promise<void> {
   const members = await redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1)
   if (!members.length) return
@@ -613,7 +591,7 @@ async function applyRsvpUpsert(
       m.rsvpRefs.delete(refKey)
       return
     }
-    pushBoundedMember(m.socialActivity, entry)
+    pushSocialActivityMemory(m, entry)
     m.rsvpRefs.set(refKey, uri)
     return
   }
@@ -729,7 +707,7 @@ async function applyPostUpsert(
       m.postRefs.delete(refKey)
       return
     }
-    pushBoundedMember(m.socialActivity, entry)
+    pushSocialActivityMemory(m, entry)
     m.postRefs.set(refKey, member)
     return
   }
@@ -1011,7 +989,6 @@ export async function deleteEvent(uri: string): Promise<void> {
   pipe.del(cidKey(uri))
   pipe.zRem(ORDER_KEY, uri)
   pipe.zRem(FEED_KEY, uri)
-  pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
   if (socialDrops.length) pipe.zRem(SOCIAL_ACTIVITY_KEY, socialDrops)
   if (existing) {
     for (const t of existing.tags) pipe.sRem(tagKey(t), uri)
@@ -1058,9 +1035,6 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
     }
     // Activity shares the ingest horizon: entries about events old enough
     // to age out of the store are no longer news.
-    for (const [member, score] of m.activity) {
-      if (score < cutoffMs) m.activity.delete(member)
-    }
     for (const [member, score] of m.socialActivity) {
       if (score < cutoffMs) m.socialActivity.delete(member)
     }
@@ -1096,7 +1070,7 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   // consistent with the memory path's live recomputation.
   // Activity shares the ingest horizon: entries about events old enough to
   // age out of the store are no longer news.
-  await redis.zRemRangeByScore(ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
+  await cleanupLegacyActivity(redis)
   await redis.zRemRangeByScore(SOCIAL_ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
   await pruneUnjoinableSocial(redis)
   const aged = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${cutoffMs}`)
@@ -1205,10 +1179,6 @@ async function removeIndexed(
     pipe.del(cidKey(uri))
     pipe.zRem(ORDER_KEY, uri)
     pipe.zRem(FEED_KEY, uri)
-    // An evicted event's activity goes with it — otherwise recent entries
-    // for capacity-evicted events sit unjoinable at the top of the log,
-    // shrinking every page the feed loads.
-    pipe.zRem(ACTIVITY_KEY, activityMembersForUri(uri))
     const ev = parseEvent(values[i])
     if (ev) {
       for (const t of ev.tags) pipe.sRem(tagKey(t), uri)

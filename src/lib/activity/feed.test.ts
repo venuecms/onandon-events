@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { activityActorDids, activityPostUris, joinActivity } from './feed'
+import {
+  activityActorDids,
+  activityPostUris,
+  joinActivity,
+  scopeActivity,
+} from './feed'
 import type { ActivityEntry } from './types'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -17,11 +22,16 @@ function makeEvent(rkey: string): VenueEvent {
   }
 }
 
+// A baseline people-action by a second actor, so tests can hold two
+// actors' entries apart.
+const OTHER = 'did:plc:other'
+
 function entryFor(rkey: string): ActivityEntry {
   return {
-    kind: 'added',
+    kind: 'going',
     uri: makeEvent(rkey).uri,
     at: '2026-10-01T00:00:00.000Z',
+    actor: OTHER,
   }
 }
 
@@ -46,20 +56,22 @@ describe('joinActivity', () => {
     expect(items[0].event.rkey).toBe('a')
   })
 
-  it('keeps only the newest entry per event', () => {
-    // Entries arrive newest-first; an 'updated' and an 'added' for the same
-    // event must not render as two rows with two independent save stars.
-    const updated: ActivityEntry = {
-      kind: 'updated',
+  it('keeps only the newest entry per (event, actor) — a flip is one row', () => {
+    // Entries arrive newest-first; an actor's 'interested' and 'going' for
+    // the same event must not render as two rows with two independent save
+    // stars.
+    const flipped: ActivityEntry = {
+      kind: 'interested',
       uri: makeEvent('a').uri,
       at: '2026-10-02T00:00:00.000Z',
+      actor: OTHER,
     }
     const items = joinActivity(
-      [updated, entryFor('a'), entryFor('b')],
+      [flipped, entryFor('a'), entryFor('b')],
       [makeEvent('a'), makeEvent('b')],
       new Set(),
     )
-    expect(items.map((i) => i.entry.kind)).toEqual(['updated', 'added'])
+    expect(items.map((i) => i.entry.kind)).toEqual(['interested', 'going'])
     expect(items.map((i) => i.event.rkey)).toEqual(['a', 'b'])
   })
 
@@ -85,13 +97,13 @@ describe('joinActivity social entries', () => {
     }
   }
 
-  it('keeps a social entry alongside an event entry for the same event', () => {
+  it('keeps entries by different actors for one event apart', () => {
     const items = joinActivity(
       [socialEntry('a'), entryFor('a')],
       [makeEvent('a')],
       new Set(),
     )
-    expect(items.map((i) => i.entry.kind)).toEqual(['going', 'added'])
+    expect(items.map((i) => i.actor.did)).toEqual([actor, OTHER])
   })
 
   it('keeps only the newest entry per (event, actor)', () => {
@@ -125,7 +137,7 @@ describe('joinActivity social entries', () => {
   it('collects unique actor dids for profile resolution', () => {
     expect(
       activityActorDids([socialEntry('a'), socialEntry('b'), entryFor('a')]),
-    ).toEqual([actor])
+    ).toEqual([actor, OTHER])
   })
 })
 
@@ -208,5 +220,65 @@ describe('joinActivity posted entries (VEN-867)', () => {
         entryFor('a'),
       ]),
     ).toEqual([postUri])
+  })
+})
+
+describe('scopeActivity', () => {
+  const viewer = 'did:plc:viewer'
+  const friend = 'did:plc:friend'
+  const stranger = 'did:plc:stranger'
+  const venueEvent = 'at://did:plc:venue/community.lexicon.calendar.event/v1'
+
+  function going(actor: string, uri = makeEvent('a').uri): ActivityEntry {
+    return { kind: 'going', uri, at: '2026-10-03T00:00:00.000Z', actor }
+  }
+
+  it('keeps entries whose actor the viewer follows on Bluesky', () => {
+    const scope = {
+      venueDids: new Set<string>(),
+      actorDids: new Set([friend]),
+    }
+    expect(scopeActivity([going(friend), going(stranger)], scope)).toEqual([
+      going(friend),
+    ])
+  })
+
+  it('keeps entries on events published by a followed venue', () => {
+    const scope = {
+      venueDids: new Set(['did:plc:venue']),
+      actorDids: new Set<string>(),
+    }
+    expect(
+      scopeActivity([going(stranger, venueEvent), going(stranger)], scope),
+    ).toEqual([going(stranger, venueEvent)])
+  })
+
+  it("keeps the viewer's own actions via the self-follow in actorDids", () => {
+    // resolveScopedActivity always adds the viewer to actorDids; the filter
+    // itself has no self special case.
+    const scope = {
+      venueDids: new Set<string>(),
+      actorDids: new Set([viewer]),
+    }
+    expect(scopeActivity([going(viewer), going(stranger)], scope)).toEqual([
+      going(viewer),
+    ])
+  })
+
+  it('scopes posted entries by the same graph', () => {
+    const scope = {
+      venueDids: new Set<string>(),
+      actorDids: new Set([friend]),
+    }
+    const post: ActivityEntry = {
+      kind: 'posted',
+      uri: makeEvent('a').uri,
+      at: '',
+      actor: friend,
+      rkey: 'p1',
+      text: 'come to this',
+    }
+    const strangerPost: ActivityEntry = { ...post, actor: stranger }
+    expect(scopeActivity([post, strangerPost], scope)).toEqual([post])
   })
 })

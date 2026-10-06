@@ -103,7 +103,7 @@ function YourFeed() {
 
   if (!signedIn) {
     // Signed-out hero per the For You frame; the activity column stays
-    // visible beside it because event-derived activity is public.
+    // visible beside it because network-wide people-activity is public.
     return (
       <section className="flex flex-col items-start gap-4 py-8">
         <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">

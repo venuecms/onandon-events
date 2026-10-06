@@ -1120,11 +1120,65 @@ describe('backfillRepo extras target resolution (VEN-835)', () => {
     expect(stored[0].artists?.map((a) => a.name)).toEqual(['Headliner'])
   })
 
+  it('skips a sidecar whose event the horizon skipped, leaving no orphan', async () => {
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        [PRIMARY]: [
+          {
+            rkey: 'old1',
+            value: {
+              name: 'Ancient',
+              createdAt: '2020-01-01T00:00:00Z',
+              startsAt: '2020-01-02T00:00:00Z',
+            },
+          },
+        ],
+        'com.venuecms.event.extras': [
+          { rkey: 'old1', value: { artists: [{ name: 'Ghost' }] } },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      eventCollections: [PRIMARY],
+    })
+    expect(res).toMatchObject({ events: 0, extras: 0, complete: true })
+  })
+
+  it('passes a cross-repo strong ref through unchecked', async () => {
+    // The ref's repo isn't the one this walk ingested, so the target can't
+    // be narrowed here — the write goes through and joins (or stays inert)
+    // on that repo's own events.
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      records: {
+        'com.venuecms.event.extras': [
+          {
+            rkey: 'evt1',
+            value: {
+              event: 'at://did:plc:other/community.lexicon.calendar.event/zz',
+              artists: [{ name: 'Guest' }],
+            },
+          },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      ...baseDeps,
+      fetchFn,
+      eventCollections: [PRIMARY],
+    })
+    expect(res).toMatchObject({ events: 0, extras: 1, complete: true })
+  })
+
   it('treats an empty-artist sidecar as a delete, not a synced extra', async () => {
-    const eventUri = `at://${DID}/${PRIMARY}/evt1`
     // A stale sidecar from an earlier sync that the publisher has since
     // emptied out must be deleted, and must not count as a synced extra.
-    await upsertExtras(eventUri, [{ name: 'Stale Act', order: 0 }])
+    await upsertExtras({ did: DID, rkey: 'evt1' }, [
+      { name: 'Stale Act', order: 0 },
+    ])
     const { fetchFn } = makeFetch({
       pdsByDid: { [DID]: PDS },
       records: {

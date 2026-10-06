@@ -10,7 +10,7 @@ import type {
 // Venue's companion record: published on the same rkey as the calendar event
 // so consumers can correlate by (repo, rkey) even without the `event` ref.
 export const EXTRAS_COLLECTION = 'com.venuecms.event.extras'
-export const PRIMARY_EVENT_COLLECTION = 'community.lexicon.calendar.event'
+const PRIMARY_EVENT_COLLECTION = 'community.lexicon.calendar.event'
 
 export const DEFAULT_EVENT_COLLECTIONS = [
   PRIMARY_EVENT_COLLECTION,
@@ -283,22 +283,32 @@ export function toImage(value: unknown): EventImage | undefined {
   return undefined
 }
 
-// Resolve which event an extras record annotates: the `event` strong ref when
-// present, otherwise the calendar event on the same rkey in the same repo —
-// one candidate per configured event collection, since the sidecar's rkey
-// alone cannot say which collection its event lives in. Callers narrow the
-// candidates against what is actually ingested (backfill) or apply to all of
-// them idempotently (firehose deletes/upserts).
-export function extrasTargetUris(
+// The storage identity of an extras sidecar (VEN-847). Collection is
+// deliberately absent: a sidecar cannot know which event collection its
+// target lives in, and (did, rkey) is already unique per repo across the
+// configured collections — so keying by the pair gives every sidecar exactly
+// one home instead of one candidate URI per collection.
+export type ExtrasTarget = { did: string; rkey: string }
+
+// Resolve which event an extras record annotates: the `event` strong ref's
+// (did, rkey) when present, otherwise the sidecar's own — the publisher
+// convention is the calendar event on the same rkey in the same repo. A
+// malformed at:// ref resolves to null rather than the same-rkey fallback:
+// the publisher named a target it failed to express, and rebinding the
+// artists to whatever event shares the sidecar's rkey would attach them to
+// an event the record never pointed at. (Under the old URI keying such a
+// ref became an inert key; null is its equivalent.)
+export function extrasTarget(
   did: string,
   rkey: string,
   record: Record<string, unknown>,
-  collections: readonly string[],
-): string[] {
+): ExtrasTarget | null {
   const ref = cleanStr(record.event)
-  if (ref && ref.startsWith('at://')) return [ref]
-  const cols = collections.length ? collections : [PRIMARY_EVENT_COLLECTION]
-  return cols.map((c) => atUri(did, c, rkey))
+  if (ref && ref.startsWith('at://')) {
+    const parsed = parseAtUri(ref)
+    return parsed ? { did: parsed.did, rkey: parsed.rkey } : null
+  }
+  return { did, rkey }
 }
 
 export function toEvent(

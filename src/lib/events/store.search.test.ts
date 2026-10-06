@@ -52,7 +52,7 @@ describe('searchEvents (redis path)', () => {
   it('matches token prefixes via the index and joins artists', async () => {
     await store.upsertEvent(berlin)
     await store.upsertEvent(stockholm)
-    await store.upsertExtras(berlin.uri, [KALI])
+    await store.upsertExtras({ did: berlin.did, rkey: berlin.rkey }, [KALI])
 
     const hits = await store.searchEvents({ q: 'berl' })
     expect(hits.map((e) => e.rkey)).toEqual(['berlin'])
@@ -179,7 +179,7 @@ describe('facetCandidateEvents (redis path)', () => {
   it('narrows candidates through the prefix index and joins artists', async () => {
     await store.upsertEvent(berlin)
     await store.upsertEvent(stockholm)
-    await store.upsertExtras(berlin.uri, [KALI])
+    await store.upsertExtras({ did: berlin.did, rkey: berlin.rkey }, [KALI])
 
     const hits = await store.facetCandidateEvents('berl', 10)
     expect(hits.map((e) => e.rkey)).toEqual(['berlin'])
@@ -282,7 +282,7 @@ describe('searchEvents (memory path)', () => {
   it('matches the same prefix semantics as the redis path', async () => {
     await store.upsertEvent(berlin)
     await store.upsertEvent(stockholm)
-    await store.upsertExtras(berlin.uri, [KALI])
+    await store.upsertExtras({ did: berlin.did, rkey: berlin.rkey }, [KALI])
 
     const hits = await store.searchEvents({ q: 'berl' })
     expect(hits.map((e) => e.rkey)).toEqual(['berlin'])

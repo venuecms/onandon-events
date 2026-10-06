@@ -7,7 +7,7 @@ import {
   atUri,
   envNumber,
   eventCollections,
-  extrasTargetUris,
+  extrasTarget,
   ingestCutoffMs,
   parseAtUri,
   toArtists,
@@ -31,6 +31,7 @@ import {
   isIngestLeaseHeld,
   loadAllEvents,
   loadEventsByDid,
+  migrateExtrasKeys,
   rebuildFeedIndex,
   releaseIngestLease,
   searchEvents,
@@ -345,36 +346,26 @@ export function applyCommit(
   const record = c.record ?? {}
 
   if (isExtras) {
-    // Sidecar record carrying artists for a calendar event. Deletes have no
-    // record body, so they fall back to the same-rkey correlation — one
-    // candidate per configured event collection, since a commit carries no
-    // way to tell which collection the target event lives in. Writes apply
-    // to every candidate: extras live in their own keys and only surface
-    // when joined to an actual event at read time, so the non-matching
-    // candidates are inert, and applying all keeps the dispatch synchronous
-    // (no store read) and order-independent with the event's own commit.
-    //
-    // Narrowing to the one indexed candidate would need a store read, which
-    // cannot work here: the firehose delivers no ordering guarantee between a
-    // sidecar and the event it describes, so a sidecar arriving first would
-    // find nothing indexed and be dropped. The cost of the fan-out is one
-    // orphan extras key per sidecar per extra configured collection (two by
-    // default, so at most one) — removeIndexed only reclaims the key of an
-    // indexed URI, so a candidate that never becomes an event is never
-    // collected. Bounded by sidecar count, inert at read time, and the price
-    // of not losing early-arriving artists. Unlike here, the backfill walks a
-    // whole repo at once and so can narrow against its ingested set.
-    const targets = extrasTargetUris(msg.did, c.rkey, record, [...collections])
+    // Sidecar record carrying artists for a calendar event. Extras are keyed
+    // by (did, rkey) — the `event` strong ref's pair when present, otherwise
+    // the sidecar's own — so a commit maps to exactly one store key with no
+    // store read, which is what keeps the dispatch synchronous and
+    // order-independent: the firehose delivers no ordering guarantee between
+    // a sidecar and the event it describes, and the read-time join picks the
+    // key up from the event's own (did, rkey) whichever collection it lands
+    // in. Deletes have no record body, so they resolve to the same same-rkey
+    // home a ref-less upsert used; an `event` ref naming any *other* (did,
+    // rkey) escapes its own delete. That asymmetry is a known trade: the
+    // only live publisher (venue-platform) refs its own repo on the same
+    // rkey, where the two resolutions agree. A malformed at:// ref resolves
+    // to no target at all (see extrasTarget) and the commit is dropped.
+    const target = extrasTarget(msg.did, c.rkey, record)
+    if (!target) return null
     if (c.operation === 'delete') {
-      return Promise.all(targets.map((t) => writers.deleteExtras(t))).then(
-        () => undefined,
-      )
+      return writers.deleteExtras(target)
     }
     if (c.operation === 'create' || c.operation === 'update') {
-      const artists = toArtists(record.artists)
-      return Promise.all(
-        targets.map((t) => writers.upsertExtras(t, artists)),
-      ).then(() => undefined)
+      return writers.upsertExtras(target, toArtists(record.artists))
     }
     return null
   }
@@ -744,6 +735,7 @@ function replay(nowMs: number = Date.now()): Promise<void> {
 // The collaborators are injectable so the ordering is testable without a
 // live socket.
 export type IngestFailures = {
+  migrate?: string
   replay?: string
   postReplay?: string
   backfill?: string
@@ -930,6 +922,14 @@ export async function forceReplay(): Promise<{
   // render doesn't pay a cold first-paint sweep underneath it (the stamp
   // otherwise only lands when the replay ends).
   await setMeta('lastRefreshedAt', String(started)).catch(() => undefined)
+  // Legacy extras-key rewrite (VEN-847). Under the lease so it cannot race a
+  // concurrent pipeline's sidecar writes; a failure retries next tick and is
+  // reported like any other leg — a persistently failing sweep would
+  // otherwise retry invisibly forever.
+  const migrateFailed = await migrateExtrasKeys().then(
+    () => undefined,
+    (err: unknown) => reason(err),
+  )
   // Firehose replay tracks the live edge and discovers repos; the direct
   // listRecords backfill guarantees each known repo's full history is present
   // regardless of firehose timing/retention. The two are independent — the
@@ -937,6 +937,7 @@ export async function forceReplay(): Promise<{
   // replay discovers wait for the next cron tick either way. The order is
   // load-bearing (see ingestThenTrim): the walk must land after the replay.
   const failed = await ingestThenTrim(() => runBackfill())
+  if (migrateFailed) failed.migrate = migrateFailed
   // Hand the lease back immediately rather than letting the TTL run: a run
   // that finishes in 70s must not make the next tick stand down for the
   // remaining 230s.

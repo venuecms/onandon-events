@@ -17,15 +17,25 @@ function asArray<T>(v: T | T[]): T[] {
 }
 
 class Pipeline {
-  private readonly ops: Array<() => void> = []
+  private readonly ops: Array<() => unknown> = []
   constructor(private readonly db: FakeRedis) {}
 
-  set(key: string, value: string) {
-    this.ops.push(() => this.db.setSync(key, value))
+  // NX mirrors the real multi: the reply slot is 'OK' or null, which the
+  // extras-key migration counts to report how many legacy keys moved.
+  set(key: string, value: string, options?: { condition?: 'NX' }) {
+    this.ops.push(() => {
+      if (options?.condition === 'NX' && this.db.rawGet(key) !== null) {
+        return null
+      }
+      this.db.setSync(key, value)
+      return 'OK'
+    })
     return this
   }
-  del(key: string) {
-    this.ops.push(() => this.db.delSync(key))
+  del(key: string | string[]) {
+    this.ops.push(() => {
+      for (const k of asArray(key)) this.db.delSync(k)
+    })
     return this
   }
   // The real client takes a single member or an array for these; store.ts
@@ -67,9 +77,9 @@ class Pipeline {
     this.ops.push(() => void this.db.hDel(key, field))
     return this
   }
+  // Matches the real multi: one reply slot per queued command, in order.
   async exec() {
-    for (const op of this.ops) op()
-    return []
+    return this.ops.map((op) => op() ?? null)
   }
 }
 
@@ -102,8 +112,10 @@ export class FakeRedis {
     this.setSync(key, value)
     return 'OK'
   }
-  async del(key: string): Promise<number> {
-    return this.delSync(key)
+  async del(key: string | string[]): Promise<number> {
+    let removed = 0
+    for (const k of asArray(key)) removed += this.delSync(k)
+    return removed
   }
   async zAdd(key: string, member: ZMember | ZMember[]): Promise<number> {
     let added = 0
@@ -246,6 +258,20 @@ export class FakeRedis {
     const isNew = h.has(field) ? 0 : 1
     h.set(field, value)
     return isNew
+  }
+  // Matches the v6 client: yields BATCHES of keys, one per SCAN round trip.
+  // One batch of every match is enough for tests; glob support is limited to
+  // the trailing-* patterns the store actually uses.
+  async *scanIterator(options?: {
+    MATCH?: string
+    COUNT?: number
+  }): AsyncGenerator<string[]> {
+    const match = options?.MATCH
+    const prefix = match?.endsWith('*') ? match.slice(0, -1) : undefined
+    const keys = [...this.strings.keys()].filter((k) =>
+      prefix !== undefined ? k.startsWith(prefix) : match ? k === match : true,
+    )
+    yield keys
   }
   async hGet(key: string, field: string): Promise<string | null> {
     return this.hashes.get(key)?.get(field) ?? null

@@ -218,7 +218,10 @@ describe('loadFeedPage (redis path)', () => {
   it('joins the extras sidecar onto the page', async () => {
     await loadFixture()
     const artists = [{ name: 'Kali Malone', order: 0 }]
-    await store.upsertExtras(EVENTS[0].uri, artists)
+    await store.upsertExtras(
+      { did: EVENTS[0].did, rkey: EVENTS[0].rkey },
+      artists,
+    )
     const page = await store.loadFeedPage(NO_FILTERS, { limit: 1 }, NOW)
     expect(page?.events[0].artists).toEqual(artists)
   })

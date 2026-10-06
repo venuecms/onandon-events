@@ -14,7 +14,17 @@ import {
   rsvpMembersFor,
 } from '#/lib/activity/derive'
 import { isIndexOnlyFilter } from './filter'
-import { envNumber, eventTimeMs, ingestCutoffMs, startInstantMs } from './parse'
+import {
+  DEFAULT_EVENT_COLLECTIONS,
+  atUri,
+  envNumber,
+  eventCollections,
+  eventTimeMs,
+  ingestCutoffMs,
+  parseAtUri,
+  startInstantMs,
+} from './parse'
+import type { ExtrasTarget } from './parse'
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -41,7 +51,7 @@ const REDIS_URL = process.env.REDIS_URL
 type MemoryStore = {
   byUri: Map<string, VenueEvent>
   tagIndex: Map<string, Set<string>>
-  extrasByUri: Map<string, EventArtist[]>
+  extrasByTarget: Map<string, EventArtist[]>
   knownRepos: Set<string>
   repoSync: Map<string, number>
   repoState: Map<string, RepoState>
@@ -72,7 +82,7 @@ function memory(): MemoryStore {
   const created: MemoryStore = {
     byUri: new Map(),
     tagIndex: new Map(),
-    extrasByUri: new Map(),
+    extrasByTarget: new Map(),
     knownRepos: new Set(),
     repoSync: new Map(),
     repoState: new Map(),
@@ -115,8 +125,37 @@ function eventKey(uri: string) {
 function tagKey(tag: string) {
   return `${KEY_PREFIX}:tag:${tag.toLowerCase()}`
 }
-function extrasKey(uri: string) {
-  return `${KEY_PREFIX}:extras:${uri}`
+// Extras are keyed by (did, rkey), not by event URI (VEN-847): a sidecar
+// cannot know which event collection its target lives in, so a URI key
+// forced one write per configured collection. The pair is unique per repo
+// across collections, so every sidecar has exactly one home and the
+// read-time join derives the key from the event's own did/rkey.
+const EXTRAS_PREFIX = `${KEY_PREFIX}:extras:`
+// Single identity string for a (did, rkey) pair, shared by the redis key and
+// the memory map. The separator must be '/': it can appear in neither a did
+// nor an rkey, while ':' is legal in both (did:web dids, rkey charset), so a
+// colon join would let two distinct pairs collide on one key.
+function extrasId(did: string, rkey: string) {
+  return `${did}/${rkey}`
+}
+function extrasKeyOfId(eid: string) {
+  return EXTRAS_PREFIX + eid
+}
+// Collections an existing key or indexed twin may live under: the defaults
+// are unioned in so narrowing JETSTREAM_COLLECTIONS cannot blind a probe to
+// state written under a de-configured default collection. Free under the
+// default config, where the sets are equal.
+function probeCollections(): string[] {
+  return [...new Set([...DEFAULT_EVENT_COLLECTIONS, ...eventCollections()])]
+}
+function extrasKey(did: string, rkey: string) {
+  return extrasKeyOfId(extrasId(did, rkey))
+}
+// The extras identity of an event URI, for the delete paths that only have
+// the URI; null when it isn't a well-formed at:// record reference.
+function extrasIdOfUri(uri: string): string | null {
+  const id = parseAtUri(uri)
+  return id ? extrasId(id.did, id.rkey) : null
 }
 function cidKey(uri: string) {
   return `${KEY_PREFIX}:cid:${uri}`
@@ -255,8 +294,14 @@ async function joinArtists(
   events: VenueEvent[],
 ): Promise<VenueEvent[]> {
   if (!events.length) return events
-  const extras = await redis.mGet(events.map((e) => extrasKey(e.uri)))
+  const extras = await redis.mGet(events.map((e) => extrasKey(e.did, e.rkey)))
   return events.map((e, i) => mergeArtists(e, parseArtists(extras[i])))
+}
+
+// Memory-path twin of joinArtists, so the (did, rkey) keying is encoded in
+// one place instead of once per reader.
+function joinMemoryArtists(m: MemoryStore, e: VenueEvent): VenueEvent {
+  return mergeArtists(e, m.extrasByTarget.get(extrasId(e.did, e.rkey)))
 }
 
 // The event record and its extras sidecar live in disjoint keys and are never
@@ -791,32 +836,109 @@ async function applyPostDeletes(refs: PostRef[]): Promise<void> {
   }
 }
 
-// Upsert the com.venuecms.event.extras sidecar for the event at `targetUri`.
-// The sidecar may arrive before its event during replay, so it is stored in its
-// own key and only combined with the event at read time.
+// Upsert the com.venuecms.event.extras sidecar for the event at `target`.
+// The sidecar may arrive before its event during replay, so it is stored in
+// its own key and only combined with the event at read time.
 export async function upsertExtras(
-  targetUri: string,
+  target: ExtrasTarget,
   artists: EventArtist[],
 ): Promise<void> {
   if (!artists.length) {
-    await deleteExtras(targetUri)
+    await deleteExtras(target)
     return
   }
   const redis = await getClient()
   if (!redis) {
-    memory().extrasByUri.set(targetUri, artists)
+    memory().extrasByTarget.set(extrasId(target.did, target.rkey), artists)
     return
   }
-  await redis.set(extrasKey(targetUri), JSON.stringify(artists))
+  await redis.set(extrasKey(target.did, target.rkey), JSON.stringify(artists))
 }
 
-export async function deleteExtras(targetUri: string): Promise<void> {
+export async function deleteExtras(target: ExtrasTarget): Promise<void> {
   const redis = await getClient()
   if (!redis) {
-    memory().extrasByUri.delete(targetUri)
+    memory().extrasByTarget.delete(extrasId(target.did, target.rkey))
     return
   }
-  await redis.del(extrasKey(targetUri))
+  const keys = [extrasKey(target.did, target.rkey)]
+  // Until the one-time key migration has swept (see migrateExtrasKeys), the
+  // same sidecar may still sit under its legacy URI-shaped fan-out keys. A
+  // delete that cleared only the new key would leave those for a retried
+  // migration to NX-promote — resurrecting artists the publisher deleted —
+  // so they are reclaimed here too. Self-retiring: once the migration stamp
+  // has been seen the extra key names stop being sent.
+  if (!extrasMigratedMemo) {
+    for (const c of probeCollections()) {
+      keys.push(extrasKeyOfId(atUri(target.did, c, target.rkey)))
+    }
+  }
+  await redis.del(keys)
+}
+
+// One-time rewrite of pre-VEN-847 extras keys, which carried the full event
+// URI (`extras:at://…`) and were fanned out by applyCommit to one key per
+// configured collection. A rewrite — not just a prefix bump — because the
+// backfill's rev-skip never re-walks an unchanged repo, so dropping the old
+// keys on the floor would lose its artists from every read until the repo
+// next published.
+//
+// Only a legacy key whose exact event URI is currently indexed moves. The
+// fan-out's orphan copies can be stale (the old backfill refreshed only the
+// narrowed real key) or publisher-deleted (an emptied sidecar removed the
+// real key and left the orphan), so letting arbitrary SCAN order pick a
+// winner could resurrect artists the real key no longer vouches for. A
+// dropped non-indexed copy is only ever missed by a repo that has never
+// been walked, and that repo's first walk rewrites its sidecars. NX keeps a
+// post-deploy write (already in the new shape) authoritative over any
+// legacy copy. Gated on a meta field plus a process memo, so steady-state
+// cost is zero; until the first post-deploy sweep runs this, reads miss the
+// legacy keys — a one-time artist gap of at most one cron interval.
+const EXTRAS_MIGRATED_META = 'extrasKeyedByDidRkey'
+const LEGACY_EXTRAS_PREFIX = `${EXTRAS_PREFIX}at://`
+let extrasMigratedMemo = false
+
+export async function migrateExtrasKeys(): Promise<number> {
+  const redis = await getClient()
+  if (!redis) return 0
+  if (extrasMigratedMemo) return 0
+  if (await getMeta(EXTRAS_MIGRATED_META)) {
+    extrasMigratedMemo = true
+    return 0
+  }
+  let moved = 0
+  for await (const keys of redis.scanIterator({
+    MATCH: `${LEGACY_EXTRAS_PREFIX}*`,
+    COUNT: 500,
+  })) {
+    if (!keys.length) continue
+    const uris = keys.map((k) => k.slice(EXTRAS_PREFIX.length))
+    const [indexed, payloads] = await Promise.all([
+      redis.mGet(uris.map(eventKey)),
+      redis.mGet(keys),
+    ])
+    const pipe = redis.multi()
+    const setAt: number[] = []
+    let op = 0
+    for (let i = 0; i < keys.length; i++) {
+      const eid = extrasIdOfUri(uris[i])
+      const payload = payloads[i]
+      if (eid && payload && indexed[i]) {
+        pipe.set(extrasKeyOfId(eid), payload, { condition: 'NX' })
+        setAt.push(op++)
+      }
+      // The legacy key is reclaimed either way: moved, superseded by a
+      // post-deploy write, orphaned, or unparseable.
+      pipe.del(keys[i])
+      op++
+    }
+    const replies: unknown[] = await pipe.exec()
+    // A rejected NX set replies null; anything else means the key landed.
+    for (const i of setAt) if (replies[i] != null) moved++
+  }
+  await setMeta(EXTRAS_MIGRATED_META, '1')
+  extrasMigratedMemo = true
+  return moved
 }
 
 // Persist a recovered cid (the RSVP write path fetches it from the owning
@@ -841,6 +963,19 @@ export async function setEventCid(uri: string, cid: string): Promise<void> {
   await redis.set(cidKey(uri), cid)
 }
 
+// URIs of same-(did, rkey) events in the *other* configured collections.
+// The extras key is shared across collections, so a delete path may only
+// reclaim it when none of these twins is still indexed — a rewrite cannot be
+// counted on to heal a premature drop, because the backfill rev-skips a repo
+// that hasn't published since its last walk.
+function siblingUris(uri: string): string[] {
+  const id = parseAtUri(uri)
+  if (!id) return []
+  return probeCollections()
+    .filter((c) => c !== id.collection)
+    .map((c) => atUri(id.did, c, id.rkey))
+}
+
 export async function deleteEvent(uri: string): Promise<void> {
   const redis = await getClient()
   if (!redis) {
@@ -852,21 +987,27 @@ export async function deleteEvent(uri: string): Promise<void> {
       }
     }
     m.byUri.delete(uri)
-    m.extrasByUri.delete(uri)
+    const eid = extrasIdOfUri(uri)
+    if (eid && !siblingUris(uri).some((s) => m.byUri.has(s))) {
+      m.extrasByTarget.delete(eid)
+    }
     removeActivityMemory(m, uri)
     return
   }
   // Social members carry an actor and can't be enumerated like the event
   // kinds; one read of the capacity-bounded social log finds them.
-  const [existingRaw, socialMembers] = await Promise.all([
+  const siblings = siblingUris(uri)
+  const [existingRaw, socialMembers, siblingRaws] = await Promise.all([
     redis.get(eventKey(uri)),
     redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
+    siblings.length ? redis.mGet(siblings.map(eventKey)) : Promise.resolve([]),
   ])
   const existing = parseEvent(existingRaw)
   const socialDrops = membersForUris(socialMembers, new Set([uri]))
   const pipe = redis.multi()
   pipe.del(eventKey(uri))
-  pipe.del(extrasKey(uri))
+  const eid = extrasIdOfUri(uri)
+  if (eid && !siblingRaws.some(Boolean)) pipe.del(extrasKeyOfId(eid))
   pipe.del(cidKey(uri))
   pipe.zRem(ORDER_KEY, uri)
   pipe.zRem(FEED_KEY, uri)
@@ -903,10 +1044,16 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
     ])
     for (const e of drop) {
       m.byUri.delete(e.uri)
-      m.extrasByUri.delete(e.uri)
       removeActivityMemory(m, e.uri)
       for (const t of e.tags) {
         m.tagIndex.get(t.toLowerCase())?.delete(e.uri)
+      }
+    }
+    // After the byUri deletes, so a same-(did, rkey) twin that survived the
+    // trim (in another collection) keeps the shared extras.
+    for (const e of drop) {
+      if (!siblingUris(e.uri).some((s) => m.byUri.has(s))) {
+        m.extrasByTarget.delete(extrasId(e.did, e.rkey))
       }
     }
     // Activity shares the ingest horizon: entries about events old enough
@@ -1025,19 +1172,36 @@ async function removeIndexed(
   uris: string[],
 ): Promise<void> {
   if (!uris.length) return
+  // Same-(did, rkey) twins outside this batch: if one is still indexed, the
+  // shared extras key stays. Twins inside the batch are leaving too, so they
+  // don't count as survivors.
+  const removing = new Set(uris)
+  const siblingsOf = uris.map((u) =>
+    siblingUris(u).filter((s) => !removing.has(s)),
+  )
+  const siblingProbe = [...new Set(siblingsOf.flat())]
   // One scan of the capacity-bounded social log covers the whole batch's
   // social members (actor-bearing, unenumerable).
-  const [values, socialMembers] = await Promise.all([
+  const [values, socialMembers, siblingRaws] = await Promise.all([
     redis.mGet(uris.map(eventKey)),
     redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
+    siblingProbe.length
+      ? redis.mGet(siblingProbe.map(eventKey))
+      : Promise.resolve([]),
   ])
+  const liveSiblings = new Set(
+    siblingProbe.filter((_, i) => Boolean(siblingRaws[i])),
+  )
   const socialDrops = membersForUris(socialMembers, new Set(uris))
   const pipe = redis.multi()
   if (socialDrops.length) pipe.zRem(SOCIAL_ACTIVITY_KEY, socialDrops)
   for (let i = 0; i < uris.length; i++) {
     const uri = uris[i]
     pipe.del(eventKey(uri))
-    pipe.del(extrasKey(uri))
+    const eid = extrasIdOfUri(uri)
+    if (eid && !siblingsOf[i].some((s) => liveSiblings.has(s))) {
+      pipe.del(extrasKeyOfId(eid))
+    }
     pipe.del(cidKey(uri))
     pipe.zRem(ORDER_KEY, uri)
     pipe.zRem(FEED_KEY, uri)
@@ -1058,9 +1222,7 @@ export async function loadAllEvents(): Promise<VenueEvent[]> {
   const redis = await getClient()
   if (!redis) {
     const m = memory()
-    return [...m.byUri.values()].map((e) =>
-      mergeArtists(e, m.extrasByUri.get(e.uri)),
-    )
+    return [...m.byUri.values()].map((e) => joinMemoryArtists(m, e))
   }
   const uris = await redis.zRange(ORDER_KEY, 0, -1, { REV: true })
   if (!uris.length) return []
@@ -1321,7 +1483,7 @@ function memoryFeedPage(
   const candidates: VenueEvent[] = []
   for (const raw of m.byUri.values()) {
     if (raw.mode) modes.add(raw.mode)
-    const e = mergeArtists(raw, m.extrasByUri.get(raw.uri))
+    const e = joinMemoryArtists(m, raw)
     if (q && !matchesQuery(e, q)) continue
     if (tag && tag !== 'all') {
       if (!e.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) continue
@@ -1461,7 +1623,7 @@ export async function loadEventByUris(
     const m = memory()
     for (const uri of uris) {
       const e = m.byUri.get(uri)
-      if (e) return mergeArtists(e, m.extrasByUri.get(uri))
+      if (e) return joinMemoryArtists(m, e)
     }
     return null
   }
@@ -1497,7 +1659,7 @@ export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
     return wanted
       .map((u) => m.byUri.get(u))
       .filter((e): e is VenueEvent => Boolean(e))
-      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
+      .map((e) => joinMemoryArtists(m, e))
   }
   const values = await redis.mGet(wanted.map(eventKey))
   const events = values
@@ -1517,7 +1679,7 @@ export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
     return [...uris]
       .map((u) => m.byUri.get(u))
       .filter((e): e is VenueEvent => Boolean(e))
-      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
+      .map((e) => joinMemoryArtists(m, e))
   }
   const uris = await redis.sMembers(tagKey(t))
   if (!uris.length) return []
@@ -1544,7 +1706,7 @@ function scanMemoryEvents(q: string, cap = Infinity): VenueEvent[] {
   for (const e of m.byUri.values()) {
     // Join the extras sidecar before matching so artist names that only
     // exist in extras are searchable, same as any field on the event.
-    const merged = mergeArtists(e, m.extrasByUri.get(e.uri))
+    const merged = joinMemoryArtists(m, e)
     if (q && !matchesQuery(merged, q)) continue
     out.push(merged)
     if (out.length >= cap) break
@@ -1594,7 +1756,7 @@ export async function loadEventsByDids(dids: string[]): Promise<VenueEvent[]> {
     const set = new Set(wanted)
     return [...m.byUri.values()]
       .filter((e) => set.has(e.did))
-      .map((e) => mergeArtists(e, m.extrasByUri.get(e.uri)))
+      .map((e) => joinMemoryArtists(m, e))
   }
   const prefixes = wanted.map((d) => `at://${d}/`)
   const uris = (await redis.zRange(ORDER_KEY, 0, -1)).filter((u) =>

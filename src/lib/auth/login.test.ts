@@ -32,7 +32,9 @@ afterEach(() => {
 
 describe('startLogin', () => {
   it('returns the authorization url for a resolvable handle', async () => {
-    await expect(startLogin('alice.bsky.social', undefined, deps())).resolves.toEqual({
+    await expect(
+      startLogin('alice.bsky.social', undefined, deps()),
+    ).resolves.toEqual({
       ok: true,
       url: AUTHORIZE_URL.toString(),
     })
@@ -41,7 +43,9 @@ describe('startLogin', () => {
   it('rejects input that is not a handle or a DID', async () => {
     const authorize = vi.fn(async () => AUTHORIZE_URL)
 
-    await expect(startLogin('alice', undefined, deps({ authorize }))).resolves.toEqual({
+    await expect(
+      startLogin('alice', undefined, deps({ authorize })),
+    ).resolves.toEqual({
       ok: false,
       error: 'invalid-handle',
     })
@@ -86,7 +90,11 @@ describe('startLogin', () => {
       // authorize() throws for every handle, and the form accused the user
       // of a typo.
       await expect(
-        startLogin('alice.bsky.social', undefined, deps({ authorize: rejectsAtOurEnd })),
+        startLogin(
+          'alice.bsky.social',
+          undefined,
+          deps({ authorize: rejectsAtOurEnd }),
+        ),
       ).resolves.toEqual({ ok: false, error: 'unavailable' })
     })
 
@@ -163,7 +171,11 @@ describe('startLogin', () => {
       // still fails authorize()'s bi-directional check. Neither "check the
       // spelling" nor "try again in a moment" would ever come true.
       await expect(
-        startLogin('alice.bsky.social', undefined, deps({ authorize: rejectsAtIdentity })),
+        startLogin(
+          'alice.bsky.social',
+          undefined,
+          deps({ authorize: rejectsAtIdentity }),
+        ),
       ).resolves.toEqual({ ok: false, error: 'start-failed' })
     })
 

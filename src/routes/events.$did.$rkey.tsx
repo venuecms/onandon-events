@@ -1,5 +1,11 @@
 import { useState } from 'react'
-import { Link, createFileRoute, notFound } from '@tanstack/react-router'
+import {
+  Link,
+  createFileRoute,
+  notFound,
+  rootRouteId,
+  useLoaderData,
+} from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventWhen, TagChip } from '#/components/event-chrome'
@@ -14,49 +20,36 @@ import { RsvpButtons } from '#/components/rsvp-buttons'
 import { CurationButtons } from '#/components/curation-buttons'
 import { isDid, safeHref } from '#/lib/url'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
-import { fetchViewerRsvp } from '#/lib/rsvp/functions'
-import { fetchViewerCuration } from '#/lib/curation/functions'
 import type { EventLocation } from '#/lib/events/types'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
     const ref = { did: params.did, rkey: params.rkey }
-    // The public half goes through the shared query cache, so the router's
-    // preload-on-intent and the navigation that follows it are one fetch
-    // (see eventDetailQuery). The viewer's own state deliberately does not:
-    // it is per-session and would be wrong to serve another viewer from
-    // cache. It reads the viewer's PDS, so it is also the slower half — see
-    // VEN-861 for moving it off the navigation's critical path.
+    // Only the public half, and only through the shared query cache, so the
+    // router's preload-on-intent and the navigation that follows it are one
+    // fetch (see eventDetailQuery). The viewer's own RSVP/curation state is
+    // deliberately not awaited here: it reads the viewer's PDS — a third
+    // party with nothing to do with this page's content — which used to put
+    // a round trip in front of every click on an event card. The controls
+    // fetch it themselves after mount (VEN-861).
     //
     // The venue link's label has to describe the DID it points at: since
     // network discovery the publishing repo may be an aggregator carrying many
     // venues' events, where this event's own location names one venue but
     // /venues/$did is the aggregator's page (VEN-844).
-    const [found, rsvp, curation] = await Promise.all([
-      // Primed, not returned: the component reads this out of the query cache,
-      // and returning it here would serialize the event into the SSR payload a
-      // second time alongside the dehydrated query (same reason the index
-      // route's loader returns nothing). A missing event rejects with
-      // EventNotFoundError rather than resolving to null, so the 404 is never
-      // cached as a successful answer.
-      context.queryClient
-        .ensureQueryData(eventDetailQuery(ref))
-        .then(() => true)
-        .catch((err: unknown) => {
-          if (err instanceof EventNotFoundError) return false
-          throw err
-        }),
-      // Viewer RSVP/curation state is decoration; its failure must not take
-      // the public event page down.
-      fetchViewerRsvp({ data: ref }).catch(
-        () => ({ signedIn: false, status: null }) as const,
-      ),
-      fetchViewerCuration({ data: ref }).catch(
-        () => ({ signedIn: false, saved: false, following: false }) as const,
-      ),
-    ])
-    if (!found) throw notFound()
-    return { rsvp, curation }
+    //
+    // Primed, not returned: the component reads this out of the query cache,
+    // and returning it here would serialize the event into the SSR payload a
+    // second time alongside the dehydrated query (same reason the index
+    // route's loader returns nothing). A missing event rejects with
+    // EventNotFoundError rather than resolving to null, so the 404 is never
+    // cached as a successful answer.
+    try {
+      await context.queryClient.ensureQueryData(eventDetailQuery(ref))
+    } catch (err: unknown) {
+      if (err instanceof EventNotFoundError) throw notFound()
+      throw err
+    }
   },
   component: EventDetail,
 })
@@ -69,7 +62,10 @@ function fullLocation(l: EventLocation): string {
 
 function EventDetail() {
   const { did, rkey } = Route.useParams()
-  const { rsvp, curation } = Route.useLoaderData()
+  // Who is looking, from the session the root loader already resolved for
+  // the header — so the viewer-state query is keyed per viewer and a signed
+  // out visitor never pays for it at all.
+  const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   // The loader already awaited this query, so it is a cache read, not a fetch.
   const { event, venueLabel } = useSuspenseQuery(
     eventDetailQuery({ did, rkey }),
@@ -168,13 +164,13 @@ function EventDetail() {
           key={event.uri}
           did={event.did}
           rkey={event.rkey}
-          initial={rsvp}
+          viewerDid={viewerDid}
         />
         <CurationButtons
           key={`curation-${event.uri}`}
           did={event.did}
           rkey={event.rkey}
-          initial={curation}
+          viewerDid={viewerDid}
         />
       </header>
 

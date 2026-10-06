@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_EVENT_COLLECTIONS,
   EXTRAS_COLLECTION,
   envNumber,
   eventTimeMs,
-  extrasTargetUris,
+  extrasTarget,
   ingestCutoffMs,
   parseAtUri,
   startInstantMs,
@@ -243,59 +242,35 @@ describe('toArtists', () => {
   })
 })
 
-describe('extrasTargetUris', () => {
-  it("prefers the record's event strong ref as the only candidate", () => {
-    const uris = extrasTargetUris(
-      'did:plc:abc',
-      'rkey1',
-      {
+describe('extrasTarget', () => {
+  it("resolves the record's event strong ref to its (did, rkey)", () => {
+    expect(
+      extrasTarget('did:plc:abc', 'rkey1', {
         $type: EXTRAS_COLLECTION,
-        event: 'at://did:plc:abc/community.lexicon.calendar.event/other',
-      },
-      DEFAULT_EVENT_COLLECTIONS,
-    )
-    expect(uris).toEqual([
-      'at://did:plc:abc/community.lexicon.calendar.event/other',
-    ])
+        event: 'at://did:plc:other/community.lexicon.calendar.event/other',
+      }),
+    ).toEqual({ did: 'did:plc:other', rkey: 'other' })
   })
 
-  it('falls back to one same-rkey candidate per configured collection', () => {
-    const uris = extrasTargetUris(
-      'did:plc:abc',
-      'rkey1',
-      {},
-      DEFAULT_EVENT_COLLECTIONS,
-    )
-    expect(uris).toEqual([
-      'at://did:plc:abc/community.lexicon.calendar.event/rkey1',
-      'at://did:plc:abc/events.smokesignal.calendar.event/rkey1',
-    ])
+  it('falls back to the sidecar’s own (did, rkey) without a ref', () => {
+    expect(extrasTarget('did:plc:abc', 'rkey1', {})).toEqual({
+      did: 'did:plc:abc',
+      rkey: 'rkey1',
+    })
   })
 
-  it('follows a non-default collection set instead of hardcoding the primary', () => {
-    const uris = extrasTargetUris('did:plc:abc', 'rkey1', {}, [
-      'com.example.custom.event',
-    ])
-    expect(uris).toEqual(['at://did:plc:abc/com.example.custom.event/rkey1'])
+  it('treats a non-at:// event value as no ref at all', () => {
+    expect(
+      extrasTarget('did:plc:abc', 'rkey1', { event: 'https://example.com' }),
+    ).toEqual({ did: 'did:plc:abc', rkey: 'rkey1' })
   })
 
-  it('falls back to the primary collection when the set is empty', () => {
-    const uris = extrasTargetUris('did:plc:abc', 'rkey1', {}, [])
-    expect(uris).toEqual([
-      'at://did:plc:abc/community.lexicon.calendar.event/rkey1',
-    ])
-  })
-
-  it('ignores non-at:// event values', () => {
-    const uris = extrasTargetUris(
-      'did:plc:abc',
-      'rkey1',
-      { event: 'https://example.com' },
-      ['community.lexicon.calendar.event'],
-    )
-    expect(uris).toEqual([
-      'at://did:plc:abc/community.lexicon.calendar.event/rkey1',
-    ])
+  it('resolves a malformed at:// ref to no target, not the same-rkey fallback', () => {
+    // The publisher named a target it failed to express; rebinding to the
+    // sidecar's own rkey could attach artists to an unrelated event.
+    expect(
+      extrasTarget('did:plc:abc', 'rkey1', { event: 'at://did:plc:x/short' }),
+    ).toBeNull()
   })
 })
 

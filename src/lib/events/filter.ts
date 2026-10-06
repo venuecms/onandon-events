@@ -1,5 +1,6 @@
 import { cleanParam, numberParam } from '#/lib/search'
 import {
+  MAX_PREFIX,
   locationText,
   matchesQuery,
   queryTokens,
@@ -9,7 +10,10 @@ import {
 import type { EventFilters, EventLocation, VenueEvent } from './types'
 
 export const DEFAULT_RADIUS_KM = 50
-const EARTH_RADIUS_KM = 6371
+// Exported so the grid index derives its bounding boxes from the same sphere
+// haversineKm measures on — a covering computed against a different radius
+// would be short by the difference, and lose matches at the boundary.
+export const EARTH_RADIUS_KM = 6371
 
 // The single normalizer for filter params, shared by the route's
 // validateSearch and the server fn's validator. It lives here (not in
@@ -75,16 +79,41 @@ function active(value: string | undefined): boolean {
   return Boolean(value && value !== 'all')
 }
 
-// Whether the store can answer these filters from its own indexes alone.
-// `q` and `tag` narrow through the token-prefix and tag sets, so a page of
-// matches can be sliced before any payload is read. The rest (mode, artist,
-// location, and the geo pair) are only decidable by looking at an event, so
-// a request carrying one has to fall back to loading the candidates and
-// filtering them in memory. `city` is excluded on purpose: it is the label
-// that travels with lat/lng for display and filterEvents never reads it.
-export function isIndexOnlyFilter(f: EventFilters): boolean {
-  if (active(f.mode) || active(f.artist) || active(f.location)) return false
-  return f.lat === undefined || f.lng === undefined
+// Whether the store's indexes decide these filters *exactly*, so the
+// narrowed candidate set is already the match set: the page is its first
+// slice and the match count is its size, with no payload read beyond the
+// page itself.
+//
+// Everything else is still served from the indexes — the candidates just
+// come back as a superset that only a payload can narrow, which the store's
+// streaming filter does a window at a time. Being on the inexact side of
+// this line costs reads and an exact `matched`, never correctness.
+//
+//  - `q` and `tag` are exact through the token-prefix and tag sets, except
+//    for a query token longer than the index's prefix length: that one was
+//    truncated for the lookup, so it over-matches.
+//  - `mode` is exact once the facet indexes are built (a set per value of a
+//    three-value lexicon enum), and payload-dependent until then.
+//  - `artist` narrows through a set per name, but only as a superset: the
+//    extras sidecar wins over the record's own artists at read time (see
+//    mergeArtists), while the index holds the union of both.
+//  - the geo pair narrows through grid cells, which cover more than the
+//    circle they approximate by construction (see geo.ts).
+//  - `location` matches a substring, which no prefix index can decide, so it
+//    stays payload-only.
+//
+// `city` is excluded on purpose: it is the label that travels with lat/lng
+// for display, and filterEvents never reads it.
+export function isExactlyIndexed(
+  f: EventFilters,
+  facetsIndexed: boolean,
+): boolean {
+  if (active(f.location) || active(f.artist)) return false
+  if (f.lat !== undefined && f.lng !== undefined) return false
+  if (active(f.mode) && !facetsIndexed) return false
+  const q = f.q?.trim()
+  if (q && queryTokens(q).some((t) => t.length > MAX_PREFIX)) return false
+  return true
 }
 
 export function haversineKm(

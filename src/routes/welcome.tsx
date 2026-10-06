@@ -12,8 +12,10 @@ import {
   LocateFixedIcon,
   UserPlusIcon,
 } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
+import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
 import { geoFilterPatch } from '#/lib/events/filter'
 import {
@@ -78,8 +80,8 @@ function Welcome() {
   // concurrently could both miss the overlap mid-flight and write duplicate
   // records, so one pack follow runs at a time.
   const [followingPack, setFollowingPack] = useState<string | null>(null)
-  const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
-    (coords) => setRegion(geoFilterPatch(coords.latitude, coords.longitude)),
+  const { locateMe, locating, geoError, cancelLocate } = useLocateMe((coords) =>
+    setRegion(geoFilterPatch(coords.latitude, coords.longitude)),
   )
 
   // Saved picks load after mount so SSR and the first client render agree
@@ -231,7 +233,9 @@ function Welcome() {
             aria-hidden
           />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">Have a Bluesky or AT Protocol account?</p>
+            <p className="font-medium">
+              Have a Bluesky or AT Protocol account?
+            </p>
             <p className="text-sm text-muted-foreground">
               Sign in to save your picks to your account and follow venues —
               you&apos;ll come right back here.
@@ -348,8 +352,7 @@ function Welcome() {
             >
               Sign in
             </Link>{' '}
-            to follow venues — your follows live in your own AT Protocol
-            repo.
+            to follow venues — your follows live in your own AT Protocol repo.
           </p>
         ) : null}
         {payload.packs.length === 0 && !payload.degraded ? (
@@ -440,6 +443,7 @@ function StarterPackCard({
   // Following without re-fetching the payload.
   onFollowed: (dids: string[]) => void
 }) {
+  const queryClient = useQueryClient()
   // One linear mutation lifecycle; "done" is additionally derived from the
   // shared followed-set so an overlapping pack's follow can flip this card
   // to Following without it being clicked.
@@ -463,6 +467,11 @@ function StarterPackCard({
         dropped: pack.venues.length - res.followedDids.length,
       })
       onFollowed(res.followedDids)
+      // Finishing onboarding lands straight on For You, so the entry a viewer
+      // who had already opened that tab is holding — "Nothing here yet", from
+      // before they followed anything — has to be marked for the read-through
+      // that navigation performs (VEN-860).
+      invalidateCuratedFeeds(queryClient)
     } catch {
       setState({ k: 'error' })
     } finally {

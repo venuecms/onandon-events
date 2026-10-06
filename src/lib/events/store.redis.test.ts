@@ -4,6 +4,7 @@ import type * as StoreModule from './store'
 import type { VenueEvent } from './types'
 
 const EVENT_URI = 'at://did:plc:test/community.lexicon.calendar.event/rk1'
+const EVENT_TARGET = { did: 'did:plc:test', rkey: 'rk1' }
 const EVENT_KEY = `venue:v1:event:${EVENT_URI}`
 const KALI = { name: 'Kali Malone', order: 0 }
 
@@ -39,12 +40,12 @@ beforeEach(async () => {
 describe('extras sidecar merge (redis path)', () => {
   it('joins artists whether extras land before or after the event', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     let events = await store.loadAllEvents()
     expect(events[0].artists).toEqual([KALI])
 
     await store.deleteEvent(EVENT_URI)
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     await store.upsertEvent(makeEvent())
     events = await store.loadAllEvents()
     expect(events[0].artists).toEqual([KALI])
@@ -52,7 +53,7 @@ describe('extras sidecar merge (redis path)', () => {
 
   it('never denormalizes artists into the stored event record', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     // The event record on disk stays pure — artists only exist in the sidecar
     // and are recombined at read time. This is what makes the two write paths
     // race-free.
@@ -70,14 +71,14 @@ describe('extras sidecar merge (redis path)', () => {
     // dropped the sidecar. Disjoint keys make either interleaving safe.
     await Promise.all([
       store.upsertEvent(makeEvent()),
-      store.upsertExtras(EVENT_URI, [KALI]),
+      store.upsertExtras(EVENT_TARGET, [KALI]),
     ])
     let events = await store.loadAllEvents()
     expect(events[0].artists).toEqual([KALI])
 
     await store.deleteEvent(EVENT_URI)
     await Promise.all([
-      store.upsertExtras(EVENT_URI, [KALI]),
+      store.upsertExtras(EVENT_TARGET, [KALI]),
       store.upsertEvent(makeEvent()),
     ])
     events = await store.loadAllEvents()
@@ -86,7 +87,7 @@ describe('extras sidecar merge (redis path)', () => {
 
   it('re-upserting the event preserves the sidecar artists', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     await store.upsertEvent(makeEvent({ name: 'Renamed' }))
     const events = await store.loadAllEvents()
     expect(events[0].name).toBe('Renamed')
@@ -95,8 +96,8 @@ describe('extras sidecar merge (redis path)', () => {
 
   it('deleting extras drops artists but keeps the event', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_URI, [KALI])
-    await store.deleteExtras(EVENT_URI)
+    await store.upsertExtras(EVENT_TARGET, [KALI])
+    await store.deleteExtras(EVENT_TARGET)
     const events = await store.loadAllEvents()
     expect(events).toHaveLength(1)
     expect(events[0].artists).toBeUndefined()
@@ -104,7 +105,7 @@ describe('extras sidecar merge (redis path)', () => {
 
   it('deleting the event clears its stashed extras', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     await store.deleteEvent(EVENT_URI)
     await store.upsertEvent(makeEvent())
     const events = await store.loadAllEvents()
@@ -113,10 +114,147 @@ describe('extras sidecar merge (redis path)', () => {
 
   it('joins artists on tag-filtered loads too', async () => {
     await store.upsertEvent(makeEvent({ tags: ['drone'] }))
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     const events = await store.loadEventsByTag('drone')
     expect(events).toHaveLength(1)
     expect(events[0].artists).toEqual([KALI])
+  })
+
+  it('joins extras to an event in any collection via (did, rkey)', async () => {
+    // The sidecar record carries no collection, so its key must not either
+    // (VEN-847): one write serves whichever collection the event lands in.
+    await store.upsertExtras(EVENT_TARGET, [KALI])
+    await store.upsertEvent(
+      makeEvent({
+        uri: 'at://did:plc:test/events.smokesignal.calendar.event/rk1',
+      }),
+    )
+    const events = await store.loadAllEvents()
+    expect(events[0].artists).toEqual([KALI])
+  })
+
+  it('keeps the shared extras while a same-(did, rkey) twin survives', async () => {
+    // Two collections, one rkey, one sidecar. Deleting one twin must not
+    // strip the other's artists — the rev-skip means no sweep would rewrite
+    // them until the repo next publishes.
+    const twinUri = 'at://did:plc:test/events.smokesignal.calendar.event/rk1'
+    await store.upsertEvent(makeEvent())
+    await store.upsertEvent(makeEvent({ uri: twinUri }))
+    await store.upsertExtras(EVENT_TARGET, [KALI])
+    await store.deleteEvent(twinUri)
+    const events = await store.loadAllEvents()
+    expect(events).toHaveLength(1)
+    expect(events[0].artists).toEqual([KALI])
+    // The last twin leaving takes the key with it.
+    await store.deleteEvent(EVENT_URI)
+    expect(fake.rawGet('venue:v1:extras:did:plc:test/rk1')).toBeNull()
+  })
+
+  it('keeps the shared extras when the surviving twin’s collection is de-configured', async () => {
+    // Narrowing JETSTREAM_COLLECTIONS must not blind the twin probe to an
+    // event that is still indexed under a default collection — deleting the
+    // other twin would strip its artists with no heal path (rev-skip).
+    const twinUri = 'at://did:plc:test/events.smokesignal.calendar.event/rk1'
+    await store.upsertEvent(makeEvent())
+    await store.upsertEvent(makeEvent({ uri: twinUri }))
+    await store.upsertExtras(EVENT_TARGET, [KALI])
+    vi.stubEnv('JETSTREAM_COLLECTIONS', 'community.lexicon.calendar.event')
+    try {
+      await store.deleteEvent(EVENT_URI)
+      expect(fake.rawGet('venue:v1:extras:did:plc:test/rk1')).toBe(
+        JSON.stringify([KALI]),
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  describe('legacy extras key migration (VEN-847)', () => {
+    const LEGACY_KEY = `venue:v1:extras:${EVENT_URI}`
+    const ORPHAN_KEY =
+      'venue:v1:extras:at://did:plc:test/events.smokesignal.calendar.event/rk1'
+    const NEW_KEY = 'venue:v1:extras:did:plc:test/rk1'
+    const STALE = { name: 'Stale', order: 0 }
+
+    it('moves the indexed URI’s key to the (did, rkey) home and reclaims orphans', async () => {
+      await store.upsertEvent(makeEvent())
+      await fake.set(LEGACY_KEY, JSON.stringify([KALI]))
+      // Fan-out orphan on the non-indexed collection with a stale lineup —
+      // it must be reclaimed, not win the home via scan order.
+      await fake.set(ORPHAN_KEY, JSON.stringify([STALE]))
+      const moved = await store.migrateExtrasKeys()
+      expect(moved).toBe(1)
+      expect(fake.rawGet(LEGACY_KEY)).toBeNull()
+      expect(fake.rawGet(ORPHAN_KEY)).toBeNull()
+      expect(fake.rawGet(NEW_KEY)).toBe(JSON.stringify([KALI]))
+      const events = await store.loadAllEvents()
+      expect(events[0].artists).toEqual([KALI])
+    })
+
+    it('does not resurrect a publisher-deleted sidecar from its orphan copy', async () => {
+      // The publisher emptied the sidecar: the old backfill deleted the
+      // narrowed real key, only the fan-out orphan is left behind.
+      await store.upsertEvent(makeEvent())
+      await fake.set(ORPHAN_KEY, JSON.stringify([STALE]))
+      expect(await store.migrateExtrasKeys()).toBe(0)
+      expect(fake.rawGet(ORPHAN_KEY)).toBeNull()
+      expect(fake.rawGet(NEW_KEY)).toBeNull()
+      const events = await store.loadAllEvents()
+      expect(events[0].artists).toBeUndefined()
+    })
+
+    it('reclaims legacy fan-out keys on a pre-migration sidecar delete', async () => {
+      // A sidecar delete replayed before the migration has swept must take
+      // the legacy copies with it: a retried migration would otherwise
+      // NX-promote them, resurrecting artists the publisher deleted.
+      await store.upsertEvent(makeEvent())
+      await fake.set(LEGACY_KEY, JSON.stringify([KALI]))
+      await fake.set(ORPHAN_KEY, JSON.stringify([STALE]))
+      // Narrowed config must not blind the reclaim to the de-configured
+      // collection's fan-out copy — the migration's indexed check can still
+      // promote it off a surviving twin.
+      vi.stubEnv('JETSTREAM_COLLECTIONS', 'community.lexicon.calendar.event')
+      try {
+        await store.deleteExtras(EVENT_TARGET)
+      } finally {
+        vi.unstubAllEnvs()
+      }
+      expect(fake.rawGet(LEGACY_KEY)).toBeNull()
+      expect(fake.rawGet(ORPHAN_KEY)).toBeNull()
+      expect(await store.migrateExtrasKeys()).toBe(0)
+      expect(fake.rawGet(NEW_KEY)).toBeNull()
+    })
+
+    it('keeps a post-deploy write over the legacy copy and stamps itself done', async () => {
+      await store.upsertEvent(makeEvent())
+      await store.upsertExtras(EVENT_TARGET, [KALI])
+      await fake.set(LEGACY_KEY, JSON.stringify([STALE]))
+      expect(await store.migrateExtrasKeys()).toBe(0)
+      expect(fake.rawGet(LEGACY_KEY)).toBeNull()
+      expect(fake.rawGet(NEW_KEY)).toBe(JSON.stringify([KALI]))
+      // Stamped: a second run does not scan again.
+      await fake.set(LEGACY_KEY, JSON.stringify([KALI]))
+      expect(await store.migrateExtrasKeys()).toBe(0)
+      expect(fake.rawGet(LEGACY_KEY)).not.toBeNull()
+    })
+
+    // The facet walk reads sidecars for their artists (VEN-863). A walk that
+    // ran while the sidecars were still at their legacy keys found none,
+    // wrote no credits, and marked itself complete — so a migration that
+    // lands afterwards has to send it back over the store.
+    it('reopens the facet index for the artists it just made findable', async () => {
+      await store.upsertEvent(makeEvent())
+      await store.rebuildFeedIndex()
+      expect(await store.getMeta('facet-index')).toBe('v1')
+      await fake.set(LEGACY_KEY, JSON.stringify([KALI]))
+      expect(await store.migrateExtrasKeys()).toBe(1)
+      expect(await store.getMeta('facet-index')).toBeNull()
+      // And the re-walk picks the credit up.
+      await store.rebuildFeedIndex()
+      expect(await fake.sMembers('venue:v1:artist:kali malone')).toEqual([
+        EVENT_URI,
+      ])
+    })
   })
 })
 
@@ -146,7 +284,7 @@ describe('legacy payloads and point lookups (redis path)', () => {
 
   it('loads a single event by candidate URIs with extras joined', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     const miss = 'at://did:plc:test/events.smokesignal.calendar.event/rk1'
     const found = await store.loadEventByUris([miss, EVENT_URI])
     expect(found?.uri).toBe(EVENT_URI)
@@ -185,7 +323,7 @@ describe('per-did event lookup (redis path)', () => {
         name: 'Other venue',
       }),
     )
-    await store.upsertExtras(EVENT_URI, [KALI])
+    await store.upsertExtras(EVENT_TARGET, [KALI])
     const events = await store.loadEventsByDid('did:plc:test')
     expect(events.map((e) => e.uri)).toEqual([EVENT_URI])
     // Extras join still applies on the narrowed path.
@@ -217,7 +355,7 @@ describe('upsertEvents batching (VEN-835)', () => {
     })
   }
 
-  it('writes a batch with one MGET and one pipeline, not a round trip per record', async () => {
+  it('writes a batch in a fixed number of round trips, not one per record', async () => {
     const mGet = vi.spyOn(fake, 'mGet')
     const multi = vi.spyOn(fake, 'multi')
     await store.upsertEvents([
@@ -225,7 +363,12 @@ describe('upsertEvents batching (VEN-835)', () => {
       eventAt('b'),
       eventAt('c'),
     ])
-    expect(mGet).toHaveBeenCalledTimes(1)
+    // Two MGETs — the previous payloads and the extras sidecars, issued
+    // together so they cost one round trip (VEN-863 needs the sidecars to
+    // keep the artist index whole whichever commit lands first) — and one
+    // pipeline. What matters is that all three are per *batch*, not per
+    // record.
+    expect(mGet).toHaveBeenCalledTimes(2)
     expect(multi).toHaveBeenCalledTimes(1)
     const events = await store.loadAllEvents()
     expect(events.map((e) => e.rkey).sort()).toEqual(['a', 'b', 'c'])
@@ -255,8 +398,8 @@ describe('upsertEvents batching (VEN-835)', () => {
     const multi = vi.spyOn(fake, 'multi')
     const batch = Array.from({ length: 150 }, (_, i) => eventAt(`rk${i}`))
     await store.upsertEvents(batch)
-    // One MGET + one MULTI per chunk of UPSERT_CHUNK (25), not per record.
-    expect(mGet).toHaveBeenCalledTimes(6)
+    // Two MGETs + one MULTI per chunk of UPSERT_CHUNK (25), not per record.
+    expect(mGet).toHaveBeenCalledTimes(12)
     expect(multi).toHaveBeenCalledTimes(6)
     expect(await store.countEvents()).toBe(150)
   })
@@ -283,13 +426,12 @@ describe('upsertEvents batching (VEN-835)', () => {
       eventAt('c', { tags: ['techno'], name: 'Techno Night' }),
     ])
     // One zAdd for the whole chunk's retention entries, one for its feed-order
-    // entries, one for the activity log it derives — never one per record.
-    expect(zAdd).toHaveBeenCalledTimes(3)
+    // entries — never one per record.
+    expect(zAdd).toHaveBeenCalledTimes(2)
     const zAddFor = (suffix: string) =>
       zAdd.mock.calls.find((c: unknown[]) => (c[0] as string).endsWith(suffix))
     expect(zAddFor(':events:by-start')?.[1]).toHaveLength(3)
     expect(zAddFor(':events:by-start-instant:v1')?.[1]).toHaveLength(3)
-    expect(zAddFor(':activity')?.[1]).toHaveLength(3)
     // Three events sharing a tag and a title: every sAdd key is distinct, and
     // the shared ones carry all three URIs in one call.
     const keys = sAdd.mock.calls.map((c: unknown[]) => c[0] as string)
@@ -473,5 +615,20 @@ describe('ingest lease release (redis path)', () => {
     await store.releaseIngestLease()
     expect(await store.isIngestLeaseHeld()).toBe(false)
     expect(await store.acquireIngestLease(300_000)).toBe('acquired')
+  })
+})
+
+describe('legacy event-activity cleanup (VEN-869)', () => {
+  const LEGACY_ACTIVITY_KEY = 'venue:v1:activity'
+
+  it('reclaims the stranded zset once and stamps itself done', async () => {
+    await fake.zAdd(LEGACY_ACTIVITY_KEY, { score: 1, value: 'old-news' })
+    await store.trimStore()
+    expect(await fake.zRange(LEGACY_ACTIVITY_KEY, 0, -1)).toEqual([])
+    expect(await store.getMeta('eventActivityRemoved')).toBe('1')
+    // Stamped: a later sweep leaves a (hypothetical) same-named key alone.
+    await fake.zAdd(LEGACY_ACTIVITY_KEY, { score: 2, value: 'unrelated' })
+    await store.trimStore()
+    expect(await fake.zRange(LEGACY_ACTIVITY_KEY, 0, -1)).toEqual(['unrelated'])
   })
 })

@@ -1,8 +1,14 @@
 import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Star, X } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { submitRsvp } from '#/lib/rsvp/functions'
-import type { RsvpStatus, ViewerRsvpState } from '#/lib/rsvp/types'
+import {
+  patchViewerEventState,
+  viewerEventStateQuery,
+} from '#/lib/viewer/queries'
+import { withRsvp } from '#/lib/viewer/state'
+import type { RsvpStatus } from '#/lib/rsvp/types'
 
 const OPTIONS: Array<{
   status: RsvpStatus
@@ -17,34 +23,53 @@ const OPTIONS: Array<{
 export function RsvpButtons({
   did,
   rkey,
-  initial,
+  viewerDid,
 }: {
   did: string
   rkey: string
-  initial: ViewerRsvpState
+  viewerDid: string | null
 }) {
-  // One cell for the server-confirmed RSVP: status plus the viewer's own
-  // record key, threaded back through submits so the server writes directly
-  // instead of rescanning their repo (VEN-845). A single cell so the pair
-  // can never desynchronize; `rkey` stays undefined ("unknown, server must
-  // scan") when the initial fetch couldn't complete its scan.
-  const [rsvp, setRsvp] = useState<{
-    status: RsvpStatus | null
-    rkey?: string | null
-  }>({ status: initial.status, rkey: initial.rkey })
+  const queryClient = useQueryClient()
+  // Fetched here rather than awaited by the route loader, so the page paints
+  // without waiting on the viewer's own PDS (VEN-861). CurationButtons asks
+  // for the same entry, so the two controls share one request.
+  const options = viewerEventStateQuery(viewerDid, { did, rkey })
+  const { data, isError, isFetching } = useQuery(options)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // The server's answer wins over the root loader's: getCurrentUser is the
+  // cheap KV read that can outlive a dead OAuth grant, so a viewer whose
+  // grant has died is signed-in to the header and signed-out to this read.
+  // Offering them RSVP buttons would only produce a failed write.
+  const signedIn = data?.signedIn ?? viewerDid !== null
+  const rsvp = data?.rsvp
+  const status = rsvp?.status ?? null
+
   async function select(next: RsvpStatus) {
     // Clicking the active status toggles the RSVP off.
-    const target = rsvp.status === next ? null : next
+    const target = status === next ? null : next
     setPending(true)
     setError(null)
     try {
       const result = await submitRsvp({
-        data: { did, rkey, status: target, knownRkey: rsvp.rkey },
+        data: {
+          did,
+          rkey,
+          status: target,
+          // A revisit paints the cached entry and reconverges behind it, so
+          // while that read is in flight the key on screen may already be
+          // wrong — the viewer could have RSVP'd in another client since.
+          // Reported as unknown (undefined) rather than trusted, so the
+          // server rescans instead of creating a second record (VEN-845).
+          knownRkey: isFetching ? undefined : rsvp?.rkey,
+        },
       })
-      setRsvp(result)
+      // Into the shared entry, not local state: CurationButtons reads the
+      // same one, and the patch leaves its half of the state alone.
+      patchViewerEventState(queryClient, options.queryKey, (prev) =>
+        withRsvp(prev, result),
+      )
     } catch {
       setError('Could not save your RSVP. Try again.')
     } finally {
@@ -52,8 +77,23 @@ export function RsvpButtons({
     }
   }
 
-  const status = rsvp.status
-  const disabled = !initial.signedIn || pending
+  // Inert while the status isn't an answer — the read hasn't landed, or it
+  // landed degraded. `select` reads the current status to decide whether a
+  // click sets or clears it, so acting on a `null` the scan never confirmed
+  // would show the viewer's existing RSVP being replaced by a fresh one.
+  // Signed out there is nothing to wait for.
+  const unresolved = signedIn && (rsvp === undefined || rsvp.degraded)
+  const disabled = !signedIn || unresolved || pending
+  // Explained once it won't resolve on its own: either the server said the
+  // scan failed, or the round trip itself didn't complete. A first read
+  // still in flight is just briefly inert, and react-query keeps the last
+  // value through a failed refetch — buttons driven by a usable value must
+  // not carry an error line.
+  const note =
+    error ??
+    (unresolved && (rsvp !== undefined || isError)
+      ? 'Could not load your RSVP.'
+      : null)
 
   return (
     <div className="flex flex-col gap-1">
@@ -71,11 +111,11 @@ export function RsvpButtons({
             {label}
           </Button>
         ))}
-        {!initial.signedIn ? (
+        {!signedIn ? (
           <span className="text-sm text-muted-foreground">Sign in to RSVP</span>
         ) : null}
       </div>
-      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+      {note ? <span className="text-sm text-destructive">{note}</span> : null}
     </div>
   )
 }

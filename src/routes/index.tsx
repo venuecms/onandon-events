@@ -6,10 +6,10 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { hasSessionCookie } from '#/lib/auth/functions'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { LoaderCircleIcon } from 'lucide-react'
+import { useCallback, useMemo } from 'react'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
+import { InfinitePager } from '#/components/infinite-pager'
 import { InterestChips, WelcomeNudge } from '#/components/onboarding'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -94,7 +94,17 @@ function Home() {
     [pages],
   )
   // Summary fields are only present on the first (cursor-less) page.
-  const { total = 0, modes = [], matched = 0 } = pages[0] ?? {}
+  const {
+    total = 0,
+    modes = [],
+    matched = 0,
+    matchedExact = true,
+  } = pages[0] ?? {}
+  // A floor, not a count: the store stopped counting once the page was full
+  // because the rest would have cost a payload read each (see
+  // EventsPayload.matchedExact). "24+ match" is honest; "24 match" would not
+  // be.
+  const matchedLabel = matchedExact ? `${matched}` : `${matched}+`
 
   const apply = useCallback(
     (patch: Partial<Filters>) => {
@@ -105,27 +115,6 @@ function Home() {
     [navigate],
   )
   const clear = useCallback(() => void navigate({ search: {} }), [navigate])
-
-  // Infinite scroll: load the next page when the sentinel below the grid
-  // approaches the viewport. rootMargin starts the fetch before the user
-  // actually reaches the end.
-  const sentinelRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const el = sentinelRef.current
-    if (!el || !hasNextPage) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          // cancelRefetch: false makes this a no-op while a page fetch is in
-          // flight, so the observer doesn't need rebuilding per fetch cycle.
-          void fetchNextPage({ cancelRefetch: false })
-        }
-      },
-      { rootMargin: '600px' },
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [hasNextPage, fetchNextPage])
 
   const hasFilters = hasActiveFilters(search)
 
@@ -145,7 +134,7 @@ function Home() {
       <section className="flex flex-col gap-1 pt-2">
         <p className="text-sm text-muted-foreground">
           {total} events aggregated from the open social web.
-          {hasFilters ? ` ${matched} match these filters.` : ''}
+          {hasFilters ? ` ${matchedLabel} match these filters.` : ''}
         </p>
       </section>
 
@@ -159,37 +148,32 @@ function Home() {
 
       <InterestChips tag={search.tag} onApply={apply} />
 
-      {events.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          {hasFilters
-            ? 'No events match these filters yet.'
-            : 'No events in the index yet — check back soon.'}
-        </div>
-      ) : (
+      {/* Three states, and `error` has to come before the empty one: a walk
+          that failed with nothing to show must not also claim to be looking
+          for more, because it has stopped. The pager below states that
+          failure and owns the retry, so nothing is rendered here for it. */}
+      {events.length > 0 ? (
         <EventSections sections={sections} timeZone={timeZone} />
+      ) : error ? null : (
+        <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+          {/* A page can come back empty with a cursor still to follow: a
+              narrow filter whose first window of candidates all missed. That
+              is a walk in progress, not an answer, so it must not read as
+              one — the sentinel below is already fetching the next window. */}
+          {hasNextPage
+            ? 'Looking for more events…'
+            : hasFilters
+              ? 'No events match these filters yet.'
+              : 'No events in the index yet — check back soon.'}
+        </div>
       )}
 
-      {error && events.length > 0 ? (
-        <p className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-          Couldn’t load more events.
-          <button
-            type="button"
-            onClick={() => void fetchNextPage()}
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            Retry
-          </button>
-        </p>
-      ) : hasNextPage ? (
-        <div ref={sentinelRef} className="flex justify-center py-6" aria-hidden>
-          {isFetchingNextPage ? (
-            <LoaderCircleIcon
-              className="size-5 animate-spin text-muted-foreground"
-              aria-hidden
-            />
-          ) : null}
-        </div>
-      ) : null}
+      <InfinitePager
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        failed={Boolean(error)}
+        fetchNextPage={fetchNextPage}
+      />
     </div>
   )
 }

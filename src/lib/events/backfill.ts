@@ -4,7 +4,7 @@ import {
   EXTRAS_COLLECTION,
   envNumber,
   eventCollections,
-  extrasTargetUris,
+  extrasTarget,
   ingestCutoffMs,
   parseCsvList,
   toArtists,
@@ -449,6 +449,8 @@ export async function backfillRepo(
   }
 
   let anyFailed = false
+  // Rkeys this walk ingested (any collection) — what the sidecar pass checks
+  // a same-repo extras target against, since extras are keyed by (did, rkey).
   const ingested = new Set<string>()
   const batch: VenueEvent[] = []
   for (const collection of collections) {
@@ -497,7 +499,7 @@ export async function backfillRepo(
     // including those whose events did land. A sidecar written for an event
     // that did not land is transient — anyFailed puts the repo on the retry
     // horizon, and that walk ingests the event.
-    for (const event of batch) ingested.add(event.uri)
+    for (const event of batch) ingested.add(event.rkey)
   }
 
   const { records: extras, failed: extrasFailed } = await listAllRecords(
@@ -509,33 +511,15 @@ export async function backfillRepo(
   )
   if (extrasFailed) anyFailed = true
   for (const rec of extras) {
-    const candidates = extrasTargetUris(
-      did,
-      rkeyFromUri(rec.uri),
-      rec.value,
-      collections,
-    )
-    // A sidecar for an event the horizon just skipped must not be written:
-    // extras keys are only ever reclaimed alongside an indexed event, so each
-    // one would be a permanent orphan re-created on every sweep. Same-repo
-    // candidates resolve against this walk's ingested set (which also picks
-    // the right collection for a same-rkey fallback); a cross-repo strong ref
-    // (always a single candidate) can't be checked against this repo's walk
-    // and passes through.
-    const sameRepo = candidates[0]?.startsWith(`at://${did}/`)
-    const target = sameRepo
-      ? candidates.find((u) => ingested.has(u))
-      : candidates[0]
-    // Not reaped here: applyCommit's same-rkey fan-out leaves an orphan
-    // extras key on each non-matching collection, and this walk knows which
-    // candidate is real. Clearing them would cost a write per sidecar per
-    // walk — the per-record round trip this whole path exists to remove — to
-    // reclaim a key that is inert at read time (it only surfaces when joined
-    // to an indexed event, and no event lives at that URI). The real fix is
-    // to key extras by (did, rkey) instead of by full event URI, so the
-    // sidecar has one home and the fan-out disappears; that is a storage
-    // migration, tracked separately.
+    const target = extrasTarget(did, rkeyFromUri(rec.uri), rec.value)
     if (!target) continue
+    // A sidecar for an event the horizon just skipped must not be written:
+    // extras keys are only ever reclaimed alongside an indexed event, so it
+    // would be a permanent orphan re-created on every sweep. A same-repo
+    // target resolves against this walk's ingested rkeys; a cross-repo
+    // strong ref can't be checked against this repo's walk and passes
+    // through.
+    if (target.did === did && !ingested.has(target.rkey)) continue
     const artists = toArtists(rec.value.artists)
     try {
       await writeExtras(target, artists)

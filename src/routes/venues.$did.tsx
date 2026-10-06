@@ -1,35 +1,109 @@
 import { useMemo } from 'react'
+import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventSections } from '#/components/event-sections'
+import { InfinitePager } from '#/components/infinite-pager'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
 import { whenSections } from '#/lib/display'
+import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
-import { fetchVenuePage } from '#/lib/venues/functions'
+import { fetchVenueViewer } from '#/lib/venues/functions'
+import {
+  venueEventsInfiniteQuery,
+  venueProfileQuery,
+} from '#/lib/venues/queries'
 import { venueTitle } from '#/lib/venues/profile'
+import type { VenuePageViewer } from '#/lib/venues/types'
+
+const SIGNED_OUT: VenuePageViewer = {
+  signedIn: false,
+  following: false,
+  isOwner: false,
+  ownerProfile: null,
+}
 
 export const Route = createFileRoute('/venues/$did')({
-  loader: async ({ params }) => {
+  loader: async ({ params, context }) => {
     // Junk params (crawler guesses, typos) must 404, not surface the server
     // fn validator's throw as a crash page.
     if (!isDid(params.did)) throw notFound()
-    const page = await fetchVenuePage({ data: { did: params.did } })
-    // Null means the DID neither published events we indexed nor claimed a
-    // presence — not a venue this app knows.
-    if (!page) throw notFound()
-    return page
+    const ref = { did: params.did }
+    // The public halves go through the shared query cache, so the router's
+    // preload-on-intent and the navigation that follows it are one fetch (see
+    // venueProfileQuery). The viewer's own state deliberately does not: it is
+    // per-session and would be wrong to serve another viewer from cache.
+    //
+    // Primed, not returned: the component reads both out of the query cache,
+    // and returning them here would serialize the venue into the SSR payload
+    // a second time alongside the dehydrated queries.
+    const [profile, read] = await Promise.all([
+      // fetchQuery, not ensureQueryData: `known: false` is a 404, and a 404
+      // never mounts the component that would refresh this entry, so a value
+      // handed back stale is a 404 that outlives its own staleTime — a venue
+      // whose first event lands a moment after someone guessed its URL would
+      // keep 404-ing on client navigation. fetchQuery still answers from cache
+      // inside staleTime; past it, it awaits the refetch instead of returning
+      // the stale answer and revalidating behind the render.
+      context.queryClient.fetchQuery(venueProfileQuery(params.did)),
+      // Viewer state is decoration on a venue this app knows, so its failure
+      // must not take the public page down — but the failure is kept, not
+      // flattened to SIGNED_OUT, because on an unknown venue `isOwner` is
+      // load-bearing (see below).
+      fetchVenueViewer({ data: ref }).then(
+        (viewer) => ({ viewer, failure: null }),
+        (failure: unknown) => ({ viewer: SIGNED_OUT, failure }),
+      ),
+      context.queryClient.ensureInfiniteQueryData(
+        venueEventsInfiniteQuery(params.did),
+      ),
+    ])
+    // Unknown means the DID neither published events we indexed nor claimed a
+    // presence — not a venue this app knows. The one caller allowed past that
+    // is the venue account itself, or an event-less venue would 404 before
+    // its owner could ever reach the claim form.
+    if (!profile.known) {
+      // A failed viewer read is not "not the owner": swallowing it here would
+      // 404 a venue owner out of their own claim form over a session-store
+      // blip, with no way to tell that from a genuine stranger. Surface the
+      // real failure instead — on a known venue the same failure stays
+      // swallowed, which is where the decoration argument actually holds.
+      if (read.failure !== null) throw read.failure
+      if (!read.viewer.isOwner) throw notFound()
+    }
+    return { viewer: read.viewer }
   },
   component: VenuePage,
 })
 
 function VenuePage() {
-  const page = Route.useLoaderData()
-  const { profile, presence, events, viewer } = page
+  const { did } = Route.useParams()
+  const { viewer } = Route.useLoaderData()
+  // The loader already awaited this query, so it is a cache read, not a fetch.
+  const page = useSuspenseQuery(venueProfileQuery(did)).data
+  // Non-suspense on purpose: a failed fetchNextPage must degrade to an inline
+  // retry instead of rethrowing and unmounting the pages already rendered.
+  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useInfiniteQuery(venueEventsInfiniteQuery(did))
+  const pages = useMemo(() => data?.pages ?? [], [data])
+  // Dedupe across pages as defense in depth (see dedupeByUri).
+  const events = useMemo(
+    () => dedupeByUri(pages.flatMap((p) => p.events)),
+    [pages],
+  )
+  // Across all pages, not just the ones loaded — what the follow gate and the
+  // empty state are actually asking about.
+  const matched = pages[0]?.matched ?? 0
+
   const timeZone = useViewerTimeZone()
-  const title = venueTitle(page.did, presence, profile, page.eventVenueName)
-  const about = presence?.description ?? profile?.description
-  const link = safeHref(presence?.url)
+  // The public half refuses to resolve a DID this app does not know, so on an
+  // unknown venue — where only its owner gets this far — the identity comes
+  // from the viewer's own session instead (see VenuePageViewer.ownerProfile).
+  const profile = page.profile ?? viewer.ownerProfile
+  const title = venueTitle(did, page.presence, profile, page.eventVenueName)
+  const about = page.presence?.description ?? profile?.description
+  const link = safeHref(page.presence?.url)
   const sections = useMemo(
     () => whenSections(events, new Date(), timeZone),
     [events, timeZone],
@@ -66,9 +140,7 @@ function VenuePage() {
             {profile?.handle ? (
               <p className="text-sm text-muted-foreground">@{profile.handle}</p>
             ) : null}
-            <p className="break-all text-xs text-muted-foreground/70">
-              {page.did}
-            </p>
+            <p className="break-all text-xs text-muted-foreground/70">{did}</p>
           </div>
         </div>
         {about ? (
@@ -90,30 +162,46 @@ function VenuePage() {
         {/* submitFollow rejects DIDs with no events and no presence, so the
             owner-only pre-claim page hides the button instead of offering a
             follow that can only fail. */}
-        {events.length > 0 || presence ? (
+        {matched > 0 || page.presence ? (
           <FollowVenueButton
-            key={`follow-${page.did}`}
-            did={page.did}
+            key={`follow-${did}`}
+            did={did}
             signedIn={viewer.signedIn}
             initialFollowing={viewer.following}
           />
         ) : null}
         {viewer.isOwner ? (
           <VenueClaimForm
-            key={`claim-${page.did}`}
-            did={page.did}
-            initialPresence={presence}
+            key={`claim-${did}`}
+            did={did}
+            initialPresence={page.presence}
           />
         ) : null}
       </header>
 
-      {events.length === 0 ? (
+      {/* `!hasNextPage` as well as the count: a page whose payloads all
+          vanished hydrates to zero events with more pages still to walk, and
+          "no events from this venue" is the wrong thing to say while the next
+          one is in flight. */}
+      {events.length === 0 && !hasNextPage ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
           <p>No events from this venue right now.</p>
         </div>
       ) : (
         <EventSections sections={sections} timeZone={timeZone} />
       )}
+
+      {/* No `events.length > 0` guard on `failed`: InfinitePager already
+          requires a next page before offering Retry, and a window whose
+          payloads all vanished renders zero events with pages still to walk —
+          exactly where a failure must leave a way forward rather than an
+          empty screen. */}
+      <InfinitePager
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        failed={Boolean(error)}
+        fetchNextPage={fetchNextPage}
+      />
     </div>
   )
 }

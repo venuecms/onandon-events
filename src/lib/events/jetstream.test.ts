@@ -156,16 +156,15 @@ describe('applyCommit', () => {
     expect(w.rememberRepo).toHaveBeenCalledWith(DID)
   })
 
-  it('upserts extras to the explicit event strong ref', async () => {
+  it('upserts extras to the explicit event strong ref’s (did, rkey)', async () => {
     const w = writers()
-    const target = `at://${DID}/${EVENT_COLLECTION}/other`
     await applyCommit(
       commitMsg({
         operation: 'create',
         collection: EXTRAS,
         rkey: 'abc',
         record: {
-          event: target,
+          event: `at://${DID}/${EVENT_COLLECTION}/other`,
           artists: [
             { name: 'DJ B', order: 1 },
             { name: 'DJ A', order: 0 },
@@ -176,13 +175,13 @@ describe('applyCommit', () => {
       COLLECTIONS,
     )
     expect(w.upsertExtras).toHaveBeenCalledTimes(1)
-    const [uri, artists] = w.upsertExtras.mock.calls[0]
-    expect(uri).toBe(target)
+    const [target, artists] = w.upsertExtras.mock.calls[0]
+    expect(target).toEqual({ did: DID, rkey: 'other' })
     expect(artists.map((a) => a.name)).toEqual(['DJ A', 'DJ B'])
     expect(w.rememberRepo).toHaveBeenCalledWith(DID)
   })
 
-  it('falls back to one same-rkey candidate per configured collection when extras lack an event ref', async () => {
+  it('writes one same-rkey home when extras lack an event ref', async () => {
     const w = writers()
     await applyCommit(
       commitMsg({
@@ -194,24 +193,21 @@ describe('applyCommit', () => {
       w,
       COLLECTIONS,
     )
-    // The commit can't say which collection the target event lives in, so
-    // every configured collection gets the write; only the candidate that
-    // joins to a real event ever surfaces at read time.
-    expect(w.upsertExtras.mock.calls.map((c) => c[0]).sort()).toEqual(
-      [...COLLECTIONS].map((c) => `at://${DID}/${c}/abc`).sort(),
-    )
+    // Extras are keyed by (did, rkey), so the commit needs no idea which
+    // collection the target event lives in — no per-collection fan-out.
+    expect(w.upsertExtras).toHaveBeenCalledTimes(1)
+    expect(w.upsertExtras.mock.calls[0][0]).toEqual({ did: DID, rkey: 'abc' })
   })
 
-  it('deletes extras for every same-rkey candidate (deletes carry no record)', async () => {
+  it('deletes the one same-rkey home (deletes carry no record)', async () => {
     const w = writers()
     await applyCommit(
       commitMsg({ operation: 'delete', collection: EXTRAS, rkey: 'abc' }),
       w,
       COLLECTIONS,
     )
-    expect(w.deleteExtras.mock.calls.map((c) => c[0]).sort()).toEqual(
-      [...COLLECTIONS].map((c) => `at://${DID}/${c}/abc`).sort(),
-    )
+    expect(w.deleteExtras).toHaveBeenCalledTimes(1)
+    expect(w.deleteExtras.mock.calls[0][0]).toEqual({ did: DID, rkey: 'abc' })
     expect(w.deleteEvent).not.toHaveBeenCalled()
   })
 
@@ -632,6 +628,22 @@ describe('ensureFresh (VEN-835)', () => {
     })
     await ensureFresh(d.base)
     expect(d.backfillFn).not.toHaveBeenCalled()
+  })
+
+  it('reports a refresh failure to its own caller, every time', async () => {
+    // One render reaches this from more than one server fn (VEN-862), which
+    // invites collapsing concurrent callers onto a shared promise. It is not
+    // collapsed: the sweep is already single-flighted by runBackfill, and a
+    // shared promise would hand one caller's failure to another — which is
+    // how fetchForYou decides `degraded`. Each caller gets its own answer.
+    const boom = new Error('store down')
+    const d = deps({
+      getMetaFn: async () => {
+        throw boom
+      },
+    })
+    await expect(ensureFresh(d.base)).rejects.toThrow(boom)
+    await expect(ensureFresh(d.base)).rejects.toThrow(boom)
   })
 
   it('stamps before sweeping so a cut-off sweep is not re-paid immediately', async () => {

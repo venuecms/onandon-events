@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toClaimInput, toVenueRef } from './functions'
+import { toClaimInput, toVenueEventsRequest, toVenueRef } from './functions'
 
 describe('toVenueRef', () => {
   it('passes through and trims a did', () => {
@@ -21,6 +21,38 @@ describe('toVenueRef', () => {
     expect(() => toVenueRef({ did: 'did:' })).toThrow()
     expect(() => toVenueRef({ did: 'did:plc:abc/def' })).toThrow()
     expect(() => toVenueRef({ did: 'did:plc:abc%2Fdef' })).toThrow()
+  })
+})
+
+describe('toVenueEventsRequest', () => {
+  it('carries the paging params alongside the venue ref', () => {
+    expect(
+      toVenueEventsRequest({ did: 'did:plc:venue', cursor: ' c1 ', limit: 12 }),
+    ).toEqual({ did: 'did:plc:venue', cursor: 'c1', limit: 12 })
+  })
+
+  it('treats absent and blank paging params as unset', () => {
+    // A cursor-less request is the first page; an unset limit is the default.
+    // Both normalize here so the store never sees an empty-string cursor,
+    // which would decode to null anyway but as a *cursor page*, suppressing
+    // the first page's summary fields.
+    expect(toVenueEventsRequest({ did: 'did:plc:venue' })).toEqual({
+      did: 'did:plc:venue',
+      cursor: undefined,
+      limit: undefined,
+    })
+    expect(
+      toVenueEventsRequest({ did: 'did:plc:venue', cursor: '  ', limit: 'x' }),
+    ).toEqual({ did: 'did:plc:venue', cursor: undefined, limit: undefined })
+  })
+
+  it('rejects what the venue ref rejects', () => {
+    expect(() => toVenueEventsRequest({ did: 'not-a-did' })).toThrow(
+      'a venue DID is required',
+    )
+    expect(() => toVenueEventsRequest(null)).toThrow(
+      'invalid venue events request',
+    )
   })
 })
 

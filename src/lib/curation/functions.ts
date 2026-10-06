@@ -5,24 +5,23 @@ import {
   activityPostUris,
   joinActivity,
 } from '#/lib/activity/feed'
+import { resolveScopedActivity } from '#/lib/activity/scope'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import { fetchPostStats } from '#/lib/posts/appview'
 import { getSession } from '#/lib/auth/session'
 import { isObject } from '#/lib/utils'
 import { ensureFresh } from '#/lib/events/jetstream'
-import { lookupEvent, toEventRef } from '#/lib/events/lookup'
+import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
-  loadActivity,
   loadEventsByDids,
   loadEventsByUris,
+  loadSocialActivity,
 } from '#/lib/events/store'
 import { isKnownVenue } from '#/lib/venues/presence'
+import { degradedActivity } from '#/lib/activity/types'
 import type { ActivityPayload } from '#/lib/activity/types'
 import {
-  isEventSaved,
-  isVenueFollowed,
-  listFollowedDids,
   listSavedUris,
   saveEvent,
   setVenueFollowed,
@@ -30,7 +29,6 @@ import {
 } from './curation'
 import { composeFeed, savedCandidateUris } from './feed'
 import type { FeedEvent } from './feed'
-import type { ViewerCurationState } from './types'
 
 export type SaveInput = { did: string; rkey: string; saved: boolean }
 export type FollowInput = { did: string; following: boolean }
@@ -54,25 +52,9 @@ export function toFollowInput(data: unknown): FollowInput {
   return { did, following: data.following }
 }
 
-export const fetchViewerCuration = createServerFn({ method: 'GET' })
-  .validator(toEventRef)
-  .handler(async ({ data }): Promise<ViewerCurationState> => {
-    const session = await getSession()
-    if (!session) return { signedIn: false, saved: false, following: false }
-    try {
-      // No store lookup: bookmarks are matched by (did, rkey) and the follow
-      // subject is the publishing repo's did, both already in the ref.
-      const [saved, following] = await Promise.all([
-        isEventSaved(session, data.did, data.rkey),
-        isVenueFollowed(session, data.did),
-      ])
-      return { signedIn: true, saved, following }
-    } catch {
-      // Curation state is decoration on a public page; a failing PDS must
-      // not take the event page down with it.
-      return { signedIn: true, saved: false, following: false }
-    }
-  })
+// Reading the viewer's curation of one event lives in
+// fetchViewerEventState: it shares a session restore with the RSVP read, and
+// the event page fetches both off the navigation's critical path (VEN-861).
 
 export const submitSave = createServerFn({ method: 'POST' })
   .validator(toSaveInput)
@@ -142,11 +124,19 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // was the only reason this handler used to load the entire index up
       // front.
       await ensureFresh()
-      const entries = await loadActivity(ACTIVITY_LIMIT)
+      const candidates = await loadSocialActivity()
       session = await sessionPromise
-      const [savedUris, followedDids] = session
-        ? await Promise.all([listSavedUris(session), listFollowedDids(session)])
-        : [[], []]
+      // Scope resolution is shared with fetchActivity (VEN-869): the column
+      // shows what people the viewer cares about are doing, network-wide
+      // only when signed out. It owns the venue-follow walk — returned as
+      // followedDids for the feed below — and degrades alone when the
+      // Bluesky walk fails, so the feed column keeps its independence from
+      // the third-party appview.
+      const [savedUris, scoped] = await Promise.all([
+        session ? listSavedUris(session) : [],
+        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
+      ])
+      const { followedDids, entries } = scoped
       const signedIn = session !== null
       const saved = new Set(savedUris)
       // Exactly the events these two columns can show, by point read: the
@@ -177,11 +167,22 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           items: signedIn ? composeFeed(events, savedUris, followedDids) : [],
           degraded: false,
         },
-        activity: {
-          signedIn,
-          items: joinActivity(entries, events, saved, actorProfiles, postStats),
-          degraded: false,
-        },
+        activity: scoped.degraded
+          ? // Friends unknown (the Bluesky walk failed): the column says so
+            // instead of rendering quietly narrowed. entries is empty then,
+            // so the gather above hydrated nothing for it.
+            degradedActivity(signedIn)
+          : {
+              signedIn,
+              items: joinActivity(
+                entries,
+                events,
+                saved,
+                actorProfiles,
+                postStats,
+              ),
+              degraded: false,
+            },
       }
     } catch {
       // A flaky viewer PDS (or store) must degrade the page, not crash the
@@ -190,7 +191,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       const signedIn = session !== null
       return {
         feed: { signedIn, did: session?.did, items: [], degraded: true },
-        activity: { signedIn, items: [], degraded: true },
+        activity: degradedActivity(signedIn),
       }
     }
   },

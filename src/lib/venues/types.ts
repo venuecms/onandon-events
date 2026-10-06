@@ -26,6 +26,27 @@ export const PRESENCE_FIELD_MAX = {
   url: 500,
 } as const
 
+// Payload reads one event-derived venue name is worth. A name is only implied
+// when every located event the repo published agrees (see sharedVenueName),
+// so deciding it exactly means reading all of them — for an aggregator, its
+// entire history, which is the read VEN-862 took off the venue page. Above
+// this many events the repo is treated as naming no single venue: that is
+// already the answer for an aggregator, and the alternative — deriving a name
+// from a bounded sample — would title an aggregator's page after whichever of
+// its venues the sample happened to contain, which is exactly the confusion
+// VEN-844 was about.
+//
+// The cost is borne by a repo that really is one venue with more than this
+// much history: it drops to its appview display name or handle, and to the
+// bare DID if that lookup also comes back empty. Accepted deliberately — this
+// name is only venueTitle's third fallback, and a megabyte of payload reads
+// per page view to improve it is the regression this issue is about.
+//
+// Lives here rather than beside the derivation so the identity read that
+// bounds its URI collection can reach it without importing label.ts, which
+// imports presence.ts in the other direction.
+export const VENUE_NAME_SCAN_CAP = 250
+
 export type VenuePresenceRecord = VenuePresence & {
   $type: typeof VENUE_PROFILE_COLLECTION
   createdAt: string
@@ -45,14 +66,47 @@ export type VenuePageViewer = {
   // The signed-in session's DID is the venue DID — the only control check
   // that needs no out-of-band verification.
   isOwner: boolean
+  // The venue account's own appview identity, resolved for an owner and
+  // nobody else. A venue that has published nothing and claimed nothing is
+  // not a venue this app knows, so fetchVenueProfile does not consult the
+  // appview for it — that gate is what keeps the public read from being a
+  // profile-lookup proxy — and its owner would otherwise reach the claim form
+  // with nothing but a bare DID. Asking about yourself is not that proxy, and
+  // this response is session-scoped and never cached.
+  ownerProfile: ActorProfile | null
 }
 
-export type VenuePagePayload = {
+// The public half of a venue page: the same bytes for every viewer, so it
+// lives in the shared query cache and carries a CDN cache-control alongside
+// the other public reads (VEN-862). Nothing session-dependent may join it —
+// see VenuePageViewer for the other half.
+export type VenueProfilePayload = {
   did: string
+  // False when the DID neither published events we indexed nor claimed a
+  // presence here: not a venue this app knows. Nothing else is resolved in
+  // that case, and the answer is not cached — an event landing a moment
+  // later must not be answered "unknown" from the edge for the whole window.
+  known: boolean
   profile: ActorProfile | null
   presence: VenuePresence | null
   // Venue name derived from the DID's events, when they agree on one.
   eventVenueName: string | null
+}
+
+// What a claim write hands back, so the owner's cache patch is total rather
+// than partial: both the fields of VenueProfilePayload a claim can change.
+// The claim cannot change `profile` (the appview's own record) or `known`
+// (claiming makes it true unconditionally).
+export type VenueClaimResult = {
+  presence: VenuePresence | null
+  eventVenueName: string | null
+}
+
+// One page of a venue's events, in the index feed's order and under the same
+// keyset cursor — a repo's whole history was a megabyte of HTML (VEN-862).
+export type VenueEventsPayload = {
   events: VenueEvent[]
-  viewer: VenuePageViewer
+  nextCursor: string | null
+  // How many events this venue has indexed, across all pages.
+  matched: number
 }

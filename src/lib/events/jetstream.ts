@@ -7,7 +7,7 @@ import {
   atUri,
   envNumber,
   eventCollections,
-  extrasTargetUris,
+  extrasTarget,
   ingestCutoffMs,
   parseAtUri,
   toArtists,
@@ -16,7 +16,7 @@ import {
 } from './parse'
 import { backfillDueRepos, registerSeedDids } from './backfill'
 import { discoverReposIfDue } from './discovery'
-import { compareEventsForFeed } from './page'
+import { compareEventsForFeed, paginateEvents } from './page'
 import {
   acquireIngestLease,
   addKnownRepo,
@@ -30,7 +30,10 @@ import {
   getMeta,
   isIngestLeaseHeld,
   loadAllEvents,
+  loadEventUrisByDids,
   loadEventsByDid,
+  loadVenueEventsPage,
+  migrateExtrasKeys,
   rebuildFeedIndex,
   releaseIngestLease,
   searchEvents,
@@ -51,7 +54,7 @@ import { parseRsvpStatus } from '#/lib/rsvp/rsvp'
 import { POST_COLLECTION } from '#/lib/posts/types'
 import { quotedEventPost } from '#/lib/posts/embed'
 import { isObject } from '#/lib/utils'
-import type { PostRef, RsvpActivityUpsert } from './store'
+import type { PostRef, RsvpActivityUpsert, VenueEventsPage } from './store'
 
 const COLLECTIONS = eventCollections()
 const COLLECTION_SET = new Set(COLLECTIONS)
@@ -345,36 +348,26 @@ export function applyCommit(
   const record = c.record ?? {}
 
   if (isExtras) {
-    // Sidecar record carrying artists for a calendar event. Deletes have no
-    // record body, so they fall back to the same-rkey correlation — one
-    // candidate per configured event collection, since a commit carries no
-    // way to tell which collection the target event lives in. Writes apply
-    // to every candidate: extras live in their own keys and only surface
-    // when joined to an actual event at read time, so the non-matching
-    // candidates are inert, and applying all keeps the dispatch synchronous
-    // (no store read) and order-independent with the event's own commit.
-    //
-    // Narrowing to the one indexed candidate would need a store read, which
-    // cannot work here: the firehose delivers no ordering guarantee between a
-    // sidecar and the event it describes, so a sidecar arriving first would
-    // find nothing indexed and be dropped. The cost of the fan-out is one
-    // orphan extras key per sidecar per extra configured collection (two by
-    // default, so at most one) — removeIndexed only reclaims the key of an
-    // indexed URI, so a candidate that never becomes an event is never
-    // collected. Bounded by sidecar count, inert at read time, and the price
-    // of not losing early-arriving artists. Unlike here, the backfill walks a
-    // whole repo at once and so can narrow against its ingested set.
-    const targets = extrasTargetUris(msg.did, c.rkey, record, [...collections])
+    // Sidecar record carrying artists for a calendar event. Extras are keyed
+    // by (did, rkey) — the `event` strong ref's pair when present, otherwise
+    // the sidecar's own — so a commit maps to exactly one store key with no
+    // store read, which is what keeps the dispatch synchronous and
+    // order-independent: the firehose delivers no ordering guarantee between
+    // a sidecar and the event it describes, and the read-time join picks the
+    // key up from the event's own (did, rkey) whichever collection it lands
+    // in. Deletes have no record body, so they resolve to the same same-rkey
+    // home a ref-less upsert used; an `event` ref naming any *other* (did,
+    // rkey) escapes its own delete. That asymmetry is a known trade: the
+    // only live publisher (venue-platform) refs its own repo on the same
+    // rkey, where the two resolutions agree. A malformed at:// ref resolves
+    // to no target at all (see extrasTarget) and the commit is dropped.
+    const target = extrasTarget(msg.did, c.rkey, record)
+    if (!target) return null
     if (c.operation === 'delete') {
-      return Promise.all(targets.map((t) => writers.deleteExtras(t))).then(
-        () => undefined,
-      )
+      return writers.deleteExtras(target)
     }
     if (c.operation === 'create' || c.operation === 'update') {
-      const artists = toArtists(record.artists)
-      return Promise.all(
-        targets.map((t) => writers.upsertExtras(t, artists)),
-      ).then(() => undefined)
+      return writers.upsertExtras(target, toArtists(record.artists))
     }
     return null
   }
@@ -744,6 +737,7 @@ function replay(nowMs: number = Date.now()): Promise<void> {
 // The collaborators are injectable so the ordering is testable without a
 // live socket.
 export type IngestFailures = {
+  migrate?: string
   replay?: string
   postReplay?: string
   backfill?: string
@@ -841,6 +835,17 @@ export type RefreshDeps = {
 // for the next trigger. It is skipped while the cron holds the ingest lease,
 // because a walk landing inside the cron's replay window would be overwritten
 // by that replay's older record versions.
+//
+// Deliberately NOT single-flighted here, though one render now reaches this
+// from more than one server fn (the venue page's profile and events halves
+// resolve in the same loader's Promise.all — VEN-862). The gates are
+// read-then-act, so two concurrent callers can both pass them, but the thing
+// that would actually cost something — the sweep — is already collapsed one
+// level down by runBackfill's singleFlightBackfill('all'). What duplicates is
+// a few meta GETs. Wrapping a shared promise around this instead buys those
+// back at the price of a module-scoped promise that can wedge every SSR read
+// path, and of joiners silently inheriting another caller's refresh failure,
+// which is how fetchForYou decides `degraded`.
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
   const writeMeta = deps.setMetaFn ?? setMeta
@@ -859,7 +864,7 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   // Only an *empty* store pays this inline. The sweep blocks the render, so
   // running it for a warm-but-stale store would put its budget on the TTFB of
   // every SSR path that outlived the refresh window (getAllEvents,
-  // searchStoredEvents, getEventsByDid) in exchange for a batch of repos the
+  // searchStoredEvents, getVenueEventsPage) in exchange for a batch of repos the
   // cron is already sweeping. An empty feed is worth 8s; a populated one is
   // not. The cost: an environment where the cron never runs stops advancing
   // once this batch lands, and has to be driven by hitting /api/cron/replay.
@@ -890,13 +895,40 @@ export async function sortedStoredEvents(
   return sortForFeed(events, nowMs)
 }
 
-// One repo's events with the same freshness guarantee — the venue page and
-// the follow gate must not haul the full index out to answer a per-DID
-// question (see loadEventsByDid).
-export async function getEventsByDid(did: string): Promise<VenueEvent[]> {
+// Which URIs one repo published, with the same freshness guarantee — the
+// venue page's identity read. Member strings off the order index, no payloads:
+// it answers both "is this a venue this app knows" and "what do its events
+// name it" (for a repo small enough to decide), which is why the venue page
+// gets them in one read rather than scanning the index once per question
+// (VEN-862).
+export async function getEventUrisByDid(
+  did: string,
+  opts: { limit?: number } = {},
+): Promise<string[]> {
   await ensureFresh()
-  const events = await loadEventsByDid(did)
-  return sortForFeed(events)
+  const byDid = await loadEventUrisByDids([did], { perDidLimit: opts.limit })
+  return byDid.get(did) ?? []
+}
+
+// One page of a repo's events — the venue page's read, with the same two-path
+// contract as the feed (see fetchEvents). The index path reads only the
+// payloads it returns; the scan is the fallback for whatever it declines, and
+// is still correct, only slow. Freshness is checked once, around both.
+export async function getVenueEventsPage(
+  did: string,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<VenueEventsPage> {
+  await ensureFresh()
+  const fast = await loadVenueEventsPage(did, opts, nowMs)
+  if (fast) return fast
+  const sorted = sortForFeed(await loadEventsByDid(did), nowMs)
+  const page = paginateEvents(sorted, opts, nowMs)
+  return {
+    events: page.events,
+    nextCursor: page.nextCursor,
+    matched: sorted.length,
+  }
 }
 
 export async function forceReplay(): Promise<{
@@ -930,6 +962,14 @@ export async function forceReplay(): Promise<{
   // render doesn't pay a cold first-paint sweep underneath it (the stamp
   // otherwise only lands when the replay ends).
   await setMeta('lastRefreshedAt', String(started)).catch(() => undefined)
+  // Legacy extras-key rewrite (VEN-847). Under the lease so it cannot race a
+  // concurrent pipeline's sidecar writes; a failure retries next tick and is
+  // reported like any other leg — a persistently failing sweep would
+  // otherwise retry invisibly forever.
+  const migrateFailed = await migrateExtrasKeys().then(
+    () => undefined,
+    (err: unknown) => reason(err),
+  )
   // Firehose replay tracks the live edge and discovers repos; the direct
   // listRecords backfill guarantees each known repo's full history is present
   // regardless of firehose timing/retention. The two are independent — the
@@ -937,6 +977,7 @@ export async function forceReplay(): Promise<{
   // replay discovers wait for the next cron tick either way. The order is
   // load-bearing (see ingestThenTrim): the walk must land after the replay.
   const failed = await ingestThenTrim(() => runBackfill())
+  if (migrateFailed) failed.migrate = migrateFailed
   // Hand the lease back immediately rather than letting the TTL run: a run
   // that finishes in 70s must not make the next tick stand down for the
   // remaining 230s.

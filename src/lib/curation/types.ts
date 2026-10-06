@@ -16,11 +16,3 @@ export type FollowRecord = {
   subject: string
   createdAt: string
 }
-
-// The viewer's curation state for one event page: is this event saved, and
-// is its publisher followed.
-export type ViewerCurationState = {
-  signedIn: boolean
-  saved: boolean
-  following: boolean
-}

@@ -27,8 +27,18 @@ type EventsRequest = EventFilters & {
 export type EventsPayload = {
   events: VenueEvent[]
   nextCursor: string | null
-  // How many events match the current filters (across all pages).
+  // How many events match the current filters across all pages — on the
+  // first (cursor-less) page, which is the only one the UI reads it from.
+  // A cursor page counts only from its cursor forward: the streaming walk
+  // starts there, and counting what precedes it would re-read the pages
+  // already served. Read this with `total`/`modes`, not on its own.
   matched: number
+  // Whether `matched` is that count or a floor under it. The index path
+  // reports a floor when a payload-dependent filter (location, or a wider
+  // search than the geo grid narrows) stopped its walk with candidates left
+  // to inspect — counting the rest would mean reading every payload, which is
+  // the cost the paged feed exists to avoid. The UI renders a floor as "N+".
+  matchedExact: boolean
   // Summary fields, present on the first (cursor-less) page only — optional
   // so a reader of a cursor page is forced to handle their absence instead
   // of receiving a plausible-looking zero.
@@ -65,10 +75,11 @@ export const fetchEvents = createServerFn({ method: 'GET' })
     // Once, around both paths: a decline from the index path is followed by
     // the scan below, and neither should re-pay the freshness check.
     await ensureFresh()
-    // Preferred path: slice the page out of the store's indexes and read only
-    // the payloads it returns. It declines (null) whatever it cannot answer
-    // exactly — payload-dependent filters, an index mid-backfill — and the
-    // scan below is the fallback for those.
+    // Preferred path: slice the page out of the store's indexes, reading only
+    // the payloads the page returns — or, for a filter the indexes cannot
+    // decide on their own, streaming the ordered candidates a window at a
+    // time until the page fills. It declines (null) only an index still
+    // mid-backfill, which the scan below covers.
     const fast = await loadFeedPage(filters, { cursor, limit }, now)
     if (fast) {
       // An empty store is not an answer worth keeping: on a fresh deploy
@@ -82,12 +93,14 @@ export const fetchEvents = createServerFn({ method: 'GET' })
           events: fast.events,
           nextCursor: fast.nextCursor,
           matched: fast.matched,
+          matchedExact: fast.matchedExact,
         }
       }
       return {
         events: fast.events,
         nextCursor: fast.nextCursor,
         matched: fast.matched,
+        matchedExact: fast.matchedExact,
         total: fast.total,
         modes: fast.modes,
       }
@@ -115,6 +128,8 @@ export const fetchEvents = createServerFn({ method: 'GET' })
         events: page.events,
         nextCursor: page.nextCursor,
         matched: filtered.length,
+        // The scan read every candidate, so its count is never a floor.
+        matchedExact: true,
       }
     }
     // Global store count and mode options, both read from the store rather
@@ -132,6 +147,7 @@ export const fetchEvents = createServerFn({ method: 'GET' })
       events: page.events,
       nextCursor: page.nextCursor,
       matched: filtered.length,
+      matchedExact: true,
       ...summary,
     }
   })

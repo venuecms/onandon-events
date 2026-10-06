@@ -1,4 +1,10 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import {
+  Link,
+  createFileRoute,
+  rootRouteId,
+  useLoaderData,
+} from '@tanstack/react-router'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { BookmarkIcon, CalendarPlusIcon, UserCheckIcon } from 'lucide-react'
 import { ActivityFeed } from '#/components/activity-feed'
@@ -9,12 +15,39 @@ import { Button } from '#/components/ui/button'
 import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
-import { fetchForYou } from '#/lib/curation/functions'
+import { forYouQuery } from '#/lib/curation/queries'
 import type { ActivityPayload } from '#/lib/activity/types'
 import type { FeedEvent } from '#/lib/curation/feed'
+import type { FeedPayload } from '#/lib/curation/functions'
 
 export const Route = createFileRoute('/feed')({
-  loader: () => fetchForYou(),
+  // Primed, not returned: the component reads this out of the query cache, so
+  // the hover that preloads this route and the click that follows it are one
+  // fetch, and coming back to the tab paints from cache (see forYouQuery).
+  // Returning it here would serialize the payload into the SSR response a
+  // second time alongside the dehydrated query.
+  //
+  // fetchQuery, not ensureQueryData, for the same reason /venues/$did uses it:
+  // ensureQueryData hands back whatever is in the entry without looking at its
+  // staleTime or its invalidation, which would make both of those decorative —
+  // a save would paint the pre-write feed, and the answers forYouQuery refuses
+  // to keep (a degrade, a session that came back as someone else) would be
+  // painted again anyway. fetchQuery still answers from cache inside the
+  // staleTime, and still joins a hover's fetch that is already in flight, so
+  // the preload is reused exactly as before; past it, this navigation waits for
+  // the read instead of showing a feed the viewer knows is wrong.
+  //
+  // The viewer comes from the root match, which resolves the session for the
+  // header on every document anyway, so this adds no work — but it does order
+  // this read after it, where the two used to overlap. That costs the cookie
+  // read plus one KV GET of getAppSessionUser on a signed-in document load
+  // (nothing at all signed out, where the missing cookie short-circuits), and
+  // it buys an entry that cannot survive a logout into the next viewer's
+  // session. Worth it against a whole duplicate fetchForYou per hover.
+  loader: async ({ context, parentMatchPromise }) => {
+    const viewerDid = (await parentMatchPromise).loaderData?.did ?? null
+    await context.queryClient.fetchQuery(forYouQuery(viewerDid))
+  },
   component: ForYou,
 })
 
@@ -22,11 +55,13 @@ export const Route = createFileRoute('/feed')({
 // column. The column collapses below lg — small screens reach the same
 // feed through the bottom nav's Activity tab.
 function ForYou() {
-  const { activity } = Route.useLoaderData()
+  const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
+  // The loader already awaited this query, so it is a cache read, not a fetch.
+  const { feed, activity } = useSuspenseQuery(forYouQuery(viewerDid)).data
   const timeZone = useViewerTimeZone()
   return (
     <div className="flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10">
-      <YourFeed />
+      <YourFeed payload={feed} />
       <ActivityColumn payload={activity} timeZone={timeZone} />
     </div>
   )
@@ -81,8 +116,8 @@ function ActivityColumn({
   )
 }
 
-function YourFeed() {
-  const { signedIn, did, items, degraded } = Route.useLoaderData().feed
+function YourFeed({ payload }: { payload: FeedPayload }) {
+  const { signedIn, did, items, degraded } = payload
 
   // Reason badges render per card, so grouping works on the bare events and
   // the reasons are joined back by uri.
@@ -103,7 +138,7 @@ function YourFeed() {
 
   if (!signedIn) {
     // Signed-out hero per the For You frame; the activity column stays
-    // visible beside it because event-derived activity is public.
+    // visible beside it because network-wide people-activity is public.
     return (
       <section className="flex flex-col items-start gap-4 py-8">
         <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">

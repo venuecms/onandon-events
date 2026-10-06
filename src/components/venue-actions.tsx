@@ -1,32 +1,45 @@
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, UserPlus } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
 import { submitFollow } from '#/lib/curation/functions'
+import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { submitVenueClaim } from '#/lib/venues/functions'
+import { venueProfileQuery } from '#/lib/venues/queries'
 import { safeHref } from '#/lib/url'
 import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
 import type { VenuePresence } from '#/lib/venues/types'
 
-// The one follow toggle, used by the venue page directly and composed into
-// CurationButtons on the event page. Like RsvpButtons, state flips only
-// after the server confirms, so a failed PDS write can't leave phantom
-// follow state. `hint` is the signed-out helper text; pass null when the
-// surrounding component renders its own.
-export function FollowVenueButton({
+// The one follow toggle, used by the venue page (through FollowVenueButton
+// below) and composed into CurationButtons on the event page. Like
+// RsvpButtons, state flips only after the server confirms, so a failed PDS
+// write can't leave phantom follow state.
+//
+// Controlled, because the two callers learn `following` at different times:
+// the venue page has it in its loader data, while the event page's copy
+// arrives after mount from the per-viewer query (VEN-861) — `unresolved`
+// covers that gap, since a toggle that doesn't know the current value would
+// re-follow a venue the viewer already follows. `hint` is the signed-out
+// helper text; pass null when the surrounding component renders its own.
+export function FollowVenueControl({
   did,
   signedIn,
-  initialFollowing,
+  following,
+  onFollowingChange,
+  unresolved = false,
   hint = 'Sign in to follow this venue',
 }: {
   did: string
   signedIn: boolean
-  initialFollowing: boolean
+  following: boolean
+  onFollowingChange: (next: boolean) => void
+  unresolved?: boolean
   hint?: string | null
 }) {
-  const [following, setFollowing] = useState(initialFollowing)
+  const queryClient = useQueryClient()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -37,7 +50,10 @@ export function FollowVenueButton({
       const result = await submitFollow({
         data: { did, following: !following },
       })
-      setFollowing(result.following)
+      onFollowingChange(result.following)
+      // Followed venues are half of what For You composes and part of what
+      // scopes the activity feed, so both cached feeds are wrong now.
+      invalidateCuratedFeeds(queryClient)
     } catch {
       setError('Could not update your followed venues. Try again.')
     } finally {
@@ -51,7 +67,7 @@ export function FollowVenueButton({
         <Button
           size="sm"
           variant={following ? 'default' : 'outline'}
-          disabled={!signedIn || pending}
+          disabled={!signedIn || unresolved || pending}
           aria-pressed={following}
           onClick={toggleFollow}
         >
@@ -67,11 +83,38 @@ export function FollowVenueButton({
   )
 }
 
+// The venue page's follow toggle: its `following` comes from the route
+// loader, so this owns the confirmed value afterwards. Key it by DID — the
+// router reuses the component across param-only navigations, and one
+// venue's follow state must not carry onto another's page.
+export function FollowVenueButton({
+  did,
+  signedIn,
+  initialFollowing,
+  hint,
+}: {
+  did: string
+  signedIn: boolean
+  initialFollowing: boolean
+  hint?: string | null
+}) {
+  const [following, setFollowing] = useState(initialFollowing)
+  return (
+    <FollowVenueControl
+      did={did}
+      signedIn={signedIn}
+      following={following}
+      onFollowingChange={setFollowing}
+      hint={hint}
+    />
+  )
+}
+
 // Shown only to the venue account itself (session DID === page DID).
 // Claiming writes the self-declared presence record; re-submitting is an
 // upsert, so the same form serves first claim and later edits. The page
-// header renders from the route loader, so a successful save invalidates
-// the router instead of keeping a second copy of the presence here.
+// header renders from the venue profile query, so a successful save writes
+// into that query rather than keeping a second copy of the presence here.
 export function VenueClaimForm({
   did,
   initialPresence,
@@ -80,6 +123,7 @@ export function VenueClaimForm({
   initialPresence: VenuePresence | null
 }) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(initialPresence?.name ?? '')
   const [description, setDescription] = useState(
@@ -104,10 +148,20 @@ export function VenueClaimForm({
     setPending(true)
     setError(null)
     try {
-      await submitVenueClaim({ data: { did, name, description, url } })
-      // The loader refetch is what updates both the page header and this
-      // form's initialPresence-derived labels; the field states are synced
-      // to the trimmed values the server stored.
+      const saved = await submitVenueClaim({
+        data: { did, name, description, url },
+      })
+      // Written into the query, not refetched: fetchVenueProfile is publicly
+      // CDN-cached, so a refetch here can be answered from the edge with the
+      // pre-claim presence for the rest of the window — the owner would save
+      // and watch their own edit vanish. The write's own return value is the
+      // authoritative read-your-writes (VEN-862). A patch rather than a
+      // replace, because `profile` is the appview's own record and a claim
+      // cannot touch it — but it carries every field a claim *can* change,
+      // so the header can never be left titled from a superseded value.
+      queryClient.setQueryData(venueProfileQuery(did).queryKey, (prev) =>
+        prev ? { ...prev, known: true, ...saved } : prev,
+      )
       await router.invalidate()
       setName(name.trim())
       setDescription(description.trim())

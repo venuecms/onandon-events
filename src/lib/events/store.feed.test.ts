@@ -55,7 +55,7 @@ let fake: FakeRedis
 let payloadReads: string[]
 
 async function loadFixture() {
-  await store.upsertEvents(EVENTS, NOW)
+  await store.upsertEvents(EVENTS)
   await store.rebuildFeedIndex()
   payloadReads = []
 }
@@ -147,14 +147,14 @@ describe('loadFeedPage (redis path)', () => {
     const tied = ['c', 'a', 'd', 'b', 'e'].map((k) =>
       makeEvent(k, { startsAt: '2026-10-10T20:00:00.000Z' }),
     )
-    await store.upsertEvents(tied, NOW)
+    await store.upsertEvents(tied)
     await store.rebuildFeedIndex()
     expect(await walkAll(NO_FILTERS, 2)).toEqual(['a', 'b', 'c', 'd', 'e'])
   })
 
   it('resumes inside the undated run, which all shares one score', async () => {
     const undated = ['u3', 'u1', 'u2'].map((k) => makeEvent(k))
-    await store.upsertEvents([...EVENTS, ...undated], NOW)
+    await store.upsertEvents([...EVENTS, ...undated])
     await store.rebuildFeedIndex()
     expect(await walkAll(NO_FILTERS, 2)).toEqual(
       feedOrder([...EVENTS, ...undated]),
@@ -172,23 +172,20 @@ describe('loadFeedPage (redis path)', () => {
   })
 
   it('narrows by text through the prefix index', async () => {
-    await store.upsertEvents(
-      [
-        makeEvent('a', {
-          name: 'Techno night',
-          startsAt: '2026-10-04T20:00:00.000Z',
-        }),
-        makeEvent('b', {
-          name: 'Jazz night',
-          startsAt: '2026-10-05T20:00:00.000Z',
-        }),
-        makeEvent('c', {
-          name: 'Techno matinee',
-          startsAt: '2026-10-06T20:00:00.000Z',
-        }),
-      ],
-      NOW,
-    )
+    await store.upsertEvents([
+      makeEvent('a', {
+        name: 'Techno night',
+        startsAt: '2026-10-04T20:00:00.000Z',
+      }),
+      makeEvent('b', {
+        name: 'Jazz night',
+        startsAt: '2026-10-05T20:00:00.000Z',
+      }),
+      makeEvent('c', {
+        name: 'Techno matinee',
+        startsAt: '2026-10-06T20:00:00.000Z',
+      }),
+    ])
     await store.rebuildFeedIndex()
     const page = await store.loadFeedPage({ q: 'techno' }, { limit: 10 }, NOW)
     expect(page?.events.map((e) => e.rkey)).toEqual(['a', 'c'])
@@ -218,14 +215,17 @@ describe('loadFeedPage (redis path)', () => {
   it('joins the extras sidecar onto the page', async () => {
     await loadFixture()
     const artists = [{ name: 'Kali Malone', order: 0 }]
-    await store.upsertExtras(EVENTS[0].uri, artists)
+    await store.upsertExtras(
+      { did: EVENTS[0].did, rkey: EVENTS[0].rkey },
+      artists,
+    )
     const page = await store.loadFeedPage(NO_FILTERS, { limit: 1 }, NOW)
     expect(page?.events[0].artists).toEqual(artists)
   })
 })
 
-describe('loadFeedPage declines what it cannot answer exactly', () => {
-  it('hands back payload-dependent filters', async () => {
+describe('loadFeedPage declines only an index mid-backfill', () => {
+  it('serves every payload-dependent filter instead of handing it back', async () => {
     await loadFixture()
     for (const filters of [
       { mode: 'inperson' },
@@ -233,7 +233,10 @@ describe('loadFeedPage declines what it cannot answer exactly', () => {
       { location: 'Berlin' },
       { lat: 52.52, lng: 13.405 },
     ] satisfies EventFilters[]) {
-      expect(await store.loadFeedPage(filters, { limit: 3 }, NOW)).toBeNull()
+      expect(
+        await store.loadFeedPage(filters, { limit: 3 }, NOW),
+        `${JSON.stringify(filters)} should be served from the indexes`,
+      ).not.toBeNull()
     }
   })
 
@@ -252,28 +255,48 @@ describe('loadFeedPage declines what it cannot answer exactly', () => {
     }
   })
 
-  it('hands back a query whose tokens outrun the prefix index', async () => {
-    await loadFixture()
-    // Longer than MAX_PREFIX, so the index answer is a superset only a
-    // payload re-check can narrow — and `matched` would overcount.
-    expect(
-      await store.loadFeedPage({ q: 'extraordinarily' }, { limit: 3 }, NOW),
-    ).toBeNull()
+  it('narrows a query whose tokens outrun the prefix index, then re-checks it', async () => {
+    await store.upsertEvents([
+      makeEvent('long', {
+        name: 'Extraordinarily loud',
+        startsAt: '2026-10-04T20:00:00.000Z',
+      }),
+      makeEvent('near', {
+        // Shares every prefix up to MAX_PREFIX ('extraordina'), so the
+        // index cannot tell the two apart and the payload must.
+        name: 'Extraordinarentwurf',
+        startsAt: '2026-10-05T20:00:00.000Z',
+      }),
+    ])
+    await store.rebuildFeedIndex()
+    const page = await store.loadFeedPage(
+      { q: 'extraordinarily' },
+      { limit: 10 },
+      NOW,
+    )
+    expect(page?.events.map((e) => e.rkey)).toEqual(['long'])
+    // The truncated lookup over-matched; the window's re-check trimmed it,
+    // and exhausting the candidates is what makes the count exact.
+    expect(page?.matched).toBe(1)
+    expect(page?.matchedExact).toBe(true)
   })
 
-  it('hands back a text query the prefix index cannot vouch for', async () => {
+  it('answers a text query the prefix index cannot vouch for by walking the feed', async () => {
     await loadFixture()
     // An empty intersection means either no match or an event written before
-    // the index existed; only the scan path can tell those apart.
-    expect(
-      await store.loadFeedPage({ q: 'absent' }, { limit: 3 }, NOW),
-    ).toBeNull()
+    // the index existed. The streaming walk's payload re-check answers both
+    // correctly, where the old path handed the request back to a full scan.
+    const page = await store.loadFeedPage({ q: 'absent' }, { limit: 3 }, NOW)
+    expect(page?.events).toEqual([])
+    expect(page?.matched).toBe(0)
+    expect(page?.matchedExact).toBe(true)
+    expect(page?.nextCursor).toBeNull()
   })
 
   it('hands back pages until the feed index finishes backfilling', async () => {
     // Events indexed before the feed-order index existed: order key populated,
     // feed key empty.
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     await fake.del(FEED_INDEX_KEY)
     expect(await store.loadFeedPage(NO_FILTERS, { limit: 3 }, NOW)).toBeNull()
     // ...and serves them once it has.
@@ -285,7 +308,7 @@ describe('loadFeedPage declines what it cannot answer exactly', () => {
 
 describe('feed index maintenance', () => {
   it('is written by the normal upsert path, with no rebuild needed', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     payloadReads = []
     const page = await store.loadFeedPage(NO_FILTERS, { limit: 3 }, NOW)
     expect(page?.events.map((e) => e.rkey)).toEqual(feedOrder().slice(0, 3))
@@ -307,7 +330,7 @@ describe('feed index maintenance', () => {
 
   it('drops aged-out events from the feed index when the store is trimmed', async () => {
     const old = makeEvent('ancient', { startsAt: '2020-01-01T20:00:00.000Z' })
-    await store.upsertEvents([...EVENTS, old], NOW)
+    await store.upsertEvents([...EVENTS, old])
     await store.rebuildFeedIndex()
     await store.trimStore(NOW)
     // Trim went through removeIndexed, so the feed index no longer offers a
@@ -326,7 +349,7 @@ describe('feed index maintenance', () => {
   it('re-scores an event whose start time moved', async () => {
     await loadFixture()
     const moved = { ...EVENTS[0], startsAt: '2026-10-08T20:00:00.000Z' }
-    await store.upsertEvents([moved], NOW)
+    await store.upsertEvents([moved])
     expect(await walkAll(NO_FILTERS, 3)).toEqual(
       feedOrder([...EVENTS.slice(1), moved]),
     )
@@ -336,7 +359,7 @@ describe('feed index maintenance', () => {
     await loadFixture()
     const { startsAt: _dropped, ...rest } = EVENTS[0]
     const undated: VenueEvent = rest
-    await store.upsertEvents([undated], NOW)
+    await store.upsertEvents([undated])
     const order = await walkAll(NO_FILTERS, 3)
     // Undated events sort last among the upcoming ones, so it lands after
     // every dated upcoming event and before the past bucket.
@@ -356,12 +379,12 @@ describe('loadFeedPage (memory path)', () => {
   })
 
   it('pages identically to the redis path', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     expect(await walkAll(NO_FILTERS, 3)).toEqual(feedOrder())
   })
 
   it('narrows, counts, and reports modes the same way', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     const page = await store.loadFeedPage({ tag: 'music' }, { limit: 10 }, NOW)
     expect(page?.events.map((e) => e.rkey)).toEqual(['up1', 'up3', 'past1'])
     expect(page?.matched).toBe(3)
@@ -369,15 +392,21 @@ describe('loadFeedPage (memory path)', () => {
     expect(page?.modes).toEqual(['inperson', 'virtual'])
   })
 
-  it('declines payload-dependent filters, like the redis path', async () => {
-    await store.upsertEvents(EVENTS, NOW)
-    expect(
-      await store.loadFeedPage({ mode: 'inperson' }, { limit: 3 }, NOW),
-    ).toBeNull()
+  it('serves payload-dependent filters, like the redis path', async () => {
+    await store.upsertEvents(EVENTS)
+    const page = await store.loadFeedPage(
+      { mode: 'inperson' },
+      { limit: 3 },
+      NOW,
+    )
+    expect(page?.events.map((e) => e.rkey)).toEqual(['up2'])
+    // The whole store is one Map here, so the count is never a floor.
+    expect(page?.matched).toBe(1)
+    expect(page?.matchedExact).toBe(true)
   })
 
   it('has no feed index to rebuild', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     expect(await store.rebuildFeedIndex()).toBe(0)
   })
 })
@@ -395,7 +424,7 @@ describe('loadEventsByDids', () => {
   }
 
   it('returns the events of every requested repo and nothing else', async () => {
-    await store.upsertEvents([...EVENTS, foreign('f1'), foreign('f2')], NOW)
+    await store.upsertEvents([...EVENTS, foreign('f1'), foreign('f2')])
     const mine = await store.loadEventsByDids(['did:plc:test'])
     expect(mine.map((e) => e.rkey).sort()).toEqual(
       EVENTS.map((e) => e.rkey).sort(),
@@ -405,7 +434,7 @@ describe('loadEventsByDids', () => {
   })
 
   it('reads the order index once no matter how many repos are asked for', async () => {
-    await store.upsertEvents([...EVENTS, foreign('f1')], NOW)
+    await store.upsertEvents([...EVENTS, foreign('f1')])
     const zRange = vi.spyOn(fake, 'zRange')
     await store.loadEventsByDids(['did:plc:test', OTHER, 'did:plc:third'])
     // One scan of the uri list for the whole set — the For You feed follows
@@ -414,7 +443,7 @@ describe('loadEventsByDids', () => {
   })
 
   it('ignores blanks and duplicates, and reads nothing for an empty set', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     const zRange = vi.spyOn(fake, 'zRange')
     expect(await store.loadEventsByDids([])).toEqual([])
     expect(await store.loadEventsByDids(['  ', ''])).toEqual([])
@@ -427,7 +456,7 @@ describe('loadEventsByDids', () => {
   })
 
   it('still answers the single-did form loadEventsByDid delegates to', async () => {
-    await store.upsertEvents([...EVENTS, foreign('f1')], NOW)
+    await store.upsertEvents([...EVENTS, foreign('f1')])
     expect((await store.loadEventsByDid(OTHER)).map((e) => e.rkey)).toEqual([
       'f1',
     ])
@@ -436,7 +465,7 @@ describe('loadEventsByDids', () => {
 
 describe('rebuildFeedIndex converges', () => {
   it('prunes an order-index member whose payload is gone, instead of looping forever', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     // Simulate an interrupted removal: the payload key is gone but the order
     // index still lists it. Nothing can score such a member, so leaving it in
     // place would hold zCard(FEED) below zCard(ORDER) permanently — the cron
@@ -465,7 +494,7 @@ describe('rebuildFeedIndex converges', () => {
 
 describe('loadEventsByUris', () => {
   it('dedupes before the read, so overlapping candidate sets cost one slot', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     payloadReads = []
     const uri = EVENTS[0].uri
     // Callers union several candidate sets (activity entries, a bookmark's
@@ -476,7 +505,7 @@ describe('loadEventsByUris', () => {
   })
 
   it('reads nothing for an empty or all-duplicate miss list', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     payloadReads = []
     expect(await store.loadEventsByUris([])).toEqual([])
     expect(countPayloadReads()).toBe(0)
@@ -522,6 +551,7 @@ describe('loadFeedPage summary fields', () => {
       events: [],
       nextCursor: null,
       matched: 0,
+      matchedExact: true,
       total: 0,
       modes: [],
     })
@@ -595,7 +625,7 @@ describe("the pickers' clear sentinel means the same thing on both paths", () =>
 
 describe('rebuildFeedIndex is resumable and repairs the mode set', () => {
   it('skips members it already scored instead of re-reading them', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     // Half the index is already scored; a resumed run must pay a score check
     // for those and a payload read only for the rest, or a run cut short by
     // the cron budget would repeat its own prefix forever and never converge.
@@ -623,7 +653,7 @@ describe('rebuildFeedIndex is resumable and repairs the mode set', () => {
 
   it('does not re-walk a store that genuinely has no moded events', async () => {
     const unmoded = EVENTS.map(({ mode: _mode, ...rest }) => rest)
-    await store.upsertEvents(unmoded, NOW)
+    await store.upsertEvents(unmoded)
     await store.rebuildFeedIndex()
     expect(await store.loadModes()).toEqual([])
     // The marker records that a walk happened and found none, so the modes
@@ -635,14 +665,14 @@ describe('rebuildFeedIndex is resumable and repairs the mode set', () => {
 
   it('never offers the built marker as a selectable mode', async () => {
     const unmoded = EVENTS.map(({ mode: _mode, ...rest }) => rest)
-    await store.upsertEvents(unmoded, NOW)
+    await store.upsertEvents(unmoded)
     await store.rebuildFeedIndex()
     const page = await store.loadFeedPage(NO_FILTERS, { limit: 1 }, NOW)
     expect(page?.modes).toEqual([])
   })
 
   it('still prunes dead order-index members while resuming', async () => {
-    await store.upsertEvents(EVENTS, NOW)
+    await store.upsertEvents(EVENTS)
     const orphan = EVENTS[0].uri
     await fake.del(`venue:v1:event:${orphan}`)
     await fake.zRem(FEED_INDEX_KEY, orphan)

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setVenuePresence } from '#/lib/events/store'
-import { loadVenueLabel, loadVenueLabels } from './label'
-import { VENUE_PROFILE_COLLECTION } from './types'
+import {
+  loadEventUrisByDids,
+  setVenuePresence,
+  upsertEvents,
+} from '#/lib/events/store'
+import { loadVenueLabel, loadVenueLabels, venueEventNames } from './label'
+import { VENUE_NAME_SCAN_CAP, VENUE_PROFILE_COLLECTION } from './types'
 import type { ActorProfile } from './types'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -21,10 +25,22 @@ function makeEvent(venue?: string): VenueEvent {
   }
 }
 
-function deps(profile: ActorProfile | null, events: VenueEvent[]) {
+// The one store-backed seam the resolution order depends on: which URIs each
+// repo published, faked off a list of events so a test still just says "this
+// repo published these", and asserted on to pin the number of order-index
+// reads a batch costs. The event bodies also go into the memory store,
+// because the name derivation reads them for real — the URIs are what the
+// gate and the name share, which is why there is one seam and not two.
+async function deps(profile: ActorProfile | null, events: VenueEvent[]) {
+  await upsertEvents(events)
+  const byDid = new Map<string, string[]>()
+  for (const e of events) byDid.set(e.did, [...(byDid.get(e.did) ?? []), e.uri])
   return {
     fetchProfile: vi.fn(async () => profile),
-    loadEvents: vi.fn(async () => events),
+    loadEventUris: vi.fn(
+      async (dids: string[]) =>
+        new Map(dids.map((d) => [d, byDid.get(d) ?? []])),
+    ),
   }
 }
 
@@ -42,7 +58,7 @@ describe('loadVenueLabel', () => {
     // has to describe the DID, because that is where the link goes.
     const label = await loadVenueLabel(
       DID,
-      deps({ displayName: 'Chicago Shows', handle: 'chi.events' }, [
+      await deps({ displayName: 'Chicago Shows', handle: 'chi.events' }, [
         makeEvent('Empty Bottle'),
         makeEvent('The Hideout'),
       ]),
@@ -53,7 +69,10 @@ describe('loadVenueLabel', () => {
   it('uses the venue name a single-venue repo agrees on', async () => {
     const label = await loadVenueLabel(
       DID,
-      deps({ handle: 'ohm.berlin' }, [makeEvent('OHM'), makeEvent('OHM')]),
+      await deps({ handle: 'ohm.berlin' }, [
+        makeEvent('OHM'),
+        { ...makeEvent('OHM'), rkey: 'b', uri: `at://${DID}/e/b` },
+      ]),
     )
     expect(label).toBe('OHM')
   })
@@ -61,7 +80,7 @@ describe('loadVenueLabel', () => {
   it('falls back to the handle when the events name no single venue', async () => {
     const label = await loadVenueLabel(
       DID,
-      deps({ handle: 'chi.events' }, [
+      await deps({ handle: 'chi.events' }, [
         makeEvent('Empty Bottle'),
         makeEvent('The Hideout'),
       ]),
@@ -72,19 +91,21 @@ describe('loadVenueLabel', () => {
   it('returns null when nothing but the DID identifies the repo', async () => {
     // A bare DID is an identifier, not a label — callers render their own
     // generic wording instead of a 32-character link.
-    expect(await loadVenueLabel(DID, deps(null, [makeEvent()]))).toBeNull()
+    expect(
+      await loadVenueLabel(DID, await deps(null, [makeEvent()])),
+    ).toBeNull()
   })
 
   it('refuses to look up a DID this app knows nothing about', async () => {
-    // No presence and no indexed events is the same gate fetchVenuePage
+    // No presence and no indexed events is the same gate fetchVenueProfile
     // applies: without it this would answer appview profile lookups for any
     // DID a caller cares to name.
-    const collaborators = deps({ displayName: 'Somebody' }, [])
+    const collaborators = await deps({ displayName: 'Somebody' }, [])
     expect(await loadVenueLabel(DID, collaborators)).toBeNull()
     expect(collaborators.fetchProfile).not.toHaveBeenCalled()
   })
 
-  it('settles a claimed name without an appview or events read', async () => {
+  it('settles a claimed name without an appview or index read', async () => {
     await setVenuePresence(
       DID,
       JSON.stringify({
@@ -93,12 +114,12 @@ describe('loadVenueLabel', () => {
         createdAt: '2026-10-03T00:00:00.000Z',
       }),
     )
-    const collaborators = deps({ displayName: 'Chicago Shows' }, [
+    const collaborators = await deps({ displayName: 'Chicago Shows' }, [
       makeEvent('Empty Bottle'),
     ])
     expect(await loadVenueLabel(DID, collaborators)).toBe('OHM Berlin')
     expect(collaborators.fetchProfile).not.toHaveBeenCalled()
-    expect(collaborators.loadEvents).not.toHaveBeenCalled()
+    expect(collaborators.loadEventUris).not.toHaveBeenCalled()
   })
 
   it('still resolves when a claimed presence carries no name', async () => {
@@ -110,32 +131,32 @@ describe('loadVenueLabel', () => {
         createdAt: '2026-10-03T00:00:00.000Z',
       }),
     )
-    expect(await loadVenueLabel(DID, deps({ displayName: 'OHM' }, []))).toBe(
-      'OHM',
-    )
+    expect(
+      await loadVenueLabel(DID, await deps({ displayName: 'OHM' }, [])),
+    ).toBe('OHM')
   })
 
   it('memoises a resolution so a hover sweep resolves each publisher once', async () => {
     // The router preloads on hover, so without this a 24-card feed would fire
     // 24 appview requests and 24 index hauls.
     const collaborators = {
-      ...deps({ handle: 'chi.events' }, [
+      ...(await deps({ handle: 'chi.events' }, [
         makeEvent('Empty Bottle'),
         makeEvent('The Hideout'),
-      ]),
+      ])),
       nowMs: 1_000,
     }
     expect(await loadVenueLabel(DID, collaborators)).toBe('chi.events')
     expect(await loadVenueLabel(DID, collaborators)).toBe('chi.events')
     expect(collaborators.fetchProfile).toHaveBeenCalledTimes(1)
-    expect(collaborators.loadEvents).toHaveBeenCalledTimes(1)
+    expect(collaborators.loadEventUris).toHaveBeenCalledTimes(1)
   })
 
   it('memoises nulls, and re-resolves once the entry goes stale', async () => {
-    const unknown = { ...deps(null, []), nowMs: 1_000 }
+    const unknown = { ...(await deps(null, [])), nowMs: 1_000 }
     expect(await loadVenueLabel(DID, unknown)).toBeNull()
     expect(await loadVenueLabel(DID, unknown)).toBeNull()
-    expect(unknown.loadEvents).toHaveBeenCalledTimes(1)
+    expect(unknown.loadEventUris).toHaveBeenCalledTimes(1)
     // Five minutes on, a venue that has since claimed a presence gets named.
     await setVenuePresence(
       DID,
@@ -171,27 +192,34 @@ describe('loadVenueLabels', () => {
       async () =>
         new Map<string, ActorProfile>([[OTHER, { handle: 'chi.events' }]]),
     )
-    const loadEvents = vi.fn(async (did: string) =>
-      did === OTHER ? [otherEvent('Empty Bottle'), otherEvent('Hideout')] : [],
-    )
-    const labels = await loadVenueLabels([DID, OTHER, DID], {
+    const collaborators = {
+      ...(await deps(null, [
+        otherEvent('Empty Bottle'),
+        otherEvent('Hideout'),
+      ])),
       fetchProfiles,
-      loadEvents,
-    })
+    }
+    const labels = await loadVenueLabels([DID, OTHER, DID], collaborators)
     expect(labels.get(DID)).toBe('OHM Berlin')
     expect(labels.get(OTHER)).toBe('chi.events')
-    // The claimed DID never reaches the profile fetch; the rest go in one
-    // deduped batch.
+    // The claimed DID never reaches the profile fetch or the index read; the
+    // rest go in one deduped batch, and the index is read once for both the
+    // known-venue gate and the event-derived names.
     expect(fetchProfiles).toHaveBeenCalledTimes(1)
     expect(fetchProfiles).toHaveBeenCalledWith([OTHER])
+    expect(collaborators.loadEventUris).toHaveBeenCalledTimes(1)
+    // Capped: existence needs one URI and the name derivation gives up above
+    // the cap, so an aggregator's whole list is never materialised.
+    expect(collaborators.loadEventUris).toHaveBeenCalledWith([OTHER], {
+      perDidLimit: VENUE_NAME_SCAN_CAP,
+    })
   })
 
   it('shares the single-path memo and gates unknown DIDs without a profile fetch', async () => {
     const fetchProfiles = vi.fn(async () => new Map<string, ActorProfile>())
-    const loadEvents = vi.fn(async () => [])
+    const collaborators = { ...(await deps(null, [])), fetchProfiles }
     const first = await loadVenueLabels([DID], {
-      fetchProfiles,
-      loadEvents,
+      ...collaborators,
       nowMs: 1_000,
     })
     // No presence, no events: gated to null, and getProfiles never fires.
@@ -199,8 +227,81 @@ describe('loadVenueLabels', () => {
     expect(fetchProfiles).not.toHaveBeenCalled()
     // The null is memoised where loadVenueLabel will find it.
     expect(
-      await loadVenueLabel(DID, { loadEvents, nowMs: 2_000 }),
+      await loadVenueLabel(DID, { ...collaborators, nowMs: 2_000 }),
     ).toBeNull()
-    expect(loadEvents).toHaveBeenCalledTimes(1)
+    expect(collaborators.loadEventUris).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('venueEventNames', () => {
+  // Deciding the name exactly means reading every event the repo published,
+  // which for an aggregator is its whole history — the read VEN-862 took off
+  // the venue page. Above the cap the repo names no single venue, which is
+  // already the answer for an aggregator; deriving one from a sample would
+  // title the page after whichever venue the sample happened to contain.
+  function venueEvent(rkey: string, venue: string): VenueEvent {
+    return {
+      ...makeEvent(venue),
+      rkey,
+      uri: `at://${DID}/community.lexicon.calendar.event/${rkey}`,
+    }
+  }
+
+  // Through the real order-index read, so the URIs the cap is applied to are
+  // the ones the store actually holds.
+  async function nameOf(did: string): Promise<string | null> {
+    const names = await venueEventNames(await loadEventUrisByDids([did]))
+    return names.get(did) ?? null
+  }
+
+  it('derives the name a repo under the cap agrees on', async () => {
+    await upsertEvents(
+      Array.from({ length: VENUE_NAME_SCAN_CAP }, (_, i) =>
+        venueEvent(`e${i}`, 'OHM'),
+      ),
+    )
+    expect(await nameOf(DID)).toBe('OHM')
+  })
+
+  it('implies no name for a repo above the cap', async () => {
+    await upsertEvents(
+      Array.from({ length: VENUE_NAME_SCAN_CAP + 1 }, (_, i) =>
+        venueEvent(`e${i}`, 'OHM'),
+      ),
+    )
+    expect(await nameOf(DID)).toBeNull()
+  })
+
+  it('implies no name for a repo whose events disagree, or has none', async () => {
+    await upsertEvents([
+      venueEvent('a', 'Empty Bottle'),
+      venueEvent('b', 'The Hideout'),
+    ])
+    expect(await nameOf(DID)).toBeNull()
+    expect(await nameOf('did:plc:nobody')).toBeNull()
+  })
+
+  it('reports a name per repo in one batch, aggregators included', async () => {
+    // The packs-screen shape: several repos resolved together, each decided
+    // from its own events.
+    const other = 'did:plc:other'
+    await upsertEvents([
+      venueEvent('a', 'OHM'),
+      venueEvent('b', 'OHM'),
+      {
+        ...venueEvent('c', 'Empty Bottle'),
+        did: other,
+        uri: `at://${other}/c`,
+      },
+      { ...venueEvent('d', 'The Hideout'), did: other, uri: `at://${other}/d` },
+    ])
+    expect(
+      await venueEventNames(await loadEventUrisByDids([DID, other])),
+    ).toEqual(
+      new Map([
+        [DID, 'OHM'],
+        [other, null],
+      ]),
+    )
   })
 })

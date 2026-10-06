@@ -6,7 +6,7 @@ import {
   filterEvents,
   hasActiveFilters,
   hasFilterParams,
-  isIndexOnlyFilter,
+  isExactlyIndexed,
   toEventFilters,
 } from './filter'
 import type { VenueEvent } from './types'
@@ -324,40 +324,63 @@ describe('hasFilterParams', () => {
   })
 })
 
-describe('isIndexOnlyFilter', () => {
-  it('accepts the filters the store can narrow by itself', () => {
-    // No filters, and the two the store has indexes for.
-    expect(isIndexOnlyFilter({})).toBe(true)
-    expect(isIndexOnlyFilter({ q: 'techno' })).toBe(true)
-    expect(isIndexOnlyFilter({ tag: 'ambient' })).toBe(true)
-    expect(isIndexOnlyFilter({ q: 'techno', tag: 'ambient' })).toBe(true)
+describe('isExactlyIndexed', () => {
+  // `true` means the narrowed candidates are already the match set, so the
+  // page is their first slice and the count is their size. `false` costs a
+  // payload re-check per window and an exact `matched` — never correctness.
+  const BUILT = true
+  const COLD = false
+
+  it('accepts the filters the index sets decide exactly', () => {
+    expect(isExactlyIndexed({}, COLD)).toBe(true)
+    expect(isExactlyIndexed({ q: 'techno' }, COLD)).toBe(true)
+    expect(isExactlyIndexed({ tag: 'ambient' }, COLD)).toBe(true)
+    expect(isExactlyIndexed({ q: 'techno', tag: 'ambient' }, COLD)).toBe(true)
   })
 
-  it('rejects the filters only an event payload can decide', () => {
-    expect(isIndexOnlyFilter({ mode: 'inperson' })).toBe(false)
-    expect(isIndexOnlyFilter({ artist: 'Kali Malone' })).toBe(false)
-    expect(isIndexOnlyFilter({ location: 'Berlin' })).toBe(false)
-    expect(isIndexOnlyFilter({ lat: 52.52, lng: 13.405 })).toBe(false)
+  it('accepts mode once the facet indexes are built, and not before', () => {
+    // A set per value of a three-value lexicon enum is an exact answer — but
+    // only once the backfill has covered the events stored before it existed.
+    expect(isExactlyIndexed({ mode: 'inperson' }, BUILT)).toBe(true)
+    expect(isExactlyIndexed({ mode: 'inperson' }, COLD)).toBe(false)
+  })
+
+  it('rejects the filters whose indexes only narrow to a superset', () => {
+    // artist: the sidecar wins over the record at read time while the index
+    // holds both. geo: square cells cover more than the circle. Both are
+    // re-checked against payloads, so being here costs reads, not matches.
+    expect(isExactlyIndexed({ artist: 'Kali Malone' }, BUILT)).toBe(false)
+    expect(isExactlyIndexed({ lat: 52.52, lng: 13.405 }, BUILT)).toBe(false)
+  })
+
+  it('rejects location, which matches a substring no prefix index can decide', () => {
+    expect(isExactlyIndexed({ location: 'Berlin' }, BUILT)).toBe(false)
+  })
+
+  it('rejects a query token longer than the prefix index stores', () => {
+    // Truncated for the lookup, so the candidates over-match (see MAX_PREFIX).
+    expect(isExactlyIndexed({ q: 'short' }, BUILT)).toBe(true)
+    expect(isExactlyIndexed({ q: 'elektroakustisch' }, BUILT)).toBe(false)
   })
 
   it("treats the pickers' clear sentinel as no filter, like filterEvents", () => {
     for (const f of [{ mode: 'all' }, { artist: 'all' }, { location: 'all' }]) {
       expect(filterEvents([], f)).toEqual([])
-      expect(isIndexOnlyFilter(f)).toBe(true)
+      expect(isExactlyIndexed(f, COLD)).toBe(true)
     }
   })
 
   it('ignores city, which labels the geo filter rather than narrowing', () => {
     // filterEvents never reads city — only the lat/lng pair it travels with.
-    expect(isIndexOnlyFilter({ city: 'Berlin' })).toBe(true)
-    expect(isIndexOnlyFilter({ city: 'Berlin', lat: 52.52, lng: 13.4 })).toBe(
-      false,
-    )
+    expect(isExactlyIndexed({ city: 'Berlin' }, BUILT)).toBe(true)
+    expect(
+      isExactlyIndexed({ city: 'Berlin', lat: 52.52, lng: 13.4 }, BUILT),
+    ).toBe(false)
   })
 
   it('treats a half-specified geo pair as no filter, like filterEvents', () => {
     // One coordinate alone cannot filter (and unparseable params never get
-    // this far — toEventFilters drops them), so the index path is correct.
-    expect(isIndexOnlyFilter({ lat: 52.52 })).toBe(true)
+    // this far — toEventFilters drops them), so the exact path is correct.
+    expect(isExactlyIndexed({ lat: 52.52 }, BUILT)).toBe(true)
   })
 })

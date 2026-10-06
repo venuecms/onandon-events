@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
 import { listSavedUris } from '#/lib/curation/curation'
 import { ensureFresh } from '#/lib/events/jetstream'
-import { loadActivity, loadEventsByUris } from '#/lib/events/store'
+import { loadEventsByUris, loadSocialActivity } from '#/lib/events/store'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import { fetchPostStats } from '#/lib/posts/appview'
 import {
@@ -11,6 +11,8 @@ import {
   activityPostUris,
   joinActivity,
 } from './feed'
+import { resolveScopedActivity } from './scope'
+import { degradedActivity } from './types'
 import type { ActivityPayload } from './types'
 
 // Standalone activity read for the /activity route. The For You page gets
@@ -27,21 +29,33 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       // "no activity yet" on a fresh deploy. Point lookups after, never the
       // whole index, to hydrate ≤ACTIVITY_LIMIT entries.
       await ensureFresh()
-      const entries = await loadActivity(ACTIVITY_LIMIT)
+      const candidates = await loadSocialActivity()
+      const session = await sessionPromise
+      // Scope resolution is shared with fetchForYou (VEN-869): what people
+      // the viewer cares about are doing, network-wide only when signed
+      // out. Its venue-follow walk decides what the feed contains, so its
+      // failure throws through to the whole-payload degrade below.
+      const [savedList, scoped] = await Promise.all([
+        // Saved stars are decoration; a failing bookmark walk must not
+        // take the activity feed down with it.
+        session ? listSavedUris(session).catch(() => []) : [],
+        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
+      ])
+      // A failed Bluesky follow walk means "friends unknown", and a page
+      // missing friend items must say so rather than render as healthy —
+      // nothing left to hydrate.
+      if (scoped.degraded) {
+        return degradedActivity(session !== null)
+      }
+      const { entries } = scoped
       // Actor identity and post counts are decoration with their own
       // degradation (both appview fetches resolve what they can); they ride
       // alongside the event hydration instead of serializing after it.
-      const [events, actorProfiles, postStats, session] = await Promise.all([
+      const [events, actorProfiles, postStats] = await Promise.all([
         loadEventsByUris(entries.map((e) => e.uri)),
         fetchActorProfiles(activityActorDids(entries)),
         fetchPostStats(activityPostUris(entries)),
-        sessionPromise,
       ])
-      // Saved stars are decoration; a failing PDS must not take the public
-      // activity feed down with it.
-      const savedList = session
-        ? await listSavedUris(session).catch(() => [])
-        : []
       return {
         signedIn: session !== null,
         items: joinActivity(
@@ -54,11 +68,7 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
         degraded: false,
       }
     } catch {
-      return {
-        signedIn: (await sessionPromise) !== null,
-        items: [],
-        degraded: true,
-      }
+      return degradedActivity((await sessionPromise) !== null)
     }
   },
 )

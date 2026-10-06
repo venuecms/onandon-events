@@ -1,0 +1,52 @@
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
+import { fetchVenueEvents, fetchVenueProfile } from './functions'
+
+// Both halves of what a venue page reads publicly, in the shared query cache.
+// That is what makes `defaultPreload: 'intent'` worth anything here — the
+// router's preload on hover and the loader run on click are the same cache
+// entry, so the click pays nothing (see eventDetailQuery for the same note).
+// Neither of these may ever read the session: a cache entry is shared across
+// viewers, and the venue page's viewer state has its own server fn.
+//
+// The split's cost, accepted: two server fns means two order-index scans on an
+// uncached load where the one payload did one (and a DID this app does not
+// know pays both before its 404, which is deliberately not edge-cached so a
+// venue's first event is not answered "unknown" for the whole window). Both
+// are string scans, both are bounded, and the repeat views they buy cost
+// nothing at all — a DID-keyed index is the fix if this ever shows up in
+// production numbers. See loadVenueEventsPage.
+
+// Venue identity. A rename or a claim is rare and lands through an explicit
+// invalidation (VenueClaimForm), so this can sit stale for a minute.
+export function venueProfileQuery(did: string) {
+  return queryOptions({
+    queryKey: ['venue', did],
+    queryFn: () => fetchVenueProfile({ data: { did } }),
+    staleTime: 60_000,
+  })
+}
+
+// The venue's events, paged the way the index feed is: the loader primes the
+// first page for SSR and the component appends the rest through the same
+// cache, so back-navigation restores every page loaded so far. staleTime
+// matches the store's refresh cadence, which defers — not prevents — the
+// serial all-pages refetch react-query performs when a stale infinite query
+// remounts.
+//
+// That refetch is what makes the per-page index scan above compound: coming
+// back to a deeply-scrolled venue past the staleTime re-walks every loaded
+// page in sequence, so ten pages are ten whole-index scans before paint. The
+// bound is the fix (a DID-keyed index), not maxPages — without a
+// getPreviousPageParam that would silently drop the pages it trims, and
+// back-navigation restoring the scroll is the reason this is an infinite
+// query at all.
+export function venueEventsInfiniteQuery(did: string) {
+  return infiniteQueryOptions({
+    queryKey: ['venue-events', did],
+    queryFn: ({ pageParam }) =>
+      fetchVenueEvents({ data: { did, cursor: pageParam ?? undefined } }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    staleTime: 30_000,
+  })
+}

@@ -20,6 +20,7 @@ import {
 import type { VenueEvent } from './types'
 
 const EVENT_URI = 'at://did:plc:test/community.lexicon.calendar.event/rk1'
+const EVENT_TARGET = { did: 'did:plc:test', rkey: 'rk1' }
 
 function makeEvent(overrides: Partial<VenueEvent> = {}): VenueEvent {
   return {
@@ -46,14 +47,14 @@ beforeEach(() => {
 describe('extras sidecar merge (memory store)', () => {
   it('embeds artists when extras arrive after the event', async () => {
     await upsertEvent(makeEvent())
-    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
     const events = await loadAllEvents()
     expect(events).toHaveLength(1)
     expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
   })
 
   it('embeds artists when extras arrive before the event', async () => {
-    await upsertExtras(EVENT_URI, [{ name: 'Ellen Arkbro', order: 0 }])
+    await upsertExtras(EVENT_TARGET, [{ name: 'Ellen Arkbro', order: 0 }])
     await upsertEvent(makeEvent())
     const events = await loadAllEvents()
     expect(events).toHaveLength(1)
@@ -61,30 +62,55 @@ describe('extras sidecar merge (memory store)', () => {
   })
 
   it('extras alone do not create an event', async () => {
-    await upsertExtras(EVENT_URI, [{ name: 'Nobody', order: 0 }])
+    await upsertExtras(EVENT_TARGET, [{ name: 'Nobody', order: 0 }])
     expect(await loadAllEvents()).toEqual([])
   })
 
   it('deleting extras removes artists from the event', async () => {
     await upsertEvent(makeEvent())
-    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
-    await deleteExtras(EVENT_URI)
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await deleteExtras(EVENT_TARGET)
     const events = await loadAllEvents()
     expect(events[0].artists).toBeUndefined()
   })
 
   it('deleting the event clears stashed extras', async () => {
     await upsertEvent(makeEvent())
-    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
     await deleteEvent(EVENT_URI)
     await upsertEvent(makeEvent())
     const events = await loadAllEvents()
     expect(events[0].artists).toBeUndefined()
   })
 
+  it('joins extras to an event in any collection via (did, rkey)', async () => {
+    // The sidecar record carries no collection, so its key must not either
+    // (VEN-847): an event on the same rkey in a non-primary collection still
+    // picks the artists up.
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await upsertEvent(
+      makeEvent({
+        uri: 'at://did:plc:test/events.smokesignal.calendar.event/rk1',
+      }),
+    )
+    const events = await loadAllEvents()
+    expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
+  })
+
+  it('keeps the shared extras while a same-(did, rkey) twin survives', async () => {
+    const twinUri = 'at://did:plc:test/events.smokesignal.calendar.event/rk1'
+    await upsertEvent(makeEvent())
+    await upsertEvent(makeEvent({ uri: twinUri }))
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await deleteEvent(twinUri)
+    const events = await loadAllEvents()
+    expect(events).toHaveLength(1)
+    expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
+  })
+
   it('re-upserting the event keeps embedded artists', async () => {
     await upsertEvent(makeEvent())
-    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
     await upsertEvent(makeEvent({ name: 'Renamed' }))
     const events = await loadAllEvents()
     expect(events[0].name).toBe('Renamed')
@@ -104,11 +130,12 @@ describe('trimStore age eviction (memory store)', () => {
   }
 
   it('evicts events that have aged past the ingest horizon, with their extras', async () => {
-    const oldUri = 'at://did:plc:test/community.lexicon.calendar.event/old'
     await upsertEvent(
       eventAt('old', { name: 'Old', startsAt: '2025-06-01T00:00:00Z' }),
     )
-    await upsertExtras(oldUri, [{ name: 'Old Act', order: 0 }])
+    await upsertExtras({ did: 'did:plc:test', rkey: 'old' }, [
+      { name: 'Old Act', order: 0 },
+    ])
     await upsertEvent(
       eventAt('fresh', { name: 'Fresh', startsAt: '2026-09-20T00:00:00Z' }),
     )
@@ -176,7 +203,7 @@ describe('per-did event lookup (memory store)', () => {
         rkey: 'rk2',
       }),
     )
-    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
     const events = await loadEventsByDid('did:plc:test')
     expect(events.map((e) => e.uri)).toEqual([EVENT_URI])
     expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
@@ -206,11 +233,11 @@ describe('setEventCid (memory store)', () => {
 
   it('does not bake the joined artists sidecar into the stored record', async () => {
     await upsertEvent(makeEvent())
-    await upsertExtras(EVENT_URI, [{ name: 'Kali Malone', order: 0 }])
+    await upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
     await setEventCid(EVENT_URI, 'bafyrecovered')
     // Deleting the sidecar must remove the artists from the read view; if
     // setEventCid had persisted the joined object they would survive here.
-    await deleteExtras(EVENT_URI)
+    await deleteExtras(EVENT_TARGET)
     const events = await loadAllEvents()
     expect(events[0].cid).toBe('bafyrecovered')
     expect(events[0].artists ?? []).toEqual([])

@@ -78,8 +78,8 @@ function Welcome() {
   // concurrently could both miss the overlap mid-flight and write duplicate
   // records, so one pack follow runs at a time.
   const [followingPack, setFollowingPack] = useState<string | null>(null)
-  const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
-    (coords) => setRegion(geoFilterPatch(coords.latitude, coords.longitude)),
+  const { locateMe, locating, geoError, cancelLocate } = useLocateMe((coords) =>
+    setRegion(geoFilterPatch(coords.latitude, coords.longitude)),
   )
 
   // Saved picks load after mount so SSR and the first client render agree
@@ -231,7 +231,9 @@ function Welcome() {
             aria-hidden
           />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">Have a Bluesky or AT Protocol account?</p>
+            <p className="font-medium">
+              Have a Bluesky or AT Protocol account?
+            </p>
             <p className="text-sm text-muted-foreground">
               Sign in to save your picks to your account and follow venues —
               you&apos;ll come right back here.
@@ -348,8 +350,7 @@ function Welcome() {
             >
               Sign in
             </Link>{' '}
-            to follow venues — your follows live in your own AT Protocol
-            repo.
+            to follow venues — your follows live in your own AT Protocol repo.
           </p>
         ) : null}
         {payload.packs.length === 0 && !payload.degraded ? (

@@ -630,6 +630,22 @@ describe('ensureFresh (VEN-835)', () => {
     expect(d.backfillFn).not.toHaveBeenCalled()
   })
 
+  it('reports a refresh failure to its own caller, every time', async () => {
+    // One render reaches this from more than one server fn (VEN-862), which
+    // invites collapsing concurrent callers onto a shared promise. It is not
+    // collapsed: the sweep is already single-flighted by runBackfill, and a
+    // shared promise would hand one caller's failure to another — which is
+    // how fetchForYou decides `degraded`. Each caller gets its own answer.
+    const boom = new Error('store down')
+    const d = deps({
+      getMetaFn: async () => {
+        throw boom
+      },
+    })
+    await expect(ensureFresh(d.base)).rejects.toThrow(boom)
+    await expect(ensureFresh(d.base)).rejects.toThrow(boom)
+  })
+
   it('stamps before sweeping so a cut-off sweep is not re-paid immediately', async () => {
     const order: string[] = []
     const d = deps()

@@ -16,7 +16,7 @@ import {
 } from './parse'
 import { backfillDueRepos, registerSeedDids } from './backfill'
 import { discoverReposIfDue } from './discovery'
-import { compareEventsForFeed } from './page'
+import { compareEventsForFeed, paginateEvents } from './page'
 import {
   acquireIngestLease,
   addKnownRepo,
@@ -30,7 +30,9 @@ import {
   getMeta,
   isIngestLeaseHeld,
   loadAllEvents,
+  loadEventUrisByDids,
   loadEventsByDid,
+  loadVenueEventsPage,
   migrateExtrasKeys,
   rebuildFeedIndex,
   releaseIngestLease,
@@ -52,7 +54,7 @@ import { parseRsvpStatus } from '#/lib/rsvp/rsvp'
 import { POST_COLLECTION } from '#/lib/posts/types'
 import { quotedEventPost } from '#/lib/posts/embed'
 import { isObject } from '#/lib/utils'
-import type { PostRef, RsvpActivityUpsert } from './store'
+import type { PostRef, RsvpActivityUpsert, VenueEventsPage } from './store'
 
 const COLLECTIONS = eventCollections()
 const COLLECTION_SET = new Set(COLLECTIONS)
@@ -833,6 +835,17 @@ export type RefreshDeps = {
 // for the next trigger. It is skipped while the cron holds the ingest lease,
 // because a walk landing inside the cron's replay window would be overwritten
 // by that replay's older record versions.
+//
+// Deliberately NOT single-flighted here, though one render now reaches this
+// from more than one server fn (the venue page's profile and events halves
+// resolve in the same loader's Promise.all — VEN-862). The gates are
+// read-then-act, so two concurrent callers can both pass them, but the thing
+// that would actually cost something — the sweep — is already collapsed one
+// level down by runBackfill's singleFlightBackfill('all'). What duplicates is
+// a few meta GETs. Wrapping a shared promise around this instead buys those
+// back at the price of a module-scoped promise that can wedge every SSR read
+// path, and of joiners silently inheriting another caller's refresh failure,
+// which is how fetchForYou decides `degraded`.
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
   const writeMeta = deps.setMetaFn ?? setMeta
@@ -851,7 +864,7 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   // Only an *empty* store pays this inline. The sweep blocks the render, so
   // running it for a warm-but-stale store would put its budget on the TTFB of
   // every SSR path that outlived the refresh window (getAllEvents,
-  // searchStoredEvents, getEventsByDid) in exchange for a batch of repos the
+  // searchStoredEvents, getVenueEventsPage) in exchange for a batch of repos the
   // cron is already sweeping. An empty feed is worth 8s; a populated one is
   // not. The cost: an environment where the cron never runs stops advancing
   // once this batch lands, and has to be driven by hitting /api/cron/replay.
@@ -882,13 +895,40 @@ export async function sortedStoredEvents(
   return sortForFeed(events, nowMs)
 }
 
-// One repo's events with the same freshness guarantee — the venue page and
-// the follow gate must not haul the full index out to answer a per-DID
-// question (see loadEventsByDid).
-export async function getEventsByDid(did: string): Promise<VenueEvent[]> {
+// Which URIs one repo published, with the same freshness guarantee — the
+// venue page's identity read. Member strings off the order index, no payloads:
+// it answers both "is this a venue this app knows" and "what do its events
+// name it" (for a repo small enough to decide), which is why the venue page
+// gets them in one read rather than scanning the index once per question
+// (VEN-862).
+export async function getEventUrisByDid(
+  did: string,
+  opts: { limit?: number } = {},
+): Promise<string[]> {
   await ensureFresh()
-  const events = await loadEventsByDid(did)
-  return sortForFeed(events)
+  const byDid = await loadEventUrisByDids([did], { perDidLimit: opts.limit })
+  return byDid.get(did) ?? []
+}
+
+// One page of a repo's events — the venue page's read, with the same two-path
+// contract as the feed (see fetchEvents). The index path reads only the
+// payloads it returns; the scan is the fallback for whatever it declines, and
+// is still correct, only slow. Freshness is checked once, around both.
+export async function getVenueEventsPage(
+  did: string,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<VenueEventsPage> {
+  await ensureFresh()
+  const fast = await loadVenueEventsPage(did, opts, nowMs)
+  if (fast) return fast
+  const sorted = sortForFeed(await loadEventsByDid(did), nowMs)
+  const page = paginateEvents(sorted, opts, nowMs)
+  return {
+    events: page.events,
+    nextCursor: page.nextCursor,
+    matched: sorted.length,
+  }
 }
 
 export async function forceReplay(): Promise<{

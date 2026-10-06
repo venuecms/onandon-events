@@ -28,7 +28,10 @@ export const startAtprotoLogin = createServerFn({ method: 'POST' })
     }
     // An unusable returnTo degrades to the default landing rather than
     // failing the sign-in over a value the user never typed.
-    return { handle: record.handle, returnTo: sanitizeReturnTo(record.returnTo) }
+    return {
+      handle: record.handle,
+      returnTo: sanitizeReturnTo(record.returnTo),
+    }
   })
   .handler(async ({ data }): Promise<StartLoginResult> =>
     startLogin(data.handle, data.returnTo),

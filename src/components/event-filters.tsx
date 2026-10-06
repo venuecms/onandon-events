@@ -68,8 +68,8 @@ export function EventFilters({
   onClear: () => void
 }) {
   const [query, setQuery] = useState(search.q ?? '')
-  const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
-    (coords) => onApply(geoFilterPatch(coords.latitude, coords.longitude)),
+  const { locateMe, locating, geoError, cancelLocate } = useLocateMe((coords) =>
+    onApply(geoFilterPatch(coords.latitude, coords.longitude)),
   )
 
   const geoActive = search.lat !== undefined && search.lng !== undefined

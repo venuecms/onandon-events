@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, UserPlus } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
 import { submitFollow } from '#/lib/curation/functions'
 import { submitVenueClaim } from '#/lib/venues/functions'
+import { venueProfileQuery } from '#/lib/venues/queries'
 import { safeHref } from '#/lib/url'
 import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
 import type { VenuePresence } from '#/lib/venues/types'
@@ -106,8 +108,8 @@ export function FollowVenueButton({
 // Shown only to the venue account itself (session DID === page DID).
 // Claiming writes the self-declared presence record; re-submitting is an
 // upsert, so the same form serves first claim and later edits. The page
-// header renders from the route loader, so a successful save invalidates
-// the router instead of keeping a second copy of the presence here.
+// header renders from the venue profile query, so a successful save writes
+// into that query rather than keeping a second copy of the presence here.
 export function VenueClaimForm({
   did,
   initialPresence,
@@ -116,6 +118,7 @@ export function VenueClaimForm({
   initialPresence: VenuePresence | null
 }) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(initialPresence?.name ?? '')
   const [description, setDescription] = useState(
@@ -140,10 +143,20 @@ export function VenueClaimForm({
     setPending(true)
     setError(null)
     try {
-      await submitVenueClaim({ data: { did, name, description, url } })
-      // The loader refetch is what updates both the page header and this
-      // form's initialPresence-derived labels; the field states are synced
-      // to the trimmed values the server stored.
+      const saved = await submitVenueClaim({
+        data: { did, name, description, url },
+      })
+      // Written into the query, not refetched: fetchVenueProfile is publicly
+      // CDN-cached, so a refetch here can be answered from the edge with the
+      // pre-claim presence for the rest of the window — the owner would save
+      // and watch their own edit vanish. The write's own return value is the
+      // authoritative read-your-writes (VEN-862). A patch rather than a
+      // replace, because `profile` is the appview's own record and a claim
+      // cannot touch it — but it carries every field a claim *can* change,
+      // so the header can never be left titled from a superseded value.
+      queryClient.setQueryData(venueProfileQuery(did).queryKey, (prev) =>
+        prev ? { ...prev, known: true, ...saved } : prev,
+      )
       await router.invalidate()
       setName(name.trim())
       setDescription(description.trim())

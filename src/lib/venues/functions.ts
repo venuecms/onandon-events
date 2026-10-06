@@ -4,18 +4,34 @@ import { getSession } from '#/lib/auth/session'
 import { isVenueFollowed } from '#/lib/curation/curation'
 import { isObject } from '#/lib/utils'
 import { isDid, safeHref } from '#/lib/url'
-import { getEventsByDid } from '#/lib/events/jetstream'
-import { cleanStr, startInstantMs } from '#/lib/events/parse'
-import { addKnownRepo, setVenuePresence } from '#/lib/events/store'
+import { getVenueEventsPage } from '#/lib/events/jetstream'
+import { cleanParam, numberParam } from '#/lib/search'
+import { cleanStr } from '#/lib/events/parse'
+import { decodeCursor } from '#/lib/events/page'
+import {
+  addKnownRepo,
+  loadEventUrisByDids,
+  setVenuePresence,
+} from '#/lib/events/store'
 import { fetchActorProfile } from './appview'
 import { claimVenue } from './claim'
-import { loadVenueLabel } from './label'
-import { loadVenuePresence } from './presence'
-import { sharedVenueName } from './profile'
-import { PRESENCE_FIELD_MAX } from './types'
-import type { VenuePagePayload, VenuePresence } from './types'
+import { loadVenueLabel, venueEventNames } from './label'
+import { loadVenueIdentity } from './presence'
+import { presenceFromRecord } from './profile'
+import { PRESENCE_FIELD_MAX, VENUE_NAME_SCAN_CAP } from './types'
+import type {
+  VenueClaimResult,
+  VenueEventsPayload,
+  VenuePageViewer,
+  VenuePresence,
+  VenueProfilePayload,
+} from './types'
 
 export type VenueRef = { did: string }
+export type VenueEventsRequest = VenueRef & {
+  cursor?: string
+  limit?: number
+}
 export type ClaimInput = { did: string; presence: VenuePresence }
 
 export function toVenueRef(data: unknown): VenueRef {
@@ -26,6 +42,15 @@ export function toVenueRef(data: unknown): VenueRef {
   // percent-escapes out of store keys and the appview query.
   if (!isDid(did)) throw new Error('a venue DID is required')
   return { did }
+}
+
+export function toVenueEventsRequest(data: unknown): VenueEventsRequest {
+  if (!isObject(data)) throw new Error('invalid venue events request')
+  return {
+    ...toVenueRef(data),
+    cursor: cleanParam(data.cursor),
+    limit: numberParam(data.limit),
+  }
 }
 
 function optionalField(
@@ -70,44 +95,125 @@ export function toClaimInput(data: unknown): ClaimInput {
   return { did, presence }
 }
 
-export const fetchVenuePage = createServerFn({ method: 'GET' })
+// The public half of a venue page — identity only, the same bytes for every
+// viewer. Split from the viewer half (VEN-862) precisely so it can live in
+// the shared query cache and carry a CDN cache-control: while the one payload
+// carried a `viewer` field it could do neither, and the router's
+// preload-on-intent paid for a second fetch of everything.
+export const fetchVenueProfile = createServerFn({ method: 'GET' })
   .validator(toVenueRef)
-  .handler(async ({ data }): Promise<VenuePagePayload | null> => {
-    const [events, presence, session] = await Promise.all([
-      getEventsByDid(data.did),
-      loadVenuePresence(data.did),
-      getSession(),
-    ])
-    const venueEvents = [...events].sort(
-      (a, b) => startInstantMs(a.startsAt) - startInstantMs(b.startsAt),
-    )
+  .handler(async ({ data }): Promise<VenueProfilePayload> => {
+    const unknown: VenueProfilePayload = {
+      did: data.did,
+      known: false,
+      profile: null,
+      presence: null,
+      eventVenueName: null,
+    }
     // A venue page exists only for DIDs that published events we indexed or
-    // claimed a presence here. Gating before the appview call also keeps this
-    // endpoint from being a profile-lookup proxy for arbitrary DIDs. The one
-    // exception is the venue account itself: without it, an event-less venue
-    // 404s before its owner can ever reach the claim form.
-    const isOwner = session?.did === data.did
-    if (venueEvents.length === 0 && !presence && !isOwner) return null
-    const [profile, following] = await Promise.all([
+    // claimed a presence here — the shared rule in presence.ts. Gating before
+    // the appview call keeps this endpoint from being a profile-lookup proxy
+    // for arbitrary DIDs. The venue account itself is the one caller allowed
+    // past an unknown answer, and it reaches its own identity through
+    // fetchVenueViewer, which is session-scoped and uncacheable.
+    //
+    // One order-index read for both the verdict and the event-implied name —
+    // loadVenueIdentity exists so this page does not scan it once per question.
+    const identity = await loadVenueIdentity(data.did)
+    const { presence, known } = identity
+    if (!known) return unknown
+    const [profile, eventVenueName] = await Promise.all([
       fetchActorProfile(data.did),
-      // Follow state is decoration; a failing viewer PDS must not take the
-      // public venue page down.
-      session
-        ? isVenueFollowed(session, data.did).catch(() => false)
-        : Promise.resolve(false),
+      eventVenueNameOf(data.did, identity.uris),
     ])
+    // Only once something actually identifies the venue: an appview blip on
+    // an unclaimed venue would otherwise pin a page titled by bare DID at the
+    // edge for the whole window.
+    if (profile || presence) cachePublicly()
     return {
       did: data.did,
+      known: true,
       profile,
       presence,
-      eventVenueName: sharedVenueName(venueEvents),
-      events: venueEvents,
-      viewer: {
-        signedIn: session !== null,
-        following,
-        isOwner,
-      },
+      eventVenueName,
     }
+  })
+
+// The name a venue's own events imply, from URIs the caller already holds.
+// Shared with submitVenueClaim so the value it hands back after a write is
+// the one this read would have produced.
+async function eventVenueNameOf(
+  did: string,
+  uris: string[],
+): Promise<string | null> {
+  const names = await venueEventNames(new Map([[did, uris]]))
+  return names.get(did) ?? null
+}
+
+// One page of the venue's events, public and session-free like the feed's
+// pages, so the first page is preloadable and edge-cacheable and the rest
+// arrive as the viewer scrolls.
+export const fetchVenueEvents = createServerFn({ method: 'GET' })
+  .validator(toVenueEventsRequest)
+  .handler(async ({ data }): Promise<VenueEventsPayload> => {
+    // One clock for the whole scroll session, read off the cursor — see
+    // fetchEvents, whose pages this shares its ordering and cursor with.
+    const now = decodeCursor(data.cursor)?.nowMs ?? Date.now()
+    const page = await getVenueEventsPage(
+      data.did,
+      { cursor: data.cursor, limit: data.limit },
+      now,
+    )
+    // Only a page that has events. Unlike the feed, "empty" here is a claim
+    // about one DID, not about the store: a venue whose first event lands a
+    // moment from now would otherwise be answered "no events" from the edge
+    // for the whole window — saying "No events from this venue right now" and
+    // hiding its Follow button — which is exactly the staleness
+    // fetchVenueProfile refuses to cache for the same DID.
+    if (page.events.length > 0) cachePublicly()
+    return page
+  })
+
+// The viewer's own half of a venue page. Session-scoped, so it must never
+// reach a shared cache — that is the whole reason the two halves are separate
+// server fns rather than one payload.
+export const fetchVenueViewer = createServerFn({ method: 'GET' })
+  .validator(toVenueRef)
+  .handler(async ({ data }): Promise<VenuePageViewer> => {
+    const session = await getSession()
+    if (!session) {
+      return {
+        signedIn: false,
+        following: false,
+        isOwner: false,
+        ownerProfile: null,
+      }
+    }
+    const isOwner = session.did === data.did
+    const [following, ownerProfile] = await Promise.all([
+      // Follow state is decoration; a failing viewer PDS must not take the
+      // venue page down.
+      isVenueFollowed(session, data.did).catch(() => false),
+      // The venue account's own appview identity, so an event-less, unclaimed
+      // venue does not reach its claim form as a bare DID — the public half
+      // refuses to resolve a DID this app does not know yet, which is what
+      // keeps it from being an open profile-lookup proxy. Resolving your own
+      // profile is not that proxy.
+      //
+      // Unconditional for an owner, not gated on "did the public half decline"
+      // (VEN-862): that gate dropped the header's avatar and handle the moment
+      // the owner claimed the venue, since claiming is exactly what makes it
+      // known. It also cost a whole-order-index scan per owner page view. The
+      // price is that an owner of a *known* venue resolves their own profile
+      // in both halves and the component uses the public one — one extra
+      // appview getProfile, on your own page, in exchange for dropping an
+      // index scan and a header that blanked itself on claim. A failure here
+      // is cosmetic — the claim form does not depend on it.
+      isOwner
+        ? fetchActorProfile(data.did).catch(() => null)
+        : Promise.resolve(null),
+    ])
+    return { signedIn: true, following, isOwner, ownerProfile }
   })
 
 // Identity-only slice of the venue page, for callers that link to a venue and
@@ -118,7 +224,7 @@ export const fetchVenueLabel = createServerFn({ method: 'GET' })
   .validator(toVenueRef)
   .handler(async ({ data }): Promise<{ label: string | null }> => {
     const label = await loadVenueLabel(data.did)
-    // Public and session-free, unlike fetchVenuePage, which carries viewer
+    // Public and session-free, unlike fetchVenueViewer, which carries viewer
     // state and therefore must not be cached. The resolved identity of a repo
     // changes rarely, so the edge can answer repeats; an unresolved label
     // stays dynamic.
@@ -128,7 +234,7 @@ export const fetchVenueLabel = createServerFn({ method: 'GET' })
 
 export const submitVenueClaim = createServerFn({ method: 'POST' })
   .validator(toClaimInput)
-  .handler(async ({ data }): Promise<void> => {
+  .handler(async ({ data }): Promise<VenueClaimResult> => {
     const session = await getSession()
     if (!session) throw new Error('Sign in to claim a venue')
     // The only control check that needs no out-of-band verification: you
@@ -143,10 +249,49 @@ export const submitVenueClaim = createServerFn({ method: 'POST' })
     // even when the firehose never carries the commit (VEN-843). The writes
     // are independent, so they run in parallel; registration is best-effort
     // while a mirror failure surfaces to the caller — re-claiming is an
-    // upsert, so retrying is safe. The caller reads the result back via
-    // router invalidation, so there is nothing to return.
+    // upsert, so retrying is safe.
     await Promise.all([
       addKnownRepo(data.did).catch(() => undefined),
       setVenuePresence(data.did, JSON.stringify(record)),
     ])
+    // Returned, not re-read: fetchVenueProfile carries this presence and is
+    // publicly CDN-cached (VEN-862), so a refetch right after the write can
+    // be answered from the edge with the pre-claim value for the length of
+    // the window. The owner's read-your-writes has to come from the write
+    // itself. Parsed through the same reader the mirror goes through, so the
+    // form can never show a shape the page would not.
+    const presence = presenceFromRecord(record)
+    // The event-derived name travels with it, because the claim can change
+    // it: loadVenueIdentity skips the index read entirely while a claimed
+    // name is in place, so clearing that name makes a name the page had been
+    // answering `null` for reachable again. Returning both keeps the caller's
+    // cache patch total — a partial one would leave the header titled from a
+    // value the server has already superseded.
+    //
+    // Read off the store directly rather than through loadVenueIdentity: that
+    // path carries an ensureFresh, and a cold store would spend the rest of
+    // this invocation on an inline backfill sweep *after* the PDS write has
+    // already landed. The index is whatever it is; this name is derived from
+    // events, which a claim does not touch.
+    //
+    // And nothing past the write may throw, for the same reason: both reads
+    // are after the point of no return, so a store blip here would reject the
+    // server fn and tell the owner "Could not save your venue page" about a
+    // claim that fully succeeded. Degrading to null costs venueTitle's third
+    // fallback for one render.
+    return {
+      presence,
+      eventVenueName: presence?.name ? null : await claimedEventName(data.did),
+    }
   })
+
+async function claimedEventName(did: string): Promise<string | null> {
+  try {
+    const byDid = await loadEventUrisByDids([did], {
+      perDidLimit: VENUE_NAME_SCAN_CAP,
+    })
+    return await eventVenueNameOf(did, byDid.get(did) ?? [])
+  } catch {
+    return null
+  }
+}

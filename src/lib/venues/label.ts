@@ -1,10 +1,44 @@
 import '@tanstack/react-start/server-only'
-import { loadEventsByDids } from '#/lib/events/store'
+import { loadEventRecordsByUris, loadEventUrisByDids } from '#/lib/events/store'
 import { fetchActorProfile, fetchActorProfiles } from './appview'
 import { loadVenuePresence } from './presence'
 import { sharedVenueName, venueTitle } from './profile'
+import { VENUE_NAME_SCAN_CAP } from './types'
 import type { VenueEvent } from '#/lib/events/types'
 import type { ActorProfile, VenuePresence } from './types'
+
+// The venue name each repo's own events agree on, given the URIs each repo
+// published (the caller already holds them, so this costs no order-index
+// scan). Only the repos small enough to decide exactly have their event
+// bodies read — in one batch, so a caller asking about several (the packs
+// screen) pays one round trip rather than one each, and without the artists
+// join, which sharedVenueName does not look at.
+export async function venueEventNames(
+  urisByDid: Map<string, string[]>,
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>()
+  const toRead: string[] = []
+  for (const [did, uris] of urisByDid) {
+    if (uris.length === 0 || uris.length > VENUE_NAME_SCAN_CAP) {
+      out.set(did, null)
+    } else {
+      toRead.push(...uris)
+    }
+  }
+  if (toRead.length) {
+    const byDid = new Map<string, VenueEvent[]>()
+    for (const event of await loadEventRecordsByUris(toRead)) {
+      const own = byDid.get(event.did)
+      if (own) own.push(event)
+      else byDid.set(event.did, [event])
+    }
+    for (const did of urisByDid.keys()) {
+      if (out.has(did)) continue
+      out.set(did, sharedVenueName(byDid.get(did) ?? []))
+    }
+  }
+  return out
+}
 
 // Collaborators, injectable so the resolution order is testable without an
 // appview round trip or a populated store. Lives outside the serverFn module
@@ -12,7 +46,11 @@ import type { ActorProfile, VenuePresence } from './types'
 export type VenueLabelDeps = {
   fetchProfile?: typeof fetchActorProfile
   fetchProfiles?: typeof fetchActorProfiles
-  loadEvents?: (did: string) => Promise<VenueEvent[]>
+  // The order index's member strings, which answer both of the questions one
+  // full per-repo event load used to: whether the app knows the repo at all,
+  // and — for the repos small enough to decide — what its events name it.
+  // One seam, because it is one read.
+  loadEventUris?: typeof loadEventUrisByDids
   nowMs?: number
 }
 
@@ -66,11 +104,10 @@ export async function loadVenueLabel(
 
 // One resolution per unique DID: memo hits answer immediately, claimed
 // presence names settle without touching the index, and the rest resolve
-// through ONE order-index scan (loadEventsByDids) and ONE appview
-// getProfiles call — a 25-venue packs screen on a cold memo was 25 full
-// index hauls and 25 concurrent profile requests. Resolutions go through
-// the process memo, so what the packs screen shows is exactly what event
-// pages will show for five minutes.
+// through ONE order-index scan and ONE appview getProfiles call — a 25-venue
+// packs screen on a cold memo was 25 full index hauls and 25 concurrent
+// profile requests. Resolutions go through the process memo, so what the
+// packs screen shows is exactly what event pages will show for five minutes.
 export async function loadVenueLabels(
   dids: string[],
   deps: VenueLabelDeps = {},
@@ -103,30 +140,25 @@ export async function loadVenueLabels(
   })
   if (residue.length === 0) return out
 
-  const eventsByDid = new Map<string, VenueEvent[]>()
-  if (deps.loadEvents) {
-    const loadEvents = deps.loadEvents
-    await Promise.all(
-      residue.map(async ({ did }) => {
-        eventsByDid.set(did, await loadEvents(did))
-      }),
-    )
-  } else {
-    for (const event of await loadEventsByDids(residue.map((r) => r.did))) {
-      const own = eventsByDid.get(event.did)
-      if (own) own.push(event)
-      else eventsByDid.set(event.did, [event])
-    }
-  }
-  // The same gate fetchVenuePage applies, for the same reason: a DID that
+  // The same gate fetchVenueProfile applies, for the same reason: a DID that
   // neither claimed a presence here nor published events we indexed is not
   // a venue this app knows, and resolving it would turn this into an open
   // appview profile-lookup proxy for arbitrary DIDs. A bare DID is an
-  // identifier, not a label, so the ungated settle to null.
+  // identifier, not a label, so the ungated settle to null. Answered from the
+  // order index's member strings — no payload is read to decide it, and the
+  // same strings are what the event-derived names below are read from, so the
+  // index is scanned once for both.
+  //
+  // Capped per DID, because that is all either question needs: existence is
+  // settled by one URI and the name derivation gives up above the cap, so an
+  // aggregator's 50k URIs are never materialised just to be discarded.
+  const loadUris = deps.loadEventUris ?? loadEventUrisByDids
+  const urisByDid = await loadUris(
+    residue.map((r) => r.did),
+    { perDidLimit: VENUE_NAME_SCAN_CAP },
+  )
   const gated = residue.filter(({ did, presence }) => {
-    if (presence !== null || (eventsByDid.get(did) ?? []).length > 0) {
-      return true
-    }
+    if (presence !== null || (urisByDid.get(did)?.length ?? 0) > 0) return true
     settle(did, null)
     return false
   })
@@ -146,23 +178,33 @@ export async function loadVenueLabels(
             ]),
           )
           return new Map(
-            entries.flatMap(([d, p]) => (p ? [[d, p] as [string, ActorProfile]] : [])),
+            entries.flatMap(([d, p]) =>
+              p ? [[d, p] as [string, ActorProfile]] : [],
+            ),
           )
         }
       : fetchActorProfiles)
-  const profiles = await fetchProfiles(gated.map((r) => r.did))
+  // Independent of each other, and the event-derived name is only the third
+  // fallback in venueTitle, so it rides the same gather as the profiles
+  // rather than adding a round trip in front of them. Named off the URIs the
+  // gate above already read — the survivors only.
+  const [profiles, eventNames] = await Promise.all([
+    fetchProfiles(gated.map((r) => r.did)),
+    venueEventNames(
+      new Map(gated.map(({ did }) => [did, urisByDid.get(did) ?? []])),
+    ),
+  ])
   // An empty answer for a non-empty batch is a degraded appview, not 25
   // unlabeled publishers: serve the fallback labels for this render but
   // keep them out of the memo, or every event page in the process would
   // show bare DIDs for five minutes after one slow getProfiles call.
   const memoize = profiles.size > 0
   for (const { did, presence } of gated) {
-    const events = eventsByDid.get(did) ?? []
     const title = venueTitle(
       did,
       presence,
       profiles.get(did) ?? null,
-      sharedVenueName(events),
+      eventNames.get(did) ?? null,
     )
     settle(did, title === did ? null : title, memoize)
   }

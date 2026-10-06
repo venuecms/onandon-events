@@ -85,9 +85,7 @@ describe('resolvePacks', () => {
       event('did:plc:other', { tags: ['yoga'] }),
       event('did:plc:none', {}),
     ]
-    expect(refsFor(all, def)).toEqual([
-      { did: 'did:plc:venue', eventCount: 2 },
-    ])
+    expect(refsFor(all, def)).toEqual([{ did: 'did:plc:venue', eventCount: 2 }])
   })
 
   it('matches city against any location locality, case-insensitively', () => {

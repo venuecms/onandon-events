@@ -1748,6 +1748,45 @@ async function streamFeedPage(
   }
 }
 
+// An explicit candidate set put into feed order, by asking the feed-order
+// index for their scores. Members and scores are both cheap — deciding which
+// events belong on a page still costs no payload read; only the window that
+// comes back is hydrated. Shared by the feed's narrowing filters and the
+// venue page's by-repo narrowing, which differ only in how they name their
+// candidates.
+//
+// A candidate missing from the feed index is an index entry for an event that
+// is gone. Every caller checks feed-index readiness first, so it cannot be a
+// backfill gap, and dropping it here is what keeps it off the page.
+async function feedKeysOf(
+  redis: RedisClientType,
+  candidates: string[],
+): Promise<FeedKey[]> {
+  if (!candidates.length) return []
+  const scores = await redis.zmScore(FEED_KEY, candidates)
+  const keys: FeedKey[] = []
+  for (let i = 0; i < candidates.length; i++) {
+    const score = scores[i]
+    if (score === null) continue
+    keys.push({ t: feedScoreToT(score), uri: candidates[i] })
+  }
+  return keys
+}
+
+// One keyset page of such a set. The venue page's slice; loadFeedPage keeps
+// its own, because it needs the ordered keys for the streaming walk its
+// inexact filters fall back to.
+async function sliceCandidates(
+  redis: RedisClientType,
+  candidates: string[],
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<{ window: FeedKey[]; hasMore: boolean; matched: number }> {
+  const keys = await feedKeysOf(redis, candidates)
+  const slice = sliceFeedKeys(keys, opts, nowMs)
+  return { window: slice.keys, hasMore: slice.hasMore, matched: keys.length }
+}
+
 // `nowMs` must be the clock the cursor pinned (see FeedCursor) — fetchEvents
 // reads it off the cursor for exactly that reason. The cursor itself is
 // decoded here rather than passed in alongside: taking both let a caller hand
@@ -1791,18 +1830,8 @@ export async function loadFeedPage(
   )
   if (uris && !uris.length) return emptyPage(total, modes)
 
-  // The narrowed candidates in feed order. A candidate missing from the feed
-  // index is an index entry for an event that is gone; the readiness check
-  // above means it cannot be a backfill gap.
-  const keys: FeedKey[] = []
-  if (uris) {
-    const scores = await redis.zmScore(FEED_KEY, uris)
-    for (let i = 0; i < uris.length; i++) {
-      const score = scores[i]
-      if (score === null) continue
-      keys.push({ t: feedScoreToT(score), uri: uris[i] })
-    }
-  }
+  // The narrowed candidates in feed order.
+  const keys = uris ? await feedKeysOf(redis, uris) : []
 
   if (exact) {
     // The candidates are the matches, so the page is their first slice: one
@@ -2116,21 +2145,41 @@ export async function loadEventByUris(
 // entries, a bookmark's collection variants, …) that legitimately overlap, and
 // a repeated key is a wasted slot in the MGET and a duplicate event out.
 export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
+  const redis = await getClient()
+  const events = await readEventRecords(redis, uris)
+  if (!events.length) return []
+  if (!redis) {
+    const m = memory()
+    return events.map((e) => joinMemoryArtists(m, e))
+  }
+  return joinArtists(redis, events)
+}
+
+// The same point lookup without the artists join — for readers that only touch
+// fields the stored record already carries. The join is a second MGET over
+// every URI read, so a caller that discards artists should not pay for it: the
+// venue-name derivation reads `locations` and nothing else, over up to
+// VENUE_NAME_SCAN_CAP events per repo (VEN-862).
+export async function loadEventRecordsByUris(
+  uris: string[],
+): Promise<VenueEvent[]> {
+  return readEventRecords(await getClient(), uris)
+}
+
+async function readEventRecords(
+  redis: RedisClientType | null,
+  uris: string[],
+): Promise<VenueEvent[]> {
   const wanted = [...new Set(uris)]
   if (!wanted.length) return []
-  const redis = await getClient()
   if (!redis) {
     const m = memory()
     return wanted
       .map((u) => m.byUri.get(u))
       .filter((e): e is VenueEvent => Boolean(e))
-      .map((e) => joinMemoryArtists(m, e))
   }
   const values = await redis.mGet(wanted.map(eventKey))
-  const events = values
-    .map(parseEvent)
-    .filter((e): e is VenueEvent => e !== null)
-  return joinArtists(redis, events)
+  return values.map(parseEvent).filter((e): e is VenueEvent => e !== null)
 }
 
 export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
@@ -2199,67 +2248,197 @@ async function hydrateIndexCandidates(
   return joinArtists(redis, out)
 }
 
-// Events published by one repo, without hauling the full index out: the DID
-// is the authority segment of every stored at:// URI, so the order zset's
-// URIs (one round trip of strings, no payloads) can be narrowed by prefix
-// before any event bodies are fetched. No separate did index to migrate or
-// keep in sync.
+// How a per-DID question is answered without hauling the full index out: the
+// DID is the authority segment of every stored at:// URI, so the order zset's
+// members (one round trip of strings, no payloads) can be narrowed by prefix
+// before any event body is fetched. No separate did index to migrate or keep
+// in sync, and one read no matter how many DIDs are asked for — following ten
+// venues costs one scan instead of ten.
+//
+// The trailing slash is load-bearing: without it `did:plc:venue` would claim
+// `did:plc:venuecms`'s events.
+function didPrefixes(dids: string[]): (readonly [string, string])[] {
+  return [...new Set(dids.map((d) => d.trim()).filter(Boolean))].map(
+    (d) => [`at://${d}/`, d] as const,
+  )
+}
+
+// Which URIs each of these repos published.
+//
+// Every requested DID gets an entry, empty when it published nothing — the
+// difference between "no events" and "not asked about" is load-bearing for
+// every caller.
+//
+// `perDidLimit` stops collecting past that many URIs for a DID, for callers
+// whose question is already answered by then: the venue-name derivation gives
+// up above VENUE_NAME_SCAN_CAP, so there is no reason to materialise an
+// aggregator's 50k URIs into an array it will throw away (VEN-862). The scan
+// itself is not shortened — any DID may still have a URI at the far end — only
+// what is kept.
+export async function loadEventUrisByDids(
+  dids: string[],
+  opts: { perDidLimit?: number } = {},
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  const prefixes = didPrefixes(dids)
+  if (!prefixes.length) return out
+  for (const [, did] of prefixes) out.set(did, [])
+  // One over the caller's limit, so "at the limit" stays distinguishable from
+  // "over it" — the cap's whole verdict.
+  const keep = opts.perDidLimit === undefined ? Infinity : opts.perDidLimit + 1
+  const push = (did: string, uri: string) => {
+    const own = out.get(did)
+    if (own && own.length < keep) own.push(uri)
+  }
+  const redis = await getClient()
+  if (!redis) {
+    for (const e of memory().byUri.values()) push(e.did, e.uri)
+    return out
+  }
+  for (const uri of await redis.zRange(ORDER_KEY, 0, -1)) {
+    const hit = prefixes.find(([p]) => uri.startsWith(p))
+    if (hit) push(hit[1], uri)
+  }
+  return out
+}
+
+// Events published by one repo. Everything this repo ever indexed, so the
+// venue page reaches for loadVenueEventsPage instead (VEN-862) — this stays
+// for the callers that genuinely need the whole set.
 export async function loadEventsByDid(did: string): Promise<VenueEvent[]> {
   return loadEventsByDids([did])
 }
 
 // Several repos at once, for callers that have a set of them — the For You
-// feed's followed venues. The uri list is one read no matter how many DIDs
-// are asked for, so following ten venues costs one scan of the order zset's
-// strings instead of ten.
+// feed's followed venues.
 export async function loadEventsByDids(dids: string[]): Promise<VenueEvent[]> {
-  const wanted = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
-  if (!wanted.length) return []
-  const redis = await getClient()
-  if (!redis) {
-    const m = memory()
-    const set = new Set(wanted)
-    return [...m.byUri.values()]
-      .filter((e) => set.has(e.did))
-      .map((e) => joinMemoryArtists(m, e))
-  }
-  const prefixes = wanted.map((d) => `at://${d}/`)
-  const uris = (await redis.zRange(ORDER_KEY, 0, -1)).filter((u) =>
-    prefixes.some((p) => u.startsWith(p)),
-  )
-  if (!uris.length) return []
-  const values = await redis.mGet(uris.map(eventKey))
-  const out: VenueEvent[] = []
-  for (const v of values) {
-    const parsed = parseEvent(v)
-    if (parsed) out.push(parsed)
-  }
-  return joinArtists(redis, out)
+  const byDid = await loadEventUrisByDids(dids)
+  return loadEventsByUris([...byDid.values()].flat())
 }
 
 // Which of these repos have at least one indexed event — the follow gate's
 // question, answered from the order zset's URI strings alone: no event
 // bodies, no parses, no artists join, where loadEventsByDids would haul
 // every event those publishers ever indexed just to be counted.
+//
+// Its own loop rather than loadEventUrisByDids, because the question is
+// existence and not enumeration: it stops at the first hit per DID instead of
+// materialising every URI an aggregator ever published to decide a boolean.
 export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
-  const wanted = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
   const out = new Set<string>()
-  if (!wanted.length) return out
+  const prefixes = didPrefixes(dids)
+  if (!prefixes.length) return out
   const redis = await getClient()
   if (!redis) {
-    const set = new Set(wanted)
+    const wanted = new Set(prefixes.map(([, did]) => did))
     for (const e of memory().byUri.values()) {
-      if (set.has(e.did)) out.add(e.did)
+      if (wanted.has(e.did)) out.add(e.did)
     }
     return out
   }
-  const prefixes = wanted.map((d) => [`at://${d}/`, d] as const)
   for (const uri of await redis.zRange(ORDER_KEY, 0, -1)) {
     const hit = prefixes.find(([p]) => uri.startsWith(p))
     if (hit) out.add(hit[1])
-    if (out.size === wanted.length) break
+    if (out.size === prefixes.length) break
   }
   return out
+}
+
+// One page of a single repo's events, in the same feed order and under the
+// same keyset cursor as the index feed. The venue page's read: rendering a
+// repo's whole history put a megabyte of HTML on the wire for an aggregator
+// repo and read every one of its payloads to get there (VEN-862). This reads
+// the repo's URIs as strings, orders them by their feed-index scores, and
+// hydrates only the window it returns.
+//
+// `null` means the same thing it does in loadFeedPage: not servable from the
+// indexes, so the caller must fall back to the load-everything path. The only
+// reason here is a feed index that has not finished backfilling, which would
+// otherwise silently drop the events missing from it.
+//
+// What this does NOT get rid of: index traffic. The by-prefix narrowing reads
+// every member of the order index, and then echoes the repo's whole candidate
+// list back as ZMSCORE arguments — both per page of the scroll, where the
+// unfiltered feed pays a bounded zRangeByScore. That is the price of having no
+// DID-keyed index (see didPrefixes), and it is the same price every other
+// per-DID read in this module pays. What it buys is the thing that actually
+// hurt: payload reads and rendered HTML now scale with the page, not with the
+// repo. The traffic is strings either way, and for the aggregator repo this
+// issue is about, the repo IS most of the index, so the scan is close to the
+// work the answer needs anyway. A DID-keyed zset is the fix if production
+// numbers ever ask for it.
+export type VenueEventsPage = {
+  events: VenueEvent[]
+  nextCursor: string | null
+  // How many events this repo has indexed, across all pages.
+  matched: number
+}
+
+function emptyVenuePage(): VenueEventsPage {
+  return { events: [], nextCursor: null, matched: 0 }
+}
+
+export async function loadVenueEventsPage(
+  did: string,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<VenueEventsPage | null> {
+  const target = did.trim()
+  if (!target) return emptyVenuePage()
+  const redis = await getClient()
+  if (!redis) return memoryVenueEventsPage(target, opts, nowMs)
+  const [total, feedCard] = await Promise.all([
+    redis.zCard(ORDER_KEY),
+    redis.zCard(FEED_KEY),
+  ])
+  if (total === 0) return emptyVenuePage()
+  // Same readiness gate as the feed: a short feed index would drop the events
+  // missing from it. Decline until rebuildFeedIndex catches up; the scan path
+  // answers correctly meanwhile.
+  if (feedCard < total) return null
+  const candidates = (await loadEventUrisByDids([target])).get(target) ?? []
+  if (!candidates.length) return emptyVenuePage()
+  const slice = await sliceCandidates(redis, candidates, opts, nowMs)
+  const events = await hydrateWindow(
+    redis,
+    slice.window.map((k) => k.uri),
+  )
+  // From the window's last sort key, not the last hydrated event — see
+  // loadFeedPage.
+  const last = slice.window.at(-1)
+  return {
+    events,
+    nextCursor: slice.hasMore && last ? cursorOfFeedKey(last, nowMs) : null,
+    matched: slice.matched,
+  }
+}
+
+// Memory-store counterpart, so dev and tests exercise the same page shape and
+// ordering without a redis server (see memoryFeedPage).
+function memoryVenueEventsPage(
+  did: string,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): VenueEventsPage {
+  const m = memory()
+  const own = [...m.byUri.values()]
+    .filter((e) => e.did === did)
+    .map((e) => joinMemoryArtists(m, e))
+  const byUri = new Map(own.map((e) => [e.uri, e]))
+  const slice = sliceFeedKeys(
+    own.map((e) => ({ t: startInstantMs(e.startsAt), uri: e.uri })),
+    opts,
+    nowMs,
+  )
+  const last = slice.keys.at(-1)
+  return {
+    events: slice.keys.flatMap((k) => {
+      const e = byUri.get(k.uri)
+      return e ? [e] : []
+    }),
+    nextCursor: slice.hasMore && last ? cursorOfFeedKey(last, nowMs) : null,
+    matched: own.length,
+  }
 }
 
 // Store-level candidate narrowing for text search. The redis path intersects

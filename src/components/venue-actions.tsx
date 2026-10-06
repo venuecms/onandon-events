@@ -6,6 +6,7 @@ import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
 import { submitFollow } from '#/lib/curation/functions'
+import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { submitVenueClaim } from '#/lib/venues/functions'
 import { venueProfileQuery } from '#/lib/venues/queries'
 import { safeHref } from '#/lib/url'
@@ -38,6 +39,7 @@ export function FollowVenueControl({
   unresolved?: boolean
   hint?: string | null
 }) {
+  const queryClient = useQueryClient()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -49,6 +51,9 @@ export function FollowVenueControl({
         data: { did, following: !following },
       })
       onFollowingChange(result.following)
+      // Followed venues are half of what For You composes and part of what
+      // scopes the activity feed, so both cached feeds are wrong now.
+      invalidateCuratedFeeds(queryClient)
     } catch {
       setError('Could not update your followed venues. Try again.')
     } finally {

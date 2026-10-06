@@ -1,0 +1,236 @@
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { describe, expect, it } from 'vitest'
+import { activityQuery } from '#/lib/activity/queries'
+import { forYouQuery, invalidateCuratedFeeds } from './queries'
+import type { ActivityPayload } from '#/lib/activity/types'
+import type { ForYouPayload } from './functions'
+
+const VIEWER = 'did:plc:alice'
+
+const payload: ForYouPayload = {
+  feed: { signedIn: true, did: VIEWER, items: [], degraded: false },
+  activity: { signedIn: true, items: [], degraded: false },
+}
+
+// The query react-query hands the staleTime resolver, taken off the real
+// option type so this can't drift from it; only `state.data` is read.
+type StaleTimeFn = Extract<
+  ReturnType<typeof forYouQuery>['staleTime'],
+  (...args: never) => unknown
+>
+
+function staleTimeFor(
+  data: ForYouPayload | undefined,
+): ReturnType<StaleTimeFn> {
+  const { staleTime } = forYouQuery(VIEWER)
+  if (typeof staleTime !== 'function') {
+    throw new Error('expected a per-entry resolver')
+  }
+  return staleTime({ state: { data } } as Parameters<StaleTimeFn>[0])
+}
+
+describe('forYouQuery', () => {
+  it('keys the entry by the viewer, so a logout cannot serve the wrong feed', () => {
+    // For You is the viewer's own saves and follows. A key without the viewer
+    // would survive a logout in the same tab and hand the next person the
+    // previous one's personal feed.
+    const alice = forYouQuery(VIEWER).queryKey
+    const bob = forYouQuery('did:plc:bob').queryKey
+    expect(alice).not.toEqual(bob)
+    expect(alice).toEqual(['for-you', VIEWER])
+    // Signed out the page is a hero beside the public activity column, which
+    // still has to be fetched.
+    expect(forYouQuery(null).queryKey).toEqual(['for-you', ''])
+  })
+
+  it('holds a healthy answer long enough for the click after a hover to be free', () => {
+    // "For You" is a permanent header tab, so every hover over the nav used to
+    // run this read and throw it away: the loader called the server fn
+    // directly, so the click that followed re-paid all of it (VEN-860).
+    expect(staleTimeFor(payload)).toBeGreaterThan(0)
+  })
+
+  it('never holds on to a degraded answer, from either column', () => {
+    // Both halves render a "couldn't be loaded" panel with nothing to retry
+    // it, so either one degrading has to leave the entry re-readable.
+    expect(
+      staleTimeFor({ ...payload, feed: { ...payload.feed, degraded: true } }),
+    ).toBe(0)
+    expect(
+      staleTimeFor({
+        ...payload,
+        activity: { ...payload.activity, degraded: true },
+      }),
+    ).toBe(0)
+    expect(staleTimeFor(undefined)).toBe(0)
+  })
+
+  it('never holds on to an answer that disagrees about who is looking', () => {
+    // A transient session-restore failure makes fetchForYou answer as if the
+    // viewer were signed out — an empty feed behind the "Sign in" hero, with
+    // `degraded: false`. Cached under their key, the header would show them
+    // signed in beside a page telling them to sign in, and the root loader
+    // (staleTime Infinity) never changes the key to escape it. The loader used
+    // to re-read on every navigation and recover by itself.
+    expect(
+      staleTimeFor({
+        ...payload,
+        feed: { ...payload.feed, signedIn: false, did: undefined },
+      }),
+    ).toBe(0)
+    // And an answer for a *different* account, which is what an account
+    // switched in another tab produces: same cookie jar, a root match that
+    // never re-reads the session, so this read answers for whoever signed in
+    // last. Under the stale key it would render one account's feed — and its
+    // calendar subscription URL — under the other's handle.
+    expect(
+      staleTimeFor({
+        ...payload,
+        feed: { ...payload.feed, did: 'did:plc:bob' },
+      }),
+    ).toBe(0)
+  })
+
+  it('never re-reads on window focus', () => {
+    // A tab parked on For You would otherwise re-pay the app's heaviest read
+    // every time the viewer came back to it. See activityQuery for why that
+    // holds even for the entries staleTime refuses to keep.
+    expect(forYouQuery(VIEWER).refetchOnWindowFocus).toBe(false)
+  })
+
+  it('answers the navigation that follows a preload from the preload fetch', async () => {
+    let calls = 0
+    const client = new QueryClient()
+    const options = {
+      ...forYouQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload)
+      },
+    }
+    // The router's preload on hover, then the loader run on the click — both
+    // through fetchQuery, which is what the loaders call.
+    await client.fetchQuery(options)
+    await client.fetchQuery(options)
+    expect(calls).toBe(1)
+    expect(client.getQueryData(options.queryKey)).toEqual(payload)
+  })
+})
+
+describe('invalidateCuratedFeeds', () => {
+  it('reaches both feeds, since both are composed of the viewer saves and follows', () => {
+    // Read-your-writes across a navigation. The activity feed is included
+    // because resolveScopedActivity scopes it by the viewer's followed venue
+    // DIDs and decorates it with their saves — and because SocialActions seeds
+    // its star from the payload at mount, so a stale entry can't self-correct.
+    const client = new QueryClient()
+    const forYou = forYouQuery(VIEWER).queryKey
+    const activity = activityQuery(VIEWER).queryKey
+    client.setQueryData(forYou, payload)
+    client.setQueryData(activity, payload.activity)
+    expect(client.getQueryState(forYou)?.isInvalidated).toBe(false)
+    invalidateCuratedFeeds(client)
+    expect(client.getQueryState(forYou)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(activity)?.isInvalidated).toBe(true)
+  })
+
+  it('invalidates by prefix, so it needs no viewer to be passed in', () => {
+    // The save controls are rendered for whoever is signed in; making them
+    // pass a DID would be one more way to invalidate the wrong entry.
+    const client = new QueryClient()
+    client.setQueryData(forYouQuery(VIEWER).queryKey, payload)
+    client.setQueryData(forYouQuery(null).queryKey, payload)
+    invalidateCuratedFeeds(client)
+    expect(
+      client.getQueryState(forYouQuery(VIEWER).queryKey)?.isInvalidated,
+    ).toBe(true)
+    expect(
+      client.getQueryState(forYouQuery(null).queryKey)?.isInvalidated,
+    ).toBe(true)
+  })
+
+  it('survives a read that was already in flight when the write landed', async () => {
+    // The hazard the cancel exists for (VEN-845, same shape as
+    // patchViewerEventState): the in-flight read resolves with the pre-write
+    // payload and dispatches success, which clears the invalidation just set and
+    // restamps the entry as fresh — so the write would be missing from this feed
+    // for a whole window with nothing left to repair it.
+    const client = new QueryClient()
+    const { queryKey } = activityQuery(VIEWER)
+    client.setQueryData(queryKey, payload.activity)
+    const inFlight = client.fetchQuery({
+      queryKey,
+      queryFn: () =>
+        new Promise<ActivityPayload>((resolve) =>
+          setTimeout(() => resolve(payload.activity), 20),
+        ),
+    })
+    invalidateCuratedFeeds(client)
+    await inFlight.catch(() => undefined)
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true)
+  })
+
+  it('does not reject the loader of a feed being read for the first time', () => {
+    // The cancel only touches entries that hold something. query-core resolves a
+    // reverted cancel *to* the previous data and rethrows when there is none, so
+    // cancelling a first load would reject whatever awaits it: the route loader,
+    // for a viewer who saves an event and clicks straight through to a feed they
+    // hadn't opened yet. Neither feed route has an errorComponent.
+    const client = new QueryClient()
+    const inFlight = client.fetchQuery({
+      queryKey: forYouQuery(VIEWER).queryKey,
+      queryFn: () =>
+        new Promise<ForYouPayload>((resolve) =>
+          setTimeout(() => resolve(payload), 20),
+        ),
+    })
+    invalidateCuratedFeeds(client)
+    return expect(inFlight).resolves.toEqual(payload)
+  })
+
+  it('leaves the invalidated entry to be read through on the next navigation', async () => {
+    // The pairing the whole design rests on: invalidate without refetching, and
+    // the loader's fetchQuery reads through on arrival. ensureQueryData would
+    // hand back the pre-write payload instead and make the invalidation
+    // decorative.
+    let calls = 0
+    const client = new QueryClient()
+    const options = {
+      ...forYouQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload)
+      },
+    }
+    client.setQueryData(options.queryKey, payload)
+    invalidateCuratedFeeds(client)
+    expect(calls).toBe(0)
+    await client.fetchQuery(options)
+    expect(calls).toBe(1)
+  })
+
+  it('does not re-read the feed the viewer is looking at', () => {
+    // react-query's default here is refetchType 'active', which would make
+    // starring three items in the activity column run three whole fetchForYou
+    // reads — follow walk, appview fetches and all — while the viewer watches.
+    // The repair belongs on the next mount instead.
+    let calls = 0
+    const client = new QueryClient()
+    const options = {
+      ...forYouQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload)
+      },
+    }
+    client.setQueryData(options.queryKey, payload)
+    // A mounted route component, which is what makes the entry "active".
+    const observer = new QueryObserver(client, options)
+    const unsubscribe = observer.subscribe(() => {})
+    expect(calls).toBe(0)
+    invalidateCuratedFeeds(client)
+    expect(calls).toBe(0)
+    unsubscribe()
+  })
+})

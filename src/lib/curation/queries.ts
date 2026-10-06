@@ -1,0 +1,104 @@
+import { queryOptions } from '@tanstack/react-query'
+import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
+import { fetchForYou } from './functions'
+import type { QueryClient } from '@tanstack/react-query'
+import type { ForYouPayload } from './functions'
+
+// For You's whole payload — the personal feed and the activity column beside
+// it, which fetchForYou answers in one round trip.
+//
+// Through the shared query cache rather than straight out of the route
+// loader: "For You" is a permanent header tab, so with
+// `defaultPreload: 'intent'` every hover over it ran this read and threw the
+// answer away, and the click that followed paid for all of it again
+// (VEN-860). See activityQuery for what "all of it" means.
+//
+// Keyed by viewer, like viewerEventStateQuery: this is the viewer's own saves
+// and follows, and an entry that outlived a logout in the same tab would hand
+// the next person the previous one's personal feed. Signed out the page is a
+// hero beside the public activity column, which still has to be fetched.
+const FOR_YOU_QUERY_PREFIX = ['for-you'] as const
+
+// Matches the store's own refresh cadence, same as the event feed's: it
+// defers a re-read rather than preventing one, and the cached payload still
+// paints immediately while that re-read runs.
+const FOR_YOU_STALE_TIME = 30_000
+
+// The same two exclusions activityQuery documents (including what a zero window
+// costs under a fetchQuery loader), applied to both columns:
+// either one degrading means the page is telling the viewer it couldn't be
+// loaded, and a payload that disagrees with the header about who is looking
+// (session restore degraded to null) is a signed-out hero and an unscoped
+// activity column — which cached under a signed-in key would stick, because
+// the root loader never changes that key.
+function worthKeeping(
+  data: ForYouPayload | undefined,
+  viewerDid: string | null,
+): boolean {
+  if (data === undefined) return false
+  if (data.feed.degraded || data.activity.degraded) return false
+  // The DID, not just signed-in-ness, because this payload carries one: an
+  // account switched in another tab leaves the root match's session behind
+  // (staleTime Infinity, so it never re-reads), and the next read here answers
+  // for whoever the cookie is now. Cached under the stale key that would be one
+  // account's feed under the other's handle — and its calendar subscription
+  // URL, which is built from feed.did.
+  if ((data.feed.did ?? null) !== viewerDid) return false
+  return data.feed.signedIn === (viewerDid !== null)
+}
+
+export function forYouQuery(viewerDid: string | null) {
+  return queryOptions({
+    queryKey: [...FOR_YOU_QUERY_PREFIX, viewerDid ?? ''] as const,
+    queryFn: () => fetchForYou(),
+    staleTime: (query) =>
+      worthKeeping(query.state.data, viewerDid) ? FOR_YOU_STALE_TIME : 0,
+    // See activityQuery: a refocus is not a new visit, and re-reading this on
+    // every one would be the most expensive habit in the app.
+    refetchOnWindowFocus: false,
+  })
+}
+
+// What a confirmed save or follow has to reach. Both cached feeds are composed
+// out of exactly what these writes change: For You is "events you saved and
+// venues you follow", and the activity feed is scoped by the viewer's followed
+// venues (resolveScopedActivity's venueDids) with their saves as its stars.
+// Without this, saving an event and then opening either tab shows a feed that
+// doesn't know about it for the rest of the window — and the star can't
+// self-correct, because SocialActions seeds it from the payload at mount.
+//
+// `refetchType: 'none'`, which is not the default: an active entry would
+// otherwise re-read immediately, so starring three items in the activity
+// column would run three whole fetchForYou reads — follow walk, appview
+// fetches and all — while the viewer watches. Marking it invalid instead makes
+// this read-your-writes *on arrival*: the loaders are fetchQuery, so the next
+// navigation to either route reads through, and until then the page the viewer
+// is on keeps painting what it already has, with the control they clicked
+// already showing the new state locally.
+//
+// Cancel first, the way patchViewerEventState does (VEN-845). A read that
+// started before this write resolves afterwards and dispatches success, which
+// clears the invalidation this just set and restamps the entry as fresh — so
+// the write would be missing from the feed for a whole window with nothing left
+// to repair it. Only entries that already hold something, though: query-core
+// resolves a reverted cancel *to* the previous data and rethrows when there is
+// none, so cancelling a first load would reject the route loader awaiting it,
+// and neither feed route has an errorComponent. A read that cold can't be
+// cancelled, which leaves exactly one narrow window — a first load that started
+// before the write and lands after it holds a pre-write payload as fresh — with
+// the same 30s bound as everything else here.
+//
+// By prefix, because the controls that call this are rendered for whoever is
+// signed in, and making them pass a DID would be one more way to invalidate
+// the wrong entry. At most one viewer's entries plus the signed-out one exist
+// in a session, and for those the cancel costs a re-read they were about to be
+// told to do anyway.
+export function invalidateCuratedFeeds(queryClient: QueryClient): void {
+  for (const queryKey of [FOR_YOU_QUERY_PREFIX, ACTIVITY_QUERY_PREFIX]) {
+    void queryClient.cancelQueries({
+      queryKey,
+      predicate: (query) => query.state.data !== undefined,
+    })
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
+  }
+}

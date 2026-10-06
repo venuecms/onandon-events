@@ -12,8 +12,10 @@ import {
   LocateFixedIcon,
   UserPlusIcon,
 } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
+import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
 import { geoFilterPatch } from '#/lib/events/filter'
 import {
@@ -441,6 +443,7 @@ function StarterPackCard({
   // Following without re-fetching the payload.
   onFollowed: (dids: string[]) => void
 }) {
+  const queryClient = useQueryClient()
   // One linear mutation lifecycle; "done" is additionally derived from the
   // shared followed-set so an overlapping pack's follow can flip this card
   // to Following without it being clicked.
@@ -464,6 +467,11 @@ function StarterPackCard({
         dropped: pack.venues.length - res.followedDids.length,
       })
       onFollowed(res.followedDids)
+      // Finishing onboarding lands straight on For You, so the entry a viewer
+      // who had already opened that tab is holding — "Nothing here yet", from
+      // before they followed anything — has to be marked for the read-through
+      // that navigation performs (VEN-860).
+      invalidateCuratedFeeds(queryClient)
     } catch {
       setState({ k: 'error' })
     } finally {

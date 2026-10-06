@@ -10,23 +10,32 @@ import { safeHref } from '#/lib/url'
 import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
 import type { VenuePresence } from '#/lib/venues/types'
 
-// The one follow toggle, used by the venue page directly and composed into
-// CurationButtons on the event page. Like RsvpButtons, state flips only
-// after the server confirms, so a failed PDS write can't leave phantom
-// follow state. `hint` is the signed-out helper text; pass null when the
-// surrounding component renders its own.
-export function FollowVenueButton({
+// The one follow toggle, used by the venue page (through FollowVenueButton
+// below) and composed into CurationButtons on the event page. Like
+// RsvpButtons, state flips only after the server confirms, so a failed PDS
+// write can't leave phantom follow state.
+//
+// Controlled, because the two callers learn `following` at different times:
+// the venue page has it in its loader data, while the event page's copy
+// arrives after mount from the per-viewer query (VEN-861) — `unresolved`
+// covers that gap, since a toggle that doesn't know the current value would
+// re-follow a venue the viewer already follows. `hint` is the signed-out
+// helper text; pass null when the surrounding component renders its own.
+export function FollowVenueControl({
   did,
   signedIn,
-  initialFollowing,
+  following,
+  onFollowingChange,
+  unresolved = false,
   hint = 'Sign in to follow this venue',
 }: {
   did: string
   signedIn: boolean
-  initialFollowing: boolean
+  following: boolean
+  onFollowingChange: (next: boolean) => void
+  unresolved?: boolean
   hint?: string | null
 }) {
-  const [following, setFollowing] = useState(initialFollowing)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -37,7 +46,7 @@ export function FollowVenueButton({
       const result = await submitFollow({
         data: { did, following: !following },
       })
-      setFollowing(result.following)
+      onFollowingChange(result.following)
     } catch {
       setError('Could not update your followed venues. Try again.')
     } finally {
@@ -51,7 +60,7 @@ export function FollowVenueButton({
         <Button
           size="sm"
           variant={following ? 'default' : 'outline'}
-          disabled={!signedIn || pending}
+          disabled={!signedIn || unresolved || pending}
           aria-pressed={following}
           onClick={toggleFollow}
         >
@@ -64,6 +73,33 @@ export function FollowVenueButton({
       </div>
       {error ? <span className="text-sm text-destructive">{error}</span> : null}
     </div>
+  )
+}
+
+// The venue page's follow toggle: its `following` comes from the route
+// loader, so this owns the confirmed value afterwards. Key it by DID — the
+// router reuses the component across param-only navigations, and one
+// venue's follow state must not carry onto another's page.
+export function FollowVenueButton({
+  did,
+  signedIn,
+  initialFollowing,
+  hint,
+}: {
+  did: string
+  signedIn: boolean
+  initialFollowing: boolean
+  hint?: string | null
+}) {
+  const [following, setFollowing] = useState(initialFollowing)
+  return (
+    <FollowVenueControl
+      did={did}
+      signedIn={signedIn}
+      following={following}
+      onFollowingChange={setFollowing}
+      hint={hint}
+    />
   )
 }
 

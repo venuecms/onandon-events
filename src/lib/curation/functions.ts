@@ -11,7 +11,7 @@ import { fetchPostStats } from '#/lib/posts/appview'
 import { getSession } from '#/lib/auth/session'
 import { isObject } from '#/lib/utils'
 import { ensureFresh } from '#/lib/events/jetstream'
-import { lookupEvent, toEventRef } from '#/lib/events/lookup'
+import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
   loadEventsByDids,
@@ -22,8 +22,6 @@ import { isKnownVenue } from '#/lib/venues/presence'
 import { degradedActivity } from '#/lib/activity/types'
 import type { ActivityPayload } from '#/lib/activity/types'
 import {
-  isEventSaved,
-  isVenueFollowed,
   listSavedUris,
   saveEvent,
   setVenueFollowed,
@@ -31,7 +29,6 @@ import {
 } from './curation'
 import { composeFeed, savedCandidateUris } from './feed'
 import type { FeedEvent } from './feed'
-import type { ViewerCurationState } from './types'
 
 export type SaveInput = { did: string; rkey: string; saved: boolean }
 export type FollowInput = { did: string; following: boolean }
@@ -55,25 +52,9 @@ export function toFollowInput(data: unknown): FollowInput {
   return { did, following: data.following }
 }
 
-export const fetchViewerCuration = createServerFn({ method: 'GET' })
-  .validator(toEventRef)
-  .handler(async ({ data }): Promise<ViewerCurationState> => {
-    const session = await getSession()
-    if (!session) return { signedIn: false, saved: false, following: false }
-    try {
-      // No store lookup: bookmarks are matched by (did, rkey) and the follow
-      // subject is the publishing repo's did, both already in the ref.
-      const [saved, following] = await Promise.all([
-        isEventSaved(session, data.did, data.rkey),
-        isVenueFollowed(session, data.did),
-      ])
-      return { signedIn: true, saved, following }
-    } catch {
-      // Curation state is decoration on a public page; a failing PDS must
-      // not take the event page down with it.
-      return { signedIn: true, saved: false, following: false }
-    }
-  })
+// Reading the viewer's curation of one event lives in
+// fetchViewerEventState: it shares a session restore with the RSVP read, and
+// the event page fetches both off the navigation's critical path (VEN-861).
 
 export const submitSave = createServerFn({ method: 'POST' })
   .validator(toSaveInput)

@@ -38,7 +38,10 @@ export function SocialActions({
   initialSaved: boolean
   post?: ActivityPost
 }) {
-  const save = useSaveToggle(did, rkey, initialSaved)
+  // The feed payload carries the saved flag for every row, so this row owns
+  // its confirmed value; the hook only reports writes back.
+  const [saved, setSaved] = useState(initialSaved)
+  const save = useSaveToggle(did, rkey, saved, setSaved)
   const [shared, setShared] = useState(false)
 
   async function share() {
@@ -72,19 +75,16 @@ export function SocialActions({
         type="button"
         className={cn(
           ACTION_CLASS,
-          save.saved ? 'text-yellow-400 hover:text-yellow-300' : IDLE_CLASS,
-          (!signedIn || save.pending) && !save.saved && 'opacity-60',
+          saved ? 'text-yellow-400 hover:text-yellow-300' : IDLE_CLASS,
+          (!signedIn || save.pending) && !saved && 'opacity-60',
         )}
         disabled={!signedIn || save.pending}
         onClick={save.toggle}
-        aria-pressed={save.saved}
-        title={signedIn ? (save.saved ? 'Saved' : 'Save') : 'Sign in to save'}
-        aria-label={save.saved ? 'Remove from saved events' : 'Save event'}
+        aria-pressed={saved}
+        title={signedIn ? (saved ? 'Saved' : 'Save') : 'Sign in to save'}
+        aria-label={saved ? 'Remove from saved events' : 'Save event'}
       >
-        <Star
-          className={cn('size-4', save.saved && 'fill-current')}
-          aria-hidden
-        />
+        <Star className={cn('size-4', saved && 'fill-current')} aria-hidden />
       </button>
       {post ? (
         <>

@@ -1,19 +1,26 @@
-//! Jetstream ingestion: replays `community.lexicon.calendar.event` commits
-//! from the ATProto jetstream into the store. Ported from the TS app's
-//! `lib/events/jetstream.ts`. The replay cursor lives in this app's own
-//! keyspace (see store.rs) — the TS app replays more collections (extras
-//! sidecar, venue profiles, RSVPs) off its cursor, so the two must not share
-//! one until this port ingests the same set (cutover issue).
+//! Jetstream ingestion: replays calendar-event and extras-sidecar commits
+//! from the ATProto jetstream into the store, then runs relay discovery and
+//! the listRecords backfill (see discovery.rs / backfill.rs) — the same
+//! replay + discovery + backfill pipeline as the TS app's
+//! `lib/events/jetstream.ts` and contrail/atmo-events. The replay cursor
+//! lives in this app's own keyspace (see store.rs) — the TS app replays more
+//! collections (venue profiles, RSVPs) off its cursor, so the two must not
+//! share one until this port ingests the same set (cutover issue).
 
+use crate::backfill::EXTRAS_COLLECTION;
+use crate::backfill::{SweepStats, backfill_due_repos, extras_target, http_fetcher, to_artists};
+use crate::discovery::discover_repos_if_due;
 use crate::store::{
-    delete_event, env_u64, event_time_ms, get_meta, ingest_cutoff_ms, load_all_events,
-    load_events_by_tag, normalize_tags, set_meta, trim_store, upsert_event, DAY_MS,
+    DAY_MS, add_known_repos, delete_event, delete_extras, env_u64, event_time_ms, get_meta,
+    ingest_cutoff_ms, load_all_events, load_events_by_tag, normalize_tags, set_meta, trim_store,
+    upsert_event, upsert_extras,
 };
 use crate::types::{EventImage, EventLocation, EventMode, EventSource, EventUri, VenueEvent};
 use anyhow::Result;
 use chrono::Utc;
 use futures_util::StreamExt;
 use serde_json::Value;
+use std::collections::BTreeSet;
 use tokio::sync::Mutex;
 use tokio::time::{Duration, Instant};
 use tokio_tungstenite::connect_async;
@@ -25,7 +32,7 @@ pub const SMOKESIGNAL_COLLECTION: &str = "events.smokesignal.calendar.event";
 /// The lexicon collections that count as calendar events, like the TS
 /// eventCollections(): JETSTREAM_COLLECTIONS (comma-separated) or the
 /// default pair.
-fn event_collections() -> Vec<String> {
+pub(crate) fn event_collections() -> Vec<String> {
     let parsed: Vec<String> = std::env::var("JETSTREAM_COLLECTIONS")
         .ok()
         .map(|raw| {
@@ -209,7 +216,7 @@ fn to_image(value: &Value) -> Option<EventImage> {
 
 /// A jetstream commit record coerced into a `VenueEvent`, or `None` when the
 /// record lacks the required name/createdAt. Artists stay `None` here — they
-/// come from the extras sidecar, which this port does not ingest yet.
+/// come from the extras sidecar, joined onto events at read time (store.rs).
 pub fn to_event(
     collection: &str,
     did: &str,
@@ -237,7 +244,10 @@ pub fn to_event(
             .and_then(Value::as_str)
             .and_then(EventMode::parse_lexicon),
         status: opt_str(record, "status"),
-        locations: record.get("locations").map(to_locations).unwrap_or_default(),
+        locations: record
+            .get("locations")
+            .map(to_locations)
+            .unwrap_or_default(),
         uris: record.get("uris").map(to_uris).unwrap_or_default(),
         tags: record.get("tags").map(to_tags).unwrap_or_default(),
         image: record.get("media").and_then(to_image),
@@ -255,6 +265,7 @@ async fn handle_message(
     collections: &[String],
     latest_time_us: &mut i64,
     cutoff_ms: i64,
+    seen_repos: &mut BTreeSet<String>,
 ) {
     let Ok(msg) = serde_json::from_str::<Value>(text) else {
         return;
@@ -275,7 +286,8 @@ async fn handle_message(
     let Some(collection) = commit.get("collection").and_then(Value::as_str) else {
         return;
     };
-    if !collections.iter().any(|c| c == collection) {
+    let is_extras = collection == EXTRAS_COLLECTION;
+    if !is_extras && !collections.iter().any(|c| c == collection) {
         return;
     }
     let (Some(did), Some(rkey)) = (
@@ -284,8 +296,37 @@ async fn handle_message(
     ) else {
         return;
     };
-    let uri = format!("at://{did}/{collection}/{rkey}");
+    // Remember the repo so later sweeps backfill its full history directly
+    // via listRecords — the firehose only carries this commit once, but the
+    // repo keeps publishing.
+    seen_repos.insert(did.to_owned());
     let operation = commit.get("operation").and_then(Value::as_str);
+
+    if is_extras {
+        // Sidecar record carrying artists for a calendar event, keyed by
+        // (did, rkey) — the `event` strong ref's pair when present, else the
+        // sidecar's own — so a commit maps to one store key with no store
+        // read. The firehose gives no ordering guarantee between a sidecar
+        // and its event; the read-time join picks the key up whenever the
+        // event lands. Deletes have no record body, so they resolve to the
+        // same same-rkey home a ref-less upsert used.
+        let record = commit.get("record").unwrap_or(&Value::Null);
+        let Some(target) = extras_target(did, rkey, record) else {
+            return;
+        };
+        match operation {
+            Some("delete") => {
+                let _ = delete_extras(&target).await;
+            }
+            Some("create") | Some("update") => {
+                let _ = upsert_extras(&target, &to_artists(record.get("artists"))).await;
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    let uri = format!("at://{did}/{collection}/{rkey}");
     match operation {
         Some("delete") => {
             let _ = delete_event(&uri).await;
@@ -318,15 +359,31 @@ fn clamp_cursor_ms(stored: Option<i64>, now_ms: i64) -> i64 {
     stored.unwrap_or(default).clamp(floor, now_ms)
 }
 
+/// Resume overlap: re-read this long before the stored cursor, like
+/// contrail's jetstream source (10s default). Jetstream's time_us ordering is
+/// only approximate around a reconnect, and upserts are idempotent, so
+/// re-reading a short window is cheap insurance against a dropped boundary
+/// event; the monotonic cursor update means the overlap never rewinds state.
+fn overlap_ms() -> u64 {
+    env_u64("JETSTREAM_OVERLAP_MS", 10_000)
+}
+
 async fn run_replay() -> Result<()> {
     let now_ms = Utc::now().timestamp_millis();
     let stored = get_meta("lastReplayEnd")
         .await?
         .and_then(|raw| raw.parse::<i64>().ok());
-    let cursor_us = clamp_cursor_ms(stored, now_ms) * 1000;
+    let cursor_us = (clamp_cursor_ms(stored, now_ms) - overlap_ms() as i64).max(0) * 1000;
     let collections = event_collections();
+    // The extras sidecar rides along on the subscription so live artist
+    // edits land between backfill sweeps; it is not an event collection
+    // (handle_message dispatches it separately). Filtered first so an
+    // operator listing it in JETSTREAM_COLLECTIONS doesn't double the param.
     let wanted: Vec<String> = collections
         .iter()
+        .map(String::as_str)
+        .filter(|c| *c != EXTRAS_COLLECTION)
+        .chain([EXTRAS_COLLECTION])
         .map(|c| format!("wantedCollections={c}"))
         .collect();
     let url = format!(
@@ -338,6 +395,7 @@ async fn run_replay() -> Result<()> {
 
     let mut latest_time_us: i64 = 0;
     let mut record_cursor = true;
+    let mut seen_repos: BTreeSet<String> = BTreeSet::new();
 
     match connect_async(&url).await {
         Ok((ws, _)) => {
@@ -359,7 +417,14 @@ async fn run_replay() -> Result<()> {
                         break;
                     }
                     Ok(Some(Ok(Message::Text(text)))) => {
-                        handle_message(&text, &collections, &mut latest_time_us, cutoff_ms).await;
+                        handle_message(
+                            &text,
+                            &collections,
+                            &mut latest_time_us,
+                            cutoff_ms,
+                            &mut seen_repos,
+                        )
+                        .await;
                     }
                     Ok(Some(Ok(_))) => {}
                 }
@@ -368,6 +433,13 @@ async fn run_replay() -> Result<()> {
         Err(_) => {
             record_cursor = false;
         }
+    }
+
+    // Repos observed on the stream join the known-repo set so the backfill
+    // sweep recovers their full history; one batched write per replay.
+    if !seen_repos.is_empty() {
+        let dids: Vec<String> = seen_repos.into_iter().collect();
+        let _ = add_known_repos(&dids).await;
     }
 
     if record_cursor {
@@ -379,11 +451,48 @@ async fn run_replay() -> Result<()> {
         if latest_time_us > 0 {
             set_meta("lastReplayEnd", &(latest_time_us / 1000).to_string()).await?;
         }
-        set_meta("lastRefreshedAt", &Utc::now().timestamp_millis().to_string()).await?;
+        set_meta(
+            "lastRefreshedAt",
+            &Utc::now().timestamp_millis().to_string(),
+        )
+        .await?;
     }
 
-    let _ = trim_store(Utc::now().timestamp_millis()).await;
     Ok(())
+}
+
+/// The outcome of the backfill legs of a pipeline run, for cron diagnostics.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct PipelineStats {
+    /// DIDs the relay sweep saw (None when discovery wasn't due this run).
+    pub discovered: Option<usize>,
+    pub discovery_failed: bool,
+    pub backfill: SweepStats,
+}
+
+/// The ingest pipeline, mirroring the TS forceReplay stages: jetstream
+/// replay first (tracks the live edge and discovers repos), then — on `full`
+/// runs only — relay discovery on its own cadence and the listRecords
+/// backfill of due repos, then the trim. The order is load-bearing: the trim
+/// must land after the walks so nothing admitted this run outlives its
+/// horizon check. The heavy legs are cron-only — they crawl third-party
+/// hosts for minutes, which a page-view-spawned task must never do (like
+/// the TS app, where ensureFresh leaves the sweep to the cron pipeline).
+async fn run_pipeline(full: bool) -> Result<PipelineStats> {
+    let replay = run_replay().await;
+    let mut stats = PipelineStats::default();
+    if full {
+        let fetch = http_fetcher();
+        if let Some(result) = discover_repos_if_due(&fetch, Utc::now().timestamp_millis()).await {
+            stats.discovered = Some(result.discovered);
+            stats.discovery_failed = result.failed;
+        }
+        stats.backfill = backfill_due_repos(Utc::now().timestamp_millis()).await;
+    }
+    let _ = trim_store(Utc::now().timestamp_millis()).await;
+    // A replay failure still surfaces after the recovery legs ran: the
+    // backfill is exactly what papers over a lost replay window.
+    replay.map(|()| stats)
 }
 
 fn replay_lock() -> &'static Mutex<()> {
@@ -398,17 +507,20 @@ async fn last_refreshed_ms() -> i64 {
     }
 }
 
-/// One replay at a time; a non-forced replay that lost the race to a
-/// just-finished one skips instead of re-running the same window.
-async fn replay(force: bool) -> Result<()> {
+/// One ingest at a time; a non-forced run that lost the race to a
+/// just-finished one skips instead of re-running the same window. Forced
+/// (cron) runs execute the full pipeline; page-triggered refreshes only pay
+/// the bounded jetstream catch-up + trim — never the network-wide crawl.
+async fn replay(force: bool) -> Result<Option<PipelineStats>> {
     let _guard = replay_lock().lock().await;
     if !force {
         let age = Utc::now().timestamp_millis() - last_refreshed_ms().await;
         if age >= 0 && (age as u64) < refresh_ms() {
-            return Ok(());
+            return Ok(None);
         }
+        return run_pipeline(false).await.map(|_| None);
     }
-    run_replay().await
+    run_pipeline(true).await.map(Some)
 }
 
 /// Keep the store warm without ever hanging a request on a full replay
@@ -475,11 +587,12 @@ pub struct ReplayStats {
     pub ran_ms: i64,
     pub cursor_ms: Option<i64>,
     pub event_count: usize,
+    pub pipeline: PipelineStats,
 }
 
 pub async fn force_replay() -> Result<ReplayStats> {
     let started = Utc::now().timestamp_millis();
-    replay(true).await?;
+    let pipeline = replay(true).await?.unwrap_or_default();
     let cursor_ms = get_meta("lastReplayEnd")
         .await?
         .and_then(|v| v.parse().ok());
@@ -488,6 +601,7 @@ pub async fn force_replay() -> Result<ReplayStats> {
         ran_ms: Utc::now().timestamp_millis() - started,
         cursor_ms,
         event_count,
+        pipeline,
     })
 }
 
@@ -581,6 +695,89 @@ mod tests {
         let img = e.image.expect("image");
         assert_eq!(img.cid, "bafy2");
         assert_eq!((img.width, img.height), (Some(100), Some(50)));
+    }
+
+    #[tokio::test]
+    async fn handle_message_ingests_extras_commits_and_remembers_repos() {
+        let did = "did:plc:js-extras";
+        let collections = event_collections();
+        let mut latest = 0i64;
+        let mut repos = BTreeSet::new();
+
+        // Event create, then a sidecar for it, then the sidecar's delete.
+        let event_msg = json!({
+            "time_us": 10,
+            "kind": "commit",
+            "did": did,
+            "commit": {
+                "collection": COLLECTION,
+                "rkey": "rk1",
+                "operation": "create",
+                "record": {"name": "Show", "createdAt": "2026-10-01T00:00:00Z",
+                            "startsAt": "2099-01-01T00:00:00Z"}
+            }
+        });
+        handle_message(
+            &event_msg.to_string(),
+            &collections,
+            &mut latest,
+            0,
+            &mut repos,
+        )
+        .await;
+        let extras_msg = json!({
+            "time_us": 11,
+            "kind": "commit",
+            "did": did,
+            "commit": {
+                "collection": crate::backfill::EXTRAS_COLLECTION,
+                "rkey": "rk1",
+                "operation": "create",
+                "record": {"artists": [{"name": "Ellen Arkbro"}]}
+            }
+        });
+        handle_message(
+            &extras_msg.to_string(),
+            &collections,
+            &mut latest,
+            0,
+            &mut repos,
+        )
+        .await;
+        assert!(repos.contains(did));
+        assert_eq!(latest, 11);
+
+        let events = crate::store::load_all_events().await.unwrap();
+        let ev = events.iter().find(|e| e.did == did).expect("event indexed");
+        assert_eq!(
+            ev.artists
+                .as_ref()
+                .and_then(|a| a.first())
+                .map(|a| a.name.as_str()),
+            Some("Ellen Arkbro")
+        );
+
+        let delete_msg = json!({
+            "time_us": 12,
+            "kind": "commit",
+            "did": did,
+            "commit": {
+                "collection": crate::backfill::EXTRAS_COLLECTION,
+                "rkey": "rk1",
+                "operation": "delete"
+            }
+        });
+        handle_message(
+            &delete_msg.to_string(),
+            &collections,
+            &mut latest,
+            0,
+            &mut repos,
+        )
+        .await;
+        let events = crate::store::load_all_events().await.unwrap();
+        let ev = events.iter().find(|e| e.did == did).expect("event stays");
+        assert!(ev.artists.is_none());
     }
 
     #[test]

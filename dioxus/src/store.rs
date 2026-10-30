@@ -6,11 +6,12 @@
 //! this port does not yet write, so pointing both apps at one prefix would
 //! corrupt those indexes; sharing a keyspace is deferred to the cutover issue.
 
-use crate::types::VenueEvent;
+use crate::types::{EventArtist, VenueEvent};
 use anyhow::Result;
 use chrono::DateTime;
-use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
+use redis::aio::ConnectionManager;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, OnceLock};
 use tokio::sync::OnceCell;
@@ -64,6 +65,62 @@ fn meta_key() -> String {
     format!("{}:meta", key_prefix())
 }
 
+fn repos_key() -> String {
+    format!("{}:repos", key_prefix())
+}
+
+fn repo_state_key() -> String {
+    format!("{}:repo-state", key_prefix())
+}
+
+fn repo_synced_key() -> String {
+    format!("{}:repo-synced", key_prefix())
+}
+
+/// Extras are keyed by the *event's* (did, rkey) — the sidecar's strong-ref
+/// target — so the read-time join needs no index: an event row's own pair is
+/// its extras key. Mirrors the TS `extrasKey` (VEN-847).
+fn extras_key(did: &str, rkey: &str) -> String {
+    format!("{}:extras:{did}:{rkey}", key_prefix())
+}
+
+fn extras_id(did: &str, rkey: &str) -> String {
+    format!("{did}:{rkey}")
+}
+
+/// Cached DID→PDS resolution and the last fully-walked repo rev, like the TS
+/// RepoState. Stored as a JSON field per DID in one hash.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pds: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pds_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
+}
+
+/// The (did, rkey) pair an extras sidecar applies to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtrasTarget {
+    pub did: String,
+    pub rkey: String,
+}
+
+/// The other event-collection URIs that share this (did, rkey). Extras are
+/// keyed collection-blind, so a sidecar may still belong to a same-rkey twin
+/// (e.g. an event dual-published under community.lexicon and smokesignal)
+/// after one copy is deleted — reclaiming it then would strip the survivor's
+/// artists. Mirrors the TS store's indexed-twin probe.
+fn twin_uris(did: &str, rkey: &str, deleted_uri: &str) -> Vec<String> {
+    crate::jetstream::event_collections()
+        .iter()
+        .map(|c| format!("at://{did}/{c}/{rkey}"))
+        .filter(|u| u != deleted_uri)
+        .collect()
+}
+
 pub use crate::text::normalize_tags;
 
 /// Lenient like the TS app's Date.parse: full RFC3339, offset-less
@@ -81,11 +138,7 @@ pub(crate) fn instant_ms(iso: &str) -> Option<i64> {
         }
     }
     if let Ok(date) = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-        return Some(
-            date.and_hms_opt(0, 0, 0)?
-                .and_utc()
-                .timestamp_millis(),
-        );
+        return Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis());
     }
     None
 }
@@ -120,6 +173,10 @@ pub(crate) struct MemoryStore {
     by_uri: BTreeMap<String, VenueEvent>,
     tag_index: BTreeMap<String, BTreeSet<String>>,
     meta: BTreeMap<String, String>,
+    repos: BTreeSet<String>,
+    repo_states: BTreeMap<String, RepoState>,
+    sync_times: BTreeMap<String, i64>,
+    extras: BTreeMap<String, Vec<EventArtist>>,
 }
 
 impl MemoryStore {
@@ -147,6 +204,17 @@ impl MemoryStore {
                     set.remove(uri);
                 }
             }
+            // Extras keys are only ever reclaimed alongside their indexed
+            // event (the backfill's orphan-guard relies on this invariant) —
+            // and only when no same-rkey twin in another event collection
+            // still overlays the sidecar.
+            let twin_indexed = twin_uris(&existing.did, &existing.rkey, uri)
+                .iter()
+                .any(|u| self.by_uri.contains_key(u));
+            if !twin_indexed {
+                self.extras
+                    .remove(&extras_id(&existing.did, &existing.rkey));
+            }
         }
     }
 
@@ -173,6 +241,14 @@ impl MemoryStore {
         for uri in drop {
             self.delete(&uri);
         }
+    }
+
+    pub(crate) fn overlay(&self, event: VenueEvent) -> VenueEvent {
+        let sidecar = self
+            .extras
+            .get(&extras_id(&event.did, &event.rkey))
+            .cloned();
+        overlay_artists(event, sidecar)
     }
 
     pub(crate) fn trim_aged(&mut self, cutoff_ms: i64) {
@@ -268,9 +344,36 @@ pub async fn delete_event(uri: &str) -> Result<()> {
         for t in &prev.tags {
             pipe.srem(tag_key(t), uri).ignore();
         }
+        // Reclaim the sidecar with its event (see MemoryStore::delete),
+        // unless a same-rkey twin in another event collection still owns it.
+        if !twin_indexed(&mut redis, &prev.did, &prev.rkey, uri, &BTreeSet::new()).await? {
+            pipe.del(extras_key(&prev.did, &prev.rkey)).ignore();
+        }
     }
     pipe.query_async::<()>(&mut redis).await?;
     Ok(())
+}
+
+/// Whether any same-rkey event in another collection is still indexed (see
+/// twin_uris). `excluded` holds URIs being removed in the same batch — those
+/// don't count as survivors.
+async fn twin_indexed(
+    redis: &mut ConnectionManager,
+    did: &str,
+    rkey: &str,
+    deleted_uri: &str,
+    excluded: &BTreeSet<&String>,
+) -> Result<bool> {
+    let keys: Vec<String> = twin_uris(did, rkey, deleted_uri)
+        .into_iter()
+        .filter(|u| !excluded.contains(u))
+        .map(|u| event_key(&u))
+        .collect();
+    if keys.is_empty() {
+        return Ok(false);
+    }
+    let found: i64 = redis.exists(&keys).await?;
+    Ok(found > 0)
 }
 
 /// MGET event payloads for a uri list, skipping missing/unparseable blobs.
@@ -294,6 +397,34 @@ async fn remove_uris(redis: &mut ConnectionManager, stale: &[String]) -> Result<
         return Ok(());
     }
     let events = fetch_by_uris(redis, stale).await?;
+    let batch: BTreeSet<&String> = stale.iter().collect();
+
+    // One batched existence probe for every twin candidate in the whole
+    // batch (a per-event round trip would make large trims O(N) in redis
+    // RTTs). A twin being removed in this same batch doesn't keep the
+    // sidecar alive; only a surviving one does (see twin_uris).
+    let mut candidates: BTreeSet<String> = BTreeSet::new();
+    for (uri, event) in stale.iter().zip(events.iter()) {
+        if let Some(ev) = event {
+            candidates.extend(
+                twin_uris(&ev.did, &ev.rkey, uri)
+                    .into_iter()
+                    .filter(|u| !batch.contains(u)),
+            );
+        }
+    }
+    let candidates: Vec<String> = candidates.into_iter().collect();
+    let mut surviving: BTreeSet<&String> = BTreeSet::new();
+    if !candidates.is_empty() {
+        let keys: Vec<String> = candidates.iter().map(|u| event_key(u)).collect();
+        let values: Vec<Option<String>> = redis.mget(&keys).await?;
+        for (uri, value) in candidates.iter().zip(values) {
+            if value.is_some() {
+                surviving.insert(uri);
+            }
+        }
+    }
+
     let mut pipe = redis::pipe();
     for (uri, event) in stale.iter().zip(events) {
         pipe.del(event_key(uri)).ignore();
@@ -301,6 +432,12 @@ async fn remove_uris(redis: &mut ConnectionManager, stale: &[String]) -> Result<
         if let Some(ev) = event {
             for t in &ev.tags {
                 pipe.srem(tag_key(t), uri).ignore();
+            }
+            let survivor = twin_uris(&ev.did, &ev.rkey, uri)
+                .iter()
+                .any(|u| surviving.contains(u));
+            if !survivor {
+                pipe.del(extras_key(&ev.did, &ev.rkey)).ignore();
             }
         }
     }
@@ -342,13 +479,47 @@ pub async fn count_events() -> Result<usize> {
     Ok(size)
 }
 
+/// Read-time join: overlay sidecar artists onto events without mutating the
+/// stored records. A present sidecar wins (it is the artists' only source of
+/// truth); an absent one keeps whatever the event already carried. Mirrors
+/// the TS `withExtrasArtists`.
+fn overlay_artists(event: VenueEvent, sidecar: Option<Vec<EventArtist>>) -> VenueEvent {
+    match sidecar {
+        Some(artists) if !artists.is_empty() => VenueEvent {
+            artists: Some(artists),
+            ..event
+        },
+        _ => event,
+    }
+}
+
+async fn overlay_extras(
+    redis: &mut ConnectionManager,
+    events: Vec<VenueEvent>,
+) -> Result<Vec<VenueEvent>> {
+    if events.is_empty() {
+        return Ok(events);
+    }
+    let keys: Vec<String> = events.iter().map(|e| extras_key(&e.did, &e.rkey)).collect();
+    let values: Vec<Option<String>> = redis.mget(&keys).await?;
+    Ok(events
+        .into_iter()
+        .zip(values)
+        .map(|(e, raw)| {
+            let sidecar = raw.as_deref().and_then(|r| serde_json::from_str(r).ok());
+            overlay_artists(e, sidecar)
+        })
+        .collect())
+}
+
 pub async fn load_all_events() -> Result<Vec<VenueEvent>> {
     let Some(mut redis) = get_client().await? else {
-        return Ok(mem_lock().load_all());
+        let m = mem_lock();
+        return Ok(m.load_all().into_iter().map(|e| m.overlay(e)).collect());
     };
     let uris: Vec<String> = redis.zrevrange(order_key(), 0, -1).await?;
     let events = fetch_by_uris(&mut redis, &uris).await?;
-    Ok(events.into_iter().flatten().collect())
+    overlay_extras(&mut redis, events.into_iter().flatten().collect()).await
 }
 
 pub async fn load_events_by_tag(tag: &str) -> Result<Vec<VenueEvent>> {
@@ -357,11 +528,12 @@ pub async fn load_events_by_tag(tag: &str) -> Result<Vec<VenueEvent>> {
         return Ok(vec![]);
     }
     let Some(mut redis) = get_client().await? else {
-        return Ok(mem_lock().by_tag(t));
+        let m = mem_lock();
+        return Ok(m.by_tag(t).into_iter().map(|e| m.overlay(e)).collect());
     };
     let uris: Vec<String> = redis.smembers(tag_key(t)).await?;
     let events = fetch_by_uris(&mut redis, &uris).await?;
-    Ok(events.into_iter().flatten().collect())
+    overlay_extras(&mut redis, events.into_iter().flatten().collect()).await
 }
 
 pub async fn set_meta(field: &str, value: &str) -> Result<()> {
@@ -379,6 +551,119 @@ pub async fn get_meta(field: &str) -> Result<Option<String>> {
     };
     let v: Option<String> = redis.hget(meta_key(), field).await?;
     Ok(v)
+}
+
+// ---------------------------------------------------------------------------
+// Known repos, repo state, sync stamps (backfill bookkeeping)
+// ---------------------------------------------------------------------------
+
+/// Register DIDs as known publishers; one batched SADD, idempotent.
+pub async fn add_known_repos(dids: &[String]) -> Result<()> {
+    let dids: Vec<&String> = dids.iter().filter(|d| !d.trim().is_empty()).collect();
+    if dids.is_empty() {
+        return Ok(());
+    }
+    let Some(mut redis) = get_client().await? else {
+        let mut m = mem_lock();
+        for d in dids {
+            m.repos.insert(d.clone());
+        }
+        return Ok(());
+    };
+    redis.sadd::<_, _, ()>(repos_key(), &dids).await?;
+    Ok(())
+}
+
+pub async fn get_known_repos() -> Result<Vec<String>> {
+    let Some(mut redis) = get_client().await? else {
+        return Ok(mem_lock().repos.iter().cloned().collect());
+    };
+    let repos: Vec<String> = redis.smembers(repos_key()).await?;
+    Ok(repos)
+}
+
+pub async fn get_repo_state(did: &str) -> Result<RepoState> {
+    let Some(mut redis) = get_client().await? else {
+        return Ok(mem_lock().repo_states.get(did).cloned().unwrap_or_default());
+    };
+    let raw: Option<String> = redis.hget(repo_state_key(), did).await?;
+    Ok(raw
+        .as_deref()
+        .and_then(|r| serde_json::from_str(r).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_repo_state(did: &str, state: &RepoState) -> Result<()> {
+    let Some(mut redis) = get_client().await? else {
+        mem_lock().repo_states.insert(did.to_owned(), state.clone());
+        return Ok(());
+    };
+    redis
+        .hset::<_, _, _, ()>(repo_state_key(), did, serde_json::to_string(state)?)
+        .await?;
+    Ok(())
+}
+
+/// Last sweep stamp per DID (ms since epoch); drives the due-selection.
+pub async fn get_repo_sync_times() -> Result<BTreeMap<String, i64>> {
+    let Some(mut redis) = get_client().await? else {
+        return Ok(mem_lock().sync_times.clone());
+    };
+    let raw: BTreeMap<String, String> = redis.hgetall(repo_synced_key()).await?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|(k, v)| v.parse().ok().map(|ms| (k, ms)))
+        .collect())
+}
+
+pub async fn mark_repo_synced(did: &str, at_ms: i64) -> Result<()> {
+    let Some(mut redis) = get_client().await? else {
+        mem_lock().sync_times.insert(did.to_owned(), at_ms);
+        return Ok(());
+    };
+    redis
+        .hset::<_, _, _, ()>(repo_synced_key(), did, at_ms.to_string())
+        .await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Extras sidecars (artists)
+// ---------------------------------------------------------------------------
+
+/// Write (or, for an empty artist list, delete) the extras sidecar for an
+/// event. An empty sidecar is a delete, not a synced record — mirrors the TS
+/// upsertExtras.
+pub async fn upsert_extras(target: &ExtrasTarget, artists: &[EventArtist]) -> Result<()> {
+    if artists.is_empty() {
+        return delete_extras(target).await;
+    }
+    let Some(mut redis) = get_client().await? else {
+        mem_lock()
+            .extras
+            .insert(extras_id(&target.did, &target.rkey), artists.to_vec());
+        return Ok(());
+    };
+    redis
+        .set::<_, _, ()>(
+            extras_key(&target.did, &target.rkey),
+            serde_json::to_string(artists)?,
+        )
+        .await?;
+    Ok(())
+}
+
+pub async fn delete_extras(target: &ExtrasTarget) -> Result<()> {
+    let Some(mut redis) = get_client().await? else {
+        mem_lock()
+            .extras
+            .remove(&extras_id(&target.did, &target.rkey));
+        return Ok(());
+    };
+    redis
+        .del::<_, ()>(extras_key(&target.did, &target.rkey))
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -462,16 +747,10 @@ mod tests {
         // A running multi-day event stays live: end wins over start.
         let mut e = event("at://a/1", &[], Some("2026-01-01T00:00:00Z"));
         e.ends_at = Some("2026-03-01T00:00:00Z".into());
-        assert_eq!(
-            event_time_ms(&e),
-            instant_ms("2026-03-01T00:00:00Z")
-        );
+        assert_eq!(event_time_ms(&e), instant_ms("2026-03-01T00:00:00Z"));
         // A broken endsAt predating startsAt cannot drop an upcoming show.
         e.ends_at = Some("2025-01-01T00:00:00Z".into());
-        assert_eq!(
-            event_time_ms(&e),
-            instant_ms("2026-01-01T00:00:00Z")
-        );
+        assert_eq!(event_time_ms(&e), instant_ms("2026-01-01T00:00:00Z"));
     }
 
     #[test]
@@ -484,6 +763,58 @@ mod tests {
         let uris: Vec<String> = m.load_all().into_iter().map(|e| e.uri).collect();
         assert_eq!(uris, vec!["at://a/new"]);
         assert!(m.by_tag("x").is_empty());
+    }
+
+    #[test]
+    fn deleting_an_event_reclaims_its_extras() {
+        let mut m = MemoryStore::default();
+        let mut e = event("at://did:plc:test/c/rk-x", &[], None);
+        e.rkey = "rk-x".into();
+        m.upsert(e.clone());
+        m.extras.insert(
+            extras_id("did:plc:test", "rk-x"),
+            vec![EventArtist {
+                name: "Kali Malone".into(),
+                order: 0,
+                url: None,
+                image: None,
+                uri: None,
+            }],
+        );
+        assert_eq!(m.overlay(e.clone()).artists.as_ref().map(Vec::len), Some(1));
+        m.delete(&e.uri);
+        assert!(m.extras.is_empty());
+    }
+
+    #[test]
+    fn surviving_same_rkey_twin_keeps_the_extras() {
+        let mut m = MemoryStore::default();
+        let twin_a = format!("at://did:plc:test/{}/rk-twin", crate::jetstream::COLLECTION);
+        let twin_b = format!(
+            "at://did:plc:test/{}/rk-twin",
+            crate::jetstream::SMOKESIGNAL_COLLECTION
+        );
+        for uri in [&twin_a, &twin_b] {
+            let mut e = event(uri, &[], None);
+            e.rkey = "rk-twin".into();
+            m.upsert(e);
+        }
+        m.extras.insert(
+            extras_id("did:plc:test", "rk-twin"),
+            vec![EventArtist {
+                name: "Kali Malone".into(),
+                order: 0,
+                url: None,
+                image: None,
+                uri: None,
+            }],
+        );
+        // Deleting one copy keeps the sidecar for the survivor...
+        m.delete(&twin_b);
+        assert!(!m.extras.is_empty());
+        // ...and deleting the last copy reclaims it.
+        m.delete(&twin_a);
+        assert!(m.extras.is_empty());
     }
 
     #[test]

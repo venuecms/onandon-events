@@ -1,5 +1,9 @@
 pub mod api;
+#[cfg(feature = "server")]
+pub mod backfill;
 pub mod components;
+#[cfg(feature = "server")]
+pub mod discovery;
 pub mod display;
 pub mod filter;
 #[cfg(feature = "server")]
@@ -82,7 +86,10 @@ mod server {
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or_default();
             if auth != format!("Bearer {secret}") {
-                return (StatusCode::UNAUTHORIZED, Json(json!({"error": "unauthorized"})));
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"error": "unauthorized"})),
+                );
             }
         }
         match crate::jetstream::force_replay().await {
@@ -93,6 +100,7 @@ mod server {
                     "ranMs": stats.ran_ms,
                     "cursorMs": stats.cursor_ms,
                     "eventCount": stats.event_count,
+                    "pipeline": stats.pipeline,
                 })),
             ),
             Err(err) => (

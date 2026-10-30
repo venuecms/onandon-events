@@ -69,7 +69,7 @@ describe('listReposByCollection', () => {
       COLLECTION,
       fetchFn,
       RELAY,
-      3,
+      { maxPages: 3 },
     )
     expect(dids).toHaveLength(3)
     expect(calls).toHaveLength(3)
@@ -290,5 +290,27 @@ describe('discoverReposIfDue', () => {
       },
     })
     expect(meta.lastDiscoveredAt).toBeUndefined()
+  })
+})
+
+describe('listReposByCollection deadline', () => {
+  it('ends the walk as partial once the deadline passes, without fetching', async () => {
+    // Discovery is due on essentially every cron tick; without the deadline a
+    // slow-but-alive relay could burn the whole function budget before the
+    // repo sweep ever consulted its own.
+    const calls: string[] = []
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url)
+      return { ok: true, status: 200, json: async () => ({ repos: [] }) }
+    }
+    const { dids, failed } = await listReposByCollection(
+      COLLECTION,
+      fetchFn,
+      RELAY,
+      { deadlineMs: Date.now() - 1 },
+    )
+    expect(dids).toEqual([])
+    expect(failed).toBe(true)
+    expect(calls).toEqual([])
   })
 })

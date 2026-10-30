@@ -1,7 +1,7 @@
 import '@tanstack/react-start/server-only'
 import { isObject } from '#/lib/utils'
 import { paginateXrpc, timedFetch } from './backfill'
-import type { FetchLike } from './backfill'
+import type { FetchLike, WalkLimits } from './backfill'
 import { envNumber, eventCollections } from './parse'
 import { addKnownRepos, getMeta, setMeta } from './store'
 import { VENUE_PROFILE_COLLECTION } from '#/lib/venues/types'
@@ -24,6 +24,11 @@ export type DiscoveryDeps = {
   relayUrl?: string
   collections?: string[]
   maxPages?: number
+  // Wall-clock bound shared with the cron pipeline (see runBackfill):
+  // discovery is due on essentially every cron tick, so an unbounded relay
+  // walk here could burn the function budget before the repo sweep ever
+  // consulted its own deadline.
+  deadlineMs?: number
   addKnownReposFn?: typeof addKnownRepos
 }
 
@@ -34,7 +39,7 @@ export async function listReposByCollection(
   collection: string,
   fetchFn: FetchLike,
   relayUrl: string = DEFAULT_RELAY,
-  maxPages: number = DEFAULT_MAX_PAGES,
+  limits: WalkLimits = {},
 ): Promise<{ dids: string[]; failed: boolean }> {
   const { rows, failed } = await paginateXrpc(
     (cursor) => {
@@ -47,7 +52,7 @@ export async function listReposByCollection(
     },
     'repos',
     fetchFn,
-    maxPages,
+    { maxPages: limits.maxPages ?? DEFAULT_MAX_PAGES, deadlineMs: limits.deadlineMs },
   )
   const dids: string[] = []
   for (const repo of rows) {
@@ -86,7 +91,10 @@ export async function discoverRepos(
   const walks = await Promise.all(
     collections.map(async (collection) => ({
       collection,
-      ...(await listReposByCollection(collection, fetchFn, relayUrl, maxPages)),
+      ...(await listReposByCollection(collection, fetchFn, relayUrl, {
+        maxPages,
+        deadlineMs: deps.deadlineMs,
+      })),
     })),
   )
   const seen = new Set<string>()

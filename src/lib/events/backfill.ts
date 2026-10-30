@@ -70,6 +70,12 @@ export type BackfillDeps = {
   // Invoked as each repo finishes, so progress (e.g. sync stamps) is recorded
   // even if the batch is killed partway through by a serverless time limit.
   onResult?: (result: RepoBackfillResult) => Promise<void> | void
+  // Wall-clock instant (ms epoch) after which workers stop picking up new
+  // repos. In-flight repos finish and stamp; the unwalked tail stays
+  // unstamped, so it sorts stalest and leads the next sweep's batch. This is
+  // what keeps a backlogged cron run returning (with its trim and status
+  // report) instead of being killed at the platform's maxDuration.
+  deadlineMs?: number
 }
 
 export type RepoBackfillResult = {
@@ -123,15 +129,32 @@ export const timedFetch: FetchLike = (url) =>
 // avoid treating a partial read as a complete one. Without the cap check, a
 // list larger than maxPages pages would be silently truncated and stamped as
 // fully read, losing the tail on every subsequent walk too.
+// The caps ride an options object, not trailing positionals: maxPages and
+// deadlineMs are adjacent same-type numbers, and transposing them would
+// compile cleanly while turning a page cap into an epoch deadline (an
+// unbounded walk) or the reverse (every walk instantly partial).
+export type WalkLimits = { maxPages?: number; deadlineMs?: number }
+
 export async function paginateXrpc(
   buildUrl: (cursor: string | undefined) => string,
   rowsKey: string,
   fetchFn: FetchLike,
-  maxPages: number,
+  limits: WalkLimits = {},
 ): Promise<{ rows: unknown[]; failed: boolean }> {
+  const maxPages = limits.maxPages ?? DEFAULT_MAX_PAGES
+  const deadlineMs = limits.deadlineMs
   const rows: unknown[] = []
   let cursor: string | undefined
   for (let page = 0; page < maxPages; page++) {
+    // The page cap bounds request count but not wall-clock: a slow-but-alive
+    // host can serve 50 pages at just under the fetch timeout each, holding a
+    // sweep worker for hundreds of seconds past the sweep deadline that only
+    // gates repo pickup. Checking the deadline per page caps the overshoot at
+    // one page; `failed` marks the read partial so the walk is never stamped
+    // complete.
+    if (deadlinePassed(deadlineMs)) {
+      return { rows, failed: true }
+    }
     let res
     try {
       res = await fetchFn(buildUrl(cursor))
@@ -153,6 +176,13 @@ export async function paginateXrpc(
 
 export function rkeyFromUri(uri: string): string {
   return uri.split('/').pop() ?? ''
+}
+
+// Shared deadline predicate: one spelling of the undefined-guard and the
+// >=-inclusive boundary, so the page-, stage-, and repo-level checks cannot
+// drift.
+export function deadlinePassed(deadlineMs: number | undefined): boolean {
+  return deadlineMs !== undefined && Date.now() >= deadlineMs
 }
 
 // Resolve a handle or DID to a DID. DIDs pass through unchanged; handles are
@@ -237,7 +267,7 @@ export async function listAllRecords(
   did: string,
   collection: string,
   fetchFn: FetchLike,
-  maxPages: number = DEFAULT_MAX_PAGES,
+  limits: WalkLimits = {},
 ): Promise<{
   records: Array<{ uri: string; cid?: string; value: Record<string, unknown> }>
   failed: boolean
@@ -254,7 +284,7 @@ export async function listAllRecords(
     },
     'records',
     fetchFn,
-    maxPages,
+    limits,
   )
   const records: Array<{
     uri: string
@@ -356,6 +386,14 @@ export async function backfillRepo(
     complete: false,
   }
 
+  // The worker's pickup check races the deadline; a repo claimed just under
+  // it must not still pay the resolve/probe fetch chain (each bounded only
+  // by the 10s fetch timeout) before the per-page checks start biting.
+  if (deadlinePassed(deps.deadlineMs)) {
+    result.error = 'deadline'
+    return result
+  }
+
   const did = await resolveDid(handleOrDid, fetchFn, appViewUrl)
   if (!did) {
     result.error = 'unresolved-did'
@@ -454,12 +492,20 @@ export async function backfillRepo(
   const ingested = new Set<string>()
   const batch: VenueEvent[] = []
   for (const collection of collections) {
+    // Stage-level deadline check, same contract as the per-page one: without
+    // it, a repo picked up just under the deadline still pays the resolve/
+    // probe chain plus one walk per collection, and the overshoot is what
+    // eats the margin the trim and status report need.
+    if (deadlinePassed(deps.deadlineMs)) {
+      anyFailed = true
+      break
+    }
     const { records, failed } = await listAllRecords(
       pds,
       did,
       collection,
       fetchFn,
-      maxPages,
+      { maxPages, deadlineMs: deps.deadlineMs },
     )
     // A failed read may be partial: keep what we got, but leave the repo
     // marked incomplete so the sweep stamps it on the retry horizon.
@@ -507,7 +553,7 @@ export async function backfillRepo(
     did,
     EXTRAS_COLLECTION,
     fetchFn,
-    maxPages,
+    { maxPages, deadlineMs: deps.deadlineMs },
   )
   if (extrasFailed) anyFailed = true
   for (const rec of extras) {
@@ -534,7 +580,12 @@ export async function backfillRepo(
     }
   }
 
-  result.presence = await healVenuePresence(pds, did, fetchFn)
+  // Past the deadline the heal's getRecord is overshoot like any other
+  // fetch; 'failed' puts it on the unchanged-skip retry path (see the
+  // presenceDue read above) rather than waiting a full resync.
+  result.presence = deadlinePassed(deps.deadlineMs)
+    ? 'failed'
+    : await healVenuePresence(pds, did, fetchFn)
 
   result.complete = !anyFailed
   // The rev is only stamped after a complete walk (a partial one hasn't seen
@@ -632,6 +683,9 @@ export async function backfillRepos(
   let next = 0
   const worker = async () => {
     while (next < queue.length) {
+      if (deadlinePassed(deps.deadlineMs)) {
+        return
+      }
       const idx = next++
       const key = queue[idx]
       try {
@@ -657,7 +711,11 @@ export async function backfillRepos(
 
   const workers = Math.min(BACKFILL_CONCURRENCY, queue.length)
   await Promise.all(Array.from({ length: workers }, () => worker()))
-  return results
+  // Claimed indices are a dense prefix (the deadline check precedes next++,
+  // and every claimed index is assigned before its worker loops), so the
+  // attempted repos are exactly results[0..next): a deadline stop just
+  // shortens the report to what was walked, in input order.
+  return results.slice(0, next)
 }
 
 // Optional env seeds. Discovery via the relay's listReposByCollection makes

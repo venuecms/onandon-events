@@ -29,9 +29,9 @@ pub(crate) const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Oldest event time (ms) still accepted at ingest and kept by the trim —
 /// shared by both so no path admits events the other would drop. Mirrors the
-/// TS app's `ingestCutoffMs` (EVENT_MAX_AGE_DAYS, default 60).
+/// TS app's `ingestCutoffMs` (EVENT_MAX_AGE_DAYS, default 30).
 pub(crate) fn ingest_cutoff_ms(now_ms: i64) -> i64 {
-    let days = env_u64("EVENT_MAX_AGE_DAYS", 60).max(1) as i64;
+    let days = env_u64("EVENT_MAX_AGE_DAYS", 30).max(1) as i64;
     now_ms - days * DAY_MS
 }
 

@@ -40,10 +40,12 @@ export function envNumber(raw: string | undefined, fallback: number): number {
 }
 
 export const DAY_MS = 24 * 60 * 60 * 1000
-// Ingest horizon: events that ended more than ~2 months ago are not worth
+// Ingest horizon: events that ended more than ~a month ago are not worth
 // indexing, and without a floor the network-wide backfill would pull every
-// repo's full multi-year history into the store.
-const DEFAULT_EVENT_MAX_AGE_DAYS = 60
+// repo's full multi-year history into the store. The store shares one small
+// redis with auth, and filling it to maxmemory takes sign-in down with
+// ingest (VEN-971) — so the horizon is also the store's memory budget.
+const DEFAULT_EVENT_MAX_AGE_DAYS = 30
 
 // Oldest event time (ms) still accepted at ingest. Shared by the listRecords
 // backfill, the firehose replay, and the store's age-based trim, so no path

@@ -4,6 +4,7 @@ import {
   backfillRepo,
   backfillRepos,
   listAllRecords,
+  paginateXrpc,
   registerSeedDids,
   resolveDid,
   resolvePds,
@@ -288,7 +289,8 @@ describe('listAllRecords', () => {
       DID,
       'community.lexicon.calendar.event',
       fetchFn,
-      2, // cap below the 3 available pages: the walk ends with a live cursor
+      // cap below the 3 available pages: the walk ends with a live cursor
+      { maxPages: 2 },
     )
     expect(records).toHaveLength(2)
     expect(failed).toBe(true)
@@ -360,7 +362,7 @@ describe('backfillRepo', () => {
     expect(stored[0].locations[0].latitude).toBe('59.3')
   })
 
-  it('skips events older than the ingest horizon (~2 months) but keeps recent and future ones', async () => {
+  it('skips events older than the ingest horizon but keeps recent and future ones', async () => {
     const cutoffMs = Date.parse('2026-08-04T12:00:00Z')
     const { fetchFn } = makeFetch({
       pdsByDid: { [DID]: PDS },
@@ -1339,5 +1341,55 @@ describe('unavailable accounts (VEN-835)', () => {
     const res = await backfillRepo(DID, { ...baseDeps, fetchFn })
     expect(res).toMatchObject({ events: 1, complete: true })
     expect((await getRepoState(DID)).pds).toBe(PDS)
+  })
+})
+
+describe('backfillRepos sweep deadline', () => {
+  it('stops picking repos once the deadline has passed', async () => {
+    // The cron run must return its trim, feed-index pass, and status JSON
+    // before the platform's maxDuration kills it wholesale; an expired
+    // deadline means walk nothing — the unwalked repos stay unstamped, sort
+    // stalest, and lead the next sweep's batch.
+    const { fetchFn, calls } = makeFetch({})
+    const results = await backfillRepos(['did:plc:a', 'did:plc:b'], {
+      fetchFn,
+      deadlineMs: Date.now() - 1,
+      getRepoStateFn: async () => ({}),
+    })
+    expect(results).toEqual([])
+    expect(calls).toEqual([])
+  })
+
+  it('walks the batch under a live deadline', async () => {
+    const { fetchFn } = makeFetch({})
+    const results = await backfillRepos(['did:plc:a'], {
+      fetchFn,
+      deadlineMs: Date.now() + 60_000,
+      getRepoStateFn: async () => ({}),
+    })
+    expect(results).toHaveLength(1)
+  })
+})
+
+describe('paginateXrpc deadline', () => {
+  it('ends the walk as partial once the deadline passes, without fetching', async () => {
+    // The page cap bounds request count, not wall-clock: a slow-but-alive
+    // host can hold a sweep worker long past the sweep deadline that only
+    // gates repo pickup. The per-page check caps the overshoot at one page
+    // and marks the read partial so the walk is never stamped complete.
+    const calls: string[] = []
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url)
+      return { ok: true, status: 200, json: async () => ({ records: [] }) }
+    }
+    const { rows, failed } = await paginateXrpc(
+      () => 'https://pds.example/xrpc/com.atproto.repo.listRecords',
+      'records',
+      fetchFn,
+      { maxPages: 50, deadlineMs: Date.now() - 1 },
+    )
+    expect(rows).toEqual([])
+    expect(failed).toBe(true)
+    expect(calls).toEqual([])
   })
 })

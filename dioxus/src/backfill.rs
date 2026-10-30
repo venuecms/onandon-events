@@ -8,7 +8,12 @@
 //! Deliberate divergence from the TS file: no handle resolution (the
 //! known-repo set only ever holds DIDs) and no venue-presence heal (this port
 //! has no venues feature yet — cutover issue).
+//!
+//! The XRPC calls and DID resolution ride atrium's typed clients (see
+//! atproto.rs); the orchestration — pagination failure semantics, the PDS
+//! TTL, the rev skip, sweep scheduling, the extras sidecar — stays ours.
 
+use crate::atproto::Atproto;
 use crate::jetstream::to_event;
 use crate::store::{
     ExtrasTarget, RepoState, get_known_repos, get_repo_state, get_repo_sync_times,
@@ -16,16 +21,20 @@ use crate::store::{
 };
 use crate::store::{env_u64, event_time_ms};
 use crate::types::EventArtist;
-use anyhow::Result;
-use futures_util::future::BoxFuture;
+use atrium_api::com::atproto::repo::list_records;
+use atrium_api::com::atproto::sync::get_latest_commit;
+use atrium_api::types::LimitedNonZeroU8;
+use atrium_api::types::string::{AtIdentifier, Did, Nsid};
+use atrium_xrpc::error::{Error as XrpcError, XrpcErrorKind};
 use futures_util::stream::{self, StreamExt};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, OnceLock};
 
 pub const EXTRAS_COLLECTION: &str = "com.venuecms.event.extras";
 
-const PAGE_LIMIT: usize = 100;
+// The lexicon maximum, as the lexicon's own type so an atrium bump that
+// lowers the bound fails to compile instead of panicking mid-sweep.
+const PAGE_LIMIT: LimitedNonZeroU8<100> = LimitedNonZeroU8::MAX;
 const BACKFILL_CONCURRENCY: usize = 4;
 
 fn max_pages() -> usize {
@@ -48,75 +57,6 @@ fn batch_size() -> usize {
 
 fn failure_retry_ms() -> i64 {
     env_u64("BACKFILL_RETRY_MS", 15 * 60 * 1000) as i64
-}
-
-fn plc_directory_url() -> String {
-    std::env::var("PLC_DIRECTORY_URL").unwrap_or_else(|_| "https://plc.directory".into())
-}
-
-// ---------------------------------------------------------------------------
-// Fetch seam: backfill and discovery talk to arbitrary third-party hosts, so
-// tests stub the transport with a closure over canned responses.
-// ---------------------------------------------------------------------------
-
-/// One HTTP GET: status plus best-effort JSON body (Null when not JSON).
-/// `Err` is a transport failure (timeout, refused), not an HTTP error status.
-pub struct FetchResponse {
-    pub status: u16,
-    pub body: Value,
-}
-
-impl FetchResponse {
-    pub fn ok(&self) -> bool {
-        (200..300).contains(&self.status)
-    }
-}
-
-pub type Fetcher = Arc<dyn Fn(String) -> BoxFuture<'static, Result<FetchResponse>> + Send + Sync>;
-
-/// Default fetcher: shared reqwest client with a per-request deadline, so one
-/// hung third-party socket cannot block a worker slot indefinitely.
-pub fn http_fetcher() -> Fetcher {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    let client = CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .timeout(std::time::Duration::from_millis(env_u64(
-                    "BACKFILL_FETCH_TIMEOUT_MS",
-                    10_000,
-                )))
-                .build()
-                .expect("reqwest client")
-        })
-        .clone();
-    Arc::new(move |url: String| {
-        let client = client.clone();
-        Box::pin(async move {
-            let res = client.get(&url).send().await?;
-            let status = res.status().as_u16();
-            let body = res.json::<Value>().await.unwrap_or(Value::Null);
-            Ok(FetchResponse { status, body })
-        })
-    })
-}
-
-/// Test fetcher over canned URL→(status, body) responses; unknown URLs are a
-/// transport error. Shared by backfill and discovery tests.
-#[cfg(test)]
-pub(crate) fn stub_fetcher(routes: std::collections::HashMap<String, (u16, Value)>) -> Fetcher {
-    let routes = Arc::new(routes);
-    Arc::new(move |url: String| {
-        let routes = routes.clone();
-        Box::pin(async move {
-            match routes.get(&url) {
-                Some((status, body)) => Ok(FetchResponse {
-                    status: *status,
-                    body: body.clone(),
-                }),
-                None => Err(anyhow::anyhow!("no route for {url}")),
-            }
-        })
-    })
 }
 
 // ---------------------------------------------------------------------------
@@ -188,116 +128,8 @@ pub fn to_artists(value: Option<&Value>) -> Vec<EventArtist> {
 }
 
 // ---------------------------------------------------------------------------
-// XRPC pagination + identity resolution
+// Typed XRPC calls (atrium-api) under our pagination/error semantics
 // ---------------------------------------------------------------------------
-
-/// Walk a cursor-paginated XRPC list endpoint, concatenating each page's
-/// rows. `failed` marks a fetch/HTTP/parse failure — or hitting the page cap
-/// with a cursor still pending — so callers never stamp a truncated read as
-/// complete (the lost tail would then be skipped on every later walk too).
-pub(crate) async fn paginate_xrpc(
-    build_url: impl Fn(Option<&str>) -> String,
-    rows_key: &str,
-    fetch: &Fetcher,
-    max_pages: usize,
-) -> (Vec<Value>, bool) {
-    let mut rows: Vec<Value> = vec![];
-    let mut cursor: Option<String> = None;
-    for _ in 0..max_pages {
-        let res = match fetch(build_url(cursor.as_deref())).await {
-            Ok(res) if res.ok() => res,
-            _ => return (rows, true),
-        };
-        let Some(obj) = res.body.as_object() else {
-            return (rows, true);
-        };
-        let page: Vec<Value> = obj
-            .get(rows_key)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let empty = page.is_empty();
-        rows.extend(page);
-        cursor = obj.get("cursor").and_then(Value::as_str).map(str::to_owned);
-        if cursor.is_none() || empty {
-            return (rows, false);
-        }
-    }
-    (rows, cursor.is_some())
-}
-
-/// DID → PDS service endpoint. did:plc via the PLC directory; did:web via its
-/// well-known document.
-pub async fn resolve_pds(did: &str, fetch: &Fetcher) -> Option<String> {
-    let doc_url = did_document_url(did, &plc_directory_url())?;
-    let res = fetch(doc_url).await.ok().filter(FetchResponse::ok)?;
-    let services = res.body.get("service")?.as_array()?;
-    for svc in services {
-        // Untrusted third-party JSON: a malformed entry is skipped, never
-        // allowed to abort the resolution — a valid #atproto_pds entry may
-        // follow it.
-        let Some(id) = svc.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        if !id.contains("atproto_pds") {
-            continue;
-        }
-        if let Some(endpoint) = svc.get("serviceEndpoint").and_then(Value::as_str) {
-            return Some(endpoint.trim_end_matches('/').to_owned());
-        }
-    }
-    None
-}
-
-fn did_document_url(did: &str, plc_url: &str) -> Option<String> {
-    if let Some(_plc) = did.strip_prefix("did:plc:") {
-        return Some(format!("{}/{did}", plc_url.trim_end_matches('/')));
-    }
-    if let Some(host) = did.strip_prefix("did:web:") {
-        if host.is_empty() {
-            return None;
-        }
-        // did:web spec: ':' separates path segments; each segment is then
-        // percent-decoded (an encoded port stays part of the first segment).
-        let segments: Vec<String> = host.split(':').map(percent_decode).collect();
-        if segments.len() == 1 {
-            return Some(format!("https://{}/.well-known/did.json", segments[0]));
-        }
-        return Some(format!("https://{}/did.json", segments.join("/")));
-    }
-    None
-}
-
-/// Minimal %XX decoding (did:web segments only hold %3A-style escapes).
-/// Byte-wise so a malformed escape next to a multibyte char can never slice
-/// mid-codepoint (DIDs here are untrusted network input — a panic would wedge
-/// every backfill sweep that picks the DID up).
-fn percent_decode(seg: &str) -> String {
-    fn hex(b: u8) -> Option<u8> {
-        match b {
-            b'0'..=b'9' => Some(b - b'0'),
-            b'a'..=b'f' => Some(b - b'a' + 10),
-            b'A'..=b'F' => Some(b - b'A' + 10),
-            _ => None,
-        }
-    }
-    let bytes = seg.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
-        {
-            out.push(hi * 16 + lo);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| seg.to_owned())
-}
 
 struct CommitProbe {
     rev: Option<String>,
@@ -312,53 +144,66 @@ struct CommitProbe {
 /// error-name semantics: only an explicit "not here"/"gone" answer
 /// invalidates anything; transient failures (timeout, 429, 5xx, a PDS that
 /// doesn't route the endpoint) keep the cached endpoint and fall back to a
-/// full walk.
-async fn latest_commit_rev(pds: &str, did: &str, fetch: &Fetcher) -> CommitProbe {
-    let url = format!(
-        "{pds}/xrpc/com.atproto.sync.getLatestCommit?did={}",
-        url_encode(did)
-    );
-    let Ok(res) = fetch(url).await else {
-        return CommitProbe {
+/// full walk. One deliberate divergence from the TS pipeline: RepoSuspended
+/// also counts as gone — walking a suspended repo fails anyway, and the
+/// failure-horizon stamp retries it either way, so skipping the walk loses
+/// nothing when the suspension lifts.
+async fn latest_commit_rev(pds: &str, did: &Did, atp: &Atproto) -> CommitProbe {
+    // Typed params and typed error classification, lenient output: the
+    // reference PDS emits rev as a 13-char TID next to a cid, but the old
+    // probe read rev as a plain string from an unconditionally-parsed body —
+    // a strict output parse would turn any deviation into "transient", never
+    // obtain a rev, and silently re-walk the repo in full on every sweep.
+    let result = atp
+        .xrpc_get::<_, get_latest_commit::Error>(
+            pds,
+            get_latest_commit::NSID,
+            get_latest_commit::Parameters::from(get_latest_commit::ParametersData {
+                did: did.clone(),
+            }),
+        )
+        .await;
+    match result {
+        Ok(body) => CommitProbe {
+            rev: clean_str(body.get("rev")),
+            repo_missing: false,
+            repo_gone: false,
+        },
+        Err(XrpcError::XrpcResponse(err)) => {
+            use get_latest_commit::Error as E;
+            // Exhaustive over the typed error enum so an atrium upgrade that
+            // adds a variant forces a classification decision here. The
+            // Undefined arm re-checks the same names by string: a body whose
+            // `message` isn't a string fails the typed parse but still names
+            // its error.
+            let (gone, missing) = match &err.error {
+                Some(XrpcErrorKind::Custom(
+                    E::RepoDeactivated(_) | E::RepoTakendown(_) | E::RepoSuspended(_),
+                )) => (true, true),
+                Some(XrpcErrorKind::Custom(E::RepoNotFound(_))) => (false, true),
+                Some(XrpcErrorKind::Undefined(body)) => match body.error.as_deref() {
+                    Some(
+                        "AccountDeactivated" | "RepoDeactivated" | "RepoTakendown"
+                        | "RepoSuspended",
+                    ) => (true, true),
+                    Some("RepoNotFound") => (false, true),
+                    _ => (false, false),
+                },
+                None => (false, false),
+            };
+            let gone = gone || err.status.as_u16() == 410;
+            CommitProbe {
+                rev: None,
+                repo_missing: missing || gone,
+                repo_gone: gone,
+            }
+        }
+        Err(_) => CommitProbe {
             rev: None,
             repo_missing: false,
             repo_gone: false,
-        };
-    };
-    if !res.ok() {
-        let err = res
-            .body
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let gone = res.status == 410
-            || matches!(
-                err,
-                "RepoDeactivated" | "RepoTakendown" | "AccountDeactivated"
-            );
-        return CommitProbe {
-            rev: None,
-            repo_missing: gone || err == "RepoNotFound",
-            repo_gone: gone,
-        };
+        },
     }
-    let rev = clean_str(res.body.get("rev"));
-    CommitProbe {
-        rev,
-        repo_missing: false,
-        repo_gone: false,
-    }
-}
-
-pub(crate) fn url_encode(v: &str) -> String {
-    v.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 struct RawRecord {
@@ -367,38 +212,56 @@ struct RawRecord {
     value: Value,
 }
 
-/// Every record in a repo collection, following listRecords pagination.
+/// Every record in a repo collection, following listRecords pagination. Rows
+/// parse per-record (a malformed record skips, never fails its page — record
+/// values are user-authored, and float coordinates or odd fields must ingest
+/// here exactly as they do on the live jetstream path); the walk-level
+/// failure semantics live in paginate_xrpc.
 async fn list_all_records(
     pds: &str,
-    did: &str,
+    did: &Did,
     collection: &str,
-    fetch: &Fetcher,
+    atp: &Atproto,
 ) -> (Vec<RawRecord>, bool) {
-    let (rows, failed) = paginate_xrpc(
-        |cursor| {
-            let mut url = format!(
-                "{pds}/xrpc/com.atproto.repo.listRecords?repo={}&collection={}&limit={PAGE_LIMIT}",
-                url_encode(did),
-                url_encode(collection)
-            );
-            if let Some(c) = cursor {
-                url.push_str(&format!("&cursor={}", url_encode(c)));
-            }
-            url
-        },
-        "records",
-        fetch,
-        max_pages(),
-    )
-    .await;
+    // A collection that isn't a valid NSID can't be asked of the PDS at all;
+    // surface it as the failed walk its HTTP 400 would have been — and say
+    // so, because the symptom (no repo ever stamping complete) appears two
+    // layers away from the JETSTREAM_COLLECTIONS typo that causes it.
+    let Ok(nsid) = Nsid::new(collection.to_owned()) else {
+        eprintln!(
+            "backfill: '{collection}' is not a valid NSID; every walk will fail until JETSTREAM_COLLECTIONS is fixed"
+        );
+        return (vec![], true);
+    };
+    let (rows, failed) = atp
+        .paginate_xrpc(
+            pds,
+            list_records::NSID,
+            "records",
+            max_pages(),
+            |cursor| -> list_records::Parameters {
+                list_records::ParametersData {
+                    collection: nsid.clone(),
+                    cursor,
+                    limit: Some(PAGE_LIMIT),
+                    repo: AtIdentifier::Did(did.clone()),
+                    reverse: None,
+                }
+                .into()
+            },
+        )
+        .await;
     let records = rows
         .into_iter()
         .filter_map(|rec| {
+            let Value::Object(mut rec) = rec else {
+                return None;
+            };
             let uri = clean_str(rec.get("uri"))?;
             Some(RawRecord {
                 uri,
                 cid: clean_str(rec.get("cid")),
-                value: rec.get("value").cloned().unwrap_or(Value::Null),
+                value: rec.remove("value").unwrap_or(Value::Null),
             })
         })
         .collect();
@@ -429,14 +292,14 @@ pub struct RepoBackfillResult {
 /// incremental: the DID→PDS resolution is reused across sweeps, and a repo
 /// whose latest commit rev matches the last complete walk's is skipped
 /// without touching listRecords at all.
-pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBackfillResult {
+pub async fn backfill_repo(did: &str, atp: &Atproto, cutoff_ms: i64) -> RepoBackfillResult {
     let mut result = RepoBackfillResult::default();
-    if !did.starts_with("did:") {
+    let Ok(did) = Did::new(did.to_owned()) else {
         result.error = Some("invalid-did");
         return result;
-    }
+    };
 
-    let state = get_repo_state(did).await.unwrap_or_default();
+    let state = get_repo_state(&did).await.unwrap_or_default();
     let now_ms = chrono::Utc::now().timestamp_millis();
 
     // Probe the cached PDS first — but only while its resolution is fresh. A
@@ -454,7 +317,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
         && now_ms - pds_at < pds_ttl_ms()
     {
         probed_pds = Some(cached.clone());
-        let probe = latest_commit_rev(cached, did, fetch).await;
+        let probe = latest_commit_rev(cached, &did, atp).await;
         if probe.repo_gone {
             result.error = Some("repo-unavailable");
             return result;
@@ -467,12 +330,12 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
         }
     }
     if pds.is_none() {
-        if let Some(resolved) = resolve_pds(did, fetch).await {
+        if let Some(resolved) = atp.resolve_pds(&did).await {
             pds_at = now_ms;
             // Skip the second probe when resolution landed on the host that
             // just answered — the answer wouldn't change.
             if probed_pds.as_deref() != Some(resolved.as_str()) {
-                let probe = latest_commit_rev(&resolved, did, fetch).await;
+                let probe = latest_commit_rev(&resolved, &did, atp).await;
                 if probe.repo_gone {
                     result.error = Some("repo-unavailable");
                     return result;
@@ -504,7 +367,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
             rev,
         };
         if state != next {
-            let _ = set_repo_state(did, &next).await;
+            let _ = set_repo_state(&did, &next).await;
         }
         return result;
     }
@@ -521,7 +384,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
         if collection == EXTRAS_COLLECTION {
             continue;
         }
-        let (records, failed) = list_all_records(&pds, did, &collection, fetch).await;
+        let (records, failed) = list_all_records(&pds, &did, &collection, atp).await;
         // A failed read may be partial: keep what we got, but leave the repo
         // marked incomplete so the sweep retries it on the failure horizon.
         if failed {
@@ -531,7 +394,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
             let Some((_, _, rkey)) = parse_at_uri(&rec.uri) else {
                 continue;
             };
-            let Some(event) = to_event(&collection, did, &rkey, rec.cid.as_deref(), &rec.value)
+            let Some(event) = to_event(&collection, &did, &rkey, rec.cid.as_deref(), &rec.value)
             else {
                 continue;
             };
@@ -550,7 +413,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
         }
     }
 
-    let (extras, extras_failed) = list_all_records(&pds, did, EXTRAS_COLLECTION, fetch).await;
+    let (extras, extras_failed) = list_all_records(&pds, &did, EXTRAS_COLLECTION, atp).await;
     if extras_failed {
         any_failed = true;
     }
@@ -558,7 +421,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
         let Some((_, _, rkey)) = parse_at_uri(&rec.uri) else {
             continue;
         };
-        let Some(target) = extras_target(did, &rkey, &rec.value) else {
+        let Some(target) = extras_target(&did, &rkey, &rec.value) else {
             continue;
         };
         // A sidecar for an event the horizon just skipped must not be
@@ -566,7 +429,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
         // event, so it would be a permanent orphan re-created on every
         // sweep. A cross-repo strong ref can't be checked against this
         // repo's walk and passes through.
-        if target.did == did && !ingested.contains(&target.rkey) {
+        if target.did == *did && !ingested.contains(&target.rkey) {
             continue;
         }
         let artists = to_artists(rec.value.get("artists"));
@@ -585,7 +448,7 @@ pub async fn backfill_repo(did: &str, fetch: &Fetcher, cutoff_ms: i64) -> RepoBa
     // seen everything up to that rev). A complete walk whose rev probe
     // failed keeps the previous rev: the walk superset-covers it.
     let _ = set_repo_state(
-        did,
+        &did,
         &RepoState {
             pds: Some(pds),
             pds_at: Some(pds_at),
@@ -674,12 +537,12 @@ pub async fn backfill_due_repos(now_ms: i64) -> SweepStats {
 
     let failure_stamp_ms = now_ms - (resync - failure_retry_ms()).max(0);
     let cutoff_ms = ingest_cutoff_ms(now_ms);
-    let fetch = http_fetcher();
+    let atp = Atproto::new();
 
     let results: Vec<RepoBackfillResult> = stream::iter(due.into_iter().map(|did| {
-        let fetch = fetch.clone();
+        let atp = atp.clone();
         async move {
-            let result = backfill_repo(&did, &fetch, cutoff_ms).await;
+            let result = backfill_repo(&did, &atp, cutoff_ms).await;
             // Stamp as each repo completes, so progress survives a mid-batch
             // serverless timeout.
             let stamp = if result.error.is_none() && result.complete {
@@ -715,6 +578,7 @@ pub async fn backfill_due_repos(now_ms: i64) -> SweepStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::atproto::stub_atproto;
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -764,55 +628,15 @@ mod tests {
         assert_eq!(artists[1].url.as_deref(), Some("https://b.test"));
     }
 
-    #[test]
-    fn percent_decode_never_panics_on_malformed_multibyte_input() {
-        // '%' + one hex-ish byte + a multibyte char: byte-slicing would panic
-        // mid-codepoint; the byte-wise decoder must pass it through instead.
-        assert_eq!(percent_decode("x%aé"), "x%aé");
-        assert_eq!(percent_decode("x%3Ay"), "x:y");
-        assert_eq!(percent_decode("trailing%3"), "trailing%3");
-        assert_eq!(percent_decode("%zz"), "%zz");
-    }
-
-    #[tokio::test]
-    async fn resolve_pds_skips_malformed_service_entries() {
-        let did = "did:plc:svc-skip";
-        let mut routes = HashMap::new();
-        routes.insert(
-            format!("https://plc.directory/{did}"),
-            (
-                200,
-                json!({"service": [
-                    {"type": "X", "serviceEndpoint": "https://notme.test"},
-                    {"id": "#atproto_pds", "serviceEndpoint": "https://pds.test/"}
-                ]}),
-            ),
-        );
-        let fetch = stub_fetcher(routes);
-        assert_eq!(
-            resolve_pds(did, &fetch).await.as_deref(),
-            Some("https://pds.test")
-        );
-    }
-
-    #[test]
-    fn did_document_urls() {
-        assert_eq!(
-            did_document_url("did:plc:abc", "https://plc.directory"),
-            Some("https://plc.directory/did:plc:abc".into())
-        );
-        assert_eq!(
-            did_document_url("did:web:example.com", "https://plc.directory"),
-            Some("https://example.com/.well-known/did.json".into())
-        );
-        assert_eq!(
-            did_document_url("did:web:example.com:u:alice", "https://plc.directory"),
-            Some("https://example.com/u/alice/did.json".into())
-        );
-        assert_eq!(
-            did_document_url("did:key:z6Mk", "https://plc.directory"),
-            None
-        );
+    fn did_doc(did: &str, pds: &str) -> serde_json::Value {
+        json!({
+            "id": did,
+            "service": [{
+                "id": "#atproto_pds",
+                "type": "AtprotoPersonalDataServer",
+                "serviceEndpoint": pds
+            }]
+        })
     }
 
     #[test]
@@ -831,23 +655,14 @@ mod tests {
         assert_eq!(due, vec!["did:plc:new"]);
     }
 
-    #[tokio::test]
-    async fn paginate_flags_cap_hit_with_pending_cursor() {
-        let mut routes = HashMap::new();
-        routes.insert(
-            "page:none".to_owned(),
-            (200, json!({"records": [1], "cursor": "c1"})),
-        );
-        routes.insert(
-            "page:c1".to_owned(),
-            (200, json!({"records": [2], "cursor": "c2"})),
-        );
-        let fetch = stub_fetcher(routes);
-        let build = |cursor: Option<&str>| format!("page:{}", cursor.unwrap_or("none"));
-        // Cap of 2 pages with a cursor still pending → failed.
-        let (rows, failed) = paginate_xrpc(build, "records", &fetch, 2).await;
-        assert_eq!(rows.len(), 2);
-        assert!(failed);
+    fn latest_commit_route(pds: &str, did: &str) -> String {
+        format!("{pds}/xrpc/com.atproto.sync.getLatestCommit?did={did}")
+    }
+
+    fn list_records_route(pds: &str, did: &str, collection: &str) -> String {
+        format!(
+            "{pds}/xrpc/com.atproto.repo.listRecords?collection={collection}&limit=100&repo={did}"
+        )
     }
 
     #[tokio::test]
@@ -868,58 +683,38 @@ mod tests {
         let mut routes = HashMap::new();
         routes.insert(
             format!("https://plc.directory/{did}"),
-            (
-                200,
-                json!({"service": [{"id": "#atproto_pds", "type": "AtprotoPersonalDataServer", "serviceEndpoint": pds}]}),
-            ),
+            (200, did_doc(did, pds)),
         );
-        routes.insert(
-            format!(
-                "{pds}/xrpc/com.atproto.sync.getLatestCommit?did={}",
-                url_encode(did)
-            ),
-            (200, json!({"rev": "rev1"})),
-        );
+        routes.insert(latest_commit_route(pds, did), (200, json!({"rev": "rev1"})));
         for coll in crate::jetstream::event_collections() {
             let records = if coll == crate::jetstream::COLLECTION {
                 json!({"records": [
                     {"uri": format!("at://{did}/{coll}/rk1"), "cid": "c1", "value": event_rec},
-                    {"uri": format!("at://{did}/{coll}/rkold"), "cid": "c2", "value": old_rec}
+                    {"uri": format!("at://{did}/{coll}/rkold"), "cid": "c1", "value": old_rec}
                 ]})
             } else {
                 json!({"records": []})
             };
-            routes.insert(
-                format!(
-                    "{pds}/xrpc/com.atproto.repo.listRecords?repo={}&collection={}&limit=100",
-                    url_encode(did),
-                    url_encode(&coll)
-                ),
-                (200, records),
-            );
+            routes.insert(list_records_route(pds, did, &coll), (200, records));
         }
         routes.insert(
-            format!(
-                "{pds}/xrpc/com.atproto.repo.listRecords?repo={}&collection={}&limit=100",
-                url_encode(did),
-                url_encode(EXTRAS_COLLECTION)
-            ),
+            list_records_route(pds, did, EXTRAS_COLLECTION),
             (
                 200,
                 json!({"records": [
                     // Correlates with rk1 (ingested) → written.
-                    {"uri": format!("at://{did}/{}/rk1", EXTRAS_COLLECTION),
+                    {"uri": format!("at://{did}/{}/rk1", EXTRAS_COLLECTION), "cid": "c1",
                      "value": {"artists": [{"name": "Kali Malone"}]}},
                     // Targets the horizon-skipped rkold → dropped (orphan guard).
-                    {"uri": format!("at://{did}/{}/rkold", EXTRAS_COLLECTION),
+                    {"uri": format!("at://{did}/{}/rkold", EXTRAS_COLLECTION), "cid": "c1",
                      "value": {"artists": [{"name": "Ghost"}]}}
                 ]}),
             ),
         );
-        let fetch = stub_fetcher(routes);
+        let atp = stub_atproto(routes);
         let cutoff = crate::store::instant_ms("2026-09-01T00:00:00Z").unwrap();
 
-        let result = backfill_repo(did, &fetch, cutoff).await;
+        let result = backfill_repo(did, &atp, cutoff).await;
         assert_eq!(result.error, None);
         assert!(result.complete);
         assert_eq!(result.events, 1);
@@ -933,7 +728,7 @@ mod tests {
         assert_eq!(artists[0].name, "Kali Malone");
 
         // Second sweep: rev unchanged → no listRecords walk, unchanged skip.
-        let result = backfill_repo(did, &fetch, cutoff).await;
+        let result = backfill_repo(did, &atp, cutoff).await;
         assert!(result.unchanged);
         assert_eq!(result.events, 0);
     }
@@ -944,24 +739,21 @@ mod tests {
         let mut routes = HashMap::new();
         routes.insert(
             format!("https://plc.directory/{did}"),
-            (200, json!({"service": [{"id": "#atproto_pds", "serviceEndpoint": "https://gone.test"}]})),
+            (200, did_doc(did, "https://gone.test")),
         );
         routes.insert(
-            format!(
-                "https://gone.test/xrpc/com.atproto.sync.getLatestCommit?did={}",
-                url_encode(did)
-            ),
+            latest_commit_route("https://gone.test", did),
             (400, json!({"error": "RepoDeactivated"})),
         );
-        let fetch = stub_fetcher(routes);
-        let result = backfill_repo(did, &fetch, 0).await;
+        let atp = stub_atproto(routes);
+        let result = backfill_repo(did, &atp, 0).await;
         assert_eq!(result.error, Some("repo-unavailable"));
 
-        let fetch = stub_fetcher(HashMap::new());
-        let result = backfill_repo("did:plc:bfill-nodoc", &fetch, 0).await;
+        let atp = stub_atproto(HashMap::new());
+        let result = backfill_repo("did:plc:bfill-nodoc", &atp, 0).await;
         assert_eq!(result.error, Some("unresolved-pds"));
 
-        let result = backfill_repo("not-a-did", &fetch, 0).await;
+        let result = backfill_repo("not-a-did", &atp, 0).await;
         assert_eq!(result.error, Some("invalid-did"));
     }
 }

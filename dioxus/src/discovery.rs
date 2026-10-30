@@ -6,12 +6,17 @@
 //! DIDs land in the store's known-repo set; the listRecords backfill then
 //! pulls each repo's full history.
 
-use crate::backfill::{Fetcher, paginate_xrpc};
+use crate::atproto::Atproto;
 use crate::store::{add_known_repos, env_u64, get_meta, set_meta};
+use atrium_api::com::atproto::sync::list_repos_by_collection;
+use atrium_api::types::LimitedNonZeroU16;
+use atrium_api::types::string::{Did, Nsid};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-const PAGE_LIMIT: usize = 2000;
+// The lexicon maximum, as the lexicon's own type so an atrium bump that
+// lowers the bound fails to compile instead of panicking mid-sweep.
+const PAGE_LIMIT: LimitedNonZeroU16<2000> = LimitedNonZeroU16::MAX;
 // 25 pages × 2000 = 50k repos per collection — far above today's network-wide
 // publisher count, while still bounding a malformed/hostile cursor loop.
 const MAX_PAGES: usize = 25;
@@ -28,33 +33,55 @@ fn discovery_interval_ms() -> i64 {
 const DISCOVERY_STAMP_KEY: &str = "lastDiscoveredAt";
 
 /// Enumerate every DID the relay knows to hold records in `collection`.
-/// `failed` marks a walk that ended on a fetch failure (possibly incomplete).
+/// `failed` marks a walk that ended on a call failure (possibly incomplete).
 pub async fn list_repos_by_collection(
     collection: &str,
-    fetch: &Fetcher,
+    atp: &Atproto,
     relay: &str,
 ) -> (Vec<String>, bool) {
-    let (rows, failed) = paginate_xrpc(
-        |cursor| {
-            let mut url = format!(
-                "{}/xrpc/com.atproto.sync.listReposByCollection?collection={collection}&limit={PAGE_LIMIT}",
-                relay.trim_end_matches('/')
-            );
-            if let Some(c) = cursor {
-                url.push_str(&format!("&cursor={}", crate::backfill::url_encode(c)));
-            }
-            url
-        },
-        "repos",
-        fetch,
-        MAX_PAGES,
-    )
-    .await;
+    // A collection that isn't a valid NSID can't be asked of the relay at
+    // all; surface it as the failed walk its HTTP 400 would have been — and
+    // say so, because the symptom (discovery never stamping, eternal relay
+    // re-sweeps) appears two layers away from the JETSTREAM_COLLECTIONS typo
+    // that causes it.
+    let Ok(nsid) = Nsid::new(collection.to_owned()) else {
+        eprintln!(
+            "discovery: '{collection}' is not a valid NSID; every sweep will fail until JETSTREAM_COLLECTIONS is fixed"
+        );
+        return (vec![], true);
+    };
+    // Rows parse per-entry (a malformed relay row skips, never fails the
+    // page); the walk-level failure semantics live in paginate_xrpc.
+    let (rows, failed) = atp
+        .paginate_xrpc(
+            relay,
+            list_repos_by_collection::NSID,
+            "repos",
+            MAX_PAGES,
+            |cursor| -> list_repos_by_collection::Parameters {
+                list_repos_by_collection::ParametersData {
+                    collection: nsid.clone(),
+                    cursor,
+                    limit: Some(PAGE_LIMIT),
+                }
+                .into()
+            },
+        )
+        .await;
+    // Validated before entering the durable known-repo set: there is no
+    // removal path, so one malformed relay row would otherwise burn a batch
+    // slot on every future sweep (backfill_repo rejects it as invalid-did).
     let dids = rows
-        .iter()
-        .filter_map(|repo| repo.get("did").and_then(Value::as_str))
-        .filter(|d| !d.is_empty())
-        .map(str::to_owned)
+        .into_iter()
+        .filter_map(|row| {
+            let Value::Object(mut row) = row else {
+                return None;
+            };
+            match row.remove("did") {
+                Some(Value::String(did)) if Did::new(did.clone()).is_ok() => Some(did),
+                _ => None,
+            }
+        })
         .collect();
     (dids, failed)
 }
@@ -66,14 +93,14 @@ pub struct DiscoveryResult {
 
 /// Sweep the relay for every repo holding any of our event collections and
 /// register the distinct DIDs as known repos in one batched write. Idempotent.
-pub async fn discover_repos(fetch: &Fetcher) -> DiscoveryResult {
+pub async fn discover_repos(atp: &Atproto) -> DiscoveryResult {
     let relay = relay_url();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut any_failed = false;
     // Sequential walks: discovery runs on the cron path where latency is
     // cheap, and the collection list is two entries by default.
     for collection in crate::jetstream::event_collections() {
-        let (dids, failed) = list_repos_by_collection(&collection, fetch, &relay).await;
+        let (dids, failed) = list_repos_by_collection(&collection, atp, &relay).await;
         if failed {
             any_failed = true;
         }
@@ -99,7 +126,7 @@ pub async fn discover_repos(fetch: &Fetcher) -> DiscoveryResult {
 /// staleness window — otherwise every stale page view would sweep the relay.
 /// Only a sweep that both walked the relay and persisted its DIDs is stamped;
 /// a failed one retries on the next trigger.
-pub async fn discover_repos_if_due(fetch: &Fetcher, now_ms: i64) -> Option<DiscoveryResult> {
+pub async fn discover_repos_if_due(atp: &Atproto, now_ms: i64) -> Option<DiscoveryResult> {
     let last: i64 = get_meta(DISCOVERY_STAMP_KEY)
         .await
         .ok()
@@ -109,7 +136,7 @@ pub async fn discover_repos_if_due(fetch: &Fetcher, now_ms: i64) -> Option<Disco
     if now_ms - last < discovery_interval_ms() {
         return None;
     }
-    let result = discover_repos(fetch).await;
+    let result = discover_repos(atp).await;
     if !result.failed {
         let _ = set_meta(DISCOVERY_STAMP_KEY, &now_ms.to_string()).await;
     }
@@ -119,7 +146,7 @@ pub async fn discover_repos_if_due(fetch: &Fetcher, now_ms: i64) -> Option<Disco
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backfill::stub_fetcher;
+    use crate::atproto::stub_atproto;
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -127,7 +154,7 @@ mod tests {
     async fn walks_relay_pagination_and_collects_dids() {
         let relay = "https://relay.test";
         let base = format!(
-            "{relay}/xrpc/com.atproto.sync.listReposByCollection?collection=app.coll&limit=2000"
+            "{relay}/xrpc/com.atproto.sync.listReposByCollection?collection=app.test.coll&limit=2000"
         );
         let mut routes = HashMap::new();
         routes.insert(
@@ -137,12 +164,13 @@ mod tests {
                 json!({"repos": [{"did": "did:plc:a"}, {"did": "did:plc:b"}], "cursor": "c1"}),
             ),
         );
+        // A malformed relay entry is skipped, never allowed to fail the page.
         routes.insert(
             format!("{base}&cursor=c1"),
             (200, json!({"repos": [{"did": "did:plc:c"}, {"notdid": 1}]})),
         );
-        let fetch = stub_fetcher(routes);
-        let (dids, failed) = list_repos_by_collection("app.coll", &fetch, relay).await;
+        let atp = stub_atproto(routes);
+        let (dids, failed) = list_repos_by_collection("app.test.coll", &atp, relay).await;
         assert!(!failed);
         assert_eq!(dids, vec!["did:plc:a", "did:plc:b", "did:plc:c"]);
     }
@@ -151,7 +179,7 @@ mod tests {
     async fn failed_walk_keeps_partial_dids_and_flags() {
         let relay = "https://relay.test";
         let base = format!(
-            "{relay}/xrpc/com.atproto.sync.listReposByCollection?collection=app.coll&limit=2000"
+            "{relay}/xrpc/com.atproto.sync.listReposByCollection?collection=app.test.coll&limit=2000"
         );
         let mut routes = HashMap::new();
         routes.insert(
@@ -162,9 +190,17 @@ mod tests {
             ),
         );
         // Next page: no route → transport error.
-        let fetch = stub_fetcher(routes);
-        let (dids, failed) = list_repos_by_collection("app.coll", &fetch, relay).await;
+        let atp = stub_atproto(routes);
+        let (dids, failed) = list_repos_by_collection("app.test.coll", &atp, relay).await;
         assert!(failed);
         assert_eq!(dids, vec!["did:plc:a"]);
+    }
+
+    #[tokio::test]
+    async fn invalid_collection_nsid_is_a_failed_walk() {
+        let atp = stub_atproto(HashMap::new());
+        let (dids, failed) = list_repos_by_collection("not-an-nsid", &atp, "https://r.test").await;
+        assert!(failed);
+        assert!(dids.is_empty());
     }
 }

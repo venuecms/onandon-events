@@ -1,5 +1,7 @@
 pub mod api;
 #[cfg(feature = "server")]
+pub mod atproto;
+#[cfg(feature = "server")]
 pub mod backfill;
 pub mod components;
 #[cfg(feature = "server")]

@@ -7,8 +7,9 @@
 //! collections (venue profiles, RSVPs) off its cursor, so the two must not
 //! share one until this port ingests the same set (cutover issue).
 
+use crate::atproto::Atproto;
 use crate::backfill::EXTRAS_COLLECTION;
-use crate::backfill::{SweepStats, backfill_due_repos, extras_target, http_fetcher, to_artists};
+use crate::backfill::{SweepStats, backfill_due_repos, extras_target, to_artists};
 use crate::discovery::discover_repos_if_due;
 use crate::store::{
     DAY_MS, add_known_repos, delete_event, delete_extras, env_u64, event_time_ms, get_meta,
@@ -298,8 +299,12 @@ async fn handle_message(
     };
     // Remember the repo so later sweeps backfill its full history directly
     // via listRecords — the firehose only carries this commit once, but the
-    // repo keeps publishing.
-    seen_repos.insert(did.to_owned());
+    // repo keeps publishing. Validated first: the known-repo set is durable
+    // with no removal path, so a malformed wire DID would otherwise burn a
+    // backfill batch slot on every sweep forever.
+    if atrium_api::types::string::Did::new(did.to_owned()).is_ok() {
+        seen_repos.insert(did.to_owned());
+    }
     let operation = commit.get("operation").and_then(Value::as_str);
 
     if is_extras {
@@ -482,8 +487,8 @@ async fn run_pipeline(full: bool) -> Result<PipelineStats> {
     let replay = run_replay().await;
     let mut stats = PipelineStats::default();
     if full {
-        let fetch = http_fetcher();
-        if let Some(result) = discover_repos_if_due(&fetch, Utc::now().timestamp_millis()).await {
+        let atp = Atproto::new();
+        if let Some(result) = discover_repos_if_due(&atp, Utc::now().timestamp_millis()).await {
             stats.discovered = Some(result.discovered);
             stats.discovery_failed = result.failed;
         }

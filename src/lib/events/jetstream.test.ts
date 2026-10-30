@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   applyCommit,
   canJoinReplay,
   computeReplayCursorMs,
   ensureFresh,
+  forceReplay,
   ingestThenTrim,
   readTimeUs,
   shouldSkipPostMessage,
@@ -866,5 +867,70 @@ describe('posts socket parse filter (VEN-867 review)', () => {
       1700000000000123,
     )
     expect(readTimeUs('{"did":"x"}')).toBe(0)
+  })
+})
+
+describe('forceReplay write-probe preflight', () => {
+  // These run against the memory store (no REDIS_URL in tests); reset it so
+  // one test's lease or meta writes can't leak into the next.
+  beforeEach(() => {
+    const g = globalThis as Record<string, unknown>
+    delete g['__venue_events_memory_store__']
+  })
+
+  it('stands down fast and loud when the store refuses writes', async () => {
+    // Production regression (redis at maxmemory): every write fails, so every
+    // ingest leg is doomed — but the pipeline used to grind on until the
+    // platform killed it at maxDuration, losing the status JSON that is the
+    // cron log's only failure signal. The probe fails the run immediately
+    // with the store error in the report, after giving the trim — deletes
+    // are the one command class an OOM redis still accepts — one shot at
+    // freeing memory.
+    const setMetaFn = vi.fn(async () => {
+      throw new Error("OOM command not allowed when used memory > 'maxmemory'")
+    })
+    const trimFn = vi.fn(async () => {})
+    const replayFn = vi.fn(async () => {})
+    const backfillFn = vi.fn(async () => {})
+    const result = await forceReplay({ setMetaFn, trimFn, replayFn, backfillFn })
+    expect(result.ok).toBe(false)
+    expect(result.failed?.store).toContain('OOM')
+    expect(trimFn).toHaveBeenCalledTimes(1)
+    expect(replayFn).not.toHaveBeenCalled()
+    expect(backfillFn).not.toHaveBeenCalled()
+  })
+
+  it('runs the pipeline when the preflight trim unblocks the store', async () => {
+    let metaWrites = 0
+    const setMetaFn = vi.fn(async () => {
+      if (metaWrites++ === 0) throw new Error('OOM command not allowed')
+    })
+    const trimFn = vi.fn(async () => {})
+    const replayFn = vi.fn(async () => {})
+    const postReplayFn = vi.fn(async () => {})
+    const feedIndexFn = vi.fn(async () => 0)
+    const backfillFn = vi.fn(
+      async (_batchSize?: number, _deadlineMs?: number) => {},
+    )
+    const result = await forceReplay({
+      setMetaFn,
+      trimFn,
+      replayFn,
+      postReplayFn,
+      feedIndexFn,
+      backfillFn,
+    })
+    expect(result.ok).toBe(true)
+    expect(replayFn).toHaveBeenCalledTimes(1)
+    // Preflight trim plus the pipeline's own trim leg.
+    expect(trimFn).toHaveBeenCalledTimes(2)
+    // The sweep rides a wall-clock deadline (uncapped batch) so the run
+    // always returns its status report before the platform's maxDuration.
+    expect(backfillFn).toHaveBeenCalledTimes(1)
+    expect(backfillFn.mock.calls[0][0]).toBeUndefined()
+    expect(backfillFn.mock.calls[0][1]).toBeTypeOf('number')
+    // A store thrashing at its maxmemory boundary heals every tick and would
+    // otherwise never surface: the original refusal rides the ok report.
+    expect(result.healed).toContain('OOM')
   })
 })

@@ -40,7 +40,7 @@ pub async fn submit_local_event(input: SubmitInput) -> Result<SubmitOutcome> {
             if crate::store::event_time_ms(&event).is_none_or(|t| t < cutoff) {
                 return Ok(SubmitOutcome {
                     ok: false,
-                    error: Some("Events that ended more than ~2 months ago can't be listed.".into()),
+                    error: Some("Events that ended more than ~a month ago can't be listed.".into()),
                 });
             }
             crate::store::upsert_event(&event).await?;

@@ -632,3 +632,141 @@ describe('legacy event-activity cleanup (VEN-869)', () => {
     expect(await fake.zRange(LEGACY_ACTIVITY_KEY, 0, -1)).toEqual(['unrelated'])
   })
 })
+
+describe('trimStore under a write-refusing store (redis OOM)', () => {
+  it('still deletes aged events when the rescore write is refused', async () => {
+    // A redis at maxmemory rejects writes (ZADD) but still accepts deletes.
+    // The age pass rescores stale-scored survivors and drops the rest — the
+    // deletes must land before the rescore, or the one leg able to free
+    // memory fails exactly when the store is full.
+    const past = new Date(Date.now() - 120 * 86_400_000).toISOString()
+    const future = new Date(Date.now() + 86_400_000).toISOString()
+    const aged = makeEvent({
+      uri: 'at://did:plc:old/community.lexicon.calendar.event/aged',
+      did: 'did:plc:old',
+      rkey: 'aged',
+      startsAt: past,
+    })
+    const kept = makeEvent({
+      uri: 'at://did:plc:new/community.lexicon.calendar.event/kept',
+      did: 'did:plc:new',
+      rkey: 'kept',
+      startsAt: future,
+    })
+    await store.upsertEvents([aged, kept])
+    // Simulate a pre-scoring-change member: the stored zset score lags the
+    // record, putting `kept` in the aged candidate set as a rescore survivor.
+    fake.zAddSync('venue:v1:events:by-start', {
+      score: Date.parse(past),
+      value: kept.uri,
+    })
+    vi.spyOn(fake, 'zAddSync').mockImplementation(() => {
+      throw new Error(
+        "OOM command not allowed when used memory > 'maxmemory'",
+      )
+    })
+    // The rescore failure still propagates (the trim leg is reported failed
+    // and retried next run)…
+    await expect(store.trimStore()).rejects.toThrow('OOM')
+    // …but the aged event was deleted before the refused write…
+    expect(fake.rawGet(`venue:v1:event:${aged.uri}`)).toBeNull()
+    // …and the in-horizon survivor's payload is untouched.
+    expect(fake.rawGet(`venue:v1:event:${kept.uri}`)).not.toBeNull()
+  })
+})
+
+describe('trimStore capacity pass under a write-refusing store', () => {
+  it('still evicts at capacity and clears revs when hSet is refused', async () => {
+    // Over MAX_INDEXED and at maxmemory at once — the production OOM shape.
+    // The capacity deletes are the trim's biggest memory-freeing leg and must
+    // run even though the aged-pass rescore and the rev-clear hSet both fail;
+    // the rev-clear falls back to dropping the whole cached state (hDel is
+    // delete-only, so it lands), because members already evicted from the
+    // index can never be recomputed — a surviving rev would claim coverage
+    // of events this trim just dropped, permanently.
+    vi.resetModules()
+    vi.stubEnv('REDIS_MAX_INDEXED', '1')
+    const scoped = await import('./store')
+    const soon = new Date(Date.now() + 86_400_000).toISOString()
+    const later = new Date(Date.now() + 2 * 86_400_000).toISOString()
+    const evicted = makeEvent({
+      uri: 'at://did:plc:old/community.lexicon.calendar.event/rk1',
+      did: 'did:plc:old',
+      rkey: 'rk1',
+      startsAt: soon,
+    })
+    const kept = makeEvent({
+      uri: 'at://did:plc:new/community.lexicon.calendar.event/rk1',
+      did: 'did:plc:new',
+      rkey: 'rk1',
+      startsAt: later,
+    })
+    await scoped.upsertEvents([evicted, kept])
+    await scoped.setRepoState('did:plc:old', { pds: 'https://a', rev: 'rev-1' })
+    const oom = () => {
+      throw new Error(
+        "OOM command not allowed when used memory > 'maxmemory'",
+      )
+    }
+    vi.spyOn(fake, 'hSet').mockImplementation(oom)
+    vi.spyOn(fake, 'zAddSync').mockImplementation(oom)
+
+    await expect(scoped.trimStore()).rejects.toThrow('OOM')
+
+    // Capacity eviction landed despite the refused writes…
+    expect(await scoped.countEvents()).toBe(1)
+    // …and the evicted repo's state fell back to a full hDel: no lying rev.
+    expect(await scoped.getRepoState('did:plc:old')).toEqual({})
+  })
+
+  it('does not abort the trim when the one-shot legacy stamp is refused', async () => {
+    // cleanupLegacyActivity is trimStore's first awaited call and its stamp
+    // is a write: on a fresh keyspace at maxmemory it used to throw before
+    // any delete pass ran, making the self-heal inert exactly when needed.
+    vi.spyOn(fake, 'hSet').mockImplementation(() => {
+      throw new Error("OOM command not allowed when used memory > 'maxmemory'")
+    })
+    await expect(store.trimStore()).resolves.toBeUndefined()
+    // The stamp stayed unset, so a later (healthy) sweep retries it.
+    expect(await store.getMeta('eventActivityRemoved')).toBeNull()
+  })
+})
+
+describe('trimStore refused-rescore survivors (capacity interaction)', () => {
+  it('spares rescore survivors from capacity eviction when the rescore is refused', async () => {
+    // A survivor whose ZADD was refused keeps its stale score and would sort
+    // into the capacity pass's lowest-score slice — evicting it would delete
+    // a live, in-horizon event. Under-eviction is the safe side; the next
+    // healthy trim re-scores it into place.
+    vi.resetModules()
+    vi.stubEnv('REDIS_MAX_INDEXED', '1')
+    const scoped = await import('./store')
+    const past = new Date(Date.now() - 120 * 86_400_000).toISOString()
+    const future = new Date(Date.now() + 86_400_000).toISOString()
+    const survivor = makeEvent({
+      uri: 'at://did:plc:fest/community.lexicon.calendar.event/rk1',
+      did: 'did:plc:fest',
+      rkey: 'rk1',
+      startsAt: future,
+    })
+    const other = makeEvent({
+      uri: 'at://did:plc:other/community.lexicon.calendar.event/rk1',
+      did: 'did:plc:other',
+      rkey: 'rk1',
+      startsAt: future,
+    })
+    await scoped.upsertEvents([survivor, other])
+    // Pre-scoring-change shape: the stored zset score lags the record.
+    fake.zAddSync('venue:v1:events:by-start', {
+      score: Date.parse(past),
+      value: survivor.uri,
+    })
+    vi.spyOn(fake, 'zAddSync').mockImplementation(() => {
+      throw new Error("OOM command not allowed when used memory > 'maxmemory'")
+    })
+    await expect(scoped.trimStore()).rejects.toThrow('OOM')
+    // The live survivor was NOT capacity-evicted despite its stale score.
+    expect(fake.rawGet(`venue:v1:event:${survivor.uri}`)).not.toBeNull()
+    expect(fake.rawGet(`venue:v1:event:${other.uri}`)).not.toBeNull()
+  })
+})

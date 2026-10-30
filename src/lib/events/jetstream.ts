@@ -64,6 +64,15 @@ const HISTORY_DAYS = envNumber(process.env.JETSTREAM_HISTORY_DAYS, 30)
 const MAX_LOOKBACK_DAYS = envNumber(process.env.JETSTREAM_MAX_LOOKBACK_DAYS, 30)
 const REPLAY_MS = envNumber(process.env.JETSTREAM_REPLAY_MS, 55_000)
 const IDLE_MS = envNumber(process.env.JETSTREAM_IDLE_MS, 20_000)
+// How long after the cron run starts the listRecords sweep may still pick up
+// new repos. The route's maxDuration is 300s (nitro.config.ts) and a run that
+// outlives it is killed wholesale — losing the trim, the feed-index pass, and
+// the status JSON the cron log depends on. 210s leaves the later legs their
+// room after the ~55s replay and ~45s posts budgets.
+const SWEEP_DEADLINE_MS = envNumber(
+  process.env.BACKFILL_SWEEP_DEADLINE_MS,
+  210_000,
+)
 // The posts replay gets its own budget and cursor: app.bsky.feed.post is
 // the firehose's biggest collection, so sharing the event replay's cursor
 // would let post volume starve event history behind the shared hard timer.
@@ -173,13 +182,17 @@ function singleFlightBackfill(
 // A joiner may get back an in-flight sweep of a different size; the remaining
 // backlog drains on the next trigger. An explicit batchSize of 0 means sweep
 // nothing (hence the undefined check, not truthiness).
-function runBackfill(batchSize?: number): Promise<void> {
+function runBackfill(batchSize?: number, deadlineMs?: number): Promise<void> {
   return singleFlightBackfill('all', async () => {
     await registerSeedDids().catch(() => undefined)
-    await discoverReposIfDue()
-    await backfillDueRepos(batchSize !== undefined ? { batchSize } : {}).catch(
-      () => undefined,
-    )
+    // The deadline covers discovery too: its relay walk is due essentially
+    // every cron tick, and an unguarded slow relay could burn the whole
+    // function budget before the repo sweep ever consulted its deadline.
+    await discoverReposIfDue({ deadlineMs })
+    // Explicit undefined and absent are equivalent downstream (default
+    // parameter for batchSize, `!== undefined` guards for deadlineMs), so no
+    // conditional spread is needed.
+    await backfillDueRepos({ batchSize, deadlineMs }).catch(() => undefined)
   })
 }
 
@@ -467,8 +480,8 @@ type SocketRun = {
   record: (endMs: number) => Promise<void>
 }
 
-function runSocket(opts: SocketRun): Promise<void> {
-  return new Promise<void>((resolve) => {
+export function runSocket(opts: SocketRun): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     let ws: WebSocket
     try {
       ws = new WebSocket(opts.url)
@@ -492,22 +505,40 @@ function runSocket(opts: SocketRun): Promise<void> {
     const stop = async (record: boolean) => {
       if (stopped) return
       stopped = true
+      // stop() is fired as `void stop(…)`, so nothing in here may throw: an
+      // escaping rejection both goes unhandled and leaves the run promise
+      // pending forever. The production shape of that was a redis OOM
+      // failing the cursor write — every cron run then burned to the
+      // platform's 300s kill with the memory-freeing trim leg never reached.
+      // resolve() is the try's last statement and every failure funnels into
+      // the catch's reject(), so the promise settles exactly once on every
+      // path. A failed run settles as REJECTED, so the pipeline reports
+      // failed.replay/failed.postReplay instead of a clean run.
       try {
-        ws.close()
-      } catch {
-        /* ignore */
+        try {
+          ws.close()
+        } catch {
+          /* ignore */
+        }
+        // Every write's outcome, not just the cursor's: a commit whose store
+        // write failed is NOT covered, and recording the cursor past it would
+        // skip it forever — posts have no listRecords backfill to heal from.
+        // Failed writes end the run like a socket error: cursor stays put,
+        // the window re-replays next run, and the failure is visible.
+        const written = await Promise.all(pending)
+        const lost = written.filter((ok) => !ok).length
+        if (lost > 0) {
+          throw new Error(`${lost} ingest write(s) failed; cursor not recorded`)
+        }
+        if (record) {
+          const endMs =
+            latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now()
+          await opts.record(endMs)
+        }
+        resolve()
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(reason(err)))
       }
-      try {
-        await Promise.allSettled(pending)
-      } catch {
-        /* ignore */
-      }
-      if (record) {
-        const endMs =
-          latestTimeUs > 0 ? Math.floor(latestTimeUs / 1000) : Date.now()
-        await opts.record(endMs)
-      }
-      resolve()
     }
 
     const hardTimer = setTimeout(() => finish(true), opts.budgetMs)
@@ -541,8 +572,17 @@ function runSocket(opts: SocketRun): Promise<void> {
         if (typeof msg.time_us === 'number' && msg.time_us > latestTimeUs) {
           latestTimeUs = msg.time_us
         }
+        // Outcome-mapped immediately (never pushed raw): a rejected promise
+        // sitting in `pending` without a handler until the stop() drain would
+        // fire the process-level unhandledRejection hook in the meantime.
         const write = opts.apply(msg)
-        if (write) pending.push(write.catch(() => undefined))
+        if (write)
+          pending.push(
+            write.then(
+              () => true,
+              () => false,
+            ),
+          )
       }
       if (opts.liveEdgeUs !== undefined && latestTimeUs >= opts.liveEdgeUs) {
         finish(true)
@@ -698,7 +738,15 @@ function replay(nowMs: number = Date.now()): Promise<void> {
     // deadline means the sweep and the trim still run — the pipeline degrades
     // to "no new firehose data this tick" instead of burning the whole run.
     const remaining = existing.startedAt + REPLAY_STALE_MS - nowMs
-    return awaitWithBudget(existing.promise, Math.max(1, remaining))
+    // A joined replay's failure is still this caller's failure: raced
+    // directly, the rejection propagates to the joiner instead of being
+    // swallowed by awaitWithBudget's internal catch — while a budget expiry
+    // still resolves (the joined run is not known to have failed, just to be
+    // slow), with the eventual rejection absorbed by that same catch.
+    return Promise.race([
+      existing.promise,
+      awaitWithBudget(existing.promise, Math.max(1, remaining)),
+    ])
   }
   // Clear the slot only if it still holds *this* replay. A superseded one can
   // settle long after its successor registered, and a blind reset would erase
@@ -737,6 +785,10 @@ function replay(nowMs: number = Date.now()): Promise<void> {
 // The collaborators are injectable so the ordering is testable without a
 // live socket.
 export type IngestFailures = {
+  // The write-probe preflight: set when the store refuses writes outright
+  // (e.g. redis at maxmemory) and the run stood down instead of burning the
+  // function budget on legs that cannot land.
+  store?: string
   migrate?: string
   replay?: string
   postReplay?: string
@@ -746,7 +798,19 @@ export type IngestFailures = {
 }
 
 function reason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  // Never '': every failure sentinel downstream is `string | undefined`
+  // checked by presence-as-truthiness, and an empty-message Error reading as
+  // "no failure" would silently defeat the write-probe stand-down.
+  const msg = err instanceof Error ? err.message : String(err)
+  return msg || 'unknown-error'
+}
+
+// "Failure as string | undefined": undefined on success, reason(err) on
+// rejection. The single spelling of the probe/leg-failure contract — hand-
+// ordering .then(onSuccess, onFailure) at each site invites a transposition
+// that compiles cleanly and reports success as failure.
+function failureOf(p: Promise<unknown>): Promise<string | undefined> {
+  return p.then(() => undefined, reason)
 }
 
 // A deps object, not positional parameters: four of these share the exact
@@ -816,7 +880,7 @@ export type RefreshDeps = {
   setMetaFn?: typeof setMeta
   countEventsFn?: typeof countEvents
   leaseHeldFn?: typeof isIngestLeaseHeld
-  backfillFn?: (batchSize?: number) => Promise<void>
+  backfillFn?: (batchSize?: number, deadlineMs?: number) => Promise<void>
   nowMs?: number
 }
 
@@ -875,7 +939,20 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   // budget, and a sweep that fails or gets cut off must not let the next view
   // pay it again immediately.
   await writeMeta('lastRefreshedAt', String(nowMs)).catch(() => undefined)
-  await awaitWithBudget(backfill(COLD_BACKFILL_BATCH), COLD_SWEEP_BUDGET_MS)
+  // The cooperative deadline travels with the sweep itself, not just this
+  // await: awaitWithBudget only stops the render from waiting — the
+  // abandoned sweep keeps running (or freezes with the lambda) and becomes
+  // the in-flight entry a later cron run joins. Without a deadline of its
+  // own, that inherited sweep is unbounded and can hold the joiner to the
+  // platform kill; with one, it winds down within a page of resuming.
+  // Date.now(), NOT nowMs: the sweep compares its deadline against the real
+  // clock, so an injected scheduling clock even slightly in the past would
+  // pre-expire the deadline and silently turn the cold sweep into a no-op —
+  // behind a freshness stamp that then blocks the retry.
+  await awaitWithBudget(
+    backfill(COLD_BACKFILL_BATCH, Date.now() + COLD_SWEEP_BUDGET_MS),
+    COLD_SWEEP_BUDGET_MS,
+  )
 }
 
 export async function getAllEvents(): Promise<VenueEvent[]> {
@@ -931,7 +1008,21 @@ export async function getVenueEventsPage(
   }
 }
 
-export async function forceReplay(): Promise<{
+// Injectable collaborators for forceReplay, so the preflight/stand-down
+// behavior is testable without a socket or a real store. The pipeline legs
+// ride the same IngestDeps that ingestThenTrim takes.
+export type ForceReplayDeps = IngestDeps & {
+  // Derived from RefreshDeps, not re-declared: ONE injectable backfill shape
+  // module-wide, enforced by the type system. A hand-copied deadline-only
+  // signature here would let `backfillFn: runBackfill` typecheck via
+  // parameter bivariance and silently feed the epoch-ms deadline into the
+  // batchSize slot: an unbounded, deadline-less sweep — the exact regression
+  // this deadline exists to prevent.
+  backfillFn?: RefreshDeps['backfillFn']
+  setMetaFn?: typeof setMeta
+}
+
+export type ForceReplayResult = {
   ok: boolean
   ranMs: number
   cursorMs: number | null
@@ -939,8 +1030,37 @@ export async function forceReplay(): Promise<{
   collections: string[]
   failed?: IngestFailures
   skipped?: string
-}> {
+  // Set when the write-probe preflight failed but the trim freed enough
+  // memory for the retry to pass: the run proceeded (ok can be true), but a
+  // store thrashing at its maxmemory boundary must still show up in the cron
+  // log — waiting for the heal to stop working would surface it at the worst
+  // possible moment.
+  healed?: string
+}
+
+export async function forceReplay(
+  deps: ForceReplayDeps = {},
+): Promise<ForceReplayResult> {
+  const writeMeta = deps.setMetaFn ?? setMeta
+  const trimFn = deps.trimFn ?? trimStore
+  const backfillFn = deps.backfillFn ?? runBackfill
   const started = Date.now()
+  // One builder for every exit so the report shape cannot drift between
+  // paths — and so a store that flaps after the pipeline ran degrades the
+  // count/cursor fields instead of throwing away the per-leg failure detail
+  // this report exists to carry.
+  const report = async (
+    ok: boolean,
+    cursorMs: number | null,
+    extra: Pick<ForceReplayResult, 'failed' | 'skipped' | 'healed'> = {},
+  ): Promise<ForceReplayResult> => ({
+    ok,
+    ranMs: Date.now() - started,
+    cursorMs,
+    eventCount: await countEvents().catch(() => 0),
+    collections: [...COLLECTIONS, EXTRAS_COLLECTION],
+    ...extra,
+  })
   // Hold the pipeline lease for the whole run: a pipeline that outlives its
   // own invocation would otherwise be overlapped by the next tick. Standing
   // down because another run owns it is a normal outcome, not a failure (ok
@@ -948,48 +1068,72 @@ export async function forceReplay(): Promise<{
   // run that actually ingested. A lease the store could not answer for is
   // *not* treated as held — that would turn a redis outage into a silent,
   // permanent stand-down; the run proceeds and its real failures surface.
-  if ((await acquireIngestLease(INGEST_LEASE_MS)) === 'held') {
-    return {
-      ok: true,
-      skipped: 'ingest-in-progress',
-      ranMs: Date.now() - started,
-      cursorMs: null,
-      eventCount: await countEvents().catch(() => 0),
-      collections: [...COLLECTIONS, EXTRAS_COLLECTION],
-    }
+  // Only a lease this run actually acquired is released at the end: under
+  // 'error' (an OOM store rejects SET NX without saying whether a holder is
+  // live) a DEL could clobber a concurrent pipeline's lease and invite the
+  // writer/trim overlap the lease exists to prevent.
+  const lease = await acquireIngestLease(INGEST_LEASE_MS)
+  if (lease === 'held') {
+    return report(true, null, { skipped: 'ingest-in-progress' })
+  }
+  const releaseLease = async () => {
+    if (lease === 'acquired') await releaseIngestLease()
   }
   // Stamp the freshness window now that this run owns the pipeline, so a page
   // render doesn't pay a cold first-paint sweep underneath it (the stamp
-  // otherwise only lands when the replay ends).
-  await setMeta('lastRefreshedAt', String(started)).catch(() => undefined)
+  // otherwise only lands when the replay ends). The stamp doubles as a write
+  // probe: a store that rejects writes (redis at maxmemory) dooms every
+  // ingest leg, and without this gate the run would burn its whole function
+  // budget writing nothing — with the status JSON, the only place failures
+  // surface, killed along with it. Deletes are the one command class an OOM
+  // redis still accepts, so a failed probe runs the trim first (the
+  // pipeline's self-heal) and retries once; a store that still refuses
+  // stands down loudly and fast instead. Trade accepted: a transient blip at
+  // tick start now costs the whole tick (reported, and healed by the next
+  // */5 tick) where it used to cost nothing — a loud lost tick beats weeks
+  // of silent ones.
+  const probe = () => failureOf(writeMeta('lastRefreshedAt', String(started)))
+  const storeFailed = await probe()
+  let healed: string | undefined
+  if (storeFailed) {
+    const preflightTrimFailed = await failureOf(trimFn())
+    const retried = await probe()
+    if (retried) {
+      await releaseLease()
+      const failed: IngestFailures = { store: retried }
+      if (preflightTrimFailed) failed.trim = preflightTrimFailed
+      return report(false, null, { failed })
+    }
+    healed = storeFailed
+  }
   // Legacy extras-key rewrite (VEN-847). Under the lease so it cannot race a
   // concurrent pipeline's sidecar writes; a failure retries next tick and is
   // reported like any other leg — a persistently failing sweep would
   // otherwise retry invisibly forever.
-  const migrateFailed = await migrateExtrasKeys().then(
-    () => undefined,
-    (err: unknown) => reason(err),
-  )
+  const migrateFailed = await failureOf(migrateExtrasKeys())
   // Firehose replay tracks the live edge and discovers repos; the direct
   // listRecords backfill guarantees each known repo's full history is present
   // regardless of firehose timing/retention. The two are independent — the
   // backfill's due-selection reads the known-repo set up front, so repos the
   // replay discovers wait for the next cron tick either way. The order is
   // load-bearing (see ingestThenTrim): the walk must land after the replay.
-  const failed = await ingestThenTrim(() => runBackfill())
+  // The sweep gets a wall-clock deadline so a backlogged walk can never push
+  // the run past the platform's maxDuration — a killed run loses its trim,
+  // feed-index, and status report, which is strictly worse than a shorter
+  // sweep (unwalked repos stay stalest and lead the next batch anyway).
+  const failed = await ingestThenTrim(
+    () => backfillFn(undefined, started + SWEEP_DEADLINE_MS),
+    deps,
+  )
   if (migrateFailed) failed.migrate = migrateFailed
   // Hand the lease back immediately rather than letting the TTL run: a run
   // that finishes in 70s must not make the next tick stand down for the
   // remaining 230s.
-  await releaseIngestLease()
-  const cursor = await getMeta('lastReplayEnd')
+  await releaseLease()
+  const cursor = await getMeta('lastReplayEnd').catch(() => null)
   const anyFailed = Object.keys(failed).length > 0
-  return {
-    ok: !anyFailed,
-    ranMs: Date.now() - started,
-    cursorMs: cursor ? Number(cursor) : null,
-    eventCount: await countEvents(),
-    collections: [...COLLECTIONS, EXTRAS_COLLECTION],
+  return report(!anyFailed, cursor ? Number(cursor) : null, {
     ...(anyFailed ? { failed } : {}),
-  }
+    ...(healed ? { healed } : {}),
+  })
 }

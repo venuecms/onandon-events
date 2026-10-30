@@ -622,7 +622,17 @@ async function cleanupLegacyActivity(redis: RedisClientType): Promise<void> {
   if (legacyActivityCleanedMemo) return
   if (!(await getMeta(LEGACY_ACTIVITY_CLEANED_META))) {
     await redis.del(LEGACY_EVENT_ACTIVITY_KEY)
-    await setMeta(LEGACY_ACTIVITY_CLEANED_META, '1')
+    // The stamp is a write a store at maxmemory refuses, and this runs as
+    // trimStore's first awaited call — letting it throw would abort the trim
+    // before any of its memory-freeing delete passes. The DEL (the actual
+    // reclaim) is idempotent and already landed, so a failed stamp just
+    // retries on a later sweep; the memo stays unset so this process does
+    // retry.
+    try {
+      await setMeta(LEGACY_ACTIVITY_CLEANED_META, '1')
+    } catch {
+      return
+    }
   }
   legacyActivityCleanedMemo = true
 }
@@ -1208,7 +1218,7 @@ export async function deleteEvent(uri: string): Promise<void> {
 }
 
 // Bound the store two ways: by age — events whose time has fallen behind the
-// ingest horizon are evicted, which is what turns "max ~2 months" from an
+// ingest horizon are evicted, which is what turns "max ~1 month" from an
 // ingest-only filter into a store invariant (indexed events age out, and a
 // stale copy left behind by a gated-out update eventually leaves too) — and
 // by count, as a capacity backstop against a flood of in-horizon records.
@@ -1280,65 +1290,132 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   // consistent with the memory path's live recomputation.
   // Activity shares the ingest horizon: entries about events old enough to
   // age out of the store are no longer news.
+  // Write failures inside the trim are deferred to the end, not thrown in
+  // place: under maxmemory every deny-oom command fails, and the trim is the
+  // one pipeline leg that can free memory (deletes stay allowed) — so every
+  // delete pass must get its turn before the first failure fails the sweep.
+  let deferred: unknown
   await cleanupLegacyActivity(redis)
   await redis.zRemRangeByScore(SOCIAL_ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
   await pruneUnjoinableSocial(redis)
   const aged = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${cutoffMs}`)
+  // Rescore survivors whose ZADD was refused keep their stale (pre-cutoff)
+  // scores, which sort them into the capacity pass's lowest-score slice —
+  // the eviction below must spare them, or a refused rescore turns live,
+  // in-horizon events into deletions. Under-evicting by their count is the
+  // safe side: the next healthy trim re-scores them into place.
+  const sparedStale = new Set<string>()
   if (aged.length) {
     const values = await redis.mGet(aged.map(eventKey))
     const drop: string[] = []
+    const survivors: string[] = []
     const rescore = redis.multi()
-    let rescored = 0
     for (let i = 0; i < aged.length; i++) {
       const ev = parseEvent(values[i])
       const t = ev ? eventTimeMs(ev) : null
       if (t !== null && t >= cutoffMs) {
         rescore.zAdd(ORDER_KEY, { score: t, value: aged[i] })
-        rescored++
+        survivors.push(aged[i])
       } else {
         drop.push(aged[i])
       }
     }
-    if (rescored > 0) await rescore.exec()
+    // Deletes land before the rescore, not after: the rescore is a write
+    // (ZADD), and a redis at maxmemory rejects writes while still accepting
+    // deletes. The trim is the pipeline's only memory-freeing leg, so gating
+    // its deletes behind a write the OOM store refuses would make the one
+    // mechanism that can heal an OOM store fail precisely when it is needed.
+    // The two sets are disjoint (a member is either rescored or dropped), so
+    // the order carries no semantic weight. The rescore failure is deferred,
+    // not thrown: the capacity pass below is the trim's biggest
+    // memory-freeing leg and must still run; the failure still fails the
+    // trim (reported and retried) once every delete pass has had its turn.
     await removeIndexed(redis, drop)
+    if (survivors.length > 0) {
+      try {
+        await rescore.exec()
+      } catch (err) {
+        deferred ??= err
+        for (const member of survivors) sparedStale.add(member)
+      }
+    }
   }
   const size = await redis.zCard(ORDER_KEY)
-  if (size <= MAX_INDEXED) return
-  const stale = await redis.zRange(ORDER_KEY, 0, size - MAX_INDEXED - 1)
-  await removeIndexed(redis, stale)
-  // Capacity eviction (unlike age eviction) drops events a repo walk would
-  // re-ingest, so the evicted repos' cached revs must go with them — the
-  // rev-skip's invariant is "a matching rev means the index already holds
-  // everything that walk saw", and these URIs just broke it. Aged-out events
-  // are behind the ingest horizon; a re-walk would skip them anyway.
-  //
-  // Accepted cost: a store held permanently over MAX_INDEXED invalidates the
-  // same oldest-event repos on every trim, so those repos re-walk every
-  // sweep — the rev-skip stops paying off for exactly the history-heavy
-  // repos. Correctness wins over the saved walk here: the alternative keeps a
-  // rev that claims coverage of events no longer indexed, which is invisible
-  // and permanent. The real fix is to stop evicting at capacity (raise
-  // REDIS_MAX_INDEXED, or shrink the ingest horizon so the age pass does the
-  // work), not to keep a lying rev.
-  //
-  // Only the rev is dropped: the cached pds/pdsAt stay valid (nothing about
-  // the eviction says the repo moved), and dropping the whole field would
-  // re-pay a PLC round trip per affected repo per sweep — in the very steady
-  // state this comment accepts.
-  const dids = didsOfUris(stale)
-  if (!dids.length) return
-  const states = await redis.hmGet(REPO_STATE_KEY, dids)
-  const pipe = redis.multi()
-  let queued = 0
-  for (let i = 0; i < dids.length; i++) {
-    const state = parseRepoState(states[i])
-    if (state.rev === undefined) continue
-    delete state.rev
-    queued++
-    if (state.pds) pipe.hSet(REPO_STATE_KEY, dids[i], JSON.stringify(state))
-    else pipe.hDel(REPO_STATE_KEY, dids[i])
+  if (size > MAX_INDEXED) {
+    const stale = (
+      await redis.zRange(ORDER_KEY, 0, size - MAX_INDEXED - 1)
+    ).filter((member) => !sparedStale.has(member))
+    // Capacity eviction (unlike age eviction) drops events a repo walk would
+    // re-ingest, so the evicted repos' cached revs must go with them — the
+    // rev-skip's invariant is "a matching rev means the index already holds
+    // everything that walk saw", and these URIs are about to break it.
+    // Aged-out events are behind the ingest horizon; a re-walk would skip
+    // them anyway.
+    //
+    // Revs are cleared BEFORE the members are deleted: a run that dies
+    // between the two leaves revs cleared over still-indexed events (a
+    // harmless re-walk), where the other order leaves deleted events under
+    // surviving revs — a coverage claim nothing can detect or heal, because
+    // no later trim can recompute which DIDs the vanished members belonged
+    // to.
+    //
+    // Accepted cost: a store held permanently over MAX_INDEXED invalidates
+    // the same oldest-event repos on every trim, so those repos re-walk every
+    // sweep — the rev-skip stops paying off for exactly the history-heavy
+    // repos. Correctness wins over the saved walk here: the alternative keeps
+    // a rev that claims coverage of events no longer indexed, which is
+    // invisible and permanent. The real fix is to stop evicting at capacity
+    // (raise REDIS_MAX_INDEXED, or shrink the ingest horizon so the age pass
+    // does the work), not to keep a lying rev.
+    //
+    // Only the rev is dropped: the cached pds/pdsAt stay valid (nothing about
+    // the eviction says the repo moved), and dropping the whole field would
+    // re-pay a PLC round trip per affected repo per sweep — in the very
+    // steady state this comment accepts.
+    let evictable = true
+    const dids = didsOfUris(stale)
+    if (dids.length) {
+      const states = await redis.hmGet(REPO_STATE_KEY, dids)
+      const pipe = redis.multi()
+      const didsWithRev: string[] = []
+      for (let i = 0; i < dids.length; i++) {
+        const state = parseRepoState(states[i])
+        if (state.rev === undefined) continue
+        delete state.rev
+        didsWithRev.push(dids[i])
+        if (state.pds)
+          pipe.hSet(REPO_STATE_KEY, dids[i], JSON.stringify(state))
+        else pipe.hDel(REPO_STATE_KEY, dids[i])
+      }
+      if (didsWithRev.length > 0) {
+        try {
+          await pipe.exec()
+        } catch (err) {
+          // Deferred before the fallback runs, so a fallback failure cannot
+          // mask it. Sweep-wide policy: the FIRST failure wins — if the
+          // rescore already deferred, that earlier error is what the sweep
+          // reports.
+          deferred ??= err
+          // The pipe mixes hSet (a write an OOM store refuses) with hDel.
+          // Falling back to dropping the whole cached state is delete-only,
+          // so it lands under maxmemory and keeps the rev-skip invariant; the
+          // cost is one PLC re-resolve per affected repo on its next walk —
+          // the degraded-path price of not keeping a lying rev.
+          try {
+            await redis.hDel(REPO_STATE_KEY, didsWithRev)
+          } catch {
+            // Revs could not be cleared at all: deleting the members now
+            // would leave live revs claiming coverage of evicted events.
+            // Skip the member deletes; the pass retries on the next sweep
+            // with the original error already deferred.
+            evictable = false
+          }
+        }
+      }
+    }
+    if (evictable) await removeIndexed(redis, stale)
   }
-  if (queued > 0) await pipe.exec()
+  if (deferred !== undefined) throw deferred
 }
 
 function didsOfUris(uris: string[]): string[] {

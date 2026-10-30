@@ -61,17 +61,17 @@ function stubEvent(times: {
 }
 
 describe('ingestCutoffMs', () => {
-  it('defaults to a 60-day (~2 month) horizon', () => {
-    expect(ingestCutoffMs(NOW, undefined)).toBe(NOW - 60 * DAY)
+  it('defaults to a 30-day (~1 month) horizon', () => {
+    expect(ingestCutoffMs(NOW, undefined)).toBe(NOW - 30 * DAY)
   })
 
   it('honors the env override in days and falls back on junk or non-positive values', () => {
     expect(ingestCutoffMs(NOW, '14')).toBe(NOW - 14 * DAY)
-    expect(ingestCutoffMs(NOW, '')).toBe(NOW - 60 * DAY)
-    expect(ingestCutoffMs(NOW, '-7')).toBe(NOW - 60 * DAY)
+    expect(ingestCutoffMs(NOW, '')).toBe(NOW - 30 * DAY)
+    expect(ingestCutoffMs(NOW, '-7')).toBe(NOW - 30 * DAY)
     // 0 would make the cutoff "now" and reject every event that has already
     // started — a misconfiguration, not a meaningful horizon.
-    expect(ingestCutoffMs(NOW, '0')).toBe(NOW - 60 * DAY)
+    expect(ingestCutoffMs(NOW, '0')).toBe(NOW - 30 * DAY)
   })
 })
 

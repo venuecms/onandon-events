@@ -24,8 +24,38 @@ const DATABASE_URL = process.env.DATABASE_URL
 
 // Small by design: every serverless instance holds its own pool, and the
 // bound that matters is instances × this. Neon's pooled endpoint multiplexes
-// behind it.
-const POOL_MAX = Math.max(1, Math.floor(envNumber(process.env.PG_POOL_MAX, 5)))
+// behind it. Sized against the replay's write pattern, not just steady
+// state: the socket fires one unawaited mirror write per commit, and a
+// waiter that cannot get a client within CONNECT_TIMEOUT_MS rejects — which
+// reads as a failed ingest write and holds the cursor back. Ten connections
+// drain a replay burst of hundreds of fast statements comfortably; raise
+// PG_POOL_MAX before shrinking the timeouts if bursts ever outgrow it.
+const POOL_MAX = Math.max(
+  1,
+  Math.floor(envNumber(process.env.PG_POOL_MAX, 10)),
+)
+
+// Every store write now awaits this pool — on the ingest critical path and,
+// for two best-effort mirrors, inside user-facing requests — and
+// node-postgres defaults both of these to "wait forever". A wedged endpoint
+// (network blackhole, a Neon instance stuck resuming) must reject, not hang:
+// a pg promise that never settles keeps runSocket's pending set open past its
+// budget timers, the run promise never resolves, and the cron burns to the
+// platform's 300s kill with no trim and no status report — the exact
+// VEN-971 outage shape, reintroduced through the mirror leg. The defaults are
+// also sized for the request paths: a swallowed mirror failure still costs
+// its timeout in latency, and a non-cron function has roughly 15s, so the
+// worst case has to resolve well inside that. Both are client-side timers
+// (query_timeout, not statement_timeout), so they hold through Neon's
+// transaction pooler, which does not persist session SETs.
+const CONNECT_TIMEOUT_MS = Math.max(
+  1,
+  Math.floor(envNumber(process.env.PG_CONNECT_TIMEOUT_MS, 5_000)),
+)
+const QUERY_TIMEOUT_MS = Math.max(
+  1,
+  Math.floor(envNumber(process.env.PG_QUERY_TIMEOUT_MS, 10_000)),
+)
 
 // globalThis seam keys, exported so tests inject and clean up the exact slots
 // this module reads instead of re-typing the strings.
@@ -85,6 +115,8 @@ export async function getDb(): Promise<DbClient | null> {
     const pool = new pg.Pool({
       connectionString: DATABASE_URL,
       max: POOL_MAX,
+      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+      query_timeout: QUERY_TIMEOUT_MS,
     })
     // Idle clients can error between queries (server restart, network drop);
     // without a listener that is an uncaught exception that kills the

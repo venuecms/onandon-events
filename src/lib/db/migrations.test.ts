@@ -1,8 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearDbSeam, installDbSeam, pgliteDb } from '#/test/pglite'
 import { MIGRATIONS, runMigrations } from './migrations'
-import { DB_MIGRATED_SEAM_KEY, DB_SEAM_KEY } from './client'
-import type { DbClient, DbRow } from './migrations'
+import type { DbClient } from './migrations'
 import type { getDb as GetDb } from './client'
 
 // Real SQL against a real (WASM) Postgres: the schema's constraints, upsert
@@ -10,15 +10,6 @@ import type { getDb as GetDb } from './client'
 // behave here exactly as they will on Neon — no fake to drift.
 
 let lite: PGlite
-
-function pgliteDb(instance: PGlite): DbClient {
-  return {
-    query: async <T extends DbRow>(text: string, values?: unknown[]) => {
-      const res = await instance.query<T>(text, values ? [...values] : [])
-      return { rows: res.rows }
-    },
-  }
-}
 
 beforeEach(() => {
   lite = new PGlite()
@@ -351,28 +342,17 @@ describe('event store schema', () => {
 })
 
 describe('getDb', () => {
-  function seams(): Record<string, unknown> {
-    return globalThis
-  }
-
   async function freshClientModule(): Promise<{ getDb: typeof GetDb }> {
     vi.resetModules()
     return import('./client')
   }
 
-  function clearSeams(): void {
-    delete seams()[DB_SEAM_KEY]
-    delete seams()[DB_MIGRATED_SEAM_KEY]
-  }
-
   beforeEach(() => {
     vi.unstubAllEnvs()
-    clearSeams()
+    clearDbSeam()
   })
 
-  // Without this, the last injected (and by then closed) PGlite would leak
-  // into whatever test file runs next in this worker.
-  afterEach(clearSeams)
+  afterEach(clearDbSeam)
 
   it('returns null when DATABASE_URL is unset and nothing is injected', async () => {
     vi.stubEnv('DATABASE_URL', '')
@@ -381,7 +361,7 @@ describe('getDb', () => {
   })
 
   it('serves the injected client and migrates it before first use', async () => {
-    seams()[DB_SEAM_KEY] = pgliteDb(lite)
+    installDbSeam(pgliteDb(lite))
     const { getDb } = await freshClientModule()
     const db = await getDb()
     expect(db).not.toBeNull()
@@ -402,7 +382,7 @@ describe('getDb', () => {
         return inner.query(text, values)
       },
     }
-    seams()[DB_SEAM_KEY] = counting
+    installDbSeam(counting)
     const { getDb } = await freshClientModule()
     await getDb()
     const afterFirst = queries

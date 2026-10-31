@@ -38,6 +38,7 @@ import {
   releaseIngestLease,
   searchEvents,
   setMeta,
+  setServingMeta,
   setVenuePresence,
   trimStore,
   upsertEvent,
@@ -421,7 +422,11 @@ export function applyCommit(
 const COLD_BACKFILL_BATCH = envNumber(process.env.COLD_BACKFILL_BATCH, 12)
 const COLD_SWEEP_BUDGET_MS = envNumber(process.env.COLD_SWEEP_BUDGET_MS, 8_000)
 
-async function awaitWithBudget(
+// Exported for request paths that fire a store write after their canonical
+// (PDS) write has landed: the mirror may be slow during a Postgres brownout,
+// and a user-facing response must not wait out a database timeout for a
+// write that heals on its own.
+export async function awaitWithBudget(
   promise: Promise<unknown>,
   budgetMs: number,
 ): Promise<void> {
@@ -912,7 +917,11 @@ export type RefreshDeps = {
 // which is how fetchForYou decides `degraded`.
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
-  const writeMeta = deps.setMetaFn ?? setMeta
+  // Serving-store-only, like the cron probe: the freshness stamp is
+  // scheduling state for the redis pipeline, and this await sits on a cold
+  // SSR render path with no budget wrapper — a mirrored write would charge a
+  // Postgres outage's full timeout to a user-facing first paint.
+  const writeMeta = deps.setMetaFn ?? setServingMeta
   const count = deps.countEventsFn ?? countEvents
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
@@ -1019,6 +1028,11 @@ export type ForceReplayDeps = IngestDeps & {
   // batchSize slot: an unbounded, deadline-less sweep — the exact regression
   // this deadline exists to prevent.
   backfillFn?: RefreshDeps['backfillFn']
+  // Only the write probe goes through this, and it defaults to the
+  // serving-store-only writer: the probe detects the serving store refusing
+  // writes (redis at maxmemory), and probing through the mirrored setMeta
+  // would stand the whole redis pipeline down for a Postgres-only outage —
+  // the exact coupling the dual-write contract (see pgMirror) rules out.
   setMetaFn?: typeof setMeta
 }
 
@@ -1041,7 +1055,7 @@ export type ForceReplayResult = {
 export async function forceReplay(
   deps: ForceReplayDeps = {},
 ): Promise<ForceReplayResult> {
-  const writeMeta = deps.setMetaFn ?? setMeta
+  const writeMeta = deps.setMetaFn ?? setServingMeta
   const trimFn = deps.trimFn ?? trimStore
   const backfillFn = deps.backfillFn ?? runBackfill
   const started = Date.now()

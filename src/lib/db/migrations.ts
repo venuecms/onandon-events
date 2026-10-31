@@ -195,6 +195,20 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    id: 2,
+    name: 'events-record-text',
+    statements: [
+      // The record half of the search haystack, persisted beside the joined
+      // search_text (VEN-972 stage 2). The join rule is record tokens +
+      // sidecar tokens, and the sidecar can change after the event row is
+      // written; with the record half stored, an extras write recomputes the
+      // join in one UPDATE instead of round-tripping the payload to
+      // re-tokenize it in JS — which would race any concurrent event upsert
+      // and duplicate the tokenizer across two call sites.
+      `alter table events add column if not exists record_text text not null default ''`,
+    ],
+  },
 ]
 
 async function appliedIds(db: DbConn): Promise<Set<number> | null> {

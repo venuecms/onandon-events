@@ -16,6 +16,24 @@ function asArray<T>(v: T | T[]): T[] {
   return Array.isArray(v) ? v : [v]
 }
 
+// Enough of redis's glob syntax for the store's SCAN patterns, which are all
+// `<literal prefix>*`.
+function globMatch(key: string, pattern: string): boolean {
+  if (!pattern.includes('*')) return key === pattern
+  const [head, ...rest] = pattern.split('*')
+  if (!key.startsWith(head)) return false
+  let at = head.length
+  for (let i = 0; i < rest.length; i++) {
+    const part = rest[i]
+    if (part === '') continue
+    const found = key.indexOf(part, at)
+    if (found === -1) return false
+    at = found + part.length
+  }
+  const tail = rest[rest.length - 1]
+  return tail === '' || key.endsWith(tail)
+}
+
 class Pipeline {
   private readonly ops: Array<() => unknown> = []
   constructor(private readonly db: FakeRedis) {}
@@ -116,6 +134,39 @@ export class FakeRedis {
     let removed = 0
     for (const k of asArray(key)) removed += this.delSync(k)
     return removed
+  }
+  async unlink(key: string | string[]): Promise<number> {
+    return this.del(key)
+  }
+  // Cursor-paged key scan. Pages deliberately: the text-index migration must
+  // keep calling until the cursor comes back '0', and a one-shot fake would
+  // hide a migration that only ever clears its first page.
+  private scanSnapshot: string[] | null = null
+  async scan(
+    cursor: string,
+    options?: { MATCH?: string; COUNT?: number },
+  ): Promise<{ cursor: string; keys: string[] }> {
+    // Snapshot the keyspace when a walk starts and page through that, rather
+    // than re-deriving positions from a live list: callers unlink as they go,
+    // so an index into a shrinking list skips whole pages. Real SCAN's cursor
+    // guarantees coverage of keys present throughout the walk; the snapshot is
+    // a simpler model of the same promise.
+    if (cursor === '0' || this.scanSnapshot === null) {
+      const all = [
+        ...this.strings.keys(),
+        ...this.zsets.keys(),
+        ...this.sets.keys(),
+        ...this.hashes.keys(),
+      ]
+      const match = options?.MATCH
+      this.scanSnapshot = match ? all.filter((k) => globMatch(k, match)) : all
+    }
+    const from = Number(cursor) || 0
+    const size = options?.COUNT ?? 10
+    const page = this.scanSnapshot.slice(from, from + size)
+    const done = from + size >= this.scanSnapshot.length
+    if (done) this.scanSnapshot = null
+    return { cursor: done ? '0' : String(from + size), keys: page }
   }
   async zAdd(key: string, member: ZMember | ZMember[]): Promise<number> {
     let added = 0
@@ -358,5 +409,12 @@ export class FakeRedis {
   // Test-only escape hatch for asserting on the raw stored bytes.
   rawGet(key: string): string | null {
     return this.strings.get(key) ?? null
+  }
+  // Test-only: a set's members, or null when the key does not exist at all —
+  // the distinction the text-index migration is asserted on (an emptied set
+  // and an unlinked key are not the same reclaim).
+  rawMembers(key: string): string[] | null {
+    const s = this.sets.get(key)
+    return s ? [...s] : null
   }
 }

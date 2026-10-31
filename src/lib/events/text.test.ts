@@ -99,4 +99,55 @@ describe('eventPrefixes', () => {
     expect(p.has('kali')).toBe(true)
     expect(p.has('erlin')).toBe(false)
   })
+
+  // VEN-971: the prefix fan-out is the store's dominant memory cost, and
+  // descriptions are ~95% of it (measured: 801 entries/event with, 46
+  // without). Keeping them out is what makes the index fit.
+  it('leaves description prose out of the index', () => {
+    const e = makeEvent({
+      name: 'Berlin',
+      description: 'A long evening of improvised zithers',
+    })
+    const p = eventPrefixes(e)
+    expect(p.has('berlin')).toBe(true)
+    expect(p.has('zithers')).toBe(false)
+    expect(p.has('improvised')).toBe(false)
+  })
+
+  // The predicate and the index share one haystack on purpose. A predicate
+  // that matched more than the index could offer would make the candidate set
+  // a *subset* of the matches, which no downstream filtering can repair — the
+  // index would hand back fewer events than the search claims to cover.
+  it('does not match description-only queries, matching the index', () => {
+    const e = makeEvent({
+      name: 'Berlin',
+      description: 'A long evening of improvised zithers',
+    })
+    expect(matchesQuery(e, 'zithers')).toBe(false)
+    expect(matchesQuery(e, 'berl')).toBe(true)
+  })
+
+  it('indexes the fields a user actually types, description aside', () => {
+    const e = makeEvent({
+      name: 'Night Shift',
+      description: 'ignored prose',
+      locations: [{ name: 'Inkonst', locality: 'Malmö' }],
+      uris: [{ uri: 'https://tickets.example', name: 'Tickets' }],
+      tags: ['drone'],
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
+    const p = eventPrefixes(e)
+    for (const token of [
+      'night',
+      'shift',
+      'inkonst',
+      'malmo',
+      'tickets',
+      'drone',
+      'malone',
+    ]) {
+      expect(p.has(token)).toBe(true)
+    }
+    expect(p.has('prose')).toBe(false)
+  })
 })

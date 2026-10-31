@@ -21,7 +21,7 @@ const config = defineConfig({
     tanstackStart({
       importProtection: {
         behavior: { dev: 'error', build: 'error' },
-        client: { specifiers: ['redis', 'ws'] },
+        client: { specifiers: ['redis', 'ws', 'pg'] },
       },
     }),
     viteReact(),

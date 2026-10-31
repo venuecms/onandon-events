@@ -28,6 +28,10 @@ let fake: FakeRedis
 
 beforeEach(async () => {
   vi.resetModules()
+  // Envs do not auto-restore between tests, and several cases below stub
+  // REDIS_MAX_INDEXED down to 1 — without this, that cap leaks into every
+  // later test and silently evicts their fixtures.
+  vi.unstubAllEnvs()
   vi.stubEnv('REDIS_URL', 'redis://fake')
   fake = new FakeRedis()
   const g = globalThis as Record<string, unknown>
@@ -35,6 +39,13 @@ beforeEach(async () => {
   g['__venue_events_redis_client__'] = Promise.resolve(fake)
   // Import after env + client injection so the module binds to the fake client.
   store = await import('./store')
+  // Stand the one-time text-index migration down by default: it clears the
+  // whole prefix index on its first sweep, which would wipe the fixtures most
+  // trim cases here assert on. Both stamps, so neither the clearing pass nor
+  // rebuildFeedIndex's refill leg fires. The migration's own block un-stamps
+  // them to exercise it.
+  await store.setMeta('textIndexCleared', '2')
+  await store.setMeta('textIndexVersion', '2')
 })
 
 describe('extras sidecar merge (redis path)', () => {
@@ -398,9 +409,9 @@ describe('upsertEvents batching (VEN-835)', () => {
     const multi = vi.spyOn(fake, 'multi')
     const batch = Array.from({ length: 150 }, (_, i) => eventAt(`rk${i}`))
     await store.upsertEvents(batch)
-    // Two MGETs + one MULTI per chunk of UPSERT_CHUNK (25), not per record.
-    expect(mGet).toHaveBeenCalledTimes(12)
-    expect(multi).toHaveBeenCalledTimes(6)
+    // Two MGETs + one MULTI per chunk of UPSERT_CHUNK (50), not per record.
+    expect(mGet).toHaveBeenCalledTimes(6)
+    expect(multi).toHaveBeenCalledTimes(3)
     expect(await store.countEvents()).toBe(150)
   })
 
@@ -540,15 +551,16 @@ describe('trimStore capacity eviction (VEN-835)', () => {
     const scoped = await import('./store')
     const soon = new Date(Date.now() + 86_400_000).toISOString()
     const later = new Date(Date.now() + 2 * 86_400_000).toISOString()
+    // With no past events to give up, the furthest-future one goes (VEN-971).
     const evicted = makeEvent({
       uri: 'at://did:plc:old/community.lexicon.calendar.event/rk1',
       did: 'did:plc:old',
-      startsAt: soon,
+      startsAt: later,
     })
     const kept = makeEvent({
       uri: 'at://did:plc:new/community.lexicon.calendar.event/rk1',
       did: 'did:plc:new',
-      startsAt: later,
+      startsAt: soon,
     })
     await scoped.upsertEvents([evicted, kept])
     await scoped.setRepoState('did:plc:old', {
@@ -661,9 +673,7 @@ describe('trimStore under a write-refusing store (redis OOM)', () => {
       value: kept.uri,
     })
     vi.spyOn(fake, 'zAddSync').mockImplementation(() => {
-      throw new Error(
-        "OOM command not allowed when used memory > 'maxmemory'",
-      )
+      throw new Error("OOM command not allowed when used memory > 'maxmemory'")
     })
     // The rescore failure still propagates (the trim leg is reported failed
     // and retried next run)…
@@ -693,20 +703,18 @@ describe('trimStore capacity pass under a write-refusing store', () => {
       uri: 'at://did:plc:old/community.lexicon.calendar.event/rk1',
       did: 'did:plc:old',
       rkey: 'rk1',
-      startsAt: soon,
+      startsAt: later,
     })
     const kept = makeEvent({
       uri: 'at://did:plc:new/community.lexicon.calendar.event/rk1',
       did: 'did:plc:new',
       rkey: 'rk1',
-      startsAt: later,
+      startsAt: soon,
     })
     await scoped.upsertEvents([evicted, kept])
     await scoped.setRepoState('did:plc:old', { pds: 'https://a', rev: 'rev-1' })
     const oom = () => {
-      throw new Error(
-        "OOM command not allowed when used memory > 'maxmemory'",
-      )
+      throw new Error("OOM command not allowed when used memory > 'maxmemory'")
     }
     vi.spyOn(fake, 'hSet').mockImplementation(oom)
     vi.spyOn(fake, 'zAddSync').mockImplementation(oom)
@@ -767,6 +775,231 @@ describe('trimStore refused-rescore survivors (capacity interaction)', () => {
     await expect(scoped.trimStore()).rejects.toThrow('OOM')
     // The live survivor was NOT capacity-evicted despite its stale score.
     expect(fake.rawGet(`venue:v1:event:${survivor.uri}`)).not.toBeNull()
-    expect(fake.rawGet(`venue:v1:event:${other.uri}`)).not.toBeNull()
+    // `other` is: the store is over a cap of 1, and sparing the survivor
+    // leaves it as the only candidate. The capacity pass has to still run
+    // after the refused rescore deferred its error — it is the trim's largest
+    // memory-freeing leg, and a full store is exactly when it is needed.
+    expect(fake.rawGet(`venue:v1:event:${other.uri}`)).toBeNull()
+  })
+})
+
+describe('text index version migration (VEN-971)', () => {
+  // Narrowing eventPrefixes orphans every member it no longer writes: the
+  // write diff and removeIndexed both recompute the "previous" set from the
+  // current code, so nothing else can ever find them. In production those
+  // orphans were the bulk of what filled redis to maxmemory.
+  const STAMP = 'textIndexCleared'
+
+  beforeEach(async () => {
+    // Undo the outer stamps: this block is the one that exercises the
+    // migration rather than standing it down.
+    await fake.hDel('venue:v1:meta', STAMP)
+    await fake.hDel('venue:v1:meta', 'textIndexVersion')
+  })
+
+  it('clears text-index keys written under the old definition and stamps the version', async () => {
+    fake.sAddSync('venue:v1:text:zith', 'at://did:plc:test/c/rk1')
+    fake.sAddSync('venue:v1:text:zithers', 'at://did:plc:test/c/rk1')
+    expect(await store.getMeta(STAMP)).toBeNull()
+
+    await store.trimStore()
+
+    expect(fake.rawMembers('venue:v1:text:zith')).toBeNull()
+    expect(fake.rawMembers('venue:v1:text:zithers')).toBeNull()
+    expect(await store.getMeta(STAMP)).toBe('2')
+  })
+
+  it('leaves the index alone once the stamp matches', async () => {
+    await store.setMeta(STAMP, '2')
+    // Upcoming, so the age pass leaves it alone and the surviving prefixes
+    // are the migration's restraint rather than a coincidence.
+    const upcoming = makeEvent({
+      name: 'Berlin',
+      startsAt: new Date(Date.now() + 86_400_000).toISOString(),
+    })
+    await store.upsertEvent(upcoming)
+    const unlink = vi.spyOn(fake, 'unlink')
+
+    await store.trimStore()
+
+    expect(unlink).not.toHaveBeenCalled()
+    // The live event's own prefixes survive the sweep.
+    expect(fake.rawMembers('venue:v1:text:berlin')).toEqual([upcoming.uri])
+  })
+
+  it('clears every page, not just the first', async () => {
+    // The scan is cursor-paged; a migration that stopped after one page would
+    // leave most of the orphaned index — and most of the memory — behind.
+    for (let i = 0; i < 1200; i++) {
+      fake.sAddSync(`venue:v1:text:tok${i}`, 'at://did:plc:test/c/rk1')
+    }
+
+    await store.trimStore()
+
+    for (const i of [0, 499, 500, 1199]) {
+      expect(fake.rawMembers(`venue:v1:text:tok${i}`)).toBeNull()
+    }
+  })
+
+  it('still clears the index when the stamp is refused, and reports the failure', async () => {
+    // Delete-only legs are exactly what has to work at maxmemory, so the
+    // clear lands. The stamp failing is NOT benign though: the refill leg
+    // waits on it, so a stamp that keeps failing leaves the index empty and
+    // re-cleared every sweep. The trim has to surface that rather than
+    // reporting a healthy sweep.
+    fake.sAddSync('venue:v1:text:zith', 'at://did:plc:test/c/rk1')
+    vi.spyOn(fake, 'hSet').mockImplementation(() => {
+      throw new Error("OOM command not allowed when used memory > 'maxmemory'")
+    })
+
+    await expect(store.trimStore()).rejects.toThrow('OOM')
+
+    expect(fake.rawMembers('venue:v1:text:zith')).toBeNull()
+    expect(await store.getMeta(STAMP)).toBeNull()
+  })
+})
+
+describe('text index rebuild leg (VEN-971)', () => {
+  // The clearing pass only deletes. rebuildFeedIndex refills the index in
+  // place, walking the order zset rather than forcing a network re-walk: that
+  // also covers events whose repo can no longer be fetched but whose start
+  // time keeps them in the store.
+  const upcoming = () =>
+    makeEvent({
+      name: 'Berlin',
+      startsAt: new Date(Date.now() + 86_400_000).toISOString(),
+    })
+
+  it('refills the prefix index for events already in the store', async () => {
+    const event = upcoming()
+    await store.upsertEvent(event)
+    // The state the clearing pass leaves behind.
+    await fake.unlink(['venue:v1:text:berlin', 'venue:v1:text:berl'])
+    await fake.hDel('venue:v1:meta', 'textIndexVersion')
+
+    await store.rebuildFeedIndex()
+
+    expect(fake.rawMembers('venue:v1:text:berlin')).toEqual([event.uri])
+    expect(await store.getMeta('textIndexVersion')).toBe('2')
+  })
+
+  it('waits for the clearing pass before refilling', async () => {
+    // Otherwise the two take turns undoing each other: the rebuild writes
+    // entries that the not-yet-stamped migration unlinks on the next trim.
+    const event = upcoming()
+    await store.upsertEvent(event)
+    await fake.unlink(['venue:v1:text:berlin'])
+    await fake.hDel('venue:v1:meta', 'textIndexVersion')
+    await fake.hDel('venue:v1:meta', 'textIndexCleared')
+
+    await store.rebuildFeedIndex()
+
+    expect(fake.rawMembers('venue:v1:text:berlin')).toBeNull()
+    expect(await store.getMeta('textIndexVersion')).toBeNull()
+  })
+
+  it('leaves the index alone once the rebuild is stamped', async () => {
+    const event = upcoming()
+    await store.upsertEvent(event)
+    await fake.unlink(['venue:v1:text:berlin'])
+
+    await store.rebuildFeedIndex()
+
+    expect(fake.rawMembers('venue:v1:text:berlin')).toBeNull()
+  })
+
+  it('does not touch the repo caches', async () => {
+    // The earlier design dropped them to force a re-walk. It cost a PLC
+    // re-resolve per repo and still missed unreachable repos.
+    await fake.hDel('venue:v1:meta', 'textIndexCleared')
+    await store.setRepoState('did:plc:a', { pds: 'https://a', rev: 'rev-1' })
+    await store.markRepoSynced('did:plc:a', Date.now())
+
+    await store.trimStore()
+
+    expect((await store.getRepoState('did:plc:a')).rev).toBe('rev-1')
+    expect(await store.getRepoSyncTimes()).toHaveProperty('did:plc:a')
+  })
+
+  it('reports a migration failure without cancelling the passes behind it', async () => {
+    // The clearing pass runs first because it frees the most memory; that
+    // must not mean its failure skips every delete pass queued after it.
+    await fake.hDel('venue:v1:meta', 'textIndexCleared')
+    const stale = makeEvent({ startsAt: '2026-01-01T00:00:00.000Z' })
+    await store.upsertEvent(stale)
+    vi.spyOn(fake, 'scan').mockRejectedValue(new Error('scan failed'))
+
+    await expect(store.trimStore()).rejects.toThrow('scan failed')
+
+    // The age pass still ran and dropped the out-of-horizon event.
+    expect(fake.rawGet(`venue:v1:event:${stale.uri}`)).toBeNull()
+  })
+})
+
+describe('text index search fallback (VEN-971)', () => {
+  it('still finds an event whose entries the index never held', async () => {
+    // Three populations have no prefix entries: events older than the index,
+    // every event mid-re-walk, and artists that live only in the extras
+    // sidecar (eventPrefixes reads the record, which carries no artists for
+    // atproto events). Gating the scan on any "index is complete" stamp loses
+    // the third silently, so it is never gated.
+    await store.upsertEvent(makeEvent({ name: 'Berlin Noise' }))
+    await store.upsertExtras(EVENT_TARGET, [KALI])
+    await fake.unlink(['venue:v1:text:berlin', 'venue:v1:text:berl'])
+
+    expect(await store.searchEvents({ q: 'berlin' })).toHaveLength(1)
+    // 'malone' is only ever in the sidecar — no code path indexes it.
+    expect(await store.searchEvents({ q: 'malone' })).toHaveLength(1)
+  })
+})
+
+describe('capacity eviction order (VEN-971)', () => {
+  function at(did: string, offsetDays: number): VenueEvent {
+    return makeEvent({
+      uri: `at://${did}/community.lexicon.calendar.event/rk1`,
+      did,
+      startsAt: new Date(Date.now() + offsetDays * 86_400_000).toISOString(),
+    })
+  }
+
+  it('gives up an already-past event before any upcoming one', async () => {
+    // Inside the retention window, so the age pass leaves it to this pass.
+    vi.resetModules()
+    vi.stubEnv('REDIS_MAX_INDEXED', '2')
+    const scoped = await import('./store')
+    await scoped.upsertEvents([
+      at('did:plc:past', -2),
+      at('did:plc:soon', 1),
+      at('did:plc:far', 30),
+    ])
+
+    await scoped.trimStore()
+
+    const left = (await scoped.loadAllEvents()).map((e) => e.did)
+    expect(left).not.toContain('did:plc:past')
+    expect(left).toEqual(
+      expect.arrayContaining(['did:plc:soon', 'did:plc:far']),
+    )
+  })
+
+  it('gives up the furthest-future event before the soonest', async () => {
+    // The old policy took the order zset's lowest slice, which evicted
+    // exactly the events every feed page leads with and kept the distant ones.
+    vi.resetModules()
+    vi.stubEnv('REDIS_MAX_INDEXED', '2')
+    const scoped = await import('./store')
+    await scoped.upsertEvents([
+      at('did:plc:soon', 1),
+      at('did:plc:mid', 10),
+      at('did:plc:far', 300),
+    ])
+
+    await scoped.trimStore()
+
+    const left = (await scoped.loadAllEvents()).map((e) => e.did)
+    expect(left).not.toContain('did:plc:far')
+    expect(left).toEqual(
+      expect.arrayContaining(['did:plc:soon', 'did:plc:mid']),
+    )
   })
 })

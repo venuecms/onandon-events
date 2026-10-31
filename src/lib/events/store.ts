@@ -44,7 +44,25 @@ import type { RsvpStatus } from '#/lib/rsvp/types'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
 
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
-const MAX_INDEXED = envNumber(process.env.REDIS_MAX_INDEXED, 5000)
+// A count cap deliberately above what the network publishes, so it acts as a
+// backstop and the *ingest horizon* is what actually sizes the store. At 5000
+// the cap was under the network's own event count — the relay lists 575
+// publishing repos, and production sat pinned at exactly 5000 — so the
+// capacity pass evicted on every sweep and some events could never be indexed
+// at all. That is the "events just don't show up" report behind VEN-971, and
+// it predates the outage.
+//
+// Affordable only because the text index no longer fans out description prose
+// (see eventTokens): the per-event index cost fell ~17x, which is what buys
+// the headroom for a cap this far above the data.
+//
+// Known gap: this is a count, not a byte budget, and per-event cost still
+// varies with how many tags, locations and artists a record carries — a
+// tag-heavy publisher can push memory up without ever approaching the cap. The
+// 30-day horizon is the real bound in practice, and the honest fix is not a
+// cleverer eviction policy but a store with no memory ceiling, which is why
+// this keyspace is being replaced by Postgres.
+const MAX_INDEXED = envNumber(process.env.REDIS_MAX_INDEXED, 20_000)
 const MAX_ACTIVITY = envNumber(process.env.REDIS_MAX_ACTIVITY, 500)
 
 const REDIS_URL = process.env.REDIS_URL
@@ -170,9 +188,28 @@ function extrasKeysOfUris(uris: string[]): string[] {
 function cidKey(uri: string) {
   return `${KEY_PREFIX}:cid:${uri}`
 }
+const TEXT_PREFIX = `${KEY_PREFIX}:text:`
 function textKey(prefix: string) {
-  return `${KEY_PREFIX}:text:${prefix}`
+  return TEXT_PREFIX + prefix
 }
+// Bumped whenever eventPrefixes changes *which* members it writes, so the
+// migration in trimStore can clear entries written under the old definition.
+// Version 2 dropped description prose from the fan-out (VEN-971).
+//
+// Forward-only: reverting the narrowing does not un-stamp this, so a revert
+// would widen eventPrefixes while the index still holds only the narrow
+// entries — and because `matchesQuery` reads the same function, searches would
+// then match tokens the index cannot offer. A revert has to bump this to '3'
+// (any new value) so the migration re-runs.
+const TEXT_INDEX_VERSION = '2'
+// Two stamps, deliberately. `TEXT_CLEARED_META` records that the orphaned
+// entries of the previous definition have been unlinked (a delete-only pass,
+// in trimStore); `TEXT_INDEX_META` records that the index has been rebuilt
+// under the current definition (a write pass, in rebuildFeedIndex). Gating
+// both on one stamp would make them fight: whichever ran second would undo the
+// other every sweep.
+const TEXT_INDEX_META = 'textIndexVersion'
+const TEXT_CLEARED_META = 'textIndexCleared'
 // The three facet indexes a narrowed feed page intersects alongside the text
 // and tag sets, so mode/artist/geo pages are sliced out of redis instead of
 // read out of it. Each is the same shape as a tag set — key per value,
@@ -460,13 +497,23 @@ function upsertEventMemory(m: MemoryStore, stored: VenueEvent): void {
 // Pipeline-size bound: one MGET of existing payloads plus one MULTI of writes
 // per chunk, instead of a GET + MULTI round trip per record (what made the
 // listRecords backfill O(2n) redis round trips in the record count).
-// Deliberately small. Per-key aggregation below collapses the *shared* index
-// keys (tags, short title prefixes) into one command each, but the long
-// prefixes of a description are event-specific and aggregate with nothing, so
-// the command count still scales with chunk × distinct prefixes per event. 25
-// keeps one MULTI in the low thousands of commands for description-heavy
-// records while still cutting round trips ~25x versus one per record.
-const UPSERT_CHUNK = 25
+// Per-key aggregation below collapses the *shared* index keys (tags, short
+// title prefixes) into one command each, so with descriptions out of the
+// prefix fan-out (see eventTokens) the per-event command count is now in the
+// tens rather than the hundreds. Still deliberately modest: the point is a
+// bounded MULTI, not the largest one redis will take.
+const UPSERT_CHUNK = 50
+
+// The same bound for the removal side, which has no caller that pre-chunks:
+// the trim's age and capacity passes both hand it whatever the sweep turned
+// up.
+const REMOVE_CHUNK = 50
+
+// Distinct prefix keys per MULTI in the text index's one-time rebuild. Keyed
+// on commands rather than events because that walk's chunk is 500 events wide
+// (it is shared with the feed/facet legs) and each event contributes tens of
+// prefixes.
+const TEXT_REBUILD_KEYS = 200
 
 export async function upsertEvents(events: VenueEvent[]): Promise<void> {
   if (!events.length) return
@@ -539,16 +586,21 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
         push(additions, tagKey(t), stored.uri)
         tagNames.add(t)
       }
-      // Keep the text prefix index in sync by diffing against the previous
-      // payload, so renamed events don't keep matching their old tokens.
+      // Keep the text prefix index in sync by diffing the *removals* against
+      // the previous payload, so renamed events don't keep matching their old
+      // tokens. Additions are re-asserted, like the tag and facet sets: the
+      // one-time narrowing migration clears the whole prefix index, and a
+      // diff-only addition writes nothing when the re-ingested record is
+      // byte-identical to the stored one — so the index would stay cleared
+      // for every event that never changes again. Re-asserting is what makes
+      // the forced re-walk in migrateTextIndex actually rebuild it, and it
+      // costs no extra command (members are aggregated per key below).
       const prev = existing ? eventPrefixes(existing) : new Set<string>()
       const next = eventPrefixes(stored)
       for (const p of prev) {
         if (!next.has(p)) push(removals, textKey(p), stored.uri)
       }
-      for (const p of next) {
-        if (!prev.has(p)) push(additions, textKey(p), stored.uri)
-      }
+      for (const p of next) push(additions, textKey(p), stored.uri)
       // Facet sets (mode, artist, geo cell), diffed the way the tag sets are
       // and re-asserted for the same reason: a narrowed feed page has no
       // full-scan self-heal behind it (unlike searchEventsByText), so a set
@@ -622,9 +674,9 @@ async function cleanupLegacyActivity(redis: RedisClientType): Promise<void> {
   if (legacyActivityCleanedMemo) return
   if (!(await getMeta(LEGACY_ACTIVITY_CLEANED_META))) {
     await redis.del(LEGACY_EVENT_ACTIVITY_KEY)
-    // The stamp is a write a store at maxmemory refuses, and this runs as
-    // trimStore's first awaited call — letting it throw would abort the trim
-    // before any of its memory-freeing delete passes. The DEL (the actual
+    // The stamp is a write a store at maxmemory refuses, and this runs near
+    // the front of trimStore (behind only migrateTextIndex) — letting it throw
+    // would abort the trim before its later delete passes. The DEL (the actual
     // reclaim) is idempotent and already landed, so a failed stamp just
     // retries on a later sweep; the memo stays unset so this process does
     // retry.
@@ -1234,7 +1286,20 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
     const arr = [...m.byUri.values()]
       .sort((a, b) => orderScore(b) - orderScore(a))
       .filter((e) => orderScore(e) >= cutoffMs)
-    const overflow = arr.slice(MAX_INDEXED)
+    // Same victim policy as capacityVictims: past events first, then the
+    // furthest-future tail, so the soonest events are the last to go. Taking
+    // the sorted tail outright (as this did) is the opposite order — it keeps
+    // 2027 and evicts next week.
+    const over = Math.max(arr.length - MAX_INDEXED, 0)
+    // Reversed into ascending order, so the *oldest* past event is the first
+    // victim — matching the redis pass, which slices an ascending zset range.
+    const past = arr.filter((e) => orderScore(e) < nowMs).reverse()
+    const overflow = past.slice(0, over)
+    if (overflow.length < over) {
+      const future = arr.filter((e) => orderScore(e) >= nowMs)
+      // `arr` is descending, so its head is the furthest future.
+      overflow.push(...future.slice(0, over - overflow.length))
+    }
     const drop = new Set([
       ...[...m.byUri.values()].filter((e) => orderScore(e) < cutoffMs),
       ...overflow,
@@ -1295,6 +1360,17 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   // one pipeline leg that can free memory (deletes stay allowed) — so every
   // delete pass must get its turn before the first failure fails the sweep.
   let deferred: unknown
+  // Ahead of every other leg: it is delete-only and frees more than the rest
+  // of the trim combined, so a store at maxmemory gets its headroom back
+  // before any pass that needs a write to succeed. Deferred like the rest
+  // rather than thrown in place — going first must not mean its failure
+  // cancels every pass behind it, which is the whole point of the ordering.
+  try {
+    const migrateErr = await migrateTextIndex(redis)
+    deferred ??= migrateErr
+  } catch (err) {
+    deferred ??= err
+  }
   await cleanupLegacyActivity(redis)
   await redis.zRemRangeByScore(SOCIAL_ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
   await pruneUnjoinableSocial(redis)
@@ -1340,82 +1416,213 @@ export async function trimStore(nowMs: number = Date.now()): Promise<void> {
       }
     }
   }
+  // Capacity pass: the configured event-count budget.
+  //
+  // Accepted cost: a store held permanently over MAX_INDEXED invalidates the
+  // same repos on every trim, so those repos re-walk every sweep — the
+  // rev-skip stops paying off for exactly the repos it was meant to spare.
+  // Correctness wins over the saved walk: the alternative keeps a rev that
+  // claims coverage of events no longer indexed, which is invisible and
+  // permanent. Aged-out events need none of this — they are behind the ingest
+  // horizon, so a re-walk would skip them anyway.
   const size = await redis.zCard(ORDER_KEY)
   if (size > MAX_INDEXED) {
-    const stale = (
-      await redis.zRange(ORDER_KEY, 0, size - MAX_INDEXED - 1)
-    ).filter((member) => !sparedStale.has(member))
-    // Capacity eviction (unlike age eviction) drops events a repo walk would
-    // re-ingest, so the evicted repos' cached revs must go with them — the
-    // rev-skip's invariant is "a matching rev means the index already holds
-    // everything that walk saw", and these URIs are about to break it.
-    // Aged-out events are behind the ingest horizon; a re-walk would skip
-    // them anyway.
-    //
-    // Revs are cleared BEFORE the members are deleted: a run that dies
-    // between the two leaves revs cleared over still-indexed events (a
-    // harmless re-walk), where the other order leaves deleted events under
-    // surviving revs — a coverage claim nothing can detect or heal, because
-    // no later trim can recompute which DIDs the vanished members belonged
-    // to.
-    //
-    // Accepted cost: a store held permanently over MAX_INDEXED invalidates
-    // the same oldest-event repos on every trim, so those repos re-walk every
-    // sweep — the rev-skip stops paying off for exactly the history-heavy
-    // repos. Correctness wins over the saved walk here: the alternative keeps
-    // a rev that claims coverage of events no longer indexed, which is
-    // invisible and permanent. The real fix is to stop evicting at capacity
-    // (raise REDIS_MAX_INDEXED, or shrink the ingest horizon so the age pass
-    // does the work), not to keep a lying rev.
-    //
-    // Only the rev is dropped: the cached pds/pdsAt stay valid (nothing about
-    // the eviction says the repo moved), and dropping the whole field would
-    // re-pay a PLC round trip per affected repo per sweep — in the very
-    // steady state this comment accepts.
-    let evictable = true
-    const dids = didsOfUris(stale)
-    if (dids.length) {
-      const states = await redis.hmGet(REPO_STATE_KEY, dids)
-      const pipe = redis.multi()
-      const didsWithRev: string[] = []
-      for (let i = 0; i < dids.length; i++) {
-        const state = parseRepoState(states[i])
-        if (state.rev === undefined) continue
-        delete state.rev
-        didsWithRev.push(dids[i])
-        if (state.pds)
-          pipe.hSet(REPO_STATE_KEY, dids[i], JSON.stringify(state))
-        else pipe.hDel(REPO_STATE_KEY, dids[i])
-      }
-      if (didsWithRev.length > 0) {
+    const victims = await capacityVictims(
+      redis,
+      size - MAX_INDEXED,
+      nowMs,
+      sparedStale,
+    )
+    // Called on its own line, never inlined into the `??=` below: the right
+    // side of `??=` is not evaluated once `deferred` is set, so inlining would
+    // skip the eviction entirely whenever the age pass had already deferred a
+    // refused rescore — exactly the co-occurring state (a full store refusing
+    // writes) where the trim's largest memory-freeing leg has to run.
+    const err = await evictIndexed(redis, victims)
+    deferred ??= err
+  }
+  if (deferred !== undefined) throw deferred
+}
+
+// Clear every text-index key written under a superseded eventPrefixes
+// definition (VEN-971).
+//
+// Narrowing that function orphans the members it no longer produces: both the
+// write diff and removeIndexed recompute the "previous" set from the *current*
+// code, so an entry written under the old definition appears in neither and
+// nothing would ever delete it. Those orphans are also the bulk of what filled
+// production to `maxmemory`, which makes this the one pass that can hand a
+// wedged store its memory back.
+//
+// Deletes only, and sequenced ahead of every write in trimStore: UNLINK is a
+// command class a redis at maxmemory still accepts, so this is the pass that
+// hands a wedged store its memory back. Idempotent, so repeating it is safe —
+// a second run just scans an already-empty prefix, as does the double call
+// from forceReplay's write probe. The stamp is best-effort for the same reason
+// as the legacy-activity stamp: this runs ahead of the trim's other delete
+// passes, so letting a refused write throw would abort the very legs that free
+// memory.
+//
+// Clearing only. Refilling the index under the new definition is
+// rebuildFeedIndex's job, gated on its own stamp — hence TEXT_CLEARED_META
+// separate from TEXT_INDEX_META, which readers gate on so a half-refilled
+// index is never consulted.
+//
+// An earlier version instead dropped REPO_STATE_KEY/REPO_SYNC_KEY to force a
+// network re-walk, on the theory that re-ingestion would rewrite the entries.
+// That was both more expensive (a PLC re-resolve per repo, ~575 of them) and
+// incomplete: an event whose repo can no longer be walked — dead PDS,
+// unresolvable DID — but whose start time is still in the future never ages
+// out and would never be re-indexed, staying on the feed while silently absent
+// from search. An in-place walk of the index reaches those too.
+async function migrateTextIndex(
+  redis: RedisClientType,
+): Promise<unknown | undefined> {
+  const stored = await redis.hGet(META_KEY, TEXT_CLEARED_META)
+  if (stored === TEXT_INDEX_VERSION) return undefined
+  let cursor = '0'
+  do {
+    const page = await redis.scan(cursor, {
+      MATCH: `${TEXT_PREFIX}*`,
+      COUNT: 500,
+    })
+    cursor = String(page.cursor)
+    if (page.keys.length) await redis.unlink(page.keys)
+  } while (cursor !== '0')
+  try {
+    await redis.hSet(META_KEY, TEXT_CLEARED_META, TEXT_INDEX_VERSION)
+  } catch (err) {
+    // Returned rather than swallowed, so the sweep reports `failed.trim`. The
+    // clear has already landed and the refill leg waits on this stamp, so a
+    // stamp that keeps failing leaves the index empty and re-cleared every
+    // sweep — search degraded to full scans indefinitely. That must not look
+    // like a healthy trim. Not thrown here: the delete passes behind this one
+    // still have to run (see trimStore).
+    return err
+  }
+  return undefined
+}
+
+// Whether the prefix index has been refilled under the current definition, so
+// a token's set can be trusted to hold every event that matches it. False
+// while the narrowing migration's clearing pass and rebuildFeedIndex's refill
+// leg are still in flight, and false if redis will not answer: consulting a
+// partial index under-matches, where skipping it only costs a scan.
+async function textIndexRebuilt(redis: RedisClientType): Promise<boolean> {
+  try {
+    return (await redis.hGet(META_KEY, TEXT_INDEX_META)) === TEXT_INDEX_VERSION
+  } catch {
+    return false
+  }
+}
+
+// Which indexed events to give up when the store has to shed some, worst
+// candidate first.
+//
+// Past events go first: a listings app can lose last week's show far more
+// cheaply than next week's. Only then the furthest-future tail, so the events
+// nearest to now — the ones every feed page leads with — are the last to go.
+// The previous policy took the order zset's lowest slice outright, which is
+// precisely backwards: it evicted the soonest events and kept 2027's.
+//
+// `spared` carries the age pass's refused-rescore survivors, which still hold
+// stale pre-cutoff scores and would otherwise look like the oldest events in
+// the store.
+async function capacityVictims(
+  redis: RedisClientType,
+  need: number,
+  nowMs: number,
+  spared: Set<string>,
+): Promise<string[]> {
+  if (need <= 0) return []
+  // Both reads are LIMIT-bounded to what could possibly be chosen — `need`
+  // victims plus, at worst, every spared member sorting ahead of them. A store
+  // one event over the cap must not transfer the whole index every five
+  // minutes to find the one member to drop.
+  const window = need + spared.size
+  const past = await redis.zRangeByScore(ORDER_KEY, '-inf', `(${nowMs}`, {
+    LIMIT: { offset: 0, count: window },
+  })
+  const victims = past.filter((m) => !spared.has(m)).slice(0, need)
+  if (victims.length >= need) return victims
+  // The highest-score head of the reversed index, so the furthest-future
+  // member comes first. Rank bounds under REV rather than a score range with
+  // LIMIT: the top of the whole index *is* the furthest future.
+  //
+  // Filtered against `victims` as well as `spared`: on a store small enough
+  // that this rank window overlaps the past range above, a member already
+  // chosen there would otherwise be returned twice — harmless for the delete
+  // but it consumes `need` without evicting anything.
+  const future = await redis.zRange(ORDER_KEY, 0, window - 1, { REV: true })
+  const chosen = new Set(victims)
+  const eligible = future.filter((m) => !spared.has(m) && !chosen.has(m))
+  return [...victims, ...eligible.slice(0, need - victims.length)]
+}
+
+// Drop a set of events the index chose to give up, clearing the evicted
+// repos' cached revs first.
+//
+// Unlike age eviction, these are events a repo walk would happily re-ingest,
+// so their revs have to go with them: the rev-skip's invariant is "a matching
+// rev means the index already holds everything that walk saw", and these URIs
+// are about to break it.
+//
+// Revs are cleared BEFORE the members are deleted. A run that dies between the
+// two leaves revs cleared over still-indexed events (a harmless re-walk),
+// where the other order leaves deleted events under surviving revs — a
+// coverage claim nothing can detect or heal, because no later trim can
+// recompute which DIDs the vanished members belonged to.
+//
+// Only the rev is dropped: the cached pds/pdsAt stay valid (nothing about an
+// eviction says the repo moved), and dropping the whole field would re-pay a
+// PLC round trip per affected repo per sweep.
+//
+// Returns the error to defer, if clearing the revs failed in a way that still
+// allowed the members to go.
+async function evictIndexed(
+  redis: RedisClientType,
+  victims: string[],
+): Promise<unknown | undefined> {
+  if (!victims.length) return undefined
+  let deferred: unknown
+  let evictable = true
+  const dids = didsOfUris(victims)
+  if (dids.length) {
+    const states = await redis.hmGet(REPO_STATE_KEY, dids)
+    const pipe = redis.multi()
+    const didsWithRev: string[] = []
+    for (let i = 0; i < dids.length; i++) {
+      const state = parseRepoState(states[i])
+      if (state.rev === undefined) continue
+      delete state.rev
+      didsWithRev.push(dids[i])
+      if (state.pds) pipe.hSet(REPO_STATE_KEY, dids[i], JSON.stringify(state))
+      else pipe.hDel(REPO_STATE_KEY, dids[i])
+    }
+    if (didsWithRev.length > 0) {
+      try {
+        await pipe.exec()
+      } catch (err) {
+        deferred ??= err
+        // The pipe mixes hSet (a write an OOM store refuses) with hDel.
+        // Falling back to dropping the whole cached state is delete-only, so
+        // it lands under maxmemory and keeps the rev-skip invariant; the cost
+        // is one PLC re-resolve per affected repo on its next walk — the
+        // degraded-path price of not keeping a lying rev.
         try {
-          await pipe.exec()
-        } catch (err) {
-          // Deferred before the fallback runs, so a fallback failure cannot
-          // mask it. Sweep-wide policy: the FIRST failure wins — if the
-          // rescore already deferred, that earlier error is what the sweep
-          // reports.
-          deferred ??= err
-          // The pipe mixes hSet (a write an OOM store refuses) with hDel.
-          // Falling back to dropping the whole cached state is delete-only,
-          // so it lands under maxmemory and keeps the rev-skip invariant; the
-          // cost is one PLC re-resolve per affected repo on its next walk —
-          // the degraded-path price of not keeping a lying rev.
-          try {
-            await redis.hDel(REPO_STATE_KEY, didsWithRev)
-          } catch {
-            // Revs could not be cleared at all: deleting the members now
-            // would leave live revs claiming coverage of evicted events.
-            // Skip the member deletes; the pass retries on the next sweep
-            // with the original error already deferred.
-            evictable = false
-          }
+          await redis.hDel(REPO_STATE_KEY, didsWithRev)
+        } catch {
+          // Revs could not be cleared at all: deleting the members now would
+          // leave live revs claiming coverage of evicted events. Skip the
+          // member deletes; the pass retries on the next sweep with the
+          // original error already deferred.
+          evictable = false
         }
       }
     }
-    if (evictable) await removeIndexed(redis, stale)
   }
-  if (deferred !== undefined) throw deferred
+  if (evictable) await removeIndexed(redis, victims)
+  return deferred
 }
 
 function didsOfUris(uris: string[]): string[] {
@@ -1457,7 +1664,14 @@ async function removeIndexed(
     siblingProbe.filter((_, i) => Boolean(siblingRaws[i])),
   )
   const socialDrops = membersForUris(socialMembers, new Set(uris))
-  const pipe = redis.multi()
+  // The reads above run once for the whole batch; only the write pipeline is
+  // chunked. Every caller's batch is unbounded — a sweep can age or evict
+  // thousands of events at once — and one MULTI carrying ~55 commands per
+  // event (deletes, two zset removals, one SREM per prefix) would be
+  // server-buffered whole, on a redis that is plausibly already out of
+  // memory. Chunking the reads as well would turn 5 round trips into hundreds.
+  let pipe = redis.multi()
+  let queued = 0
   if (socialDrops.length) pipe.zRem(SOCIAL_ACTIVITY_KEY, socialDrops)
   for (let i = 0; i < uris.length; i++) {
     const uri = uris[i]
@@ -1476,6 +1690,13 @@ async function removeIndexed(
     }
     for (const k of facetRemovals(ev, parseArtists(extrasValues[i]))) {
       pipe.sRem(k, uri)
+    }
+    // Flushed per REMOVE_CHUNK events rather than per command, so a chunk
+    // boundary never splits one event's removals across two pipelines.
+    if (++queued >= REMOVE_CHUNK && i < uris.length - 1) {
+      await pipe.exec()
+      pipe = redis.multi()
+      queued = 0
     }
   }
   await pipe.exec()
@@ -1569,11 +1790,12 @@ async function narrowFeedCandidates(
   redis: RedisClientType,
   filters: EventFilters,
   facetsIndexed: boolean,
+  textIndexed: boolean,
 ): Promise<FeedCandidates> {
-  let exact = isExactlyIndexed(filters, facetsIndexed)
+  let exact = isExactlyIndexed(filters, facetsIndexed, textIndexed)
   const keys: string[] = []
   const q = filters.q?.trim()
-  if (q) keys.push(...indexTokens(q).map(textKey))
+  if (q && textIndexed) keys.push(...indexTokens(q).map(textKey))
   const tag = filters.tag?.trim()
   if (tag && tag !== 'all') keys.push(tagKey(tag))
   if (facetsIndexed) {
@@ -1589,13 +1811,24 @@ async function narrowFeedCandidates(
       keys.length === 1
         ? await redis.sMembers(keys[0])
         : await redis.sInter(keys)
-    // An empty intersection is ambiguous for a text query: events written
-    // before the prefix index existed have no entries at all, so "no
-    // candidates" can mean "not indexed" rather than "no matches". Widening
-    // to the whole feed index hands the question to the streaming filter,
-    // whose payload re-check answers it correctly either way — and costs the
-    // same walk the old scan fallback did, while self-healing as replay
-    // re-upserts. The other sets are authoritative, so their empties stand.
+    // An empty intersection is ambiguous for a text query: an event the index
+    // has not covered has no entries at all, so "no candidates" can mean "not
+    // indexed" rather than "no matches". Widening to the whole feed index
+    // hands the question to the streaming filter, whose payload re-check
+    // answers it correctly either way. The other sets are authoritative, so
+    // their empties stand.
+    //
+    // Not transient: with descriptions out of the haystack (VEN-971) a query
+    // whose words appear only in prose always lands here, so it always pays
+    // the full walk to return an empty page. The only bound is MAX_INDEXED,
+    // which this same change raised 4x — so this got both more frequent and
+    // more expensive, and the cost is real rather than theoretical.
+    //
+    // Taken anyway, because the alternatives are worse: gating on an
+    // index-complete stamp under-matches (sidecar-only artists are outside
+    // the prefix index entirely, see eventTokens), and indexing descriptions
+    // again is what filled redis to maxmemory. A store that can answer the
+    // query itself is the fix; this keyspace is being replaced by Postgres.
     if (!uris.length && q) {
       uris = null
       exact = false
@@ -1887,12 +2120,15 @@ export async function loadFeedPage(
   // reading it per scroll page would be a wasted round trip in a change whose
   // point is removing them.
   const wantSummary = !opts.cursor
-  const [total, feedCard, modes, facetVersion] = await Promise.all([
-    redis.zCard(ORDER_KEY),
-    redis.zCard(FEED_KEY),
-    wantSummary ? loadModes() : [],
-    getMeta(FACET_INDEX_META),
-  ])
+  const [total, feedCard, modes, facetVersion, textVersion] = await Promise.all(
+    [
+      redis.zCard(ORDER_KEY),
+      redis.zCard(FEED_KEY),
+      wantSummary ? loadModes() : [],
+      getMeta(FACET_INDEX_META),
+      getMeta(TEXT_INDEX_META),
+    ],
+  )
   if (total === 0) return emptyPage(0, modes)
   // A short feed index would silently drop the events missing from it. Decline
   // until the backfill (rebuildFeedIndex, run by the ingest pipeline) catches
@@ -1900,10 +2136,18 @@ export async function loadFeedPage(
   if (feedCard < total) return null
 
   const facetsIndexed = facetVersion === FACET_INDEX_VERSION
+  // Same rule as the facet sets, for the same reason (VEN-971): the narrowing
+  // migration unlinks the whole prefix index and rebuildFeedIndex refills it
+  // chunk by chunk, so in between a token's set holds *some* of its events. An
+  // incomplete set is worse than no set — it intersects non-empty, so the
+  // empty-set widen below never fires and the page is served as an exact
+  // match with an undercounted total.
+  const textIndexed = textVersion === TEXT_INDEX_VERSION
   const { uris, exact } = await narrowFeedCandidates(
     redis,
     filters,
     facetsIndexed,
+    textIndexed,
   )
   if (uris && !uris.length) return emptyPage(total, modes)
 
@@ -2091,16 +2335,32 @@ const MODES_BUILT_MARKER = '\u0000built'
 export async function rebuildFeedIndex(): Promise<number> {
   const redis = await getClient()
   if (!redis) return 0
-  const [feedCard, orderCard, modeCard, facetVersion] = await Promise.all([
+  const [
+    feedCard,
+    orderCard,
+    modeCard,
+    facetVersion,
+    textVersion,
+    textCleared,
+  ] = await Promise.all([
     redis.zCard(FEED_KEY),
     redis.zCard(ORDER_KEY),
     redis.sCard(MODES_KEY),
     getMeta(FACET_INDEX_META),
+    getMeta(TEXT_INDEX_META),
+    getMeta(TEXT_CLEARED_META),
   ])
   const needFeed = feedCard < orderCard
   const needModes = modeCard === 0 && orderCard > 0
   const needFacets = facetVersion !== FACET_INDEX_VERSION && orderCard > 0
-  if (!needFeed && !needModes && !needFacets) return 0
+  // The text leg waits for the clearing pass to have run (VEN-971): rebuilding
+  // first would write entries the trim's not-yet-stamped migration then
+  // unlinks, and the two would take turns undoing each other every sweep.
+  const needText =
+    textVersion !== TEXT_INDEX_VERSION &&
+    textCleared === TEXT_INDEX_VERSION &&
+    orderCard > 0
+  if (!needFeed && !needModes && !needFacets && !needText) return 0
 
   const uris = await redis.zRange(ORDER_KEY, 0, -1)
   let written = 0
@@ -2113,7 +2373,7 @@ export async function rebuildFeedIndex(): Promise<number> {
     // a mode, an artist, and a coordinate are only recoverable from records.
     const scores = needFeed ? await redis.zmScore(FEED_KEY, chunk) : null
     const unscored = scores ? chunk.filter((_, j) => scores[j] === null) : []
-    const toRead = needModes || needFacets ? chunk : unscored
+    const toRead = needModes || needFacets || needText ? chunk : unscored
     if (!toRead.length) continue
     const needsScore = new Set(unscored)
     // The sidecars ride alongside only when the facet indexes are being
@@ -2124,6 +2384,10 @@ export async function rebuildFeedIndex(): Promise<number> {
     ])
     const adds: Array<{ score: number; value: string }> = []
     const facetAdds = new Map<string, string[]>()
+    // Text prefixes share facetAdds' per-key aggregation: events from one city
+    // or one venue overlap heavily, so one variadic SADD per prefix beats one
+    // command per event × prefix.
+    const textAdds = new Map<string, string[]>()
     for (let j = 0; j < toRead.length; j++) {
       const uri = toRead[j]
       const ev = parseEvent(values[j])
@@ -2137,6 +2401,14 @@ export async function rebuildFeedIndex(): Promise<number> {
         adds.push({ score: feedScore(ev.startsAt), value: uri })
       }
       if (ev.mode) modeNames.add(ev.mode)
+      if (needText) {
+        for (const prefix of eventPrefixes(ev)) {
+          const key = textKey(prefix)
+          const members = textAdds.get(key)
+          if (members) members.push(uri)
+          else textAdds.set(key, [uri])
+        }
+      }
       if (extrasValues) {
         // Both halves of the artist index, same as the two writers produce
         // between them (facetEntries plus upsertExtras).
@@ -2163,6 +2435,22 @@ export async function rebuildFeedIndex(): Promise<number> {
       for (const [key, members] of facetAdds) pipe.sAdd(key, members)
       await pipe.exec()
     }
+    if (textAdds.size) {
+      // Flushed per TEXT_REBUILD_KEYS keys, not per chunk: a 500-event chunk
+      // produces thousands of distinct prefixes, and this leg runs exactly
+      // once — on the tick where redis is most likely still at maxmemory.
+      let pipe = redis.multi()
+      let queued = 0
+      for (const [key, members] of textAdds) {
+        pipe.sAdd(key, members)
+        if (++queued >= TEXT_REBUILD_KEYS) {
+          await pipe.exec()
+          pipe = redis.multi()
+          queued = 0
+        }
+      }
+      if (queued) await pipe.exec()
+    }
   }
   // One write for the whole walk: a partial mode set would satisfy the probe
   // above and stop the next run from finishing the job.
@@ -2178,6 +2466,10 @@ export async function rebuildFeedIndex(): Promise<number> {
   // readers trust the facet sets, so a run the cron cut short must leave it
   // unset and be re-walked rather than half-believed.
   if (needFacets) await setMeta(FACET_INDEX_META, FACET_INDEX_VERSION)
+  // Same rule as the facet stamp: only a walk that reached the end may claim
+  // the index is complete, so a run the cron cut short is re-walked rather
+  // than half-believed.
+  if (needText) await setMeta(TEXT_INDEX_META, TEXT_INDEX_VERSION)
   if (orphans.length) await removeIndexed(redis, orphans)
   return written
 }
@@ -2526,11 +2818,32 @@ async function searchEventsByText(q: string): Promise<VenueEvent[]> {
   if (!redis) return scanMemoryEvents(q)
   const tokens = indexTokens(q)
   if (!tokens.length) return loadAllEvents()
-  const uris = await redis.sInter(tokens.map(textKey))
+  // An index mid-rebuild holds only some of each token's events, so consulting
+  // it would under-match with nothing to catch it — the fallback below only
+  // fires on a *fully* empty intersection. Gated like the feed path's
+  // `textIndexed` (VEN-971).
+  const uris = (await textIndexRebuilt(redis))
+    ? await redis.sInter(tokens.map(textKey))
+    : []
   if (!uris.length) {
-    // Events written before the prefix index existed have no entries, so an
-    // empty intersection falls back to a full scan. A truly empty result
-    // stays empty either way, and the index self-heals as replay re-upserts.
+    // Events the index has not covered have no entries, so an empty
+    // intersection falls back to a full scan. Three populations rely on it:
+    // events written before the prefix index existed, every event during the
+    // re-walk the narrowing migration forces, and artists that exist only in
+    // the extras sidecar — `eventPrefixes` reads the record payload, which for
+    // atproto events never carries `artists`, while the read paths join the
+    // sidecar in before matching.
+    //
+    // Deliberately NOT gated on the index being "complete". That was tried, to
+    // skip the scan a description-only query now provokes, and it silently
+    // lost sidecar-artist search: no stamp can mean "the index covers
+    // everything `matchesQuery` reads" while those two haystacks differ.
+    //
+    // Known cost, accepted: with descriptions out of the haystack, a query
+    // whose words appear only in prose reaches this scan and then returns
+    // nothing — a whole-store read to produce an empty page. The bound is
+    // MAX_INDEXED, and the fix is a store that can answer the query itself
+    // (Postgres), not a cleverer guess about when the index is trustworthy.
     const all = await loadAllEvents()
     return all.filter((e) => matchesQuery(e, q))
   }
@@ -2576,7 +2889,9 @@ export async function facetCandidateEvents(
     const uris = await browseCandidateUris(redis, cap)
     return hydrateIndexCandidates(redis, uris, '')
   }
-  const uris = await redis.sInter(tokens.map(textKey))
+  const uris = (await textIndexRebuilt(redis))
+    ? await redis.sInter(tokens.map(textKey))
+    : []
   if (!uris.length) {
     // Pre-index events have no entries (see searchEventsByText). Unlike the
     // search path this self-heal stays bounded — a full-store haul per missed

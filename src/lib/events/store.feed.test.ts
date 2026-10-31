@@ -78,6 +78,13 @@ beforeEach(async () => {
   delete g['__venue_events_memory_store__']
   g['__venue_events_redis_client__'] = Promise.resolve(fake)
   store = await import('./store')
+  // Declare the prefix index rebuilt (VEN-971). Both stamps, because the
+  // refill leg waits on the clearing pass — without them `textIndexed` is
+  // false for every page here and the text leg of narrowFeedCandidates is
+  // never exercised: the q cases would pass through the widened scan path and
+  // still assert the right events.
+  await store.setMeta('textIndexCleared', '2')
+  await store.setMeta('textIndexVersion', '2')
 })
 
 // The ordering every page has to reproduce, derived from the shared

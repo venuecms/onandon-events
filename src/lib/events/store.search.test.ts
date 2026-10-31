@@ -47,6 +47,11 @@ describe('searchEvents (redis path)', () => {
     delete g['__venue_events_memory_store__']
     g['__venue_events_redis_client__'] = Promise.resolve(fake)
     store = await import('./store')
+    // Declare the prefix index rebuilt, so these cases exercise the index
+    // path. Ungated, every text read would take the scan fallback instead —
+    // the same answers, but none of the narrowing under test (VEN-971).
+    await store.setMeta('textIndexCleared', '2')
+    await store.setMeta('textIndexVersion', '2')
   })
 
   it('matches token prefixes via the index and joins artists', async () => {
@@ -88,6 +93,11 @@ describe('searchEvents (redis path)', () => {
     const g = globalThis as Record<string, unknown>
     g['__venue_events_redis_client__'] = Promise.resolve(fake)
     store = await import('./store')
+    // Stand the one-time text-index migration down: it clears the whole
+    // prefix index on its first sweep, which would make the assertions below
+    // pass for the wrong reason. What this case is about is capacity eviction
+    // removing only the evicted event's entries.
+    await store.setMeta('textIndexCleared', '2')
     await store.upsertEvent(makeEvent({ rkey: 'a', name: 'Alpha Fest' }))
     await store.upsertEvent(
       makeEvent({
@@ -174,6 +184,11 @@ describe('facetCandidateEvents (redis path)', () => {
     delete g['__venue_events_memory_store__']
     g['__venue_events_redis_client__'] = Promise.resolve(fake)
     store = await import('./store')
+    // Declare the prefix index rebuilt, so these cases exercise the index
+    // path. Ungated, every text read would take the scan fallback instead —
+    // the same answers, but none of the narrowing under test (VEN-971).
+    await store.setMeta('textIndexCleared', '2')
+    await store.setMeta('textIndexVersion', '2')
   })
 
   it('narrows candidates through the prefix index and joins artists', async () => {
@@ -322,5 +337,40 @@ describe('didsWithEvents', () => {
     // segment is terminated by the slash.
     expect(await store.didsWithEvents(['did:plc:tes'])).toEqual(new Set())
     expect(await store.didsWithEvents([])).toEqual(new Set())
+  })
+})
+
+describe('text index gating (VEN-971)', () => {
+  let fake: FakeRedis
+
+  beforeEach(async () => {
+    vi.resetModules()
+    vi.stubEnv('REDIS_URL', 'redis://fake')
+    fake = new FakeRedis()
+    const g = globalThis as Record<string, unknown>
+    delete g['__venue_events_memory_store__']
+    g['__venue_events_redis_client__'] = Promise.resolve(fake)
+    store = await import('./store')
+  })
+
+  it('ignores a half-refilled index rather than under-matching from it', async () => {
+    // The state between the clearing pass and rebuildFeedIndex's refill: one
+    // event's prefixes are back, another's are not. Consulting the index here
+    // intersects non-empty, so the empty-set fallback would never fire and the
+    // missing event would be dropped silently.
+    await store.setMeta('textIndexCleared', '2')
+    const noise = makeEvent({ rkey: 'n', name: 'Berlin Noise' })
+    const drone = makeEvent({ rkey: 'd', name: 'Berlin Drone' })
+    await store.upsertEvent(noise)
+    await store.upsertEvent(drone)
+    await fake.sRem('venue:v1:text:berlin', drone.uri)
+    await fake.sRem('venue:v1:text:berl', drone.uri)
+
+    expect(await store.searchEvents({ q: 'berlin' })).toHaveLength(2)
+
+    // Once the rebuild is stamped the index is authoritative again — and now
+    // under-matches, which is exactly why the gate exists.
+    await store.setMeta('textIndexVersion', '2')
+    expect(await store.searchEvents({ q: 'berlin' })).toHaveLength(1)
   })
 })

@@ -91,7 +91,10 @@ function active(value: string | undefined): boolean {
 //
 //  - `q` and `tag` are exact through the token-prefix and tag sets, except
 //    for a query token longer than the index's prefix length: that one was
-//    truncated for the lookup, so it over-matches.
+//    truncated for the lookup, so it over-matches. `q` is also payload-only
+//    until the prefix index has been rebuilt, which is a stronger condition
+//    than "built": a half-refilled set under-matches, and under-matching is
+//    what no downstream filter can repair.
 //  - `mode` is exact once the facet indexes are built (a set per value of a
 //    three-value lexicon enum), and payload-dependent until then.
 //  - `artist` narrows through a set per name, but only as a superset: the
@@ -104,14 +107,20 @@ function active(value: string | undefined): boolean {
 //
 // `city` is excluded on purpose: it is the label that travels with lat/lng
 // for display, and filterEvents never reads it.
+// Both index-state flags are required rather than defaulted: `true` is the
+// unsafe value for either (it claims a page is the whole match set), so a
+// caller that forgot one would silently serve an undercounted `matchedExact`
+// page instead of failing to compile.
 export function isExactlyIndexed(
   f: EventFilters,
   facetsIndexed: boolean,
+  textIndexed: boolean,
 ): boolean {
   if (active(f.location) || active(f.artist)) return false
   if (f.lat !== undefined && f.lng !== undefined) return false
   if (active(f.mode) && !facetsIndexed) return false
   const q = f.q?.trim()
+  if (q && !textIndexed) return false
   if (q && queryTokens(q).some((t) => t.length > MAX_PREFIX)) return false
   return true
 }

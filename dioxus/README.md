@@ -5,7 +5,7 @@ Rust rebuild of atoll.events on [Dioxus](https://dioxuslabs.com) fullstack
 [dioxus-components](https://github.com/DioxusLabs/components) registry
 (`dx components add …`), built on `dioxus-primitives`.
 
-It uses the same key *shapes* as the TS app's redis store but an isolated
+It uses the same key _shapes_ as the TS app's redis store but an isolated
 default keyspace (`venue:rs1`). Do not point it at the TS app's `venue:v1`
 prefix yet: the TS store additionally maintains feed/text/facet indexes, a
 cross-instance ingest lease, and a multi-collection replay cursor that this
@@ -39,7 +39,8 @@ cargo check --features web --target wasm32-unknown-unknown
 
 Env: `REDIS_URL`, `VENUE_RS_KEY_PREFIX` (default `venue:rs1`; deliberately
 not the TS app's `REDIS_KEY_PREFIX`, so a shared env file can't collapse the
-two keyspaces), `REDIS_MAX_INDEXED`, `EVENT_MAX_AGE_DAYS`,
+two keyspaces), `VENUE_RS_MAX_INDEXED` (default 5000; separate from the TS
+app's `REDIS_MAX_INDEXED` for the same reason), `EVENT_MAX_AGE_DAYS`,
 `JETSTREAM_COLLECTIONS`, `JETSTREAM_HOST`, `JETSTREAM_HISTORY_DAYS`,
 `JETSTREAM_MAX_LOOKBACK_DAYS`, `JETSTREAM_REPLAY_MS`, `JETSTREAM_IDLE_MS`,
 `JETSTREAM_REFRESH_MS`, `JETSTREAM_COLD_WAIT_MS`, `CRON_SECRET`.

@@ -41,8 +41,15 @@ fn key_prefix() -> String {
     std::env::var("VENUE_RS_KEY_PREFIX").unwrap_or_else(|_| "venue:rs1".to_owned())
 }
 
+// Its own knob, not the TS store's `REDIS_MAX_INDEXED`. The two apps share a
+// redis instance but not a keyspace, and after VEN-971 they no longer want the
+// same number: the TS store's cap had to rise above the network's event count
+// so it stops evicting events that exist, while this twin is a parallel
+// rebuild serving nobody yet and should not grow its footprint on the instance
+// that just ran out of memory. One name with two defaults is worse than two
+// names.
 fn max_indexed() -> usize {
-    env_u64("REDIS_MAX_INDEXED", 5000) as usize
+    env_u64("VENUE_RS_MAX_INDEXED", 5000) as usize
 }
 
 fn event_key(uri: &str) -> String {

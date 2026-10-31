@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addKnownRepo,
   deleteEvent,
@@ -17,6 +17,7 @@ import {
   upsertEvents,
   upsertExtras,
 } from './store'
+import type * as StoreModule from './store'
 import type { VenueEvent } from './types'
 
 const EVENT_URI = 'at://did:plc:test/community.lexicon.calendar.event/rk1'
@@ -160,6 +161,93 @@ describe('trimStore age eviction (memory store)', () => {
     )
     await trimStore(NOW)
     expect((await loadAllEvents()).map((e) => e.name)).toEqual(['Festival'])
+  })
+})
+
+describe('trimStore capacity eviction (memory store)', () => {
+  // The memory path mirrors the redis victim policy (VEN-971): past events
+  // first, oldest first, then the furthest-future tail — so the events nearest
+  // to now, which every feed page leads with, are the last to go. Untested,
+  // this ordering can silently invert against a green suite, because the
+  // redis-path cases exercise a completely separate code path.
+  const NOW = Date.parse('2026-10-03T12:00:00Z')
+
+  function at(rkey: string, startsAt: string): VenueEvent {
+    return makeEvent({
+      rkey,
+      name: rkey,
+      startsAt,
+      uri: `at://did:plc:test/community.lexicon.calendar.event/${rkey}`,
+    })
+  }
+
+  // The cap is read at module load, so it has to be stubbed before the import.
+  async function storeWithCap(cap: string): Promise<typeof StoreModule> {
+    vi.resetModules()
+    vi.stubEnv('REDIS_MAX_INDEXED', cap)
+    delete (globalThis as Record<string, unknown>)[
+      '__venue_events_memory_store__'
+    ]
+    return import('./store')
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('gives up an already-past event before any upcoming one', async () => {
+    // Needs two victims from three events, which is what separates this from
+    // the old policy: taking the two lowest scores outright would evict the
+    // past one *and* the soonest, keeping 2027. Past first, then the furthest
+    // future, leaves the event nearest to now.
+    const store = await storeWithCap('1')
+    await store.upsertEvents([
+      at('soon', '2026-10-04T00:00:00Z'),
+      at('far', '2027-06-01T00:00:00Z'),
+      // In horizon (inside 30 days) but already behind NOW.
+      at('past', '2026-09-28T00:00:00Z'),
+    ])
+
+    await store.trimStore(NOW)
+
+    expect((await store.loadAllEvents()).map((e) => e.name)).toEqual(['soon'])
+  })
+
+  it('gives up the furthest-future event before the soonest', async () => {
+    const store = await storeWithCap('2')
+    await store.upsertEvents([
+      at('soon', '2026-10-04T00:00:00Z'),
+      at('mid', '2026-10-20T00:00:00Z'),
+      at('far', '2027-06-01T00:00:00Z'),
+    ])
+
+    await store.trimStore(NOW)
+
+    expect((await store.loadAllEvents()).map((e) => e.name).sort()).toEqual([
+      'mid',
+      'soon',
+    ])
+  })
+
+  it('drops a capacity-evicted repo rev, so the walk re-ingests it', async () => {
+    // Unlike age eviction, these are events a repo walk would re-ingest, so a
+    // surviving rev would claim coverage the index no longer has.
+    const store = await storeWithCap('1')
+    await store.setRepoState('did:plc:test', {
+      pds: 'https://pds.example.com',
+      rev: 'rev-1',
+    })
+    await store.upsertEvents([
+      at('soon', '2026-10-04T00:00:00Z'),
+      at('far', '2027-06-01T00:00:00Z'),
+    ])
+
+    await store.trimStore(NOW)
+
+    const state = await store.getRepoState('did:plc:test')
+    expect(state.rev).toBeUndefined()
+    // The resolved endpoint stays: nothing about an eviction says it moved.
+    expect(state.pds).toBe('https://pds.example.com')
   })
 })
 

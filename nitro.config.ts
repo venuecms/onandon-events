@@ -7,10 +7,6 @@ export default defineConfig({
       // every known repo via listRecords; the default function duration kills
       // it mid-run (the old Next.js route exported maxDuration = 300).
       '/api/cron/replay': { maxDuration: 300 },
-      // The parity report sweeps the whole redis keyspace plus full pg
-      // reads, which dies mid-run under the default duration with nothing
-      // delivered. Same budget as the replay.
-      '/api/store/parity': { maxDuration: 300 },
     },
   },
 })

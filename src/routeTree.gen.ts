@@ -22,7 +22,6 @@ import { Route as OauthCallbackRouteImport } from './routes/oauth.callback'
 import { Route as OauthClientMetadataDotjsonRouteImport } from './routes/oauth.client-metadata[.]json'
 import { Route as VenuesDidRouteImport } from './routes/venues.$did'
 import { Route as ApiCronReplayRouteImport } from './routes/api/cron/replay'
-import { Route as ApiStoreParityRouteImport } from './routes/api/store/parity'
 import { Route as EventsDidRkeyRouteImport } from './routes/events.$did.$rkey'
 
 const IndexRoute = IndexRouteImport.update({
@@ -91,11 +90,6 @@ const ApiCronReplayRoute = ApiCronReplayRouteImport.update({
   path: '/api/cron/replay',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiStoreParityRoute = ApiStoreParityRouteImport.update({
-  id: '/api/store/parity',
-  path: '/api/store/parity',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const EventsDidRkeyRoute = EventsDidRkeyRouteImport.update({
   id: '/events/$did/$rkey',
   path: '/events/$did/$rkey',
@@ -116,7 +110,6 @@ export interface FileRoutesByFullPath {
   '/venues/$did': typeof VenuesDidRoute
   '/events/': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
-  '/api/store/parity': typeof ApiStoreParityRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRoutesByTo {
@@ -133,7 +126,6 @@ export interface FileRoutesByTo {
   '/venues/$did': typeof VenuesDidRoute
   '/events': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
-  '/api/store/parity': typeof ApiStoreParityRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRoutesById {
@@ -151,7 +143,6 @@ export interface FileRoutesById {
   '/venues/$did': typeof VenuesDidRoute
   '/events/': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
-  '/api/store/parity': typeof ApiStoreParityRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRouteTypes {
@@ -170,7 +161,6 @@ export interface FileRouteTypes {
     | '/venues/$did'
     | '/events/'
     | '/api/cron/replay'
-    | '/api/store/parity'
     | '/events/$did/$rkey'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -187,7 +177,6 @@ export interface FileRouteTypes {
     | '/venues/$did'
     | '/events'
     | '/api/cron/replay'
-    | '/api/store/parity'
     | '/events/$did/$rkey'
   id:
     | '__root__'
@@ -204,7 +193,6 @@ export interface FileRouteTypes {
     | '/venues/$did'
     | '/events/'
     | '/api/cron/replay'
-    | '/api/store/parity'
     | '/events/$did/$rkey'
   fileRoutesById: FileRoutesById
 }
@@ -222,7 +210,6 @@ export interface RootRouteChildren {
   VenuesDidRoute: typeof VenuesDidRoute
   EventsIndexRoute: typeof EventsIndexRoute
   ApiCronReplayRoute: typeof ApiCronReplayRoute
-  ApiStoreParityRoute: typeof ApiStoreParityRoute
   EventsDidRkeyRoute: typeof EventsDidRkeyRoute
 }
 
@@ -319,13 +306,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronReplayRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/store/parity': {
-      id: '/api/store/parity'
-      path: '/api/store/parity'
-      fullPath: '/api/store/parity'
-      preLoaderRoute: typeof ApiStoreParityRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/events/$did/$rkey': {
       id: '/events/$did/$rkey'
       path: '/events/$did/$rkey'
@@ -350,7 +330,6 @@ const rootRouteChildren: RootRouteChildren = {
   VenuesDidRoute: VenuesDidRoute,
   EventsIndexRoute: EventsIndexRoute,
   ApiCronReplayRoute: ApiCronReplayRoute,
-  ApiStoreParityRoute: ApiStoreParityRoute,
   EventsDidRkeyRoute: EventsDidRkeyRoute,
 }
 export const routeTree = rootRouteImport

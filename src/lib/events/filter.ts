@@ -1,6 +1,5 @@
 import { cleanParam, numberParam } from '#/lib/search'
 import {
-  MAX_PREFIX,
   locationText,
   matchesQuery,
   queryTokens,
@@ -85,58 +84,6 @@ export function carriesFilterParams(search: unknown): boolean {
 // `f.radius` directly for display labelled `?radius=0` as "within 0 km".
 export function effectiveRadiusKm(f: EventFilters): number {
   return f.radius && f.radius > 0 ? f.radius : DEFAULT_RADIUS_KM
-}
-
-// 'all' is the pickers' clear-the-filter sentinel; filterEvents ignores it,
-// so a caller deciding whether a filter is active has to as well.
-function active(value: string | undefined): boolean {
-  return Boolean(value && value !== 'all')
-}
-
-// Whether the store's indexes decide these filters *exactly*, so the
-// narrowed candidate set is already the match set: the page is its first
-// slice and the match count is its size, with no payload read beyond the
-// page itself.
-//
-// Everything else is still served from the indexes — the candidates just
-// come back as a superset that only a payload can narrow, which the store's
-// streaming filter does a window at a time. Being on the inexact side of
-// this line costs reads and an exact `matched`, never correctness.
-//
-//  - `q` and `tag` are exact through the token-prefix and tag sets, except
-//    for a query token longer than the index's prefix length: that one was
-//    truncated for the lookup, so it over-matches. `q` is also payload-only
-//    until the prefix index has been rebuilt, which is a stronger condition
-//    than "built": a half-refilled set under-matches, and under-matching is
-//    what no downstream filter can repair.
-//  - `mode` is exact once the facet indexes are built (a set per value of a
-//    three-value lexicon enum), and payload-dependent until then.
-//  - `artist` narrows through a set per name, but only as a superset: the
-//    extras sidecar wins over the record's own artists at read time (see
-//    mergeArtists), while the index holds the union of both.
-//  - the geo pair narrows through grid cells, which cover more than the
-//    circle they approximate by construction (see geo.ts).
-//  - `location` matches a substring, which no prefix index can decide, so it
-//    stays payload-only.
-//
-// `city` is excluded on purpose: it is the label that travels with lat/lng
-// for display, and filterEvents never reads it.
-// Both index-state flags are required rather than defaulted: `true` is the
-// unsafe value for either (it claims a page is the whole match set), so a
-// caller that forgot one would silently serve an undercounted `matchedExact`
-// page instead of failing to compile.
-export function isExactlyIndexed(
-  f: EventFilters,
-  facetsIndexed: boolean,
-  textIndexed: boolean,
-): boolean {
-  if (active(f.location) || active(f.artist)) return false
-  if (f.lat !== undefined && f.lng !== undefined) return false
-  if (active(f.mode) && !facetsIndexed) return false
-  const q = f.q?.trim()
-  if (q && !textIndexed) return false
-  if (q && queryTokens(q).some((t) => t.length > MAX_PREFIX)) return false
-  return true
 }
 
 export function haversineKm(

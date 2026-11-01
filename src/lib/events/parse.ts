@@ -276,22 +276,6 @@ export function normalizeStoredEvent(event: VenueEvent): VenueEvent {
   return event
 }
 
-// The one rule for decoding a redis-stored payload string, shared by the
-// serving reader (store.ts) and the stage-5 parity gate (db/parity.ts): if
-// the gate judged payloads by its own decoder, a change to the stored shape
-// could leave it classifying by a stale rule — misfiling genuine gaps as
-// accepted divergence on the cutover report.
-export function parseStoredEvent(
-  raw: string | null | undefined,
-): VenueEvent | null {
-  if (!raw) return null
-  try {
-    return normalizeStoredEvent(JSON.parse(raw) as VenueEvent)
-  } catch {
-    return null
-  }
-}
-
 // Blob refs reach us as lexicon JSON — { $type: 'blob', ref: { $link: cid },
 // mimeType, size } — from both jetstream and listRecords; a bare string ref
 // is tolerated as a cheap variant. Requiring `ref` keeps strongRef shapes

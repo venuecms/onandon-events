@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   backfillDueRepos,
   backfillRepo,
@@ -9,8 +9,11 @@ import {
   resolveDid,
   resolvePds,
   selectReposToSync,
+  staleEventUris,
 } from './backfill'
-import type { FetchLike } from './backfill'
+import type { FetchLike, ReconcileBudget } from './backfill'
+import type { RepoState } from './store'
+import { usePgStore } from '#/test/store-fixture'
 import { STORE_GENERATION } from '#/lib/db/migrations'
 import {
   addKnownRepo,
@@ -147,11 +150,11 @@ function makeFetch(config: {
   return { fetchFn, calls }
 }
 
-beforeEach(() => {
-  delete (globalThis as Record<string, unknown>)[
-    '__venue_events_memory_store__'
-  ]
-})
+// Every assertion below reads the store back, so the suite needs the real
+// one. The horizon is widened past every fixture date rather than pinned:
+// this suite is about the walk, and the tests that *do* exercise retention
+// hand backfillRepo an explicit cutoffMs, which is the gate they mean.
+usePgStore({ maxAgeDays: 36_500 })
 
 describe('resolveDid', () => {
   it('passes a DID through unchanged without a network call', async () => {
@@ -250,6 +253,41 @@ describe('listAllRecords', () => {
     )
     expect(records).toEqual([])
     expect(failed).toBe(true)
+  })
+
+  it('passes the empty-page verdict through to the caller', async () => {
+    const pages = {
+      'community.lexicon.calendar.event': [
+        {
+          cursor: '1',
+          records: [
+            {
+              rkey: 'a',
+              value: { name: 'A', createdAt: '2026-01-01T00:00:00Z' },
+            },
+          ],
+        },
+        { cursor: '2', records: [] },
+      ],
+    }
+    const lenient = await listAllRecords(
+      PDS,
+      DID,
+      'community.lexicon.calendar.event',
+      makeFetch({ pages }).fetchFn,
+    )
+    expect(lenient.records).toHaveLength(1)
+    expect(lenient.failed).toBe(false)
+
+    const strict = await listAllRecords(
+      PDS,
+      DID,
+      'community.lexicon.calendar.event',
+      makeFetch({ pages }).fetchFn,
+      { emptyPageIsPartial: true },
+    )
+    expect(strict.records).toHaveLength(1)
+    expect(strict.failed).toBe(true)
   })
 
   it('flags a maxPages truncation as failed so the tail is not silently lost', async () => {
@@ -1402,6 +1440,53 @@ describe('backfillRepos sweep deadline', () => {
   })
 })
 
+describe('paginateXrpc empty-page verdict', () => {
+  // listAllRecords opts in (a truncated list read as complete would have the
+  // reconcile delete the tail); the relay discovery walk must not, because
+  // `failed` there suppresses the discovery stamp and would repeat the whole
+  // 25x2000 relay walk on every tick.
+  const emptyThenCursor: FetchLike = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ records: [], cursor: 'more' }),
+  })
+
+  it('defaults to treating it as the end of the list', async () => {
+    const { rows, failed } = await paginateXrpc(
+      () => 'https://relay.example/xrpc/com.atproto.sync.listReposByCollection',
+      'records',
+      emptyThenCursor,
+    )
+    expect(rows).toEqual([])
+    expect(failed).toBe(false)
+  })
+
+  it('reports it partial when the caller opts in', async () => {
+    const { failed } = await paginateXrpc(
+      () => 'https://pds.example/xrpc/com.atproto.repo.listRecords',
+      'records',
+      emptyThenCursor,
+      { emptyPageIsPartial: true },
+    )
+    expect(failed).toBe(true)
+  })
+
+  it('does not loop forever on a host repeating a stale cursor', async () => {
+    let calls = 0
+    const counting: FetchLike = async (url) => {
+      calls++
+      return emptyThenCursor(url)
+    }
+    await paginateXrpc(
+      () => 'https://pds.example/xrpc/com.atproto.repo.listRecords',
+      'records',
+      counting,
+      { emptyPageIsPartial: true },
+    )
+    expect(calls).toBe(1)
+  })
+})
+
 describe('paginateXrpc deadline', () => {
   it('ends the walk as partial once the deadline passes, without fetching', async () => {
     // The page cap bounds request count, not wall-clock: a slow-but-alive
@@ -1422,5 +1507,940 @@ describe('paginateXrpc deadline', () => {
     expect(rows).toEqual([])
     expect(failed).toBe(true)
     expect(calls).toEqual([])
+  })
+})
+
+const EVENT_COLLECTION = 'community.lexicon.calendar.event'
+
+describe('staleEventUris', () => {
+  const walked = new Set([
+    EVENT_COLLECTION,
+    'events.smokesignal.calendar.event',
+  ])
+
+  it('names the stored URIs the walk did not re-affirm', () => {
+    expect(
+      staleEventUris(
+        [
+          `at://${DID}/${EVENT_COLLECTION}/kept`,
+          `at://${DID}/${EVENT_COLLECTION}/gone`,
+        ],
+        new Set([`at://${DID}/${EVENT_COLLECTION}/kept`]),
+        walked,
+      ),
+    ).toEqual([`at://${DID}/${EVENT_COLLECTION}/gone`])
+  })
+
+  it('leaves collections the walk never read alone', () => {
+    // The store can hold events in a collection this deployment no longer
+    // configures. The walk never asked the PDS about them, so their absence
+    // from its records carries no information — judging them would delete
+    // every such event the first time the config narrowed.
+    expect(
+      staleEventUris(
+        [`at://${DID}/com.example.retired.event/old`],
+        new Set(),
+        walked,
+      ),
+    ).toEqual([])
+  })
+
+  it('ignores a stored URI that does not parse', () => {
+    expect(staleEventUris(['not-an-at-uri'], new Set(), walked)).toEqual([])
+  })
+})
+
+describe('backfillRepo reconcile', () => {
+  // One walked event plus whatever the store is said to already hold.
+  function reconcileSetup(opts: {
+    records?: Array<{ rkey: string; value: Record<string, unknown> }>
+    storedUris: string[]
+    reconcileMax?: number
+    deleteEventFn?: (uri: string) => Promise<void>
+    loadEventUrisFn?: () => Promise<Map<string, string[]>>
+  }) {
+    const deleted: string[] = []
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      // getLatestCommit must answer: the reconcile only acts on a host that
+      // affirmed it holds the repo.
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: opts.records ?? [
+          {
+            rkey: 'kept',
+            value: {
+              name: 'Still On',
+              createdAt: '2026-08-01T00:00:00Z',
+              startsAt: '2026-09-10T18:00:00Z',
+            },
+          },
+        ],
+      },
+    })
+    const run = () =>
+      backfillRepo(DID, {
+        fetchFn,
+        plcDirectoryUrl: PLC,
+        appViewUrl: APPVIEW,
+        eventCollections: [EVENT_COLLECTION],
+        cutoffMs: Date.parse('2026-07-01T00:00:00Z'),
+        loadEventUrisFn:
+          opts.loadEventUrisFn ??
+          (async () => new Map([[DID, opts.storedUris]])),
+        deleteEventFn:
+          opts.deleteEventFn ??
+          (async (uri: string) => {
+            deleted.push(uri)
+          }),
+        ...(opts.reconcileMax === undefined
+          ? {}
+          : { reconcileMax: opts.reconcileMax }),
+      })
+    return { run, deleted }
+  }
+
+  it('removes an indexed event whose record the PDS no longer serves', async () => {
+    // The firehose delete op is the only other removal path and it has ~24h
+    // retention, so a delete committed during a longer outage is lost. A
+    // complete walk is authoritative: what it does not list is gone.
+    const { run, deleted } = reconcileSetup({
+      storedUris: [
+        `at://${DID}/${EVENT_COLLECTION}/kept`,
+        `at://${DID}/${EVENT_COLLECTION}/cancelled`,
+      ],
+    })
+    const res = await run()
+    expect(res.removed).toBe(1)
+    expect(deleted).toEqual([`at://${DID}/${EVENT_COLLECTION}/cancelled`])
+    // A removal demotes the walk so a second read of the PDS has to agree
+    // before the rev is stamped (see the call site).
+    expect(res.complete).toBe(false)
+    expect((await getRepoState(DID)).rev).toBeUndefined()
+  })
+
+  it('evicts an event an update re-dated out of the ingest horizon', async () => {
+    // applyCommit evicts for exactly this case on the firehose path. Without
+    // the same rule here, the stale in-horizon copy keeps serving a wrong
+    // future date until the trim reaches *that* date.
+    const { run, deleted } = reconcileSetup({
+      records: [
+        {
+          rkey: 'redated',
+          value: {
+            name: 'Moved To Last Year',
+            createdAt: '2025-01-01T00:00:00Z',
+            startsAt: '2025-02-01T18:00:00Z',
+          },
+        },
+        {
+          rkey: 'kept',
+          value: {
+            name: 'Still On',
+            createdAt: '2026-08-01T00:00:00Z',
+            startsAt: '2026-09-10T18:00:00Z',
+          },
+        },
+      ],
+      storedUris: [
+        `at://${DID}/${EVENT_COLLECTION}/kept`,
+        `at://${DID}/${EVENT_COLLECTION}/redated`,
+      ],
+    })
+    const res = await run()
+    expect(res.skipped).toBe(1)
+    expect(res.removed).toBe(1)
+    expect(deleted).toEqual([`at://${DID}/${EVENT_COLLECTION}/redated`])
+  })
+
+  it('evicts an event whose record no longer parses as one', async () => {
+    const { run, deleted } = reconcileSetup({
+      records: [
+        { rkey: 'broken', value: { name: '' } },
+        {
+          rkey: 'kept',
+          value: {
+            name: 'Still On',
+            createdAt: '2026-08-01T00:00:00Z',
+            startsAt: '2026-09-10T18:00:00Z',
+          },
+        },
+      ],
+      storedUris: [
+        `at://${DID}/${EVENT_COLLECTION}/kept`,
+        `at://${DID}/${EVENT_COLLECTION}/broken`,
+      ],
+    })
+    expect((await run()).removed).toBe(1)
+    expect(deleted).toEqual([`at://${DID}/${EVENT_COLLECTION}/broken`])
+  })
+
+  it('removes nothing when every stored event is re-affirmed', async () => {
+    const { run, deleted } = reconcileSetup({
+      storedUris: [`at://${DID}/${EVENT_COLLECTION}/kept`],
+    })
+    expect((await run()).removed).toBe(0)
+    expect(deleted).toEqual([])
+  })
+
+  it('leaves a partial walk alone', async () => {
+    // A failed page is indistinguishable from a repo that deleted its tail.
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+    })
+    const deleted: string[] = []
+    const failing: FetchLike = async (url) =>
+      url.includes('com.atproto.repo.listRecords')
+        ? { ok: false, status: 503, json: async () => ({}) }
+        : fetchFn(url)
+    const res = await backfillRepo(DID, {
+      fetchFn: failing,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      cutoffMs: Date.parse('2026-07-01T00:00:00Z'),
+      loadEventUrisFn: async () =>
+        new Map([[DID, [`at://${DID}/${EVENT_COLLECTION}/live`]]]),
+      deleteEventFn: async (uri: string) => {
+        deleted.push(uri)
+      },
+    })
+    expect(res.complete).toBe(false)
+    expect(res.removed).toBe(0)
+    expect(deleted).toEqual([])
+  })
+
+  it('declines for a collection that came back empty', async () => {
+    // A host that 200s an empty record list for a repo it holds reads exactly
+    // like a venue that deleted everything. The ambiguous case must not cost
+    // a whole catalogue; those events still age out on the horizon.
+    const { run, deleted } = reconcileSetup({
+      records: [],
+      storedUris: [`at://${DID}/${EVENT_COLLECTION}/live`],
+    })
+    const res = await run()
+    expect(res.complete).toBe(true)
+    expect(res.removed).toBe(0)
+    expect(deleted).toEqual([])
+  })
+
+  it('refuses past the blast-radius cap without stamping the rev', async () => {
+    const { run, deleted } = reconcileSetup({
+      storedUris: [
+        `at://${DID}/${EVENT_COLLECTION}/kept`,
+        `at://${DID}/${EVENT_COLLECTION}/a`,
+        `at://${DID}/${EVENT_COLLECTION}/b`,
+      ],
+      reconcileMax: 1,
+    })
+    const res = await run()
+    expect(res.removed).toBe(0)
+    expect(deleted).toEqual([])
+    // A stamped rev would seal the repo behind the unchanged-skip, so raising
+    // the cap in response to the warning would do nothing until the venue
+    // next committed.
+    expect(res.complete).toBe(false)
+    expect((await getRepoState(DID)).rev).toBeUndefined()
+  })
+
+  it('is switched off entirely by a zero cap', async () => {
+    // The shape an operator reaches for to stop removals. It must not instead
+    // route every repo into the refusal branch, which reports failure and
+    // would disable the rev-skip network-wide.
+    const { run, deleted } = reconcileSetup({
+      storedUris: [
+        `at://${DID}/${EVENT_COLLECTION}/kept`,
+        `at://${DID}/${EVENT_COLLECTION}/cancelled`,
+      ],
+      reconcileMax: 0,
+    })
+    const res = await run()
+    expect(res.removed).toBe(0)
+    expect(deleted).toEqual([])
+    expect(res.complete).toBe(true)
+  })
+
+  it('declines when the stored-URI snapshot cannot be read', async () => {
+    const { run, deleted } = reconcileSetup({
+      storedUris: [],
+      loadEventUrisFn: async () => {
+        throw new Error('store down')
+      },
+    })
+    expect((await run()).removed).toBe(0)
+    expect(deleted).toEqual([])
+  })
+
+  it('demotes the walk when a removal fails, so the rev is not stamped', async () => {
+    // The rev stamp is what would pin the stale events: a rev-skipped repo is
+    // never re-walked until it publishes again, and nothing else reaches them
+    // before the horizon trim.
+    const { run } = reconcileSetup({
+      storedUris: [
+        `at://${DID}/${EVENT_COLLECTION}/kept`,
+        `at://${DID}/${EVENT_COLLECTION}/cancelled`,
+      ],
+      deleteEventFn: async () => {
+        throw new Error('delete failed')
+      },
+    })
+    const res = await run()
+    expect(res.removed).toBe(0)
+    expect(res.complete).toBe(false)
+    expect((await getRepoState(DID)).rev).toBeUndefined()
+  })
+
+  it('drops a deleted record from the live store, end to end', async () => {
+    // The injected-dep tests above pin the decision; this one pins that the
+    // decision actually reaches the store the read path serves from.
+    const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+    const both = {
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'stays',
+            value: { name: 'Stays', createdAt: future, startsAt: future },
+          },
+          {
+            rkey: 'goes',
+            value: { name: 'Goes', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    }
+    const deps = {
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+    }
+    await backfillRepo(DID, { ...deps, fetchFn: makeFetch(both).fetchFn })
+    expect((await loadAllEvents()).map((e) => e.name).sort()).toEqual([
+      'Goes',
+      'Stays',
+    ])
+
+    // Same repo, one record withdrawn — and a moved rev, since withdrawing it
+    // is a commit.
+    const after = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-2' },
+      records: {
+        [EVENT_COLLECTION]: [both.records[EVENT_COLLECTION][0]],
+      },
+    })
+    const res = await backfillRepo(DID, { ...deps, fetchFn: after.fetchFn })
+    expect(res.removed).toBe(1)
+    expect((await loadAllEvents()).map((e) => e.name)).toEqual(['Stays'])
+  })
+})
+
+describe('backfillRepo reconcile guards', () => {
+  const OTHER_COLLECTION = 'events.smokesignal.calendar.event'
+
+  it('judges only the collections that answered with records', async () => {
+    // A PDS that serves one configured collection and 200s an empty list for
+    // the other must not have the good answer vouch for the bad one.
+    const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+        [OTHER_COLLECTION]: [],
+      },
+    })
+    const deleted: string[] = []
+    const res = await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION, OTHER_COLLECTION],
+      loadEventUrisFn: async () =>
+        new Map([
+          [
+            DID,
+            [
+              `at://${DID}/${EVENT_COLLECTION}/kept`,
+              `at://${DID}/${EVENT_COLLECTION}/gone`,
+              // Stored under the collection that answered with nothing.
+              `at://${DID}/${OTHER_COLLECTION}/unjudged`,
+            ],
+          ],
+        ]),
+      deleteEventFn: async (uri: string) => {
+        deleted.push(uri)
+      },
+    })
+    expect(res.removed).toBe(1)
+    expect(deleted).toEqual([`at://${DID}/${EVENT_COLLECTION}/gone`])
+  })
+
+  it('stops removing at the sweep deadline and reports the walk incomplete', async () => {
+    // The walk's own stage checks would stand the reconcile down if the
+    // deadline had already passed, so the loop's check only matters for a
+    // deadline crossed *during* the removals. Fake timers are what let the
+    // first removal cross it deterministically.
+    const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    })
+    const deleted: string[] = []
+    vi.useFakeTimers()
+    try {
+      const res = await backfillRepo(DID, {
+        fetchFn,
+        plcDirectoryUrl: PLC,
+        appViewUrl: APPVIEW,
+        eventCollections: [EVENT_COLLECTION],
+        deadlineMs: Date.now() + 60_000,
+        loadEventUrisFn: async () =>
+          new Map([
+            [
+              DID,
+              [
+                `at://${DID}/${EVENT_COLLECTION}/kept`,
+                `at://${DID}/${EVENT_COLLECTION}/first`,
+                `at://${DID}/${EVENT_COLLECTION}/second`,
+              ],
+            ],
+          ]),
+        deleteEventFn: async (uri: string) => {
+          deleted.push(uri)
+          vi.advanceTimersByTime(120_000)
+        },
+      })
+      expect(deleted).toEqual([`at://${DID}/${EVENT_COLLECTION}/first`])
+      expect(res.removed).toBe(1)
+      expect(res.complete).toBe(false)
+      expect((await getRepoState(DID)).rev).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('re-walks a repo whose rev was stamped by an additive generation', async () => {
+    // The whole reconcile would be inert on existing data without this: every
+    // rev in the store was stamped by a walk that never removed anything, so
+    // it cannot vouch for an absence.
+    const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+    const { fetchFn, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      // A matching rev from the previous generation.
+      getRepoStateFn: async () => ({
+        pds: PDS,
+        pdsAt: Date.now(),
+        rev: 'rev-1',
+        gen: STORE_GENERATION - 1,
+      }),
+    })
+    expect(res.unchanged).toBeUndefined()
+    expect(calls.some((u) => u.includes('listRecords'))).toBe(true)
+    expect(res.events).toBe(1)
+  })
+})
+
+describe('backfillRepo truncation verdict', () => {
+  it('reads an empty page with a live cursor as a partial walk', async () => {
+    // The repo walk is the caller that must take the strict verdict: read as
+    // the end of the collection, the reconcile would take everything past
+    // the truncation point for withdrawn.
+    const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      pages: {
+        [EVENT_COLLECTION]: [
+          {
+            cursor: '1',
+            records: [
+              {
+                rkey: 'kept',
+                value: { name: 'Kept', createdAt: future, startsAt: future },
+              },
+            ],
+          },
+          { cursor: '2', records: [] },
+        ],
+      },
+    })
+    const deleted: string[] = []
+    const res = await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      loadEventUrisFn: async () =>
+        new Map([
+          [
+            DID,
+            [
+              `at://${DID}/${EVENT_COLLECTION}/kept`,
+              `at://${DID}/${EVENT_COLLECTION}/truncated-away`,
+            ],
+          ],
+        ]),
+      deleteEventFn: async (uri: string) => {
+        deleted.push(uri)
+      },
+    })
+    expect(res.complete).toBe(false)
+    expect(res.removed).toBe(0)
+    expect(deleted).toEqual([])
+  })
+
+  it('declines to reconcile from a host that never affirmed the repo', async () => {
+    // The PLC-outage fallback walks a TTL-expired cached endpoint with no
+    // successful getLatestCommit. A migrated repo's old host still serving
+    // its stale record set is exactly that shape.
+    const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+    const { fetchFn } = makeFetch({
+      // No pdsByDid entry: PLC 404s, so resolution falls back to the cached
+      // endpoint below, and getLatestCommit never answers for it.
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    })
+    const deleted: string[] = []
+    const res = await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      // Cached endpoint, resolved long enough ago that the TTL has lapsed.
+      getRepoStateFn: async () => ({ pds: PDS, pdsAt: 1 }),
+      loadEventUrisFn: async () =>
+        new Map([
+          [
+            DID,
+            [
+              `at://${DID}/${EVENT_COLLECTION}/kept`,
+              `at://${DID}/${EVENT_COLLECTION}/published-after-migration`,
+            ],
+          ],
+        ]),
+      deleteEventFn: async (uri: string) => {
+        deleted.push(uri)
+      },
+    })
+    // The walk itself succeeded against the cached host — only the removals
+    // stand down.
+    expect(res.complete).toBe(true)
+    expect(res.events).toBe(1)
+    expect(res.removed).toBe(0)
+    expect(deleted).toEqual([])
+  })
+})
+
+describe('backfillRepo reconcile host confirmation', () => {
+  const OLD_PDS = 'https://old.example'
+  const NEW_PDS = 'https://new.example'
+  const URI = (rkey: string) => `at://${DID}/${EVENT_COLLECTION}/${rkey}`
+
+  // A walk against a cached endpoint: the probe answers there, and the DID
+  // document names whichever host the test wants.
+  function migrationFetch(plcNames: string | null) {
+    const calls: string[] = []
+    const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url)
+      if (url.startsWith(PLC)) {
+        if (!plcNames) return jsonRes({}, false, 500)
+        return jsonRes({
+          service: [{ id: '#atproto_pds', serviceEndpoint: plcNames }],
+        })
+      }
+      if (url.includes('com.atproto.sync.getLatestCommit')) {
+        // The abandoned host still answers for the repo, at a frozen rev.
+        return url.startsWith(OLD_PDS)
+          ? jsonRes({ cid: 'c', rev: 'rev-frozen' })
+          : jsonRes({ error: 'RepoNotFound' }, false, 400)
+      }
+      if (url.includes('com.atproto.repo.listRecords')) {
+        const collection = new URL(url).searchParams.get('collection') ?? ''
+        if (collection !== EVENT_COLLECTION) return jsonRes({ records: [] })
+        return jsonRes({
+          records: [
+            {
+              uri: URI('kept'),
+              cid: 'cid-kept',
+              value: { name: 'Kept', createdAt: future, startsAt: future },
+            },
+          ],
+        })
+      }
+      return jsonRes({}, false, 404)
+    }
+    return { fetchFn, calls }
+  }
+
+  function run(
+    plcNames: string | null,
+    deleted: string[],
+    storedUris = [URI('kept'), URI('published-after-migration')],
+  ) {
+    const { fetchFn, calls } = migrationFetch(plcNames)
+    return {
+      calls,
+      result: backfillRepo(DID, {
+        fetchFn,
+        plcDirectoryUrl: PLC,
+        appViewUrl: APPVIEW,
+        eventCollections: [EVENT_COLLECTION],
+        // Cached and still inside the TTL, so the walk never consults PLC on
+        // its own — the reconcile's confirmation is the only thing that does.
+        getRepoStateFn: async () => ({ pds: OLD_PDS, pdsAt: Date.now() }),
+        setRepoStateFn: async () => undefined,
+        loadEventUrisFn: async () => new Map([[DID, storedUris]]),
+        deleteEventFn: async (uri: string) => {
+          deleted.push(uri)
+        },
+      }),
+    }
+  }
+
+  it('refuses to delete from a host the DID document no longer names', async () => {
+    const deleted: string[] = []
+    const { result } = run(NEW_PDS, deleted)
+    const res = await result
+    expect(deleted).toEqual([])
+    expect(res.removed).toBe(0)
+    expect(res.complete).toBe(false)
+  })
+
+  it('clears the cached endpoint when confirmation finds the repo moved', async () => {
+    // Otherwise the next walk probes the same abandoned host and refuses
+    // again, every sweep, until the TTL lapses.
+    const written: RepoState[] = []
+    const { fetchFn } = migrationFetch(NEW_PDS)
+    await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      getRepoStateFn: async () => ({ pds: OLD_PDS, pdsAt: Date.now() }),
+      setRepoStateFn: async (_did, state) => {
+        written.push(state)
+      },
+      loadEventUrisFn: async () =>
+        new Map([[DID, [URI('kept'), URI('published-after-migration')]]]),
+      deleteEventFn: async () => undefined,
+    })
+    expect(written).toHaveLength(1)
+    expect(written[0].pdsAt).toBe(0)
+  })
+
+  it('refuses, but keeps the cached endpoint, when the DID document is unreachable', async () => {
+    const deleted: string[] = []
+    const written: RepoState[] = []
+    const { fetchFn } = migrationFetch(null)
+    // Inside the TTL, so the walk itself never consults PLC — the reconcile's
+    // confirmation is the only caller, and it is what fails here.
+    const cachedAt = Date.now()
+    const res = await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      getRepoStateFn: async () => ({ pds: OLD_PDS, pdsAt: cachedAt }),
+      setRepoStateFn: async (_did, state) => {
+        written.push(state)
+      },
+      loadEventUrisFn: async () =>
+        new Map([[DID, [URI('kept'), URI('published-after-migration')]]]),
+      deleteEventFn: async (uri: string) => {
+        deleted.push(uri)
+      },
+    })
+    expect(deleted).toEqual([])
+    expect(res.complete).toBe(false)
+    // A PLC outage is no reason to drop a known-good endpoint.
+    expect(written[0].pdsAt).toBe(cachedAt)
+    expect(written[0].pds).toBe(OLD_PDS)
+  })
+
+  it('does not consult the DID document when there is nothing to remove', async () => {
+    // The confirmation costs a round trip, so it runs only on the walks that
+    // would actually delete — not on every steady-state walk.
+    const deleted: string[] = []
+    const { calls, result } = run(NEW_PDS, deleted, [URI('kept')])
+    const res = await result
+    expect(res.removed).toBe(0)
+    expect(res.complete).toBe(true)
+    expect(calls.filter((u) => u.startsWith(PLC))).toEqual([])
+  })
+
+  it('does not read the stored-URI snapshot when the reconcile is off', async () => {
+    let snapshots = 0
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: {
+              name: 'Kept',
+              createdAt: '2026-08-01T00:00:00Z',
+              startsAt: '2026-09-10T18:00:00Z',
+            },
+          },
+        ],
+      },
+    })
+    await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      cutoffMs: Date.parse('2026-07-01T00:00:00Z'),
+      reconcileMax: 0,
+      loadEventUrisFn: async () => {
+        snapshots++
+        return new Map([[DID, []]])
+      },
+    })
+    expect(snapshots).toBe(0)
+  })
+})
+
+describe('reconcile sweep budget', () => {
+  const future = new Date(Date.now() + 14 * 86_400_000).toISOString()
+
+  // Two repos on one host, each holding one live event and one the host has
+  // stopped listing — the shape a shared truncating PDS produces.
+  function twoRepoSweep(budget?: ReconcileBudget) {
+    const dids = ['did:plc:venueA', 'did:plc:venueB']
+    const deleted: string[] = []
+    const { fetchFn } = makeFetch({
+      pdsByDid: Object.fromEntries(dids.map((d) => [d, PDS])),
+      revByDid: Object.fromEntries(dids.map((d) => [d, 'rev-1'])),
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    })
+    return {
+      dids,
+      deleted,
+      results: backfillRepos(dids, {
+        fetchFn,
+        plcDirectoryUrl: PLC,
+        appViewUrl: APPVIEW,
+        eventCollections: [EVENT_COLLECTION],
+        getRepoStateFn: async () => ({}),
+        setRepoStateFn: async () => undefined,
+        ...(budget ? { reconcileBudget: budget } : {}),
+        loadEventUrisFn: async (asked) =>
+          new Map(
+            asked.map((did) => [
+              did,
+              [
+                `at://${did}/${EVENT_COLLECTION}/kept`,
+                `at://${did}/${EVENT_COLLECTION}/unlisted`,
+              ],
+            ]),
+          ),
+        deleteEventFn: async (uri: string) => {
+          deleted.push(uri)
+        },
+      }),
+    }
+  }
+
+  it('spends one shared pool across the sweep, not a cap per repo', async () => {
+    // Budget of 1: the first repo's removal takes it, the second is deferred.
+    const budget: ReconcileBudget = { remaining: 1 }
+    const { deleted, results } = twoRepoSweep(budget)
+    const res = await results
+    expect(deleted).toHaveLength(1)
+    expect(res.reduce((n, r) => n + r.removed, 0)).toBe(1)
+    expect(budget.remaining).toBe(0)
+  })
+
+  it('defers rather than fails the deferred repo into a stamped state', async () => {
+    const { results } = twoRepoSweep({ remaining: 1 })
+    const res = await results
+    // Both repos end incomplete: the one that removed (so a second read
+    // corroborates) and the one that was deferred (so the next sweep, with a
+    // fresh pool, reconciles it).
+    expect(res.every((r) => r.complete === false)).toBe(true)
+  })
+
+  it('reserves the pool before awaiting, so concurrent workers cannot overspend', async () => {
+    // backfillRepos walks four repos at a time. A check-now/spend-later pool
+    // would let every worker read the same remaining count — exactly the
+    // many-repos-one-truncating-host case the pool exists to bound.
+    const budget: ReconcileBudget = { remaining: 3 }
+    const dids = ['did:plc:v1', 'did:plc:v2', 'did:plc:v3', 'did:plc:v4']
+    const deleted: string[] = []
+    const { fetchFn } = makeFetch({
+      pdsByDid: Object.fromEntries(dids.map((d) => [d, PDS])),
+      revByDid: Object.fromEntries(dids.map((d) => [d, 'rev-1'])),
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    })
+    await backfillRepos(dids, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      reconcileBudget: budget,
+      getRepoStateFn: async () => ({}),
+      setRepoStateFn: async () => undefined,
+      loadEventUrisFn: async (asked) =>
+        new Map(
+          asked.map((did) => [
+            did,
+            [
+              `at://${did}/${EVENT_COLLECTION}/kept`,
+              `at://${did}/${EVENT_COLLECTION}/unlisted`,
+            ],
+          ]),
+        ),
+      deleteEventFn: async (uri: string) => {
+        deleted.push(uri)
+      },
+    })
+    expect(deleted).toHaveLength(3)
+    expect(budget.remaining).toBe(0)
+  })
+
+  it('hands back a reservation the removals did not spend', async () => {
+    const budget: ReconcileBudget = { remaining: 5 }
+    const { fetchFn } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    })
+    const res = await backfillRepo(DID, {
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: [EVENT_COLLECTION],
+      reconcileBudget: budget,
+      loadEventUrisFn: async () =>
+        new Map([
+          [
+            DID,
+            [
+              `at://${DID}/${EVENT_COLLECTION}/kept`,
+              `at://${DID}/${EVENT_COLLECTION}/a`,
+              `at://${DID}/${EVENT_COLLECTION}/b`,
+            ],
+          ],
+        ]),
+      deleteEventFn: async () => {
+        throw new Error('delete failed')
+      },
+    })
+    expect(res.removed).toBe(0)
+    // Two were reserved, none spent.
+    expect(budget.remaining).toBe(5)
+  })
+
+  it('the sweep entry point draws repo removals from one pool', async () => {
+    // backfillDueRepos is where production gets its budget (it mints one when
+    // the caller passes none — the cron's runBackfill does). What is
+    // observable from outside is that it threads the pool down to each repo
+    // rather than letting every repo draw on its own per-repo cap.
+    const budget: ReconcileBudget = { remaining: 1 }
+    const dids = ['did:plc:sweep1', 'did:plc:sweep2']
+    const deleted: string[] = []
+    const { fetchFn } = makeFetch({
+      pdsByDid: Object.fromEntries(dids.map((d) => [d, PDS])),
+      revByDid: Object.fromEntries(dids.map((d) => [d, 'rev-1'])),
+      records: {
+        [EVENT_COLLECTION]: [
+          {
+            rkey: 'kept',
+            value: { name: 'Kept', createdAt: future, startsAt: future },
+          },
+        ],
+      },
+    })
+    for (const d of dids) await addKnownRepo(d)
+    const results = await backfillDueRepos({
+      fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      nowMs: Date.now(),
+      reconcileBudget: budget,
+      getRepoSyncTimesFn: async () => ({}),
+      getRepoStatesFn: async () => ({}),
+      markRepoSyncedFn: async () => undefined,
+      getRepoStateFn: async () => ({}),
+      setRepoStateFn: async () => undefined,
+      loadEventUrisFn: async (asked) =>
+        new Map(
+          asked.map((did) => [
+            did,
+            [
+              `at://${did}/${EVENT_COLLECTION}/kept`,
+              `at://${did}/${EVENT_COLLECTION}/unlisted`,
+            ],
+          ]),
+        ),
+      deleteEventFn: async (uri: string) => {
+        deleted.push(uri)
+      },
+    })
+    expect(results.length).toBeGreaterThanOrEqual(2)
+    // One pool of 1 across the whole sweep, not one per repo.
+    expect(deleted).toHaveLength(1)
+    expect(budget.remaining).toBe(0)
   })
 })

@@ -268,7 +268,10 @@ export class FakeRedis {
     if (opts?.REV) members.reverse()
     const len = members.length
     const s = start < 0 ? Math.max(len + start, 0) : start
-    const e = stop < 0 ? len + stop : stop
+    // Same empty-range rule as zRemRangeByRankSync: a resolved `stop` below
+    // `start` selects nothing.
+    const e = Math.min(stop < 0 ? len + stop : stop, len - 1)
+    if (e < s) return []
     return members.slice(s, e + 1)
   }
   async zRemRangeByScore(
@@ -397,7 +400,13 @@ export class FakeRedis {
       .map((e) => e[0])
     const len = members.length
     const s = start < 0 ? Math.max(len + start, 0) : start
-    const e = stop < 0 ? len + stop : Math.min(stop, len - 1)
+    // A negative `stop` that resolves below `start` is an EMPTY range in
+    // redis, not a slice from the front. Taking members.slice(s, e + 1) with
+    // a negative `e + 1` counted back from the end instead, which turned the
+    // capacity cap's `ZREMRANGEBYRANK key 0 -(N+1)` into a trim to N/2 on
+    // every write below the cap.
+    const e = Math.min(stop < 0 ? len + stop : stop, len - 1)
+    if (e < s) return 0
     let removed = 0
     for (const m of members.slice(s, e + 1)) removed += this.zRemSync(key, m)
     return removed

@@ -29,10 +29,9 @@ export type DbConn = {
   ) => Promise<{ rows: T[] }>
 }
 
-// The DbConn view of a connected pg.Client, shared by the plain-node
-// scripts (db-migrate, verify-store-parity) so the two cannot drift onto
-// different connection semantics. Structural parameter type rather than a
-// pg import: this module stays free of node-only packages.
+// The DbConn view of a connected pg.Client, for the plain-node migrate
+// script. Structural parameter type rather than a pg import: this module
+// stays free of node-only packages.
 export function pgClientConn(client: {
   query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }>
 }): DbConn {
@@ -80,11 +79,23 @@ export const MIGRATION_LOCK_KEY = 972_0001
 // an absent `gen` means a pre-Postgres walk); 2 is the dual-written store
 // Postgres serves from.
 //
+// 3 (VEN-982) is the first generation whose walks *remove* as well as upsert.
+// Every rev a generation-2 walk stamped was stamped by an additive one, so it
+// vouches only for the events that repo published — never for the absence of
+// the ones it has since withdrawn or re-dated out of the horizon. Those
+// stamps would rev-skip the first walk able to notice, leaving today's stale
+// events indexed until each one's own date ages past the horizon. The bump is
+// the mechanism that exists for precisely this: a full re-walk per repo, with
+// the reconcile running on all of them. Unlike the generation-2 repave this
+// costs *two* walks for any repo that turns out to hold something stale — a
+// walk that removes reports itself incomplete on purpose (see backfillRepo),
+// so it is the second that stamps generation 3.
+//
 // Lives here, not in events/store.ts (which only carries a pointer comment),
 // because it is a cross-store schema contract — the repo_state.gen column
 // below carries it — and this module stays importable from plain-node
 // scripts, which store.ts's server-only marker forbids.
-export const STORE_GENERATION = 2
+export const STORE_GENERATION = 3
 
 // The by-time clock of the event store — the SQL twin of orderScore/
 // eventTimeMs in src/lib/events: the later of ends/starts (so a running
@@ -113,8 +124,8 @@ export function orderTsSql(ref: string): string {
 // out of range") — and because JS Date.parse accepts those expanded years, a
 // record can pass the JS ingest gate while its pg row reads as undated (see
 // tsOrNull in writes.ts). Lives beside orderTsSql so the two halves of "what
-// clock does the pg store run on" cannot drift apart, in a module the parity
-// script can load under plain node.
+// clock does the pg store run on" cannot drift apart, in a module the
+// migrate script can load under plain node.
 const PG_TS_MIN_MS = Date.parse('0001-01-01T00:00:00.000Z')
 const PG_TS_MAX_MS = Date.parse('9999-12-31T23:59:59.999Z')
 
@@ -132,10 +143,8 @@ export function pgTsMs(value: string | undefined): number | null {
 // latest-of-starts/ends-else-createdAt structure is latestEventMs — the one
 // the JS ingest clock (eventTimeMs) also runs on, so the two JS clocks
 // cannot fork on structure and only the timestamp parser differs; the ?? 0
-// is the literal 'epoch'::timestamptz fallback. The parity gate classifies
-// with this — a redis event whose pg clock sits behind the retention
-// horizon is absent from pg by design, not missing — and the equivalence
-// with the SQL expression is pinned by a PGlite test in parity.test.ts.
+// is the literal 'epoch'::timestamptz fallback. Its equivalence with the SQL
+// expression is pinned by a PGlite test in writes.test.ts.
 export function pgOrderMs(times: EventTimes): number {
   return latestEventMs(times, pgTsMs) ?? 0
 }
@@ -208,9 +217,9 @@ export const MIGRATIONS: Migration[] = [
       // The at:// uri is derivable from the key triple but is what most read
       // paths hold, so it gets its own unique index.
       `create unique index if not exists events_uri_key on events (uri)`,
-      // Feed order and its keyset cursor. Undated events keep the redis
-      // feed's sentinel semantics (UNDATED_SCORE sorted them after every
-      // dated event): a raw (starts_at, uri) index would strand NULL rows —
+      // Feed order and its keyset cursor. Undated events sort after every
+      // dated event (SORT_TS coalesces NULL to 'infinity'): a raw
+      // (starts_at, uri) index would strand NULL rows —
       // a row-comparison cursor predicate never matches NULL, so undated
       // events would exist in the store yet be unreachable by pagination,
       // the exact "missing by construction" class VEN-971 closed. The read

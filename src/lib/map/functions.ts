@@ -15,15 +15,23 @@ import type { MapEventsPayload } from './points'
 export const fetchMapEvents = createServerFn({ method: 'GET' })
   .validator(toEventFilters)
   .handler(async ({ data }): Promise<MapEventsPayload> => {
-    // Same two-step narrowing as the feed: the store's text/tag index first,
-    // then the residual filters (geo, mode, artist, location) in memory. The
-    // map therefore shows exactly the set the feed would list, and its mode
-    // picker reads the same index-wide set the feed's does. `q` is NOT
-    // re-applied: every serving store already answers it exactly (redis
-    // re-verifies truncated tokens itself, postgres via the tsvector), and
-    // the JS predicate's haystack is narrower than postgres's — it reads no
-    // descriptions — so re-filtering here would drop the description-only
-    // matches the feed shows.
+    // Two steps, because this is the one read with no pagination to narrow
+    // it: the store answers `q`/`tag`, then the residual filters (geo, mode,
+    // artist, location) run over the result in memory. The map therefore
+    // shows exactly the set the feed would list, and its mode picker reads
+    // the same store-wide set the feed's does.
+    //
+    // `q` is NOT re-applied. VEN-980 unified the two haystacks over
+    // descriptions — matchesQuery reads them now — but one asymmetry is
+    // older and survives: search_text carries the UNION of the record's
+    // artist tokens and the sidecar's, while matchesQuery reads the MERGED
+    // event, where a non-empty sidecar replaces the record's credits
+    // (mergeArtists). So pg can match a credit the merged event dropped, and
+    // re-filtering here would pull a pin off the map that the feed lists.
+    // Unreachable today (parsed atproto events never carry `artists`, so the
+    // union and the merge coincide) and left alone rather than papered over:
+    // the fix is splitting record_text's artist half out so the SQL can
+    // apply the same sidecar-wins rule the `artist` clause already does.
     await ensureFresh()
     const candidates = await sortedStoredEvents(data)
     const matched = filterEvents(candidates, { ...data, q: undefined })

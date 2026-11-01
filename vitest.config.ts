@@ -9,5 +9,8 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.ts'],
+    // Most store suites boot a fresh WASM Postgres per test. One costs ~0.5s
+    // alone, but several workers booting at once push past vitest's 5s default.
+    testTimeout: 30_000,
   },
 })

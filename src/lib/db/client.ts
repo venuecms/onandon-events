@@ -106,9 +106,7 @@ export function fifoGate(
         const waiter: GateWaiter = { admit: resolve, expired: false }
         const timer = setTimeout(() => {
           waiter.expired = true
-          reject(
-            new Error(`pg admission queue saturated: waited ${waitMs}ms`),
-          )
+          reject(new Error(`pg admission queue saturated: waited ${waitMs}ms`))
         }, waitMs)
         timer.unref()
         waiter.admit = () => {
@@ -174,18 +172,12 @@ function migrateOnce(db: DbClient): Promise<void> {
   return pending
 }
 
-// Whether a database is configured at all — the static half of getDb()'s
-// answer, for callers that only gate redis-machinery passes on it. Unlike
-// getDb() this never dials or migrates, so a pg outage cannot fail a pass
-// whose whole point is that it has no pg work.
-export function hasDb(): boolean {
-  const g = globalThis as G
-  return g[DB_SEAM_KEY] !== undefined || Boolean(DATABASE_URL)
-}
-
 // The store's connection, migrated and ready, or null when DATABASE_URL is
-// unset — the gate that lets every stage of VEN-972 ship dark and lets local
-// dev keep running on redis/memory alone.
+// unset. Null is a misconfiguration, not a mode: store.ts turns it into a
+// thrown error (requireDb), because Postgres is the event store and the
+// redis leg that used to answer without one is gone (VEN-980). It stays a
+// null rather than throwing here so the test seam can be cleared and
+// reinstalled without the module caring.
 export async function getDb(): Promise<DbClient | null> {
   const g = globalThis as G
   let db = g[DB_SEAM_KEY] as DbClient | undefined

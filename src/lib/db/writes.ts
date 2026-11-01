@@ -1,14 +1,14 @@
-// Postgres write path for the event store (VEN-972 stage 2) — the SQL twins
-// of the redis writers in src/lib/events/store.ts. Each function takes the
+// Postgres write path for the event store — every event-store write the app
+// makes (VEN-972 stage 2, sole store since VEN-980). Each function takes the
 // DbConn rather than resolving it, so the PGlite tests drive the identical
-// SQL production runs, and store.ts stays the one place that decides *whether*
-// a Postgres leg runs (DATABASE_URL set → getDb() non-null).
+// SQL production runs, and store.ts stays the one place that resolves the
+// connection.
 //
 // What is deliberately absent is the point of the migration: no index
-// bookkeeping. The redis writers spend most of their code keeping prefix
-// sets, facet sets, and the feed zset consistent with the payloads; here the
-// indexed columns and the generated tsvector maintain themselves, so an
-// upsert is one statement and a delete is one DELETE.
+// bookkeeping. The redis writers this replaced spent most of their code
+// keeping prefix sets, facet sets, and the feed zset consistent with the
+// payloads; here the indexed columns and the generated tsvector maintain
+// themselves, so an upsert is one statement and a delete is one DELETE.
 //
 // Pure module: no pg import (the client comes in as a parameter), no
 // node-only APIs, so PGlite tests and the server bundle share it unchanged.
@@ -19,7 +19,6 @@ import {
   artistNames,
   eventTokens,
   locationText,
-  tokenize,
   tokensOf,
 } from '#/lib/events/text'
 import { orderTsSql, pgTsMs } from './migrations'
@@ -28,10 +27,9 @@ import type { ExtrasTarget } from '#/lib/events/parse'
 import type { RepoState } from '#/lib/events/store'
 import type { EventArtist, EventLocation, VenueEvent } from '#/lib/events/types'
 
-// The record half of an event's search haystack: every token eventTokens
-// indexes (name, locations, link names, tags, record artists) plus the
-// description — which comes back here after VEN-971 priced it out of the
-// redis prefix index. Emitted as the *token list*, not the raw prose:
+// The record half of an event's search haystack: exactly the eventTokens set
+// matchesQuery filters by (name, description, locations, link names, tags,
+// record artists). Emitted as the *token list*, not the raw prose:
 // to_tsvector('simple', …) must yield exactly the tokens tokenize() produces
 // ("Malmö" → "malmo", "don't" → "don t"), or the SQL search and the in-memory
 // matchesQuery would disagree about which events a query matches. Feeding the
@@ -41,10 +39,13 @@ import type { EventArtist, EventLocation, VenueEvent } from '#/lib/events/types'
 // recomputed *in SQL* when the sidecar half changes (see joinedSearchSql) —
 // without a stored record half, every extras write would have to round-trip
 // the payload and re-tokenize it in JS, racing any concurrent event upsert.
+//
+// RECORD_TEXT_MAX can clip the tail of a very long description, so this is
+// not quite eventTokens — one of the two reasons a caller must not re-apply
+// matchesQuery over a `q` answer from SQL (the other runs the other way; see
+// the note in db/reads.ts).
 export function eventSearchText(e: VenueEvent): string {
-  const tokens = eventTokens(e)
-  for (const t of tokenize(e.description ?? '')) tokens.add(t)
-  return capTokens([...tokens].join(' '), RECORD_TEXT_MAX)
+  return capTokens([...eventTokens(e)].join(' '), RECORD_TEXT_MAX)
 }
 
 // The sidecar half of the haystack: the artist names, same tokenizer.
@@ -152,12 +153,11 @@ type EventRow = {
 // new indexed column is one entry here instead of four positional edits that
 // can silently land one slot apart.
 //
-// `cid` is deliberately NOT a column here: in redis the recovered cid lives
-// in its own sidecar key that record upserts never touch, and the pg cid
-// column keeps exactly that meaning — written only by pgSetEventCid, while
-// the record's own inline cid travels in the payload. Readers take
-// coalesce(payload->>'cid', cid), the same "inline wins, sidecar fills gaps"
-// rule the redis reads apply. Folding both into one upsert-maintained column
+// `cid` is deliberately NOT a column here: the recovered cid is a sidecar
+// that record upserts never touch — written only by pgSetEventCid, while the
+// record's own inline cid travels in the payload. Readers take
+// coalesce(payload->>'cid', cid): inline wins, the sidecar fills gaps.
+// Folding both into one upsert-maintained column
 // was wrong both ways: keeping the old value serves a stale inline cid after
 // the record re-publishes without one; taking the new value erases a
 // recovered cid on every re-ingest.
@@ -407,14 +407,13 @@ function noSurvivingTwinSql(survives = 'true'): string {
 }
 
 // Delete one event row; the sidecar goes with it only when no twin in another
-// collection still references the (did, rkey) — the same guard the redis
-// delete runs, because a rewrite cannot be counted on to heal a premature
-// drop (the backfill rev-skips a repo that hasn't published since). The key
-// comes from the URI, not from what the DELETE returned: a delete op can
-// arrive for an event this store never held (stage-2 window: pg starts
-// behind redis) while its sidecar was mirrored, and skipping the reclaim
-// then would strand that sidecar to re-credit a future same-rkey event —
-// redis reclaims in that state, so this must too.
+// collection still references the (did, rkey), because a rewrite cannot be
+// counted on to heal a premature drop (the backfill rev-skips a repo that
+// hasn't published since). The key comes from the URI, not from what the
+// DELETE returned: a delete op can arrive for an event this store never
+// held (it may have aged out, or the sidecar may have landed first) while
+// its sidecar is present, and skipping the reclaim then would strand that
+// sidecar to re-credit a future same-rkey event.
 //
 // Two statements rather than one CTE on purpose: a data-modifying CTE's
 // outer query reads the statement-start snapshot, where the event row still
@@ -434,11 +433,11 @@ export async function pgDeleteEvent(db: DbConn, uri: string): Promise<void> {
   )
 }
 
-// Retention (VEN-972 stage 4): the Postgres half of trimStore is one DELETE
-// on the ingest horizon. orderTsSql is the same clock the redis trim evicts
-// by (eventTimeMs) and every pg reader's horizonClause filters by, so the
-// store's three horizon enforcers cannot disagree. Everything else the redis
-// trim does has no job here: no capacity pass or rev invalidation (Postgres
+// Retention (VEN-972 stage 4): trimStore is one DELETE on the ingest
+// horizon. orderTsSql is the same clock the JS ingest gate admits by
+// (eventTimeMs) and every reader's horizonClause filters by, so the store's
+// horizon enforcers cannot disagree. Everything else the redis trim used to
+// do has no job here: no capacity pass or rev invalidation (Postgres
 // has no memory ceiling, so no in-horizon event is ever evicted out from
 // under a repo's rev), no rescore of stale scores (the clause reads the
 // columns, not a cached score), and no index bookkeeping (the indexes are on
@@ -466,10 +465,9 @@ export async function pgDeleteEvent(db: DbConn, uri: string): Promise<void> {
 // dead-pair-scoped, so if a separate extras statement died after the events
 // DELETE committed (the pool autocommits each statement), no later sweep's
 // DELETE would return those pairs again — the stranded sidecars would sit
-// until the age sweep below reached them, a full horizon window in which pg
-// extras diverge from redis's prompt same-MULTI reclaim and read as mirror
-// losses to any parity check. One statement keeps the two stores' extras in
-// lockstep.
+// until the age sweep below reached them, a full horizon window of rows
+// crediting artists to events the store no longer has. One statement keeps
+// the pair's two halves in lockstep.
 // The snapshot reasoning additionally leans on the ingest lease: the only
 // writers that touch the time columns (event upserts) run inside the same
 // lease as the trim, so no mid-statement update can promote a twin the
@@ -527,8 +525,8 @@ export async function pgTrimEvents(
 }
 
 // Recovered-cid sidecar (see setEventCid): the cid column is written only
-// here, unconditionally — the latest recovered cid wins, exactly like the
-// redis cidKey the RSVP path overwrites. The record's own inline cid lives
+// here, unconditionally — the latest recovered cid wins. The record's own
+// inline cid lives
 // in the payload and beats this column at read time, so a fill can never
 // shadow what the record currently says. A missing row writes nothing.
 export async function pgSetEventCid(
@@ -556,9 +554,9 @@ export async function pgSetMeta(
   )
 }
 
-// Row existence in repo_state is the membership the redis REPOS_KEY set
-// tracked, so registering a repo is an insert that must not disturb state an
-// earlier sync already recorded.
+// Row existence in repo_state *is* membership of the known-repo set, so
+// registering a repo is an insert that must not disturb state an earlier
+// sync already recorded.
 export async function pgAddKnownRepos(
   db: DbConn,
   dids: string[],
@@ -584,11 +582,10 @@ export async function pgMarkRepoSynced(
   )
 }
 
-// Full replace of the resolution/rev columns, matching the redis writer
-// (hSet of the whole serialized state): a state written without `pds` must
-// clear a stale cached endpoint, not keep it. `synced_at_ms` is the one
-// column this writer never owns — it belongs to pgMarkRepoSynced, exactly as
-// the redis twins live in separate hashes.
+// Full replace of the resolution/rev columns, never a merge: a state written
+// without `pds` must clear a stale cached endpoint, not keep it.
+// `synced_at_ms` is the one column this writer never owns — it belongs to
+// pgMarkRepoSynced, which the sweep calls on its own cadence.
 export async function pgSetRepoState(
   db: DbConn,
   did: string,

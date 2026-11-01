@@ -4,6 +4,7 @@ import {
   setVenuePresence,
   upsertEvents,
 } from '#/lib/events/store'
+import { usePgStore } from '#/test/store-fixture'
 import { loadVenueLabel, loadVenueLabels, venueEventNames } from './label'
 import { VENUE_NAME_SCAN_CAP, VENUE_PROFILE_COLLECTION } from './types'
 import type { ActorProfile } from './types'
@@ -44,11 +45,13 @@ async function deps(profile: ActorProfile | null, events: VenueEvent[]) {
   }
 }
 
+// The store is Postgres, so the fixtures need a real one; the horizon is
+// widened past their dates because this suite is about label resolution, not
+// retention. The label memo is process-global and has to go between tests
+// either way.
+usePgStore({ maxAgeDays: 36_500 })
+
 beforeEach(() => {
-  // Reset the globalThis-backed memory store and label memo between tests.
-  delete (globalThis as Record<string, unknown>)[
-    '__venue_events_memory_store__'
-  ]
   delete (globalThis as Record<string, unknown>)['__atoll_venue_label_memo__']
 })
 

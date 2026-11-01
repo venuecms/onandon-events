@@ -18,6 +18,88 @@ function read(...parts: string[]): string {
   return readFileSync(join(SRC, ...parts), 'utf8')
 }
 
+// One top-level `function <name>(…) {…}` out of a module: from its own line
+// to the next top-level declaration, less the comment block that introduces
+// *that* one. Bounding the assertions this tightly is the whole value of these
+// checks — an unbounded search of index.tsx would pass on any mention anywhere
+// in the file, and a slice that ran all the way to the next declaration would
+// carry its comment, so a word written there could satisfy or break a claim
+// about this function.
+//
+// Not "to the first `}` in column 0", which is the tempting version and wrong:
+// prettier puts the `}: {` of a destructured parameter's type annotation
+// there, so that cuts most components off at their own signature.
+const TOP_LEVEL = /\n(?:export |function |const |let |type |interface )/
+
+function component(source: string, name: string): string {
+  const start = source.indexOf(`\nfunction ${name}(`)
+  expect(start, `no top-level function ${name} in the module`).toBeGreaterThan(
+    -1,
+  )
+  const next = TOP_LEVEL.exec(source.slice(start + 1))
+  const lines = source
+    .slice(start, next ? start + 1 + next.index : undefined)
+    .split('\n')
+  while (lines.length > 1 && !isCode(lines[lines.length - 1])) lines.pop()
+  const body = lines.join('\n')
+  // A rename that left the regexes matching an empty slice would make every
+  // `not.toContain` below pass for the wrong reason.
+  expect(body.length).toBeGreaterThan(name.length + 20)
+  return body
+}
+
+function isCode(line: string): boolean {
+  const trimmed = line.trimStart()
+  return (
+    trimmed !== '' &&
+    !trimmed.startsWith('//') &&
+    !trimmed.startsWith('/*') &&
+    !trimmed.startsWith('*')
+  )
+}
+
+function signedOutHero(): string {
+  return component(read('routes', 'index.tsx'), 'SignedOutHero')
+}
+
+// Every `not.toContain` below is only as good as this slice, so it gets its
+// own check — the same reason route-preload-reuse.test.ts tests its import
+// stripper.
+describe('the component slice the checks below are bounded by', () => {
+  const module = [
+    // A real module has imports above the first declaration, and the slice
+    // anchors on the newline before it.
+    "import { x } from 'y'",
+    '',
+    'function Wanted({',
+    '  payload,',
+    '}: {',
+    '  payload: string',
+    '}) {',
+    '  return payload',
+    '}',
+    '',
+    '// A comment about the next one, mentioning forbidden.',
+    'function Other() {',
+    '  return null',
+    '}',
+  ].join('\n')
+
+  it('keeps the whole declaration, signature and body', () => {
+    const slice = component(module, 'Wanted')
+    // `}: {` sits in column 0 after prettier, so a slice that stopped at the
+    // first top-level `}` would end here, before the body it is asked about.
+    expect(slice).toContain('payload: string')
+    expect(slice).toContain('return payload')
+  })
+
+  it('stops before the next declaration and the comment introducing it', () => {
+    const slice = component(module, 'Wanted')
+    expect(slice).not.toContain('forbidden')
+    expect(slice).not.toContain('Other')
+  })
+})
+
 describe('the landing page', () => {
   it('is For You, served at "/" for every viewer', () => {
     const source = read('routes', 'index.tsx')
@@ -49,16 +131,181 @@ describe('the landing page', () => {
 
   it('keeps the first-run onboarding entry on the page a new visitor lands on', () => {
     // The nudge is the only route into /welcome, and it used to sit on `/`
-    // because `/` was All Events. The signed-out half of For You renders its
-    // own hero and returns early, so it needs its own copy — without one, the
-    // viewers onboarding is for would never see it.
-    const source = read('routes', 'index.tsx')
-    // Bounded to the signed-out branch on purpose: the signed-in feed renders
-    // its own nudge further down, so an unbounded search would pass with the
-    // hero carrying nothing.
-    const start = source.indexOf('if (!signedIn) {')
-    const signedOut = source.slice(start, source.indexOf('\n  return (', start))
-    expect(signedOut).toContain('<WelcomeNudge />')
+    // because `/` was All Events. The signed-out half of For You is its own
+    // hero, so it needs its own copy — without one, the viewers onboarding is
+    // for would never see it.
+    //
+    // Bounded to the hero on purpose: the signed-in feed renders its own nudge
+    // further down, so an unbounded search would pass with the hero carrying
+    // nothing.
+    expect(signedOutHero()).toContain('<WelcomeNudge />')
+  })
+
+  // VEN-978: the signed-out document must not be behind the For You payload.
+  // Before this, `/`'s loader awaited the heaviest read in the app and the
+  // markup rendered none of it — the hero needs no payload, and the activity
+  // column beside it is `hidden lg:block` *and* gated on a preference read
+  // after mount, so the aside shipped empty however long the loader waited.
+  // (The payload itself did ship, dehydrated into the stream; what the skip
+  // trades is spelled out on the loader.)
+  //
+  // Source-reading because the fix is structural: what has to hold is that no
+  // suspending read sits between an anonymous request and the hero. The first
+  // three checks are the ways that could creep back — a loader that fetches
+  // unconditionally, a component that suspends before the branch, a hero that
+  // reads the payload after all — and the rest hold the column that took the
+  // read over to its end of the bargain.
+  describe('for a signed-out visitor', () => {
+    it('skips the payload in the loader when there is no viewer', () => {
+      const source = read('routes', 'index.tsx')
+      const loader = source.slice(
+        source.indexOf('loader: async ('),
+        source.indexOf('component: ForYou'),
+      )
+      // Still primed for a signed-in viewer, through the cache the hover
+      // filled (route-preload-reuse.test.ts owns that rule) — the skip is the
+      // null-viewer case only.
+      expect(loader).toContain('context.queryClient.fetchQuery(forYouQuery(')
+      expect(loader).toMatch(/if \(viewerDid === null\) return\b/)
+    })
+
+    it('renders the hero from a component that never suspends', () => {
+      // The reason a loader-only skip was not enough: ForYou() used to call
+      // useSuspenseQuery unconditionally, so dropping the await would have
+      // moved the suspend into render and left the read on the SSR path.
+      const source = read('routes', 'index.tsx')
+      const dispatch = component(source, 'ForYou')
+      expect(dispatch).toContain('<SignedOutLanding />')
+      expect(dispatch).not.toContain('useSuspenseQuery')
+
+      // And the page it dispatches to, plus the hero inside it.
+      for (const name of ['SignedOutLanding', 'SignedOutHero']) {
+        expect(component(source, name)).not.toContain('useSuspenseQuery')
+      }
+      // Exactly one suspending read left in the file, on the signed-in half.
+      expect(component(source, 'SignedInForYou')).toContain('useSuspenseQuery(')
+      expect(source.match(/useSuspenseQuery\(/g)).toHaveLength(1)
+    })
+
+    it('paints a hero that asks for no payload at all', () => {
+      // If the hero ever reads the feed, the signed-out document needs the
+      // round trip back and every check above is decoration.
+      const hero = signedOutHero()
+      expect(hero).not.toContain('Query(')
+      expect(hero).not.toContain('payload')
+    })
+
+    it('leaves the activity column beside it to fetch itself', () => {
+      // The column is the only thing on the signed-out page that wants a
+      // payload, and an ActivityPayload is all of it. Through activityQuery
+      // rather than forYouQuery because signed out the two reads answer the
+      // same thing — fetchForYou's feed half is empty by construction — so
+      // the entry keyed `activity` is the honest name for what is in it.
+      const column = component(
+        read('routes', 'index.tsx'),
+        'PublicActivityColumn',
+      )
+      expect(column).toContain('activityQuery(null)')
+      // Gated, not merely deferred: an ungated client fetch would re-pay the
+      // SSR waste on a phone, where CSS never paints the column.
+      expect(column).toContain('shouldFetchActivityColumn(')
+      expect(column).toContain('enabled: wanted')
+      // Where the breakpoint can't be observed, assume it matches: the gate
+      // treats a null viewport as "not yet", so a column CSS is painting
+      // would otherwise sit empty for the whole visit.
+      expect(column).toContain('useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)')
+      // Latched, so the gate arms at most once on the viewport: `enabled`
+      // going false→true refetches a stale entry, a degraded payload is stale
+      // on arrival, and dragging a window across the breakpoint flips it on
+      // every crossing — which would re-pay the heaviest read in the app,
+      // uncapped.
+      expect(column).toContain('useOnceOnScreen(onScreen)')
+      const latch = component(read('routes', 'index.tsx'), 'useOnceOnScreen')
+      expect(latch).toContain('everOnScreen')
+      // Null still has to survive it, or the gate reads "not yet" as "no".
+      expect(latch).toContain('onScreen === null ? null :')
+    })
+
+    it('announces the wait from a region that outlives the text', () => {
+      // A live region inserted together with its own content announces
+      // nothing, and everything inside the aside is mounted or unmounted by
+      // the states it would be reporting on — so it has to sit above them.
+      const aside = component(read('routes', 'index.tsx'), 'ActivityAside')
+      const region = aside.slice(aside.indexOf('role="status"'))
+      expect(region).toContain('aria-live="polite"')
+      expect(region).toContain('className="sr-only"')
+      // And it reports outcomes, not just the wait: clearing a polite region
+      // announces nothing, so "Loading activity…" → '' would leave a reader
+      // never told how it went. activityColumnStatus owns the wording.
+      expect(region).toContain('{status}')
+      // Supplied by the self-fetching column only. The signed-in one arrives
+      // with its payload already awaited, so there is no wait to report, and
+      // announcing the item count on every landing-page load would be noise.
+      const column = component(
+        read('routes', 'index.tsx'),
+        'PublicActivityColumn',
+      )
+      expect(
+        component(read('routes', 'index.tsx'), 'ActivityColumn'),
+      ).not.toContain('status=')
+      // Off the resolved payload, not the raw `data`: the degrade this column
+      // builds for a failed round trip is the only place that failure *is* a
+      // payload, so announcing from `data` would go "Loading activity…" → ''
+      // — which announces nothing — while the visible panel swapped silently.
+      expect(column).toContain(
+        "status={waited ? activityColumnStatus(closed, pending, payload) : ''}",
+      )
+      // And only after a wait, so a return visit inside the 30s staleTime
+      // paints from cache without narrating an item count nobody waited for.
+      expect(column).toContain('const waited = useEverTrue(pending)')
+      // Above the swapping content, not inside it.
+      expect(aside.indexOf('role="status"')).toBeLessThan(
+        aside.indexOf('{content}'),
+      )
+    })
+
+    it('says so when the column its own read fails', () => {
+      // Signed in a rejected round trip rejects the loader and ForYouError
+      // owns it. Here there is no loader to reject, and refetchOnWindowFocus
+      // is off — so without this the column is silently blank for the visit.
+      const column = component(
+        read('routes', 'index.tsx'),
+        'PublicActivityColumn',
+      )
+      expect(column).toContain('degradedActivity(')
+      // Only with nothing to show: query-core keeps the last data through an
+      // error and still reports status 'error', so on isError alone a failed
+      // *background* re-read would replace a column the viewer is reading.
+      expect(column).toContain('settledEmpty && isError')
+      // 'idle' rather than !isFetching, which is false for a read query-core
+      // has parked at 'paused' — offline, or a retry whose backoff elapsed
+      // unfocused — where something is still owed.
+      expect(column).toMatch(
+        /const settledEmpty =[\s\S]*?fetchStatus === 'idle'/,
+      )
+    })
+
+    it('keeps the column answering while it waits on its own read', () => {
+      // "Show activity" used to be instant off the primed payload and is now
+      // the heaviest read in the app, so the button must not vanish into a
+      // blank aside with no way back.
+      const source = read('routes', 'index.tsx')
+      // "Meant to have a payload, hasn't got one, hasn't finished trying" —
+      // not `isFetching`, which is false for a read query-core has parked at
+      // 'paused', and would fall straight through to painting nothing at all.
+      expect(component(source, 'PublicActivityColumn')).toContain(
+        'const pending = wanted && data === undefined && !settledEmpty',
+      )
+      // Rendered by ActivityFeed, not re-built in the column: the header and
+      // its ✕ have to be the same markup in every state or the reveal
+      // reflows.
+      const aside = component(source, 'ActivityAside')
+      expect(aside).toContain('pending={payload === undefined}')
+      expect(aside).not.toContain('<h2')
+      expect(read('components', 'activity-feed.tsx')).toContain(
+        'pending = false',
+      )
+    })
   })
 
   it('leaves All Events a route of its own, so it survives a refresh', () => {

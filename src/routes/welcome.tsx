@@ -164,7 +164,7 @@ function Welcome() {
 
   // Finishing lands the viewer where their picks apply. Signed in, the picks
   // are saved to the account (so they survive this device) and the
-  // destination is For You — the signed-in landing page, whose "Your picks"
+  // destination is For You — the landing page, whose "Your picks"
   // row links back into the filtered feed. Signed out, the chosen region
   // goes into the All Events URL (the same params the filter bar writes);
   // interests are already persisted by the write-through effect above and
@@ -185,13 +185,16 @@ function Welcome() {
           () => {},
         )
       }
-      void navigate({ to: '/feed' })
+      void navigate({ to: '/' })
       return
     }
     // The feed filters by one tag at a time; starting on the first pick
     // makes "filters applied" visible immediately, and the interest chips
     // row offers the rest one tap away.
-    void navigate({ to: '/', search: picksSearch(region, interests.at(0)) })
+    void navigate({
+      to: '/events',
+      search: picksSearch(region, interests.at(0)),
+    })
   }
 
   return (

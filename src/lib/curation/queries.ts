@@ -8,7 +8,7 @@ import type { ForYouPayload } from './functions'
 // it, which fetchForYou answers in one round trip.
 //
 // Through the shared query cache rather than straight out of the route
-// loader: "For You" is a permanent header tab, so with
+// loader: "For You" is the landing page and the first header tab, so with
 // `defaultPreload: 'intent'` every hover over it ran this read and threw the
 // answer away, and the click that followed paid for all of it again
 // (VEN-860). See activityQuery for what "all of it" means.

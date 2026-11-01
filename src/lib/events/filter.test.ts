@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_RADIUS_KM,
+  carriesFilterParams,
   collectFacetOptions,
   effectiveRadiusKm,
   filterEvents,
@@ -322,6 +323,48 @@ describe('hasFilterParams', () => {
     expect(hasFilterParams(toEventFilters({ lat: 52.5 }))).toBe(true)
     expect(hasFilterParams(toEventFilters({ lng: 13.4 }))).toBe(true)
     expect(hasFilterParams(toEventFilters({ radius: 250 }))).toBe(true)
+  })
+})
+
+describe('carriesFilterParams', () => {
+  it('claims a filtered legacy "/" link for All Events', () => {
+    // Links to `/?tag=drone` are still in the wild (and in shared URLs) from
+    // when `/` was the All Events feed; For You takes no filter params, so
+    // landing there would silently drop them.
+    expect(carriesFilterParams({ tag: 'drone' })).toBe(true)
+    // Params arrive off a URL as strings, so the question has to be asked of
+    // the normalized filters — `lat: '52.5'` is a filter.
+    expect(
+      carriesFilterParams({ lat: '52.5', lng: '13.4', radius: '25' }),
+    ).toBe(true)
+  })
+
+  it('leaves the bare landing page alone', () => {
+    expect(carriesFilterParams({})).toBe(false)
+    // Params the feed has no opinion about are not a destination.
+    expect(carriesFilterParams({ utm_source: 'bsky' })).toBe(false)
+    // Nor is a param that only looks like one: a coordinate that did not
+    // parse is no coordinate at all (toEventFilters drops it), and bouncing
+    // on it would strand the viewer on a feed they never asked for.
+    expect(carriesFilterParams({ lat: 'abc' })).toBe(false)
+  })
+
+  it('treats a param that narrows nothing as a destination anyway', () => {
+    // Same rule hasFilterParams encodes: an orphaned radius or a half
+    // -specified coordinate is still a deliberate All Events URL, and
+    // answering it with For You would lose the viewer's place.
+    expect(carriesFilterParams({ radius: 250 })).toBe(true)
+    expect(carriesFilterParams({ lat: 52.5 })).toBe(true)
+  })
+
+  it('survives whatever the URL actually carries', () => {
+    // The router hands over parsed search, which for a hand-typed URL can be
+    // anything at all — this runs on every landing page load, so it must not
+    // be able to throw there.
+    expect(carriesFilterParams(undefined)).toBe(false)
+    expect(carriesFilterParams(null)).toBe(false)
+    expect(carriesFilterParams('tag=drone')).toBe(false)
+    expect(carriesFilterParams(['tag'])).toBe(false)
   })
 })
 

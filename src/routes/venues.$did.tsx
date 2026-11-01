@@ -113,7 +113,7 @@ function VenuePage() {
     <div className="flex flex-col gap-8 py-4">
       <div>
         <Link
-          to="/"
+          to="/events"
           className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" aria-hidden />

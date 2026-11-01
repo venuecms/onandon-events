@@ -83,23 +83,25 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
           atoll.events
         </Link>
         <nav className="flex min-w-0 items-center gap-5 text-sm sm:gap-6">
-          {/* All Events and Map read the same filter params, so switching
-              between them carries the current search across rather than
-              silently resetting it. /feed takes no filters. */}
+          {/* For You leads: it is the landing page, so the first tab is also
+              where the brand word goes (VEN-975). All Events and Map read the
+              same filter params, so switching between those two carries the
+              current search across rather than silently resetting it — For You
+              takes none. */}
           <Link
             to="/"
+            className={TAB_CLASS}
+            activeProps={{ className: TAB_ACTIVE_CLASS }}
+          >
+            For You
+          </Link>
+          <Link
+            to="/events"
             search={true}
             className={TAB_CLASS}
             activeProps={{ className: TAB_ACTIVE_CLASS }}
           >
             All Events
-          </Link>
-          <Link
-            to="/feed"
-            className={TAB_CLASS}
-            activeProps={{ className: TAB_ACTIVE_CLASS }}
-          >
-            For You
           </Link>
           <Link
             to="/map"

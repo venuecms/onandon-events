@@ -128,7 +128,7 @@ export function SavedPicks() {
       <span className="text-sm text-muted-foreground">Your picks:</span>
       {region ? (
         <Button variant="outline" size="sm" className="rounded-full" asChild>
-          <Link to="/" search={picksSearch(region)}>
+          <Link to="/events" search={picksSearch(region)}>
             Events near {region.city ?? 'you'}
           </Link>
         </Button>
@@ -136,7 +136,7 @@ export function SavedPicks() {
       {interests.map((interest) => (
         <Link
           key={interest}
-          to="/"
+          to="/events"
           search={picksSearch(region, interest)}
           // Same chip treatment as the All Events interest row, so a tag
           // keeps its color across tabs.

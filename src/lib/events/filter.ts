@@ -64,6 +64,20 @@ export function hasFilterParams(f: EventFilters): boolean {
   )
 }
 
+// Whether a URL belongs to the All Events feed by virtue of what it carries.
+// `/` was that feed until For You took the landing slot (VEN-975), and links to
+// `/?tag=drone` outlive the move — in bookmarks, in shared URLs, and in
+// anything the app itself published. For You takes no filter params, so a
+// filtered `/` has to carry on to /events rather than land on a feed that
+// ignores it.
+//
+// `unknown` on purpose: this reads the raw search of a URL anyone can type, on
+// the highest-traffic path in the app, where throwing is not an option.
+export function carriesFilterParams(search: unknown): boolean {
+  if (typeof search !== 'object' || search === null) return false
+  return hasFilterParams(toEventFilters(search as Record<string, unknown>))
+}
+
 // The radius actually applied, which is not always the one in the URL: the
 // coordinates are the filter and the radius only sizes it, so a missing,
 // zero, or negative value falls back instead of matching nothing. Shared so

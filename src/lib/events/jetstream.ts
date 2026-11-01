@@ -20,7 +20,7 @@ import { compareEventsForFeed, paginateEvents } from './page'
 import {
   acquireIngestLease,
   addKnownRepo,
-  countEvents,
+  redisCountEvents,
   deleteEvent,
   deleteExtras,
   deletePostActivities,
@@ -883,7 +883,7 @@ function sortForFeed(events: VenueEvent[], nowMs = Date.now()): VenueEvent[] {
 export type RefreshDeps = {
   getMetaFn?: typeof getMeta
   setMetaFn?: typeof setMeta
-  countEventsFn?: typeof countEvents
+  countEventsFn?: typeof redisCountEvents
   leaseHeldFn?: typeof isIngestLeaseHeld
   backfillFn?: (batchSize?: number, deadlineMs?: number) => Promise<void>
   nowMs?: number
@@ -922,7 +922,11 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   // SSR render path with no budget wrapper — a mirrored write would charge a
   // Postgres outage's full timeout to a user-facing first paint.
   const writeMeta = deps.setMetaFn ?? setServingMeta
-  const count = deps.countEventsFn ?? countEvents
+  // The redis count, NOT the pg-serving read: this gate decides whether
+  // the store the sweep would REFILL is empty. Through pgRead, a populated
+  // pg store would stand the sweep down while redis sits empty (e.g. after
+  // a redis flush), leaving the dual-written redis leg permanently cold.
+  const count = deps.countEventsFn ?? redisCountEvents
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
   const nowMs = deps.nowMs ?? Date.now()
@@ -1071,7 +1075,10 @@ export async function forceReplay(
     ok,
     ranMs: Date.now() - started,
     cursorMs,
-    eventCount: await countEvents().catch(() => 0),
+    // The redis count, like ensureFresh's gate: this report describes the
+    // redis ingest pipeline, and the switched count would mask an emptied
+    // redis store behind pg's horizon count in the one log a human reads.
+    eventCount: await redisCountEvents().catch(() => 0),
     collections: [...COLLECTIONS, EXTRAS_COLLECTION],
     ...extra,
   })

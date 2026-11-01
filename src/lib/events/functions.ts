@@ -87,7 +87,22 @@ export const fetchEvents = createServerFn({ method: 'GET' })
       // holds the lease), and pinning "0 events" at the edge would outlast it
       // by the whole window. A merely empty *result* — filters that match
       // nothing against a populated store — is a real answer and caches.
-      if (fast.total > 0) cachePublicly()
+      //
+      // `total` only proves population on first pages: the pg leg skips the
+      // summary count on cursor pages (total 0 by construction, where the
+      // redis leg pays zCard every page), so a cursor page caches on its own
+      // events, probing the count only when it is empty — the scan path's
+      // exact rule below.
+      // The probe only decides cacheability — its failure must not reject a
+      // page the store already answered. Unprobed reads as unpopulated: the
+      // response still serves, it just isn't pinned at the edge.
+      if (
+        fast.total > 0 ||
+        fast.events.length > 0 ||
+        (cursor && (await countEvents().catch(() => 0)) > 0)
+      ) {
+        cachePublicly()
+      }
       if (cursor) {
         return {
           events: fast.events,
@@ -113,7 +128,12 @@ export const fetchEvents = createServerFn({ method: 'GET' })
     // but unlike the fast path above, every candidate's payload is read to
     // get there.
     const matched = await sortedStoredEvents(filters, now)
-    const filtered = filterEvents(matched, filters)
+    // `q` is NOT re-applied: every serving store answers it exactly (the
+    // redis leg re-verifies truncated tokens itself, pg via the tsvector),
+    // and the JS predicate reads no descriptions — re-filtering would drop
+    // the description-only matches a pg-served answer includes (the map
+    // caller's rule, see lib/map/functions.ts).
+    const filtered = filterEvents(matched, { ...filters, q: undefined })
     const page = paginateEvents(filtered, { cursor, limit }, now)
     if (cursor) {
       // Cacheability is about the store, not the result: an empty result is a
@@ -123,7 +143,10 @@ export const fetchEvents = createServerFn({ method: 'GET' })
       // that is the case most worth caching, because a text query matching
       // nothing is exactly what sends searchEventsByText through a full store
       // read on every request.
-      if (page.events.length > 0 || (await countEvents()) > 0) cachePublicly()
+      // .catch: the probe decides cacheability only (see the fast path).
+      if (page.events.length > 0 || (await countEvents().catch(() => 0)) > 0) {
+        cachePublicly()
+      }
       return {
         events: page.events,
         nextCursor: page.nextCursor,

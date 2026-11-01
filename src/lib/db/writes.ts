@@ -15,11 +15,17 @@
 
 import { geoCellsOf } from '#/lib/events/geo'
 import { parseAtUri } from '#/lib/events/parse'
-import { artistNames, eventTokens, tokenize, tokensOf } from '#/lib/events/text'
+import {
+  artistNames,
+  eventTokens,
+  locationText,
+  tokenize,
+  tokensOf,
+} from '#/lib/events/text'
 import type { DbConn } from './migrations'
 import type { ExtrasTarget } from '#/lib/events/parse'
 import type { RepoState } from '#/lib/events/store'
-import type { EventArtist, VenueEvent } from '#/lib/events/types'
+import type { EventArtist, EventLocation, VenueEvent } from '#/lib/events/types'
 
 // The record half of an event's search haystack: every token eventTokens
 // indexes (name, locations, link names, tags, record artists) plus the
@@ -42,20 +48,49 @@ export function eventSearchText(e: VenueEvent): string {
 
 // The sidecar half of the haystack: the artist names, same tokenizer.
 export function extrasSearchText(artists: EventArtist[]): string {
-  return capTokens([...tokensOf(artistNames(artists))].join(' '), EXTRAS_TEXT_MAX)
+  return capTokens(
+    [...tokensOf(artistNames(artists))].join(' '),
+    EXTRAS_TEXT_MAX,
+  )
 }
 
 // ISO string Postgres can cast, or null — never a throw: record timestamps
 // come off the open network, and one unparseable date must not fail the
 // statement that carries 49 other events.
+//
+// The bounds are the years toISOString renders in the plain 4-digit form:
+// outside them it emits the expanded form ('+010000-…', '-000001-…'), which
+// Postgres rejects ("time zone displacement out of range") — and because JS
+// Date.parse accepts those expanded years, a single far-future record would
+// otherwise pass the ingest gate, fail its whole pg chunk deterministically,
+// and wedge that repo's rev behind the propagating mirror on every retry
+// (the stripNul rationale, for dates). Such an event reads as undated.
+const PG_TS_MIN_MS = Date.parse('0001-01-01T00:00:00.000Z')
+const PG_TS_MAX_MS = Date.parse('9999-12-31T23:59:59.999Z')
+
 function tsOrNull(value: string | undefined): string | null {
   if (!value) return null
   const ms = Date.parse(value)
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+  if (!Number.isFinite(ms) || ms < PG_TS_MIN_MS || ms > PG_TS_MAX_MS) {
+    return null
+  }
+  return new Date(ms).toISOString()
 }
 
 function lowerTags(tags: string[]): string[] {
   return [...new Set(tags.map((t) => stripNul(t.toLowerCase())))]
+}
+
+// The location filter's haystack (see the events-locations-text migration):
+// every locationText field, lowercased in JS so the SQL leg matches exactly
+// the strings filterEvents lowercases — one entry per field so a substring
+// cannot straddle a field boundary.
+function locationsText(locations: EventLocation[]): string[] {
+  const out = new Set<string>()
+  for (const l of locations) {
+    for (const v of locationText(l)) out.add(stripNul(v.toLowerCase()))
+  }
+  return [...out]
 }
 
 // Postgres rejects U+0000 outright — in text params ("invalid byte sequence
@@ -69,11 +104,27 @@ function stripNul(value: string): string {
   return value.includes('\u0000') ? value.replaceAll('\u0000', '') : value
 }
 
-// JSON payloads get the same treatment on their serialized form: an actual
-// NUL serializes as the six characters \u0000, which cannot collide with
-// user text (a literal backslash in a string serializes as \\).
+// JSON payloads get the same treatment, applied to each string BEFORE
+// serialization — not as a replaceAll over the serialized form, where the
+// escape of an actual NUL (\u0000) is a substring of how the literal
+// 7-character text \u0000 serializes (\\u0000), and stripping it there
+// would leave a bare backslash that breaks the JSON. Object keys are walked
+// too: jsonb rejects the NUL escape wherever it appears.
+function stripNulDeep(value: unknown): unknown {
+  if (typeof value === 'string') return stripNul(value)
+  if (Array.isArray(value)) return value.map(stripNulDeep)
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      out[stripNul(k)] = stripNulDeep(v)
+    }
+    return out
+  }
+  return value
+}
+
 function jsonParam(value: unknown): string {
-  return JSON.stringify(value).replaceAll('\\u0000', '')
+  return JSON.stringify(stripNulDeep(value))
 }
 
 // The generated `search` column errors past tsvector's 1MiB limit, so the
@@ -147,13 +198,26 @@ const EVENT_FIELDS: EventField[] = [
     cast: '::timestamptz',
     value: ({ e }) => tsOrNull(e.createdAt),
   },
-  { column: 'mode', cast: '', value: ({ e }) => (e.mode ? stripNul(e.mode) : null) },
-  { column: 'status', cast: '', value: ({ e }) => (e.status ? stripNul(e.status) : null) },
+  {
+    column: 'mode',
+    cast: '',
+    value: ({ e }) => (e.mode ? stripNul(e.mode) : null),
+  },
+  {
+    column: 'status',
+    cast: '',
+    value: ({ e }) => (e.status ? stripNul(e.status) : null),
+  },
   { column: 'tags', cast: '::text[]', value: ({ e }) => lowerTags(e.tags) },
   {
     column: 'locations',
     cast: '::jsonb',
     value: ({ e }) => jsonParam(e.locations),
+  },
+  {
+    column: 'locations_text',
+    cast: '::text[]',
+    value: ({ e }) => locationsText(e.locations),
   },
   {
     column: 'artist_names',
@@ -172,7 +236,9 @@ const EVENT_FIELDS: EventField[] = [
 const EVENT_COLUMNS = EVENT_FIELDS.map((f) => f.column).join(', ')
 const EVENT_SELECT = EVENT_FIELDS.map((f) => `v.${f.column}`).join(', ')
 const KEY_COLUMNS = new Set(['did', 'collection', 'rkey'])
-const EVENT_CONFLICT_SET = EVENT_FIELDS.filter((f) => !KEY_COLUMNS.has(f.column))
+const EVENT_CONFLICT_SET = EVENT_FIELDS.filter(
+  (f) => !KEY_COLUMNS.has(f.column),
+)
   .map((f) => `${f.column} = excluded.${f.column}`)
   .join(', ')
 
@@ -309,7 +375,13 @@ export async function pgUpsertExtras(
        artist_names = excluded.artist_names,
        search_text = excluded.search_text,
        updated_at = now()`,
-    [target.did, target.rkey, jsonParam(artists), names, extrasSearchText(artists)],
+    [
+      target.did,
+      target.rkey,
+      jsonParam(artists),
+      names,
+      extrasSearchText(artists),
+    ],
   )
   await refreshJoinedSearch(db, target)
 }
@@ -385,7 +457,6 @@ export async function pgSetMeta(
   )
 }
 
-
 // Row existence in repo_state is the membership the redis REPOS_KEY set
 // tracked, so registering a repo is an insert that must not disturb state an
 // earlier sync already recorded.
@@ -425,18 +496,20 @@ export async function pgSetRepoState(
   state: RepoState,
 ): Promise<void> {
   await db.query(
-    `insert into repo_state (did, pds, pds_at_ms, rev, presence_failed)
-     values ($1, $2, $3, $4, $5)
+    `insert into repo_state (did, pds, pds_at_ms, rev, gen, presence_failed)
+     values ($1, $2, $3, $4, $5, $6)
      on conflict (did) do update set
        pds = excluded.pds,
        pds_at_ms = excluded.pds_at_ms,
        rev = excluded.rev,
+       gen = excluded.gen,
        presence_failed = excluded.presence_failed`,
     [
       did,
       state.pds ? stripNul(state.pds) : null,
       state.pdsAt ?? null,
       state.rev ? stripNul(state.rev) : null,
+      state.gen ?? null,
       state.presenceFailed === true,
     ],
   )

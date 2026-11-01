@@ -1,0 +1,649 @@
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { TEST_EVENT_COLLECTION, makeTestEvent as makeEvent } from '#/test/event'
+import { pgliteDb } from '#/test/pglite'
+import { atUri } from '#/lib/events/parse'
+import { runMigrations } from './migrations'
+import {
+  pgCountEvents,
+  pgDidsWithEvents,
+  pgFacetCandidateEvents,
+  pgGetVenuePresence,
+  pgLoadAllEvents,
+  pgLoadEventByUris,
+  pgLoadEventRecordsByUris,
+  pgLoadEventUrisByDids,
+  pgLoadEventsByTag,
+  pgLoadEventsByUris,
+  pgLoadFeedPage,
+  pgLoadModes,
+  pgLoadVenueEventsPage,
+  pgSearchTextEvents,
+} from './reads'
+import {
+  pgSetEventCid,
+  pgSetVenuePresence,
+  pgUpsertEvents,
+  pgUpsertExtras,
+} from './writes'
+import type { DbClient } from './migrations'
+import type { EventFilters, VenueEvent } from '#/lib/events/types'
+
+// The SQL read path against a real (WASM) Postgres, seeded through the real
+// writers — so what these tests prove is write/read agreement over the exact
+// statements production runs, not two halves tested against their own
+// assumptions.
+
+const ALPHA = 'did:plc:alpha'
+const BETA = 'did:plc:beta'
+
+// The pinned clock every feed read uses: between the fixture's past and
+// upcoming events.
+const NOW_ISO = '2026-11-01T00:00:00.000Z'
+const NOW = Date.parse(NOW_ISO)
+
+// The serving horizon pinned safely before every fixture's orderScore clock
+// (the oldest is UNDATED's createdAt, 2026-10-01), so these suites exercise
+// the filters, not the horizon — the dedicated horizon block below pins its
+// own cutoff between two events.
+const CUTOFF = Date.parse('2026-09-01T00:00:00.000Z')
+
+function uriOf(did: string, rkey: string): string {
+  return atUri(did, TEST_EVENT_COLLECTION, rkey)
+}
+
+function urisOf(events: VenueEvent[]): string[] {
+  return events.map((e) => e.uri)
+}
+
+// Fixture world, in expected feed order under NOW (upcoming ascending with
+// undated last, then past ascending; ties broken by uri):
+//   choirA  (alpha, 2026-11-02, virtual, Berlin with coords, tag choir)
+//   choirB  (alpha, 2026-11-02, same start — uri tiebreak)
+//   garbage (beta,  2026-11-03, unparseable coordinates)
+//   organ   (alpha, 2026-11-05, inperson, Malmö with coords, tags, record
+//            artist Kali Malone, description)
+//   undated (beta,  no startsAt)
+//   rave    (beta,  2026-10-20, past, record artist DJ X overridden by the
+//            extras sidecar's Caterina Barbieri)
+const CHOIR_A = makeEvent(ALPHA, 'aa-choir', {
+  name: 'Choir Night',
+  startsAt: '2026-11-02T19:00:00.000Z',
+  mode: 'virtual',
+  tags: ['Choir'],
+  locations: [
+    {
+      name: 'Philharmonie',
+      locality: 'Berlin',
+      latitude: '52.52',
+      longitude: '13.405',
+    },
+  ],
+})
+const CHOIR_B = makeEvent(ALPHA, 'ab-choir2', {
+  name: 'Choir Night B',
+  startsAt: '2026-11-02T19:00:00.000Z',
+  tags: ['choir'],
+})
+const GARBAGE = makeEvent(BETA, 'garbage', {
+  name: 'Mystery Spot',
+  startsAt: '2026-11-03T12:00:00.000Z',
+  locations: [
+    { name: 'Nowhere', latitude: 'abc', longitude: '13.0' },
+    // Overflow exponent, rejected by the bounded coordinate grammar: must
+    // read as coordinate-less instead of aborting the geo statement's cast.
+    { name: 'Beyond', latitude: '1e999', longitude: '13.0' },
+  ],
+})
+const ORGAN = makeEvent(ALPHA, 'organ', {
+  name: 'Organ Recital',
+  startsAt: '2026-11-05T20:00:00.000Z',
+  mode: 'inperson',
+  tags: ['Ambient', 'Drone'],
+  description: 'Drone music in the cathedral',
+  locations: [
+    {
+      name: 'Sankt Johannes',
+      locality: 'Malmö',
+      latitude: '55.6',
+      longitude: '13.0',
+    },
+  ],
+  artists: [{ name: 'Kali Malone', order: 0 }],
+})
+const UNDATED = makeEvent(BETA, 'undated', {
+  name: 'Open Doors',
+  locations: [{ locality: 'Lund' }],
+})
+const RAVE = makeEvent(BETA, 'rave', {
+  name: 'Warehouse Rave',
+  startsAt: '2026-10-20T22:00:00.000Z',
+  locations: [{ name: 'Kraftwerk', locality: 'Hamburg' }],
+  artists: [{ name: 'DJ X', order: 0 }],
+})
+
+const FEED_ORDER = [CHOIR_A, CHOIR_B, GARBAGE, ORGAN, UNDATED, RAVE]
+
+async function feedPage(
+  db: DbClient,
+  filters: EventFilters,
+  opts: { cursor?: string | null; limit?: number } = {},
+) {
+  return pgLoadFeedPage(db, filters, opts, NOW, CUTOFF)
+}
+
+describe('postgres read path', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, FEED_ORDER)
+    await pgUpsertExtras(db, { did: BETA, rkey: 'rave' }, [
+      { name: 'Caterina Barbieri', order: 0 },
+    ])
+    await pgSetVenuePresence(db, ALPHA, '{"claimed":true}')
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  describe('pgLoadFeedPage', () => {
+    it('serves the unfiltered feed in feed order with exact summary fields', async () => {
+      const page = await feedPage(db, {})
+      expect(urisOf(page.events)).toEqual(urisOf(FEED_ORDER))
+      expect(page.nextCursor).toBeNull()
+      expect(page.matched).toBe(6)
+      expect(page.matchedExact).toBe(true)
+      expect(page.total).toBe(6)
+      expect(page.modes).toEqual(['inperson', 'virtual'])
+    })
+
+    it('paginates by keyset across every bucket boundary without skips or repeats', async () => {
+      // One event per page forces the cursor to land on every position:
+      // the equal-start tie, the dated→undated edge, and the
+      // upcoming→past bucket crossing.
+      const walked: string[] = []
+      let cursor: string | null = null
+      for (let i = 0; i < 10 && walked.length < 12; i++) {
+        const page = await feedPage(db, {}, { cursor, limit: 1 })
+        walked.push(...urisOf(page.events))
+        cursor = page.nextCursor
+        if (!cursor) break
+      }
+      expect(walked).toEqual(urisOf(FEED_ORDER))
+      expect(cursor).toBeNull()
+    })
+
+    it('keeps the full match count on cursor pages and the summary off them', async () => {
+      const first = await feedPage(db, {}, { limit: 2 })
+      expect(urisOf(first.events)).toEqual([CHOIR_A.uri, CHOIR_B.uri])
+      expect(first.nextCursor).not.toBeNull()
+      const second = await feedPage(
+        db,
+        {},
+        { cursor: first.nextCursor, limit: 2 },
+      )
+      expect(urisOf(second.events)).toEqual([GARBAGE.uri, ORGAN.uri])
+      expect(second.matched).toBe(6)
+      expect(second.matchedExact).toBe(true)
+      expect(second.modes).toEqual([])
+    })
+
+    it('matches query tokens as prefixes of indexed tokens', async () => {
+      const page = await feedPage(db, { q: 'berl' })
+      expect(urisOf(page.events)).toEqual([CHOIR_A.uri])
+      // Mid-token is not a match — the as-you-type rule.
+      expect((await feedPage(db, { q: 'rlin' })).events).toEqual([])
+    })
+
+    it('finds description-only matches — the search the redis store had to drop', async () => {
+      const page = await feedPage(db, { q: 'cathedral' })
+      expect(urisOf(page.events)).toEqual([ORGAN.uri])
+      expect(page.matched).toBe(1)
+    })
+
+    it('finds sidecar-only artists, joined across both haystack halves', async () => {
+      expect(urisOf((await feedPage(db, { q: 'barbieri' })).events)).toEqual([
+        RAVE.uri,
+      ])
+      // One token from the record, one only in the sidecar: the joined
+      // search_text is what lets them AND onto the same row.
+      expect(
+        urisOf((await feedPage(db, { q: 'barbieri warehouse' })).events),
+      ).toEqual([RAVE.uri])
+    })
+
+    it('overlays sidecar artists onto returned events', async () => {
+      const page = await feedPage(db, { q: 'warehouse' })
+      expect(page.events[0]?.artists?.map((a) => a.name)).toEqual([
+        'Caterina Barbieri',
+      ])
+    })
+
+    it('filters by tag and mode case-insensitively', async () => {
+      expect(urisOf((await feedPage(db, { tag: 'ambient' })).events)).toEqual([
+        ORGAN.uri,
+      ])
+      expect(urisOf((await feedPage(db, { tag: 'CHOIR' })).events)).toEqual([
+        CHOIR_A.uri,
+        CHOIR_B.uri,
+      ])
+      expect(urisOf((await feedPage(db, { mode: 'INPERSON' })).events)).toEqual(
+        [ORGAN.uri],
+      )
+    })
+
+    it('filters by artist under the merged-sidecar rule', async () => {
+      // Record-only artist on an event with no sidecar: matches.
+      expect(
+        urisOf((await feedPage(db, { artist: 'Kali Malone' })).events),
+      ).toEqual([ORGAN.uri])
+      // The sidecar replaced the record's DJ X, so the record credit no
+      // longer matches — same verdict filterEvents reaches after
+      // mergeArtists.
+      expect((await feedPage(db, { artist: 'DJ X' })).events).toEqual([])
+      expect(
+        urisOf((await feedPage(db, { artist: 'caterina barbieri' })).events),
+      ).toEqual([RAVE.uri])
+    })
+
+    it('filters by location substring over the locationText fields', async () => {
+      expect(urisOf((await feedPage(db, { location: 'malm' })).events)).toEqual(
+        [ORGAN.uri],
+      )
+      // Substring, not prefix — 'erlin' is inside 'Berlin'.
+      expect(
+        urisOf((await feedPage(db, { location: 'erlin' })).events),
+      ).toEqual([CHOIR_A.uri])
+      // LIKE wildcards in the input are literals, not patterns.
+      expect((await feedPage(db, { location: '%' })).events).toEqual([])
+    })
+
+    it('filters by radius with the exact haversine, ignoring unparseable coordinates', async () => {
+      // Near Malmö: only the organ recital is in range — Berlin is ~500 km
+      // out, Hamburg and Lund carry no coordinates, and GARBAGE's 'abc'
+      // latitude and grammar-valid-but-overflowing '1e999' both read as
+      // coordinate-less instead of failing the statement.
+      const near = await feedPage(db, { lat: 55.61, lng: 13.01 })
+      expect(urisOf(near.events)).toEqual([ORGAN.uri])
+      // A radius wide enough for Berlin pulls the choir night in too.
+      const wide = await feedPage(db, { lat: 55.61, lng: 13.01, radius: 600 })
+      expect(urisOf(wide.events)).toEqual([CHOIR_A.uri, ORGAN.uri])
+      // A radius too wide for grid-cell narrowing exercises the bare
+      // haversine path over every row — including the hostile coordinates.
+      const country = await feedPage(db, {
+        lat: 55.61,
+        lng: 13.01,
+        radius: 999999,
+      })
+      expect(urisOf(country.events)).toEqual([CHOIR_A.uri, ORGAN.uri])
+    })
+
+    it('answers non-ASCII location filters with JS folding on both legs', async () => {
+      // SQL lower() under a C-style locale leaves 'Malmö' unfolded; the
+      // locations_text column is folded by JS toLowerCase at write time so
+      // the typed-lowercase filter matches here exactly as in filterEvents.
+      const page = await feedPage(db, { location: 'malmö' })
+      expect(urisOf(page.events)).toEqual([ORGAN.uri])
+    })
+
+    it('answers hostile filter values as no-match instead of aborting', async () => {
+      const nul = String.fromCharCode(0)
+      expect((await feedPage(db, { tag: `${nul}choir` })).matched).toBe(0)
+      expect((await feedPage(db, { mode: `in${nul}person` })).matched).toBe(0)
+      expect((await feedPage(db, { artist: `dj${nul}` })).matched).toBe(0)
+      expect((await feedPage(db, { location: `malm${nul}` })).matched).toBe(0)
+      // One token past the tsquery lexeme cap can match nothing — answered
+      // as empty instead of letting to_tsquery error.
+      expect((await feedPage(db, { q: 'a'.repeat(3000) })).matched).toBe(0)
+      expect(await pgSearchTextEvents(db, 'a'.repeat(3000), CUTOFF)).toEqual([])
+      expect(await pgLoadEventsByTag(db, `${nul}choir`, CUTOFF)).toEqual([])
+      expect(await pgLoadEventsByUris(db, [`at://x${nul}`], CUTOFF)).toEqual([])
+      // Crafted cursor timestamps inside JS Date range but outside the
+      // 4-digit-year ISO range (toISOString renders '+011476-…', which
+      // Postgres rejects) must clamp to the infinity sentinels instead of
+      // aborting the statement.
+      const farFuture = await feedPage(
+        db,
+        {},
+        { cursor: `v1|${NOW}|1|300000000000000|at://a` },
+      )
+      expect(farFuture.matchedExact).toBe(true)
+      const farPast = await feedPage(
+        db,
+        {},
+        { cursor: `v1|${NOW}|0|-300000000000000|at://a` },
+      )
+      expect(farPast.matchedExact).toBe(true)
+    })
+
+    it('returns an empty page with the real totals when nothing matches', async () => {
+      const page = await feedPage(db, { q: 'zzznothing' })
+      expect(page.events).toEqual([])
+      expect(page.matched).toBe(0)
+      expect(page.matchedExact).toBe(true)
+      expect(page.total).toBe(6)
+      expect(page.nextCursor).toBeNull()
+    })
+  })
+
+  describe('pgLoadVenueEventsPage', () => {
+    it("serves one repo's events in feed order with its total", async () => {
+      const page = await pgLoadVenueEventsPage(db, ALPHA, {}, NOW, CUTOFF)
+      expect(urisOf(page.events)).toEqual([CHOIR_A.uri, CHOIR_B.uri, ORGAN.uri])
+      expect(page.matched).toBe(3)
+      expect(page.nextCursor).toBeNull()
+    })
+
+    it('paginates with the feed cursor', async () => {
+      const first = await pgLoadVenueEventsPage(
+        db,
+        ALPHA,
+        { limit: 2 },
+        NOW,
+        CUTOFF,
+      )
+      expect(urisOf(first.events)).toEqual([CHOIR_A.uri, CHOIR_B.uri])
+      expect(first.matched).toBe(3)
+      const rest = await pgLoadVenueEventsPage(
+        db,
+        ALPHA,
+        { cursor: first.nextCursor, limit: 2 },
+        NOW,
+        CUTOFF,
+      )
+      expect(urisOf(rest.events)).toEqual([ORGAN.uri])
+      expect(rest.nextCursor).toBeNull()
+    })
+
+    it('answers an unknown or blank repo with an empty page', async () => {
+      const unknown = await pgLoadVenueEventsPage(
+        db,
+        'did:plc:nobody',
+        {},
+        NOW,
+        CUTOFF,
+      )
+      expect(unknown).toEqual({ events: [], nextCursor: null, matched: 0 })
+      const blank = await pgLoadVenueEventsPage(db, '  ', {}, NOW, CUTOFF)
+      expect(blank).toEqual({ events: [], nextCursor: null, matched: 0 })
+    })
+  })
+
+  describe('search and facet candidates', () => {
+    it('pgSearchTextEvents returns every match with artists joined', async () => {
+      const choir = await pgSearchTextEvents(db, 'choir', CUTOFF)
+      expect(new Set(urisOf(choir))).toEqual(
+        new Set([CHOIR_A.uri, CHOIR_B.uri]),
+      )
+      const rave = await pgSearchTextEvents(db, 'barbieri', CUTOFF)
+      expect(rave[0]?.artists?.map((a) => a.name)).toEqual([
+        'Caterina Barbieri',
+      ])
+    })
+
+    it('pgSearchTextEvents with no usable tokens returns everything', async () => {
+      expect((await pgSearchTextEvents(db, '...', CUTOFF)).length).toBe(6)
+    })
+
+    it('pgLoadEventsByTag matches the lowercased tag identity', async () => {
+      expect(urisOf(await pgLoadEventsByTag(db, 'AMBIENT', CUTOFF))).toEqual([
+        ORGAN.uri,
+      ])
+      expect(await pgLoadEventsByTag(db, '  ', CUTOFF)).toEqual([])
+    })
+
+    it('pgFacetCandidateEvents browses upcoming soonest-first, topped up with recent past', async () => {
+      const slice = await pgFacetCandidateEvents(db, '', 3, NOW, CUTOFF)
+      expect(urisOf(slice)).toEqual([CHOIR_A.uri, CHOIR_B.uri, GARBAGE.uri])
+      // Enough room for every upcoming event (undated included) plus the
+      // most recent past one.
+      const all = await pgFacetCandidateEvents(db, '', 10, NOW, CUTOFF)
+      expect(urisOf(all)).toEqual(urisOf(FEED_ORDER))
+    })
+
+    it('pgFacetCandidateEvents caps query matches', async () => {
+      const capped = await pgFacetCandidateEvents(db, 'choir', 1, NOW, CUTOFF)
+      expect(capped.length).toBe(1)
+    })
+  })
+
+  describe('point lookups', () => {
+    it('pgLoadEventsByUris returns input order, deduped, misses dropped, artists joined', async () => {
+      const events = await pgLoadEventsByUris(
+        db,
+        [RAVE.uri, CHOIR_A.uri, RAVE.uri, uriOf(BETA, 'missing')],
+        CUTOFF,
+      )
+      expect(urisOf(events)).toEqual([RAVE.uri, CHOIR_A.uri])
+      expect(events[0].artists?.map((a) => a.name)).toEqual([
+        'Caterina Barbieri',
+      ])
+    })
+
+    it('pgLoadEventByUris returns the first candidate that exists', async () => {
+      const hit = await pgLoadEventByUris(
+        db,
+        [uriOf(ALPHA, 'missing'), ORGAN.uri],
+        CUTOFF,
+      )
+      expect(hit?.uri).toBe(ORGAN.uri)
+      expect(
+        await pgLoadEventByUris(db, [uriOf(ALPHA, 'missing')], CUTOFF),
+      ).toBeNull()
+      expect(await pgLoadEventByUris(db, [], CUTOFF)).toBeNull()
+    })
+
+    it('pgLoadEventRecordsByUris skips the artists overlay', async () => {
+      const [record] = await pgLoadEventRecordsByUris(db, [RAVE.uri], CUTOFF)
+      expect(record.artists?.map((a) => a.name)).toEqual(['DJ X'])
+    })
+  })
+
+  describe('per-repo reads', () => {
+    it('pgLoadEventUrisByDids answers every asked repo, in start order', async () => {
+      const byDid = await pgLoadEventUrisByDids(
+        db,
+        [ALPHA, 'did:plc:nobody', ` ${BETA} `],
+        CUTOFF,
+      )
+      expect(byDid.get(ALPHA)).toEqual([CHOIR_A.uri, CHOIR_B.uri, ORGAN.uri])
+      expect(byDid.get('did:plc:nobody')).toEqual([])
+      expect(byDid.get(BETA)).toEqual([RAVE.uri, GARBAGE.uri, UNDATED.uri])
+    })
+
+    it('pgLoadEventUrisByDids keeps one URI past perDidLimit so the cap stays a verdict', async () => {
+      const byDid = await pgLoadEventUrisByDids(db, [ALPHA], CUTOFF, {
+        perDidLimit: 1,
+      })
+      expect(byDid.get(ALPHA)).toEqual([CHOIR_A.uri, CHOIR_B.uri])
+    })
+
+    it('pgDidsWithEvents answers existence for the asked set only', async () => {
+      const has = await pgDidsWithEvents(db, [ALPHA, 'did:plc:nobody'], CUTOFF)
+      expect(has).toEqual(new Set([ALPHA]))
+      expect(await pgDidsWithEvents(db, [], CUTOFF)).toEqual(new Set())
+    })
+  })
+
+  describe('counts, modes, presence', () => {
+    it('pgCountEvents counts rows', async () => {
+      expect(await pgCountEvents(db, CUTOFF)).toBe(6)
+    })
+
+    it('pgLoadModes lists the distinct modes sorted', async () => {
+      expect(await pgLoadModes(db, CUTOFF)).toEqual(['inperson', 'virtual'])
+    })
+
+    it('pgLoadAllEvents returns the whole store with artists joined', async () => {
+      const all = await pgLoadAllEvents(db, CUTOFF)
+      expect(all.length).toBe(6)
+      const rave = all.find((e) => e.uri === RAVE.uri)
+      expect(rave?.artists?.map((a) => a.name)).toEqual(['Caterina Barbieri'])
+    })
+
+    it('pgGetVenuePresence round-trips the serialized record', async () => {
+      expect(await pgGetVenuePresence(db, ALPHA)).toBe('{"claimed":true}')
+      expect(await pgGetVenuePresence(db, BETA)).toBeNull()
+    })
+
+    it('pgGetVenuePresence keys on the trimmed did, like every other presence leg', async () => {
+      expect(await pgGetVenuePresence(db, ` ${ALPHA} `)).toBe(
+        '{"claimed":true}',
+      )
+      expect(await pgGetVenuePresence(db, '  ')).toBeNull()
+    })
+  })
+})
+
+describe('serving horizon', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  // Cutoff between the two fixtures' orderScore clocks: redis would have
+  // trimmed AGED by now, so every pg reader must exclude it too — rows
+  // survive in the table until stage 4's DELETE, but never in an answer.
+  const H_CUTOFF = Date.parse('2026-10-15T00:00:00.000Z')
+  const AGED = makeEvent(ALPHA, 'aged', {
+    name: 'Bygone Bash',
+    startsAt: '2026-10-10T20:00:00.000Z',
+    tags: ['choir'],
+  })
+  const LIVE = makeEvent(ALPHA, 'live', {
+    name: 'Current Concert',
+    startsAt: '2026-10-20T20:00:00.000Z',
+    tags: ['choir'],
+  })
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, [AGED, LIVE])
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  it('every reader serves only events within the horizon', async () => {
+    const page = await pgLoadFeedPage(db, {}, {}, NOW, H_CUTOFF)
+    expect(urisOf(page.events)).toEqual([LIVE.uri])
+    expect(page.matched).toBe(1)
+    expect(page.total).toBe(1)
+
+    expect(await pgCountEvents(db, H_CUTOFF)).toBe(1)
+    expect(urisOf(await pgLoadAllEvents(db, H_CUTOFF))).toEqual([LIVE.uri])
+    expect(urisOf(await pgSearchTextEvents(db, 'bygone', H_CUTOFF))).toEqual([])
+    expect(urisOf(await pgLoadEventsByTag(db, 'choir', H_CUTOFF))).toEqual([
+      LIVE.uri,
+    ])
+    expect(
+      urisOf(await pgFacetCandidateEvents(db, '', 10, NOW, H_CUTOFF)),
+    ).toEqual([LIVE.uri])
+
+    const venue = await pgLoadVenueEventsPage(db, ALPHA, {}, NOW, H_CUTOFF)
+    expect(urisOf(venue.events)).toEqual([LIVE.uri])
+    expect(venue.matched).toBe(1)
+
+    expect(await pgLoadEventByUris(db, [AGED.uri], H_CUTOFF)).toBeNull()
+    expect(await pgLoadEventsByUris(db, [AGED.uri], H_CUTOFF)).toEqual([])
+    expect(await pgLoadEventRecordsByUris(db, [AGED.uri], H_CUTOFF)).toEqual([])
+
+    const byDid = await pgLoadEventUrisByDids(db, [ALPHA], H_CUTOFF)
+    expect(byDid.get(ALPHA)).toEqual([LIVE.uri])
+    // BETA published nothing; ALPHA's only in-horizon event keeps it in.
+    expect(await pgDidsWithEvents(db, [ALPHA, BETA], H_CUTOFF)).toEqual(
+      new Set([ALPHA]),
+    )
+  })
+
+  it('an undated event ages out on its createdAt, a live multi-day event stays on its endsAt', async () => {
+    // orderScore semantics, not feed-coalesce: undated-but-old is out,
+    // started-before-cutoff-but-still-running stays in.
+    const undatedOld = makeEvent(BETA, 'undated-old', {
+      name: 'Doors Forever',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    })
+    const running = makeEvent(BETA, 'running', {
+      name: 'Festival Fortnight',
+      startsAt: '2026-10-10T12:00:00.000Z',
+      endsAt: '2026-10-25T12:00:00.000Z',
+    })
+    await pgUpsertEvents(db, [undatedOld, running])
+    const all = await pgLoadAllEvents(db, H_CUTOFF)
+    expect(urisOf(all)).toContain(running.uri)
+    expect(urisOf(all)).not.toContain(undatedOld.uri)
+  })
+})
+
+describe('facet browse slice on the orderScore clock', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  it('buckets by the latest of ends/starts, else createdAt — not the feed coalesce', async () => {
+    // A live multi-day event: started before NOW, still running. The by-start
+    // zset scores it by endsAt (orderScore), so it is *upcoming*; the feed's
+    // starts_at coalesce would call it past.
+    const live = makeEvent(ALPHA, 'live-multiday', {
+      name: 'Festival Weekend',
+      startsAt: '2026-10-25T12:00:00.000Z',
+      endsAt: '2026-11-10T12:00:00.000Z',
+    })
+    // Undated: scored by createdAt (2026-10-01, past). The feed coalesce
+    // would sort it with the upcoming/undated bucket instead.
+    const undatedOld = makeEvent(BETA, 'undated-old', { name: 'Open Doors' })
+    await pgUpsertEvents(db, [live, undatedOld])
+
+    const slice = await pgFacetCandidateEvents(db, '', 10, NOW, CUTOFF)
+    expect(urisOf(slice)).toEqual([live.uri, undatedOld.uri])
+    // The cap serves upcoming first: with room for one, the past undated
+    // event is not topped up.
+    expect(
+      urisOf(await pgFacetCandidateEvents(db, '', 1, NOW, CUTOFF)),
+    ).toEqual([live.uri])
+  })
+})
+
+describe('recovered-cid fill', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  it('the inline cid wins; the recovered column only fills its absence', async () => {
+    const inline = makeEvent(ALPHA, 'cid-inline', { cid: 'bafyinline' })
+    const bare = makeEvent(ALPHA, 'cid-bare')
+    await pgUpsertEvents(db, [inline, bare])
+    await pgSetEventCid(db, inline.uri, 'bafyrecovered1')
+    await pgSetEventCid(db, bare.uri, 'bafyrecovered2')
+    expect((await pgLoadEventByUris(db, [inline.uri], CUTOFF))?.cid).toBe(
+      'bafyinline',
+    )
+    expect((await pgLoadEventByUris(db, [bare.uri], CUTOFF))?.cid).toBe(
+      'bafyrecovered2',
+    )
+  })
+})

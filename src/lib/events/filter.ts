@@ -140,6 +140,27 @@ export function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a))
 }
 
+// What both store legs accept as a coordinate string: plain decimal with an
+// optional exponent — the grammar Number() and a SQL ::float8 cast agree on —
+// minus the exotica Number() alone would admit ('0x1A', 'Infinity'). Kept as
+// pattern source because the pg reader embeds it in a POSIX `~` match; the
+// constructs used (anchors, space/tab, bracket classes, bounded repeats)
+// mean the same in both engines — \s deliberately does NOT appear, because
+// JS folds Unicode whitespace where a C-locale Postgres folds ASCII only.
+//
+// The digit counts are bounded so every accepted string casts to float8
+// without overflow OR underflow: ≤60 mantissa digits with a ≤2-digit
+// exponent keeps the magnitude inside [1e-160, 1e160], well within float8's
+// normal range — where the unbounded grammar admitted '1e999' (float8
+// overflow), '1e-999' (float8 underflow *error* in pg, a finite 0 to JS),
+// and '1e200000' (overflows even ::numeric), each of which aborted the
+// statement the guard exists to protect. Absurdly generous for coordinates
+// measured in degrees; past the bounds a value reads as coordinate-less on
+// both legs. Gate and regex live together so the JS and SQL geo filters
+// cannot drift apart again.
+export const FINITE_NUMBER_RE = String.raw`^[ \t]*[+-]?([0-9]{1,60}(\.[0-9]{0,60})?|\.[0-9]{1,60})([eE][+-]?[0-9]{1,2})?[ \t]*$`
+const FINITE_NUMBER = new RegExp(FINITE_NUMBER_RE)
+
 // One location entry's coordinates, or null when it carries none that
 // parse. Exported so the map projection reads coordinates off a record by
 // exactly the same rule the geo filter does (see lib/map/points.ts, which
@@ -148,8 +169,12 @@ export function locationCoords(
   l: EventLocation,
 ): { lat: number; lng: number } | null {
   if (!l.latitude || !l.longitude) return null
+  if (!FINITE_NUMBER.test(l.latitude) || !FINITE_NUMBER.test(l.longitude))
+    return null
   const lat = Number(l.latitude)
   const lng = Number(l.longitude)
+  // Redundant under the bounded grammar (every accepted string parses
+  // finite), kept as the belt in case the regex and this gate ever drift.
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
   return { lat, lng }
 }
@@ -178,7 +203,9 @@ export function filterEvents(
     }
     if (artist) {
       const hasArtist = (e.artists ?? []).some(
-        (a) => a.name.toLowerCase() === artist,
+        // Trimmed to match the SQL leg, whose artist_names columns are built
+        // from the trimmed names (text.ts artistNames).
+        (a) => a.name.trim().toLowerCase() === artist,
       )
       if (!hasArtist) return false
     }

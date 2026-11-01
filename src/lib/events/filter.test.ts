@@ -7,6 +7,7 @@ import {
   hasActiveFilters,
   hasFilterParams,
   isExactlyIndexed,
+  locationCoords,
   toEventFilters,
 } from './filter'
 import type { VenueEvent } from './types'
@@ -321,6 +322,45 @@ describe('hasFilterParams', () => {
     expect(hasFilterParams(toEventFilters({ lat: 52.5 }))).toBe(true)
     expect(hasFilterParams(toEventFilters({ lng: 13.4 }))).toBe(true)
     expect(hasFilterParams(toEventFilters({ radius: 250 }))).toBe(true)
+  })
+})
+
+describe('locationCoords', () => {
+  it('parses decimal and exponent coordinate strings, whitespace-padded or not', () => {
+    expect(locationCoords({ latitude: '52.52', longitude: '13.405' })).toEqual({
+      lat: 52.52,
+      lng: 13.405,
+    })
+    expect(locationCoords({ latitude: ' -5.5e1 ', longitude: '.5' })).toEqual({
+      lat: -55,
+      lng: 0.5,
+    })
+  })
+
+  it('rejects what Number() alone would admit — the SQL leg casts the same grammar', () => {
+    // Number('0x20') is 32 and Number('Infinity') passes parsing, but the
+    // pg reader's regex (the same FINITE_NUMBER_RE) reads both rows as
+    // coordinate-less; the JS leg must reach the same verdict or the two
+    // stores answer one geo filter differently.
+    expect(locationCoords({ latitude: '0x20', longitude: '13.0' })).toBeNull()
+    expect(
+      locationCoords({ latitude: '52.5', longitude: 'Infinity' }),
+    ).toBeNull()
+    expect(locationCoords({ latitude: 'abc', longitude: '13.0' })).toBeNull()
+  })
+
+  it('rejects magnitudes outside the bounded grammar on both legs', () => {
+    // '1e999' overflows float8, '1e-999' underflows it (a pg cast *error*,
+    // where JS reads a finite 0), '1e200000' overflows even ::numeric — the
+    // bounded digit counts reject all three before any cast can abort.
+    expect(locationCoords({ latitude: '1e999', longitude: '13.0' })).toBeNull()
+    expect(locationCoords({ latitude: '1e-999', longitude: '13.0' })).toBeNull()
+    expect(
+      locationCoords({ latitude: '1e200000', longitude: '13.0' }),
+    ).toBeNull()
+    expect(
+      locationCoords({ latitude: '9'.repeat(100), longitude: '13.0' }),
+    ).toBeNull()
   })
 })
 

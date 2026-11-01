@@ -1,6 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { TEST_EVENT_COLLECTION, makeTestEvent } from '#/test/event'
 import { pgliteDb } from '#/test/pglite'
+import { atUri } from '#/lib/events/parse'
 import { runMigrations } from './migrations'
 import {
   pgAddKnownRepos,
@@ -35,27 +37,17 @@ afterEach(async () => {
 })
 
 const DID = 'did:plc:writer'
-const COLLECTION = 'community.lexicon.calendar.event'
 
-function uriOf(rkey: string, collection = COLLECTION): string {
-  return `at://${DID}/${collection}/${rkey}`
+function uriOf(rkey: string, collection = TEST_EVENT_COLLECTION): string {
+  return atUri(DID, collection, rkey)
 }
 
 function makeEvent(overrides: Partial<VenueEvent> = {}): VenueEvent {
-  const rkey = overrides.rkey ?? 'rk1'
-  return {
-    uri: uriOf(rkey),
-    did: DID,
-    rkey,
+  return makeTestEvent(DID, overrides.rkey ?? 'rk1', {
     name: 'Organ Recital',
-    createdAt: '2026-10-01T00:00:00.000Z',
     startsAt: '2026-11-05T20:00:00.000Z',
-    locations: [],
-    uris: [],
-    tags: [],
-    source: 'atproto',
     ...overrides,
-  }
+  })
 }
 
 async function searchUris(term: string): Promise<string[]> {
@@ -82,7 +74,12 @@ describe('pgUpsertEvents', () => {
         endsAt: '2026-11-05T23:00:00.000Z',
         tags: ['Ambient', 'ambient', 'Drone'],
         locations: [
-          { name: 'Sankt Johannes', locality: 'Malmö', latitude: '55.6', longitude: '13.0' },
+          {
+            name: 'Sankt Johannes',
+            locality: 'Malmö',
+            latitude: '55.6',
+            longitude: '13.0',
+          },
         ],
         artists: [{ name: 'Kali Malone', order: 0 }],
       }),
@@ -90,7 +87,7 @@ describe('pgUpsertEvents', () => {
     const row = await eventRow(uriOf('rk1'))
     expect(row).toMatchObject({
       did: DID,
-      collection: COLLECTION,
+      collection: TEST_EVENT_COLLECTION,
       rkey: 'rk1',
       // The cid column is the recovered-only sidecar; the inline cid travels
       // in the payload (see the cid test below).
@@ -205,6 +202,39 @@ describe('pgUpsertEvents', () => {
     expect(row?.created_at).toBeNull()
   })
 
+  it('stores expanded-year timestamps as null instead of wedging the chunk', async () => {
+    // JS Date.parse accepts ISO expanded years ('+010000-…'), but
+    // toISOString renders them in the expanded form Postgres rejects — one
+    // such record must read as undated, not fail its whole batch (and hold
+    // the repo's rev back) deterministically on every retry.
+    await pgUpsertEvents(db, [
+      makeEvent({
+        startsAt: '+010000-01-01T00:00:00.000Z',
+        endsAt: '-000001-01-01T00:00:00.000Z',
+      }),
+    ])
+    const row = await eventRow(uriOf('rk1'))
+    expect(row?.starts_at).toBeNull()
+    expect(row?.ends_at).toBeNull()
+    expect(row?.name).toBe('Organ Recital')
+  })
+
+  it('stores the locations_text haystack folded by JS, not the database locale', async () => {
+    await pgUpsertEvents(db, [
+      makeEvent({
+        locations: [
+          { name: 'Sankt Johannes', locality: 'Malmö' },
+          { locality: 'Malmö' },
+        ],
+      }),
+    ])
+    const row = await eventRow(uriOf('rk1'))
+    // Deduped across locations, one entry per locationText field, and
+    // 'Malmö' folded to 'malmö' by toLowerCase — the fold SQL lower()
+    // cannot promise under a C-style locale.
+    expect(row?.locations_text).toEqual(['sankt johannes', 'malmö'])
+  })
+
   it('joins sidecar artists into search_text when the event lands second', async () => {
     await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
       { name: 'Kali Malone', order: 0 },
@@ -285,7 +315,15 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
         description: hugeDescription,
         tags: ['am\u0000bient'],
       }),
-      makeEvent({ rkey: 'rk2', uri: uriOf('rk2') }),
+      makeEvent({
+        rkey: 'rk2',
+        uri: uriOf('rk2'),
+        // The literal 7 characters \u0000 (backslash, u, four zeros): its
+        // serialization CONTAINS the escape of an actual NUL, so a strip
+        // applied to the serialized JSON would truncate it to a bare
+        // backslash and break the payload parameter.
+        description: 'literal \\u0000 escape',
+      }),
     ])
     const row = await eventRow(uriOf('rk1'))
     expect(row?.name).toBe('NulName')
@@ -293,8 +331,12 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
     expect((row?.payload as VenueEvent).name).toBe('NulName')
     // Early tokens survive the cap and search still answers.
     expect(await searchUris('tok0')).toEqual([uriOf('rk1')])
-    // The batch-mate was untouched by its neighbor's hostility.
-    expect(await eventRow(uriOf('rk2'))).toBeDefined()
+    // The batch-mate was untouched by its neighbor's hostility, and its
+    // literal backslash-u0000 text round-tripped unmangled.
+    const mate = await eventRow(uriOf('rk2'))
+    expect((mate?.payload as VenueEvent).description).toBe(
+      'literal \\u0000 escape',
+    )
   })
 
   it('deleting the sidecar removes its tokens but keeps the record half', async () => {
@@ -373,6 +415,7 @@ describe('repo state', () => {
       pds: 'https://pds.example',
       pdsAt: 41,
       rev: '3lzrev',
+      gen: 2,
       presenceFailed: true,
     })
     let row = (
@@ -381,6 +424,7 @@ describe('repo state', () => {
     expect(row.pds).toBe('https://pds.example')
     expect(Number(row.pds_at_ms)).toBe(41)
     expect(row.rev).toBe('3lzrev')
+    expect(row.gen).toBe(2)
     expect(row.presence_failed).toBe(true)
     expect(Number(row.synced_at_ms)).toBe(42)
     // Writing a state without pds/rev clears the stale values — the redis
@@ -390,6 +434,7 @@ describe('repo state', () => {
       .rows[0]
     expect(row.pds).toBeNull()
     expect(row.rev).toBeNull()
+    expect(row.gen).toBeNull()
     expect(row.presence_failed).toBe(false)
     expect(Number(row.synced_at_ms)).toBe(42)
   })

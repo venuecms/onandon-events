@@ -209,6 +209,29 @@ export const MIGRATIONS: Migration[] = [
       `alter table events add column if not exists record_text text not null default ''`,
     ],
   },
+  {
+    id: 3,
+    name: 'events-locations-text',
+    statements: [
+      // The location filter's haystack: the locationText fields of every
+      // location, lowercased in JS at write time — one array entry per field
+      // so a substring match cannot straddle a field boundary. Folded in JS
+      // (not SQL lower()) because the database locale folds only ASCII under
+      // the C-style locales Neon defaults to, while the JS leg's filterEvents
+      // folds full Unicode: a 'malmö' filter must match 'Malmö' on both legs.
+      `alter table events add column if not exists locations_text text[] not null default '{}'`,
+    ],
+  },
+  {
+    id: 4,
+    name: 'repo-state-generation',
+    statements: [
+      // STORE_GENERATION (see store.ts): which store lineage the repo's last
+      // complete walk fed. NULL marks a pre-Postgres walk, whose rev-skip
+      // must not be trusted by the pg-served read path.
+      `alter table repo_state add column if not exists gen integer`,
+    ],
+  },
 ]
 
 async function appliedIds(db: DbConn): Promise<Set<number> | null> {

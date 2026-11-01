@@ -25,6 +25,22 @@ import {
   pgUpsertEvents,
   pgUpsertExtras,
 } from '#/lib/db/writes'
+import {
+  pgCountEvents,
+  pgDidsWithEvents,
+  pgFacetCandidateEvents,
+  pgGetVenuePresence,
+  pgLoadAllEvents,
+  pgLoadEventByUris,
+  pgLoadEventRecordsByUris,
+  pgLoadEventUrisByDids,
+  pgLoadEventsByTag,
+  pgLoadEventsByUris,
+  pgLoadFeedPage,
+  pgLoadModes,
+  pgLoadVenueEventsPage,
+  pgSearchTextEvents,
+} from '#/lib/db/reads'
 import type { DbClient } from '#/lib/db/migrations'
 import { effectiveRadiusKm, filterEvents, isExactlyIndexed } from './filter'
 import { geoCellsOf, geoCoveringCells } from './geo'
@@ -35,6 +51,8 @@ import {
   eventCollections,
   eventTimeMs,
   ingestCutoffMs,
+  mergeArtists,
+  normalizeStoredEvent,
   parseAtUri,
   startInstantMs,
 } from './parse'
@@ -200,9 +218,7 @@ async function getClient(): Promise<RedisClientType | null> {
 // re-run a completed one-time migration every tick. They go through
 // setServingMeta; only the ingest cursor stamps (lastReplayEnd and friends,
 // written by the replay's record callback) are mirrored meta.
-async function pgMirror(
-  write: (db: DbClient) => Promise<void>,
-): Promise<void> {
+async function pgMirror(write: (db: DbClient) => Promise<void>): Promise<void> {
   const db = await getDb()
   if (db) await write(db)
 }
@@ -217,9 +233,7 @@ async function pgMirror(
 // rev, and swallowing would convert outages into permanent gaps (a swallowed
 // presence failure, for instance, would be stamped as synced and the
 // rev-skip would never retry it).
-function pgMirrorLogged(
-  write: (db: DbClient) => Promise<void>,
-): Promise<void> {
+function pgMirrorLogged(write: (db: DbClient) => Promise<void>): Promise<void> {
   return pgMirror(write).catch((err: unknown) => {
     console.error('[db] best-effort mirror write failed', err)
   })
@@ -237,6 +251,32 @@ async function dualWrite(
   mirror: () => Promise<void>,
 ): Promise<void> {
   await Promise.all([serving(), mirror()])
+}
+
+// The event keyspace's read seam (VEN-972 stage 3). Writes have landed in
+// both stores since stage 2 (dualWrite); reads serve from Postgres whenever
+// a database is configured — DATABASE_URL in every deployed environment, the
+// seam under tests. No flag and no fallback: a pg failure propagates instead
+// of quietly serving the redis leg, so an outage reads as an outage rather
+// than as stale-or-missing events. The redis/memory twin answers only when
+// no database exists at all (bare local dev, legacy tests) and goes away
+// with the rest of the redis event keyspace at stage 5.
+// The serving horizon every pg read imposes (see horizonClause in
+// db/reads.ts): the same cutoff trimStore evicts the redis store by, taken
+// at call time exactly as the trim takes it — so the two serving stores
+// age events out on the same clock even though only redis deletes them
+// (stage 4 brings the pg DELETE).
+function servingCutoffMs(): number {
+  return ingestCutoffMs(Date.now())
+}
+
+async function pgRead<T>(
+  read: (db: DbClient) => Promise<T>,
+  noDb: () => Promise<T>,
+): Promise<T> {
+  const db = await getDb()
+  if (db) return read(db)
+  return noDb()
 }
 
 function eventKey(uri: string) {
@@ -442,13 +482,9 @@ function orderScore(e: VenueEvent): number {
 function parseEvent(raw: string | null | undefined): VenueEvent | null {
   if (!raw) return null
   try {
-    const parsed = JSON.parse(raw) as VenueEvent
-    // Stored payloads can predate the current schema (older writers, manual
-    // repairs), so normalize the array fields the rest of the store dereferences.
-    if (!Array.isArray(parsed.tags)) parsed.tags = []
-    if (!Array.isArray(parsed.locations)) parsed.locations = []
-    if (!Array.isArray(parsed.uris)) parsed.uris = []
-    return parsed
+    // Array normalization shared with the pg reader (rowEvent) — one rule
+    // for what counts as a servable stored payload.
+    return normalizeStoredEvent(JSON.parse(raw) as VenueEvent)
   } catch {
     return null
   }
@@ -498,18 +534,6 @@ function facetRemovals(
   const out = event ? facetEntries(event) : []
   for (const name of artistNames(extras)) out.push(artistKey(name))
   return out
-}
-
-// Read-time join: overlay sidecar artists onto an event without mutating the
-// stored event record. When the sidecar is absent we keep whatever artists the
-// event itself carried (e.g. a locally-authored event), so the join never
-// destroys data it did not add.
-function mergeArtists(
-  event: VenueEvent,
-  artists: EventArtist[] | null | undefined,
-): VenueEvent {
-  if (artists?.length) return { ...event, artists }
-  return event
 }
 
 async function joinArtists(
@@ -1146,7 +1170,9 @@ export async function upsertExtras(
     }
     await upsertExtrasRedis(redis, target, artists)
   }
-  await dualWrite(serving, () => pgMirror((db) => pgUpsertExtras(db, target, artists)))
+  await dualWrite(serving, () =>
+    pgMirror((db) => pgUpsertExtras(db, target, artists)),
+  )
 }
 
 async function upsertExtrasRedis(
@@ -1838,7 +1864,17 @@ async function removeIndexed(
   await pipe.exec()
 }
 
+// Reads below this point serve from Postgres when a database is configured;
+// the `redis*` twin (which also covers the in-memory dev store) answers only
+// when none exists — see pgRead.
 export async function loadAllEvents(): Promise<VenueEvent[]> {
+  return pgRead(
+    (db) => pgLoadAllEvents(db, servingCutoffMs()),
+    redisLoadAllEvents,
+  )
+}
+
+async function redisLoadAllEvents(): Promise<VenueEvent[]> {
   const redis = await getClient()
   if (!redis) {
     const m = memory()
@@ -1858,6 +1894,15 @@ export async function loadAllEvents(): Promise<VenueEvent[]> {
 // Cheap cardinality probe (zCard) so freshness checks don't have to haul the
 // whole index out of redis just to learn whether it is empty.
 export async function countEvents(): Promise<number> {
+  return pgRead((db) => pgCountEvents(db, servingCutoffMs()), redisCountEvents)
+}
+
+// The redis leg on its own — exported for the one caller whose question is
+// about the redis store specifically: ensureFresh's cold-sweep gate, which
+// decides whether the store the sweep would REFILL is empty. Routing that
+// probe through pgRead would let a populated pg store stand the sweep down
+// while redis sits empty (see jetstream.ts).
+export async function redisCountEvents(): Promise<number> {
   const redis = await getClient()
   if (!redis) return memory().byUri.size
   return redis.zCard(ORDER_KEY)
@@ -1865,6 +1910,10 @@ export async function countEvents(): Promise<number> {
 
 // The modes present in the index (see MODES_KEY), for the feed's mode picker.
 export async function loadModes(): Promise<string[]> {
+  return pgRead((db) => pgLoadModes(db, servingCutoffMs()), redisLoadModes)
+}
+
+async function redisLoadModes(): Promise<string[]> {
   const redis = await getClient()
   if (!redis) {
     const modes = new Set<string>()
@@ -2244,6 +2293,17 @@ export async function loadFeedPage(
   opts: { cursor?: string | null; limit?: number },
   nowMs: number,
 ): Promise<FeedPage | null> {
+  return pgRead(
+    (db) => pgLoadFeedPage(db, filters, opts, nowMs, servingCutoffMs()),
+    () => redisLoadFeedPage(filters, opts, nowMs),
+  )
+}
+
+async function redisLoadFeedPage(
+  filters: EventFilters,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<FeedPage | null> {
   const after = decodeCursor(opts.cursor)
   const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
 
@@ -2260,7 +2320,12 @@ export async function loadFeedPage(
     [
       redis.zCard(ORDER_KEY),
       redis.zCard(FEED_KEY),
-      wantSummary ? loadModes() : [],
+      // The redis twin, NOT the switched loadModes(): this leg runs either
+      // because pg is not serving or because a pg read just failed, and
+      // re-entering the switch would at best stitch pg modes into a redis
+      // page (a superset the picker offers with zero matches) and at worst
+      // pay a second doomed pg round trip inside the fallback.
+      wantSummary ? redisLoadModes() : [],
       getMeta(FACET_INDEX_META),
       getMeta(TEXT_INDEX_META),
     ],
@@ -2617,6 +2682,15 @@ export async function loadEventByUris(
   uris: string[],
 ): Promise<VenueEvent | null> {
   if (!uris.length) return null
+  return pgRead(
+    (db) => pgLoadEventByUris(db, uris, servingCutoffMs()),
+    () => redisLoadEventByUris(uris),
+  )
+}
+
+async function redisLoadEventByUris(
+  uris: string[],
+): Promise<VenueEvent | null> {
   const redis = await getClient()
   if (!redis) {
     const m = memory()
@@ -2650,6 +2724,13 @@ export async function loadEventByUris(
 // entries, a bookmark's collection variants, …) that legitimately overlap, and
 // a repeated key is a wasted slot in the MGET and a duplicate event out.
 export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
+  return pgRead(
+    (db) => pgLoadEventsByUris(db, uris, servingCutoffMs()),
+    () => redisLoadEventsByUris(uris),
+  )
+}
+
+async function redisLoadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
   const redis = await getClient()
   const events = await readEventRecords(redis, uris)
   if (!events.length) return []
@@ -2668,7 +2749,10 @@ export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
 export async function loadEventRecordsByUris(
   uris: string[],
 ): Promise<VenueEvent[]> {
-  return readEventRecords(await getClient(), uris)
+  return pgRead(
+    (db) => pgLoadEventRecordsByUris(db, uris, servingCutoffMs()),
+    async () => readEventRecords(await getClient(), uris),
+  )
 }
 
 async function readEventRecords(
@@ -2690,6 +2774,13 @@ async function readEventRecords(
 export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
   const t = tag.trim()
   if (!t) return []
+  return pgRead(
+    (db) => pgLoadEventsByTag(db, t, servingCutoffMs()),
+    () => redisLoadEventsByTag(t),
+  )
+}
+
+async function redisLoadEventsByTag(t: string): Promise<VenueEvent[]> {
   const redis = await getClient()
   if (!redis) {
     const m = memory()
@@ -2737,6 +2828,11 @@ function scanMemoryEvents(q: string, cap = Infinity): VenueEvent[] {
 // tokens longer than MAX_PREFIX were truncated for the index lookup, so
 // candidates are re-verified against the untruncated query — but only when a
 // token actually was truncated; otherwise the intersection is already exact.
+// The verify runs AFTER the artists join, because matchesQuery reads the
+// merged event: a sidecar replaces the record's artists (mergeArtists), so
+// verifying the raw record would keep a credit the sidecar removed — the
+// feed's streaming filter and the memory scan both match merged, and the
+// map plots this function's answer unfiltered.
 async function hydrateIndexCandidates(
   redis: RedisClientType,
   uris: string[],
@@ -2748,9 +2844,10 @@ async function hydrateIndexCandidates(
   const out: VenueEvent[] = []
   for (const v of values) {
     const parsed = parseEvent(v)
-    if (parsed && (!needsVerify || matchesQuery(parsed, q))) out.push(parsed)
+    if (parsed) out.push(parsed)
   }
-  return joinArtists(redis, out)
+  const joined = await joinArtists(redis, out)
+  return needsVerify ? joined.filter((e) => matchesQuery(e, q)) : joined
 }
 
 // How a per-DID question is answered without hauling the full index out: the
@@ -2781,6 +2878,16 @@ function didPrefixes(dids: string[]): (readonly [string, string])[] {
 // itself is not shortened — any DID may still have a URI at the far end — only
 // what is kept.
 export async function loadEventUrisByDids(
+  dids: string[],
+  opts: { perDidLimit?: number } = {},
+): Promise<Map<string, string[]>> {
+  return pgRead(
+    (db) => pgLoadEventUrisByDids(db, dids, servingCutoffMs(), opts),
+    () => redisLoadEventUrisByDids(dids, opts),
+  )
+}
+
+async function redisLoadEventUrisByDids(
   dids: string[],
   opts: { perDidLimit?: number } = {},
 ): Promise<Map<string, string[]>> {
@@ -2830,6 +2937,13 @@ export async function loadEventsByDids(dids: string[]): Promise<VenueEvent[]> {
 // existence and not enumeration: it stops at the first hit per DID instead of
 // materialising every URI an aggregator ever published to decide a boolean.
 export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
+  return pgRead(
+    (db) => pgDidsWithEvents(db, dids, servingCutoffMs()),
+    () => redisDidsWithEvents(dids),
+  )
+}
+
+async function redisDidsWithEvents(dids: string[]): Promise<Set<string>> {
   const out = new Set<string>()
   const prefixes = didPrefixes(dids)
   if (!prefixes.length) return out
@@ -2888,6 +3002,17 @@ export async function loadVenueEventsPage(
   opts: { cursor?: string | null; limit?: number },
   nowMs: number,
 ): Promise<VenueEventsPage | null> {
+  return pgRead(
+    (db) => pgLoadVenueEventsPage(db, did, opts, nowMs, servingCutoffMs()),
+    () => redisLoadVenueEventsPage(did, opts, nowMs),
+  )
+}
+
+async function redisLoadVenueEventsPage(
+  did: string,
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<VenueEventsPage | null> {
   const target = did.trim()
   if (!target) return emptyVenuePage()
   const redis = await getClient()
@@ -2901,7 +3026,11 @@ export async function loadVenueEventsPage(
   // missing from it. Decline until rebuildFeedIndex catches up; the scan path
   // answers correctly meanwhile.
   if (feedCard < total) return null
-  const candidates = (await loadEventUrisByDids([target])).get(target) ?? []
+  // The redis twin, not the switched loadEventUrisByDids: re-entering the
+  // switch inside a fallback leg could slice pg-supplied URIs against redis
+  // payloads (see redisLoadFeedPage's modes note).
+  const candidates =
+    (await redisLoadEventUrisByDids([target])).get(target) ?? []
   if (!candidates.length) return emptyVenuePage()
   const slice = await sliceCandidates(redis, candidates, opts, nowMs)
   const events = await hydrateWindow(
@@ -2950,10 +3079,21 @@ function memoryVenueEventsPage(
 // token-prefix sets instead of hauling the whole index out per keystroke; the
 // memory path scans with the same `matchesQuery` semantics, so results agree.
 async function searchEventsByText(q: string): Promise<VenueEvent[]> {
+  return pgRead(
+    (db) => pgSearchTextEvents(db, q, servingCutoffMs()),
+    () => redisSearchEventsByText(q),
+  )
+}
+
+async function redisSearchEventsByText(q: string): Promise<VenueEvent[]> {
   const redis = await getClient()
   if (!redis) return scanMemoryEvents(q)
   const tokens = indexTokens(q)
-  if (!tokens.length) return loadAllEvents()
+  // The redis twin, not the switched loadAllEvents (here and in the widen
+  // below): this leg runs when pg is not serving or just failed, and
+  // re-entering the switch would pay a second doomed pg round trip — or
+  // answer a redis search from pg's store mid-fallback.
+  if (!tokens.length) return redisLoadAllEvents()
   // An index mid-rebuild holds only some of each token's events, so consulting
   // it would under-match with nothing to catch it — the fallback below only
   // fires on a *fully* empty intersection. Gated like the feed path's
@@ -2980,7 +3120,7 @@ async function searchEventsByText(q: string): Promise<VenueEvent[]> {
     // nothing — a whole-store read to produce an empty page. The bound is
     // MAX_INDEXED, and the fix is a store that can answer the query itself
     // (Postgres), not a cleverer guess about when the index is trustworthy.
-    const all = await loadAllEvents()
+    const all = await redisLoadAllEvents()
     return all.filter((e) => matchesQuery(e, q))
   }
   return hydrateIndexCandidates(redis, uris, q)
@@ -3012,6 +3152,16 @@ async function browseCandidateUris(
 // keystroke never pulls more than `cap` events — independent of whatever
 // filters currently narrow the feed.
 export async function facetCandidateEvents(
+  q: string,
+  cap: number,
+): Promise<VenueEvent[]> {
+  return pgRead(
+    (db) => pgFacetCandidateEvents(db, q, cap, Date.now(), servingCutoffMs()),
+    () => redisFacetCandidateEvents(q, cap),
+  )
+}
+
+async function redisFacetCandidateEvents(
   q: string,
   cap: number,
 ): Promise<VenueEvent[]> {
@@ -3070,7 +3220,6 @@ export async function setMeta(field: string, value: string): Promise<void> {
     () => pgMirror((db) => pgSetMeta(db, field, value)),
   )
 }
-
 
 // The serving-store leg of setMeta alone, for the cron's write-probe
 // preflight: the probe exists to detect the *serving* store refusing writes
@@ -3173,7 +3322,9 @@ export async function addKnownRepos(dids: string[]): Promise<void> {
     }
     await redis.sAdd(REPOS_KEY, cleaned)
   }
-  await dualWrite(serving, () => pgMirrorLogged((db) => pgAddKnownRepos(db, cleaned)))
+  await dualWrite(serving, () =>
+    pgMirrorLogged((db) => pgAddKnownRepos(db, cleaned)),
+  )
 }
 
 export async function getKnownRepos(): Promise<string[]> {
@@ -3201,7 +3352,9 @@ export async function markRepoSynced(
     }
     await redis.hSet(REPO_SYNC_KEY, key, String(atMs))
   }
-  await dualWrite(serving, () => pgMirror((db) => pgMarkRepoSynced(db, key, atMs)))
+  await dualWrite(serving, () =>
+    pgMirror((db) => pgMarkRepoSynced(db, key, atMs)),
+  )
 }
 
 export async function getRepoSyncTimes(): Promise<Record<string, number>> {
@@ -3236,11 +3389,25 @@ export async function getRepoSyncTimes(): Promise<Record<string, number>> {
 // event index non-evicting (`noeviction`, the default on Vercel's managed
 // redis); size it with REDIS_MAX_INDEXED and the ingest horizon, which trim
 // enforces explicitly, rather than leaving it to eviction.
+// Which store lineage a repo's complete walks have been feeding. A rev-skip
+// is only sound when the walk that stamped the rev wrote into the store that
+// now serves reads: Postgres only holds what the stage-2 dual-write has seen,
+// so a repo whose last complete walk predates it has events in redis alone —
+// and the rev-skip would hide them from the pg-served read path forever.
+// Bumping this constant forces exactly one full re-walk per repo (resumable,
+// stalest-first, under the sweep's normal budget), after which the skip is
+// trusted again. Generation 1 was the redis-only store (stamped implicitly —
+// an absent `gen` means a pre-Postgres walk); 2 is the dual-written store
+// Postgres serves from.
+export const STORE_GENERATION = 2
+
 export type RepoState = {
   pds?: string
   // When the PDS endpoint was last resolved from the DID document (ms).
   pdsAt?: number
   rev?: string
+  // The STORE_GENERATION whose complete walk stamped `rev` — see above.
+  gen?: number
   // The presence heal on the walk that stamped `rev` failed. The rev is still
   // stamped (a repo with a permanently unreadable presence record must not
   // re-walk its event history forever), so this is what tells the next
@@ -3258,6 +3425,9 @@ function parseRepoState(raw: string | null | undefined): RepoState {
       state.pdsAt = parsed.pdsAt
     }
     if (typeof parsed.rev === 'string' && parsed.rev) state.rev = parsed.rev
+    if (typeof parsed.gen === 'number' && Number.isFinite(parsed.gen)) {
+      state.gen = parsed.gen
+    }
     if (parsed.presenceFailed === true) state.presenceFailed = true
     return state
   } catch {
@@ -3316,7 +3486,9 @@ export async function setRepoState(
     }
     await redis.hSet(REPO_STATE_KEY, key, JSON.stringify(state))
   }
-  await dualWrite(serving, () => pgMirror((db) => pgSetRepoState(db, key, state)))
+  await dualWrite(serving, () =>
+    pgMirror((db) => pgSetRepoState(db, key, state)),
+  )
 }
 
 // Public read mirror of a venue's self-declared presence record (VEN-833).
@@ -3342,10 +3514,19 @@ export async function setVenuePresence(
   // throws — a swallowed Postgres failure would be stamped as synced and
   // never revisited. The one caller that must not fail on the mirror (the
   // venue claim) bounds and catches it at the call site instead.
-  await dualWrite(serving, () => pgMirror((db) => pgSetVenuePresence(db, key, json)))
+  await dualWrite(serving, () =>
+    pgMirror((db) => pgSetVenuePresence(db, key, json)),
+  )
 }
 
 export async function getVenuePresence(did: string): Promise<string | null> {
+  return pgRead(
+    (db) => pgGetVenuePresence(db, did),
+    () => redisGetVenuePresence(did),
+  )
+}
+
+async function redisGetVenuePresence(did: string): Promise<string | null> {
   const key = did.trim()
   if (!key) return null
   const redis = await getClient()
@@ -3370,5 +3551,7 @@ export async function deleteVenuePresence(did: string): Promise<void> {
     }
     await redis.hDel(VENUE_PRESENCE_KEY, key)
   }
-  await dualWrite(serving, () => pgMirror((db) => pgDeleteVenuePresence(db, key)))
+  await dualWrite(serving, () =>
+    pgMirror((db) => pgDeleteVenuePresence(db, key)),
+  )
 }

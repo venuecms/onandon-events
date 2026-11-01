@@ -10,16 +10,16 @@
 // the way the app does — and the horizon MUST match production's: a shorter
 // local horizon reclassifies genuine gaps as "behind horizon (expected)",
 // which is a false SAFE. The header line prints the resolved value; check it
-// against the production env before trusting the verdict.
+// against the production env before trusting the verdict. (The deployed
+// /api/store/parity route runs this same gate with production's env by
+// construction.)
 //
 // Like scripts/db-migrate.ts, this deliberately imports only pure modules
-// (db/parity.ts and its graph), not the app's store or db client — those
-// carry the @tanstack/react-start/server-only marker, a bundler contract
-// this plain-node script has no part in.
-import pg from 'pg'
-import { createClient } from 'redis'
+// (db/parity.ts, db/store-clients.ts and their graphs), not the app's store
+// or db client — those carry the @tanstack/react-start/server-only marker, a
+// bundler contract this plain-node script has no part in.
 import { verifyStoreParity } from '../src/lib/db/parity.ts'
-import { pgClientConn } from '../src/lib/db/migrations.ts'
+import { withOneShotStoreClients } from '../src/lib/db/store-clients.ts'
 import { printReport } from './parity-report.ts'
 
 async function main(): Promise<void> {
@@ -32,37 +32,13 @@ async function main(): Promise<void> {
     process.exitCode = 1
     return
   }
-  // No reconnects and bounded connects on BOTH stores: a one-shot gate must
-  // fail loudly, not retry or block forever — redis's default strategy keeps
-  // connect() pending indefinitely, and pg's default connect timeout is
-  // none. The error listener keeps socket errors on the script's own failure
-  // path instead of crashing as an unhandled 'error' event.
-  const redis = createClient({
-    url: redisUrl,
-    socket: { reconnectStrategy: false, connectTimeout: 10_000 },
-  })
-  redis.on('error', (err: unknown) => {
-    console.error('verify-store-parity: redis error', err)
-  })
-  const client = new pg.Client({
-    connectionString: databaseUrl,
-    connectionTimeoutMillis: 10_000,
-    query_timeout: 60_000,
-  })
-  await redis.connect()
-  try {
-    await client.connect()
-    const report = await verifyStoreParity({
-      redis,
-      db: pgClientConn(client),
-      nowMs: Date.now(),
-    })
-    printReport(report)
-    process.exitCode = report.safeToCutOver ? 0 : 1
-  } finally {
-    await client.end().catch(() => {})
-    redis.destroy()
-  }
+  const report = await withOneShotStoreClients(
+    { redisUrl, databaseUrl },
+    (err) => console.error('verify-store-parity: redis error', err),
+    ({ redis, db }) => verifyStoreParity({ redis, db, nowMs: Date.now() }),
+  )
+  printReport(report)
+  process.exitCode = report.safeToCutOver ? 0 : 1
 }
 
 main().catch((err: unknown) => {

@@ -21,6 +21,8 @@ import { Route as OauthCallbackRouteImport } from './routes/oauth.callback'
 import { Route as OauthClientMetadataDotjsonRouteImport } from './routes/oauth.client-metadata[.]json'
 import { Route as VenuesDidRouteImport } from './routes/venues.$did'
 import { Route as ApiCronReplayRouteImport } from './routes/api/cron/replay'
+import { Route as ApiStoreDropRouteImport } from './routes/api/store/drop'
+import { Route as ApiStoreParityRouteImport } from './routes/api/store/parity'
 import { Route as EventsDidRkeyRouteImport } from './routes/events.$did.$rkey'
 
 const IndexRoute = IndexRouteImport.update({
@@ -84,6 +86,16 @@ const ApiCronReplayRoute = ApiCronReplayRouteImport.update({
   path: '/api/cron/replay',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStoreDropRoute = ApiStoreDropRouteImport.update({
+  id: '/api/store/drop',
+  path: '/api/store/drop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStoreParityRoute = ApiStoreParityRouteImport.update({
+  id: '/api/store/parity',
+  path: '/api/store/parity',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EventsDidRkeyRoute = EventsDidRkeyRouteImport.update({
   id: '/events/$did/$rkey',
   path: '/events/$did/$rkey',
@@ -103,6 +115,8 @@ export interface FileRoutesByFullPath {
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
+  '/api/store/drop': typeof ApiStoreDropRoute
+  '/api/store/parity': typeof ApiStoreParityRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRoutesByTo {
@@ -118,6 +132,8 @@ export interface FileRoutesByTo {
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
+  '/api/store/drop': typeof ApiStoreDropRoute
+  '/api/store/parity': typeof ApiStoreParityRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRoutesById {
@@ -134,6 +150,8 @@ export interface FileRoutesById {
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
+  '/api/store/drop': typeof ApiStoreDropRoute
+  '/api/store/parity': typeof ApiStoreParityRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
 }
 export interface FileRouteTypes {
@@ -151,6 +169,8 @@ export interface FileRouteTypes {
     | '/oauth/client-metadata.json'
     | '/venues/$did'
     | '/api/cron/replay'
+    | '/api/store/drop'
+    | '/api/store/parity'
     | '/events/$did/$rkey'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -166,6 +186,8 @@ export interface FileRouteTypes {
     | '/oauth/client-metadata.json'
     | '/venues/$did'
     | '/api/cron/replay'
+    | '/api/store/drop'
+    | '/api/store/parity'
     | '/events/$did/$rkey'
   id:
     | '__root__'
@@ -181,6 +203,8 @@ export interface FileRouteTypes {
     | '/oauth/client-metadata.json'
     | '/venues/$did'
     | '/api/cron/replay'
+    | '/api/store/drop'
+    | '/api/store/parity'
     | '/events/$did/$rkey'
   fileRoutesById: FileRoutesById
 }
@@ -197,6 +221,8 @@ export interface RootRouteChildren {
   OauthClientMetadataDotjsonRoute: typeof OauthClientMetadataDotjsonRoute
   VenuesDidRoute: typeof VenuesDidRoute
   ApiCronReplayRoute: typeof ApiCronReplayRoute
+  ApiStoreDropRoute: typeof ApiStoreDropRoute
+  ApiStoreParityRoute: typeof ApiStoreParityRoute
   EventsDidRkeyRoute: typeof EventsDidRkeyRoute
 }
 
@@ -286,6 +312,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronReplayRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/store/drop': {
+      id: '/api/store/drop'
+      path: '/api/store/drop'
+      fullPath: '/api/store/drop'
+      preLoaderRoute: typeof ApiStoreDropRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/store/parity': {
+      id: '/api/store/parity'
+      path: '/api/store/parity'
+      fullPath: '/api/store/parity'
+      preLoaderRoute: typeof ApiStoreParityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/events/$did/$rkey': {
       id: '/events/$did/$rkey'
       path: '/events/$did/$rkey'
@@ -309,6 +349,8 @@ const rootRouteChildren: RootRouteChildren = {
   OauthClientMetadataDotjsonRoute: OauthClientMetadataDotjsonRoute,
   VenuesDidRoute: VenuesDidRoute,
   ApiCronReplayRoute: ApiCronReplayRoute,
+  ApiStoreDropRoute: ApiStoreDropRoute,
+  ApiStoreParityRoute: ApiStoreParityRoute,
   EventsDidRkeyRoute: EventsDidRkeyRoute,
 }
 export const routeTree = rootRouteImport

@@ -6,8 +6,8 @@ import {
   useLoaderData,
   useRouter,
 } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkIcon, CalendarPlusIcon, UserCheckIcon } from 'lucide-react'
 import { ActivityFeed } from '#/components/activity-feed'
 import { EventCard } from '#/components/event-card'
@@ -17,8 +17,16 @@ import { Button } from '#/components/ui/button'
 import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
+import { useMediaQuery } from '#/lib/use-media-query'
 import { carriesFilterParams } from '#/lib/events/filter'
 import { forYouQuery } from '#/lib/curation/queries'
+import { activityQuery } from '#/lib/activity/queries'
+import { degradedActivity } from '#/lib/activity/types'
+import {
+  ACTIVITY_COLUMN_MEDIA,
+  activityColumnStatus,
+  shouldFetchActivityColumn,
+} from '#/lib/activity/column'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
 import type { FeedEvent } from '#/lib/curation/feed'
@@ -71,14 +79,40 @@ export const Route = createFileRoute('/')({
   // it buys an entry that cannot survive a logout into the next viewer's
   // session. Worth it against a whole duplicate fetchForYou per hover.
   //
-  // That ordering now sits on the landing page rather than a secondary tab, so
-  // the session read and this one are serial on the app's front door — and
-  // signed out it buys SSR nothing (the hero needs no payload, and the
-  // activity column beside it is mount-gated). Tracked as its own change
-  // (VEN-978): keying this entry correctly is not something to trade away in a
-  // nav move.
+  // That ordering sits on the landing page rather than a secondary tab, so
+  // the session read and this one are serial on the app's front door. Signed
+  // in that is the read the document is made of. Signed out it is skipped
+  // (VEN-978), because none of it is *rendered*: the hero is the whole feed
+  // half and needs no payload, and the activity column beside it is
+  // `hidden lg:block` *and* gated on a preference read after mount, so the
+  // SSR pass emitted an empty aside however long the loader waited.
+  //
+  // Be precise about what that costs, because it is a trade and not free.
+  // router-ssr-query dehydrates every query the loader resolved into the
+  // streamed document, so the payload did ship — as JSON the markup made no
+  // use of, which the column then painted from at hydration. Skipping the
+  // read moves that to one client round trip after mount. What it buys is
+  // the whole read off TTFB for every anonymous visitor, and off the bill
+  // entirely below lg, where the column is never painted at all; what it
+  // costs is a desktop column that fills a moment late. The hero is the
+  // landing page and the column is beside it, so that is the right way round
+  // — and it is what the issue asked for.
+  //
+  // A loader-only skip would not have been enough: the component called
+  // useSuspenseQuery unconditionally, so dropping the await here would only
+  // have moved the suspend into render and the read back onto the SSR path.
+  // The signed-out page is its own component for that reason.
+  //
+  // Not the other way out of the serial pair — overlapping this read with the
+  // session read — because the viewer is what keys the entry, and forYouQuery
+  // refuses to cache a payload that disagrees about who is looking (VEN-861).
+  // Starting the fetch before the viewer is known means either caching it
+  // under a guessed key or throwing a correct answer away. Signed out the
+  // session read short-circuits on the missing cookie anyway, so the overlap
+  // was never where the front door's time went.
   loader: async ({ context, parentMatchPromise }) => {
     const viewerDid = (await parentMatchPromise).loaderData?.did ?? null
+    if (viewerDid === null) return
     await context.queryClient.fetchQuery(forYouQuery(viewerDid))
   },
   component: ForYou,
@@ -111,15 +145,48 @@ function ForYouError({ reset }: ErrorComponentProps) {
 // For You per App View v0: the personal feed beside the Activity Feed
 // column. The column collapses below lg — small screens reach the same
 // feed through the bottom nav's Activity tab.
+const LANDING_COLUMNS =
+  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10'
+
+// Two components under one route, split on the viewer rather than branching
+// inside one: only the signed-in half has a payload the document is made of,
+// and a single component calling useSuspenseQuery would put that read back on
+// the SSR path for the signed-out visitor whatever the loader did (VEN-978).
+// Nothing else in here reads the session, so the branch is the first and only
+// hook-relevant decision.
 function ForYou() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
+  return viewerDid === null ? (
+    <SignedOutLanding />
+  ) : (
+    <SignedInForYou viewerDid={viewerDid} />
+  )
+}
+
+function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   // The loader already awaited this query, so it is a cache read, not a fetch.
   const { feed, activity } = useSuspenseQuery(forYouQuery(viewerDid)).data
   const timeZone = useViewerTimeZone()
   return (
-    <div className="flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10">
+    <div className={LANDING_COLUMNS}>
+      {/* Still by payload, not by the DID above: forYouQuery can answer
+          signed-out under a signed-in key when session restore degrades (it
+          refuses to *cache* that, not to return it), and the page must then
+          say what it actually knows. */}
       <YourFeed payload={feed} />
       <ActivityColumn payload={activity} timeZone={timeZone} />
+    </div>
+  )
+}
+
+// Nothing awaited: the hero is static, and the column beside it fetches its
+// own payload after mount. This is the whole signed-out document.
+function SignedOutLanding() {
+  const timeZone = useViewerTimeZone()
+  return (
+    <div className={LANDING_COLUMNS}>
+      <SignedOutHero />
+      <PublicActivityColumn timeZone={timeZone} />
     </div>
   )
 }
@@ -128,9 +195,24 @@ const ACTIVITY_CLOSED_KEY = 'atoll:activity-feed-closed'
 
 // Closable per the design's ✕. The preference is read after mount (same
 // pattern as CalendarExport's origin) so SSR and first client render agree;
-// nothing renders until it's known, because painting the open column first
-// and then collapsing it would shift the whole page for viewers who closed
-// it.
+// `null` until then, because painting the open column first and then
+// collapsing it would shift the whole page for viewers who closed it.
+function useActivityColumnClosed(): [boolean | null, (next: boolean) => void] {
+  const [closed, setClosed] = useState<boolean | null>(null)
+  useEffect(() => {
+    setClosed(readPref(ACTIVITY_CLOSED_KEY) === '1')
+  }, [])
+  // Stable, so the setter crossing into ActivityAside as a prop is not a new
+  // value on every render of a column that re-renders per query state.
+  const setClosedPersisted = useCallback((next: boolean) => {
+    setClosed(next)
+    writePref(ACTIVITY_CLOSED_KEY, next ? '1' : null)
+  }, [])
+  return [closed, setClosedPersisted]
+}
+
+// Signed in: the payload arrived with the feed, in fetchForYou's one round
+// trip.
 function ActivityColumn({
   payload,
   timeZone,
@@ -138,37 +220,198 @@ function ActivityColumn({
   payload: ActivityPayload
   timeZone: string
 }) {
-  const [closed, setClosed] = useState<boolean | null>(null)
-  useEffect(() => {
-    setClosed(readPref(ACTIVITY_CLOSED_KEY) === '1')
-  }, [])
+  const [closed, setClosed] = useActivityColumnClosed()
+  return (
+    <ActivityAside
+      payload={payload}
+      timeZone={timeZone}
+      closed={closed}
+      onClosedChange={setClosed}
+    />
+  )
+}
 
-  function setClosedPersisted(next: boolean) {
-    setClosed(next)
-    writePref(ACTIVITY_CLOSED_KEY, next ? '1' : null)
+// Signed out: the column asks for itself, and only once it knows it will be
+// painted — open, and past the breakpoint the aside is hidden below. On a
+// phone that is never, so the signed-out landing page costs no reads at all
+// rather than moving the SSR one to the client (see activity/column.ts).
+//
+// Through activityQuery rather than forYouQuery, which answers both columns
+// elsewhere on this page: an ActivityPayload is the whole of what this column
+// wants, and signed out that is exactly what fetchForYou returns too — its
+// feed half is empty by construction (`items: signedIn ? composeFeed(…) : []`)
+// — so the two reads do the same work, and the one keyed `activity` is the
+// honest name for it. The entry is shared with /activity, which is worth
+// little in practice: the bottom nav that links there is `lg:hidden`, so
+// outside a typed URL or a resize across the breakpoint, the two regimes
+// never overlap. Keying it `for-you` would be a second entry holding the same
+// bytes for no reason, not a saving lost.
+function PublicActivityColumn({ timeZone }: { timeZone: string }) {
+  const [closed, setClosed] = useActivityColumnClosed()
+  // `true` where the breakpoint can't be observed at all: a column CSS is
+  // painting must not sit empty forever because matchMedia was denied. See
+  // useMediaQuery — the cost of guessing wrong is one read for a column the
+  // viewer can't see, which is what this page already accepts on the way in.
+  const onScreen = useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)
+  const wanted = shouldFetchActivityColumn(closed, useOnceOnScreen(onScreen))
+  const { data, isError, fetchStatus } = useQuery({
+    ...activityQuery(null),
+    enabled: wanted,
+  })
+  // Nothing to show and nothing on its way to change that. `fetchStatus`
+  // rather than `isFetching`, because query-core also parks a read at
+  // 'paused' — offline, or a retry whose backoff elapsed while the tab was
+  // unfocused — where isFetching is false and yet something is still owed.
+  // Only 'idle' means the column has been answered as far as it is going to
+  // be.
+  const settledEmpty = wanted && data === undefined && fetchStatus === 'idle'
+  // Meant to have a payload, hasn't got one, and hasn't finished trying. Only
+  // this column can be in that state: the signed-in one is handed a payload
+  // the loader already awaited.
+  const pending = wanted && data === undefined && !settledEmpty
+  // The round trip itself failing, as opposed to the payload's own failures,
+  // which come back as `degraded`. Signed in that rejects the route loader and
+  // ForYouError owns it; here there is no loader to reject, and the column is
+  // secondary to a hero that rendered fine — so it degrades in place rather
+  // than replacing the landing page. Same panel either way.
+  //
+  // Only when there is nothing to show, though. query-core keeps the last data
+  // through an error and still reports `status: 'error'`, so on `isError`
+  // alone a failed background re-read — refetchOnReconnect is on — would
+  // replace a column the viewer is reading with "couldn't be loaded". With
+  // data in hand the stale answer is the better one, and the next successful
+  // read repairs it silently. (`settledEmpty` is not guarding the retry case:
+  // a dataless entry's error is cleared the moment the next attempt starts, so
+  // isError is already false there.)
+  //
+  // One local, read by both the column and its announcement: passing the raw
+  // `data` to the latter instead left the failure case announcing nothing,
+  // since the degrade this builds is the only place the failure is a payload.
+  const payload = settledEmpty && isError ? degradedActivity(false) : data
+  // Only a column that was actually waited on has something to announce: a
+  // return visit inside activityQuery's 30s window paints from cache with
+  // `pending` never true, and reporting an item count nobody waited for is the
+  // idle-page noise this is meant to avoid. Latched rather than momentary, so
+  // the outcome still lands after the wait it followed.
+  const waited = useEverTrue(pending)
+  return (
+    <ActivityAside
+      payload={payload}
+      pending={pending}
+      status={waited ? activityColumnStatus(closed, pending, payload) : ''}
+      timeZone={timeZone}
+      closed={closed}
+      onClosedChange={setClosed}
+    />
+  )
+}
+
+// Latches on: once the column has been on screen, narrowing the window again
+// must not re-arm the fetch gate above. `enabled` going false→true refetches a
+// stale entry, and a degraded payload is stale on arrival (activityQuery's
+// staleTime is 0 for the answers it refuses to keep) — so without this,
+// dragging a window back and forth across 1024px re-pays the heaviest read in
+// the app on every crossing, uncapped. The same reason refetchOnWindowFocus is
+// off there.
+//
+// Only the viewport is latched. The closed preference re-arms the gate on
+// purpose: reopening a column the viewer collapsed is exactly when to go and
+// get one.
+function useOnceOnScreen(onScreen: boolean | null): boolean | null {
+  const everOnScreen = useEverTrue(onScreen === true)
+  // Still null before the effect has run, so the gate keeps reading it as
+  // "not yet" rather than "no".
+  return onScreen === null ? null : onScreen || everOnScreen
+}
+
+// Monotonic: true from the first render in which its argument was. Written
+// during render rather than in an effect because the value it latches is
+// consumed in the same render — and it is idempotent, so a double render
+// under StrictMode reaches the same answer.
+function useEverTrue(value: boolean): boolean {
+  const ever = useRef(false)
+  if (value) ever.current = true
+  return ever.current
+}
+
+function ActivityAside({
+  payload,
+  pending = false,
+  status = '',
+  timeZone,
+  closed,
+  onClosedChange,
+}: {
+  // Undefined while the column is fetching its own payload, and for as long
+  // as it has decided not to.
+  payload: ActivityPayload | undefined
+  pending?: boolean
+  // What the live region should say. Empty for a column that was handed its
+  // payload — see the region below.
+  status?: string
+  timeZone: string
+  closed: boolean | null
+  onClosedChange: (next: boolean) => void
+}) {
+  // Assembled in statements rather than a nested ternary in the JSX: the
+  // reason each empty case is empty needs a comment, and prettier rewrites
+  // comments inside a conditional expression into nonsense.
+  let content = null
+  if (closed === true) {
+    // Collapsed by the viewer, with the way back.
+    content = (
+      <div className="flex justify-end">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onClosedChange(false)}
+        >
+          Show activity
+        </Button>
+      </div>
+    )
+  } else if (closed === false && (payload !== undefined || pending)) {
+    // Open, with a payload or a read on the way to one. The pending case is
+    // where "Show activity" leads: before VEN-978 the payload was
+    // loader-primed and reopening was instant, and now it is the heaviest
+    // read in the app — so the button cannot vanish into a blank column with
+    // no way back. ActivityFeed renders both, keeping its header and ✕ in
+    // every state so the reveal doesn't reflow.
+    content = (
+      <ActivityFeed
+        items={payload?.items ?? []}
+        signedIn={payload?.signedIn ?? false}
+        timeZone={timeZone}
+        degraded={payload?.degraded ?? false}
+        pending={payload === undefined}
+        onClose={() => onClosedChange(true)}
+      />
+    )
   }
-
+  // What is left paints nothing, and shouldn't: `closed === null` is the
+  // preference not read yet, where painting the open column and then
+  // collapsing it would shift the whole page; and an open column with neither
+  // a payload nor a read in flight is one that decided not to fetch — below
+  // the breakpoint, where CSS hides this aside anyway.
   return (
     <aside className="hidden lg:block">
-      {closed === null ? null : closed ? (
-        <div className="flex justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setClosedPersisted(false)}
-          >
-            Show activity
-          </Button>
-        </div>
-      ) : (
-        <ActivityFeed
-          items={payload.items}
-          signedIn={payload.signedIn}
-          timeZone={timeZone}
-          degraded={payload.degraded}
-          onClose={() => setClosedPersisted(true)}
-        />
-      )}
+      {/* The live region sits out here, above everything that swaps: a region
+          inserted together with its own text announces nothing, and every
+          element below this is mounted or unmounted by the states it would
+          be reporting on. Screen-reader only — the visible "Loading
+          activity…" is ActivityFeed's, under the header it will keep, and the
+          visible degraded panel's wording is its own.
+
+          Always mounted, and empty unless the caller gave it something to
+          say. Only the self-fetching column does: the signed-in one arrives
+          with its payload already awaited, so there is no wait to report and
+          announcing the item count on every landing-page load would be the
+          "narrating an idle page" noise activityColumnStatus exists to
+          avoid. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {status}
+      </p>
+      {content}
     </aside>
   )
 }
@@ -193,41 +436,10 @@ function YourFeed({ payload }: { payload: FeedPayload }) {
     [items, timeZone],
   )
 
-  if (!signedIn) {
-    // Signed-out hero per the For You frame. The activity column beside it is
-    // fetched (network-wide people-activity is public) but paints only from lg
-    // up and only after mount, so this is the whole first paint of the landing
-    // page for an anonymous visitor — no event content, where `/` used to be
-    // the full index for them. Deliberate per the frame; what it costs to
-    // fetch anyway is VEN-978.
-    //
-    // The nudge rides above the hero rather than only on the signed-in feed:
-    // this is the page a first-time visitor lands on now, and onboarding is
-    // exactly what it offers them — it worked signed out all along (the picks
-    // go to the device, and /welcome finishes into the filtered All Events
-    // feed), so hiding it here would leave it reachable only from a tab they
-    // have no reason to open first.
-    return (
-      <div className="flex flex-col gap-6">
-        <WelcomeNudge />
-        <section className="flex flex-col items-start gap-4 py-8">
-          <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
-            Find and share events with your friends.
-          </h1>
-          <p className="max-w-xl text-muted-foreground">
-            Login with an existing Bluesky, Venue or other ATproto account or
-            create a new account for tailored feeds, calendar subscriptions and
-            event reminders.
-          </p>
-          <Button asChild className="rounded-full">
-            <Link to="/login" search={{ returnTo: '/' }}>
-              Sign in
-            </Link>
-          </Button>
-        </section>
-      </div>
-    )
-  }
+  // Reached when the payload says signed-out under a signed-in key — a
+  // degraded session restore. SignedOutLanding renders the same hero without
+  // ever asking for a payload.
+  if (!signedIn) return <SignedOutHero />
 
   return (
     <div className="flex flex-col gap-8">
@@ -272,6 +484,43 @@ function YourFeed({ payload }: { payload: FeedPayload }) {
           )}
         />
       )}
+    </div>
+  )
+}
+
+// Signed-out hero per the For You frame, and the entire feed half of the
+// signed-out landing page: no event content, where `/` used to be the full
+// index for an anonymous visitor. Deliberate per the frame — and since it
+// needs no payload, it is also what takes the heaviest read in the app off
+// the front door's SSR path (VEN-978). The activity column beside it is
+// public, but paints only from lg up and only after mount, so it fetches
+// itself there instead of being awaited here.
+//
+// The nudge rides above the hero rather than only on the signed-in feed:
+// this is the page a first-time visitor lands on now, and onboarding is
+// exactly what it offers them — it worked signed out all along (the picks
+// go to the device, and /welcome finishes into the filtered All Events
+// feed), so hiding it here would leave it reachable only from a tab they
+// have no reason to open first.
+function SignedOutHero() {
+  return (
+    <div className="flex flex-col gap-6">
+      <WelcomeNudge />
+      <section className="flex flex-col items-start gap-4 py-8">
+        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+          Find and share events with your friends.
+        </h1>
+        <p className="max-w-xl text-muted-foreground">
+          Login with an existing Bluesky, Venue or other ATproto account or
+          create a new account for tailored feeds, calendar subscriptions and
+          event reminders.
+        </p>
+        <Button asChild className="rounded-full">
+          <Link to="/login" search={{ returnTo: '/' }}>
+            Sign in
+          </Link>
+        </Button>
+      </section>
     </div>
   )
 }

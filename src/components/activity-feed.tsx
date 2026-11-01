@@ -17,12 +17,18 @@ export function ActivityFeed({
   signedIn,
   timeZone,
   degraded = false,
+  // Nothing to show yet and a read in flight — the For You column fetches its
+  // own payload when signed out (VEN-978), so unlike /activity it can render
+  // before one exists. Lives here rather than in the column so the header and
+  // its ✕ are the same markup in every state, and the reveal doesn't reflow.
+  pending = false,
   onClose,
 }: {
   items: ActivityItem[]
   signedIn: boolean
   timeZone: string
   degraded?: boolean
+  pending?: boolean
   onClose?: () => void
 }) {
   return (
@@ -46,6 +52,8 @@ export function ActivityFeed({
           <p>Activity couldn’t be loaded right now.</p>
           <p className="mt-1">Refresh to try again.</p>
         </div>
+      ) : pending ? (
+        <PendingBody />
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           <p>No activity yet.</p>
@@ -69,6 +77,16 @@ export function ActivityFeed({
       )}
     </section>
   )
+}
+
+// Ahead of the empty state, which would otherwise claim there is no activity
+// while the read that would say so is still running. Not aria-hidden: the
+// announcing is the caller's stable live region's job, but a reader who missed
+// that transient announcement still has to find out why the column holds only
+// a heading, and inserted content outside a live region isn't announced — so
+// this costs no second reading.
+function PendingBody() {
+  return <p className="px-1 text-sm text-muted-foreground">Loading activity…</p>
 }
 
 function ActivityFeedItem({

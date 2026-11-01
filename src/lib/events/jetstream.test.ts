@@ -892,7 +892,12 @@ describe('forceReplay write-probe preflight', () => {
     const trimFn = vi.fn(async () => {})
     const replayFn = vi.fn(async () => {})
     const backfillFn = vi.fn(async () => {})
-    const result = await forceReplay({ setMetaFn, trimFn, replayFn, backfillFn })
+    const result = await forceReplay({
+      setMetaFn,
+      trimFn,
+      replayFn,
+      backfillFn,
+    })
     expect(result.ok).toBe(false)
     expect(result.failed?.store).toContain('OOM')
     expect(trimFn).toHaveBeenCalledTimes(1)

@@ -30,10 +30,7 @@ const DATABASE_URL = process.env.DATABASE_URL
 // reads as a failed ingest write and holds the cursor back. Ten connections
 // drain a replay burst of hundreds of fast statements comfortably; raise
 // PG_POOL_MAX before shrinking the timeouts if bursts ever outgrow it.
-const POOL_MAX = Math.max(
-  1,
-  Math.floor(envNumber(process.env.PG_POOL_MAX, 10)),
-)
+const POOL_MAX = Math.max(1, Math.floor(envNumber(process.env.PG_POOL_MAX, 10)))
 
 // Every store write now awaits this pool — on the ingest critical path and,
 // for two best-effort mirrors, inside user-facing requests — and

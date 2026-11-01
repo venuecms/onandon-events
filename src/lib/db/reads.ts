@@ -44,6 +44,7 @@ import {
   toArtists,
 } from '#/lib/events/parse'
 import { queryTokens } from '#/lib/events/text'
+import { orderTsSql } from './migrations'
 import type { DbConn } from './migrations'
 import type { FeedCursor, FeedKey } from '#/lib/events/page'
 import type { FeedPage, VenueEventsPage } from '#/lib/events/store'
@@ -105,21 +106,20 @@ function feedOrderSql(now: string): string {
   return `${bucketSql(now)}, ${SORT_TS}, e.uri collate "C"`
 }
 
-// The by-time clock of the redis order zset — the SQL twin of orderScore:
-// the latest of ends/starts, else createdAt, else the epoch ("no parseable
-// timestamp scores 0 — oldest"). NOT the feed's SORT_TS: the zset scores an
-// undated event by its createdAt (usually past), and keeps a live multi-day
-// event current by its endsAt, where the feed coalesce would call the first
-// upcoming and the second past. This is the clock the serving horizon and
-// the facet browse slice share with trimStore's eviction.
-const ORDER_TS = `coalesce(greatest(e.ends_at, e.starts_at), e.created_at, 'epoch'::timestamptz)`
+// The by-time clock of the redis order zset (orderTsSql — see its note in
+// migrations.ts). NOT the feed's SORT_TS: the zset scores an undated event
+// by its createdAt (usually past), and keeps a live multi-day event current
+// by its endsAt, where the feed coalesce would call the first upcoming and
+// the second past. This is the clock the serving horizon and the facet
+// browse slice share with the trim's eviction on both legs.
+const ORDER_TS = orderTsSql('e')
 
 // The serving horizon (VEN-971): redis trimStore ages events out of its
-// store at eventTimeMs < cutoff; Postgres keeps every row until stage 4
-// replaces that trim with a DELETE, so every reader here imposes the same
-// horizon in SQL — the stage-3 half of the contract written beside
-// trimStore's not-mirrored note in store.ts. Without it, flipping the
-// serving flag would quietly turn the 30-day retention policy off.
+// store at eventTimeMs < cutoff, and pgTrimEvents deletes on the same clock
+// — but only at the sweep's cadence, so between sweeps Postgres holds rows
+// that have already fallen behind the horizon. Every reader here imposes
+// the horizon in SQL so those rows never serve; without it, a stalled sweep
+// would quietly turn the 30-day retention policy off for reads.
 function horizonClause(sql: SqlParams, cutoffMs: number): string {
   return `${ORDER_TS} >= ${push(sql, new Date(cutoffMs).toISOString())}::timestamptz`
 }

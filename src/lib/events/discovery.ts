@@ -53,7 +53,10 @@ export async function listReposByCollection(
     },
     'repos',
     fetchFn,
-    { maxPages: limits.maxPages ?? DEFAULT_MAX_PAGES, deadlineMs: limits.deadlineMs },
+    {
+      maxPages: limits.maxPages ?? DEFAULT_MAX_PAGES,
+      deadlineMs: limits.deadlineMs,
+    },
   )
   const dids: string[] = []
   for (const repo of rows) {

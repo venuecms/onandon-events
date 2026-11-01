@@ -47,18 +47,30 @@ export const DAY_MS = 24 * 60 * 60 * 1000
 // ingest (VEN-971) — so the horizon is also the store's memory budget.
 const DEFAULT_EVENT_MAX_AGE_DAYS = 30
 
+// An override too large to be a day count (a value pasted in hours, seconds,
+// or milliseconds) pushes the cutoff outside JS Date's ±8.64e15 range, and
+// the Postgres legs cast the cutoff through toISOString — which throws
+// there, so one env typo would turn into a permanently failing trim and
+// (post-cutover) every pg read erroring into its fallback. CLAMPED to a
+// century rather than falling back to the default: an oversized value's
+// intent is "keep more", and now that the trim's DELETE is destructive, a
+// silent fall to 30 days would erase exactly what the operator asked to
+// keep. A century of horizon is keep-everything in practice.
+const MAX_EVENT_AGE_DAYS = 36_500
+
 // Oldest event time (ms) still accepted at ingest. Shared by the listRecords
-// backfill, the firehose replay, and the store's age-based trim, so no path
-// can admit (or keep) events another would reject. A zero or negative
-// override is a misconfiguration (it would reject every event that has
-// already started), so it falls back to the default rather than emptying
-// the index.
+// backfill, the firehose replay, and the store's age-based trim (both legs),
+// so no path can admit (or keep) events another would reject. A zero or
+// negative override is a misconfiguration (it would reject every event that
+// has already started), so it falls back to the default rather than
+// emptying the index; an oversized one clamps (see MAX_EVENT_AGE_DAYS).
 export function ingestCutoffMs(
   nowMs: number,
   raw: string | undefined = process.env.EVENT_MAX_AGE_DAYS,
 ): number {
   const days = envNumber(raw, DEFAULT_EVENT_MAX_AGE_DAYS)
-  return nowMs - (days > 0 ? days : DEFAULT_EVENT_MAX_AGE_DAYS) * DAY_MS
+  const positive = days > 0 ? days : DEFAULT_EVENT_MAX_AGE_DAYS
+  return nowMs - Math.min(positive, MAX_EVENT_AGE_DAYS) * DAY_MS
 }
 
 type EventTimes = Pick<VenueEvent, 'createdAt' | 'startsAt' | 'endsAt'>

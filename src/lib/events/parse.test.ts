@@ -73,6 +73,18 @@ describe('ingestCutoffMs', () => {
     // started — a misconfiguration, not a meaningful horizon.
     expect(ingestCutoffMs(NOW, '0')).toBe(NOW - 30 * DAY)
   })
+
+  it('clamps oversized overrides instead of shrinking the horizon', () => {
+    // A day count pasted in milliseconds would push the cutoff outside JS
+    // Date's range, where the SQL legs' toISOString cast throws — the trim
+    // and every pg read would fail on each sweep until someone fixed the
+    // env. Clamped to a century, NOT defaulted: an oversized value means
+    // "keep more", and now that the trim physically deletes, falling back
+    // to 30 days would erase exactly what the operator asked to keep.
+    expect(ingestCutoffMs(NOW, '2592000000')).toBe(NOW - 36_500 * DAY)
+    // A deliberate keep-everything setting inside Date range clamps too.
+    expect(ingestCutoffMs(NOW, '40000')).toBe(NOW - 36_500 * DAY)
+  })
 })
 
 describe('eventTimeMs', () => {

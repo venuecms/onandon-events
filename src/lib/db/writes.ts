@@ -22,6 +22,7 @@ import {
   tokenize,
   tokensOf,
 } from '#/lib/events/text'
+import { orderTsSql } from './migrations'
 import type { DbConn } from './migrations'
 import type { ExtrasTarget } from '#/lib/events/parse'
 import type { RepoState } from '#/lib/events/store'
@@ -397,6 +398,24 @@ export async function pgDeleteExtras(
   await refreshJoinedSearch(db, target)
 }
 
+// The sidecar-ownership guard, spelled once (the joinedSearchSql precedent):
+// a (did, rkey) sidecar is reclaimable only while no event row in ANY
+// collection still holds the pair — `survives` narrows which rows count as
+// holders (pgTrimEvents passes its horizon predicate, so the rows its own
+// CTE is deleting don't). Correlated to the target alias `x`, so both
+// writers interpolate it unchanged. The extras key has moved once already
+// (VEN-847); two hand-written copies of this rule drifting apart is how a
+// live twin silently loses its artists — or strands a sidecar forever.
+// The probe reaches events by (did, rkey), which no index serves beyond the
+// PK's did prefix — deliberate: the scan is bounded by one repo's events (a
+// repo is one account), too small to earn an index every write maintains.
+function noSurvivingTwinSql(survives = 'true'): string {
+  return `not exists (
+    select 1 from events e
+    where e.did = x.did and e.rkey = x.rkey and ${survives}
+  )`
+}
+
 // Delete one event row; the sidecar goes with it only when no twin in another
 // collection still references the (did, rkey) — the same guard the redis
 // delete runs, because a rewrite cannot be counted on to heal a premature
@@ -418,12 +437,102 @@ export async function pgDeleteEvent(db: DbConn, uri: string): Promise<void> {
   const id = parseAtUri(uri)
   if (!id) return
   await db.query(
-    `delete from event_extras
-     where did = $1 and rkey = $2
-       and not exists (
-         select 1 from events e where e.did = $1 and e.rkey = $2
-       )`,
+    `delete from event_extras x
+     where x.did = $1 and x.rkey = $2
+       and ${noSurvivingTwinSql()}`,
     [id.did, id.rkey],
+  )
+}
+
+// Retention (VEN-972 stage 4): the Postgres half of trimStore is one DELETE
+// on the ingest horizon. orderTsSql is the same clock the redis trim evicts
+// by (eventTimeMs) and every pg reader's horizonClause filters by, so the
+// store's three horizon enforcers cannot disagree. Everything else the redis
+// trim does has no job here: no capacity pass or rev invalidation (Postgres
+// has no memory ceiling, so no in-horizon event is ever evicted out from
+// under a repo's rev), no rescore of stale scores (the clause reads the
+// columns, not a cached score), and no index bookkeeping (the indexes are on
+// the deleted rows). Idempotent, and re-run every sweep with a fresh cutoff,
+// so a failed run heals on the next one. One unbatched statement is safe at
+// this store's scale by construction: the horizon bounds the whole table to
+// ~a month of events, so even the worst backlog (a long pg outage, a
+// shrunk EVENT_MAX_AGE_DAYS) is a one-table sweep, far inside the client's
+// 10s query budget.
+//
+// The sidecar reclaim is scoped to the rows this DELETE killed — the
+// pgDeleteEvent rule, not a global orphan sweep: a sidecar that arrived
+// ahead of its event (a normal replay state) must survive the trim, because
+// the cursor has already passed it and the repo's rev-skip means no later
+// walk is guaranteed to re-credit it.
+//
+// One statement, unlike pgDeleteEvent's two. The snapshot problem is the
+// same — a data-modifying CTE's outer query reads the statement-start
+// snapshot, where every row the CTE deleted still exists, so pgDeleteEvent's
+// plain not-exists guard would never pass — but the trim's predicate is
+// total (the coalesce bottoms out at 'epoch', never null), so every row in
+// the snapshot is strictly behind the cutoff (deleted) or at/after it
+// (survivor), and the guard inverts: "no twin at or after the cutoff" IS "no
+// surviving twin". That inversion is what buys atomicity: the reclaim is
+// dead-pair-scoped, so if a separate extras statement died after the events
+// DELETE committed (the pool autocommits each statement), no later sweep's
+// DELETE would return those pairs again — the stranded sidecars would sit
+// until the age sweep below reached them, a full horizon window in which pg
+// extras diverge from redis's prompt same-MULTI reclaim and read as mirror
+// losses to any parity check. One statement keeps the two stores' extras in
+// lockstep.
+// The snapshot reasoning additionally leans on the ingest lease: the only
+// writers that touch the time columns (event upserts) run inside the same
+// lease as the trim, so no mid-statement update can promote a twin the
+// guard's snapshot read as aged (out-of-lease writers — cid, presence —
+// never move an event across the horizon). The lease can lapse (forceReplay
+// proceeds leaseless when redis cannot answer the SET NX), and a racing
+// walk could then lose a shared sidecar to this statement — but that same
+// walk upserts the pair's extras right beside its events, re-creating the
+// row it lost the race for.
+//
+// The second statement is the sidecar horizon: extras records carry no
+// dates, so no ingest gate bounds them, and a sidecar whose event never
+// qualified for the store (an archive publishing artists for shows the
+// horizon rejects) is in neither the dead set nor pgDeleteEvent's path —
+// without an age bound the extras table grows monotonically forever.
+// updated_at is the clock: every upsert refreshes it, so "older than the
+// horizon AND no event holds the pair" can only describe a sidecar whose
+// event has not existed for a full horizon window — far past the
+// minutes-scale pre-arrival correlation this reclaim must spare. A
+// same-repo late event cannot lose by this: it only appears via a repo
+// change whose walk re-upserts that repo's extras alongside it. The one
+// accepted loss is the cross-repo shape (repo A's extras targeting repo
+// B's event, which the backfill deliberately passes through): if B stays
+// unwalked for a full horizon window, the sweep takes A's sidecar and B's
+// own walk cannot re-create it — a chain rare enough (discovery walks
+// every known repo on its cadence) to trade against the alternative, a
+// table nothing bounds. It also backstops pgDeleteEvent's documented crash
+// window (an orphan left between its two statements ages into this sweep).
+// Statement-split from the CTE on purpose: it is globally idempotent (its
+// candidates re-qualify every sweep), so unlike the dead-pair reclaim it
+// needs no atomicity with the events DELETE.
+export async function pgTrimEvents(
+  db: DbConn,
+  cutoffMs: number,
+): Promise<void> {
+  const cutoff = new Date(cutoffMs).toISOString()
+  await db.query(
+    `with dead as (
+       delete from events e
+       where ${orderTsSql('e')} < $1::timestamptz
+       returning e.did, e.rkey
+     )
+     delete from event_extras x
+     using dead d
+     where x.did = d.did and x.rkey = d.rkey
+       and ${noSurvivingTwinSql(`${orderTsSql('e')} >= $1::timestamptz`)}`,
+    [cutoff],
+  )
+  await db.query(
+    `delete from event_extras x
+     where x.updated_at < $1::timestamptz
+       and ${noSurvivingTwinSql()}`,
+    [cutoff],
   )
 }
 

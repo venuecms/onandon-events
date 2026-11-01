@@ -1,9 +1,13 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestEvent } from '#/test/event'
-import { clearDbSeam, installDbSeam, pgliteDb } from '#/test/pglite'
+import {
+  clearDbSeam,
+  injectFailingDb,
+  installDbSeam,
+  pgliteDb,
+} from '#/test/pglite'
 import { clearServingSeams, freshStore } from '#/test/store-seams'
-import { DB_SEAM_KEY } from '#/lib/db/client'
 import { runMigrations } from '#/lib/db/migrations'
 import { pgUpsertEvents } from '#/lib/db/writes'
 import type * as StoreModule from './store'
@@ -93,13 +97,7 @@ describe('with a database configured', () => {
   })
 
   it('a pg read failure propagates — no silent redis answer', async () => {
-    const failing: DbClient = {
-      query: async () => {
-        throw new Error('boom')
-      },
-    }
-    const g = globalThis as Record<string, unknown>
-    g[DB_SEAM_KEY] = failing
+    injectFailingDb('boom')
     await expect(store.loadAllEvents()).rejects.toThrow('boom')
   })
 

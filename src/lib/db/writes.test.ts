@@ -14,6 +14,7 @@ import {
   pgSetMeta,
   pgSetRepoState,
   pgSetVenuePresence,
+  pgTrimEvents,
   pgUpsertEvents,
   pgUpsertExtras,
 } from './writes'
@@ -394,6 +395,137 @@ describe('pgDeleteEvent', () => {
     await pgDeleteEvent(db, uriOf('rk1'))
     const { rows } = await db.query(`select 1 from event_extras`)
     expect(rows).toEqual([])
+  })
+})
+
+describe('pgTrimEvents', () => {
+  // Fixed horizon, so each fixture's side of it is legible in its dates.
+  const CUTOFF = Date.parse('2026-10-02T00:00:00.000Z')
+
+  async function remainingUris(): Promise<string[]> {
+    const { rows } = await db.query<{ uri: string }>(
+      `select uri from events order by uri`,
+    )
+    return rows.map((r) => r.uri)
+  }
+
+  async function remainingExtras(): Promise<string[]> {
+    const { rows } = await db.query<{ rkey: string }>(
+      `select rkey from event_extras order by rkey`,
+    )
+    return rows.map((r) => r.rkey)
+  }
+
+  it('deletes exactly the rows behind the horizon, on the orderScore clock', async () => {
+    await pgUpsertEvents(db, [
+      makeEvent({ rkey: 'aged', startsAt: '2026-09-01T20:00:00.000Z' }),
+      makeEvent({ rkey: 'live', startsAt: '2026-11-05T20:00:00.000Z' }),
+      // greatest(ends_at, starts_at): a long event that started before the
+      // cutoff but is still running stays — the clock the redis trim and
+      // every pg reader's horizonClause share.
+      makeEvent({
+        rkey: 'running',
+        startsAt: '2026-09-01T20:00:00.000Z',
+        endsAt: '2026-11-10T00:00:00.000Z',
+      }),
+      // Undated events age by createdAt…
+      makeEvent({
+        rkey: 'undated-aged',
+        startsAt: undefined,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }),
+      makeEvent({
+        rkey: 'undated-live',
+        startsAt: undefined,
+        createdAt: '2026-10-20T00:00:00.000Z',
+      }),
+      // …and a row with no parseable time at all scores the epoch (oldest),
+      // matching orderScore's 0 — behind any real horizon.
+      makeEvent({ rkey: 'timeless', startsAt: undefined, createdAt: 'junk' }),
+    ])
+    await pgTrimEvents(db, CUTOFF)
+    expect(await remainingUris()).toEqual(
+      [uriOf('live'), uriOf('running'), uriOf('undated-live')].sort(),
+    )
+  })
+
+  it('reclaims dead rows’ sidecars, sparing shared and pre-arrival ones', async () => {
+    const twin = 'events.smokesignal.calendar.event'
+    await pgUpsertEvents(db, [
+      makeEvent({ rkey: 'aged', startsAt: '2026-09-01T20:00:00.000Z' }),
+      makeEvent({ rkey: 'shared', startsAt: '2026-09-01T20:00:00.000Z' }),
+      // A live twin in another collection keeps the shared sidecar — the
+      // same guard pgDeleteEvent runs.
+      makeEvent({
+        rkey: 'shared',
+        uri: uriOf('shared', twin),
+        startsAt: '2026-11-05T20:00:00.000Z',
+      }),
+    ])
+    await pgUpsertExtras(db, { did: DID, rkey: 'aged' }, [
+      { name: 'Kali Malone', order: 0 },
+    ])
+    await pgUpsertExtras(db, { did: DID, rkey: 'shared' }, [
+      { name: 'Ellen Arkbro', order: 0 },
+    ])
+    // A sidecar that arrived ahead of its event (normal replay state) is not
+    // the trim's to reclaim: the cursor has passed it, and the repo's
+    // rev-skip means no later walk is guaranteed to re-credit it.
+    await pgUpsertExtras(db, { did: DID, rkey: 'early' }, [
+      { name: 'Caterina Barbieri', order: 0 },
+    ])
+    await pgTrimEvents(db, CUTOFF)
+    expect(await remainingExtras()).toEqual(['early', 'shared'])
+  })
+
+  it('ages out sidecars that never found an event, sparing fresh and held ones', async () => {
+    // Extras records carry no dates, so only this sweep bounds them: a
+    // sidecar with no event row ages out once updated_at falls behind the
+    // horizon, while a fresh pre-arrival orphan and a sidecar whose event
+    // still exists stay — however old — because every upsert refreshes
+    // updated_at and the event-held case is not an orphan at all.
+    await pgUpsertExtras(db, { did: DID, rkey: 'fresh-orphan' }, [
+      { name: 'Kali Malone', order: 0 },
+    ])
+    await pgUpsertExtras(db, { did: DID, rkey: 'stale-orphan' }, [
+      { name: 'Ellen Arkbro', order: 0 },
+    ])
+    await pgUpsertEvents(db, [
+      makeEvent({ rkey: 'held', startsAt: '2026-11-05T20:00:00.000Z' }),
+    ])
+    await pgUpsertExtras(db, { did: DID, rkey: 'held' }, [
+      { name: 'Caterina Barbieri', order: 0 },
+    ])
+    await db.query(
+      `update event_extras set updated_at = '2026-09-01T00:00:00.000Z'
+       where rkey in ('stale-orphan', 'held')`,
+    )
+    await pgTrimEvents(db, CUTOFF)
+    expect(await remainingExtras()).toEqual(['fresh-orphan', 'held'])
+  })
+
+  it('touches no repo state or presence — no rev invalidation', async () => {
+    await pgSetRepoState(db, DID, { pds: 'https://pds.example', rev: '3lzrev' })
+    await pgSetVenuePresence(db, DID, '{"name":"Atonal"}')
+    await pgUpsertEvents(db, [
+      makeEvent({ rkey: 'aged', startsAt: '2026-09-01T20:00:00.000Z' }),
+    ])
+    await pgTrimEvents(db, CUTOFF)
+    expect(await remainingUris()).toEqual([])
+    const repo = (await db.query(`select rev from repo_state`)).rows
+    expect(repo).toEqual([{ rev: '3lzrev' }])
+    const presence = (await db.query(`select 1 from venue_presence`)).rows
+    expect(presence).toHaveLength(1)
+  })
+
+  it('is a no-op on an empty or already-trimmed store', async () => {
+    await pgTrimEvents(db, CUTOFF)
+    await pgUpsertEvents(db, [
+      makeEvent({ rkey: 'live', startsAt: '2026-11-05T20:00:00.000Z' }),
+    ])
+    await pgTrimEvents(db, CUTOFF)
+    await pgTrimEvents(db, CUTOFF)
+    expect(await remainingUris()).toEqual([uriOf('live')])
   })
 })
 

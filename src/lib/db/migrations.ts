@@ -44,6 +44,26 @@ export type Migration = {
 // Arbitrary but fixed app-wide key for the migration advisory lock.
 export const MIGRATION_LOCK_KEY = 972_0001
 
+// The by-time clock of the event store — the SQL twin of orderScore/
+// eventTimeMs in src/lib/events: the later of ends/starts (so a running
+// long event stays live), falling back to createdAt for undated records,
+// and to the epoch (orderScore's 0, "oldest") when nothing parses. Defined
+// beside the schema because it is the store's one horizon clock: the
+// serving-horizon reads (db/reads.ts) and the retention DELETE
+// (db/writes.ts) both build on it, and two hand-copied variants drifting
+// apart would age events out of reads and storage on different clocks.
+//
+// Deliberately NOT indexed: the retention DELETE's scan is over a table the
+// horizon itself bounds (~a month of events, milliseconds once per sweep),
+// and horizonClause keeps nearly every row precisely because the trim
+// deleted the rest, so the planner would never pick the index for reads
+// (ordering is on SORT_TS, a different expression). An expression index
+// would tax every upsert and break HOT updates on ends_at/created_at for a
+// structure nothing scans — measure first.
+export function orderTsSql(ref: string): string {
+  return `coalesce(greatest(${ref}.ends_at, ${ref}.starts_at), ${ref}.created_at, 'epoch'::timestamptz)`
+}
+
 export const MIGRATIONS: Migration[] = [
   {
     id: 1,

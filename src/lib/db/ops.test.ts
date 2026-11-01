@@ -188,7 +188,10 @@ describe('dropHandler', () => {
     expect(dry.status).toBe(200)
     expect(dry.headers.get('cache-control')).toBe('no-store')
     expect(((await dry.json()) as DropOutcome).kind).toBe('dry-run')
-    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), false)
+    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), {
+      confirm: false,
+      force: false,
+    })
 
     const confirmedGet = await handler(
       get('https://x/api/store/drop?confirm=drop', auth),
@@ -197,16 +200,91 @@ describe('dropHandler', () => {
     expect(drop).toHaveBeenCalledOnce()
   })
 
+  it('force=unsafe rides through to the drop, exactly spelled, on GET and POST alike', async () => {
+    const drop = vi.fn(async () => dryRun)
+    const handler = dropHandler({ drop, token: () => 's3cret' })
+    const auth = { authorization: 'Bearer s3cret' }
+
+    await handler(get('https://x/api/store/drop?force=unsafe', auth))
+    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), {
+      confirm: false,
+      force: true,
+    })
+
+    // A guessed spelling must not waive the gate.
+    await handler(post('https://x/api/store/drop?confirm=drop&force=1', auth))
+    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), {
+      confirm: true,
+      force: false,
+    })
+
+    await handler(
+      post('https://x/api/store/drop?confirm=drop&force=unsafe', auth),
+    )
+    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), {
+      confirm: true,
+      force: true,
+    })
+  })
+
+  it('a forced dry-run against an unsafe gate answers 409 with the plan in the body', async () => {
+    const handler = dropHandler({
+      drop: async () => ({
+        kind: 'dry-run',
+        report: fakeReport(false),
+        plan,
+      }),
+      token: () => 's3cret',
+    })
+    const res = await handler(
+      get('https://x/api/store/drop?force=unsafe', {
+        authorization: 'Bearer s3cret',
+      }),
+    )
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as DropOutcome
+    expect(body.kind).toBe('dry-run')
+    if (body.kind !== 'dry-run') return
+    expect(body.plan.events).toBe(3)
+  })
+
+  it('a forced drop answers 200 and its log records what was abandoned', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const handler = dropHandler({
+      drop: async () => ({
+        kind: 'dropped',
+        report: fakeReport(false),
+        plan,
+        deleted: { keys: 4, orderMembers: 3, presenceFields: 1 },
+      }),
+      token: () => 's3cret',
+    })
+    const res = await handler(
+      post('https://x/api/store/drop?confirm=drop&force=unsafe', {
+        authorization: 'Bearer s3cret',
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(logSpy).toHaveBeenCalledWith(
+      '[store/drop] dropped event keyspace',
+      expect.objectContaining({
+        forced: true,
+        abandoned: expect.objectContaining({ events: 0 }),
+      }),
+    )
+  })
+
   it('executes only on POST with confirm=drop spelled out', async () => {
-    const drop = vi.fn(async (_nowMs: number, confirm: boolean) =>
-      confirm
-        ? ({
-            kind: 'dropped',
-            report: fakeReport(true),
-            plan,
-            deleted: { keys: 4, orderMembers: 3, presenceFields: 1 },
-          } satisfies DropOutcome)
-        : dryRun,
+    const drop = vi.fn(
+      async (_nowMs: number, opts: { confirm: boolean; force: boolean }) =>
+        opts.confirm
+          ? ({
+              kind: 'dropped',
+              report: fakeReport(true),
+              plan,
+              deleted: { keys: 4, orderMembers: 3, presenceFields: 1 },
+            } satisfies DropOutcome)
+          : dryRun,
     )
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     const handler = dropHandler({ drop, token: () => 's3cret' })
@@ -214,20 +292,29 @@ describe('dropHandler', () => {
 
     const unconfirmed = await handler(post('https://x/api/store/drop', auth))
     expect(((await unconfirmed.json()) as DropOutcome).kind).toBe('dry-run')
-    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), false)
+    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), {
+      confirm: false,
+      force: false,
+    })
 
     const typo = await handler(
       post('https://x/api/store/drop?confirm=yes', auth),
     )
     expect(((await typo.json()) as DropOutcome).kind).toBe('dry-run')
-    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), false)
+    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), {
+      confirm: false,
+      force: false,
+    })
 
     const real = await handler(
       post('https://x/api/store/drop?confirm=drop', auth),
     )
     expect(real.status).toBe(200)
     expect(((await real.json()) as DropOutcome).kind).toBe('dropped')
-    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), true)
+    expect(drop).toHaveBeenLastCalledWith(expect.any(Number), {
+      confirm: true,
+      force: false,
+    })
     // The deletion leaves a success-side record; the response body may
     // never be read.
     expect(logSpy).toHaveBeenCalled()

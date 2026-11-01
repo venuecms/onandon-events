@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { BOTTOM_NAV } from '#/lib/nav/items'
 
 // VEN-975: For You is the landing page and the first tab in the nav. It used
 // to be a tab beside All Events, reached from `/` by an SSR-only redirect that
@@ -323,29 +324,39 @@ describe('the landing page', () => {
   })
 })
 
-// The nav row inside the header's <nav>, in document order.
-function headerNavLinks(): Array<{ to: string; label: string }> {
-  const source = read('components', 'site-header.tsx')
-  const nav = source.slice(source.indexOf('<nav'), source.indexOf('</nav>'))
-  return [
-    ...nav.matchAll(/to="([^"]+)"[\s\S]*?>\s*([A-Za-z][A-Za-z ]*?)\s*</g),
-  ].map(([, to, label]) => ({ to, label }))
-}
-
 describe('the header nav', () => {
-  it('lists For You first', () => {
-    expect(headerNavLinks()).toEqual([
-      { to: '/', label: 'For You' },
-      { to: '/events', label: 'All Events' },
-      { to: '/map', label: 'Map' },
-    ])
+  // Order and membership moved into the model both rows read (VEN-990), and
+  // nav/items.test.ts owns those claims. What source-reading is still good for
+  // is that each row actually renders *from* the model — a row that went back
+  // to hand-written links would pass every assertion over there while drifting
+  // from the other row.
+  it('is rendered from the shared nav model', () => {
+    expect(read('components', 'site-header.tsx')).toContain('HEADER_NAV.map(')
+    expect(read('components', 'mobile-nav.tsx')).toContain('BOTTOM_NAV.map(')
+  })
+
+  it('hands both model flags to every row it renders', () => {
+    // A derived `carriesSearch` only buys anything if the row passes it on:
+    // a dropped prop resets the filters on every All Events↔Map switch and
+    // breaks nothing a type or a unit test can see. Same for the derived
+    // activeOptions, without which a filtered listing lights no tab at all.
+    for (const file of ['site-header.tsx', 'mobile-nav.tsx']) {
+      const source = read('components', file)
+      expect(source).toContain(
+        'search={item.carriesSearch ? toEventFilters : undefined}',
+      )
+      expect(source).toContain('activeOptions={item.activeOptions}')
+    }
   })
 
   it('still sends the bottom nav and the search alias to the filtered feed', () => {
     // Two paths that used to point at `/` for the All Events feed; pointing
-    // them at For You would strand the filters each one carries (the bottom
-    // nav's own Events tab, and the geo/search links /search exists for).
-    expect(read('components', 'mobile-nav.tsx')).toContain('to="/events"')
+    // them at For You would strand the filters each one carries. The bottom
+    // nav's Events tab became Search when For You took the first slot
+    // (VEN-990), but it is still the phone's way to the listing and still
+    // goes there directly — and /search stays an alias for the geo/search
+    // links already out there.
+    expect(BOTTOM_NAV.map((item) => item.to)).toContain('/events')
     expect(read('routes', 'search.tsx')).toMatch(
       /redirect\(\{\s*to: '\/events'/,
     )

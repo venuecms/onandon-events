@@ -1,7 +1,20 @@
+import { useState } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { Button } from '#/components/ui/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '#/components/ui/popover'
+import {
+  accountDisplayName,
+  accountInitial,
+  accountLabel,
+} from '#/lib/auth/display'
 import { logout } from '#/lib/auth/functions'
+import { toEventFilters } from '#/lib/events/filter'
+import { HEADER_NAV } from '#/lib/nav/items'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
 import type { SessionUser } from '#/lib/auth/app-session'
 
@@ -10,15 +23,24 @@ import type { SessionUser } from '#/lib/auth/app-session'
 // render as muted placeholders instead of dead links.
 const UPCOMING_TABS = ['Saved'] as const
 
-// whitespace-nowrap: the nav is a min-w-0 flex row inside a fixed-height
-// header, and three tabs on a narrow phone would otherwise wrap mid-label.
 const TAB_CLASS =
   'whitespace-nowrap font-medium text-muted-foreground transition hover:text-foreground'
 const TAB_ACTIVE_CLASS =
   'font-medium text-foreground underline decoration-2 underline-offset-8'
 
+// The account control is the avatar alone on a phone (VEN-990) — the name and
+// handle would crowd out the brand word. Handle and sign-out live in the
+// popover at every width rather than in a second mobile-only layout, so there
+// is one way out of the session to keep working.
 function AccountMenu({ user }: { user: SessionUser }) {
   const router = useRouter()
+  // Keyed by URL, not a bare boolean: a profile change swaps the avatar
+  // while this stays mounted, and the new one deserves its own chance. It
+  // does not retry the same URL — the header never unmounts, so a blip keeps
+  // the initial until the next document load. Accepted: the fallback is the
+  // same working, labelled control, and re-requesting an image that just
+  // failed would flicker it for everyone to fix a transient case.
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
 
   async function handleSignOut() {
     try {
@@ -39,30 +61,75 @@ function AccountMenu({ user }: { user: SessionUser }) {
     }
   }
 
+  const label = accountLabel(user)
+  const name = accountDisplayName(user)
+  // The exact value the render compares against — `img.src` is resolved to
+  // an absolute URL, so recording that instead could never match.
+  const url = user.avatarUrl
+
   return (
-    <div className="flex items-center gap-2">
-      <span className="flex items-center gap-2 text-sm" title={user.did}>
-        {user.avatarUrl ? (
-          <img
-            src={user.avatarUrl}
-            alt=""
-            className="size-6 rounded-full object-cover"
-          />
-        ) : null}
-        <span className="hidden font-medium sm:inline">
-          {user.displayName ?? user.handle}
-        </span>
-        <span className="text-muted-foreground">@{user.handle}</span>
-      </span>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={handleSignOut}
-        aria-label="Sign out"
+    <Popover>
+      <PopoverTrigger
+        className="flex items-center gap-2 rounded-full text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        // Leads with the visible label, so the accessible name contains what
+        // a viewer reads at sm and up (WCAG 2.5.3) — speech control can say
+        // it. Below sm nothing is written, and this is the control's name.
+        aria-label={`${label}, account menu`}
       >
-        <LogOut className="size-4" aria-hidden />
-      </Button>
-    </div>
+        {/* The initial is not just the no-avatar case: below sm this image is
+            the whole control, so a stale blob URL would otherwise leave a
+            blank ring as the only route to Sign out. The ref matters as much
+            as onError — this header is server-rendered, so a dead URL has
+            already failed by the time React attaches a listener, and React
+            does not replay the event. A finished load with no intrinsic
+            width is that failure. */}
+        {url && url !== failedAvatarUrl ? (
+          <img
+            src={url}
+            alt=""
+            ref={(node) => {
+              if (node?.complete && node.naturalWidth === 0) {
+                setFailedAvatarUrl(url)
+              }
+            }}
+            onError={() => setFailedAvatarUrl(url)}
+            className="size-8 rounded-full object-cover ring-1 ring-border"
+          />
+        ) : (
+          <span
+            aria-hidden
+            className="flex size-8 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground ring-1 ring-border"
+          >
+            {accountInitial(user)}
+          </span>
+        )}
+        <span className="hidden max-w-[12rem] truncate font-medium sm:inline">
+          {label}
+        </span>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-56 p-2">
+        <div className="px-2 py-1.5">
+          {/* Only when it says something the handle below doesn't: without a
+              display name accountLabel *is* the handle. */}
+          {name ? <p className="truncate text-sm font-medium">{name}</p> : null}
+          <p
+            className="truncate text-xs text-muted-foreground"
+            title={user.did}
+          >
+            @{user.handle}
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start"
+          onClick={handleSignOut}
+        >
+          <LogOut className="size-4" aria-hidden />
+          Sign out
+        </Button>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -82,39 +149,26 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
         >
           atoll.events
         </Link>
-        <nav className="flex min-w-0 items-center gap-5 text-sm sm:gap-6">
-          {/* For You leads: it is the landing page, so the first tab is also
-              where the brand word goes (VEN-975). All Events and Map read the
-              same filter params, so switching between those two carries the
-              current search across rather than silently resetting it — For You
-              takes none. */}
-          <Link
-            to="/"
-            className={TAB_CLASS}
-            activeProps={{ className: TAB_ACTIVE_CLASS }}
-          >
-            For You
-          </Link>
-          <Link
-            to="/events"
-            search={true}
-            className={TAB_CLASS}
-            activeProps={{ className: TAB_ACTIVE_CLASS }}
-          >
-            All Events
-          </Link>
-          <Link
-            to="/map"
-            search={true}
-            className={TAB_CLASS}
-            activeProps={{ className: TAB_ACTIVE_CLASS }}
-          >
-            Map
-          </Link>
+        {/* Below lg the bottom tab bar is the nav, so this row hides rather
+            than competing with it for a phone's width (VEN-990). The two rows
+            read the same model in #/lib/nav/items. */}
+        <nav className="hidden min-w-0 items-center gap-6 text-sm lg:flex">
+          {HEADER_NAV.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              search={item.carriesSearch ? toEventFilters : undefined}
+              activeOptions={item.activeOptions}
+              className={TAB_CLASS}
+              activeProps={{ className: TAB_ACTIVE_CLASS }}
+            >
+              {item.label}
+            </Link>
+          ))}
           {UPCOMING_TABS.map((label) => (
             <span
               key={label}
-              className="hidden cursor-default text-muted-foreground/60 sm:inline"
+              className="cursor-default text-muted-foreground/60"
               title="Coming soon"
             >
               {label}

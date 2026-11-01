@@ -3,8 +3,7 @@ import { isObject } from '#/lib/utils'
 import { paginateXrpc, timedFetch } from './backfill'
 import type { FetchLike, WalkLimits } from './backfill'
 import { envNumber, eventCollections } from './parse'
-import { addKnownRepos, getMeta, setServingMeta } from './store'
-import type { setMeta } from './store'
+import { addKnownRepos, getMeta, setMeta } from './store'
 import { VENUE_PROFILE_COLLECTION } from '#/lib/venues/types'
 
 // Network-wide repo discovery. The relay indexes which repos hold records of a
@@ -145,11 +144,13 @@ export async function discoverReposIfDue(
   deps: DiscoveryCadenceDeps = {},
 ): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
-  // Serving-store-only: the cadence stamp is redis-pipeline scheduling state,
-  // and stamping must not depend on Postgres being up — an unstamped run
-  // repeats the full relay walk on every trigger for the outage's length,
-  // the exact amplification this gate exists to prevent.
-  const writeMeta = deps.setMetaFn ?? setServingMeta
+  // Through setMeta, so the stamp lands in the store readMeta consults —
+  // split halves would repeat the full relay walk on every trigger, the
+  // exact amplification this gate exists to prevent. That couples stamping
+  // to the serving store being writable, which is the right coupling: the
+  // sweep's output (addKnownRepos) propagates the same store's failures, so
+  // a run that could not persist its DIDs retries next trigger either way.
+  const writeMeta = deps.setMetaFn ?? setMeta
   const nowMs = deps.nowMs ?? Date.now()
   const intervalMs = deps.intervalMs ?? DISCOVERY_INTERVAL_MS
 

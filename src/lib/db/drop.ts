@@ -63,6 +63,9 @@ export type DropDeleted = {
   presenceFields: number
 }
 
+// Whether a run proceeded past an UNSAFE verdict is readable off the report
+// every outcome already carries (`!report.safeToCutOver` on a non-refused
+// kind) — deliberately not a second field, so the two can never disagree.
 export type DropOutcome =
   | { kind: 'refused'; report: ParityReport }
   | { kind: 'dry-run'; report: ParityReport; plan: DropPlan }
@@ -79,6 +82,19 @@ export type DropOptions = {
   nowMs: number
   // false = dry-run: verify, plan, delete nothing.
   confirm: boolean
+  // Waive the SAFE requirement: the gate still runs and its report still
+  // ships with the outcome, but an UNSAFE verdict no longer refuses — the
+  // operator accepts the losses (VEN-972). Force abandons every class the
+  // gate blocks on: redis-only events, extras sidecars, and venue-presence
+  // fields. Recovery is only what ingestion re-pulls — a repo re-walks when
+  // its rev moves past its last complete walk or that walk predates the
+  // current store generation, and a venue's presence re-mirrors on its next
+  // publish — so a record sitting behind a rev-skip stays gone until its
+  // repo publishes again, and one deleted at (or gone with) its source is
+  // gone for good. One floor survives force: an events table with zero rows
+  // still refuses, because that is a mis-pointed or unmigrated DATABASE_URL
+  // classifying every redis event as missing, not an accepted loss.
+  force: boolean
 }
 
 // UNLINK over DEL, chunked: the event keyspace is tens of thousands of keys,
@@ -112,20 +128,22 @@ export async function dropEventKeyspace(
     sweep,
     presenceFields,
   })
-  if (!report.safeToCutOver) return { kind: 'refused', report }
+  const waived = opts.force && report.events.pgRows > 0
+  if (!report.safeToCutOver && !waived) return { kind: 'refused', report }
+
+  const plan: DropPlan = {
+    events: sweep.buckets.get(EVENT_PREFIX)?.size ?? 0,
+    extras: sweep.buckets.get(EXTRAS_PREFIX)?.size ?? 0,
+    orderMembers: orderMembers.length,
+    presenceFields: presenceFields.length,
+  }
+  if (!opts.confirm) return { kind: 'dry-run', report, plan }
 
   const eventKeys = [...(sweep.buckets.get(EVENT_PREFIX) ?? [])].map(eventKey)
   const extrasKeys = [...(sweep.buckets.get(EXTRAS_PREFIX) ?? [])].map(
     extrasKeyOfId,
   )
   const keys = [...eventKeys, ...extrasKeys]
-  const plan: DropPlan = {
-    events: eventKeys.length,
-    extras: extrasKeys.length,
-    orderMembers: orderMembers.length,
-    presenceFields: presenceFields.length,
-  }
-  if (!opts.confirm) return { kind: 'dry-run', report, plan }
 
   const deleted: DropDeleted = { keys: 0, orderMembers: 0, presenceFields: 0 }
   for (let start = 0; start < keys.length; start += DELETE_CHUNK) {

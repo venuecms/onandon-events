@@ -20,7 +20,7 @@ import { compareEventsForFeed, paginateEvents } from './page'
 import {
   acquireIngestLease,
   addKnownRepo,
-  redisCountEvents,
+  countEvents,
   deleteEvent,
   deleteExtras,
   deletePostActivities,
@@ -38,7 +38,6 @@ import {
   releaseIngestLease,
   searchEvents,
   setMeta,
-  setServingMeta,
   setVenuePresence,
   trimStore,
   upsertEvent,
@@ -883,7 +882,7 @@ function sortForFeed(events: VenueEvent[], nowMs = Date.now()): VenueEvent[] {
 export type RefreshDeps = {
   getMetaFn?: typeof getMeta
   setMetaFn?: typeof setMeta
-  countEventsFn?: typeof redisCountEvents
+  countEventsFn?: typeof countEvents
   leaseHeldFn?: typeof isIngestLeaseHeld
   backfillFn?: (batchSize?: number, deadlineMs?: number) => Promise<void>
   nowMs?: number
@@ -917,16 +916,17 @@ export type RefreshDeps = {
 // which is how fetchForYou decides `degraded`.
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
-  // Serving-store-only, like the cron probe: the freshness stamp is
-  // scheduling state for the redis pipeline, and this await sits on a cold
-  // SSR render path with no budget wrapper — a mirrored write would charge a
-  // Postgres outage's full timeout to a user-facing first paint.
-  const writeMeta = deps.setMetaFn ?? setServingMeta
-  // The redis count, NOT the pg-serving read: this gate decides whether
-  // the store the sweep would REFILL is empty. Through pgRead, a populated
-  // pg store would stand the sweep down while redis sits empty (e.g. after
-  // a redis flush), leaving the dual-written redis leg permanently cold.
-  const count = deps.countEventsFn ?? redisCountEvents
+  // Through setMeta, like the cron probe: the freshness stamp must land in
+  // the store the staleness read above consults, or the stamp-before-sweep
+  // rate limit breaks and every stale render pays the cold sweep. Under a
+  // database that is Postgres (whose failure a pg-serving render already
+  // eats at the read step); without one it is the redis leg, as before.
+  const writeMeta = deps.setMetaFn ?? setMeta
+  // The serving count, same store as the sweep's writes: this gate decides
+  // whether the store the sweep would REFILL is empty, and the sweep fills
+  // Postgres when a database is configured, redis when not — countEvents
+  // routes identically.
+  const count = deps.countEventsFn ?? countEvents
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
   const nowMs = deps.nowMs ?? Date.now()
@@ -1032,11 +1032,11 @@ export type ForceReplayDeps = IngestDeps & {
   // batchSize slot: an unbounded, deadline-less sweep — the exact regression
   // this deadline exists to prevent.
   backfillFn?: RefreshDeps['backfillFn']
-  // Only the write probe goes through this, and it defaults to the
-  // serving-store-only writer: the probe detects the serving store refusing
-  // writes (redis at maxmemory), and probing through the mirrored setMeta
-  // would stand the whole redis pipeline down for a Postgres-only outage —
-  // the exact coupling the dual-write contract (see pgMirror) rules out.
+  // Only the write probe goes through this, and it defaults to setMeta —
+  // the SERVING store's meta writer: Postgres under a database, the redis
+  // leg without one. The probe must test the store the pipeline is about to
+  // write into; pinning it to the redis-only writer would let a Postgres
+  // outage pass preflight and burn the whole cron budget on doomed writes.
   setMetaFn?: typeof setMeta
 }
 
@@ -1059,7 +1059,7 @@ export type ForceReplayResult = {
 export async function forceReplay(
   deps: ForceReplayDeps = {},
 ): Promise<ForceReplayResult> {
-  const writeMeta = deps.setMetaFn ?? setServingMeta
+  const writeMeta = deps.setMetaFn ?? setMeta
   const trimFn = deps.trimFn ?? trimStore
   const backfillFn = deps.backfillFn ?? runBackfill
   const started = Date.now()
@@ -1075,10 +1075,10 @@ export async function forceReplay(
     ok,
     ranMs: Date.now() - started,
     cursorMs,
-    // The redis count, like ensureFresh's gate: this report describes the
-    // redis ingest pipeline, and the switched count would mask an emptied
-    // redis store behind pg's horizon count in the one log a human reads.
-    eventCount: await redisCountEvents().catch(() => 0),
+    // The serving store's count — the one log a human reads must describe
+    // the store the pipeline actually fed: Postgres under a database, the
+    // redis/memory leg without one.
+    eventCount: await countEvents().catch(() => 0),
     collections: [...COLLECTIONS, EXTRAS_COLLECTION],
     ...extra,
   })
@@ -1103,16 +1103,20 @@ export async function forceReplay(
   // Stamp the freshness window now that this run owns the pipeline, so a page
   // render doesn't pay a cold first-paint sweep underneath it (the stamp
   // otherwise only lands when the replay ends). The stamp doubles as a write
-  // probe: a store that rejects writes (redis at maxmemory) dooms every
-  // ingest leg, and without this gate the run would burn its whole function
-  // budget writing nothing — with the status JSON, the only place failures
-  // surface, killed along with it. Deletes are the one command class an OOM
-  // redis still accepts, so a failed probe runs the trim first (the
-  // pipeline's self-heal) and retries once; a store that still refuses
-  // stands down loudly and fast instead. Trade accepted: a transient blip at
-  // tick start now costs the whole tick (reported, and healed by the next
-  // */5 tick) where it used to cost nothing — a loud lost tick beats weeks
-  // of silent ones.
+  // probe of the SERVING store — setMeta propagates the Postgres leg under a
+  // database and the redis leg without one — because a serving store that
+  // rejects writes dooms every ingest leg, and without this gate the run
+  // would burn its whole function budget writing nothing, with the status
+  // JSON (the only place failures surface) killed along with it. A redis at
+  // maxmemory no longer stands the pipeline down when Postgres serves: its
+  // best-effort legs log and move on, which is what lets the walk fill the
+  // store that answers reads while the frozen keyspace awaits the drop. The
+  // preflight's self-heal stays: a failed probe runs the trim first (whose
+  // redis leg frees memory — deletes are the one command class an OOM redis
+  // still accepts) and retries once; a store that still refuses stands down
+  // loudly and fast. Trade accepted: a transient blip at tick start costs
+  // the whole tick (reported, and healed by the next */5 tick) — a loud
+  // lost tick beats weeks of silent ones.
   const probe = () => failureOf(writeMeta('lastRefreshedAt', String(started)))
   const storeFailed = await probe()
   let healed: string | undefined

@@ -38,8 +38,15 @@ export type ParityHandlerDeps = AuthDeps & {
   parity: (nowMs: number) => Promise<ParityReport>
 }
 
+// confirm/force ride an options object, not positionals: two adjacent
+// same-typed booleans on the system's one destructive operation, and a
+// transposed pair would compile cleanly while turning a forced preview into
+// a confirmed deletion.
 export type DropHandlerDeps = AuthDeps & {
-  drop: (nowMs: number, confirm: boolean) => Promise<DropOutcome>
+  drop: (
+    nowMs: number,
+    opts: { confirm: boolean; force: boolean },
+  ) => Promise<DropOutcome>
 }
 
 // Verdicts must never be cached: a replayed 200 SAFE from a browser or proxy
@@ -97,20 +104,47 @@ export function dropHandler(
     const token = deps.token()
     if (!token) return tokenUnset()
     if (!bearerAuthorized(request, token)) return unauthorized()
-    const confirmAsked =
-      new URL(request.url).searchParams.get('confirm') === 'drop'
+    const params = new URL(request.url).searchParams
+    const confirmAsked = params.get('confirm') === 'drop'
     if (confirmAsked && request.method !== 'POST') {
       return json({ error: 'a confirmed drop must be POSTed' }, 405)
     }
     const confirm = confirmAsked && request.method === 'POST'
+    // Spelled out like confirm=drop, and for the same reason: waiving the
+    // parity gate (accepting the redis-only keys as lost) must be an
+    // explicit statement, never a truthy guess. On a GET it previews the
+    // plan an unsafe gate would otherwise hide behind the refusal.
+    const force = params.get('force') === 'unsafe'
     try {
-      const outcome = await deps.drop(Date.now(), confirm)
+      const outcome = await deps.drop(Date.now(), { confirm, force })
+      const forced =
+        outcome.kind !== 'refused' && !outcome.report.safeToCutOver
       if (outcome.kind === 'dropped') {
         // The one deletion in the system gets a success-side record; the
         // response body is otherwise the only trace and nobody may read it.
-        console.log('[store/drop] dropped event keyspace', outcome.deleted)
+        // A forced run names what it abandoned — after the deletion the
+        // report's samples are the only way to answer "which events?".
+        const record: Record<string, unknown> = {
+          ...outcome.deleted,
+          forced,
+        }
+        if (forced) {
+          record.abandoned = {
+            events: outcome.report.events.missing.count,
+            extras: outcome.report.extras.missing.count,
+            presence: outcome.report.presence.redisOnly.count,
+            eventSample: outcome.report.events.missing.sample,
+          }
+        }
+        console.log('[store/drop] dropped event keyspace', record)
       }
-      return json(outcome, outcome.kind === 'refused' ? 409 : 200)
+      // The status line carries the verdict even when force waives it: a
+      // dry-run against an UNSAFE gate answers 409 with the plan in the
+      // body, so "200 = SAFE or dropped" stays true for a bookmarked URL
+      // that kept force=unsafe in it.
+      const blocked =
+        outcome.kind === 'refused' || (outcome.kind === 'dry-run' && forced)
+      return json(outcome, blocked ? 409 : 200)
     } catch (err) {
       console.error('[store/drop] failed', err)
       return json({ error: 'store drop failed' }, 500)
@@ -130,13 +164,13 @@ export function runStoreParity(nowMs: number): Promise<ParityReport> {
 
 export function runStoreDrop(
   nowMs: number,
-  confirm: boolean,
+  opts: { confirm: boolean; force: boolean },
 ): Promise<DropOutcome> {
   return withStoreEnv((redisUrl, databaseUrl) =>
     withOneShotStoreClients(
       { redisUrl, databaseUrl },
       (err) => console.error('[store/ops] redis error', err),
-      ({ redis, db }) => dropEventKeyspace({ redis, db, nowMs, confirm }),
+      ({ redis, db }) => dropEventKeyspace({ redis, db, nowMs, ...opts }),
     ),
   )
 }

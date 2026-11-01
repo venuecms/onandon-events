@@ -47,7 +47,7 @@ import { queryTokens } from '#/lib/events/text'
 import { orderTsSql } from './migrations'
 import type { DbConn } from './migrations'
 import type { FeedCursor, FeedKey } from '#/lib/events/page'
-import type { FeedPage, VenueEventsPage } from '#/lib/events/store'
+import type { FeedPage, RepoState, VenueEventsPage } from '#/lib/events/store'
 import type { EventFilters, VenueEvent } from '#/lib/events/types'
 
 // --- row hydration ---------------------------------------------------------
@@ -777,4 +777,99 @@ export async function pgGetVenuePresence(
     [key],
   )
   return rows[0]?.record ?? null
+}
+
+// --- pipeline state ---------------------------------------------------------
+// The scheduling state the ingest pipeline runs on — the replay cursor
+// (meta), repo resolution/rev stamps, sync times, and the known-repo set —
+// read from Postgres since the write-path cutover landed the writes here
+// alone. A cursor or rev read from redis would be frozen at whatever the
+// keyspace held when its writes stopped. Shapes mirror the redis readers:
+// absent rows answer exactly like absent hash fields, and the row mapping
+// narrows field-by-field the way parseRepoState does, so a null column can
+// never leak into the optional-field contract.
+
+export async function pgGetMeta(
+  db: DbConn,
+  field: string,
+): Promise<string | null> {
+  const { rows } = await db.query<{ value: string }>(
+    `select value from meta where field = $1`,
+    [field],
+  )
+  return rows[0]?.value ?? null
+}
+
+type RepoStateRow = {
+  did: string
+  pds: string | null
+  // bigint comes back as text from pg, as a number from PGlite.
+  pds_at_ms: string | number | null
+  rev: string | null
+  gen: number | null
+  presence_failed: boolean
+}
+
+function repoStateOfRow(row: RepoStateRow): RepoState {
+  const state: RepoState = {}
+  if (row.pds) state.pds = row.pds
+  const pdsAt = row.pds_at_ms === null ? NaN : Number(row.pds_at_ms)
+  if (Number.isFinite(pdsAt)) state.pdsAt = pdsAt
+  if (row.rev) state.rev = row.rev
+  if (typeof row.gen === 'number' && Number.isFinite(row.gen)) {
+    state.gen = row.gen
+  }
+  if (row.presence_failed) state.presenceFailed = true
+  return state
+}
+
+const REPO_STATE_COLUMNS = `did, pds, pds_at_ms, rev, gen, presence_failed`
+
+export async function pgGetRepoState(
+  db: DbConn,
+  did: string,
+): Promise<RepoState> {
+  const key = did.trim()
+  if (!key || hasNul(key)) return {}
+  const { rows } = await db.query<RepoStateRow>(
+    `select ${REPO_STATE_COLUMNS} from repo_state where did = $1`,
+    [key],
+  )
+  return rows[0] ? repoStateOfRow(rows[0]) : {}
+}
+
+export async function pgGetRepoStates(
+  db: DbConn,
+  dids: string[],
+): Promise<Record<string, RepoState>> {
+  const keys = cleanDids(dids)
+  if (!keys.length) return {}
+  const { rows } = await db.query<RepoStateRow>(
+    `select ${REPO_STATE_COLUMNS} from repo_state where did = any($1)`,
+    [keys],
+  )
+  const out: Record<string, RepoState> = {}
+  for (const row of rows) out[row.did] = repoStateOfRow(row)
+  return out
+}
+
+export async function pgKnownRepos(db: DbConn): Promise<string[]> {
+  const { rows } = await db.query<{ did: string }>(
+    `select did from repo_state`,
+  )
+  return rows.map((r) => r.did)
+}
+
+export async function pgRepoSyncTimes(
+  db: DbConn,
+): Promise<Record<string, number>> {
+  const { rows } = await db.query<{ did: string; synced_at_ms: string | number }>(
+    `select did, synced_at_ms from repo_state where synced_at_ms is not null`,
+  )
+  const out: Record<string, number> = {}
+  for (const row of rows) {
+    const ms = Number(row.synced_at_ms)
+    if (Number.isFinite(ms)) out[row.did] = ms
+  }
+  return out
 }

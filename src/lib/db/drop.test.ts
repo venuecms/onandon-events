@@ -67,8 +67,8 @@ function makeEvent(
   })
 }
 
-function drop(confirm: boolean) {
-  return dropEventKeyspace({ redis, db, nowMs: NOW, confirm })
+function drop(confirm: boolean, force = false) {
+  return dropEventKeyspace({ redis, db, nowMs: NOW, confirm, force })
 }
 
 // A matched event in both stores, a sidecar in both, presence in both, plus
@@ -97,6 +97,40 @@ describe('dropEventKeyspace', () => {
     const outcome = await drop(true)
     expect(outcome.kind).toBe('refused')
     expect(outcome.report.safeToCutOver).toBe(false)
+    expect(await redis.get(EVENT_PREFIX + e.uri)).not.toBeNull()
+    expect(await redis.zCard(ORDER_KEY)).toBe(1)
+  })
+
+  it('force waives an unsafe gate when pg holds rows', async () => {
+    // One matched pair keeps the wrong-database floor out of the way; the
+    // extra redis-only event is the accepted loss the waiver drops anyway.
+    const matched = await seedSafeKeyspace()
+    const gap = makeEvent('rk-gap')
+    await store.upsertEvents([gap])
+
+    const dry = await drop(false, true)
+    expect(dry.kind).toBe('dry-run')
+    if (dry.kind !== 'dry-run') return
+    expect(dry.report.safeToCutOver).toBe(false)
+    expect(dry.plan.events).toBe(2)
+    expect(await redis.get(EVENT_PREFIX + gap.uri)).not.toBeNull()
+
+    const outcome = await drop(true, true)
+    expect(outcome.kind).toBe('dropped')
+    if (outcome.kind !== 'dropped') return
+    expect(outcome.report.safeToCutOver).toBe(false)
+    expect(await redis.get(EVENT_PREFIX + gap.uri)).toBeNull()
+    expect(await redis.get(EVENT_PREFIX + matched.uri)).toBeNull()
+    expect(await redis.zCard(ORDER_KEY)).toBe(0)
+  })
+
+  it('force still refuses against an empty events table — the wrong-database floor', async () => {
+    // Everything redis-only, zero pg rows: indistinguishable from a
+    // mis-pointed DATABASE_URL, so the waiver must not apply.
+    const e = makeEvent('rk-gap')
+    await store.upsertEvents([e])
+    const outcome = await drop(true, true)
+    expect(outcome.kind).toBe('refused')
     expect(await redis.get(EVENT_PREFIX + e.uri)).not.toBeNull()
     expect(await redis.zCard(ORDER_KEY)).toBe(1)
   })

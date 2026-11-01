@@ -6,6 +6,7 @@ import {
   injectFailingDb,
   installDbSeam,
   pgliteDb,
+  withoutDbSeam,
 } from '#/test/pglite'
 import { clearServingSeams, freshStore } from '#/test/store-seams'
 import { runMigrations } from '#/lib/db/migrations'
@@ -42,9 +43,7 @@ const REDIS_EVENT = makeEvent('in-redis', 'Only In Redis')
 // pg mirror silenced so it lands in redis alone.
 async function seedDiverged(): Promise<void> {
   await pgUpsertEvents(db, [PG_EVENT])
-  clearDbSeam()
-  await store.upsertEvents([REDIS_EVENT])
-  installDbSeam(db)
+  await withoutDbSeam(db, () => store.upsertEvents([REDIS_EVENT]))
 }
 
 beforeEach(async () => {
@@ -102,9 +101,43 @@ describe('with a database configured', () => {
   })
 
   it('redisCountEvents still asks the redis store alone', async () => {
-    // ensureFresh's cold-sweep gate must keep probing the store the sweep
-    // would refill, not the serving read.
+    // The redis-specific probe keeps answering from the redis keyspace so
+    // suites (and the cutover's parity tooling) can see it directly.
     expect(await store.redisCountEvents()).toBe(1)
+  })
+})
+
+describe('pipeline state reads route to postgres too', () => {
+  // The write-path cutover: the replay cursor, rev stamps, and known-repo
+  // set all land in Postgres alone, so the readers the pipeline schedules
+  // by must answer from Postgres — a cursor read from redis would be frozen
+  // at whatever the keyspace held when writes stopped. Seed the stores
+  // apart with the same dance as the events above: redis-only via the
+  // db-less store, pg-only via a plain (now pg-serving) store write.
+  it('getMeta ignores a diverged redis value', async () => {
+    await withoutDbSeam(db, () => store.setMeta('lastReplayEnd', '111'))
+    expect(await store.getMeta('lastReplayEnd')).toBe(null)
+    await store.setMeta('lastReplayEnd', '222')
+    expect(await store.getMeta('lastReplayEnd')).toBe('222')
+  })
+
+  it('repo state, sync times, and known repos answer from postgres', async () => {
+    await withoutDbSeam(db, async () => {
+      await store.setRepoState('did:plc:stale', { rev: 'redis-only' })
+      await store.markRepoSynced('did:plc:stale', 1)
+      await store.addKnownRepos(['did:plc:stale'])
+    })
+    expect(await store.getRepoState('did:plc:stale')).toEqual({})
+    expect(await store.getRepoSyncTimes()).toEqual({})
+    expect(await store.getKnownRepos()).toEqual([])
+    await store.setRepoState('did:plc:fresh', { rev: 'pg', gen: 2 })
+    expect(await store.getRepoState('did:plc:fresh')).toEqual({
+      rev: 'pg',
+      gen: 2,
+    })
+    expect(Object.keys(await store.getRepoStates(['did:plc:fresh']))).toEqual([
+      'did:plc:fresh',
+    ])
   })
 })
 
@@ -118,5 +151,12 @@ describe('without a database', () => {
       REDIS_EVENT.uri,
     ])
     expect(await store.countEvents()).toBe(1)
+  })
+
+  it('state reads answer from the redis leg', async () => {
+    await store.setMeta('lastReplayEnd', '333')
+    expect(await store.getMeta('lastReplayEnd')).toBe('333')
+    await store.setRepoState('did:plc:local', { rev: 'r' })
+    expect(await store.getRepoState('did:plc:local')).toEqual({ rev: 'r' })
   })
 })

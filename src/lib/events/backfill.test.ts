@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   backfillDueRepos,
   backfillRepo,
@@ -11,6 +11,7 @@ import {
   selectReposToSync,
 } from './backfill'
 import type { FetchLike } from './backfill'
+import { usePgStore } from '#/test/store-fixture'
 import { STORE_GENERATION } from '#/lib/db/migrations'
 import {
   addKnownRepo,
@@ -147,11 +148,11 @@ function makeFetch(config: {
   return { fetchFn, calls }
 }
 
-beforeEach(() => {
-  delete (globalThis as Record<string, unknown>)[
-    '__venue_events_memory_store__'
-  ]
-})
+// Every assertion below reads the store back, so the suite needs the real
+// one. The horizon is widened past every fixture date rather than pinned:
+// this suite is about the walk, and the tests that *do* exercise retention
+// hand backfillRepo an explicit cutoffMs, which is the gate they mean.
+usePgStore({ maxAgeDays: 36_500 })
 
 describe('resolveDid', () => {
   it('passes a DID through unchanged without a network call', async () => {

@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  MAX_PREFIX,
-  eventPrefixes,
-  matchesQuery,
-  prefixesOf,
-  queryTokens,
-  tokenize,
-} from './text'
+import { eventTokens, matchesQuery, queryTokens, tokenize } from './text'
 import type { VenueEvent } from './types'
 
 function makeEvent(overrides: Partial<VenueEvent>): VenueEvent {
@@ -42,13 +35,6 @@ describe('tokenize', () => {
   })
 })
 
-describe('prefixesOf', () => {
-  it('yields every prefix up to the cap', () => {
-    expect(prefixesOf('abc')).toEqual(['a', 'ab', 'abc'])
-    expect(prefixesOf('x'.repeat(MAX_PREFIX + 5))).toHaveLength(MAX_PREFIX)
-  })
-})
-
 describe('queryTokens', () => {
   it('dedupes repeated tokens', () => {
     expect(queryTokens('drone Drone')).toEqual(['drone'])
@@ -78,76 +64,57 @@ describe('matchesQuery', () => {
     expect(matchesQuery(event, '   ')).toBe(true)
   })
 
-  it('handles query tokens longer than the index cap', () => {
+  it('matches a long token in full, not just its leading prefix', () => {
     const long = makeEvent({ name: 'Gesamtkunstwerk Abend' })
     expect(matchesQuery(long, 'gesamtkunstwerk')).toBe(true)
     expect(matchesQuery(long, 'gesamtkunstwerx')).toBe(false)
   })
+
+  // VEN-980: descriptions were out of this haystack only because the redis
+  // prefix index could not afford to fan them out (VEN-971), and a predicate
+  // matching more than the index could offer would have made search miss
+  // events it claimed to cover. Postgres indexes them for free, so the
+  // predicate reads them too — which does NOT make it interchangeable with
+  // the SQL haystack (see matchesQuery's note); it just stops the two from
+  // disagreeing about the field a user most often searches.
+  it('matches description prose, the one haystack both sides read', () => {
+    const e = makeEvent({
+      name: 'Berlin',
+      description: 'A long evening of improvised zithers',
+    })
+    expect(matchesQuery(e, 'zither')).toBe(true)
+    expect(matchesQuery(e, 'improv')).toBe(true)
+    expect(matchesQuery(e, 'berl')).toBe(true)
+    expect(matchesQuery(e, 'harpsichord')).toBe(false)
+  })
 })
 
-describe('eventPrefixes', () => {
-  it('covers prefixes of every searchable field', () => {
-    const e = makeEvent({
-      name: 'Berlin',
-      tags: ['drone'],
-      artists: [{ name: 'Kali', order: 0 }],
-    })
-    const p = eventPrefixes(e)
-    expect(p.has('b')).toBe(true)
-    expect(p.has('berlin')).toBe(true)
-    expect(p.has('dron')).toBe(true)
-    expect(p.has('kali')).toBe(true)
-    expect(p.has('erlin')).toBe(false)
-  })
-
-  // VEN-971: the prefix fan-out is the store's dominant memory cost, and
-  // descriptions are ~95% of it (measured: 801 entries/event with, 46
-  // without). Keeping them out is what makes the index fit.
-  it('leaves description prose out of the index', () => {
-    const e = makeEvent({
-      name: 'Berlin',
-      description: 'A long evening of improvised zithers',
-    })
-    const p = eventPrefixes(e)
-    expect(p.has('berlin')).toBe(true)
-    expect(p.has('zithers')).toBe(false)
-    expect(p.has('improvised')).toBe(false)
-  })
-
-  // The predicate and the index share one haystack on purpose. A predicate
-  // that matched more than the index could offer would make the candidate set
-  // a *subset* of the matches, which no downstream filtering can repair — the
-  // index would hand back fewer events than the search claims to cover.
-  it('does not match description-only queries, matching the index', () => {
-    const e = makeEvent({
-      name: 'Berlin',
-      description: 'A long evening of improvised zithers',
-    })
-    expect(matchesQuery(e, 'zithers')).toBe(false)
-    expect(matchesQuery(e, 'berl')).toBe(true)
-  })
-
-  it('indexes the fields a user actually types, description aside', () => {
+describe('eventTokens', () => {
+  it('covers every searchable field a user actually types', () => {
     const e = makeEvent({
       name: 'Night Shift',
-      description: 'ignored prose',
+      description: 'improvised prose',
       locations: [{ name: 'Inkonst', locality: 'Malmö' }],
       uris: [{ uri: 'https://tickets.example', name: 'Tickets' }],
       tags: ['drone'],
       artists: [{ name: 'Kali Malone', order: 0 }],
     })
-    const p = eventPrefixes(e)
+    const tokens = eventTokens(e)
     for (const token of [
       'night',
       'shift',
+      'improvised',
+      'prose',
       'inkonst',
       'malmo',
       'tickets',
       'drone',
       'malone',
     ]) {
-      expect(p.has(token)).toBe(true)
+      expect(tokens.has(token)).toBe(true)
     }
-    expect(p.has('prose')).toBe(false)
+    // Whole tokens, not prefixes: matchesQuery does the prefix matching, and
+    // the SQL haystack is fed this same set (see eventSearchText).
+    expect(tokens.has('nigh')).toBe(false)
   })
 })

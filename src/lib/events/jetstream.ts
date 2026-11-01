@@ -16,7 +16,7 @@ import {
 } from './parse'
 import { backfillDueRepos, registerSeedDids } from './backfill'
 import { discoverReposIfDue } from './discovery'
-import { compareEventsForFeed, paginateEvents } from './page'
+import { compareEventsForFeed } from './page'
 import {
   acquireIngestLease,
   addKnownRepo,
@@ -31,10 +31,7 @@ import {
   isIngestLeaseHeld,
   loadAllEvents,
   loadEventUrisByDids,
-  loadEventsByDid,
   loadVenueEventsPage,
-  migrateExtrasKeys,
-  rebuildFeedIndex,
   releaseIngestLease,
   searchEvents,
   setMeta,
@@ -793,12 +790,10 @@ export type IngestFailures = {
   // (e.g. redis at maxmemory) and the run stood down instead of burning the
   // function budget on legs that cannot land.
   store?: string
-  migrate?: string
   replay?: string
   postReplay?: string
   backfill?: string
   trim?: string
-  feedIndex?: string
 }
 
 function reason(err: unknown): string {
@@ -817,7 +812,7 @@ function failureOf(p: Promise<unknown>): Promise<string | undefined> {
   return p.then(() => undefined, reason)
 }
 
-// A deps object, not positional parameters: four of these share the exact
+// A deps object, not positional parameters: these share the exact
 // signature, and transposing two of them would compile cleanly while
 // silently reordering pipeline legs — the one hazard this function exists
 // to rule out.
@@ -825,7 +820,6 @@ export type IngestDeps = {
   replayFn?: () => Promise<void>
   postReplayFn?: () => Promise<void>
   trimFn?: () => Promise<void>
-  feedIndexFn?: () => Promise<number>
 }
 
 export async function ingestThenTrim(
@@ -835,7 +829,6 @@ export async function ingestThenTrim(
   const replayFn = deps.replayFn ?? replay
   const postReplayFn = deps.postReplayFn ?? runPostReplay
   const trimFn = deps.trimFn ?? trimStore
-  const feedIndexFn = deps.feedIndexFn ?? rebuildFeedIndex
   const failed: IngestFailures = {}
   await replayFn().catch((err: unknown) => {
     failed.replay = reason(err)
@@ -853,26 +846,20 @@ export async function ingestThenTrim(
   await postReplayFn().catch((err: unknown) => {
     failed.postReplay = reason(err)
   })
+  // Last, and inside the lease: it deletes, so it must see the state the
+  // writers above leave behind. The redis keyspace's two index-repair legs
+  // (rebuildFeedIndex, migrateExtrasKeys) used to follow; both went with the
+  // hand-rolled indexes they healed (VEN-980) — Postgres maintains its own.
   await trimFn().catch((err: unknown) => {
     failed.trim = reason(err)
-  })
-  // Last, and inside the lease: the feed-order index is derived from the
-  // event payloads, so backfilling it has to see the state the writers and
-  // the trim leave behind — a pass that ran first would re-index members the
-  // trim then evicts, and one that ran outside the lease could race a
-  // concurrent removal. It is a no-op once the index is whole (every write
-  // maintains it inline), so this costs nothing on a steady-state run.
-  await feedIndexFn().catch((err: unknown) => {
-    failed.feedIndex = reason(err)
   })
   return failed
 }
 
-// Canonical feed order, shared with keyset pagination (see page.ts): one
+// Canonical feed order, shared with the SQL keyset page (see page.ts): one
 // `now` per sort so an event can't straddle the upcoming/past boundary
-// mid-sort. Callers that paginate afterwards must pass the same nowMs to
-// paginateEvents, or the cursor keys are derived under a different clock
-// than the order they walk.
+// mid-sort. A caller that slices afterwards must use the same nowMs, or the
+// cursor keys are derived under a different clock than the order they walk.
 function sortForFeed(events: VenueEvent[], nowMs = Date.now()): VenueEvent[] {
   return events.sort((a, b) => compareEventsForFeed(a, b, nowMs))
 }
@@ -918,14 +905,11 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
   // Through setMeta, like the cron probe: the freshness stamp must land in
   // the store the staleness read above consults, or the stamp-before-sweep
-  // rate limit breaks and every stale render pays the cold sweep. Under a
-  // database that is Postgres (whose failure a pg-serving render already
-  // eats at the read step); without one it is the redis leg, as before.
+  // rate limit breaks and every stale render pays the cold sweep. A pg
+  // failure here is one a pg-serving render already ate at the read step.
   const writeMeta = deps.setMetaFn ?? setMeta
-  // The serving count, same store as the sweep's writes: this gate decides
-  // whether the store the sweep would REFILL is empty, and the sweep fills
-  // Postgres when a database is configured, redis when not — countEvents
-  // routes identically.
+  // This gate decides whether the store the sweep would REFILL is empty, so
+  // it has to count the store the sweep writes into — the same one.
   const count = deps.countEventsFn ?? countEvents
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
@@ -974,9 +958,8 @@ export async function getAllEvents(): Promise<VenueEvent[]> {
   return sortForFeed(events)
 }
 
-// Store-side narrowing (text prefix index / tag set) in canonical feed order;
-// residual filters still run in filterEvents. No freshness check — see
-// storedFeedPage, whose caller owns that for both paths.
+// The store's `q`/`tag` answer in canonical feed order; residual filters
+// still run in filterEvents. No freshness check — the caller owns that.
 export async function sortedStoredEvents(
   filters: EventFilters,
   nowMs?: number,
@@ -986,11 +969,10 @@ export async function sortedStoredEvents(
 }
 
 // Which URIs one repo published, with the same freshness guarantee — the
-// venue page's identity read. Member strings off the order index, no payloads:
-// it answers both "is this a venue this app knows" and "what do its events
-// name it" (for a repo small enough to decide), which is why the venue page
-// gets them in one read rather than scanning the index once per question
-// (VEN-862).
+// venue page's identity read. URIs, no payloads: it answers both "is this a
+// venue this app knows" and "what do its events name it" (for a repo small
+// enough to decide), which is why the venue page gets them in one read
+// rather than asking once per question (VEN-862).
 export async function getEventUrisByDid(
   did: string,
   opts: { limit?: number } = {},
@@ -1000,25 +982,17 @@ export async function getEventUrisByDid(
   return byDid.get(did) ?? []
 }
 
-// One page of a repo's events — the venue page's read, with the same two-path
-// contract as the feed (see fetchEvents). The index path reads only the
-// payloads it returns; the scan is the fallback for whatever it declines, and
-// is still correct, only slow. Freshness is checked once, around both.
+// One page of a repo's events — the venue page's read, reading only the rows
+// it returns (VEN-862). One path, like the feed: the scan fallback existed
+// for a redis feed index that could be mid-backfill and went with it
+// (VEN-980).
 export async function getVenueEventsPage(
   did: string,
   opts: { cursor?: string | null; limit?: number },
   nowMs: number,
 ): Promise<VenueEventsPage> {
   await ensureFresh()
-  const fast = await loadVenueEventsPage(did, opts, nowMs)
-  if (fast) return fast
-  const sorted = sortForFeed(await loadEventsByDid(did), nowMs)
-  const page = paginateEvents(sorted, opts, nowMs)
-  return {
-    events: page.events,
-    nextCursor: page.nextCursor,
-    matched: sorted.length,
-  }
+  return loadVenueEventsPage(did, opts, nowMs)
 }
 
 // Injectable collaborators for forceReplay, so the preflight/stand-down
@@ -1075,9 +1049,8 @@ export async function forceReplay(
     ok,
     ranMs: Date.now() - started,
     cursorMs,
-    // The serving store's count — the one log a human reads must describe
-    // the store the pipeline actually fed: Postgres under a database, the
-    // redis/memory leg without one.
+    // The store's count: the one log a human reads must describe the store
+    // the pipeline actually fed.
     eventCount: await countEvents().catch(() => 0),
     collections: [...COLLECTIONS, EXTRAS_COLLECTION],
     ...extra,
@@ -1103,20 +1076,14 @@ export async function forceReplay(
   // Stamp the freshness window now that this run owns the pipeline, so a page
   // render doesn't pay a cold first-paint sweep underneath it (the stamp
   // otherwise only lands when the replay ends). The stamp doubles as a write
-  // probe of the SERVING store — setMeta propagates the Postgres leg under a
-  // database and the redis leg without one — because a serving store that
-  // rejects writes dooms every ingest leg, and without this gate the run
-  // would burn its whole function budget writing nothing, with the status
-  // JSON (the only place failures surface) killed along with it. A redis at
-  // maxmemory no longer stands the pipeline down when Postgres serves: its
-  // best-effort legs log and move on, which is what lets the walk fill the
-  // store that answers reads while the frozen keyspace awaits the drop. The
-  // preflight's self-heal stays: a failed probe runs the trim first (whose
-  // redis leg frees memory — deletes are the one command class an OOM redis
-  // still accepts) and retries once; a store that still refuses stands down
-  // loudly and fast. Trade accepted: a transient blip at tick start costs
-  // the whole tick (reported, and healed by the next */5 tick) — a loud
-  // lost tick beats weeks of silent ones.
+  // probe of the store, because a store that rejects writes dooms every
+  // ingest leg, and without this gate the run would burn its whole function
+  // budget writing nothing, with the status JSON (the only place failures
+  // surface) killed along with it. The preflight's self-heal stays: a failed
+  // probe runs the trim first and retries once; a store that still refuses
+  // stands down loudly and fast. Trade accepted: a transient blip at tick
+  // start costs the whole tick (reported, and healed by the next */5 tick)
+  // — a loud lost tick beats weeks of silent ones.
   const probe = () => failureOf(writeMeta('lastRefreshedAt', String(started)))
   const storeFailed = await probe()
   let healed: string | undefined
@@ -1131,11 +1098,6 @@ export async function forceReplay(
     }
     healed = storeFailed
   }
-  // Legacy extras-key rewrite (VEN-847). Under the lease so it cannot race a
-  // concurrent pipeline's sidecar writes; a failure retries next tick and is
-  // reported like any other leg — a persistently failing sweep would
-  // otherwise retry invisibly forever.
-  const migrateFailed = await failureOf(migrateExtrasKeys())
   // Firehose replay tracks the live edge and discovers repos; the direct
   // listRecords backfill guarantees each known repo's full history is present
   // regardless of firehose timing/retention. The two are independent — the
@@ -1143,14 +1105,13 @@ export async function forceReplay(
   // replay discovers wait for the next cron tick either way. The order is
   // load-bearing (see ingestThenTrim): the walk must land after the replay.
   // The sweep gets a wall-clock deadline so a backlogged walk can never push
-  // the run past the platform's maxDuration — a killed run loses its trim,
-  // feed-index, and status report, which is strictly worse than a shorter
-  // sweep (unwalked repos stay stalest and lead the next batch anyway).
+  // the run past the platform's maxDuration — a killed run loses its trim
+  // and status report, which is strictly worse than a shorter sweep
+  // (unwalked repos stay stalest and lead the next batch anyway).
   const failed = await ingestThenTrim(
     () => backfillFn(undefined, started + SWEEP_DEADLINE_MS),
     deps,
   )
-  if (migrateFailed) failed.migrate = migrateFailed
   // Hand the lease back immediately rather than letting the TTL run: a run
   // that finishes in 70s must not make the next tick stand down for the
   // remaining 230s.

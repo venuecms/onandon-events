@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { setVenuePresence, upsertEvents } from '#/lib/events/store'
+import { usePgStore } from '#/test/store-fixture'
 import { VENUE_PROFILE_COLLECTION } from './types'
 import {
   isKnownVenue,
@@ -25,12 +26,10 @@ function event(did: string, rkey: string): VenueEvent {
   }
 }
 
-beforeEach(() => {
-  // Reset the store module's globalThis-backed memory store between tests.
-  delete (globalThis as Record<string, unknown>)[
-    '__venue_events_memory_store__'
-  ]
-})
+// The store is Postgres, and these read it back — so the suite needs a real
+// one, with the horizon widened past the fixture dates (this suite is about
+// presence resolution, not retention).
+usePgStore({ maxAgeDays: 36_500 })
 
 describe('loadVenuePresence', () => {
   it('returns null for a venue that never claimed', async () => {

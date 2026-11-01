@@ -470,7 +470,6 @@ describe('ingestThenTrim (VEN-835)', () => {
     const trimFn = vi.fn(async () => {
       order.push('trim')
     })
-    const feedIndexFn = vi.fn(async () => 0)
     const postReplayFn = vi.fn(async () => {
       order.push('posts')
     })
@@ -478,7 +477,6 @@ describe('ingestThenTrim (VEN-835)', () => {
     const done = ingestThenTrim(backfillFn, {
       replayFn,
       trimFn,
-      feedIndexFn,
       postReplayFn,
     })
     await Promise.resolve()
@@ -504,7 +502,6 @@ describe('ingestThenTrim (VEN-835)', () => {
     replayFn: async () => undefined,
     postReplayFn: async () => undefined,
     trimFn: async () => undefined,
-    feedIndexFn: async () => 0,
   }
 
   it('still sweeps and trims when the replay fails', async () => {
@@ -913,7 +910,6 @@ describe('forceReplay write-probe preflight', () => {
     const trimFn = vi.fn(async () => {})
     const replayFn = vi.fn(async () => {})
     const postReplayFn = vi.fn(async () => {})
-    const feedIndexFn = vi.fn(async () => 0)
     const backfillFn = vi.fn(
       async (_batchSize?: number, _deadlineMs?: number) => {},
     )
@@ -922,7 +918,6 @@ describe('forceReplay write-probe preflight', () => {
       trimFn,
       replayFn,
       postReplayFn,
-      feedIndexFn,
       backfillFn,
     })
     expect(result.ok).toBe(true)

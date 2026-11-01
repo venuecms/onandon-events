@@ -35,25 +35,8 @@ export function clearDbSeam(): void {
   delete seams()[DB_MIGRATED_SEAM_KEY]
 }
 
-// Hide the database for the duration of one write, so it lands in the
-// redis/memory serving leg alone — the seeding dance the pg-serving suites
-// need now that upserts skip redis. One definition for the same reason the
-// seam installers live here: the clear/write/reinstall ordering is exactly
-// the kind of fragile sequence that drifts when hand-copied.
-export async function withoutDbSeam<T>(
-  db: DbClient,
-  write: () => Promise<T>,
-): Promise<T> {
-  clearDbSeam()
-  try {
-    return await write()
-  } finally {
-    installDbSeam(db)
-  }
-}
-
-// One failing DbClient for every pg-failure test (propagation, read
-// fallback): the stub and the seam poke live here with the rest of the seam
+// One failing DbClient for every pg-failure test: the stub and the seam
+// poke live here with the rest of the seam
 // plumbing, so a DbClient contract change breaks every suite at this file
 // instead of leaving a hand-copied stub "passing" without injecting a
 // failure at all. Deliberately does NOT clear the migration stamp: the suite

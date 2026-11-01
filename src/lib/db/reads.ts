@@ -1,26 +1,25 @@
-// Postgres read path for the event store (VEN-972 stage 3) — the SQL twins
-// of the redis readers in src/lib/events/store.ts. Each function takes the
+// Postgres read path for the event store — every event read the app makes
+// (VEN-972 stage 3, sole store since VEN-980). Each function takes the
 // DbConn rather than resolving it, so the PGlite tests drive the identical
-// SQL production runs, and store.ts stays the one place that decides *which*
-// store serves a read (a database is configured → these; none → the
-// redis/memory paths).
+// SQL production runs, and store.ts stays the one place that resolves the
+// connection.
 //
 // What is deliberately absent is the point of the migration: no candidate
 // narrowing, no streaming windows, no widen-on-empty fallbacks, and no
-// isExactlyIndexed. The redis readers spend most of their code deciding how
-// far the hand-rolled indexes can be *trusted*; here every filter is one
-// WHERE clause the planner answers exactly, so `matchedExact` is always true
-// and a count is a count.
+// index-readiness gates. The redis readers this replaced spent most of their
+// code deciding how far the hand-rolled indexes could be *trusted*; here
+// every filter is one WHERE clause the planner answers exactly, so
+// `matchedExact` is always true and a count is a count.
 //
-// One deliberate widening: the tsvector haystack carries descriptions (see
-// eventSearchText), which VEN-971 priced out of the redis prefix index — so
-// the pg feed finds description-only matches the redis feed cannot. The JS
-// predicate (matchesQuery) still excludes descriptions, because it also
-// serves the redis path, where the text index cannot offer those candidates.
-// No serving-path caller re-applies it over a store `q` answer (the map and
-// the feed's scan fallback pass `q: undefined` to their residual filters
-// for exactly this reason); the haystacks unify for real when the stage-5
-// cutover deletes the redis path.
+// The tsvector haystack reads the same fields matchesQuery does,
+// descriptions included (see eventSearchText) — the two were split while the
+// redis prefix index could not afford description prose, and VEN-980 closed
+// that gap. They are still not interchangeable, in both directions:
+// RECORD_TEXT_MAX clips an oversized record's tail (SQL matches fewer) while
+// search_text carries the UNION of the record's artist tokens and the
+// sidecar's where matchesQuery reads the merged event, whose sidecar
+// replaces them (SQL matches more). So no caller re-applies the JS predicate
+// over a store `q` answer — see the note in lib/map/functions.ts.
 //
 // Pure module: no pg import, no env reads, no node-only APIs, so PGlite tests
 // and the server bundle share it unchanged.
@@ -54,7 +53,7 @@ import type { EventFilters, VenueEvent } from '#/lib/events/types'
 
 // What every event-returning query selects: the stored payload and, joined in
 // the same round trip, the extras sidecar's artists — the read-time overlay
-// joinArtists does in redis with a second MGET. The join can never fan out:
+// the redis path paid a second MGET for. The join can never fan out:
 // event_extras is keyed (did, rkey), so each event row matches at most one.
 const EVENT_SELECT = `e.payload, x.artists as extra_artists`
 const EXTRAS_JOIN = `left join event_extras x on x.did = e.did and x.rkey = e.rkey`
@@ -64,11 +63,11 @@ type EventQueryRow = {
   extra_artists: unknown
 }
 
-// A payload that does not look like an event is dropped rather than served —
-// the parseEvent rule. Nothing writes one (payloads come from jsonParam over
-// a VenueEvent), so this is the same defense the redis reader keeps —
-// including its array normalization (normalizeStoredEvent), so "servable
-// event" cannot become store-dependent for a hand-repaired payload.
+// A payload that does not look like an event is dropped rather than served.
+// Nothing writes one (payloads come from jsonParam over a VenueEvent), so
+// this is defense against a hand-repaired row — including the array
+// normalization (normalizeStoredEvent) the rest of the app dereferences
+// through.
 function rowEvent(row: EventQueryRow): VenueEvent | null {
   const payload = row.payload
   if (!payload || typeof payload !== 'object') return null
@@ -106,19 +105,18 @@ function feedOrderSql(now: string): string {
   return `${bucketSql(now)}, ${SORT_TS}, e.uri collate "C"`
 }
 
-// The by-time clock of the redis order zset (orderTsSql — see its note in
-// migrations.ts). NOT the feed's SORT_TS: the zset scores an undated event
-// by its createdAt (usually past), and keeps a live multi-day event current
-// by its endsAt, where the feed coalesce would call the first upcoming and
-// the second past. This is the clock the serving horizon and the facet
-// browse slice share with the trim's eviction on both legs.
+// The store's by-time clock (orderTsSql — see its note in migrations.ts).
+// NOT the feed's SORT_TS: it reads an undated event by its createdAt
+// (usually past), and keeps a live multi-day event current by its endsAt,
+// where the feed coalesce would call the first upcoming and the second past.
+// This is the clock the serving horizon, the facet browse slice, and the
+// trim's DELETE all share.
 const ORDER_TS = orderTsSql('e')
 
-// The serving horizon (VEN-971): redis trimStore ages events out of its
-// store at eventTimeMs < cutoff, and pgTrimEvents deletes on the same clock
-// — but only at the sweep's cadence, so between sweeps Postgres holds rows
-// that have already fallen behind the horizon. Every reader here imposes
-// the horizon in SQL so those rows never serve; without it, a stalled sweep
+// The serving horizon (VEN-971): pgTrimEvents deletes rows whose ORDER_TS
+// has fallen behind the cutoff, but only at the sweep's cadence — so between
+// sweeps the store holds rows already past it. Every reader here imposes the
+// horizon in SQL so those rows never serve; without it, a stalled sweep
 // would quietly turn the 30-day retention policy off for reads.
 function horizonClause(sql: SqlParams, cutoffMs: number): string {
   return `${ORDER_TS} >= ${push(sql, new Date(cutoffMs).toISOString())}::timestamptz`
@@ -160,15 +158,14 @@ function likeContains(value: string): string {
 // Postgres rejects a parameter carrying U+0000 ("invalid byte sequence for
 // encoding UTF8"), and the write path strips NULs before storing — so a
 // filter value with one can never match stored data anyway. It is answered
-// as no-match (the redis twin's verdict: a NUL-bearing key simply misses)
-// instead of letting the parameter abort the whole statement.
+// as no-match instead of letting the parameter abort the whole statement.
 function hasNul(value: string): boolean {
   return value.includes('\u0000')
 }
 
-// For identifier-ish params (cursor uris) where the redis twin would just
-// compare the raw string: stripping is the closest non-aborting behavior,
-// and stored values never carry a NUL to be matched anyway.
+// For identifier-ish params (cursor uris), where the intent is a plain
+// string compare: stripping is the closest non-aborting behavior, and stored
+// values never carry a NUL to be matched anyway.
 function stripNulParam(value: string): string {
   return value.replaceAll('\u0000', '')
 }
@@ -197,9 +194,9 @@ function prefixTsquery(q: string): string | null {
 }
 
 // WHERE clauses for one EventFilters, over the aliases `e` (events) and `x`
-// (the extras join). The semantics mirror filterEvents clause for clause —
-// exactly, except for `q`, where the tsvector haystack deliberately includes
-// descriptions (see the module comment).
+// (the extras join). The semantics mirror filterEvents clause for clause,
+// `q` included: both read the eventTokens haystack, so a caller may re-apply
+// the JS predicate over one of these answers (see the module comment).
 function filterClauses(f: EventFilters, sql: SqlParams): string[] {
   const clauses: string[] = []
   const q = f.q?.trim()
@@ -262,8 +259,8 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
   if (f.lat !== undefined && f.lng !== undefined) {
     const radiusKm = effectiveRadiusKm(f)
     // Candidate narrowing through the GIN'd grid cells when the radius is
-    // narrow enough for the grid to help (the same cells the redis geo sets
-    // keyed on, a superset of the circle by construction) — then the exact
+    // narrow enough for the grid to help (the cells cover a superset of the
+    // circle by construction, see geo.ts) — then the exact
     // haversine filterEvents applies, in SQL. least(1, …) clamps the float
     // noise that can push the half-chord a hair past 1 at antipodal points,
     // where pg's asin errors and JS's returns NaN (a non-match either way).
@@ -311,8 +308,8 @@ function whereSql(clauses: string[]): string {
 // Date's ±8.64e15: toISOString renders years outside 0001–9999 in the
 // expanded '+011476-…'/'-000001-…' form, which Postgres rejects — so a
 // hand-crafted cursor past the 4-digit-year range must clamp to the matching
-// sentinel instead of aborting the statement where the purely numeric redis
-// twin succeeds. Stored rows can't be past these bounds either (tsOrNull
+// sentinel instead of aborting the statement. Stored rows can't be past
+// these bounds either (tsOrNull
 // nulls expanded-year timestamps at write), so the clamp loses no real row.
 const MAX_PG_ISO_MS = Date.parse('9999-12-31T23:59:59.999Z')
 const MIN_PG_ISO_MS = Date.parse('0001-01-01T00:00:00.000Z')
@@ -342,7 +339,7 @@ function cursorClause(after: FeedCursor, now: string, sql: SqlParams): string {
 // one row past `limit` to prove (or disprove) a next page without a second
 // query. The next cursor comes from the window's last sort key, not the last
 // hydrated event: a row whose payload failed hydration still consumes its
-// slot, so the next page must resume past it (the redis twin's rule).
+// slot, so the next page must resume past it.
 async function keysetEventsPage(
   db: DbConn,
   sql: SqlParams,
@@ -437,7 +434,7 @@ export async function pgLoadFeedPage(
   const pageQuery = keysetEventsPage(db, sql, clauses, opts, now, nowMs)
 
   // Summary fields ride the first page only — fetchEvents discards them on
-  // cursor pages (see the redis twin).
+  // cursor pages.
   const [page, count, total, modes] = await Promise.all([
     pageQuery,
     countQuery,
@@ -482,9 +479,9 @@ export async function pgLoadVenueEventsPage(
 
 // --- search and facet candidates -------------------------------------------
 
-// Latest-first, the order loadAllEvents reads the redis index in (undated
-// sort as later-than-any-date there too). Callers that need feed order
-// re-sort (sortForFeed), so this order only decides ties they never see.
+// Latest-first, with undated events sorting as later than any date. Callers
+// that need feed order re-sort (sortForFeed), so this order only decides ties
+// they never see.
 const LATEST_FIRST = `order by ${SORT_TS} desc, e.uri collate "C" desc`
 
 export async function pgLoadAllEvents(
@@ -589,7 +586,7 @@ export async function pgFacetCandidateEvents(
   const need = cap - upcoming.rows.length
   if (need <= 0) return rowEvents(upcoming.rows)
   // DESC + LIMIT selects the most recent past events; the reverse restores
-  // the ascending order the redis twin returns its tail slice in.
+  // ascending order, so the slice reads oldest-first like the upcoming half.
   const pastSql: SqlParams = { params: [] }
   const nowParam = push(pastSql, now)
   const needParam = push(pastSql, need)
@@ -603,8 +600,7 @@ export async function pgFacetCandidateEvents(
     pastSql.params,
   )
   // Two statements, two snapshots: an event whose ORDER_TS crosses `now`
-  // between them can appear in both slices, which the one-zset redis twin
-  // cannot produce. First appearance wins.
+  // between them can appear in both slices. First appearance wins.
   const seen = new Set<string>()
   return rowEvents([...upcoming.rows, ...past.rows.reverse()]).filter((e) => {
     if (seen.has(e.uri)) return false
@@ -621,7 +617,7 @@ type UriRow = EventQueryRow & { uri: string; recovered_cid: string | null }
 // deduped, misses dropped — the mGet contract. `artists: false` skips the
 // extras join for readers that only touch fields the stored record already
 // carries. A uri carrying a NUL can never be stored (the writers strip it),
-// so it is dropped from the asked set — the redis twin's miss — instead of
+// so it is dropped from the asked set, like any other miss, instead of
 // aborting the array parameter.
 async function eventRowsByUris(
   db: DbConn,
@@ -679,6 +675,32 @@ export async function pgLoadEventsByUris(
   return rowEvents(await eventRowsByUris(db, uris, cutoffMs))
 }
 
+// Which of these URIs the store actually holds, within the serving horizon.
+//
+// The social activity log's admission gate: an RSVP or post about an event
+// the store does not index is dropped rather than parked as a permanently
+// unjoinable member in a capacity-bounded log, and the trim prunes members
+// whose event has since left. Both questions are existence over a uri set,
+// so neither reads a payload — where pgLoadEventsByUris would haul and parse
+// every one of them to decide a boolean.
+export async function pgExistingEventUris(
+  db: DbConn,
+  uris: string[],
+  cutoffMs: number,
+): Promise<Set<string>> {
+  const wanted = [...new Set(uris)].filter((u) => !hasNul(u))
+  if (!wanted.length) return new Set()
+  const sql: SqlParams = { params: [] }
+  const urisParam = push(sql, wanted)
+  const { rows } = await db.query<{ uri: string }>(
+    `select e.uri from events e
+     where e.uri = any(${urisParam}::text[])
+       and ${horizonClause(sql, cutoffMs)}`,
+    sql.params,
+  )
+  return new Set(rows.map((r) => r.uri))
+}
+
 // The same lookup without the artists overlay — for readers that only touch
 // fields the stored record already carries (see loadEventRecordsByUris).
 export async function pgLoadEventRecordsByUris(
@@ -697,8 +719,9 @@ function cleanDids(dids: string[]): string[] {
   return [...new Set(dids.map((d) => d.trim()).filter((d) => d && !hasNul(d)))]
 }
 
-// Which URIs each of these repos published — did is a real column here, so
-// the answer is a WHERE instead of the redis path's whole-index prefix scan.
+// Which URIs each of these repos published — did is a real column, so the
+// answer is a WHERE rather than the whole-index prefix scan the redis path
+// had to do (it had no DID-keyed index).
 // Every requested DID gets an entry, empty when it published nothing, and
 // `perDidLimit` keeps one URI past the cap so "at the limit" stays
 // distinguishable from "over it" (the loadEventUrisByDids contract).
@@ -767,9 +790,8 @@ export async function pgGetVenuePresence(
   db: DbConn,
   did: string,
 ): Promise<string | null> {
-  // Trimmed like every other leg of the presence keyspace (the writers and
-  // the redis reader all key on did.trim()), so a padded did finds the row
-  // they wrote instead of forking the answer between stores.
+  // Trimmed like every other presence leg (store.ts and the writers all key
+  // on did.trim()), so a padded did finds the row they wrote.
   const key = did.trim()
   if (!key || hasNul(key)) return null
   const { rows } = await db.query<{ record: string }>(
@@ -782,12 +804,10 @@ export async function pgGetVenuePresence(
 // --- pipeline state ---------------------------------------------------------
 // The scheduling state the ingest pipeline runs on — the replay cursor
 // (meta), repo resolution/rev stamps, sync times, and the known-repo set —
-// read from Postgres since the write-path cutover landed the writes here
-// alone. A cursor or rev read from redis would be frozen at whatever the
-// keyspace held when its writes stopped. Shapes mirror the redis readers:
-// absent rows answer exactly like absent hash fields, and the row mapping
-// narrows field-by-field the way parseRepoState does, so a null column can
-// never leak into the optional-field contract.
+// all read from Postgres, where the writes land. The row mapping narrows
+// field-by-field (the parseRepoState rule), so a null column can never leak
+// into the optional-field contract, and an absent row answers as the empty
+// state rather than as an error.
 
 export async function pgGetMeta(
   db: DbConn,
@@ -854,18 +874,17 @@ export async function pgGetRepoStates(
 }
 
 export async function pgKnownRepos(db: DbConn): Promise<string[]> {
-  const { rows } = await db.query<{ did: string }>(
-    `select did from repo_state`,
-  )
+  const { rows } = await db.query<{ did: string }>(`select did from repo_state`)
   return rows.map((r) => r.did)
 }
 
 export async function pgRepoSyncTimes(
   db: DbConn,
 ): Promise<Record<string, number>> {
-  const { rows } = await db.query<{ did: string; synced_at_ms: string | number }>(
-    `select did, synced_at_ms from repo_state where synced_at_ms is not null`,
-  )
+  const { rows } = await db.query<{
+    did: string
+    synced_at_ms: string | number
+  }>(`select did, synced_at_ms from repo_state where synced_at_ms is not null`)
   const out: Record<string, number> = {}
   for (const row of rows) {
     const ms = Number(row.synced_at_ms)

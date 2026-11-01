@@ -165,6 +165,24 @@ describe('searchEvents (redis path)', () => {
     expect(await store.searchEvents({ q: 'gesamtkunstwerx' })).toHaveLength(0)
   })
 
+  it('long-token verification reads the merged event, not the raw record', async () => {
+    // The record credits an artist whose name only matches past the prefix
+    // cap; a sidecar then REPLACES the credit (mergeArtists). The verify
+    // must run on the merged event — the haystack every other reader
+    // matches — so the stale record credit stops matching here too.
+    const credited = makeEvent({
+      rkey: 'credited',
+      name: 'Listening Session',
+      artists: [{ name: 'Gesamtkunstwerker', order: 0 }],
+    })
+    await store.upsertEvent(credited)
+    expect(await store.searchEvents({ q: 'gesamtkunstwerker' })).toHaveLength(1)
+    await store.upsertExtras({ did: credited.did, rkey: credited.rkey }, [
+      { name: 'Other Act', order: 0 },
+    ])
+    expect(await store.searchEvents({ q: 'gesamtkunstwerker' })).toHaveLength(0)
+  })
+
   it('narrows by tag set when only a tag filter is given', async () => {
     await store.upsertEvent(berlin)
     await store.upsertEvent(stockholm)

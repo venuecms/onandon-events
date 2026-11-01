@@ -18,7 +18,7 @@ const MARKER = '@tanstack/react-start/server-only'
 
 // Node-only packages that must never appear in the client bundle. Must match
 // the importProtection specifiers in vite.config.ts.
-const SERVER_ONLY_PACKAGES = ['redis', 'ws']
+const SERVER_ONLY_PACKAGES = ['redis', 'ws', 'pg']
 
 function sourceFiles(): string[] {
   return readdirSync(SRC, { recursive: true, encoding: 'utf8' })

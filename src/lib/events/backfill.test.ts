@@ -12,6 +12,7 @@ import {
 } from './backfill'
 import type { FetchLike } from './backfill'
 import {
+  STORE_GENERATION,
   addKnownRepo,
   getKnownRepos,
   getRepoState,
@@ -780,6 +781,26 @@ describe('backfillRepo incremental sync (VEN-835)', () => {
     expect(since[0]).toContain('com.atproto.sync.getLatestCommit')
   })
 
+  it('re-walks a matching rev stamped by an older store generation', async () => {
+    // A rev stamped before the Postgres store existed covers records that may
+    // live in redis alone — the one walk that would seed them must not be
+    // stood down by it (VEN-972 cutover).
+    await setRepoState(DID, { pds: PDS, pdsAt: Date.now(), rev: 'rev-1' })
+    const { fetchFn, calls } = makeFetch({
+      pdsByDid: { [DID]: PDS },
+      revByDid: { [DID]: 'rev-1' },
+      records: RECORDS,
+    })
+    const first = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(first).toMatchObject({ events: 1, complete: true })
+    expect(first.unchanged).toBeUndefined()
+    expect(calls.some((u) => u.includes('listRecords'))).toBe(true)
+    // The complete walk stamps the current generation; the next sweep skips.
+    expect((await getRepoState(DID)).gen).toBe(STORE_GENERATION)
+    const second = await backfillRepo(DID, { ...baseDeps, fetchFn })
+    expect(second).toMatchObject({ complete: true, unchanged: true })
+  })
+
   it('re-walks when the rev changes, reusing the cached PDS resolution', async () => {
     const config = {
       pdsByDid: { [DID]: PDS },
@@ -1035,7 +1056,12 @@ describe('backfillDueRepos repo-state prefetch (VEN-835)', () => {
       eventCollections: [EVENT_COLLECTION],
       cutoffMs: 0,
       getRepoStatesFn: async () => ({
-        [DID]: { pds: PDS, pdsAt: Date.now(), rev: 'rev-1' },
+        [DID]: {
+          pds: PDS,
+          pdsAt: Date.now(),
+          rev: 'rev-1',
+          gen: STORE_GENERATION,
+        },
       }),
       getRepoStateFn,
     })
@@ -1045,7 +1071,12 @@ describe('backfillDueRepos repo-state prefetch (VEN-835)', () => {
     expect(calls.some((u) => u.includes('listRecords'))).toBe(true)
 
     const getRepoStatesFn = vi.fn(async (_dids: string[]) => ({
-      [DID]: { pds: PDS, pdsAt: Date.now(), rev: 'rev-1' },
+      [DID]: {
+        pds: PDS,
+        pdsAt: Date.now(),
+        rev: 'rev-1',
+        gen: STORE_GENERATION,
+      },
     }))
     const second = await backfillDueRepos({
       fetchFn,

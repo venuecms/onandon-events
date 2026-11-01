@@ -12,6 +12,7 @@ import {
   withinIngestHorizon,
 } from './parse'
 import {
+  STORE_GENERATION,
   addKnownRepos,
   getKnownRepos,
   getRepoState,
@@ -462,8 +463,16 @@ export async function backfillRepo(
   // Unchanged since the last complete walk: every record (events, extras,
   // presence) is covered by that walk, so there is nothing to re-pull. The
   // rev only ever comes from a probe made *before* its walk, so commits that
-  // raced the walk surface as a rev change on the next sweep.
-  if (rev !== null && state.rev === rev) {
+  // raced the walk surface as a rev change on the next sweep. The skip also
+  // demands the walk fed the current store lineage (STORE_GENERATION): a rev
+  // stamped by a pre-Postgres walk covers records that may exist in redis
+  // alone, so it must not stand down the one walk that would seed them into
+  // the store now serving reads.
+  if (
+    rev !== null &&
+    state.rev === rev &&
+    state.gen === STORE_GENERATION
+  ) {
     result.complete = true
     result.unchanged = true
     // One exception to "nothing to re-pull": a presence heal that failed on
@@ -474,7 +483,7 @@ export async function backfillRepo(
     if (presenceDue) {
       result.presence = await healVenuePresence(pds, did, fetchFn)
     }
-    const next: RepoState = { pds, pdsAt, rev }
+    const next: RepoState = { pds, pdsAt, rev, gen: STORE_GENERATION }
     if (result.presence === 'failed') next.presenceFailed = true
     if (
       state.pds !== pds ||
@@ -601,6 +610,9 @@ export async function backfillRepo(
     pds,
     pdsAt,
     rev: result.complete ? (rev ?? state.rev) : state.rev,
+    // A complete walk fed every record through the dual-write, so its skip is
+    // sound for the current lineage; a partial walk keeps the old pair.
+    gen: result.complete ? STORE_GENERATION : state.gen,
   }
   if (result.presence === 'failed') next.presenceFailed = true
   await writeState(did, next).catch(() => undefined)

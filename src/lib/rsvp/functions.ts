@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
+import { awaitWithBudget } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
 import { setEventCid } from '#/lib/events/store'
 import { toRsvpInput } from './input'
@@ -41,8 +42,12 @@ export const submitRsvp = createServerFn({ method: 'POST' })
       new Date(),
       data.knownRkey,
     )
-    // Awaited so the write isn't abandoned on serverless freeze.
-    if (cidWriteBack) await cidWriteBack
+    // Awaited so the write isn't abandoned on serverless freeze — but only
+    // within a budget: the write-back now carries a Postgres mirror leg
+    // (VEN-972), and a wedged database must not stall an RSVP that already
+    // landed on the user's PDS. An abandoned write-back is re-recovered from
+    // the owning PDS the next time an RSVP needs this event's cid.
+    if (cidWriteBack) await awaitWithBudget(cidWriteBack, 3_000)
     // rkeyFromUri degrades to '' on a malformed create response; report
     // that as "unknown" (omitted) so the next submit rescans instead of
     // trusting a false "no record exists".

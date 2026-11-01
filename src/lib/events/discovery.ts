@@ -3,7 +3,8 @@ import { isObject } from '#/lib/utils'
 import { paginateXrpc, timedFetch } from './backfill'
 import type { FetchLike, WalkLimits } from './backfill'
 import { envNumber, eventCollections } from './parse'
-import { addKnownRepos, getMeta, setMeta } from './store'
+import { addKnownRepos, getMeta, setServingMeta } from './store'
+import type { setMeta } from './store'
 import { VENUE_PROFILE_COLLECTION } from '#/lib/venues/types'
 
 // Network-wide repo discovery. The relay indexes which repos hold records of a
@@ -141,7 +142,11 @@ export async function discoverReposIfDue(
   deps: DiscoveryCadenceDeps = {},
 ): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
-  const writeMeta = deps.setMetaFn ?? setMeta
+  // Serving-store-only: the cadence stamp is redis-pipeline scheduling state,
+  // and stamping must not depend on Postgres being up — an unstamped run
+  // repeats the full relay walk on every trigger for the outage's length,
+  // the exact amplification this gate exists to prevent.
+  const writeMeta = deps.setMetaFn ?? setServingMeta
   const nowMs = deps.nowMs ?? Date.now()
   const intervalMs = deps.intervalMs ?? DISCOVERY_INTERVAL_MS
 

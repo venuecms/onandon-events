@@ -1,0 +1,311 @@
+// Checked-in schema migrations for the Postgres event store (VEN-972), the
+// replacement for the hand-rolled redis keyspace in src/lib/events/store.ts.
+// Pure data + a runner that takes any querier, so the same code serves the
+// lazy production path (src/lib/db/client.ts), the deploy/CLI script
+// (scripts/db-migrate.ts), and the PGlite-backed tests — this module must
+// stay free of node-only imports.
+//
+// Migrations are append-only: never edit a shipped entry, add a new one. The
+// runner applies each pending migration in its own transaction (Postgres DDL
+// is transactional) under an advisory lock, so concurrent serverless
+// instances waking up after a deploy race safely — one applies, the rest see
+// it recorded and skip.
+
+export type DbRow = Record<string, unknown>
+
+// The least querier a migration needs; satisfied by pg.Pool, pg.PoolClient,
+// and PGlite alike.
+export type DbConn = {
+  query: <T extends DbRow = DbRow>(
+    text: string,
+    values?: unknown[],
+  ) => Promise<{ rows: T[] }>
+}
+
+// A connection source that can additionally pin one connection for the span
+// of a callback. The runner needs that pinning: `pg_advisory_lock` and its
+// unlock are per-connection, so issuing them through a pool — where every
+// query may land on a different socket — would lock one connection and
+// "unlock" another. Single-connection targets (PGlite, a bare PoolClient)
+// simply omit `withConn`.
+export type DbClient = DbConn & {
+  withConn?: <T>(fn: (conn: DbConn) => Promise<T>) => Promise<T>
+}
+
+export type Migration = {
+  id: number
+  name: string
+  // One statement per entry: PGlite's parameterized path and pg's extended
+  // protocol both take a single statement per query call, so multi-statement
+  // strings are the one shape that works in neither test nor production.
+  statements: string[]
+}
+
+// Arbitrary but fixed app-wide key for the migration advisory lock.
+export const MIGRATION_LOCK_KEY = 972_0001
+
+export const MIGRATIONS: Migration[] = [
+  {
+    id: 1,
+    name: 'event-store-schema',
+    statements: [
+      // The system of record for ingested events, keyed the way the network
+      // keys them: a record is (did, collection, rkey), and every column the
+      // read paths filter or order on is extracted from the payload at write
+      // time so it can carry a real index — the job the hand-maintained
+      // redis sets used to do.
+      //
+      // `search_text` is computed by the write path (fold-normalized the way
+      // src/lib/events/text.ts tokenizes: NFKD, diacritics stripped,
+      // lowercase) rather than in SQL: the `simple` config does not fold
+      // accents and `unaccent()` is not IMMUTABLE, so app-side folding is
+      // the only way a generated column can match the store's established
+      // "malmo finds Malmö" semantics. Descriptions come back into the
+      // haystack here — the redis store had to drop them because prefix
+      // fan-out priced them out (VEN-971); a tsvector does not.
+      //
+      // It must be the *joined* haystack — record fields plus sidecar artist
+      // names — because `matchesQuery` ANDs query tokens over the merged
+      // event, so "kali malmo" has to match one row even when "kali" exists
+      // only in the sidecar. The write path maintains that on both legs
+      // (upsertEvents already reads the sidecar for the artist facet;
+      // upsertExtras updates its target rows' search_text), which is what
+      // finally closes the sidecar-only artist search gap text.ts documents.
+      //
+      // `tags` and `artist_names` are stored lowercased (facet identity, as
+      // the redis tagKey/artistKey were); original casing stays in payload.
+      // `geo_cells` reuses geoCellsOf from src/lib/events/geo.ts — one cell
+      // per location with coordinates — so the radius read keeps its
+      // candidate-superset semantics (cells && covering cells, then the
+      // exact distance check in filter.ts).
+      //
+      // Out of scope here on purpose: auth sessions, the social-activity
+      // log, and the rsvp/post ref keys stay in redis — they are small,
+      // hot, bounded, and cache-shaped; VEN-972 replaces the *event*
+      // keyspace.
+      `create table if not exists events (
+        did text not null,
+        collection text not null,
+        rkey text not null,
+        uri text not null,
+        cid text,
+        payload jsonb not null,
+        name text not null default '',
+        starts_at timestamptz,
+        ends_at timestamptz,
+        created_at timestamptz,
+        mode text,
+        status text,
+        tags text[] not null default '{}',
+        locations jsonb not null default '[]'::jsonb,
+        artist_names text[] not null default '{}',
+        geo_cells text[] not null default '{}',
+        source text not null default 'atproto',
+        search_text text not null default '',
+        search tsvector generated always as (
+          to_tsvector('simple', search_text)
+        ) stored,
+        ingested_at timestamptz not null default now(),
+        updated_at timestamptz not null default now(),
+        primary key (did, collection, rkey)
+      )`,
+      // The at:// uri is derivable from the key triple but is what most read
+      // paths hold, so it gets its own unique index.
+      `create unique index if not exists events_uri_key on events (uri)`,
+      // Feed order and its keyset cursor. Undated events keep the redis
+      // feed's sentinel semantics (UNDATED_SCORE sorted them after every
+      // dated event): a raw (starts_at, uri) index would strand NULL rows —
+      // a row-comparison cursor predicate never matches NULL, so undated
+      // events would exist in the store yet be unreachable by pagination,
+      // the exact "missing by construction" class VEN-971 closed. The read
+      // path must order and compare on this same coalesce expression for
+      // the index to serve it.
+      `create index if not exists events_feed_idx
+        on events ((coalesce(starts_at, 'infinity'::timestamptz)), uri)`,
+      `create index if not exists events_tags_idx on events using gin (tags)`,
+      `create index if not exists events_search_idx on events using gin (search)`,
+      `create index if not exists events_mode_idx on events (mode)`,
+      `create index if not exists events_artists_idx
+        on events using gin (artist_names)`,
+      `create index if not exists events_geo_idx
+        on events using gin (geo_cells)`,
+
+      // Artist sidecar (com.venuecms.event.extras), keyed by (did, rkey)
+      // like the redis twin (VEN-847): a sidecar cannot know which event
+      // collection its target lives in, and the pair is unique per repo
+      // across collections. Kept out of `events` because the two records
+      // land in either order and independently. `search_text` carries the
+      // fold-normalized artist names so text search can cover sidecar-only
+      // artists — the gap the redis prefix index could never close (the
+      // record payload never carries artists, so `eventPrefixes` could not
+      // see them).
+      // `artist_names` here is the sidecar half of the artist facet union
+      // (store.ts keeps the facet as record ∪ sidecar credits, VEN-838/847);
+      // the record half lives on events.artist_names, and a facet query ORs
+      // the two. Both lowercased, both GIN-indexed.
+      `create table if not exists event_extras (
+        did text not null,
+        rkey text not null,
+        artists jsonb not null default '[]'::jsonb,
+        artist_names text[] not null default '{}',
+        search_text text not null default '',
+        search tsvector generated always as (
+          to_tsvector('simple', search_text)
+        ) stored,
+        updated_at timestamptz not null default now(),
+        primary key (did, rkey)
+      )`,
+      `create index if not exists event_extras_search_idx
+        on event_extras using gin (search)`,
+      `create index if not exists event_extras_artists_idx
+        on event_extras using gin (artist_names)`,
+
+      // Per-repo ingest state: one row per known repo (row existence is the
+      // membership the redis REPOS_KEY set tracked), with the cached PDS
+      // resolution, the rev of the last complete listRecords walk, and the
+      // last-synced stamp folded in from their three separate redis hashes.
+      // Times are epoch milliseconds, matching the RepoState type verbatim
+      // so the port is a column mapping, not a unit conversion.
+      `create table if not exists repo_state (
+        did text primary key,
+        pds text,
+        pds_at_ms bigint,
+        rev text,
+        presence_failed boolean not null default false,
+        synced_at_ms bigint
+      )`,
+
+      // Public read mirror of a venue's self-declared presence record
+      // (VEN-833). Part of the event keyspace the cutover drops from redis,
+      // so it needs a home here: losing it would silently un-claim every
+      // venue page. Value is the serialized record, exactly as the redis
+      // hash stored it.
+      `create table if not exists venue_presence (
+        did text primary key,
+        record text not null,
+        updated_at timestamptz not null default now()
+      )`,
+
+      // Operational metadata (cursor stamps, migration markers), the redis
+      // META_KEY hash as a two-column table.
+      `create table if not exists meta (
+        field text primary key,
+        value text not null,
+        updated_at timestamptz not null default now()
+      )`,
+    ],
+  },
+  {
+    id: 2,
+    name: 'events-record-text',
+    statements: [
+      // The record half of the search haystack, persisted beside the joined
+      // search_text (VEN-972 stage 2). The join rule is record tokens +
+      // sidecar tokens, and the sidecar can change after the event row is
+      // written; with the record half stored, an extras write recomputes the
+      // join in one UPDATE instead of round-tripping the payload to
+      // re-tokenize it in JS — which would race any concurrent event upsert
+      // and duplicate the tokenizer across two call sites.
+      `alter table events add column if not exists record_text text not null default ''`,
+    ],
+  },
+  {
+    id: 3,
+    name: 'events-locations-text',
+    statements: [
+      // The location filter's haystack: the locationText fields of every
+      // location, lowercased in JS at write time — one array entry per field
+      // so a substring match cannot straddle a field boundary. Folded in JS
+      // (not SQL lower()) because the database locale folds only ASCII under
+      // the C-style locales Neon defaults to, while the JS leg's filterEvents
+      // folds full Unicode: a 'malmö' filter must match 'Malmö' on both legs.
+      `alter table events add column if not exists locations_text text[] not null default '{}'`,
+    ],
+  },
+  {
+    id: 4,
+    name: 'repo-state-generation',
+    statements: [
+      // STORE_GENERATION (see store.ts): which store lineage the repo's last
+      // complete walk fed. NULL marks a pre-Postgres walk, whose rev-skip
+      // must not be trusted by the pg-served read path.
+      `alter table repo_state add column if not exists gen integer`,
+    ],
+  },
+]
+
+async function appliedIds(db: DbConn): Promise<Set<number> | null> {
+  try {
+    const { rows } = await db.query<{ id: number }>(
+      `select id from schema_migrations`,
+    )
+    return new Set(rows.map((r) => r.id))
+  } catch {
+    // Table missing (first boot) — or the database is unreachable, in which
+    // case the slow path below surfaces the real error instead of this read
+    // guessing at it.
+    return null
+  }
+}
+
+// Applies every migration not yet recorded in schema_migrations. Safe to run
+// concurrently from many instances and safe to re-run any number of times.
+export async function runMigrations(db: DbClient): Promise<void> {
+  // Steady-state fast path: once everything is applied, a cold start costs
+  // one read — no lock, no DDL. Every instance that sees work (or no table)
+  // falls through to the serialized path and re-checks under the lock.
+  const applied = await appliedIds(db)
+  if (applied && MIGRATIONS.every((m) => applied.has(m.id))) return
+
+  const pinned =
+    db.withConn ?? ((fn: (conn: DbConn) => Promise<void>) => fn(db))
+  await pinned(async (conn) => {
+    // Everything happens inside one transaction holding a *transaction-level*
+    // advisory lock. Session-level lock/unlock as separate autocommit
+    // statements would break behind a transaction-pooling proxy (Neon's
+    // pooled endpoint): each statement can land on a different server
+    // backend, so the unlock no-ops and the lock leaks, blocking every later
+    // deploy. A transaction pins one backend even under that pooling, and
+    // pg_advisory_xact_lock releases itself at commit, rollback, or
+    // connection death — there is no leak path. It also serializes the
+    // CREATE TABLE itself, so two instances racing first boot cannot trip
+    // the IF NOT EXISTS race on the catalog.
+    await conn.query(`begin`)
+    try {
+      await conn.query(`select pg_advisory_xact_lock($1)`, [MIGRATION_LOCK_KEY])
+      await conn.query(
+        `create table if not exists schema_migrations (
+          id integer primary key,
+          name text not null,
+          applied_at timestamptz not null default now()
+        )`,
+      )
+      // Re-read under the lock: the instance that was ahead of us may have
+      // applied everything while we waited.
+      const current = new Set(
+        (
+          await conn.query<{ id: number }>(`select id from schema_migrations`)
+        ).rows.map((r) => r.id),
+      )
+      for (const migration of MIGRATIONS) {
+        if (current.has(migration.id)) continue
+        for (const statement of migration.statements) {
+          await conn.query(statement)
+        }
+        await conn.query(
+          `insert into schema_migrations (id, name) values ($1, $2)`,
+          [migration.id, migration.name],
+        )
+      }
+      await conn.query(`commit`)
+    } catch (err) {
+      try {
+        await conn.query(`rollback`)
+      } catch {
+        // The connection may already be gone; the abort releases the lock
+        // and the transaction either way.
+      }
+      throw err
+    }
+  })
+}

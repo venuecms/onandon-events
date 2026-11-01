@@ -4,7 +4,7 @@ import { getSession } from '#/lib/auth/session'
 import { isVenueFollowed } from '#/lib/curation/curation'
 import { isObject } from '#/lib/utils'
 import { isDid, safeHref } from '#/lib/url'
-import { getVenueEventsPage } from '#/lib/events/jetstream'
+import { awaitWithBudget, getVenueEventsPage } from '#/lib/events/jetstream'
 import { cleanParam, numberParam } from '#/lib/search'
 import { cleanStr } from '#/lib/events/parse'
 import { decodeCursor } from '#/lib/events/page'
@@ -26,6 +26,13 @@ import type {
   VenuePresence,
   VenueProfilePayload,
 } from './types'
+
+// Longest a claim response waits on its store mirrors. Generous for a
+// healthy store (two fast writes) while keeping a wedged one — redis or the
+// VEN-972 Postgres leg — from pushing the whole server fn past its platform
+// budget; an abandoned mirror either completes in the background or is
+// healed by the firehose/resync.
+const MIRROR_BUDGET_MS = 3_000
 
 export type VenueRef = { did: string }
 export type VenueEventsRequest = VenueRef & {
@@ -246,14 +253,24 @@ export const submitVenueClaim = createServerFn({ method: 'POST' })
     // After the canonical repo write: mirror as a read-your-writes fast path
     // (the firehose keeps it in sync from here — see applyCommit), and
     // register the repo durably so the resync sweep can heal this mirror
-    // even when the firehose never carries the commit (VEN-843). The writes
-    // are independent, so they run in parallel; registration is best-effort
-    // while a mirror failure surfaces to the caller — re-claiming is an
-    // upsert, so retrying is safe.
-    await Promise.all([
-      addKnownRepo(data.did).catch(() => undefined),
-      setVenuePresence(data.did, JSON.stringify(record)),
-    ])
+    // even when the firehose never carries the commit (VEN-843). Both are
+    // best-effort and budget-bounded: the claim already succeeded in the
+    // canonical repo, the response below carries the presence without a
+    // re-read, and the firehose/resync heal whichever mirror leg a store
+    // outage drops — so neither a mirror failure nor a slow Postgres leg
+    // (the dual-write of VEN-972) may fail or stall a claim the user's own
+    // repo accepted.
+    await awaitWithBudget(
+      Promise.all([
+        addKnownRepo(data.did).catch(() => undefined),
+        setVenuePresence(data.did, JSON.stringify(record)).catch(
+          (err: unknown) => {
+            console.error('venue presence mirror failed after claim', err)
+          },
+        ),
+      ]),
+      MIRROR_BUDGET_MS,
+    )
     // Returned, not re-read: fetchVenueProfile carries this presence and is
     // publicly CDN-cached (VEN-862), so a refetch right after the write can
     // be answered from the edge with the pre-claim value for the length of

@@ -68,7 +68,10 @@ export function eventTokens(e: VenueEvent): Set<string> {
   ])
 }
 
-function tokensOf(parts: string[]): Set<string> {
+// Exported for the Postgres haystack builders (src/lib/db/writes.ts): every
+// tokenize-and-dedupe pass must run through here, or the SQL haystack drifts
+// from the eventTokens set matchesQuery filters by.
+export function tokensOf(parts: string[]): Set<string> {
   const out = new Set<string>()
   for (const part of parts) {
     for (const token of tokenize(part)) out.add(token)
@@ -78,6 +81,27 @@ function tokensOf(parts: string[]): Set<string> {
 
 export function queryTokens(q: string): string[] {
   return [...new Set(tokenize(q))]
+}
+
+// Artist names worth indexing, lowercased and deduped — the facet identity
+// shared by the redis artist sets and the Postgres artist_names columns, so
+// the two stores can never disagree about which name a credit indexes under.
+// Takes `unknown` rather than the declared type on purpose: these come out of
+// JSON written by older builds or repaired by hand, and event parsing does not
+// normalize `artists` the way it does the other array fields. An index write
+// that threw on a malformed entry would take the whole ingest pipeline down
+// with it.
+export function artistNames(artists: unknown): string[] {
+  const out = new Set<string>()
+  if (!Array.isArray(artists)) return []
+  for (const entry of artists) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const name = (entry as { name?: unknown }).name
+    if (typeof name !== 'string') continue
+    const trimmed = name.trim()
+    if (trimmed) out.add(trimmed.toLowerCase())
+  }
+  return [...out]
 }
 
 export function prefixesOf(token: string): string[] {

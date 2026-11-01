@@ -226,6 +226,31 @@ export function toArtists(value: unknown): EventArtist[] {
   return out.sort((a, b) => a.order - b.order)
 }
 
+// Read-time join: overlay sidecar artists onto an event without mutating the
+// stored event record. When the sidecar is absent (or carries no artists) we
+// keep whatever artists the event itself carried (e.g. a locally-authored
+// event), so the join never destroys data it did not add. Lives here rather
+// than in the store so the redis reader (store.ts) and the Postgres reader
+// (db/reads.ts) apply the identical rule.
+export function mergeArtists(
+  event: VenueEvent,
+  artists: EventArtist[] | null | undefined,
+): VenueEvent {
+  if (artists?.length) return { ...event, artists }
+  return event
+}
+
+// Stored payloads can predate the current schema (older writers, manual
+// repairs), so both store readers — parseEvent in store.ts and rowEvent in
+// db/reads.ts — normalize the array fields the rest of the app dereferences
+// through this one rule; otherwise "servable event" becomes store-dependent.
+export function normalizeStoredEvent(event: VenueEvent): VenueEvent {
+  if (!Array.isArray(event.tags)) event.tags = []
+  if (!Array.isArray(event.locations)) event.locations = []
+  if (!Array.isArray(event.uris)) event.uris = []
+  return event
+}
+
 // Blob refs reach us as lexicon JSON — { $type: 'blob', ref: { $link: cid },
 // mimeType, size } — from both jetstream and listRecords; a bare string ref
 // is tolerated as a cheap variant. Requiring `ref` keeps strongRef shapes

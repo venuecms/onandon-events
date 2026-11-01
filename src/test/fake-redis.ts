@@ -115,6 +115,11 @@ export class FakeRedis {
   async get(key: string): Promise<string | null> {
     return this.strings.get(key) ?? null
   }
+  // setEventCid's existence probe; the real client replies with the count of
+  // keys that exist.
+  async exists(key: string): Promise<number> {
+    return this.strings.has(key) ? 1 : 0
+  }
   // Mirrors the real client's SET options object; NX makes the call a no-op
   // (returning null) when the key already exists, which is what the ingest
   // lease relies on.

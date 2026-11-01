@@ -61,19 +61,6 @@ export const getCurrentUser = createServerFn({ method: 'GET' }).handler(
 )
 
 /**
- * Whether the request carries a session cookie at all — no KV read, no
- * token refresh. The landing redirect ('/' → /feed for signed-in viewers)
- * keys on this: it runs on the highest-traffic SSR path, where even one KV
- * round trip is too expensive for a decision that a dead grant only softens
- * (the viewer lands on For You's signed-out hero, which offers sign-in).
- */
-export const hasSessionCookie = createServerFn({ method: 'GET' }).handler(
-  // Truthiness, not presence: a just-cleared cookie can still arrive as
-  // `atoll_sid=` (empty value), which is as signed-out as no cookie at all.
-  async (): Promise<boolean> => Boolean(getCookie(SESSION_COOKIE_NAME)),
-)
-
-/**
  * Whether the viewer holds a *working* OAuth session, not just an app-session
  * cookie. The login page gates on this rather than getCurrentUser, and the
  * asymmetry is the point: the strict answer must guard the one page that can

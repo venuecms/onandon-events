@@ -17,6 +17,7 @@ import { Route as MapRouteImport } from './routes/map'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ApiCalendarDoticsRouteImport } from './routes/api/calendar[.]ics'
+import { Route as EventsIndexRouteImport } from './routes/events.index'
 import { Route as OauthCallbackRouteImport } from './routes/oauth.callback'
 import { Route as OauthClientMetadataDotjsonRouteImport } from './routes/oauth.client-metadata[.]json'
 import { Route as VenuesDidRouteImport } from './routes/venues.$did'
@@ -63,6 +64,11 @@ const WelcomeRoute = WelcomeRouteImport.update({
 const ApiCalendarDoticsRoute = ApiCalendarDoticsRouteImport.update({
   id: '/api/calendar.ics',
   path: '/api/calendar.ics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsIndexRoute = EventsIndexRouteImport.update({
+  id: '/events/',
+  path: '/events/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OauthCallbackRoute = OauthCallbackRouteImport.update({
@@ -114,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
+  '/events/': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/api/store/drop': typeof ApiStoreDropRoute
   '/api/store/parity': typeof ApiStoreParityRoute
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
+  '/events': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/api/store/drop': typeof ApiStoreDropRoute
   '/api/store/parity': typeof ApiStoreParityRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
+  '/events/': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/api/store/drop': typeof ApiStoreDropRoute
   '/api/store/parity': typeof ApiStoreParityRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
+    | '/events/'
     | '/api/cron/replay'
     | '/api/store/drop'
     | '/api/store/parity'
@@ -185,6 +195,7 @@ export interface FileRouteTypes {
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
+    | '/events'
     | '/api/cron/replay'
     | '/api/store/drop'
     | '/api/store/parity'
@@ -202,6 +213,7 @@ export interface FileRouteTypes {
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
+    | '/events/'
     | '/api/cron/replay'
     | '/api/store/drop'
     | '/api/store/parity'
@@ -220,6 +232,7 @@ export interface RootRouteChildren {
   OauthCallbackRoute: typeof OauthCallbackRoute
   OauthClientMetadataDotjsonRoute: typeof OauthClientMetadataDotjsonRoute
   VenuesDidRoute: typeof VenuesDidRoute
+  EventsIndexRoute: typeof EventsIndexRoute
   ApiCronReplayRoute: typeof ApiCronReplayRoute
   ApiStoreDropRoute: typeof ApiStoreDropRoute
   ApiStoreParityRoute: typeof ApiStoreParityRoute
@@ -282,6 +295,13 @@ declare module '@tanstack/react-router' {
       path: '/api/calendar.ics'
       fullPath: '/api/calendar.ics'
       preLoaderRoute: typeof ApiCalendarDoticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events/': {
+      id: '/events/'
+      path: '/events'
+      fullPath: '/events/'
+      preLoaderRoute: typeof EventsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/oauth/callback': {
@@ -348,6 +368,7 @@ const rootRouteChildren: RootRouteChildren = {
   OauthCallbackRoute: OauthCallbackRoute,
   OauthClientMetadataDotjsonRoute: OauthClientMetadataDotjsonRoute,
   VenuesDidRoute: VenuesDidRoute,
+  EventsIndexRoute: EventsIndexRoute,
   ApiCronReplayRoute: ApiCronReplayRoute,
   ApiStoreDropRoute: ApiStoreDropRoute,
   ApiStoreParityRoute: ApiStoreParityRoute,

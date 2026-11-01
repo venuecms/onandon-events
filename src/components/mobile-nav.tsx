@@ -22,13 +22,17 @@ const ITEM_CLASS =
 // still in flight and render as muted placeholders, same convention as the
 // desktop header's upcoming tabs. Search points at the events page, which
 // carries the search box.
+//
+// Events is /events, not `/` — that is For You now (VEN-975), reachable here
+// through the header's first tab, which stays visible on phones. `exact` keeps
+// this tab lit on the listing only, not on every event page under it.
 export function MobileNav() {
   return (
     <nav
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border/60 bg-background/95 backdrop-blur lg:hidden"
     >
-      <Link to="/" className={ITEM_CLASS} activeOptions={{ exact: true }}>
+      <Link to="/events" className={ITEM_CLASS} activeOptions={{ exact: true }}>
         <CalendarDaysIcon className="size-5" aria-hidden />
         Events
       </Link>

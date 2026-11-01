@@ -44,7 +44,7 @@ describe('forYouQuery', () => {
   })
 
   it('holds a healthy answer long enough for the click after a hover to be free', () => {
-    // "For You" is a permanent header tab, so every hover over the nav used to
+    // "For You" is the landing page, so every hover over the nav used to
     // run this read and throw it away: the loader called the server fn
     // directly, so the click that followed re-paid all of it (VEN-860).
     expect(staleTimeFor(payload)).toBeGreaterThan(0)

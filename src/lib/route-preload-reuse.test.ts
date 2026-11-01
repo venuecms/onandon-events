@@ -87,11 +87,11 @@ describe('route loaders reuse what the preload fetched', () => {
 
   it('the two feed routes read their payload through the query cache', () => {
     // Named rather than left to the rule above, because the regression that
-    // motivated it was specifically these two: a permanent header tab and a
-    // permanent bottom-nav tab, both behind the most expensive read in the
-    // app (a cold-store sweep, the activity log, the viewer's bookmark walk,
-    // a Bluesky follow walk and two appview fetches).
-    for (const name of ['feed.tsx', 'activity.tsx']) {
+    // motivated it was specifically these two: the landing page (For You, on
+    // `/` since VEN-975) and a permanent bottom-nav tab, both behind the most
+    // expensive read in the app (a cold-store sweep, the activity log, the
+    // viewer's bookmark walk, a Bluesky follow walk and two appview fetches).
+    for (const name of ['index.tsx', 'activity.tsx']) {
       const source = readFileSync(join(ROUTES, name), 'utf8')
       // fetchQuery specifically: ensureQueryData serves whatever the entry
       // holds without consulting its staleTime or its invalidation, which

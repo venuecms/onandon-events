@@ -79,11 +79,23 @@ export const MIGRATION_LOCK_KEY = 972_0001
 // an absent `gen` means a pre-Postgres walk); 2 is the dual-written store
 // Postgres serves from.
 //
+// 3 (VEN-982) is the first generation whose walks *remove* as well as upsert.
+// Every rev a generation-2 walk stamped was stamped by an additive one, so it
+// vouches only for the events that repo published — never for the absence of
+// the ones it has since withdrawn or re-dated out of the horizon. Those
+// stamps would rev-skip the first walk able to notice, leaving today's stale
+// events indexed until each one's own date ages past the horizon. The bump is
+// the mechanism that exists for precisely this: a full re-walk per repo, with
+// the reconcile running on all of them. Unlike the generation-2 repave this
+// costs *two* walks for any repo that turns out to hold something stale — a
+// walk that removes reports itself incomplete on purpose (see backfillRepo),
+// so it is the second that stamps generation 3.
+//
 // Lives here, not in events/store.ts (which only carries a pointer comment),
 // because it is a cross-store schema contract — the repo_state.gen column
 // below carries it — and this module stays importable from plain-node
 // scripts, which store.ts's server-only marker forbids.
-export const STORE_GENERATION = 2
+export const STORE_GENERATION = 3
 
 // The by-time clock of the event store — the SQL twin of orderScore/
 // eventTimeMs in src/lib/events: the later of ends/starts (so a running

@@ -11,8 +11,8 @@ import {
   toEvent,
   withinIngestHorizon,
 } from './parse'
+import { STORE_GENERATION } from '#/lib/db/migrations'
 import {
-  STORE_GENERATION,
   addKnownRepos,
   getKnownRepos,
   getRepoState,

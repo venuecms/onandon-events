@@ -10,6 +10,13 @@
 // is transactional) under an advisory lock, so concurrent serverless
 // instances waking up after a deploy race safely — one applies, the rest see
 // it recorded and skip.
+//
+// The one import is the pure, type-only-importing parse module — the clock
+// structure shared with the JS ingest gate — which keeps the whole graph
+// loadable under plain node (relative specifier with an explicit .ts
+// extension for exactly that; node's subpath-imports alias carries none).
+import { latestEventMs } from '../events/parse.ts'
+import type { EventTimes } from '../events/parse.ts'
 
 export type DbRow = Record<string, unknown>
 
@@ -20,6 +27,24 @@ export type DbConn = {
     text: string,
     values?: unknown[],
   ) => Promise<{ rows: T[] }>
+}
+
+// The DbConn view of a connected pg.Client, shared by the plain-node
+// scripts (db-migrate, verify-store-parity) so the two cannot drift onto
+// different connection semantics. Structural parameter type rather than a
+// pg import: this module stays free of node-only packages.
+export function pgClientConn(client: {
+  query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }>
+}): DbConn {
+  return {
+    query: async <T extends DbRow = DbRow>(
+      text: string,
+      values?: unknown[],
+    ) => {
+      const { rows } = await client.query(text, values)
+      return { rows: rows as T[] }
+    },
+  }
 }
 
 // A connection source that can additionally pin one connection for the span
@@ -44,6 +69,23 @@ export type Migration = {
 // Arbitrary but fixed app-wide key for the migration advisory lock.
 export const MIGRATION_LOCK_KEY = 972_0001
 
+// Which store lineage a repo's complete walks have been feeding. A rev-skip
+// is only sound when the walk that stamped the rev wrote into the store that
+// now serves reads: Postgres only holds what the stage-2 dual-write has seen,
+// so a repo whose last complete walk predates it has events in redis alone —
+// and the rev-skip would hide them from the pg-served read path forever.
+// Bumping this constant forces exactly one full re-walk per repo (resumable,
+// stalest-first, under the sweep's normal budget), after which the skip is
+// trusted again. Generation 1 was the redis-only store (stamped implicitly —
+// an absent `gen` means a pre-Postgres walk); 2 is the dual-written store
+// Postgres serves from.
+//
+// Lives here, not in events/store.ts (which only carries a pointer comment),
+// because it is a cross-store schema contract — the repo_state.gen column
+// below carries it — and this module stays importable from plain-node
+// scripts, which store.ts's server-only marker forbids.
+export const STORE_GENERATION = 2
+
 // The by-time clock of the event store — the SQL twin of orderScore/
 // eventTimeMs in src/lib/events: the later of ends/starts (so a running
 // long event stays live), falling back to createdAt for undated records,
@@ -62,6 +104,40 @@ export const MIGRATION_LOCK_KEY = 972_0001
 // structure nothing scans — measure first.
 export function orderTsSql(ref: string): string {
   return `coalesce(greatest(${ref}.ends_at, ${ref}.starts_at), ${ref}.created_at, 'epoch'::timestamptz)`
+}
+
+// The JS half of the same clock contract: the epoch ms of a record timestamp
+// Postgres can render, or null. The bounds are the years toISOString renders
+// in the plain 4-digit form: outside them it emits the expanded form
+// ('+010000-…', '-000001-…'), which Postgres rejects ("time zone displacement
+// out of range") — and because JS Date.parse accepts those expanded years, a
+// record can pass the JS ingest gate while its pg row reads as undated (see
+// tsOrNull in writes.ts). Lives beside orderTsSql so the two halves of "what
+// clock does the pg store run on" cannot drift apart, in a module the parity
+// script can load under plain node.
+const PG_TS_MIN_MS = Date.parse('0001-01-01T00:00:00.000Z')
+const PG_TS_MAX_MS = Date.parse('9999-12-31T23:59:59.999Z')
+
+export function pgTsMs(value: string | undefined): number | null {
+  if (!value) return null
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms) || ms < PG_TS_MIN_MS || ms > PG_TS_MAX_MS) {
+    return null
+  }
+  return ms
+}
+
+// orderTsSql evaluated in JS over a record's raw timestamp strings: the
+// epoch-ms clock a pg row for this record would sort and trim by. The
+// latest-of-starts/ends-else-createdAt structure is latestEventMs — the one
+// the JS ingest clock (eventTimeMs) also runs on, so the two JS clocks
+// cannot fork on structure and only the timestamp parser differs; the ?? 0
+// is the literal 'epoch'::timestamptz fallback. The parity gate classifies
+// with this — a redis event whose pg clock sits behind the retention
+// horizon is absent from pg by design, not missing — and the equivalence
+// with the SQL expression is pinned by a PGlite test in parity.test.ts.
+export function pgOrderMs(times: EventTimes): number {
+  return latestEventMs(times, pgTsMs) ?? 0
 }
 
 export const MIGRATIONS: Migration[] = [
@@ -246,7 +322,7 @@ export const MIGRATIONS: Migration[] = [
     id: 4,
     name: 'repo-state-generation',
     statements: [
-      // STORE_GENERATION (see store.ts): which store lineage the repo's last
+      // STORE_GENERATION (above): which store lineage the repo's last
       // complete walk fed. NULL marks a pre-Postgres walk, whose rev-skip
       // must not be trusted by the pg-served read path.
       `alter table repo_state add column if not exists gen integer`,

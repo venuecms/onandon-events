@@ -15,6 +15,8 @@
     "check": "prettier --check .",
     "test": "vitest run",
     "db:migrate": "node scripts/db-migrate.ts",
+    "store:verify": "node scripts/verify-store-parity.ts",
+    "store:drop": "node scripts/drop-redis-event-keyspace.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

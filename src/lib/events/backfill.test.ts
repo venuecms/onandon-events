@@ -11,8 +11,8 @@ import {
   selectReposToSync,
 } from './backfill'
 import type { FetchLike } from './backfill'
+import { STORE_GENERATION } from '#/lib/db/migrations'
 import {
-  STORE_GENERATION,
   addKnownRepo,
   getKnownRepos,
   getRepoState,

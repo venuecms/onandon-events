@@ -53,8 +53,8 @@ import {
   eventTimeMs,
   ingestCutoffMs,
   mergeArtists,
-  normalizeStoredEvent,
   parseAtUri,
+  parseStoredEvent as parseEvent,
   startInstantMs,
 } from './parse'
 import type { ExtrasTarget } from './parse'
@@ -82,8 +82,22 @@ import type { FeedCursor, FeedKey } from './page'
 import type { ActivityEntry } from '#/lib/activity/types'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
+// The key shapes the stage-5 parity gate audits live in the shared pure
+// module (see its header); everything else below derives from the same
+// KEY_PREFIX and stays private here.
+import {
+  EXTRAS_PREFIX,
+  KEY_PREFIX,
+  ORDER_KEY,
+  REPOS_KEY,
+  VENUE_PRESENCE_KEY,
+  eventKey,
+  extrasId,
+  extrasIdOfUri,
+  extrasKey,
+  extrasKeyOfId,
+} from './store-keys'
 
-const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
 // A count cap deliberately above what the network publishes, so it acts as a
 // backstop and the *ingest horizon* is what actually sizes the store. At 5000
 // the cap was under the network's own event count — the relay lists 575
@@ -303,27 +317,8 @@ async function pgRead<T>(
   return noDb()
 }
 
-function eventKey(uri: string) {
-  return `${KEY_PREFIX}:event:${uri}`
-}
 function tagKey(tag: string) {
   return `${KEY_PREFIX}:tag:${tag.toLowerCase()}`
-}
-// Extras are keyed by (did, rkey), not by event URI (VEN-847): a sidecar
-// cannot know which event collection its target lives in, so a URI key
-// forced one write per configured collection. The pair is unique per repo
-// across collections, so every sidecar has exactly one home and the
-// read-time join derives the key from the event's own did/rkey.
-const EXTRAS_PREFIX = `${KEY_PREFIX}:extras:`
-// Single identity string for a (did, rkey) pair, shared by the redis key and
-// the memory map. The separator must be '/': it can appear in neither a did
-// nor an rkey, while ':' is legal in both (did:web dids, rkey charset), so a
-// colon join would let two distinct pairs collide on one key.
-function extrasId(did: string, rkey: string) {
-  return `${did}/${rkey}`
-}
-function extrasKeyOfId(eid: string) {
-  return EXTRAS_PREFIX + eid
 }
 // Collections an existing key or indexed twin may live under: the defaults
 // are unioned in so narrowing JETSTREAM_COLLECTIONS cannot blind a probe to
@@ -331,15 +326,6 @@ function extrasKeyOfId(eid: string) {
 // default config, where the sets are equal.
 function probeCollections(): string[] {
   return [...new Set([...DEFAULT_EVENT_COLLECTIONS, ...eventCollections()])]
-}
-function extrasKey(did: string, rkey: string) {
-  return extrasKeyOfId(extrasId(did, rkey))
-}
-// The extras identity of an event URI, for the delete paths that only have
-// the URI; null when it isn't a well-formed at:// record reference.
-function extrasIdOfUri(uri: string): string | null {
-  const id = parseAtUri(uri)
-  return id ? extrasId(id.did, id.rkey) : null
 }
 // Sidecar keys for a list of event URIs, positionally aligned with them, for
 // a caller that holds URIs but not yet the parsed records — so it can fetch
@@ -403,7 +389,6 @@ function rsvpKey(actor: string, rkey: string) {
 function postKey(actor: string, rkey: string) {
   return `${KEY_PREFIX}:post:${actor}:${rkey}`
 }
-const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
 // Feed-order index: the same members as ORDER_KEY, scored by the event's
 // *start* instant instead of its retention time. The two cannot be one key.
 // ORDER_KEY's score is eventTimeMs — the latest of start/end, which is what
@@ -477,10 +462,8 @@ let legacyActivityCleanedMemo = false
 const SOCIAL_ACTIVITY_KEY = `${KEY_PREFIX}:activity:social`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
-const REPOS_KEY = `${KEY_PREFIX}:repos`
 const REPO_SYNC_KEY = `${KEY_PREFIX}:repo-sync`
 const REPO_STATE_KEY = `${KEY_PREFIX}:repo-state`
-const VENUE_PRESENCE_KEY = `${KEY_PREFIX}:venue-presence`
 
 function normalizeTags(tags: string[] | undefined | null): string[] {
   if (!tags) return []
@@ -501,17 +484,6 @@ function orderScore(e: VenueEvent): number {
   // unaffected: readers re-sort in JS. No parseable timestamp scores 0 —
   // oldest, first to age out.
   return eventTimeMs(e) ?? 0
-}
-
-function parseEvent(raw: string | null | undefined): VenueEvent | null {
-  if (!raw) return null
-  try {
-    // Array normalization shared with the pg reader (rowEvent) — one rule
-    // for what counts as a servable stored payload.
-    return normalizeStoredEvent(JSON.parse(raw) as VenueEvent)
-  } catch {
-    return null
-  }
 }
 
 function parseArtists(raw: string | null | undefined): EventArtist[] | null {
@@ -3434,17 +3406,9 @@ export async function getRepoSyncTimes(): Promise<Record<string, number>> {
 // event index non-evicting (`noeviction`, the default on Vercel's managed
 // redis); size it with REDIS_MAX_INDEXED and the ingest horizon, which trim
 // enforces explicitly, rather than leaving it to eviction.
-// Which store lineage a repo's complete walks have been feeding. A rev-skip
-// is only sound when the walk that stamped the rev wrote into the store that
-// now serves reads: Postgres only holds what the stage-2 dual-write has seen,
-// so a repo whose last complete walk predates it has events in redis alone —
-// and the rev-skip would hide them from the pg-served read path forever.
-// Bumping this constant forces exactly one full re-walk per repo (resumable,
-// stalest-first, under the sweep's normal budget), after which the skip is
-// trusted again. Generation 1 was the redis-only store (stamped implicitly —
-// an absent `gen` means a pre-Postgres walk); 2 is the dual-written store
-// Postgres serves from.
-export const STORE_GENERATION = 2
+// The store lineage constant the `gen` field below carries lives with the
+// schema: STORE_GENERATION in db/migrations.ts (importable from plain node,
+// which this module's server-only marker forbids).
 
 export type RepoState = {
   pds?: string

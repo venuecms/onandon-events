@@ -22,7 +22,7 @@ import {
   tokenize,
   tokensOf,
 } from '#/lib/events/text'
-import { orderTsSql } from './migrations'
+import { orderTsSql, pgTsMs } from './migrations'
 import type { DbConn } from './migrations'
 import type { ExtrasTarget } from '#/lib/events/parse'
 import type { RepoState } from '#/lib/events/store'
@@ -57,25 +57,15 @@ export function extrasSearchText(artists: EventArtist[]): string {
 
 // ISO string Postgres can cast, or null — never a throw: record timestamps
 // come off the open network, and one unparseable date must not fail the
-// statement that carries 49 other events.
-//
-// The bounds are the years toISOString renders in the plain 4-digit form:
-// outside them it emits the expanded form ('+010000-…', '-000001-…'), which
-// Postgres rejects ("time zone displacement out of range") — and because JS
-// Date.parse accepts those expanded years, a single far-future record would
-// otherwise pass the ingest gate, fail its whole pg chunk deterministically,
-// and wedge that repo's rev behind the propagating mirror on every retry
-// (the stripNul rationale, for dates). Such an event reads as undated.
-const PG_TS_MIN_MS = Date.parse('0001-01-01T00:00:00.000Z')
-const PG_TS_MAX_MS = Date.parse('9999-12-31T23:59:59.999Z')
-
+// statement that carries 49 other events. The renderability bounds live with
+// the schema's clock (pgTsMs, db/migrations.ts); failing them here matters
+// because a single far-future record would otherwise pass the ingest gate,
+// fail its whole pg chunk deterministically, and wedge that repo's rev behind
+// the propagating mirror on every retry (the stripNul rationale, for dates).
+// Such an event reads as undated.
 function tsOrNull(value: string | undefined): string | null {
-  if (!value) return null
-  const ms = Date.parse(value)
-  if (!Number.isFinite(ms) || ms < PG_TS_MIN_MS || ms > PG_TS_MAX_MS) {
-    return null
-  }
-  return new Date(ms).toISOString()
+  const ms = pgTsMs(value)
+  return ms === null ? null : new Date(ms).toISOString()
 }
 
 function lowerTags(tags: string[]): string[] {

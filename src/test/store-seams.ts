@@ -16,6 +16,15 @@ export function clearServingSeams(): void {
   delete g[REDIS_SEAM_KEY]
 }
 
+// The FakeRedis a freshStore('redis') installed, for suites that also read
+// the keyspace directly (the parity gate). Owns the knowledge that the seam
+// slot holds a promise of the client — callers re-deriving that with casts
+// would break silently if this module ever changes what it stores.
+export function seamRedis(): Promise<FakeRedis> {
+  const g = globalThis as Record<string, unknown>
+  return g[REDIS_SEAM_KEY] as Promise<FakeRedis>
+}
+
 // A fresh store module wired to the requested serving leg: 'redis' installs
 // a FakeRedis behind REDIS_URL, 'memory' clears REDIS_URL so the in-memory
 // dev store answers. Env stubs are reset first so one test's leg cannot

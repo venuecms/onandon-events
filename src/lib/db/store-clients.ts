@@ -1,22 +1,25 @@
-// One-shot store clients for cutover operations, shared by the operator
-// scripts (store:verify, store:drop) and the HTTP ops routes in
-// src/lib/db/ops.ts — the same anti-drift rule pgClientConn states in
-// migrations.ts: one owner for the connection semantics, so the script and
-// the endpoint can never audit the store under different failure behavior.
-// Bounded connects and no reconnects, both torn down in finally: a cutover
-// gate fails loudly instead of retrying into the store it is about to
-// delete from.
+// One-shot store clients for cross-store comparison, shared by the operator
+// script (store:verify) and the ops route in src/lib/db/ops.ts — the same
+// anti-drift rule pgClientConn states in migrations.ts: one owner for the
+// connection semantics, so the script and the endpoint can never audit the
+// store under different failure behavior. Bounded connects and no
+// reconnects, both torn down in finally: the gate fails loudly instead of
+// retrying into a store it is reporting a verdict on.
 //
-// Pure module, same contract as parity.ts/drop.ts: no server-only marker
+// Pure module, same contract as parity.ts: no server-only marker
 // (the plain-node scripts import it), relative .ts-extension imports so
 // node's type-stripping resolves them.
 import pg from 'pg'
 import { createClient } from 'redis'
 import { pgClientConn } from './migrations.ts'
 import type { DbConn } from './migrations.ts'
-import type { DropRedis } from './drop.ts'
+import type { ParityRedis } from './parity.ts'
 
-export type OneShotStoreClients = { redis: DropRedis; db: DbConn }
+// The deletion half of the cutover is gone, so the redis client is handed
+// out through the read-only ParityRedis view — reaching a mutating command
+// now takes widening the type back out. (`db` is the general DbConn; the SQL
+// it accepts is bounded by its callers, not by this type.)
+export type OneShotStoreClients = { redis: ParityRedis; db: DbConn }
 
 export async function withOneShotStoreClients<T>(
   urls: { redisUrl: string; databaseUrl: string },

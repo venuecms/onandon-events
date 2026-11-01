@@ -11,7 +11,7 @@ import {
   postedMembersFor,
   rsvpMembersFor,
 } from '#/lib/activity/derive'
-import { getDb } from '#/lib/db/client'
+import { getDb, hasDb } from '#/lib/db/client'
 import {
   pgAddKnownRepos,
   pgDeleteEvent,
@@ -30,7 +30,12 @@ import {
   pgCountEvents,
   pgDidsWithEvents,
   pgFacetCandidateEvents,
+  pgGetMeta,
+  pgGetRepoState,
+  pgGetRepoStates,
   pgGetVenuePresence,
+  pgKnownRepos,
+  pgRepoSyncTimes,
   pgLoadAllEvents,
   pgLoadEventByUris,
   pgLoadEventRecordsByUris,
@@ -192,109 +197,108 @@ async function getClient(): Promise<RedisClientType | null> {
   }
 }
 
-// Postgres leg of the event keyspace's writes (VEN-972 stage 2): every
-// *ingest* write below also lands in Postgres when DATABASE_URL is set, so
-// the two stores ingest in lockstep until the cutover switches reads. No-op
-// (one cached null check) when it is not, which is what lets this stage ship
-// dark.
+// The event keyspace's write seam (VEN-972 stage 5, the write-path cutover):
+// with a database configured, Postgres is the serving store for every write
+// below, and its failures propagate — the backfill stamps a repo's rev only
+// after a walk whose upserts all succeeded, so a swallowed failure inside a
+// walk would become a *permanent* gap behind a rev-skip. Without a database
+// the redis/memory leg serves exactly as before (bare local dev, legacy
+// tests); that fallback goes away with the rest of the redis event code
+// once the keyspace is dropped.
 //
-// Awaited, and errors deliberately propagate instead of being swallowed as
-// "just the shadow store": the backfill stamps a repo's rev only after a walk
-// whose upserts all succeeded, and the rev-skip then never re-walks an
-// unchanged repo — so a swallowed Postgres failure inside a walk would become
-// a *permanent* gap in the store that is about to take over reads. Failing
-// the walk leaves the rev unstamped and the next sweep retries both stores.
-// The legs run concurrently and neither is gated on the other, so the
-// serving store still ingests during a Postgres outage; only the rev stamp
-// (and that pipeline run's status) is held back. The cron's write-probe
-// preflight deliberately bypasses the mirror (setServingMeta) for the same
-// reason — a Postgres outage must not stand the redis pipeline down.
+// What becomes of the redis leg is per-writer, by what the cutover still
+// needs from a keyspace whose only remaining jobs are to be audited by the
+// parity gate and then dropped:
+// - Upserts and state writes SKIP redis entirely. Refilling the keyspace
+//   would walk the instance straight back to the maxmemory outage that
+//   wedged ingestion (and sign-in) the day the read path cut over — and a
+//   redis at maxmemory rejects every upsert anyway, which under the old
+//   both-legs-propagate contract held back every rev stamp and cursor and
+//   wedged the pipeline for good. New events become pg-only rows, a
+//   divergence the parity gate accepts by design.
+// - Deletes and the trim KEEP a best-effort redis leg (deletes are the one
+//   command class an OOM redis still accepts). A delete that cleaned pg but
+//   left redis would read as a redis-only event the gate must block on;
+//   the trim is also what keeps draining the frozen keyspace's memory. A
+//   redis failure here is logged, never propagated — the gate re-checks
+//   everything anyway, and pg (the store answering reads) already took the
+//   delete.
 //
-// Deliberately NOT mirrored, so divergence between the stores is exactly
-// these and nothing else:
-// - trimStore's capacity pass and its direct REPO_STATE_KEY rev clears:
-//   bookkeeping for redis's memory ceiling; Postgres has none, evicts
-//   nothing, so its revs stay true. (The trim's *age* pass is mirrored as of
-//   stage 4 — pgTrimEvents, one DELETE on the shared horizon clock — and
-//   between sweeps the read SQL imposes the same horizon.)
-// - pgTrimEvents' orphan-sidecar age-out, in the other direction: pg-only,
-//   because extras records carry no dates and redis has no pass that bounds
-//   them. Stage-5 extras parity must expect redis-only orphans older than
-//   the horizon — designed deletions, not mirror write losses.
-// - migrateExtrasKeys' legacy NX-promotion: pre-VEN-847 redis state. The
-//   production store was flushed 2026-10-30, so no legacy keys exist; the
-//   stage-5 verification re-checks extras parity regardless.
+// Deliberately untouched, so divergence between the stores is exactly:
+// - pgTrimEvents' orphan-sidecar age-out: pg-only, because extras records
+//   carry no dates and redis has no pass that bounds them. Stage-5 extras
+//   parity expects redis-only orphans older than the horizon.
 // - Social activity, rsvp/post refs, the ingest lease, and auth sessions:
-//   small, hot, cache-shaped — they stay in redis per the VEN-972 plan.
+//   small, hot, cache-shaped — they stay in redis per the VEN-972 plan, and
+//   their writes still propagate redis failures (redis is their store).
 //
 // Scheduling and redis-index bookkeeping meta fields (freshness/discovery
 // stamps, the text-index and facet-index markers, one-time migration stamps)
-// are NOT mirrored: they describe the state of redis's own machinery, not of
-// the data, and a mirrored write would couple that machinery to Postgres
-// availability — a pg outage must not collapse the discovery cadence, strand
-// a rebuild pass half-done behind a marker its serving leg already wrote, or
-// re-run a completed one-time migration every tick. They go through
-// setServingMeta; only the ingest cursor stamps (lastReplayEnd and friends,
-// written by the replay's record callback) are mirrored meta.
-async function pgMirror(write: (db: DbClient) => Promise<void>): Promise<void> {
-  const db = await getDb()
-  if (db) await write(db)
-}
-
-// Mirror leg for the one writer whose Postgres copy is re-asserted wholesale
-// on a schedule: known-repo registration. Discovery re-registers the full
-// relay listing every interval and the sweep's own state writes re-create
-// rows, so a logged failure here heals by construction — while a propagated
-// one would block the discovery stamp and collapse the relay walk into every
-// tick for the length of a Postgres outage. Everything else keeps the
-// propagating pgMirror: for ingest writers the protection is the unstamped
-// rev, and swallowing would convert outages into permanent gaps (a swallowed
-// presence failure, for instance, would be stamped as synced and the
-// rev-skip would never retry it).
-function pgMirrorLogged(write: (db: DbClient) => Promise<void>): Promise<void> {
-  return pgMirror(write).catch((err: unknown) => {
-    console.error('[db] best-effort mirror write failed', err)
-  })
-}
-
-// Every mirrored writer runs its serving leg and its Postgres leg through
-// here: concurrently (the mirror costs max() instead of + on the ingest
-// critical path), with neither write gated on the other succeeding, and a
-// failure in either propagating to the caller (unless the mirror side is
-// pgMirrorLogged). Both sides are thunks so no promise exists before this
-// function owns it — a mirror started at a call site and then abandoned by
-// an early return would be an unhandled rejection.
-//
-// allSettled rather than Promise.all: all() rejects the moment one leg does,
-// handing control back while the other leg is still in flight — so a caller
-// that catches the failure and reads the store (or a sweep leg like the trim,
-// whose caller records failed.trim and moves on to rebuildFeedIndex) could
-// observe or interleave with a serving write that has not finished. Settling
-// both legs first keeps the failure semantics identical and the return a
-// fence. The serving leg's error wins when both fail — it is the store
-// answering reads today — but the mirror's is logged rather than dropped:
-// in a dual outage (redis at maxmemory while pg is also down, the shape
-// that motivates this code) the sweep report carries only the thrown
-// reason, and a Postgres breakage invisible for the length of a redis
-// outage widens exactly the gap stage-5 verification has to reconcile.
-async function dualWrite(
-  serving: () => Promise<void>,
-  mirror: () => Promise<void>,
+// stay redis-only through setServingMeta/getServingMeta: they describe the
+// state of redis's own machinery, not of the data, and both halves of a
+// marker must live in the same store — a marker written to one store and
+// read from the other would strand a rebuild half-done or re-run a completed
+// migration every tick. Only the ingest cursor stamps (lastReplayEnd and
+// friends, written by the replay's record callback through setMeta) are data
+// meta, serving from Postgres like every other pipeline read.
+// The skip shape: upserts and state writes. The redis thunk runs only when
+// no database exists — under one it is dead code awaiting the stage-5
+// deletion, which is why every caller builds it to resolve getClient()
+// lazily inside the thunk: a redis that is DOWN (connect refused, not just
+// OOM) must not be able to fail a write Postgres is serving.
+async function servingWrite(
+  redisLeg: () => Promise<void>,
+  pgLeg: (db: DbClient) => Promise<void>,
 ): Promise<void> {
-  const [s, m] = await Promise.allSettled([serving(), mirror()])
-  if (s.status === 'rejected') {
-    if (m.status === 'rejected') {
-      console.error('[db] mirror write failed alongside serving leg', m.reason)
-    }
-    throw s.reason
-  }
-  if (m.status === 'rejected') throw m.reason
+  if (!hasDb()) return redisLeg()
+  const db = await requireDb()
+  return pgLeg(db)
 }
 
-// The event keyspace's read seam (VEN-972 stage 3). Writes have landed in
-// both stores since stage 2 (dualWrite); reads serve from Postgres whenever
-// a database is configured — DATABASE_URL in every deployed environment, the
-// seam under tests. No flag and no fallback: a pg failure propagates instead
+// getDb for a path that already checked hasDb(): a null answer means the
+// test seam vanished mid-write — surfaced, not silently rerouted to redis.
+async function requireDb(): Promise<DbClient> {
+  const db = await getDb()
+  if (!db) throw new Error('database configured but unavailable')
+  return db
+}
+
+// The converging shape: deletes and the trim, which KEEP their redis leg so
+// the frozen keyspace drains toward the parity gate's SAFE verdict. The pg
+// leg serves and propagates; the redis leg is best-effort. allSettled, not
+// all: the pg rejection must not hand control back while the redis delete is
+// still in flight — a caller that catches the failure and reads the store
+// could otherwise interleave with it. The pg error wins (it is the store
+// answering reads); the redis one is logged so a broken best-effort leg
+// stays visible in the one log a human reads.
+async function convergingWrite(
+  redisLeg: () => Promise<void>,
+  pgLeg: (db: DbClient) => Promise<void>,
+): Promise<void> {
+  if (!hasDb()) return redisLeg()
+  // getDb() resolves INSIDE the settled pg leg: on a cold instance during a
+  // pg outage it rejects (migrations cannot run), and awaited up front that
+  // rejection would skip the redis leg too — stopping the trim from
+  // draining the frozen keyspace exactly when memory pressure matters most.
+  const [r, p] = await Promise.allSettled([
+    redisLeg(),
+    requireDb().then(pgLeg),
+  ])
+  if (p.status === 'rejected') {
+    if (r.status === 'rejected') {
+      console.error('[store] best-effort redis leg also failed', r.reason)
+    }
+    throw p.reason
+  }
+  if (r.status === 'rejected') {
+    console.error('[store] best-effort redis leg failed', r.reason)
+  }
+}
+
+// The event keyspace's read seam (VEN-972 stage 3). Reads serve from
+// Postgres whenever a database is configured — DATABASE_URL in every
+// deployed environment, the seam under tests. No flag and no fallback: a pg
+// failure propagates instead
 // of quietly serving the redis leg, so an outage reads as an outage rather
 // than as stale-or-missing events. The redis/memory twin answers only when
 // no database exists at all (bare local dev, legacy tests) and goes away
@@ -630,12 +634,10 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
   }
   const batch = [...byUri.values()]
 
-  const redis = await getClient()
-  // The serving leg and the Postgres mirror are independent stores fed the
-  // same batch; Promise.all runs them concurrently (the mirror costs max()
-  // instead of + on the ingest critical path) while still propagating either
-  // failure — and neither write is gated on the other succeeding.
+  // The redis leg lives (and resolves its client) entirely inside the
+  // thunk: under a database it never runs — see the seam header above.
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       const m = memory()
       for (const stored of batch) {
@@ -645,7 +647,7 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
     }
     await upsertEventsRedis(redis, batch)
   }
-  await dualWrite(serving, () => pgMirror((db) => pgUpsertEvents(db, batch)))
+  await servingWrite(serving, (db) => pgUpsertEvents(db, batch))
 }
 
 async function upsertEventsRedis(
@@ -790,7 +792,7 @@ export async function loadSocialActivity(): Promise<ActivityEntry[]> {
 // touch it again — steady-state sweeps pay one getMeta per fresh process.
 async function cleanupLegacyActivity(redis: RedisClientType): Promise<void> {
   if (legacyActivityCleanedMemo) return
-  if (!(await getMeta(LEGACY_ACTIVITY_CLEANED_META))) {
+  if (!(await getServingMeta(LEGACY_ACTIVITY_CLEANED_META))) {
     await redis.del(LEGACY_EVENT_ACTIVITY_KEY)
     // The stamp is a write a store at maxmemory refuses, and this runs near
     // the front of trimStore (behind only migrateTextIndex) — letting it throw
@@ -1158,17 +1160,15 @@ export async function upsertExtras(
     await deleteExtras(target)
     return
   }
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       memory().extrasByTarget.set(extrasId(target.did, target.rkey), artists)
       return
     }
     await upsertExtrasRedis(redis, target, artists)
   }
-  await dualWrite(serving, () =>
-    pgMirror((db) => pgUpsertExtras(db, target, artists)),
-  )
+  await servingWrite(serving, (db) => pgUpsertExtras(db, target, artists))
 }
 
 async function upsertExtrasRedis(
@@ -1203,15 +1203,15 @@ async function upsertExtrasRedis(
 }
 
 export async function deleteExtras(target: ExtrasTarget): Promise<void> {
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       memory().extrasByTarget.delete(extrasId(target.did, target.rkey))
       return
     }
     await deleteExtrasRedis(redis, target)
   }
-  await dualWrite(serving, () => pgMirror((db) => pgDeleteExtras(db, target)))
+  await convergingWrite(serving, (db) => pgDeleteExtras(db, target))
 }
 
 async function deleteExtrasRedis(
@@ -1272,10 +1272,17 @@ const LEGACY_EXTRAS_PREFIX = `${EXTRAS_PREFIX}at://`
 let extrasMigratedMemo = false
 
 export async function migrateExtrasKeys(): Promise<number> {
+  // Redis-machinery pass: with Postgres serving there is nothing for it to
+  // heal (the parity gate normalizes legacy-shaped keys itself, and the
+  // keyspace it rewrites is frozen, awaiting the drop) — and against an OOM
+  // redis its NX writes would fail the sweep leg every tick for no benefit.
+  // hasDb, not getDb: a pass with zero pg work must not fail during a pg
+  // outage just for asking whether a database is configured.
+  if (hasDb()) return 0
   const redis = await getClient()
   if (!redis) return 0
   if (extrasMigratedMemo) return 0
-  if (await getMeta(EXTRAS_MIGRATED_META)) {
+  if (await getServingMeta(EXTRAS_MIGRATED_META)) {
     extrasMigratedMemo = true
     return 0
   }
@@ -1331,8 +1338,8 @@ export async function migrateExtrasKeys(): Promise<number> {
 // update while leaving the tag/text indexes pointing at the new one. An
 // inline cid always wins at read time, so the sidecar only ever fills gaps.
 export async function setEventCid(uri: string, cid: string): Promise<void> {
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       const m = memory()
       const existing = m.byUri.get(uri)
@@ -1345,7 +1352,7 @@ export async function setEventCid(uri: string, cid: string): Promise<void> {
       await redis.set(cidKey(uri), cid)
     }
   }
-  await dualWrite(serving, () => pgMirror((db) => pgSetEventCid(db, uri, cid)))
+  await servingWrite(serving, (db) => pgSetEventCid(db, uri, cid))
 }
 
 // URIs of same-(did, rkey) events in the *other* configured collections.
@@ -1362,15 +1369,15 @@ function siblingUris(uri: string): string[] {
 }
 
 export async function deleteEvent(uri: string): Promise<void> {
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       deleteEventMemory(uri)
       return
     }
     await deleteEventRedis(redis, uri)
   }
-  await dualWrite(serving, () => pgMirror((db) => pgDeleteEvent(db, uri)))
+  await convergingWrite(serving, (db) => pgDeleteEvent(db, uri))
 }
 
 function deleteEventMemory(uri: string): void {
@@ -1433,17 +1440,17 @@ async function deleteEventRedis(
 // stale copy left behind by a gated-out update eventually leaves too) — and
 // by count, as a capacity backstop against a flood of in-horizon records.
 //
-// Mirrored like the writers (VEN-972 stage 4): the Postgres leg is
-// pgTrimEvents, one DELETE on the same cutoff — both stores age events out
-// on one clock reading. A pg failure propagates (the sweep reports
-// failed.trim and the next sweep's fresh cutoff retries an idempotent
-// DELETE), and the legs are not gated on each other, so the redis trim — the
-// one leg that can free a store wedged at maxmemory — still runs to
-// completion during a Postgres outage.
+// The serving leg is pgTrimEvents, one DELETE on the cutoff; a pg failure
+// propagates (the sweep reports failed.trim and the next sweep's fresh
+// cutoff retries an idempotent DELETE). The redis trim keeps running as the
+// best-effort leg on one clock reading with it: deletes are the one command
+// class an OOM redis still accepts, so this is what keeps draining the
+// frozen keyspace's memory until the drop — and the legs are not gated on
+// each other, so it runs to completion during a Postgres outage too.
 export async function trimStore(nowMs: number = Date.now()): Promise<void> {
-  await dualWrite(
+  await convergingWrite(
     () => trimServingStore(nowMs),
-    () => pgMirror((db) => pgTrimEvents(db, ingestCutoffMs(nowMs))),
+    (db) => pgTrimEvents(db, ingestCutoffMs(nowMs)),
   )
 }
 
@@ -1671,12 +1678,17 @@ async function migrateTextIndex(
   try {
     await setServingMeta(TEXT_CLEARED_META, TEXT_INDEX_VERSION)
   } catch (err) {
-    // Returned rather than swallowed, so the sweep reports `failed.trim`. The
+    // Returned rather than swallowed, so the redis trim leg surfaces it. The
     // clear has already landed and the refill leg waits on this stamp, so a
     // stamp that keeps failing leaves the index empty and re-cleared every
-    // sweep — search degraded to full scans indefinitely. That must not look
-    // like a healthy trim. Not thrown here: the delete passes behind this one
-    // still have to run (see trimStore).
+    // sweep — search degraded to full scans indefinitely, which matters
+    // whenever the redis leg is the serving store (no database). Under a
+    // database the leg is best-effort and this surfaces as a logged error
+    // rather than failed.trim (see convergingWrite) — an accepted trade: the
+    // redis index serves no reader there, the delete passes that drain
+    // memory have already run by this point, and the whole leg is deleted at
+    // the stage-5 cleanup. Not thrown here: the delete passes behind this
+    // one still have to run (see trimStore).
     return err
   }
   return undefined
@@ -1914,11 +1926,8 @@ export async function countEvents(): Promise<number> {
   return pgRead((db) => pgCountEvents(db, servingCutoffMs()), redisCountEvents)
 }
 
-// The redis leg on its own — exported for the one caller whose question is
-// about the redis store specifically: ensureFresh's cold-sweep gate, which
-// decides whether the store the sweep would REFILL is empty. Routing that
-// probe through pgRead would let a populated pg store stand the sweep down
-// while redis sits empty (see jetstream.ts).
+// The redis leg on its own — countEvents' no-db fallback, kept exported for
+// suites that assert against the redis keyspace specifically.
 export async function redisCountEvents(): Promise<number> {
   const redis = await getClient()
   if (!redis) return memory().byUri.size
@@ -2343,8 +2352,8 @@ async function redisLoadFeedPage(
       // page (a superset the picker offers with zero matches) and at worst
       // pay a second doomed pg round trip inside the fallback.
       wantSummary ? redisLoadModes() : [],
-      getMeta(FACET_INDEX_META),
-      getMeta(TEXT_INDEX_META),
+      getServingMeta(FACET_INDEX_META),
+      getServingMeta(TEXT_INDEX_META),
     ],
   )
   if (total === 0) return emptyPage(0, modes)
@@ -2551,6 +2560,12 @@ const MODES_BUILT_MARKER = '\u0000built'
 //    from a half-filled one — and the readers of a half-filled one lose
 //    events instead of slowing down (see FACET_INDEX_META).
 export async function rebuildFeedIndex(): Promise<number> {
+  // Redis-machinery pass: the feed/facet/text indexes it heals serve only
+  // the redis read path, which a configured database replaces wholesale —
+  // and with event upserts no longer landing in redis, "rebuilding" would
+  // just re-walk a frozen keyspace it can no longer write into at OOM.
+  // hasDb, not getDb, for the same reason as migrateExtrasKeys.
+  if (hasDb()) return 0
   const redis = await getClient()
   if (!redis) return 0
   const [
@@ -2564,9 +2579,9 @@ export async function rebuildFeedIndex(): Promise<number> {
     redis.zCard(FEED_KEY),
     redis.zCard(ORDER_KEY),
     redis.sCard(MODES_KEY),
-    getMeta(FACET_INDEX_META),
-    getMeta(TEXT_INDEX_META),
-    getMeta(TEXT_CLEARED_META),
+    getServingMeta(FACET_INDEX_META),
+    getServingMeta(TEXT_INDEX_META),
+    getServingMeta(TEXT_CLEARED_META),
   ])
   const needFeed = feedCard < orderCard
   const needModes = modeCard === 0 && orderCard > 0
@@ -3232,18 +3247,18 @@ export async function searchEvents(
 }
 
 export async function setMeta(field: string, value: string): Promise<void> {
-  await dualWrite(
+  await servingWrite(
     () => setServingMeta(field, value),
-    () => pgMirror((db) => pgSetMeta(db, field, value)),
+    (db) => pgSetMeta(db, field, value),
   )
 }
 
-// The serving-store leg of setMeta alone, for the cron's write-probe
-// preflight: the probe exists to detect the *serving* store refusing writes
-// (redis at maxmemory), and probing through the mirror would turn a
-// Postgres-only outage into a full pipeline stand-down — the opposite of the
-// pgMirror contract, under which the redis legs keep ingesting while only
-// the rev stamps are held back. Everything else writes meta through setMeta.
+// The redis/memory meta leg alone — the write half of the machinery-marker
+// contract (see the seam header): freshness/discovery stamps, index markers,
+// and one-time migration stamps describe the state of redis's own machinery
+// and must live where that machinery runs, whichever store serves data.
+// getServingMeta is the matching read half. Data meta (the ingest cursors)
+// goes through setMeta/getMeta and serves like every other pipeline read.
 export async function setServingMeta(
   field: string,
   value: string,
@@ -3256,13 +3271,20 @@ export async function setServingMeta(
   await redis.hSet(META_KEY, field, value)
 }
 
-export async function getMeta(field: string): Promise<string | null> {
+export async function getServingMeta(field: string): Promise<string | null> {
   const redis = await getClient()
   if (!redis) {
     return memory().meta[field] ?? null
   }
   const v = await redis.hGet(META_KEY, field)
   return v ?? null
+}
+
+export async function getMeta(field: string): Promise<string | null> {
+  return pgRead(
+    (db) => pgGetMeta(db, field),
+    () => getServingMeta(field),
+  )
 }
 
 // Non-blocking cross-instance lease for the ingest pipeline (VEN-835). The
@@ -3331,20 +3353,22 @@ export async function addKnownRepo(did: string): Promise<void> {
 export async function addKnownRepos(dids: string[]): Promise<void> {
   const cleaned = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
   if (cleaned.length === 0) return
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       for (const d of cleaned) memory().knownRepos.add(d)
       return
     }
     await redis.sAdd(REPOS_KEY, cleaned)
   }
-  await dualWrite(serving, () =>
-    pgMirrorLogged((db) => pgAddKnownRepos(db, cleaned)),
-  )
+  await servingWrite(serving, (db) => pgAddKnownRepos(db, cleaned))
 }
 
 export async function getKnownRepos(): Promise<string[]> {
+  return pgRead(pgKnownRepos, redisKnownRepos)
+}
+
+async function redisKnownRepos(): Promise<string[]> {
   const redis = await getClient()
   if (!redis) {
     return [...memory().knownRepos]
@@ -3361,20 +3385,22 @@ export async function markRepoSynced(
 ): Promise<void> {
   const key = repo.trim()
   if (!key) return
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       memory().repoSync.set(key, atMs)
       return
     }
     await redis.hSet(REPO_SYNC_KEY, key, String(atMs))
   }
-  await dualWrite(serving, () =>
-    pgMirror((db) => pgMarkRepoSynced(db, key, atMs)),
-  )
+  await servingWrite(serving, (db) => pgMarkRepoSynced(db, key, atMs))
 }
 
 export async function getRepoSyncTimes(): Promise<Record<string, number>> {
+  return pgRead(pgRepoSyncTimes, redisRepoSyncTimes)
+}
+
+async function redisRepoSyncTimes(): Promise<Record<string, number>> {
   const redis = await getClient()
   if (!redis) {
     return Object.fromEntries(memory().repoSync)
@@ -3445,6 +3471,13 @@ function parseRepoState(raw: string | null | undefined): RepoState {
 }
 
 export async function getRepoState(did: string): Promise<RepoState> {
+  return pgRead(
+    (db) => pgGetRepoState(db, did),
+    () => redisRepoState(did),
+  )
+}
+
+async function redisRepoState(did: string): Promise<RepoState> {
   const key = did.trim()
   if (!key) return {}
   const redis = await getClient()
@@ -3459,6 +3492,15 @@ export async function getRepoState(did: string): Promise<RepoState> {
 // than HGETALL — the hash grows with network-wide discovery, and a sweep only
 // ever needs its own batch. Unknown DIDs are simply absent from the result.
 export async function getRepoStates(
+  dids: string[],
+): Promise<Record<string, RepoState>> {
+  return pgRead(
+    (db) => pgGetRepoStates(db, dids),
+    () => redisRepoStates(dids),
+  )
+}
+
+async function redisRepoStates(
   dids: string[],
 ): Promise<Record<string, RepoState>> {
   const keys = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
@@ -3487,17 +3529,15 @@ export async function setRepoState(
 ): Promise<void> {
   const key = did.trim()
   if (!key) return
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       memory().repoState.set(key, { ...state })
       return
     }
     await redis.hSet(REPO_STATE_KEY, key, JSON.stringify(state))
   }
-  await dualWrite(serving, () =>
-    pgMirror((db) => pgSetRepoState(db, key, state)),
-  )
+  await servingWrite(serving, (db) => pgSetRepoState(db, key, state))
 }
 
 // Public read mirror of a venue's self-declared presence record (VEN-833).
@@ -3510,8 +3550,8 @@ export async function setVenuePresence(
 ): Promise<void> {
   const key = did.trim()
   if (!key) return
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       memory().venuePresence.set(key, json)
       return
@@ -3521,11 +3561,9 @@ export async function setVenuePresence(
   // Propagating on purpose: the backfill's presence heal reports 'failed'
   // (and sets presenceFailed, so the rev-skip retries) only when this
   // throws — a swallowed Postgres failure would be stamped as synced and
-  // never revisited. The one caller that must not fail on the mirror (the
-  // venue claim) bounds and catches it at the call site instead.
-  await dualWrite(serving, () =>
-    pgMirror((db) => pgSetVenuePresence(db, key, json)),
-  )
+  // never revisited. The one caller that must not fail on a store outage
+  // (the venue claim) bounds and catches it at the call site instead.
+  await servingWrite(serving, (db) => pgSetVenuePresence(db, key, json))
 }
 
 export async function getVenuePresence(did: string): Promise<string | null> {
@@ -3552,15 +3590,13 @@ async function redisGetVenuePresence(did: string): Promise<string | null> {
 export async function deleteVenuePresence(did: string): Promise<void> {
   const key = did.trim()
   if (!key) return
-  const redis = await getClient()
   const serving = async () => {
+    const redis = await getClient()
     if (!redis) {
       memory().venuePresence.delete(key)
       return
     }
     await redis.hDel(VENUE_PRESENCE_KEY, key)
   }
-  await dualWrite(serving, () =>
-    pgMirror((db) => pgDeleteVenuePresence(db, key)),
-  )
+  await convergingWrite(serving, (db) => pgDeleteVenuePresence(db, key))
 }

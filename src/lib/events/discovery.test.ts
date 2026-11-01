@@ -1,4 +1,6 @@
+import { PGlite } from '@electric-sql/pglite'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { clearDbSeam, installDbSeam, pgliteDb } from '#/test/pglite'
 import type { FetchLike } from './backfill'
 import {
   discoverRepos,
@@ -234,6 +236,33 @@ describe('discoverReposIfDue', () => {
     expect(calls.length).toBeGreaterThan(0)
     expect(meta.lastDiscoveredAt).toBe(String(NOW))
     expect(await getKnownRepos()).toEqual(['did:plc:a'])
+  })
+
+  it('default stamp write lands in the store the default staleness read consults', async () => {
+    // Regression: the stamp was written through the redis-only leg while the
+    // read routed to Postgres, so under a database no run ever saw the
+    // previous run's stamp and every trigger repeated the full relay walk.
+    const lite = new PGlite()
+    installDbSeam(pgliteDb(lite))
+    try {
+      const { fetchFn, calls } = makeRelayFetch({
+        '': { repos: [{ did: 'did:plc:a' }] },
+      })
+      const opts = {
+        fetchFn,
+        relayUrl: RELAY,
+        collections: [COLLECTION],
+        intervalMs: 5_000,
+      }
+      await discoverReposIfDue({ ...opts, nowMs: NOW })
+      const sweeps = calls.length
+      expect(sweeps).toBeGreaterThan(0)
+      await discoverReposIfDue({ ...opts, nowMs: NOW + 1_000 })
+      expect(calls.length).toBe(sweeps)
+    } finally {
+      clearDbSeam()
+      await lite.close()
+    }
   })
 
   it('skips the relay entirely within the cadence interval', async () => {

@@ -47,41 +47,66 @@ export const DAY_MS = 24 * 60 * 60 * 1000
 // ingest (VEN-971) — so the horizon is also the store's memory budget.
 const DEFAULT_EVENT_MAX_AGE_DAYS = 30
 
+// An override too large to be a day count (a value pasted in hours, seconds,
+// or milliseconds) pushes the cutoff outside JS Date's ±8.64e15 range, and
+// the Postgres legs cast the cutoff through toISOString — which throws
+// there, so one env typo would turn into a permanently failing trim and
+// (post-cutover) every pg read erroring into its fallback. CLAMPED to a
+// century rather than falling back to the default: an oversized value's
+// intent is "keep more", and now that the trim's DELETE is destructive, a
+// silent fall to 30 days would erase exactly what the operator asked to
+// keep. A century of horizon is keep-everything in practice.
+const MAX_EVENT_AGE_DAYS = 36_500
+
 // Oldest event time (ms) still accepted at ingest. Shared by the listRecords
-// backfill, the firehose replay, and the store's age-based trim, so no path
-// can admit (or keep) events another would reject. A zero or negative
-// override is a misconfiguration (it would reject every event that has
-// already started), so it falls back to the default rather than emptying
-// the index.
+// backfill, the firehose replay, and the store's age-based trim (both legs),
+// so no path can admit (or keep) events another would reject. A zero or
+// negative override is a misconfiguration (it would reject every event that
+// has already started), so it falls back to the default rather than
+// emptying the index; an oversized one clamps (see MAX_EVENT_AGE_DAYS).
 export function ingestCutoffMs(
   nowMs: number,
   raw: string | undefined = process.env.EVENT_MAX_AGE_DAYS,
 ): number {
   const days = envNumber(raw, DEFAULT_EVENT_MAX_AGE_DAYS)
-  return nowMs - (days > 0 ? days : DEFAULT_EVENT_MAX_AGE_DAYS) * DAY_MS
+  const positive = days > 0 ? days : DEFAULT_EVENT_MAX_AGE_DAYS
+  return nowMs - Math.min(positive, MAX_EVENT_AGE_DAYS) * DAY_MS
 }
 
-type EventTimes = Pick<VenueEvent, 'createdAt' | 'startsAt' | 'endsAt'>
+export type EventTimes = Pick<VenueEvent, 'createdAt' | 'startsAt' | 'endsAt'>
 
-// The time that decides whether an event is past the horizon: the later of
-// its start and end (so a running long event stays live, and a broken
-// endsAt that predates startsAt cannot drop an upcoming show), falling back
-// to the record's createdAt only when the event carries no usable dates.
-// createdAt is deliberately not part of the max: an archive import re-pub-
-// lishing years-old events gets a fresh createdAt, and judging those by
-// publish time would defeat the horizon. Null when nothing parses — such a
-// record has no usable time for sorting or grouping either, so it is junk
-// to a calendar and callers drop it.
+// The one shape of "an event's time": the later of its start and end (so a
+// running long event stays live, and a broken endsAt that predates startsAt
+// cannot drop an upcoming show), falling back to the record's createdAt only
+// when the event carries no usable dates. createdAt is deliberately not part
+// of the max: an archive import re-publishing years-old events gets a fresh
+// createdAt, and judging those by publish time would defeat the horizon.
+//
+// Parameterized over the timestamp parser because two clocks share the
+// structure and must not fork on it: the JS ingest clock (eventTimeMs, bare
+// Date.parse) and the pg retention clock (pgOrderMs in db/migrations.ts,
+// bounded by what Postgres can render). A rule change lands here once.
+export function latestEventMs(
+  event: EventTimes,
+  parseTs: (value: string | undefined) => number | null,
+): number | null {
+  const starts = parseTs(event.startsAt)
+  const ends = parseTs(event.endsAt)
+  const latest =
+    starts !== null && ends !== null ? Math.max(starts, ends) : (starts ?? ends)
+  return latest ?? parseTs(event.createdAt)
+}
+
+function jsTsMs(value: string | undefined): number | null {
+  if (!value) return null
+  const t = Date.parse(value)
+  return Number.isFinite(t) ? t : null
+}
+
+// Null when nothing parses — such a record has no usable time for sorting or
+// grouping either, so it is junk to a calendar and callers drop it.
 export function eventTimeMs(event: EventTimes): number | null {
-  let max: number | null = null
-  for (const raw of [event.endsAt, event.startsAt]) {
-    if (!raw) continue
-    const t = Date.parse(raw)
-    if (Number.isFinite(t) && (max === null || t > max)) max = t
-  }
-  if (max !== null) return max
-  const created = Date.parse(event.createdAt)
-  return Number.isFinite(created) ? created : null
+  return latestEventMs(event, jsTsMs)
 }
 
 // The single ingest gate: both write paths call this, so the boundary
@@ -249,6 +274,22 @@ export function normalizeStoredEvent(event: VenueEvent): VenueEvent {
   if (!Array.isArray(event.locations)) event.locations = []
   if (!Array.isArray(event.uris)) event.uris = []
   return event
+}
+
+// The one rule for decoding a redis-stored payload string, shared by the
+// serving reader (store.ts) and the stage-5 parity gate (db/parity.ts): if
+// the gate judged payloads by its own decoder, a change to the stored shape
+// could leave it classifying by a stale rule — misfiling genuine gaps as
+// accepted divergence on the cutover report.
+export function parseStoredEvent(
+  raw: string | null | undefined,
+): VenueEvent | null {
+  if (!raw) return null
+  try {
+    return normalizeStoredEvent(JSON.parse(raw) as VenueEvent)
+  } catch {
+    return null
+  }
 }
 
 // Blob refs reach us as lexicon JSON — { $type: 'blob', ref: { $link: cid },

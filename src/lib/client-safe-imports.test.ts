@@ -55,9 +55,17 @@ describe('server-only import protection', () => {
     }
   })
 
+  // Shared with the plain-node operator scripts, which have no part in the
+  // marker's bundler contract. Its node-only imports ('pg', 'redis') are
+  // denied specifiers, so the build-time protection still fails `vite build`
+  // if it ever reaches the client graph; in-app it is imported only by
+  // src/lib/db/ops.ts, which carries the marker.
+  const MARKER_EXEMPT = new Set(['lib/db/store-clients.ts'])
+
   it('every module importing a node-only package carries the server-only marker', () => {
     const offenders: string[] = []
     for (const file of sourceFiles()) {
+      if (MARKER_EXEMPT.has(file.slice(SRC.length + 1))) continue
       const source = readFileSync(file, 'utf8')
       const specs = importedSpecifiers(source)
       const usesServerPkg = specs.some(

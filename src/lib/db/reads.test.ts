@@ -506,7 +506,8 @@ describe('serving horizon', () => {
 
   // Cutoff between the two fixtures' orderScore clocks: redis would have
   // trimmed AGED by now, so every pg reader must exclude it too — rows
-  // survive in the table until stage 4's DELETE, but never in an answer.
+  // behind the horizon survive in the table between pgTrimEvents sweeps,
+  // but never appear in an answer.
   const H_CUTOFF = Date.parse('2026-10-15T00:00:00.000Z')
   const AGED = makeEvent(ALPHA, 'aged', {
     name: 'Bygone Bash',

@@ -1,9 +1,13 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestEvent } from '#/test/event'
-import { clearDbSeam, installDbSeam, pgliteDb } from '#/test/pglite'
+import {
+  clearDbSeam,
+  injectFailingDb,
+  installDbSeam,
+  pgliteDb,
+} from '#/test/pglite'
 import { clearServingSeams, freshStore } from '#/test/store-seams'
-import { DB_SEAM_KEY } from '#/lib/db/client'
 import type * as StoreModule from './store'
 import type { DbClient } from '#/lib/db/migrations'
 import type { VenueEvent } from './types'
@@ -127,19 +131,47 @@ describe.each(['memory', 'redis'] as const)(
       expect(await store.getMeta('lastRefreshedAt')).toBe('123')
     })
 
+    it('trimStore mirrors as the one horizon DELETE (VEN-972 stage 4)', async () => {
+      const now = Date.parse('2026-11-01T00:00:00.000Z')
+      await store.upsertEvents([
+        makeEvent({ startsAt: '2026-11-05T00:00:00.000Z' }),
+        makeTestEvent('did:plc:test', 'rk-aged', {
+          name: 'Aged',
+          createdAt: '2025-12-01T00:00:00.000Z',
+          startsAt: '2026-01-01T00:00:00.000Z',
+        }),
+      ])
+      expect(await pgCount('events')).toBe(2)
+      await store.trimStore(now)
+      // Both stores aged the same event out, on the same clock.
+      const { rows } = await db.query<{ uri: string }>(`select uri from events`)
+      expect(rows).toEqual([{ uri: URI }])
+      expect((await store.loadAllEvents()).map((e) => e.uri)).toEqual([URI])
+    })
+
+    it('a trim-leg Postgres failure propagates after the serving trim ran', async () => {
+      // Warm + seed through the healthy database first, then fail it: the
+      // rejection must come from the mirrored DELETE, and the serving leg
+      // must still have trimmed (the legs are not gated on each other).
+      await store.upsertEvent(
+        makeEvent({
+          createdAt: '2025-12-01T00:00:00.000Z',
+          startsAt: '2026-01-01T00:00:00.000Z',
+        }),
+      )
+      injectFailingDb()
+      const now = Date.parse('2026-11-01T00:00:00.000Z')
+      await expect(store.trimStore(now)).rejects.toThrow('pg down')
+      expect(await store.redisCountEvents()).toBe(0)
+    })
+
     it('a Postgres failure propagates instead of being swallowed', async () => {
       // Warm the injected database first so the migration stamp is already
       // held: the rejection below must come from the mirrored *write*, not
       // from getDb()'s migration path — otherwise this test would keep
       // passing even if pgMirror started swallowing write errors.
       await store.setMeta('warm', '1')
-      const failing: DbClient = {
-        query: async () => {
-          throw new Error('pg down')
-        },
-      }
-      const g = globalThis as Record<string, unknown>
-      g[DB_SEAM_KEY] = failing
+      injectFailingDb()
       // The serving-store write still lands (the legs are not gated on each
       // other)…
       await expect(store.upsertEvent(makeEvent())).rejects.toThrow('pg down')

@@ -8,8 +8,11 @@
 // the client carries the @tanstack/react-start/server-only marker, which is a
 // bundler contract this plain-node script has no part in.
 import pg from 'pg'
-import { MIGRATIONS, runMigrations } from '../src/lib/db/migrations.ts'
-import type { DbConn } from '../src/lib/db/migrations.ts'
+import {
+  MIGRATIONS,
+  pgClientConn,
+  runMigrations,
+} from '../src/lib/db/migrations.ts'
 
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL
@@ -23,9 +26,7 @@ async function main(): Promise<void> {
   try {
     // A single dedicated connection already satisfies the runner's pinning
     // requirement, so no withConn is needed.
-    const conn: DbConn = {
-      query: async (text, values) => client.query(text, values as unknown[]),
-    }
+    const conn = pgClientConn(client)
     await runMigrations(conn)
     const { rows } = await conn.query<{ id: number; name: string }>(
       `select id, name from schema_migrations order by id`,

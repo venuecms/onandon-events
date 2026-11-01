@@ -22,6 +22,7 @@ import {
   pgSetMeta,
   pgSetRepoState,
   pgSetVenuePresence,
+  pgTrimEvents,
   pgUpsertEvents,
   pgUpsertExtras,
 } from '#/lib/db/writes'
@@ -52,8 +53,8 @@ import {
   eventTimeMs,
   ingestCutoffMs,
   mergeArtists,
-  normalizeStoredEvent,
   parseAtUri,
+  parseStoredEvent as parseEvent,
   startInstantMs,
 } from './parse'
 import type { ExtrasTarget } from './parse'
@@ -81,8 +82,22 @@ import type { FeedCursor, FeedKey } from './page'
 import type { ActivityEntry } from '#/lib/activity/types'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 import type { EventArtist, EventFilters, VenueEvent } from './types'
+// The key shapes the stage-5 parity gate audits live in the shared pure
+// module (see its header); everything else below derives from the same
+// KEY_PREFIX and stays private here.
+import {
+  EXTRAS_PREFIX,
+  KEY_PREFIX,
+  ORDER_KEY,
+  REPOS_KEY,
+  VENUE_PRESENCE_KEY,
+  eventKey,
+  extrasId,
+  extrasIdOfUri,
+  extrasKey,
+  extrasKeyOfId,
+} from './store-keys'
 
-const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
 // A count cap deliberately above what the network publishes, so it acts as a
 // backstop and the *ingest horizon* is what actually sizes the store. At 5000
 // the cap was under the network's own event count — the relay lists 575
@@ -197,12 +212,15 @@ async function getClient(): Promise<RedisClientType | null> {
 //
 // Deliberately NOT mirrored, so divergence between the stores is exactly
 // these and nothing else:
-// - trimStore: eviction is redis paying for its memory ceiling; Postgres has
-//   none, keeps everything until stage 4 replaces the trim with one DELETE on
-//   the ingest horizon, and until then may hold rows redis aged out (reads
-//   stay on redis, and stage 3's read SQL must impose the horizon).
-// - The capacity pass's direct REPO_STATE_KEY rev clears: bookkeeping for
-//   redis evictions; Postgres evicted nothing, so its revs stay true.
+// - trimStore's capacity pass and its direct REPO_STATE_KEY rev clears:
+//   bookkeeping for redis's memory ceiling; Postgres has none, evicts
+//   nothing, so its revs stay true. (The trim's *age* pass is mirrored as of
+//   stage 4 — pgTrimEvents, one DELETE on the shared horizon clock — and
+//   between sweeps the read SQL imposes the same horizon.)
+// - pgTrimEvents' orphan-sidecar age-out, in the other direction: pg-only,
+//   because extras records carry no dates and redis has no pass that bounds
+//   them. Stage-5 extras parity must expect redis-only orphans older than
+//   the horizon — designed deletions, not mirror write losses.
 // - migrateExtrasKeys' legacy NX-promotion: pre-VEN-847 redis state. The
 //   production store was flushed 2026-10-30, so no legacy keys exist; the
 //   stage-5 verification re-checks extras parity regardless.
@@ -246,11 +264,31 @@ function pgMirrorLogged(write: (db: DbClient) => Promise<void>): Promise<void> {
 // pgMirrorLogged). Both sides are thunks so no promise exists before this
 // function owns it — a mirror started at a call site and then abandoned by
 // an early return would be an unhandled rejection.
+//
+// allSettled rather than Promise.all: all() rejects the moment one leg does,
+// handing control back while the other leg is still in flight — so a caller
+// that catches the failure and reads the store (or a sweep leg like the trim,
+// whose caller records failed.trim and moves on to rebuildFeedIndex) could
+// observe or interleave with a serving write that has not finished. Settling
+// both legs first keeps the failure semantics identical and the return a
+// fence. The serving leg's error wins when both fail — it is the store
+// answering reads today — but the mirror's is logged rather than dropped:
+// in a dual outage (redis at maxmemory while pg is also down, the shape
+// that motivates this code) the sweep report carries only the thrown
+// reason, and a Postgres breakage invisible for the length of a redis
+// outage widens exactly the gap stage-5 verification has to reconcile.
 async function dualWrite(
   serving: () => Promise<void>,
   mirror: () => Promise<void>,
 ): Promise<void> {
-  await Promise.all([serving(), mirror()])
+  const [s, m] = await Promise.allSettled([serving(), mirror()])
+  if (s.status === 'rejected') {
+    if (m.status === 'rejected') {
+      console.error('[db] mirror write failed alongside serving leg', m.reason)
+    }
+    throw s.reason
+  }
+  if (m.status === 'rejected') throw m.reason
 }
 
 // The event keyspace's read seam (VEN-972 stage 3). Writes have landed in
@@ -262,10 +300,10 @@ async function dualWrite(
 // no database exists at all (bare local dev, legacy tests) and goes away
 // with the rest of the redis event keyspace at stage 5.
 // The serving horizon every pg read imposes (see horizonClause in
-// db/reads.ts): the same cutoff trimStore evicts the redis store by, taken
-// at call time exactly as the trim takes it — so the two serving stores
-// age events out on the same clock even though only redis deletes them
-// (stage 4 brings the pg DELETE).
+// db/reads.ts): the same cutoff trimStore evicts both stores by (the redis
+// passes and pgTrimEvents share it), taken at call time exactly as the trim
+// takes it — the deletes only run at the sweep's cadence, so between sweeps
+// the reads are what keep aged rows out of answers.
 function servingCutoffMs(): number {
   return ingestCutoffMs(Date.now())
 }
@@ -279,27 +317,8 @@ async function pgRead<T>(
   return noDb()
 }
 
-function eventKey(uri: string) {
-  return `${KEY_PREFIX}:event:${uri}`
-}
 function tagKey(tag: string) {
   return `${KEY_PREFIX}:tag:${tag.toLowerCase()}`
-}
-// Extras are keyed by (did, rkey), not by event URI (VEN-847): a sidecar
-// cannot know which event collection its target lives in, so a URI key
-// forced one write per configured collection. The pair is unique per repo
-// across collections, so every sidecar has exactly one home and the
-// read-time join derives the key from the event's own did/rkey.
-const EXTRAS_PREFIX = `${KEY_PREFIX}:extras:`
-// Single identity string for a (did, rkey) pair, shared by the redis key and
-// the memory map. The separator must be '/': it can appear in neither a did
-// nor an rkey, while ':' is legal in both (did:web dids, rkey charset), so a
-// colon join would let two distinct pairs collide on one key.
-function extrasId(did: string, rkey: string) {
-  return `${did}/${rkey}`
-}
-function extrasKeyOfId(eid: string) {
-  return EXTRAS_PREFIX + eid
 }
 // Collections an existing key or indexed twin may live under: the defaults
 // are unioned in so narrowing JETSTREAM_COLLECTIONS cannot blind a probe to
@@ -307,15 +326,6 @@ function extrasKeyOfId(eid: string) {
 // default config, where the sets are equal.
 function probeCollections(): string[] {
   return [...new Set([...DEFAULT_EVENT_COLLECTIONS, ...eventCollections()])]
-}
-function extrasKey(did: string, rkey: string) {
-  return extrasKeyOfId(extrasId(did, rkey))
-}
-// The extras identity of an event URI, for the delete paths that only have
-// the URI; null when it isn't a well-formed at:// record reference.
-function extrasIdOfUri(uri: string): string | null {
-  const id = parseAtUri(uri)
-  return id ? extrasId(id.did, id.rkey) : null
 }
 // Sidecar keys for a list of event URIs, positionally aligned with them, for
 // a caller that holds URIs but not yet the parsed records — so it can fetch
@@ -379,7 +389,6 @@ function rsvpKey(actor: string, rkey: string) {
 function postKey(actor: string, rkey: string) {
   return `${KEY_PREFIX}:post:${actor}:${rkey}`
 }
-const ORDER_KEY = `${KEY_PREFIX}:events:by-start`
 // Feed-order index: the same members as ORDER_KEY, scored by the event's
 // *start* instant instead of its retention time. The two cannot be one key.
 // ORDER_KEY's score is eventTimeMs — the latest of start/end, which is what
@@ -453,10 +462,8 @@ let legacyActivityCleanedMemo = false
 const SOCIAL_ACTIVITY_KEY = `${KEY_PREFIX}:activity:social`
 const TAG_SET_KEY = `${KEY_PREFIX}:tags`
 const META_KEY = `${KEY_PREFIX}:meta`
-const REPOS_KEY = `${KEY_PREFIX}:repos`
 const REPO_SYNC_KEY = `${KEY_PREFIX}:repo-sync`
 const REPO_STATE_KEY = `${KEY_PREFIX}:repo-state`
-const VENUE_PRESENCE_KEY = `${KEY_PREFIX}:venue-presence`
 
 function normalizeTags(tags: string[] | undefined | null): string[] {
   if (!tags) return []
@@ -477,17 +484,6 @@ function orderScore(e: VenueEvent): number {
   // unaffected: readers re-sort in JS. No parseable timestamp scores 0 —
   // oldest, first to age out.
   return eventTimeMs(e) ?? 0
-}
-
-function parseEvent(raw: string | null | undefined): VenueEvent | null {
-  if (!raw) return null
-  try {
-    // Array normalization shared with the pg reader (rowEvent) — one rule
-    // for what counts as a servable stored payload.
-    return normalizeStoredEvent(JSON.parse(raw) as VenueEvent)
-  } catch {
-    return null
-  }
 }
 
 function parseArtists(raw: string | null | undefined): EventArtist[] | null {
@@ -1436,7 +1432,28 @@ async function deleteEventRedis(
 // ingest-only filter into a store invariant (indexed events age out, and a
 // stale copy left behind by a gated-out update eventually leaves too) — and
 // by count, as a capacity backstop against a flood of in-horizon records.
+//
+// Mirrored like the writers (VEN-972 stage 4): the Postgres leg is
+// pgTrimEvents, one DELETE on the same cutoff — both stores age events out
+// on one clock reading. A pg failure propagates (the sweep reports
+// failed.trim and the next sweep's fresh cutoff retries an idempotent
+// DELETE), and the legs are not gated on each other, so the redis trim — the
+// one leg that can free a store wedged at maxmemory — still runs to
+// completion during a Postgres outage.
 export async function trimStore(nowMs: number = Date.now()): Promise<void> {
+  await dualWrite(
+    () => trimServingStore(nowMs),
+    () => pgMirror((db) => pgTrimEvents(db, ingestCutoffMs(nowMs))),
+  )
+}
+
+// Takes only the clock reading and derives the cutoff itself (ingestCutoffMs
+// is pure given the env): the age pass evicts on cutoffMs while the capacity
+// pass splits past from future victims on nowMs, and accepting both as
+// parameters would leave "cutoff was computed from this now" as an unstated
+// invariant a future caller could silently break — evicting next week's
+// events while keeping ones already behind the horizon.
+async function trimServingStore(nowMs: number): Promise<void> {
   const cutoffMs = ingestCutoffMs(nowMs)
   const redis = await getClient()
   if (!redis) {
@@ -3389,17 +3406,9 @@ export async function getRepoSyncTimes(): Promise<Record<string, number>> {
 // event index non-evicting (`noeviction`, the default on Vercel's managed
 // redis); size it with REDIS_MAX_INDEXED and the ingest horizon, which trim
 // enforces explicitly, rather than leaving it to eviction.
-// Which store lineage a repo's complete walks have been feeding. A rev-skip
-// is only sound when the walk that stamped the rev wrote into the store that
-// now serves reads: Postgres only holds what the stage-2 dual-write has seen,
-// so a repo whose last complete walk predates it has events in redis alone —
-// and the rev-skip would hide them from the pg-served read path forever.
-// Bumping this constant forces exactly one full re-walk per repo (resumable,
-// stalest-first, under the sweep's normal budget), after which the skip is
-// trusted again. Generation 1 was the redis-only store (stamped implicitly —
-// an absent `gen` means a pre-Postgres walk); 2 is the dual-written store
-// Postgres serves from.
-export const STORE_GENERATION = 2
+// The store lineage constant the `gen` field below carries lives with the
+// schema: STORE_GENERATION in db/migrations.ts (importable from plain node,
+// which this module's server-only marker forbids).
 
 export type RepoState = {
   pds?: string

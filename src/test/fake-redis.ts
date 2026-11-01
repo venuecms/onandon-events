@@ -352,6 +352,9 @@ export class FakeRedis {
     for (const f of asArray(field)) if (h.delete(f)) removed++
     return removed
   }
+  async hKeys(key: string): Promise<string[]> {
+    return [...(this.hashes.get(key)?.keys() ?? [])]
+  }
   async hGetAll(key: string): Promise<Record<string, string>> {
     return Object.fromEntries(this.hashes.get(key) ?? [])
   }
@@ -363,12 +366,14 @@ export class FakeRedis {
   setSync(key: string, value: string): void {
     this.strings.set(key, value)
   }
+  // Counts a removal from ANY type map, like the real DEL/UNLINK reply — a
+  // key holds one type at a time, so the result stays 0 or 1 per key.
   delSync(key: string): number {
     let removed = 0
     if (this.strings.delete(key)) removed = 1
-    this.zsets.delete(key)
-    this.sets.delete(key)
-    this.hashes.delete(key)
+    if (this.zsets.delete(key)) removed = 1
+    if (this.sets.delete(key)) removed = 1
+    if (this.hashes.delete(key)) removed = 1
     return removed
   }
   zAddSync(key: string, { value, score }: ZMember): number {

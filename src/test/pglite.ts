@@ -34,3 +34,19 @@ export function clearDbSeam(): void {
   delete seams()[DB_SEAM_KEY]
   delete seams()[DB_MIGRATED_SEAM_KEY]
 }
+
+// One failing DbClient for every pg-failure test (propagation, read
+// fallback): the stub and the seam poke live here with the rest of the seam
+// plumbing, so a DbClient contract change breaks every suite at this file
+// instead of leaving a hand-copied stub "passing" without injecting a
+// failure at all. Deliberately does NOT clear the migration stamp: the suite
+// warms a healthy database first so the failure comes from the exercised
+// write/read, not from getDb()'s migration path.
+export function injectFailingDb(message = 'pg down'): void {
+  const failing: DbClient = {
+    query: async () => {
+      throw new Error(message)
+    },
+  }
+  seams()[DB_SEAM_KEY] = failing
+}

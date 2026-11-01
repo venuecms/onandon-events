@@ -1,7 +1,6 @@
-// The parity report printer, shared by scripts/verify-store-parity.ts and
-// scripts/drop-redis-event-keyspace.ts so the report the operator reads
-// before confirming a drop is rendered identically to the one the gate
-// prints — same classifications, same warnings, same residual tally.
+// The parity report printer for scripts/verify-store-parity.ts: the
+// classifications, warnings, and residual tally the gate's verdict rests on,
+// rendered for a terminal.
 import type { Gap, ParityReport } from '../src/lib/db/parity.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -43,7 +42,7 @@ export function printReport(report: ParityReport): void {
   console.log(
     `events   redis ${e.redisKeys} keys (${e.redisIndexed} indexed) · pg ${e.pgRows} rows · matched ${e.matched}`,
   )
-  line('redis-only missing (BLOCKS CUTOVER)', e.missing)
+  line('redis-only, no pg twin (the real gap)', e.missing)
   line('redis-only behind horizon (expected)', e.behindHorizon)
   line(
     'redis-only clock divergence (expected, stage-4 trade)',
@@ -55,12 +54,12 @@ export function printReport(report: ParityReport): void {
   console.log(
     `extras   redis ${x.redisKeys} keys (${x.legacyUriKeys} legacy uri-shaped) · pg ${x.pgRows} rows · matched ${x.matched}`,
   )
-  line('redis-only missing (BLOCKS CUTOVER)', x.missing)
+  line('redis-only, no pg twin (the real gap)', x.missing)
   line('redis-only orphan, no pg event (expected)', x.orphanNoPgEvent)
   line('pg-only', x.pgOnly)
   console.log('')
   console.log(`presence redis ${p.redisFields} dids · pg ${p.pgRows} rows`)
-  line('redis-only (BLOCKS CUTOVER)', p.redisOnly)
+  line('redis-only, no pg twin (the real gap)', p.redisOnly)
   line('pg-only', p.pgOnly)
   console.log('')
   console.log(
@@ -75,7 +74,7 @@ export function printReport(report: ParityReport): void {
   if (residual.length) {
     console.log('')
     console.log(
-      'NOT AUDITED — these families STAY in redis after cutover (rsvp/post/activity are live user data; the rest are rebuildable). Delete only the event keyspace; do NOT flush the prefix:',
+      'NOT AUDITED — these families LIVE in redis by design (rsvp/post/activity are user data, auth sessions are hot, the rest are rebuildable). They are outside this comparison entirely:',
     )
     for (const [family, count] of residual) {
       console.log(`  ${family}: ${count} keys`)
@@ -85,6 +84,6 @@ export function printReport(report: ParityReport): void {
   console.log(
     report.safeToCutOver
       ? 'verdict: SAFE — pg holds everything in the audited event keyspace (events, extras, venue presence)'
-      : 'verdict: NOT SAFE to cut over — genuine gaps above must be zero first',
+      : 'verdict: NOT SAFE — the audited event keyspace holds state pg does not',
   )
 }

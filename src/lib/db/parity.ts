@@ -4,6 +4,12 @@
 // the genuine gaps that must be zero before the redis event keyspace is
 // dropped.
 //
+// The cutover itself is done — Postgres is the store, and the redis event
+// keyspace was dropped 2026-11-01 — so this survives as read-only
+// observability (what, if anything, still sits in the old keyspace, and how
+// many rows pg holds), not as a gate anything waits on. It dies with the
+// redis event leg in events/store.ts.
+//
 // Accepted divergences, each anchored to the decision that created it:
 // - behind the ingest horizon: pg's retention DELETE and redis's trim run at
 //   different moments, and a payload today's ingest gate would reject (no
@@ -118,13 +124,6 @@ export type ParityOptions = {
   db: DbConn
   nowMs: number
   sampleCap?: number
-  // A pre-captured keyspace snapshot to audit instead of sweeping live.
-  // db/drop.ts passes the exact sweep it will delete, so the verdict and
-  // the deletion can never refer to two different sets of keys.
-  sweep?: Sweep
-  // Same contract for the presence hash: the exact field list the caller
-  // will HDEL, audited in place of a live hKeys read.
-  presenceFields?: string[]
 }
 
 const MGET_CHUNK = 500
@@ -166,26 +165,23 @@ function globEscape(literal: string): string {
   return literal.replace(/[\\*?[\]]/g, (c) => '\\' + c)
 }
 
-export type Sweep = {
+type Sweep = {
   buckets: Map<string, Set<string>>
   residual: Record<string, number>
 }
 
-// The audited keyspace, owned here so the gate's default sweep and the
-// deletion in db/drop.ts can never classify and delete two different key
-// lists — a family added to one copy but not the other would verify
-// vacuously (missing buckets read as empty) and then be dropped unaudited.
-export const AUDITED_PREFIXES = [EVENT_PREFIX, EXTRAS_PREFIX]
-export const AUDITED_SINGLES = [ORDER_KEY, REPOS_KEY, VENUE_PRESENCE_KEY]
+// The audited keyspace: the families the cutover deleted, so anything else
+// the sweep sees lands in `residual` rather than reading as audited-and-clean.
+const AUDITED_PREFIXES = [EVENT_PREFIX, EXTRAS_PREFIX]
+const AUDITED_SINGLES = [ORDER_KEY, REPOS_KEY, VENUE_PRESENCE_KEY]
 
 // One SCAN sweep for all audited prefixes: SCAN visits every slot in the DB
 // regardless of MATCH, so per-prefix sweeps would multiply the round trips
 // by the keyspace size, not the match size. Keys are bucketed client-side,
 // deduplicated (SCAN may repeat keys under concurrent writes) and stripped
 // to their suffixes; unaudited keys under the prefix are tallied by family
-// for the residual report. Exported for db/drop.ts, which deletes through
-// the same sweep the gate audits by — never through a re-typed pattern.
-export async function sweepKeyspace(
+// for the residual report.
+async function sweepKeyspace(
   redis: ParityRedis,
   prefixes: string[],
   auditedKeys: string[],
@@ -228,9 +224,7 @@ export async function verifyStoreParity(
   const cap = opts.sampleCap ?? 25
   const cutoffMs = ingestCutoffMs(nowMs)
 
-  const sweep =
-    opts.sweep ??
-    (await sweepKeyspace(redis, AUDITED_PREFIXES, AUDITED_SINGLES))
+  const sweep = await sweepKeyspace(redis, AUDITED_PREFIXES, AUDITED_SINGLES)
   const redisUris = sweep.buckets.get(EVENT_PREFIX) ?? new Set<string>()
   const redisExtras = sweep.buckets.get(EXTRAS_PREFIX) ?? new Set<string>()
 
@@ -323,8 +317,7 @@ export async function verifyStoreParity(
   const extrasPgOnly = sampleDiff(pgExtrasIds, redisExtrasIds, cap)
 
   // --- venue presence, one hash field / row per did
-  const presenceFields =
-    opts.presenceFields ?? (await redis.hKeys(VENUE_PRESENCE_KEY))
+  const presenceFields = await redis.hKeys(VENUE_PRESENCE_KEY)
   const pgPresence = await db.query<{ did: string }>(
     `select did from venue_presence`,
   )

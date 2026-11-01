@@ -1,9 +1,10 @@
-// The VEN-972 stage-5 cutover gate: `pnpm store:verify`. Reads the redis
-// event keyspace and the Postgres store (both read-only — nothing is written
-// or deleted) and reports whether pg holds everything the cutover deletes
-// from redis, with every divergence classified. Exit code 0 means the
-// audited event keyspace is safe to drop; 1 means genuine gaps remain (or a
-// store is unreachable).
+// The VEN-972 store comparison: `pnpm store:verify`. Reads the redis event
+// keyspace and the Postgres store (both read-only — nothing is written or
+// deleted) and reports whether pg holds everything redis does, with every
+// divergence classified. Exit code 0 means the audited event keyspace holds
+// nothing pg lacks; 1 means genuine gaps remain (or a store is unreachable).
+// The cutover it gated has run — redis's event keyspace was dropped
+// 2026-11-01 — so this is now observability, not a gate.
 //
 // Needs REDIS_URL and DATABASE_URL — on a machine with `vercel env pull`, or
 // pasted for a one-off run. Honors REDIS_KEY_PREFIX and EVENT_MAX_AGE_DAYS

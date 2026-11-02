@@ -1,14 +1,28 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useSuspenseInfiniteQuery,
+} from '@tanstack/react-query'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
-import { useCallback, useMemo } from 'react'
+import { Suspense, useCallback, useMemo } from 'react'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
 import { InterestChips, WelcomeNudge } from '#/components/onboarding'
+import {
+  EventGridSkeleton,
+  FeedSkeleton,
+  TextLinesSkeleton,
+} from '#/components/skeletons'
 import { whenSections } from '#/lib/display'
+import { useHydrated } from '#/lib/use-hydrated'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
-import { hasActiveFilters, toEventFilters } from '#/lib/events/filter'
+import {
+  facetsState,
+  hasActiveFilters,
+  toEventFilters,
+} from '#/lib/events/filter'
 import { dedupeByUri } from '#/lib/events/page'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -29,12 +43,36 @@ export const Route = createFileRoute('/events/')({
   // resolved data is deliberately not returned — the component reads the
   // query cache, and returning it here would serialize the page into the
   // SSR payload a second time.
-  loader: async ({ deps, context }) => {
-    await context.queryClient.ensureInfiniteQueryData(eventsInfiniteQuery(deps))
+  //
+  // Not awaited, since VEN-996. This was the worst first byte in the app —
+  // 1.8s cold and 0.5–1.0s warm in production — because the whole document
+  // waited on a feed page the shell had no need of. EventResults suspends on
+  // the same entry under its own boundary now, so the shell and the frame
+  // flush first and router-ssr-query streams the page in behind them.
+  //
+  // Still ensureInfiniteQueryData, and emphatically not the prefetch* /
+  // fetch* pair the other streamed routes use: fetchInfiniteQuery on a stale
+  // entry refetches *every page already loaded*, serially. With
+  // `defaultPreload: 'intent'` that would make one hover over the All Events
+  // link, 30s after a viewer had paged five deep, five serial server reads —
+  // for a payload nothing is waiting on. ensure* fetches when the entry is
+  // empty and does nothing when it isn't, which is exactly what a preload
+  // wants; the staleness re-read belongs to the component's own mount, where
+  // useSuspenseInfiniteQuery already performs it.
+  //
+  // Fire-and-forget is safe because the read that renders is the
+  // component's; a rejection surfaces there, to FeedError.
+  loader: ({ deps, context }) => {
+    void context.queryClient.ensureInfiniteQueryData(eventsInfiniteQuery(deps))
   },
   component: AllEvents,
+  pendingComponent: AllEventsPending,
   errorComponent: FeedError,
 })
+
+// Hoisted: a fallback element is rebuilt on every render of the page that
+// holds it, and the width is what makes this the same line the count will be.
+const SUMMARY_LINE = ['w-64']
 
 // A failed page fetch rethrows out of useSuspenseInfiniteQuery; catch it at
 // the route boundary with a retry instead of the router's default stack dump.
@@ -57,34 +95,59 @@ function FeedError({ reset }: ErrorComponentProps) {
   )
 }
 
+// Reached while this route's own component chunk downloads — the loader no
+// longer waits for anything — so it stands in for the whole body at once.
+function AllEventsPending() {
+  return (
+    <div className="flex flex-col gap-8">
+      <WelcomeNudge />
+      <FeedSkeleton />
+    </div>
+  )
+}
+
+// The frame, and the two boundaries that stream into it.
+//
+// What is in the frame is decided by one rule: anything that holds state the
+// viewer is in the middle of using has to stay outside a boundary. A
+// suspended boundary hides its subtree, which drops the caret out of the
+// search box — and the router's search params live in an external store, so
+// `startTransition` cannot defer that update and keep the old tree on screen
+// (measured: the fallback paints and the input loses focus either way). The
+// filter bar is therefore outside, reading the same cache entry through a
+// second, non-suspense observer. It costs no extra fetch, and its only
+// visible concession is that the facet pickers fill into a row that is
+// already there rather than arriving with it.
+//
+// The summary line is inside, because "0 events aggregated from the open
+// social web" is a false statement rather than an empty one, and it is a
+// single line of text that holds nothing.
 function AllEvents() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
-  // Non-suspense on purpose: a failed fetchNextPage must degrade to an
-  // inline "load more" error instead of rethrowing and unmounting every
-  // already-rendered page. The loader guarantees the cache is primed, so
-  // `data` is only ever missing if the loader itself failed — which the
-  // route errorComponent already handles.
-  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useInfiniteQuery(eventsInfiniteQuery(search))
-  const pages = useMemo(() => data?.pages ?? [], [data])
-  // Dedupe across pages as defense in depth (see dedupeByUri).
-  const events = useMemo(
-    () => dedupeByUri(pages.flatMap((p) => p.events)),
-    [pages],
-  )
-  // Summary fields are only present on the first (cursor-less) page.
-  const {
-    total = 0,
-    modes = [],
-    matched = 0,
-    matchedExact = true,
-  } = pages[0] ?? {}
-  // A floor, not a count: the store stopped counting once the page was full
-  // because the rest would have cost a payload read each (see
-  // EventsPayload.matchedExact). "24+ match" is honest; "24 match" would not
-  // be.
-  const matchedLabel = matchedExact ? `${matched}` : `${matched}+`
+  // The facets, from the first page the boundary below is suspended on. Both
+  // observers read one entry, so whichever renders first starts the fetch and
+  // the other joins it.
+  //
+  // keepPreviousData, because this half of the page is the half that must not
+  // move: without it a filter change leaves this observer with no data for
+  // the new key, the bar drops back to its pending state for the length of
+  // the read, and the mode filter the viewer just set is unclearable from its
+  // own control until it lands. Observer-level, so the entry the boundary
+  // suspends on is untouched.
+  const { data } = useInfiniteQuery({
+    ...eventsInfiniteQuery(search),
+    placeholderData: keepPreviousData,
+  })
+  // Held to the server's answer for the hydration render: the facet pickers
+  // are Radix popovers, so the SSR pass emits placeholders for them (the
+  // payload they are shaped by is still streaming) — and the query cache is
+  // hydrated before React renders, so without this the first client render
+  // would produce five comboboxes where the markup has five placeholders and
+  // React would discard the whole tree. Nothing is lost by the wait: these
+  // controls need JS to open at all, and the pre-hydration path this page
+  // does support is the form above, which is unaffected.
+  const first = useHydrated() ? data?.pages[0] : undefined
 
   const apply = useCallback(
     (patch: Partial<Filters>) => {
@@ -96,6 +159,69 @@ function AllEvents() {
   )
   const clear = useCallback(() => void navigate({ search: {} }), [navigate])
 
+  return (
+    <div className="flex flex-col gap-8">
+      <WelcomeNudge />
+
+      <section className="flex flex-col gap-1 pt-2">
+        <Suspense fallback={<TextLinesSkeleton widths={SUMMARY_LINE} />}>
+          <FeedSummary search={search} />
+        </Suspense>
+      </section>
+
+      <EventFilters
+        search={search}
+        modes={first?.modes ?? []}
+        facets={facetsState(first?.total)}
+        onApply={apply}
+        onClear={clear}
+      />
+
+      <InterestChips tag={search.tag} onApply={apply} />
+
+      <Suspense fallback={<EventGridSkeleton />}>
+        <EventResults search={search} />
+      </Suspense>
+    </div>
+  )
+}
+
+// The count line. Suspends on the same entry EventResults does, so the two
+// resolve together — separate boundaries because the filter bar sits between
+// them in the layout and must not be inside either.
+function FeedSummary({ search }: { search: Filters }) {
+  const { data } = useSuspenseInfiniteQuery(eventsInfiniteQuery(search))
+  // Summary fields are only present on the first (cursor-less) page, and a
+  // suspense query always has one.
+  const { total, matched, matchedExact } = data.pages[0]
+  // A floor, not a count: the store stopped counting once the page was full
+  // because the rest would have cost a payload read each (see
+  // EventsPayload.matchedExact). "24+ match" is honest; "24 match" would not
+  // be.
+  const matchedLabel = matchedExact ? `${matched}` : `${matched}+`
+  return (
+    <p className="text-sm text-muted-foreground">
+      {total} events aggregated from the open social web.
+      {hasActiveFilters(search) ? ` ${matchedLabel} match these filters.` : ''}
+    </p>
+  )
+}
+
+function EventResults({ search }: { search: Filters }) {
+  // Suspense on the *first* page only, which is what useSuspenseInfiniteQuery
+  // means here: it suspends while `data` is undefined and throws through
+  // `defaultThrowOnError`, which is `data === undefined` — so a failed
+  // fetchNextPage still comes back as `error` beside the pages already
+  // rendered rather than rethrowing and unmounting them. That was the reason
+  // this was a plain useInfiniteQuery before the loader stopped awaiting; it
+  // is still the requirement, and it still holds.
+  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useSuspenseInfiniteQuery(eventsInfiniteQuery(search))
+  // Dedupe across pages as defense in depth (see dedupeByUri).
+  const events = useMemo(
+    () => dedupeByUri(data.pages.flatMap((p) => p.events)),
+    [data.pages],
+  )
   const hasFilters = hasActiveFilters(search)
 
   // SSR and first client render group in UTC so hydration matches the
@@ -109,25 +235,6 @@ function AllEvents() {
 
   return (
     <div className="flex flex-col gap-8">
-      <WelcomeNudge />
-
-      <section className="flex flex-col gap-1 pt-2">
-        <p className="text-sm text-muted-foreground">
-          {total} events aggregated from the open social web.
-          {hasFilters ? ` ${matchedLabel} match these filters.` : ''}
-        </p>
-      </section>
-
-      <EventFilters
-        search={search}
-        modes={modes}
-        showFacets={total > 0}
-        onApply={apply}
-        onClear={clear}
-      />
-
-      <InterestChips tag={search.tag} onApply={apply} />
-
       {/* Three states, and `error` has to come before the empty one: a walk
           that failed with nothing to show must not also claim to be looking
           for more, because it has stopped. The pager below states that

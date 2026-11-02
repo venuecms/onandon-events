@@ -1,0 +1,295 @@
+import { EVENT_GRID, LANDING_COLUMNS, MAP_FRAME } from '#/lib/layout'
+import { cn } from '#/lib/utils'
+import type { ReactNode } from 'react'
+
+// What a page body looks like before it has arrived (VEN-996). Two moments
+// use these, and they are the same picture:
+//
+//  - A client navigation whose loader hasn't resolved, or whose route chunk
+//    is still downloading. The root layout — header, bottom nav, footer —
+//    stays mounted across a navigation, so the route's `pendingComponent`
+//    paints inside the frame the viewer is already looking at. That is the
+//    whole point: the click is acknowledged by the part of the page that
+//    changes, and the chrome never blinks.
+//  - The SSR stream, before a suspended body resolves. The shell flushes
+//    with these in it and React swaps the real markup in over the same
+//    connection, so first byte no longer waits on the page's heaviest read.
+//
+// They are shaped to the layout they replace rather than being a spinner,
+// because the swap happens under the viewer's eyes: a placeholder of the
+// wrong height moves everything below it (and on the feed, pulls the footer
+// up through the fold and back down again). The grid, map frame and landing
+// columns come from #/lib/layout so the real layout and the stand-in for it
+// cannot drift.
+
+// One shimmering bar. `bg-muted` rather than a border: at this size a dashed
+// outline reads as a real empty-state panel, which is a different message.
+function Bar({ className }: { className?: string }) {
+  return <div className={cn('rounded bg-muted animate-pulse', className)} />
+}
+
+// The announcement, and the aria-hidden wrapper every bar sits under.
+//
+// One `role="status"` per skeleton, holding a named label: a reader told
+// "Loading" by six nested regions learns nothing, and a bar count is worse
+// than silence. The bars are decoration, so the region's text is the only
+// thing in the accessibility tree — which also means the swap to real content
+// is announced as a change to this region rather than as an unlabelled block
+// of inserted markup.
+//
+// `className` lands on the inner wrapper, not the region: `sr-only` is
+// absolutely positioned and so out of flow, but putting a grid or a gap on
+// the same element as the label is still one more thing to get wrong for no
+// benefit.
+function Placeholder({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <div role="status" aria-busy="true">
+      <span className="sr-only">Loading {label}</span>
+      <div aria-hidden className={className}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// A card's silhouette: the portrait photo well with the date line, title and
+// venue line over it. `data-slot` so the skeleton tests can count cards
+// without matching on Tailwind classes that are free to change.
+function CardBody() {
+  return (
+    <div
+      data-slot="event-card-skeleton"
+      className="flex aspect-[3/4] flex-col gap-1.5 overflow-hidden rounded-lg bg-card p-4 ring-1 ring-border"
+    >
+      <Bar className="h-2.5 w-24" />
+      <Bar className="mt-1 h-5 w-full" />
+      <Bar className="h-5 w-4/5" />
+      <Bar className="mt-1 h-3 w-1/2" />
+      <div className="mt-auto flex gap-1.5">
+        <Bar className="h-4 w-14 rounded-full" />
+        <Bar className="h-4 w-10 rounded-full" />
+      </div>
+    </div>
+  )
+}
+
+function Cards({ count }: { count: number }) {
+  return (
+    <div className={EVENT_GRID}>
+      {Array.from({ length: count }, (_, i) => (
+        <CardBody key={i} />
+      ))}
+    </div>
+  )
+}
+
+// A section heading over its grid — the shape EventSections produces, so the
+// day headings don't appear from nowhere when the real sections land.
+function Section({ count }: { count: number }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <Bar className="h-9 w-56 sm:h-12 sm:w-72" />
+      <Cards count={count} />
+    </div>
+  )
+}
+
+// The filter control bar's silhouette. Its real height is what the grid
+// below it sits on, so leaving it out would move the whole feed.
+function FilterBar() {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Bar className="h-9 w-full max-w-xs rounded-full" />
+      <Bar className="h-9 w-32 rounded-full" />
+      <Bar className="h-9 w-32 rounded-full" />
+      <Bar className="h-9 w-24 rounded-full" />
+    </div>
+  )
+}
+
+// A grid of cards on its own, for a page whose heading and filter bar are
+// already painted.
+export function EventGridSkeleton({ count = 12 }: { count?: number }) {
+  return (
+    <Placeholder label="events">
+      <Cards count={count} />
+    </Placeholder>
+  )
+}
+
+// A line or two of body copy — a summary that streams separately from the
+// content it describes (the feed's event count, the map's coverage note).
+//
+// Deliberately *not* a Placeholder: it announces nothing. A page is allowed
+// one "Loading …", and the grid or map below this is the thing worth waiting
+// for, so a second region here would just make a reader hear the same news
+// twice. Pure decoration, hidden outright.
+export function TextLinesSkeleton({ widths }: { widths: string[] }) {
+  return (
+    <div aria-hidden className="flex flex-col gap-1">
+      {widths.map((w) => (
+        <Bar key={w} className={cn('h-5', w)} />
+      ))}
+    </div>
+  )
+}
+
+// The All Events body: the summary line, the filter bar, then a screenful of
+// grouped cards. Twelve cards, not one — the first page is a screenful, and a
+// short placeholder collapses the scroll height and bounces the footer up the
+// page and back down when the real one arrives.
+export function FeedSkeleton() {
+  return (
+    <Placeholder label="events" className="flex flex-col gap-8">
+      <Bar className="mt-2 h-4 w-64" />
+      <FilterBar />
+      <div className="flex flex-col gap-10">
+        <Section count={8} />
+        <Section count={4} />
+      </div>
+    </Placeholder>
+  )
+}
+
+// The landing page's feed half, on the same two-column grid so the activity
+// column beside it doesn't move when the feed lands. The column keeps its
+// own placeholder (it decides for itself whether it is painted at all), so
+// this is the feed column alone.
+export function ForYouSkeleton() {
+  return (
+    <Placeholder label="your feed" className={LANDING_COLUMNS}>
+      <div className="flex flex-col gap-8">
+        <Bar className="mt-2 h-4 w-72" />
+        <Section count={6} />
+      </div>
+    </Placeholder>
+  )
+}
+
+// The activity column and the standalone Activity tab. ActivityFeed's own
+// header row is real markup that stays in every state, so this stands in for
+// the items under it — and reproduces the header so the two agree while the
+// column is the whole page.
+export function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <Placeholder label="activity" className="flex flex-col gap-4">
+      <div className="flex items-center gap-4 border-b border-border/60 pb-2">
+        <Bar className="h-3 w-20" />
+      </div>
+      <div className="flex flex-col gap-5">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="flex flex-col gap-2">
+            <Bar className="h-3 w-40" />
+            <Bar className="h-24 w-full" />
+            <Bar className="h-4 w-28" />
+          </div>
+        ))}
+      </div>
+    </Placeholder>
+  )
+}
+
+// The whole map page, for the moment before its own component chunk (and
+// maplibre, which outweighs the rest of the app) has arrived. The frame is
+// the clamp the real map uses, because the map is most of a viewport tall and
+// a placeholder of any other height moves everything on the page twice.
+export function MapSkeleton() {
+  return (
+    <Placeholder label="map" className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1 pt-2">
+        <Bar className="h-8 w-28" />
+        <Bar className="h-5 w-64" />
+        <Bar className="h-5 w-80" />
+      </div>
+      <FilterBar />
+      <div className={cn(MAP_FRAME, 'bg-card')} />
+    </Placeholder>
+  )
+}
+
+// A single event's page: cover well, title, the when/where lines and the
+// action row.
+export function EventDetailSkeleton() {
+  return (
+    <Placeholder
+      label="event"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-6"
+    >
+      <Bar className="aspect-[16/9] w-full" />
+      <Bar className="h-3 w-32" />
+      <Bar className="h-10 w-4/5" />
+      <Bar className="h-4 w-1/2" />
+      <div className="flex gap-2">
+        <Bar className="h-9 w-28 rounded-full" />
+        <Bar className="h-9 w-28 rounded-full" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Bar className="h-4 w-full" />
+        <Bar className="h-4 w-full" />
+        <Bar className="h-4 w-2/3" />
+      </div>
+    </Placeholder>
+  )
+}
+
+// A venue page: the profile header over its first page of events.
+export function VenueSkeleton() {
+  return (
+    <Placeholder label="venue" className="flex flex-col gap-8">
+      <div className="flex items-center gap-4">
+        <Bar className="size-16 rounded-full" />
+        <div className="flex flex-col gap-2">
+          <Bar className="h-7 w-48" />
+          <Bar className="h-4 w-32" />
+        </div>
+      </div>
+      <Cards count={8} />
+    </Placeholder>
+  )
+}
+
+// A centred single-column page — onboarding and sign-in, which are a form in
+// a narrow panel rather than a list of anything. `width` because the two
+// panels are not the same size and each one's own container is what the
+// content lands in.
+export function PanelSkeleton({
+  label,
+  width = 'max-w-sm',
+}: {
+  label: string
+  width?: string
+}) {
+  return (
+    <Placeholder
+      label={label}
+      className={cn('mx-auto flex flex-col gap-6 pt-8', width)}
+    >
+      <Bar className="h-8 w-2/3" />
+      <Bar className="h-4 w-full" />
+      <Bar className="h-10 w-full rounded-full" />
+      <Bar className="h-10 w-40 rounded-full" />
+    </Placeholder>
+  )
+}
+
+// The router's backstop, for a route that declares no pendingComponent of its
+// own. Deliberately the feed's shape: every page in this app that is worth
+// waiting for is a list of events, so the generic case is a better guess than
+// a spinner — and a route whose shape differs enough to notice is expected to
+// name its own (src/lib/route-streaming.test.ts requires one).
+export function PageSkeleton() {
+  return (
+    <Placeholder label="page" className="flex flex-col gap-8">
+      <Bar className="mt-2 h-8 w-48" />
+      <Cards count={8} />
+    </Placeholder>
+  )
+}

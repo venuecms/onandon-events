@@ -160,13 +160,15 @@ describe('the landing page', () => {
     it('skips the payload in the loader when there is no viewer', () => {
       const source = read('routes', 'index.tsx')
       const loader = source.slice(
-        source.indexOf('loader: async ('),
+        source.indexOf('loader: ('),
         source.indexOf('component: ForYou'),
       )
       // Still primed for a signed-in viewer, through the cache the hover
       // filled (route-preload-reuse.test.ts owns that rule) — the skip is the
-      // null-viewer case only.
-      expect(loader).toContain('context.queryClient.fetchQuery(forYouQuery(')
+      // null-viewer case only. prefetch rather than fetch since VEN-996,
+      // which stopped the loader awaiting it at all; that is a separate rule
+      // and route-streaming.test.ts owns it.
+      expect(loader).toContain('context.queryClient.prefetchQuery(forYouQuery(')
       expect(loader).toMatch(/if \(viewerDid === null\) return\b/)
     })
 
@@ -183,9 +185,29 @@ describe('the landing page', () => {
       for (const name of ['SignedOutLanding', 'SignedOutHero']) {
         expect(component(source, name)).not.toContain('useSuspenseQuery')
       }
-      // Exactly one suspending read left in the file, on the signed-in half.
-      expect(component(source, 'SignedInForYou')).toContain('useSuspenseQuery(')
+      // Exactly one suspending read left in the file, and it is on the
+      // signed-in half: SignedInForYou is the boundary and SignedInColumns is
+      // what suspends inside it (VEN-996 — the loader no longer awaits the
+      // read, so this *is* where the signed-in document waits now).
+      expect(component(source, 'SignedInForYou')).not.toContain(
+        'useSuspenseQuery',
+      )
+      expect(component(source, 'SignedInColumns')).toContain(
+        'useSuspenseQuery(',
+      )
       expect(source.match(/useSuspenseQuery\(/g)).toHaveLength(1)
+    })
+
+    it('puts the signed-in read behind a boundary, not in front of the page', () => {
+      // The other half of the VEN-978 bargain since VEN-996: the signed-out
+      // visitor never asks for a payload, and the signed-in one no longer
+      // waits for theirs before anything paints. If the suspending read ever
+      // climbs back out of its boundary, the signed-in landing page is a
+      // blank document again for the length of the heaviest read in the app.
+      const source = read('routes', 'index.tsx')
+      const boundary = component(source, 'SignedInForYou')
+      expect(boundary).toMatch(/<Suspense fallback={<ForYouSkeleton \/>}>/)
+      expect(boundary).toContain('<SignedInColumns')
     })
 
     it('paints a hero that asks for no payload at all', () => {

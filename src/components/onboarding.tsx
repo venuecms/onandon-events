@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { SparklesIcon, XIcon } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
-import { tagChipClass } from '#/lib/display'
+import { TAG_PILL_CLASS, tagChipClass } from '#/lib/display'
 import {
   isOnboarded,
   markOnboarded,
@@ -126,8 +126,20 @@ export function SavedPicks() {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-sm text-muted-foreground">Your picks:</span>
+      {/* Same uncapped locality, same `shrink-0 whitespace-nowrap` base as
+          the city buttons on /welcome — and `size="sm"` pins h-8, which a
+          wrapped label would paint straight out of, into the interest chips
+          sharing this row. */}
       {region ? (
-        <Button variant="outline" size="sm" className="rounded-full" asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          // `py-1` because the `sm` size carries no vertical padding of its
+          // own — it relies on the fixed h-8 for its breathing room, which
+          // h-auto gives up, leaving a wrapped label flush to the border.
+          className="rounded-full whitespace-normal shrink wrap-anywhere h-auto min-h-8 py-1"
+          asChild
+        >
           <Link to="/events" search={picksSearch(region)}>
             Events near {region.city ?? 'you'}
           </Link>
@@ -139,9 +151,11 @@ export function SavedPicks() {
           to="/events"
           search={picksSearch(region, interest)}
           // Same chip treatment as the All Events interest row, so a tag
-          // keeps its color across tabs.
+          // keeps its color across tabs — and its wrap, which a second copy
+          // of the class string had already lost once (VEN-990).
           className={cn(
-            'rounded-full px-3 py-1 text-sm font-semibold opacity-70 transition hover:opacity-100',
+            TAG_PILL_CLASS,
+            'opacity-70 transition hover:opacity-100',
             tagChipClass(interest),
           )}
         >

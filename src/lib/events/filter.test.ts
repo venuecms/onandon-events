@@ -4,6 +4,7 @@ import {
   carriesFilterParams,
   collectFacetOptions,
   effectiveRadiusKm,
+  facetsState,
   filterEvents,
   hasActiveFilters,
   hasFilterParams,
@@ -403,5 +404,28 @@ describe('locationCoords', () => {
     expect(
       locationCoords({ latitude: '9'.repeat(100), longitude: '13.0' }),
     ).toBeNull()
+  })
+})
+
+// VEN-996: the feed routes paint before their first page has arrived, so the
+// filter bar renders with no total to go on. Which of the three answers it
+// gets is the difference between the pickers swapping into a row that is
+// already the right height and five pill-sized controls appearing late and
+// pushing the feed down a screen.
+describe('facetsState', () => {
+  it('is pending until a total has been read', () => {
+    expect(facetsState(undefined)).toBe('pending')
+  })
+
+  it('offers the pickers once there is something to pick from', () => {
+    expect(facetsState(1)).toBe('ready')
+    expect(facetsState(1500)).toBe('ready')
+  })
+
+  // The case `showFacets: false` used to carry on its own: an index with
+  // nothing in it. Distinct from pending, because here the answer is known
+  // and the row really is just the geolocation button.
+  it('hides them for an index that is known to be empty', () => {
+    expect(facetsState(0)).toBe('empty')
   })
 })

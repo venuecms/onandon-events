@@ -4,8 +4,9 @@ import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
+import { VenueSkeleton } from '#/components/skeletons'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
-import { whenSections } from '#/lib/display'
+import { EXTERNAL_LINK_CLASS, whenSections } from '#/lib/display'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -75,6 +76,13 @@ export const Route = createFileRoute('/venues/$did')({
     return { viewer: read.viewer }
   },
   component: VenuePage,
+  // Still awaited, where the feed routes stopped (VEN-996): this loader
+  // decides whether the page is a venue at all — `known: false` with a viewer
+  // who isn't the owner is a notFound(), and an unknown venue's `isOwner` read
+  // is what keeps an owner out of a 404 on their own claim form. Streaming it
+  // would flush a venue page and a 200 before any of that was settled. So the
+  // wait stays, and the click is acknowledged by a skeleton instead.
+  pendingComponent: VenueSkeleton,
 })
 
 function VenuePage() {
@@ -134,17 +142,22 @@ function VenuePage() {
             />
           ) : null}
           <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+            {/* As on the event page: display type plus <main>'s clip turns a
+                long unbroken name into a cut-off one. */}
+            <h1 className="font-display text-4xl font-bold leading-tight tracking-tight wrap-anywhere sm:text-5xl">
               {title}
             </h1>
+            {/* A handle is a domain, and nothing breaks at its dots. */}
             {profile?.handle ? (
-              <p className="text-sm text-muted-foreground">@{profile.handle}</p>
+              <p className="text-sm wrap-anywhere text-muted-foreground">
+                @{profile.handle}
+              </p>
             ) : null}
             <p className="break-all text-xs text-muted-foreground/70">{did}</p>
           </div>
         </div>
         {about ? (
-          <p className="max-w-2xl whitespace-pre-wrap text-base leading-relaxed text-foreground/90">
+          <p className="max-w-2xl whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-foreground/90">
             {about}
           </p>
         ) : null}
@@ -153,7 +166,7 @@ function VenuePage() {
             href={link}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground"
+            className={EXTERNAL_LINK_CLASS}
           >
             <ExternalLink className="size-4 shrink-0" aria-hidden />
             {link}

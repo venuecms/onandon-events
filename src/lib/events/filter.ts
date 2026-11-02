@@ -330,3 +330,25 @@ export function collectFacetOptions(
     .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
     .slice(0, limit)
 }
+
+// Whether the facet pickers are offered, and whether that is settled.
+//
+//  - 'ready': the match set is known and has something to pick from.
+//  - 'empty': the index has nothing to pick from, so the row is just the
+//    geolocation button. This is what `showFacets: false` used to mean.
+//  - 'pending': the page's first read is still in flight. Since VEN-996 the
+//    feed routes don't wait for it before painting, so the bar renders before
+//    the answer exists — and the pickers are five pill-sized controls that
+//    wrap onto their own rows on a phone, so appearing late would push the
+//    feed down most of a screen (measured: 390px at 390px wide). The row
+//    holds their shape instead, and they swap in place.
+export type FacetsState = 'pending' | 'ready' | 'empty'
+
+// Which of the three states the filter bar's facet pickers are in, from the
+// total the page has (or hasn't) read yet. Shared by the two routes that
+// render the bar, because getting it wrong in one of them is a layout shift
+// nobody would look for there — see FacetsState.
+export function facetsState(total: number | undefined): FacetsState {
+  if (total === undefined) return 'pending'
+  return total > 0 ? 'ready' : 'empty'
+}

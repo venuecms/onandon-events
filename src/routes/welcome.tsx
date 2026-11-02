@@ -276,7 +276,15 @@ function Welcome() {
             <Button
               key={option.value}
               variant={region?.city === option.value ? 'default' : 'outline'}
-              className="rounded-full"
+              // A locality comes off a record verbatim, with no cap. The
+              // button base is `shrink-0 whitespace-nowrap`, so a wrap alone
+              // would not help — it has to be allowed to break and to shrink,
+              // or a long name runs past <main>, which now clips (VEN-990).
+              // `h-auto min-h-9` for the same reason: the variant's fixed
+              // height does not grow with the extra lines, so the label
+              // painted outside its own pill (measured: 37px of text in a
+              // 36px box).
+              className="rounded-full whitespace-normal shrink wrap-anywhere h-auto min-h-9"
               onClick={() => pickCity(option)}
             >
               {option.value}
@@ -288,8 +296,9 @@ function Welcome() {
             {geoError}
           </p>
         ) : null}
+        {/* The twin of the geo chip on the listing — same uncapped city. */}
         {region ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm wrap-anywhere text-muted-foreground">
             Starting around {region.city ?? 'your location'}.{' '}
             <button
               type="button"

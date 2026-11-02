@@ -1,4 +1,9 @@
-import { formatDateLine, formatTimeRange, tagChipClass } from '#/lib/display'
+import {
+  TAG_PILL_CLASS,
+  formatDateLine,
+  formatTimeRange,
+  tagChipClass,
+} from '#/lib/display'
 import { cn } from '#/lib/utils'
 
 // Small shared pieces of the App View v0 event anatomy, used by both the
@@ -33,11 +38,14 @@ export function EventWhen({
   )
 }
 
+// Tags are free-form text out of a record, and a chip is a flex item whose
+// automatic minimum size is its longest token — so without a wrap one tag can
+// push the row wider than the screen (VEN-990).
 export function TagChip({ tag }: { tag: string }) {
   return (
     <span
       className={cn(
-        'rounded-sm px-1.5 py-0.5 text-[11px] font-semibold',
+        'rounded-sm px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere',
         tagChipClass(tag),
       )}
     >
@@ -68,7 +76,8 @@ export function TagChipButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'rounded-full px-3 py-1 text-sm font-semibold transition',
+        TAG_PILL_CLASS,
+        'transition',
         tagChipClass(tag),
         active
           ? 'ring-2 ring-ring ring-offset-2 ring-offset-background'
@@ -81,9 +90,11 @@ export function TagChipButton({
   )
 }
 
+// Free-form, flex item — the same reasoning as TagChip, and as the lineup
+// chips on the event page.
 export function ArtistChip({ name }: { name: string }) {
   return (
-    <span className="rounded-sm bg-black/55 px-1.5 py-0.5 text-[11px] font-medium text-white/90">
+    <span className="rounded-sm bg-black/55 px-1.5 py-0.5 text-[11px] font-medium wrap-anywhere text-white/90">
       {name}
     </span>
   )

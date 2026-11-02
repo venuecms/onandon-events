@@ -64,7 +64,21 @@ function RootLayout() {
   return (
     <>
       <SiteHeader user={user} />
-      <main className="mx-auto w-full max-w-[1400px] px-4 py-8 sm:px-6">
+      {/* `overflow-x-clip` is the backstop for the bottom tab bar (VEN-990).
+          The bar is `fixed inset-x-0`, which resolves against the initial
+          containing block — and a mobile engine grows that block to cover
+          however wide the document can scroll, so one unbreakable string
+          anywhere in here used to drag the bar past the screen edge and leave
+          the page scrolling sideways. Text that can wrap is the real fix (see
+          layout-overflow.test.ts); this keeps the next one that cannot from
+          reaching the nav.
+
+          On <main>, not on html/body: measured on a 390px viewport, an
+          `overflow-x` on the root element does stop the sideways scroll but
+          also kills the sticky header — it scrolled away to -600px instead of
+          holding at 0. `clip` rather than `hidden` so this never becomes a
+          scroll container of its own. */}
+      <main className="mx-auto w-full max-w-[1400px] overflow-x-clip px-4 py-8 sm:px-6">
         <Outlet />
       </main>
       <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 pb-24 text-sm text-muted-foreground sm:px-6 lg:pb-8">

@@ -101,9 +101,13 @@ function ActivityFeedItem({
   const phrase = activityPhrase(item.entry.kind, item.actor)
   return (
     <li className="flex flex-col gap-2">
-      <p className="text-sm">{phrase}</p>
+      {/* Carries a display name or a handle, so it is user text too. */}
+      <p className="text-sm wrap-anywhere">{phrase}</p>
+      {/* Someone's own words, so a pasted URL is one unbreakable token — and
+          this column is 340px on a desktop, narrower than the phone viewport
+          that caught the same thing in VEN-990. */}
       {item.entry.text ? (
-        <p className="border-l-2 border-border/60 pl-3 text-sm text-muted-foreground">
+        <p className="border-l-2 border-border/60 pl-3 text-sm wrap-anywhere text-muted-foreground">
           {item.entry.text}
         </p>
       ) : null}
@@ -142,9 +146,15 @@ function ActivityEventRef({
         timeZone={timeZone}
         className="text-[11px]"
       />
-      <span className="font-display font-bold leading-snug">{event.name}</span>
+      {/* Unlike the event cards, these two are not line-clamped — nothing
+          else bounds them, so they wrap. */}
+      <span className="font-display font-bold leading-snug wrap-anywhere">
+        {event.name}
+      </span>
       {venue ? (
-        <span className="text-sm text-muted-foreground">{venue}</span>
+        <span className="text-sm wrap-anywhere text-muted-foreground">
+          {venue}
+        </span>
       ) : null}
     </Link>
   )

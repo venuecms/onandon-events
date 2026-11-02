@@ -5,7 +5,7 @@ import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
-import { whenSections } from '#/lib/display'
+import { EXTERNAL_LINK_CLASS, whenSections } from '#/lib/display'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -134,17 +134,22 @@ function VenuePage() {
             />
           ) : null}
           <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+            {/* As on the event page: display type plus <main>'s clip turns a
+                long unbroken name into a cut-off one. */}
+            <h1 className="font-display text-4xl font-bold leading-tight tracking-tight wrap-anywhere sm:text-5xl">
               {title}
             </h1>
+            {/* A handle is a domain, and nothing breaks at its dots. */}
             {profile?.handle ? (
-              <p className="text-sm text-muted-foreground">@{profile.handle}</p>
+              <p className="text-sm wrap-anywhere text-muted-foreground">
+                @{profile.handle}
+              </p>
             ) : null}
             <p className="break-all text-xs text-muted-foreground/70">{did}</p>
           </div>
         </div>
         {about ? (
-          <p className="max-w-2xl whitespace-pre-wrap text-base leading-relaxed text-foreground/90">
+          <p className="max-w-2xl whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-foreground/90">
             {about}
           </p>
         ) : null}
@@ -153,7 +158,7 @@ function VenuePage() {
             href={link}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground"
+            className={EXTERNAL_LINK_CLASS}
           >
             <ExternalLink className="size-4 shrink-0" aria-hidden />
             {link}

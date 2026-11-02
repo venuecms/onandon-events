@@ -10,6 +10,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventWhen, TagChip } from '#/components/event-chrome'
 import {
+  EXTERNAL_LINK_CLASS,
   eventCoverCandidates,
   eventStatusNote,
   venueAccentClass,
@@ -100,11 +101,17 @@ function EventDetail() {
           timeZone={timeZone}
           className="text-xs"
         />
-        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+        {/* At 4xl/5xl a single long token overruns a phone fast, and <main>
+            now clips rather than scrolls — without this the title would be
+            cut off instead of merely ugly. */}
+        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight wrap-anywhere sm:text-5xl">
           {event.name}
         </h1>
+        {/* eventStatusNote returns the part after the `#`, which for a status
+            written without one is the whole string — and the record's status
+            is stored verbatim, with no allowlist and no cap. */}
         {statusNote ? (
-          <p className="text-sm font-semibold uppercase tracking-[0.08em] text-destructive">
+          <p className="text-sm font-semibold uppercase tracking-[0.08em] wrap-anywhere text-destructive">
             {statusNote}
           </p>
         ) : null}
@@ -123,8 +130,11 @@ function EventDetail() {
               <Link
                 to="/venues/$did"
                 params={{ did: event.did }}
+                // `self-start` sizes this to its content, and venueTitle
+                // falls back through handle to the bare DID — ~500px of
+                // unbreakable string in a 358px column.
                 className={cn(
-                  'self-start font-display text-lg font-semibold underline-offset-4 transition hover:underline',
+                  'self-start font-display text-lg font-semibold wrap-anywhere underline-offset-4 transition hover:underline',
                   venueAccentClass(venueLabel),
                 )}
               >
@@ -142,7 +152,7 @@ function EventDetail() {
           ) : venueName ? (
             <p
               className={cn(
-                'font-display text-lg font-semibold',
+                'font-display text-lg font-semibold wrap-anywhere',
                 venueAccentClass(venueName),
               )}
             >
@@ -152,7 +162,11 @@ function EventDetail() {
           {event.locations.map((l) => {
             const label = fullLocation(l)
             return label ? (
-              <p key={label} className="text-sm text-muted-foreground">
+              // Raw record text — the same venue name wraps one element up.
+              <p
+                key={label}
+                className="text-sm wrap-anywhere text-muted-foreground"
+              >
                 {label}
               </p>
             ) : null
@@ -189,7 +203,7 @@ function EventDetail() {
       ) : null}
 
       {event.description ? (
-        <p className="whitespace-pre-wrap text-base leading-relaxed text-foreground/90">
+        <p className="whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-foreground/90">
           {event.description}
         </p>
       ) : null}
@@ -202,8 +216,10 @@ function EventDetail() {
           <div className="flex flex-wrap gap-1.5">
             {artists.map((a) => {
               const href = safeHref(a.url)
+              // Artist names are free-form too, and these chips are flex
+              // items — same reason TagChip wraps.
               const chip =
-                'rounded-sm bg-secondary px-2 py-1 text-sm font-medium text-secondary-foreground'
+                'rounded-sm bg-secondary px-2 py-1 text-sm font-medium wrap-anywhere text-secondary-foreground'
               return href ? (
                 <a
                   key={`${a.name}-${a.order}`}
@@ -236,7 +252,7 @@ function EventDetail() {
                     href={href}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-2 text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground"
+                    className={EXTERNAL_LINK_CLASS}
                   >
                     <ExternalLink className="size-4 shrink-0" aria-hidden />
                     {u.name ?? u.uri}
@@ -244,7 +260,7 @@ function EventDetail() {
                 ) : (
                   <span
                     key={u.uri}
-                    className="inline-flex items-center gap-2 text-sm text-muted-foreground"
+                    className="inline-flex items-center gap-2 wrap-anywhere text-sm text-muted-foreground"
                   >
                     {u.name ?? u.uri}
                   </span>

@@ -100,6 +100,15 @@ body {
   color: var(--foreground);
   background-color: var(--background);
   font-family: var(--font-sans);
+  /* Not the guard against a sideways-scrolling page, which is what it looks
+     like: measured on production with this rule in place, one unbreakable
+     string still left the document 451px wide on a 390px viewport and the
+     `fixed` bottom bar 451px with it (VEN-990). `hidden` suppresses the
+     scrollbar but still leaves a scrollable overflow area to pan into, which
+     is what a thumb finds. The guards that do hold are wrappable text and
+     <main>'s `overflow-x-clip` in __root.tsx — `clip` creates no scroll area
+     at all. Not on `html`: that stops the scroll but kills the sticky
+     header, also measured. */
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

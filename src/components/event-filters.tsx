@@ -284,8 +284,13 @@ export function EventFilters({
         ) : null}
       </div>
 
+      {/* `city` comes off the URL with no length cap, and Clear location is a
+          sibling flex item — unwrapped, a long value pushed the button out of
+          <main>, which now clips rather than scrolls, so the only way to undo
+          the filter went invisible. `flex-wrap` keeps it on screen even
+          then. */}
       {geoActive ? (
-        <p className="flex items-center gap-1 text-sm text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-1 text-sm wrap-anywhere text-muted-foreground">
           Showing events within {radiusKm} km of{' '}
           {search.city ?? 'your location'}.
           <button

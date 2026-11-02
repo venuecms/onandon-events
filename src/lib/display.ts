@@ -187,6 +187,26 @@ export const VENUE_ACCENT_CLASSES: readonly string[] = [
   'text-[#e05c8a]',
 ]
 
+// The pill geometry every interest chip shares — the pressable one on the
+// feed and /welcome, and the linked one in the saved-picks row. Shared so the
+// wrap cannot drop out of one copy: a tag is free-form text up to
+// MAX_INTEREST_LENGTH with no break opportunity of its own, and these sit in
+// a wrapping flex row where an unbreakable token is also the item's minimum
+// width (VEN-990).
+export const TAG_PILL_CLASS =
+  'rounded-full px-3 py-1 text-sm font-semibold wrap-anywhere'
+
+// The one way an outbound URL is shown: the icon, then the link's own text —
+// which is the raw URL whenever the record carries no title for it. Shared so
+// the wrap cannot drop out of one copy: the two were byte-identical before,
+// and a URL is a single unbreakable token to the line breaker (VEN-990).
+//
+// `wrap-anywhere`, not `break-words`: the text is a flex item here, and
+// `overflow-wrap: anywhere` is the one that also shrinks min-content, so a
+// long URL wraps inside the row instead of widening it.
+export const EXTERNAL_LINK_CLASS =
+  'inline-flex items-center gap-2 wrap-anywhere text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground'
+
 function hashString(value: string): number {
   let hash = 5381
   for (let i = 0; i < value.length; i++) {

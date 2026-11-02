@@ -22,10 +22,29 @@ import {
 } from '#/lib/events/filter'
 import { cleanParam } from '#/lib/search'
 import { useLocateMe } from '#/lib/use-locate-me'
-import type { FacetOption } from '#/lib/events/filter'
+import type { FacetOption, FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
 const RADIUS_OPTIONS = [10, 25, 50, 100, 250]
+
+// The pickers' silhouette, at their own widths (FacetCombobox's trigger is
+// `w-full sm:w-44`, the mode select the same) so the row wraps exactly as it
+// will once they are real. Decoration: the page's own skeleton does the
+// announcing, and a reader gains nothing from being told a filter bar is on
+// its way.
+function PendingFacets() {
+  return (
+    <>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <div
+          key={i}
+          aria-hidden
+          className="h-9 w-full animate-pulse rounded-full bg-muted sm:w-44"
+        />
+      ))}
+    </>
+  )
+}
 
 // The set filter params the search form has to carry through a pre-hydration
 // native submit: everything present except `q`, which the text input owns.
@@ -54,16 +73,16 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 export function EventFilters({
   search,
   modes,
-  showFacets,
+  facets,
   onApply,
   onClear,
 }: {
   search: Filters
   // Options for the mode picker, from the current match set.
   modes: string[]
-  // Whether to offer the facet pickers at all — an empty index has nothing
-  // to pick from.
-  showFacets: boolean
+  // Whether to offer the facet pickers at all, and whether that is settled
+  // yet — see FacetsState.
+  facets: FacetsState
   onApply: (patch: Partial<Filters>) => void
   onClear: () => void
 }) {
@@ -188,8 +207,11 @@ export function EventFilters({
           Near me
         </Button>
         {/* An empty index has nothing to pick from (mirrors the old selects,
-            which hid themselves without options). */}
-        {showFacets ? (
+            which hid themselves without options) — and until the first page
+            says which it is, the row holds their shape so the feed under it
+            doesn't move when they arrive. */}
+        {facets === 'pending' ? <PendingFacets /> : null}
+        {facets === 'ready' ? (
           <>
             <FacetCombobox
               facet="city"

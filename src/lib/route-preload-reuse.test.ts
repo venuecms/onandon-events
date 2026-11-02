@@ -93,10 +93,16 @@ describe('route loaders reuse what the preload fetched', () => {
     // viewer's bookmark walk, a Bluesky follow walk and two appview fetches).
     for (const name of ['index.tsx', 'activity.tsx']) {
       const source = readFileSync(join(ROUTES, name), 'utf8')
-      // fetchQuery specifically: ensureQueryData serves whatever the entry
-      // holds without consulting its staleTime or its invalidation, which
-      // would make both of those decorative (see forYouQuery).
-      expect(source).toContain('context.queryClient.fetchQuery(')
+      // Not ensureQueryData, which serves whatever the entry holds without
+      // consulting its staleTime or its invalidation and would make both of
+      // those decorative (see forYouQuery) — these two payloads are the ones
+      // where that distinction is load-bearing. fetchQuery was the answer
+      // until VEN-996 stopped these loaders awaiting the read; prefetchQuery
+      // *is* fetchQuery with the result and the rejection dropped, so it
+      // keeps every one of those rules. (The two public feeds went the other
+      // way, and say why on their own loaders.)
+      expect(source).toMatch(/context\.queryClient\.prefetchQuery\(/)
+      expect(source).not.toMatch(/queryClient\.ensure\w*Quer/)
       // The server fn is reached through the query's queryFn now; a route that
       // imports one again has a loader calling it directly. Type-only imports
       // are exempt — the payload types live beside the fn that returns them

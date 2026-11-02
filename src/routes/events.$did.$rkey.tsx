@@ -9,6 +9,7 @@ import {
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventWhen, TagChip } from '#/components/event-chrome'
+import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
   eventCoverCandidates,
@@ -45,6 +46,11 @@ export const Route = createFileRoute('/events/$did/$rkey')({
     // route's loader returns nothing). A missing event rejects with
     // EventNotFoundError rather than resolving to null, so the 404 is never
     // cached as a successful answer.
+    // Still awaited, where the feed routes stopped (VEN-996). This one can
+    // answer notFound(), which is a decision about *which* page this is:
+    // streaming it would mean committing to the event page, flushing a 200
+    // and a frame, and then replacing the lot with a 404. The read it waits
+    // for is a point lookup plus one appview round trip, not a feed sweep.
     try {
       await context.queryClient.ensureQueryData(eventDetailQuery(ref))
     } catch (err: unknown) {
@@ -53,6 +59,9 @@ export const Route = createFileRoute('/events/$did/$rkey')({
     }
   },
   component: EventDetail,
+  // So the click on a card is acknowledged at once instead of leaving the
+  // feed on screen for the length of that lookup.
+  pendingComponent: EventDetailSkeleton,
 })
 
 function fullLocation(l: EventLocation): string {

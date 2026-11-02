@@ -7,15 +7,24 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { BookmarkIcon, CalendarPlusIcon, UserCheckIcon } from 'lucide-react'
 import { ActivityFeed } from '#/components/activity-feed'
 import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
 import { SavedPicks, WelcomeNudge } from '#/components/onboarding'
+import { ForYouSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
+import { LANDING_COLUMNS } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { useMediaQuery } from '#/lib/use-media-query'
 import { carriesFilterParams } from '#/lib/events/filter'
@@ -79,13 +88,39 @@ export const Route = createFileRoute('/')({
   // it buys an entry that cannot survive a logout into the next viewer's
   // session. Worth it against a whole duplicate fetchForYou per hover.
   //
-  // That ordering sits on the landing page rather than a secondary tab, so
-  // the session read and this one are serial on the app's front door. Signed
-  // in that is the read the document is made of. Signed out it is skipped
-  // (VEN-978), because none of it is *rendered*: the hero is the whole feed
-  // half and needs no payload, and the activity column beside it is
-  // `hidden lg:block` *and* gated on a preference read after mount, so the
-  // SSR pass emitted an empty aside however long the loader waited.
+  // That ordering used to sit on the landing page's critical path, with the
+  // session read and this one serial on the app's front door. Since VEN-996
+  // it no longer blocks: this read is started here and not awaited, and
+  // SignedInColumns suspends on the same entry under its own boundary, so the
+  // shell and the two-column frame flush with the skeleton in them and
+  // router-ssr-query streams the feed in behind them. Signed in that takes
+  // the heaviest read the document is made of off first byte; signed out the
+  // read is skipped outright (VEN-978), because none of it is *rendered*: the
+  // hero is the whole feed half and needs no payload, and the activity column
+  // beside it is `hidden lg:block` *and* gated on a preference read after
+  // mount, so the SSR pass emitted an empty aside however long the loader
+  // waited.
+  //
+  // prefetchQuery rather than fetchQuery, and the rest of what fetchQuery was
+  // chosen for is unaffected: prefetchQuery *is* fetchQuery with the result
+  // and the rejection dropped, so it still consults the staleTime and the
+  // invalidation that ensureQueryData would have ignored, and the hover that
+  // preloads this route is still one read with the click after it. The
+  // rejection going nowhere is safe because the read that renders is
+  // SignedInColumns', and it surfaces to ForYouError.
+  //
+  // The trade that comes with not awaiting is the one spelled out on
+  // /activity's loader: an answer forYouQuery refuses to keep is still
+  // *present* in the entry, and useSuspenseQuery suspends only on an empty
+  // one — so coming back here can paint it (here, a flash of the signed-out
+  // hero at a signed-in viewer) for the length of the read that corrects it.
+  // Gating on `isFetching` trades that for a skeleton over a good SSR render
+  // on every degraded first document, which is worse.
+  //
+  // Through `.then` on the parent promise rather than `await`, because the
+  // router holds the match until the loader's own promise settles: one
+  // `await` here and the document would be back to waiting on the session
+  // read, and a second on the payload. This returns before either.
   //
   // Be precise about what that costs, because it is a trade and not free.
   // router-ssr-query dehydrates every query the loader resolved into the
@@ -110,12 +145,19 @@ export const Route = createFileRoute('/')({
   // under a guessed key or throwing a correct answer away. Signed out the
   // session read short-circuits on the missing cookie anyway, so the overlap
   // was never where the front door's time went.
-  loader: async ({ context, parentMatchPromise }) => {
-    const viewerDid = (await parentMatchPromise).loaderData?.did ?? null
-    if (viewerDid === null) return
-    await context.queryClient.fetchQuery(forYouQuery(viewerDid))
+  loader: ({ context, parentMatchPromise }) => {
+    void parentMatchPromise.then((parent) => {
+      const viewerDid = parent.loaderData?.did ?? null
+      if (viewerDid === null) return
+      return context.queryClient.prefetchQuery(forYouQuery(viewerDid))
+    })
   },
   component: ForYou,
+  // Reached while this route's own component chunk downloads — the loader no
+  // longer waits for the payload. The signed-out half of this page needs no
+  // payload at all, so the feed is the only thing that can be waiting and its
+  // skeleton is the right guess.
+  pendingComponent: ForYouSkeleton,
   errorComponent: ForYouError,
 })
 
@@ -142,12 +184,6 @@ function ForYouError({ reset }: ErrorComponentProps) {
   )
 }
 
-// For You per App View v0: the personal feed beside the Activity Feed
-// column. The column collapses below lg — small screens reach the same
-// feed through the bottom nav's Activity tab.
-const LANDING_COLUMNS =
-  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10'
-
 // Two components under one route, split on the viewer rather than branching
 // inside one: only the signed-in half has a payload the document is made of,
 // and a single component calling useSuspenseQuery would put that read back on
@@ -163,9 +199,22 @@ function ForYou() {
   )
 }
 
+// The boundary the loader's read lands in. Its fallback is laid out on the
+// same two-column grid as the thing it replaces, so the aside beside it does
+// not move when the feed arrives.
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
-  // The loader already awaited this query, so it is a cache read, not a fetch.
-  const { feed, activity } = useSuspenseQuery(forYouQuery(viewerDid)).data
+  return (
+    <Suspense fallback={<ForYouSkeleton />}>
+      <SignedInColumns viewerDid={viewerDid} />
+    </Suspense>
+  )
+}
+
+function SignedInColumns({ viewerDid }: { viewerDid: string }) {
+  // Suspends while the loader's read is in flight — which on a cold document
+  // is always, since the loader no longer awaits it (VEN-996). Inside the
+  // query's window this is still a cache read and paints at once.
+  const { data } = useSuspenseQuery(forYouQuery(viewerDid))
   const timeZone = useViewerTimeZone()
   return (
     <div className={LANDING_COLUMNS}>
@@ -173,8 +222,8 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
           signed-out under a signed-in key when session restore degrades (it
           refuses to *cache* that, not to return it), and the page must then
           say what it actually knows. */}
-      <YourFeed payload={feed} />
-      <ActivityColumn payload={activity} timeZone={timeZone} />
+      <YourFeed payload={data.feed} />
+      <ActivityColumn payload={data.activity} timeZone={timeZone} />
     </div>
   )
 }

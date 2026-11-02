@@ -1,0 +1,96 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import {
+  ActivitySkeleton,
+  EventDetailSkeleton,
+  EventGridSkeleton,
+  FeedSkeleton,
+  ForYouSkeleton,
+  MapSkeleton,
+  PageSkeleton,
+  TextLinesSkeleton,
+  VenueSkeleton,
+} from './skeletons'
+import { EVENT_GRID, LANDING_COLUMNS, MAP_FRAME } from '#/lib/layout'
+import type { ReactElement } from 'react'
+
+// These stand in for a page body that hasn't arrived — on a client navigation
+// while the route's data loads, and in the SSR stream before the suspended
+// boundary resolves. Two things have to hold for every one of them, and
+// neither is visible in a screenshot:
+//
+//  - They must occupy the same layout as the content they precede, or the
+//    page jumps when it swaps. The grid and map-frame classes are shared
+//    constants (#/lib/layout) for exactly that reason, so a change to the
+//    real grid can't silently leave a skeleton behind.
+//  - They must announce themselves once and then get out of the way. A
+//    screen reader hearing the bar count would be told nothing useful, so the
+//    bars are aria-hidden under one labelled status region.
+const SKELETONS: Array<[string, ReactElement]> = [
+  ['PageSkeleton', <PageSkeleton />],
+  ['FeedSkeleton', <FeedSkeleton />],
+  ['ForYouSkeleton', <ForYouSkeleton />],
+  ['ActivitySkeleton', <ActivitySkeleton />],
+  ['MapSkeleton', <MapSkeleton />],
+  ['EventDetailSkeleton', <EventDetailSkeleton />],
+  ['VenueSkeleton', <VenueSkeleton />],
+  ['EventGridSkeleton', <EventGridSkeleton />],
+]
+
+describe('page skeletons', () => {
+  it.each(SKELETONS)('%s announces itself exactly once', (_name, element) => {
+    const html = renderToStaticMarkup(element)
+    expect(html.match(/role="status"/g)).toHaveLength(1)
+    // Named, not just a bare region: "Loading" with no object is what a
+    // reader hears on every one of these otherwise.
+    expect(html).toMatch(/class="sr-only">Loading [^<]+<\/span>/)
+  })
+
+  it.each(SKELETONS)('%s hides its placeholder bars', (_name, element) => {
+    const html = renderToStaticMarkup(element)
+    // Every animated bar is decoration. One aria-hidden on the wrapper is
+    // enough and is what the components do, so the assertion is that no bar
+    // is left exposed: the only text in the markup is the status label.
+    const text = html.replace(/<[^>]*>/g, '').trim()
+    expect(text).toMatch(/^Loading [^<]+$/)
+  })
+
+  it('the event grid skeleton lays out on the real grid', () => {
+    const html = renderToStaticMarkup(<EventGridSkeleton count={4} />)
+    expect(html).toContain(EVENT_GRID)
+    // One card per count, so a caller can match the page it stands in for.
+    expect(html.match(/data-slot="event-card-skeleton"/g)).toHaveLength(4)
+  })
+
+  it('the feed skeleton stands in for a full first page', () => {
+    // The feed's first page is a screenful; a single placeholder card would
+    // collapse the scroll height and bounce the footer up the page.
+    const html = renderToStaticMarkup(<FeedSkeleton />)
+    expect(html).toContain(EVENT_GRID)
+    expect(
+      (html.match(/data-slot="event-card-skeleton"/g) ?? []).length,
+    ).toBeGreaterThanOrEqual(8)
+  })
+
+  it('the map skeleton reserves the map frame', () => {
+    // The map's own height is a viewport clamp, so a skeleton that doesn't
+    // reuse it leaves the filter bar jumping by most of a screen.
+    expect(renderToStaticMarkup(<MapSkeleton />)).toContain(MAP_FRAME)
+  })
+
+  it('a streamed text line announces nothing of its own', () => {
+    // One "Loading …" per page: the grid or the map below a summary line is
+    // the thing worth waiting for, and a second status region here would
+    // just read the same news out twice. Decoration, hidden outright.
+    const html = renderToStaticMarkup(<TextLinesSkeleton widths={['w-64']} />)
+    expect(html).not.toContain('role="status"')
+    expect(html).toContain('aria-hidden')
+    expect(html.replace(/<[^>]*>/g, '')).toBe('')
+  })
+
+  it('the For You skeleton keeps the landing page two-column grid', () => {
+    // The activity column sits in the second track. A fallback that laid the
+    // feed out full-width would move the column sideways when the feed lands.
+    expect(renderToStaticMarkup(<ForYouSkeleton />)).toContain(LANDING_COLUMNS)
+  })
+})

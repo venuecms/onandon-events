@@ -4,6 +4,7 @@ import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
+import { VenueSkeleton } from '#/components/skeletons'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
 import { EXTERNAL_LINK_CLASS, whenSections } from '#/lib/display'
 import { dedupeByUri } from '#/lib/events/page'
@@ -75,6 +76,13 @@ export const Route = createFileRoute('/venues/$did')({
     return { viewer: read.viewer }
   },
   component: VenuePage,
+  // Still awaited, where the feed routes stopped (VEN-996): this loader
+  // decides whether the page is a venue at all — `known: false` with a viewer
+  // who isn't the owner is a notFound(), and an unknown venue's `isOwner` read
+  // is what keeps an owner out of a 404 on their own claim form. Streaming it
+  // would flush a venue page and a 200 before any of that was settled. So the
+  // wait stays, and the click is acknowledged by a skeleton instead.
+  pendingComponent: VenueSkeleton,
 })
 
 function VenuePage() {

@@ -15,6 +15,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
+import { PanelSkeleton } from '#/components/skeletons'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
 import { geoFilterPatch } from '#/lib/events/filter'
@@ -64,7 +65,16 @@ export const Route = createFileRoute('/welcome')({
   staleTime: 60_000,
   preloadStaleTime: 60_000,
   component: Welcome,
+  // The await stays: this payload is public, small and slow-churning, and the
+  // route reuses the preloaded match outright, so the hover over "Get
+  // started" has normally already paid for it. The skeleton is for the taps
+  // that skip the hover.
+  pendingComponent: WelcomePending,
 })
+
+function WelcomePending() {
+  return <PanelSkeleton label="onboarding" width="max-w-2xl" />
+}
 
 function Welcome() {
   const payload = Route.useLoaderData()

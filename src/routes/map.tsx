@@ -1,4 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useQuery,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import {
   ClientOnly,
   createFileRoute,
@@ -9,10 +13,17 @@ import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { EventFilters } from '#/components/event-filters'
 import { MapPinCard } from '#/components/map-pin-card'
+import { MapSkeleton, TextLinesSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
-import { hasActiveFilters, toEventFilters } from '#/lib/events/filter'
+import {
+  facetsState,
+  hasActiveFilters,
+  toEventFilters,
+} from '#/lib/events/filter'
+import { MAP_FRAME } from '#/lib/layout'
 import { mapCoverageNote } from '#/lib/map/coverage'
 import { mapEventsQuery } from '#/lib/map/queries'
+import { useHydrated } from '#/lib/use-hydrated'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { EventFilters as Filters } from '#/lib/events/types'
@@ -23,16 +34,34 @@ import type { EventFilters as Filters } from '#/lib/events/types'
 // Suspense covers the download.
 const EventMap = lazy(() => import('#/components/event-map'))
 
+// Hoisted: a fallback element is rebuilt on every render of the page that
+// holds it, and the widths are what make this the same two lines tall as the
+// counts it stands in for.
+const COUNT_LINES = ['w-64', 'w-80']
+
 // Map view per App View v0's desktop nav. Filters come from the same URL
 // params and the same control bar as the event list, so switching between the
 // two keeps the query intact.
 export const Route = createFileRoute('/map')({
   validateSearch: toEventFilters,
   loaderDeps: ({ search }) => search,
-  loader: async ({ deps, context }) => {
-    await context.queryClient.ensureQueryData(mapEventsQuery(deps))
+  // Not awaited, since VEN-996: this was the slowest first byte in the app at
+  // 2.2–2.5s in production, and every byte of it was a document waiting for
+  // pin coordinates the heading, the filter bar and the map frame have no need
+  // of. MapCounts suspends on the same entry under its own boundary and
+  // router-ssr-query streams the counts in behind the shell; the map, being
+  // client-only, was never in the response at all.
+  //
+  // Still ensureQueryData: it fetches an empty entry and leaves a filled one
+  // alone, which is what a preload on hover wants, and the staleness re-read
+  // belongs to MapCounts' own mount where useSuspenseQuery performs it.
+  // Fire-and-forget is safe because the read that renders is MapCounts', and
+  // a rejection surfaces there, to MapError.
+  loader: ({ deps, context }) => {
+    void context.queryClient.ensureQueryData(mapEventsQuery(deps))
   },
   component: MapPage,
+  pendingComponent: MapSkeleton,
   errorComponent: MapError,
 })
 
@@ -55,12 +84,43 @@ function MapError({ reset }: ErrorComponentProps) {
   )
 }
 
+// Only the two count lines stream. Everything else on this page is outside
+// the boundary, and for two separate reasons:
+//
+//  - The map, because a suspended re-read on every filter change would tear
+//    the WebGL context down and rebuild it, which is the most expensive thing
+//    this page can do. Nothing is lost by it not streaming: it is
+//    `ClientOnly`, so the SSR response never carried a map in the first
+//    place.
+//  - The filter bar, because a suspended boundary hides its subtree and drops
+//    the caret out of the search box. The router's search params live in an
+//    external store, so `startTransition` cannot defer that update and keep
+//    the old tree up (measured on /events, where the same bar lives).
+//
+// Both read the same cache entry through one non-suspense observer, so the
+// split costs no extra fetch — and the fallback is the same two lines tall as
+// the text it replaces, so nothing below it moves when the counts land.
 function MapPage() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
-  // The loader primed this; useQuery (not suspense) so a background refetch
-  // failure leaves the pins already on screen instead of unmounting the map.
-  const { data } = useQuery(mapEventsQuery(search))
+  // Non-suspense, deliberately: see above, and a background refetch failure
+  // leaves the pins already on screen instead of unmounting the map.
+  //
+  // keepPreviousData is what makes that true across a *filter* change too.
+  // Without it this observer has no data for the new key, so `pins` is empty
+  // for the length of the read — and EventMap fits its camera to the pins it
+  // is given, so an empty set eases the whole map out to the world view and
+  // back again on every filter the viewer touches. The loader's await used to
+  // hide that; nothing else does. Observer-level, so the entry MapCounts
+  // suspends on is untouched.
+  const { data } = useQuery({
+    ...mapEventsQuery(search),
+    placeholderData: keepPreviousData,
+  })
+  // What the filter bar is allowed to know during the hydration render — see
+  // the same line on /events. The map below is unaffected: it is ClientOnly,
+  // so it has no server markup to disagree with.
+  const barData = useHydrated() ? data : undefined
   const timeZone = useViewerTimeZone()
   // The open pin, tagged with the filter state it was opened under. Derived
   // rather than reset by an effect: a pin filtered away and then brought back
@@ -81,8 +141,6 @@ function MapPage() {
   const clear = useCallback(() => void navigate({ search: {} }), [navigate])
 
   const pins = data?.pins ?? []
-  const total = data?.total ?? 0
-  const filtered = hasActiveFilters(search)
   // Identity of the filter state, so the map refits its camera when the
   // viewer changes what they asked for and not when a refetch shifts the
   // data underneath them. Stable because validateSearch normalizes the
@@ -98,21 +156,15 @@ function MapPage() {
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-1 pt-2">
         <h1 className="font-display text-3xl font-bold tracking-tight">Map</h1>
-        <p className="text-sm text-muted-foreground">
-          {total} events aggregated from the open social web.
-          {filtered && data ? ` ${data.matched} match these filters.` : ''}
-        </p>
-        {data ? (
-          <p className="text-sm text-muted-foreground">
-            {mapCoverageNote(data, filtered)}
-          </p>
-        ) : null}
+        <Suspense fallback={<TextLinesSkeleton widths={COUNT_LINES} />}>
+          <MapCounts search={search} />
+        </Suspense>
       </section>
 
       <EventFilters
         search={search}
-        modes={data?.modes ?? []}
-        showFacets={total > 0}
+        modes={barData?.modes ?? []}
+        facets={facetsState(barData?.total)}
         onApply={apply}
         onClear={clear}
       />
@@ -120,18 +172,28 @@ function MapPage() {
       {/* Sized against the viewport rather than a fixed height: the heading
           and filter bar above it are tall enough that a plain 70vh map hangs
           off the bottom of the fold, taking the pin card with it. */}
-      <div className="relative h-[clamp(22rem,calc(100vh-24rem),44rem)] overflow-hidden rounded-lg ring-1 ring-border">
+      <div className={MAP_FRAME}>
+        {/* Not mounted until there are pins to frame. EventMap's first fit
+            is instant and every later one animates, so mounting it empty
+            would spend that one free fit on the world view and then ease
+            into the real one. Only the first read can be in this state —
+            keepPreviousData means `data` is never undefined again — so the
+            map still never unmounts. */}
         <ClientOnly fallback={<MapPlaceholder />}>
           <Suspense fallback={<MapPlaceholder />}>
-            <EventMap
-              pins={pins}
-              fitToken={fitToken}
-              selectedKey={selectedKey}
-              onSelect={(key) =>
-                setSelected(key ? { token: fitToken, key } : null)
-              }
-              className="size-full"
-            />
+            {data === undefined ? (
+              <MapPlaceholder />
+            ) : (
+              <EventMap
+                pins={pins}
+                fitToken={fitToken}
+                selectedKey={selectedKey}
+                onSelect={(key) =>
+                  setSelected(key ? { token: fitToken, key } : null)
+                }
+                className="size-full"
+              />
+            )}
           </Suspense>
         </ClientOnly>
         {selectedPin ? (
@@ -154,6 +216,25 @@ function MapPage() {
         ) : null}
       </div>
     </div>
+  )
+}
+
+// The only part of this page that waits: the totals and the coverage note.
+// Suspends on the same entry MapPage observes, so the SSR response carries
+// both without the document having waited for them (VEN-996).
+function MapCounts({ search }: { search: Filters }) {
+  const { data } = useSuspenseQuery(mapEventsQuery(search))
+  const filtered = hasActiveFilters(search)
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">
+        {data.total} events aggregated from the open social web.
+        {filtered ? ` ${data.matched} match these filters.` : ''}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {mapCoverageNote(data, filtered)}
+      </p>
+    </>
   )
 }
 

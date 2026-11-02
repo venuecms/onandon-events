@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { AtSign, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { PanelSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/functions'
@@ -40,7 +41,14 @@ export const Route = createFileRoute('/login')({
     }
   },
   component: Login,
+  // No read of its own — but beforeLoad probes the OAuth session before this
+  // page is allowed to render, and that probe is a round trip.
+  pendingComponent: LoginPending,
 })
+
+function LoginPending() {
+  return <PanelSkeleton label="sign in" />
+}
 
 function Login() {
   const { error: searchError, returnTo } = Route.useSearch()

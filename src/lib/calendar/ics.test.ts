@@ -181,6 +181,27 @@ describe('buildCalendar', () => {
     expect(ics).toContain('DESCRIPTION:line1\\nline2\r\n')
   })
 
+  it('flattens a markdown description — a calendar shows it verbatim', () => {
+    const ics = buildCalendar(
+      [
+        makeEvent({
+          description:
+            '## Program\n\n**19:00** doors\n\n[tickets](https://t.co/x)',
+        }),
+      ],
+      OPTS,
+    )
+    expect(ics).toContain(
+      'DESCRIPTION:Program\\n\\n19:00 doors\\n\\ntickets (https://t.co/x)',
+    )
+  })
+
+  it('omits DESCRIPTION when a description flattens to nothing', () => {
+    // A description of only a divider has no prose to carry.
+    const ics = buildCalendar([makeEvent({ description: '---' })], OPTS)
+    expect(ics).not.toContain('DESCRIPTION')
+  })
+
   it('folds lines longer than 75 octets onto continuation lines', () => {
     const ics = buildCalendar([makeEvent({ name: 'x'.repeat(200) })], OPTS)
     const encoder = new TextEncoder()

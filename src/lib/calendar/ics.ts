@@ -1,4 +1,5 @@
 import { parseAtUri, startInstantMs } from '#/lib/events/parse'
+import { markdownToPlainText } from '#/lib/markdown'
 import type { VenueEvent } from '#/lib/events/types'
 
 // iCalendar (RFC 5545) export of saved events. Pure string assembly with no
@@ -91,7 +92,11 @@ function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
   if (end && end > start) lines.push(`DTEND:${end}`)
   lines.push(`SUMMARY:${icsEscape(event.name)}`)
   if (event.description) {
-    lines.push(`DESCRIPTION:${icsEscape(event.description)}`)
+    // A calendar client shows DESCRIPTION verbatim and has nowhere to render
+    // markup, so a markdown description comes through as the prose it stands
+    // for rather than as its syntax (VEN-997).
+    const plain = markdownToPlainText(event.description)
+    if (plain) lines.push(`DESCRIPTION:${icsEscape(plain)}`)
   }
   const location = locationText(event)
   if (location) lines.push(`LOCATION:${icsEscape(location)}`)

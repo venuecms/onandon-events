@@ -4,6 +4,7 @@ import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
+import { Markdown } from '#/components/markdown'
 import { VenueSkeleton } from '#/components/skeletons'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
 import { EXTERNAL_LINK_CLASS, whenSections } from '#/lib/display'
@@ -156,11 +157,7 @@ function VenuePage() {
             <p className="break-all text-xs text-muted-foreground/70">{did}</p>
           </div>
         </div>
-        {about ? (
-          <p className="max-w-2xl whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-foreground/90">
-            {about}
-          </p>
-        ) : null}
+        {about ? <Markdown source={about} className="max-w-2xl" /> : null}
         {link ? (
           <a
             href={link}

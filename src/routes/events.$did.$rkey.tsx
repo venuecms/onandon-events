@@ -9,6 +9,7 @@ import {
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventWhen, TagChip } from '#/components/event-chrome'
+import { Markdown } from '#/components/markdown'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
@@ -211,11 +212,7 @@ function EventDetail() {
         />
       ) : null}
 
-      {event.description ? (
-        <p className="whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-foreground/90">
-          {event.description}
-        </p>
-      ) : null}
+      {event.description ? <Markdown source={event.description} /> : null}
 
       {artists.length ? (
         <section className="flex flex-col gap-3 border-t border-border/60 pt-6">

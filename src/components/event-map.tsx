@@ -8,6 +8,12 @@ import {
 } from 'maplibre-gl'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import {
+  MARKER_BASE,
+  MARKER_IDLE,
+  MARKER_INTERACTIVE,
+  MARKER_SELECTED,
+} from '#/lib/map/marker'
 import { pinLabel, pinsBounds } from '#/lib/map/points'
 import {
   FALLBACK_CAMERA,
@@ -26,14 +32,6 @@ import type { MapPin } from '#/lib/map/points'
 // (MAP_POINT_CAP), which keeps the marker count manageable, and in exchange
 // each pin is a real <button> that can be focused, labelled, and styled with
 // the same Tailwind tokens as the rest of the page.
-
-// Classes live on an inner button, never on the marker element itself —
-// maplibre owns that element's `transform` to position it, so a Tailwind
-// transform utility there would be overwritten on the next frame.
-const PIN_BASE =
-  'flex size-6 cursor-pointer items-center justify-center rounded-full border border-background/70 text-[11px] font-semibold leading-none shadow-md shadow-black/40 transition-colors'
-const PIN_IDLE = 'bg-primary text-primary-foreground hover:bg-foreground'
-const PIN_SELECTED = 'bg-foreground text-background ring-2 ring-foreground/50'
 
 // maplibre locates its worker by resolving a filename it builds at runtime
 // against `import.meta.url`. A bundler can't see through that, so nothing
@@ -157,7 +155,7 @@ export default function EventMap({
       const element = document.createElement('div')
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = `${PIN_BASE} ${PIN_IDLE}`
+      button.className = `${MARKER_BASE} ${MARKER_INTERACTIVE} ${MARKER_IDLE}`
       button.textContent =
         pin.events.length > 1 ? String(pin.events.length) : ''
       button.setAttribute('aria-label', pinLabel(pin))
@@ -218,7 +216,9 @@ export default function EventMap({
   useEffect(() => {
     for (const [key, button] of buttonsRef.current) {
       const selected = key === selectedKey
-      button.className = `${PIN_BASE} ${selected ? PIN_SELECTED : PIN_IDLE}`
+      button.className = `${MARKER_BASE} ${MARKER_INTERACTIVE} ${
+        selected ? MARKER_SELECTED : MARKER_IDLE
+      }`
       button.setAttribute('aria-pressed', String(selected))
       // Lift the selected pin out of the overlapping cluster around it.
       const marker = markersRef.current.get(key)

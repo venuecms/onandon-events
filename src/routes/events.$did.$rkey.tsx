@@ -22,8 +22,10 @@ import { cn } from '#/lib/utils'
 import { RsvpButtons } from '#/components/rsvp-buttons'
 import { CurationButtons } from '#/components/curation-buttons'
 import { MapLink } from '#/components/map-link'
+import { EventLocationMaps } from '#/components/event-location-map'
 import { isDid, safeHref } from '#/lib/url'
 import { addressLines } from '#/lib/map/links'
+import { locatorTargets } from '#/lib/map/locator'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
@@ -86,6 +88,12 @@ function EventDetail() {
   const covers = eventCoverCandidates(event, 'feed_fullsize')
   const [coverIndex, setCoverIndex] = useState(0)
   const cover = covers.at(coverIndex)
+  // Once, for both the address lines in the header and the locator maps at
+  // the foot of the page (VEN-1012). Deriving them twice would be two
+  // traversals of the same fold, and — worse — two chances for the header's
+  // lines and the maps below to disagree about which place is which.
+  const lines = addressLines(event.locations)
+  const locators = locatorTargets(lines)
 
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-8 py-4">
@@ -173,7 +181,7 @@ function EventDetail() {
               union with the `$type` dropped, so its geo half folds into the
               address line it belongs to, and an entry that is nothing but a
               name stays the plain text it always was. */}
-          {addressLines(event.locations).map((line) =>
+          {lines.map((line) =>
             line.map ? (
               <MapLink key={line.label} target={line.map} />
             ) : (
@@ -249,6 +257,28 @@ function EventDetail() {
               )
             })}
           </div>
+        </section>
+      ) : null}
+
+      {locators.length ? (
+        // Where, as a map (VEN-1012). Below the lineup rather than beside the
+        // address in the header: the header already answers "where is this"
+        // in words, and it also holds the date, the title and the RSVP
+        // controls — a map wedged in there pushes all three off a phone's
+        // first screen for a picture of a street. Here it is what a reader
+        // who has decided they are interested scrolls to, and it is the
+        // section that keeps the hero image as the page's LCP element.
+        //
+        // Only for the places the record gave a coordinate: ~75% of the
+        // address-bearing events in the corpus (139 of 185 on the mirror
+        // PDS). The rest keep the address link above, which opens a text
+        // search in the viewer's map program — a geocoder for them is
+        // tracked separately.
+        <section className="flex flex-col gap-3 border-t border-border/60 pt-6">
+          <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+            Where
+          </h2>
+          <EventLocationMaps targets={locators} />
         </section>
       ) : null}
 

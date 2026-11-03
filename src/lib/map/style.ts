@@ -19,23 +19,90 @@ const ESRI_CANVAS =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas'
 
 // Base and labels ship as separate services so that labels can sit at full
-// strength over a dimmed base.
-const BASE_TILES = `${ESRI_CANVAS}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`
-const LABEL_TILES = `${ESRI_CANVAS}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`
+// strength over a dimmed base. Exported as templates because the event page's
+// locator map (VEN-1012) requests the same tiles as plain <img> elements
+// rather than through maplibre — see lib/map/locator.ts.
+export const BASE_TILES = `${ESRI_CANVAS}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`
+export const LABEL_TILES = `${ESRI_CANVAS}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`
 
 // The service stops here; maplibre overzooms past it rather than going blank.
-const MAX_TILE_ZOOM = 16
+// A plain <img> has no such fallback, which is why locatorFrame caps on this.
+export const MAX_TILE_ZOOM = 16
 
-// Requesting tiles carries the provider's attribution obligation; the map
-// mounts an AttributionControl that renders this.
-export const ATTRIBUTION =
-  'Tiles <a href="https://www.esri.com" target="_blank" rel="noreferrer">© Esri</a> — Esri, HERE, Garmin, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a> contributors, and the GIS user community'
+// Requesting tiles carries the provider's attribution obligation. maplibre
+// mounts an AttributionControl that renders ATTRIBUTION as HTML; the locator
+// map renders the same parts as JSX, since its own map is wrapped in a link
+// and an anchor cannot be nested inside one. Hence the parts rather than two
+// spellings of the same sentence — the copies would drift, and the one that
+// drifts is a licence term.
+type AttributionPart = string | { text: string; href: string }
+
+export const ATTRIBUTION_PARTS: readonly AttributionPart[] = [
+  'Tiles ',
+  { text: '© Esri', href: 'https://www.esri.com' },
+  ' — Esri, HERE, Garmin, ',
+  {
+    text: '© OpenStreetMap',
+    href: 'https://www.openstreetmap.org/copyright',
+  },
+  ' contributors, and the GIS user community',
+]
+
+export const ATTRIBUTION = ATTRIBUTION_PARTS.map((part) =>
+  typeof part === 'string'
+    ? part
+    : `<a href="${part.href}" target="_blank" rel="noreferrer">${part.text}</a>`,
+).join('')
 
 // Matches --background in styles.css. It shows through the base tiles (see
 // raster-opacity) to pull Esri's neutral grey toward the theme's green-black,
 // and it backs the map wherever a tile is missing or still loading so gaps
 // read as background rather than as a white flash.
 const BACKGROUND = '#131c1c'
+
+// How far the base tiles are pulled toward the theme, and how far the labels
+// are not. One set of numbers for both renderers: the paint properties below
+// and the CSS the locator map puts on its <img> layers are built from these,
+// so the two maps in the app cannot drift to different shades of the same
+// basemap.
+const BASE_OPACITY = 0.55
+const BASE_BRIGHTNESS_MAX = 0.45
+const BASE_SATURATION = -0.25
+const LABEL_OPACITY = 0.9
+
+// The dimming as CSS, for a renderer that has only CSS. How faithfully it
+// translates the paint above, stated precisely, because two of the three
+// answers are conditional:
+//
+//   - brightness is exact. maplibre interpolates the channel between
+//     raster-brightness-min and -max, and min is left at its default 0, so
+//     the result is `value * max` — which is what CSS brightness() is.
+//   - the saturation *weight* is exact for a negative raster-saturation:
+//     maplibre's shader factor is `1 + s`, the number CSS saturate() takes.
+//     The positive branch is `1 − 1/(1.001 − s)`, a different curve
+//     entirely, so a positive BASE_SATURATION would desaturate one map and
+//     saturate the other. style.test.ts asserts the constant stays ≤ 0
+//     rather than leaving the next person to find that out.
+//   - the saturation *grey* is not: CSS saturate() lerps toward Rec.709
+//     luma, where the shader lerps toward a flat `(r + g + b) / 3`. On a
+//     near-neutral basemap — which Esri's dark canvas is, and which is the
+//     only basemap here — the two greys coincide to within nothing visible.
+//     On a colourful one they would not, so this is a property of the tiles
+//     and not of the arithmetic.
+//
+// Hence measured rather than argued: the same block of Stockholm at zoom 15,
+// this renderer against production /map, came out mean luminance 31.3 vs
+// 30.7 and p95 36.1 vs 34.1 out of 255.
+//
+// It is dark, which is the App View v0 basemap and not this map's own
+// choice. Lightening it is a one-line change to the constants above, and
+// both maps in the app move together — the reason they are constants.
+export const BASE_TILE_CSS = {
+  opacity: BASE_OPACITY,
+  filter: `brightness(${BASE_BRIGHTNESS_MAX}) saturate(${1 + BASE_SATURATION})`,
+}
+
+export const LABEL_TILE_CSS = { opacity: LABEL_OPACITY }
 
 // Where the camera sits when there are no pins to frame: the whole world,
 // rather than an arbitrary city that would read as a failed location guess.
@@ -80,9 +147,9 @@ export function darkBasemapStyle(): MapOptions['style'] {
           // theme. Pulling the top of its range down and letting the themed
           // background show through brings it to the page's near-black,
           // which is also what makes white pins read as pins.
-          'raster-opacity': 0.55,
-          'raster-brightness-max': 0.45,
-          'raster-saturation': -0.25,
+          'raster-opacity': BASE_OPACITY,
+          'raster-brightness-max': BASE_BRIGHTNESS_MAX,
+          'raster-saturation': BASE_SATURATION,
         },
       },
       // Place names stay bright: dimming them along with the base is what
@@ -91,7 +158,7 @@ export function darkBasemapStyle(): MapOptions['style'] {
         id: 'labels',
         type: 'raster',
         source: 'labels',
-        paint: { 'raster-opacity': 0.9 },
+        paint: { 'raster-opacity': LABEL_OPACITY },
       },
     ],
   }

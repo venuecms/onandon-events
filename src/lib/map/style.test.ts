@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ATTRIBUTION, darkBasemapStyle } from './style'
+import { ATTRIBUTION, BASE_TILE_CSS, darkBasemapStyle } from './style'
 
 const style = darkBasemapStyle()
 
@@ -13,6 +13,13 @@ function spec() {
     throw new Error('expected an inline style specification')
   }
   return style
+}
+
+// A raster layer's paint, narrowed: the spec's layer union types `paint`
+// per layer kind, so reading a raster property off the union needs the
+// discriminant first.
+function paint_(layer: { type: 'raster'; paint?: Record<string, unknown> }) {
+  return layer.paint ?? {}
 }
 
 function rasterSource(id: string) {
@@ -73,6 +80,35 @@ describe('darkBasemapStyle', () => {
       'utf8',
     )
     expect(appStyles).toContain('--background: #131c1c')
+  })
+
+  it('keeps the CSS dimming in step with the paint', () => {
+    // The locator map (VEN-1012) renders the same tiles as <img> and reaches
+    // the same shade through CSS, from these same constants. Two conditions
+    // the translation rests on, neither of them self-evident and neither
+    // visible at the point someone would break it:
+    //
+    //   - brightness is `value * max` only while raster-brightness-min is at
+    //     its default 0, which is to say while the style never sets it;
+    //   - saturate(1 + s) is maplibre's factor only for s ≤ 0. The positive
+    //     branch is `1 − 1/(1.001 − s)`, a different curve, so flipping the
+    //     constant to lighten the basemap would desaturate one map and
+    //     saturate the other with nothing on screen to explain it.
+    //
+    // What this cannot assert is the third condition: saturate() lerps
+    // toward Rec.709 luma and the shader toward (r+g+b)/3, which agree only
+    // because Esri's dark canvas is near-neutral. That one belongs to the
+    // tiles, and the measurement in style.ts is what stands behind it.
+    const basemap = spec().layers.find((l) => l.id === 'basemap')
+    const paint = basemap?.type === 'raster' ? paint_(basemap) : null
+    expect(paint).not.toBeNull()
+    expect(paint?.['raster-brightness-min'] ?? 0).toBe(0)
+    const saturation = Number(paint?.['raster-saturation'] ?? 0)
+    expect(saturation).toBeLessThanOrEqual(0)
+    expect(BASE_TILE_CSS.filter).toBe(
+      `brightness(${paint?.['raster-brightness-max']}) saturate(${1 + saturation})`,
+    )
+    expect(BASE_TILE_CSS.opacity).toBe(paint?.['raster-opacity'])
   })
 
   it('stacks background, dimmed basemap, then undimmed labels', () => {

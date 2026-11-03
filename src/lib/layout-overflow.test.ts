@@ -1,8 +1,19 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { EXTERNAL_LINK_CLASS, TAG_PILL_CLASS } from '#/lib/display'
+import {
+  SRC,
+  classNameOf,
+  eachNode,
+  isClassText,
+  parse,
+  parseText,
+  resolvedClasses,
+  sourceFiles,
+  stringsIn,
+} from '#/test/source-scan'
 
 // VEN-990 follow-up: on a phone the bottom tab bar sat a little wider than the
 // screen, so the whole page scrolled sideways by ~60px. The bar was innocent —
@@ -22,16 +33,18 @@ import { EXTERNAL_LINK_CLASS, TAG_PILL_CLASS } from '#/lib/display'
 // can be — and this is the regression that would otherwise come back silently
 // from a new record.
 //
-// Read through the TypeScript parser rather than by scanning the source.
-// Earlier revisions of this file hand-rolled that, and it went wrong in five
-// different ways review had to catch: a `//` comment inside a tag whose
-// apostrophe opened a string and swallowed the rest of the component, a
-// fragment's `</>` popping someone else's element, `useState<string | null>`
-// read as an element, a `className` regex that ran past the attribute into
-// the next one, and `return <Tag>` mistaken for a type argument. None of
-// those failure modes exist here: `className` is an attribute node, a type
-// argument is not a JSX node at all, and comments are the parser's problem.
-const SRC = resolve(__dirname, '..')
+// Read through the TypeScript parser rather than by scanning the source,
+// which earlier revisions of this file did and got wrong in five different
+// ways review had to catch — #/test/source-scan, where that walk now lives
+// so the other source guards share it, keeps the list.
+
+// The shared class constants this suite's resolution has to be lent: they are
+// imported, so a one-file walk cannot see their values, and their own tests
+// hold the wrap for them.
+const SHARED_CLASSES = new Map([
+  ['EXTERNAL_LINK_CLASS', EXTERNAL_LINK_CLASS],
+  ['TAG_PILL_CLASS', TAG_PILL_CLASS],
+])
 
 // Deliberately NOT `break-words`/`wrap-break-word`. `overflow-wrap:
 // break-word` stops the visual overflow but leaves min-content as wide as the
@@ -44,154 +57,6 @@ const SRC = resolve(__dirname, '..')
 // Unprefixed, too: `sm:wrap-anywhere` would satisfy a `\b`-bounded pattern
 // while leaving the 390px phone this suite is about exactly as it was.
 const WRAPS = /(?:^|\s)(?:wrap-anywhere|break-all)(?:\s|$)/
-
-/** Every `.ts`/`.tsx` under src, minus the test files. */
-function sourceFiles(): string[] {
-  const out: string[] = []
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name)
-      if (entry.isDirectory()) walk(path)
-      else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name))
-        out.push(path)
-    }
-  }
-  walk(SRC)
-  return out
-}
-
-function parse(path: string): ts.SourceFile {
-  return ts.createSourceFile(
-    path,
-    readFileSync(path, 'utf8'),
-    ts.ScriptTarget.Latest,
-    true,
-    // By extension, not TSX for everything: in TSX a `<T>` is the start of an
-    // element, so a plain `.ts` module's generic (`identity<T>(…)` in
-    // lib/db/client.ts) fails to parse — and a file that fails to parse
-    // contributes no nodes, which would let every guard below pass it. The
-    // last test holds that line.
-    path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  )
-}
-
-function parseText(text: string): ts.SourceFile {
-  return ts.createSourceFile(
-    'fixture.tsx',
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  )
-}
-
-function eachNode(node: ts.Node, visit: (node: ts.Node) => void): void {
-  visit(node)
-  node.forEachChild((child) => eachNode(child, visit))
-}
-
-/** Any node that can hold class text, including a template's fixed parts. */
-function isClassText(
-  node: ts.Node,
-): node is
-  | ts.StringLiteral
-  | ts.NoSubstitutionTemplateLiteral
-  | ts.TemplateHead
-  | ts.TemplateMiddle
-  | ts.TemplateTail {
-  return (
-    ts.isStringLiteral(node) ||
-    ts.isNoSubstitutionTemplateLiteral(node) ||
-    ts.isTemplateHead(node) ||
-    ts.isTemplateMiddle(node) ||
-    ts.isTemplateTail(node)
-  )
-}
-
-/** Every string in an expression — `cn('a', cond && 'b')` gives both. */
-function stringsIn(node: ts.Node): string[] {
-  const out: string[] = []
-  eachNode(node, (child) => {
-    if (ts.isStringLiteral(child) || ts.isNoSubstitutionTemplateLiteral(child))
-      out.push(child.text)
-    else if (ts.isTemplateExpression(child)) {
-      out.push(
-        child.head.text,
-        ...child.templateSpans.map((s) => s.literal.text),
-      )
-    }
-  })
-  return out
-}
-
-/**
- * The classes an expression resolves to, following identifiers to their
- * declaration in the same file — `className={chip}` and
- * `className={cn(chip, 'transition')}` both reach the `const chip = '…'` a
- * few lines up, so a wrap living there is not reported as missing.
- */
-function resolvedClasses(source: ts.SourceFile, node: ts.Node): string[] {
-  const out = stringsIn(node)
-  const names = new Set<string>()
-  eachNode(node, (child) => {
-    if (ts.isIdentifier(child)) names.add(child.text)
-  })
-  for (const name of names) {
-    // The shared constants are imported, so this file cannot see their
-    // values — their own tests hold the wrap for them.
-    if (name === 'EXTERNAL_LINK_CLASS') {
-      out.push(EXTERNAL_LINK_CLASS)
-      continue
-    }
-    if (name === 'TAG_PILL_CLASS') {
-      out.push(TAG_PILL_CLASS)
-      continue
-    }
-    const declarations: ts.VariableDeclaration[] = []
-    eachNode(source, (child) => {
-      if (
-        ts.isVariableDeclaration(child) &&
-        ts.isIdentifier(child.name) &&
-        child.name.text === name &&
-        child.initializer
-      ) {
-        declarations.push(child)
-      }
-    })
-    // One unambiguous declaration, and one that is class text rather than a
-    // structure holding several. Two same-named `const chip`s in a file, or a
-    // `const styles = { plain, wrapped }` map, would otherwise lend a wrap
-    // from the wrong value and pass an unwrapped site.
-    const [declaration] = declarations
-    if (declarations.length !== 1 || !declaration.initializer) continue
-    if (
-      !isClassText(declaration.initializer) &&
-      !ts.isTemplateExpression(declaration.initializer) &&
-      !ts.isCallExpression(declaration.initializer)
-    ) {
-      continue
-    }
-    out.push(...stringsIn(declaration.initializer))
-  }
-  return out
-}
-
-/** The `className` attribute of a JSX element, as an expression node. */
-function classNameOf(
-  element: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
-): ts.Node | undefined {
-  for (const attribute of element.attributes.properties) {
-    if (
-      ts.isJsxAttribute(attribute) &&
-      attribute.name.getText() === 'className'
-    ) {
-      const value = attribute.initializer
-      if (!value) return undefined
-      return ts.isJsxExpression(value) ? (value.expression ?? value) : value
-    }
-  }
-  return undefined
-}
 
 type Element = ts.JsxOpeningElement | ts.JsxSelfClosingElement
 
@@ -241,7 +106,9 @@ function wraps(source: ts.SourceFile, node: ts.Node): boolean {
     const className = classNameOf(element)
     return (
       !!className &&
-      resolvedClasses(source, className).some((value) => WRAPS.test(value))
+      resolvedClasses(source, className, SHARED_CLASSES).some((value) =>
+        WRAPS.test(value),
+      )
     )
   })
 }

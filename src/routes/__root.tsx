@@ -12,7 +12,8 @@ import { Analytics } from '../components/analytics'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
 import { getCurrentUser } from '../lib/auth/functions'
-import { BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
+import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
+import { PWA_LINKS, PWA_META } from '../lib/pwa/manifest'
 
 import appCss from '../styles.css?url'
 
@@ -46,9 +47,12 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       },
       {
         name: 'description',
-        content:
-          'Discover, search, and follow events published on the AT Protocol.',
+        content: BRAND_DESCRIPTION,
       },
+      // Everything a home screen reads: the standalone hints, the label
+      // under the icon, the status bar, the chrome tint (VEN-1016). iOS
+      // reads no manifest for any of it.
+      ...PWA_META,
     ],
     links: [
       {
@@ -63,6 +67,8 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         type: 'image/svg+xml',
         href: '/favicon.svg',
       },
+      // The manifest and the one icon link Safari reads (VEN-1016).
+      ...PWA_LINKS,
     ],
   }),
   component: RootLayout,

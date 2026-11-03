@@ -7,8 +7,16 @@
 
 // The one responsive event grid, used by EventSections and by every skeleton
 // that stands in for a page of cards.
-export const EVENT_GRID =
-  'grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+//
+// Three across at the widest, not four (VEN-1018). The row width is the only
+// thing that decides how big a card is: the tracks are equal width inside the
+// root's 1400px container, so four put a portrait card at 323px wide and
+// three put it at 437px (measured at a 1512px viewport, gap-5 between). The
+// trade that buys the bigger photo and the longer title is scroll: with
+// EVENT_CARD_BOX at 3/4 a card goes 431px tall to 583px, so a screenful of
+// the feed holds about six events where it held eight. src/lib/layout.test.ts
+// holds the number, so a fourth column can't come back unremarked.
+export const EVENT_GRID = 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3'
 
 // An event card's box, and the skeleton card's. A ratio rather than a height
 // so every card in a row is the same size whatever it holds: the grid tracks

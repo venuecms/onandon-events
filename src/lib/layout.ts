@@ -61,8 +61,70 @@ export const EVENT_CARD_SURFACE =
 export const MAP_FRAME =
   'relative h-[clamp(22rem,calc(100vh-24rem),44rem)] overflow-hidden rounded-lg ring-1 ring-border'
 
-// For You per App View v0: the personal feed beside the Activity Feed
-// column. The column collapses below lg — small screens reach the same feed
-// through the bottom nav's Activity tab.
+// For You per App View v0: the personal feed, the Activity Feed column, and
+// — from xl — the discovery rail holding Follow Suggestions and the
+// Genres, Artforms & Topics chips (VEN-1032; the Riso-Style frames are
+// three columns and the token swap only reached two).
+//
+// The ladder is 1 → 2 → 3, and the two breakpoints are not the same
+// decision. The Activity column collapses below lg because small screens
+// reach it through the bottom nav's Activity tab instead; the rail waits
+// for xl because of arithmetic. Inside the root's 1400px container, three
+// tracks leave the feed 760px — two cards at 370px — and at the 1248px a
+// 1280 viewport actually gives, 608px, or two at 294px. Bringing the rail
+// in at lg would leave the feed 276px at 1024, which is one card's worth of
+// width holding a grid.
+//
+// The side tracks narrow at xl rather than keeping their lg widths for the
+// same reason: 340 + 300 of furniture either side of a 1248px page is more
+// than half of it.
 export const LANDING_COLUMNS =
-  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10'
+  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,1fr)_300px_260px]'
+
+// The viewport half of the rail's `hidden xl:flex`, as a media query, so the
+// component that fetches for it can tell whether it is on screen — CSS hides
+// the column but React still mounts it, and the rail's payload is the
+// onboarding read. The same arrangement (and the same hazard) as
+// ACTIVITY_COLUMN_MEDIA: src/lib/layout.test.ts holds this against
+// LANDING_COLUMNS' own prefix and against Tailwind's `xl`, because a class
+// edit that moved the rail to another breakpoint would otherwise leave the
+// gate quietly disagreeing with what is painted.
+export const DISCOVERY_RAIL_MEDIA = '(min-width: 80rem)'
+
+// The event grid *inside* the landing feed, which is two across and not
+// three. Not a second opinion about how wide a row should be — EVENT_GRID
+// is still the answer for every full-width feed (VEN-1018) — but a
+// different question: this grid lives in one track of the three-column
+// landing page, so three cards in it would be 227px wide at the container's
+// full 1400px, narrower than the four-across layout VEN-1018 rejected at
+// 323px. The frames draw two here and three on All Events for exactly that
+// reason.
+//
+// Here rather than written into the component, so that a change to either
+// width is a change to this file and the skeleton standing in for the feed
+// cannot drift from it (src/lib/layout.test.ts holds EVENT_GRID's own
+// ladder; the landing one is checked against this constant).
+export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
+
+// One day of the agenda list: a fixed gutter track so every day's date
+// starts on the same left edge, which is the whole look. It collapses below
+// sm, where a gutter this wide out of a 390px screen is most of the title's
+// width.
+//
+// 9rem and not the ~7 the frames need, because our gutter says more than
+// theirs: the Saved page keeps events from any year, so a label can read
+// "Sat 14.6.25" rather than "Sat 14.6", and at 7rem that wraps onto two
+// lines while every other row is one.
+//
+// Here rather than in the component for the usual reason this module exists:
+// the Saved page's skeleton has to reserve the same track, and two copies of
+// it drift without either edit mentioning the other.
+export const AGENDA_COLUMNS =
+  'flex flex-col gap-2 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-6'
+
+// The discovery rail's panels: the flat grey card the frames give Follow
+// Suggestions, shared with the chip cloud under it so the two read as one
+// column of furniture. Square and borderless — unlike EVENT_CARD_SURFACE,
+// which needs a hairline because a coverless card has nothing else to mark
+// its edge; these are always filled with text.
+export const RAIL_PANEL = 'rounded-none bg-card p-4'

@@ -3,6 +3,7 @@ import { setVenuePresence, upsertEvents } from '#/lib/events/store'
 import { usePgStore } from '#/test/store-fixture'
 import { VENUE_PROFILE_COLLECTION } from './types'
 import {
+  claimedVenueNames,
   isKnownVenue,
   knownVenueDids,
   loadVenueIdentity,
@@ -174,5 +175,57 @@ describe('loadVenueIdentity', () => {
       uris: [],
       known: false,
     })
+  })
+})
+
+describe('claimedVenueNames', () => {
+  it('answers only for repos that claimed, and carries the claimed name', async () => {
+    await setVenuePresence(
+      DID,
+      JSON.stringify({
+        $type: VENUE_PROFILE_COLLECTION,
+        name: 'OHM',
+        createdAt: '2026-10-03T00:00:00.000Z',
+      }),
+    )
+    await upsertEvents([event('did:plc:publisher', 'a')])
+    const claimed = await claimedVenueNames([
+      DID,
+      'did:plc:publisher',
+      'did:plc:nobody',
+    ])
+    expect([...claimed]).toEqual([[DID, 'OHM']])
+    // A repo with indexed events is *known*, which is what the follow gate
+    // asks; it is not a claim about who is publishing them, which is what
+    // the tick says. The two predicates must not converge.
+    expect(await knownVenueDids(['did:plc:publisher'])).toEqual(
+      new Set(['did:plc:publisher']),
+    )
+  })
+
+  it('reports a claim made under no name as claimed-but-nameless', async () => {
+    // A presence record of a url alone is a valid claim. venueLine reads the
+    // null as "no line of its own, so no tick" — but the DID is still
+    // present, so callers can tell it apart from an unclaimed repo.
+    await setVenuePresence(
+      DID,
+      JSON.stringify({
+        $type: VENUE_PROFILE_COLLECTION,
+        url: 'https://ohm.berlin',
+        createdAt: '2026-10-03T00:00:00.000Z',
+      }),
+    )
+    const claimed = await claimedVenueNames([DID])
+    expect(claimed.has(DID)).toBe(true)
+    expect(claimed.get(DID)).toBeNull()
+  })
+
+  it('treats an unparseable mirror value as no claim, like every other leg', async () => {
+    await setVenuePresence(DID, 'not json')
+    expect(await claimedVenueNames([DID])).toEqual(new Map())
+  })
+
+  it('reads nothing for an empty list', async () => {
+    expect(await claimedVenueNames([])).toEqual(new Map())
   })
 })

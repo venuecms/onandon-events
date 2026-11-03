@@ -822,6 +822,35 @@ export async function pgGetVenuePresence(
   return rows[0]?.record ?? null
 }
 
+/**
+ * Several repos' presence records at once (VEN-1032).
+ *
+ * The same read as above with `= any($1)` instead of `= $1`, for the same
+ * reason pgDidsWithEvents exists beside the single-DID follow gate: the
+ * verified tick is asked about every distinct publisher on a page of the
+ * feed, and a point read each is one round trip per publisher queued behind
+ * the connection gate. A feed composed over the viewer's followed repos has
+ * no cap on how many that is.
+ *
+ * Only the repos that have a record appear in the map, so "claimed" is
+ * `map.has(did)` and no caller has to distinguish a missing key from a null
+ * value.
+ */
+export async function pgGetVenuePresences(
+  db: DbConn,
+  dids: string[],
+): Promise<Map<string, string>> {
+  const wanted = cleanDids(dids)
+  if (!wanted.length) return new Map()
+  const sql: SqlParams = { params: [] }
+  const didsParam = push(sql, wanted)
+  const { rows } = await db.query<{ did: string; record: string }>(
+    `select did, record from venue_presence where did = any(${didsParam}::text[])`,
+    sql.params,
+  )
+  return new Map(rows.map((r) => [r.did, r.record]))
+}
+
 // --- pipeline state ---------------------------------------------------------
 // The scheduling state the ingest pipeline runs on — the replay cursor
 // (meta), repo resolution/rev stamps, sync times, and the known-repo set —

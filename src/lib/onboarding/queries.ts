@@ -1,0 +1,69 @@
+import { queryOptions } from '@tanstack/react-query'
+import { fetchOnboarding } from './functions'
+import type { OnboardingPayload } from './functions'
+
+// The onboarding payload as a cached query (VEN-1032) — the entry behind
+// both the discovery rail on For You and the /welcome screen.
+//
+// One entry for the two, rather than the rail getting its own: this read
+// resolves the starter packs against a 1000-event slice of the index and
+// fans out to the appview for every pack venue's label, and the two
+// surfaces are a hover apart (the feed's onboarding nudge links to
+// /welcome, and the router preloads on intent). Two independent paths to it
+// meant a desktop visit to `/` plus one hover paid for all of that twice.
+//
+// The rail reaches it through useQuery after mount rather than through the
+// landing page's loader — it is `hidden xl:flex`, so below 1280px it must
+// cost nothing at all; /welcome reaches it through its loader, where the
+// payload is the page.
+//
+// Keyed by viewer, like forYouQuery and activityQuery and for the same
+// reason: most of this payload is public (the resolved packs, the index's
+// top tags) but `followedDids`, `prefs` and `signedIn` are not, and nothing
+// in this app clears the query cache — signing out is a client-side
+// `router.invalidate()`. A single shared entry would hand the next viewer
+// the previous one's follow graph, and go on filtering the suggestions by
+// it for the whole staleTime below. The cost is a cold entry per account in
+// a browser, which is one.
+// Exported for the write that has to reach whichever viewer's entry is
+// cached — see patchFollowedVenues.
+export const DISCOVERY_QUERY_PREFIX = ['discovery'] as const
+
+// Much longer than the feeds' 30s. This read resolves the starter packs
+// against a 1000-event slice of the index and fans out to the appview for
+// labels — and what it answers with churns on ingestion timescales, not on
+// navigation ones. A rail that re-read on every return to the landing page
+// would be the most expensive habit on it.
+const DISCOVERY_STALE_TIME = 5 * 60_000
+
+// Which answers are worth holding for the window above — the same two
+// refusals forYouQuery and activityQuery document.
+//
+//  - A degraded payload is one whose store read failed: the packs are empty
+//    and so are the tags, so the rail renders nothing. Nothing retries it
+//    inside the window, so a zero window is what makes the next mount try.
+//  - A payload that disagrees with the key about who is looking. Session
+//    restore degrades to null on any transient failure, and an account
+//    switched in another tab leaves the root match's session behind
+//    entirely — either way the read answers for somebody else, and cached
+//    under this key it would keep answering for them, since nothing changes
+//    the key to get out of it.
+function worthKeeping(
+  data: OnboardingPayload | undefined,
+  viewerDid: string | null,
+): boolean {
+  if (data === undefined || data.degraded) return false
+  return data.signedIn === (viewerDid !== null)
+}
+
+export function discoveryQuery(viewerDid: string | null) {
+  return queryOptions({
+    queryKey: [...DISCOVERY_QUERY_PREFIX, viewerDid ?? ''] as const,
+    queryFn: () => fetchOnboarding(),
+    staleTime: (query) =>
+      worthKeeping(query.state.data, viewerDid) ? DISCOVERY_STALE_TIME : 0,
+    // A refocus is not a new visit, and this read resolves the packs against
+    // a 1000-event slice of the index.
+    refetchOnWindowFocus: false,
+  })
+}

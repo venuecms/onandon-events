@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import {
   TAG_CHIP_LG_CLASS,
   formatDateLine,
@@ -55,6 +56,29 @@ export function TagChip({ tag }: { tag: string }) {
     >
       {tag}
     </span>
+  )
+}
+
+// The same chip as a link into the filtered All Events feed, for the
+// discovery rail's topic cloud (VEN-1032). A link and not a TagChipButton:
+// the cloud is navigation — every chip goes somewhere — where the picker's
+// chips are a selection that stays on the page, and a button that navigates
+// is one a viewer cannot open in a new tab.
+//
+// `tag` is a search param, not a path segment, so the router serializes it
+// and nothing here has to encode it.
+export function TagChipLink({ tag }: { tag: string }) {
+  return (
+    <Link
+      to="/events"
+      search={{ tag }}
+      className={cn(
+        'rounded-chip px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere transition hover:opacity-80',
+        tagChipClass(tag),
+      )}
+    >
+      {tag}
+    </Link>
   )
 }
 

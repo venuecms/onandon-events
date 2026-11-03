@@ -16,6 +16,7 @@ import {
   EVENT_CARD_SURFACE,
   EVENT_GRID,
   LANDING_COLUMNS,
+  LANDING_FEED_GRID,
   MAP_FRAME,
 } from '#/lib/layout'
 import type { ReactElement } from 'react'
@@ -119,9 +120,16 @@ describe('page skeletons', () => {
     expect(html.replace(/<[^>]*>/g, '')).toBe('')
   })
 
-  it('the For You skeleton keeps the landing page two-column grid', () => {
-    // The activity column sits in the second track. A fallback that laid the
-    // feed out full-width would move the column sideways when the feed lands.
-    expect(renderToStaticMarkup(<ForYouSkeleton />)).toContain(LANDING_COLUMNS)
+  it('the For You skeleton keeps the landing page column grid', () => {
+    // The activity column sits in the second track and the discovery rail in
+    // the third. A fallback that laid the feed out full-width would move both
+    // sideways when the feed lands.
+    const html = renderToStaticMarkup(<ForYouSkeleton />)
+    expect(html).toContain(LANDING_COLUMNS)
+    // And the feed's own grid is the landing one, two across — not
+    // EVENT_GRID's three, which is the full-width feed's. A placeholder on
+    // the wrong one re-flows every card on the swap (VEN-1032).
+    expect(html).toContain(LANDING_FEED_GRID)
+    expect(html).not.toContain(EVENT_GRID)
   })
 })

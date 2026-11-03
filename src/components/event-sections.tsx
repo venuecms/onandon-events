@@ -12,24 +12,44 @@ export function EventSections({
   sections,
   timeZone,
   renderItem,
+  gridClassName = EVENT_GRID,
+  headingAside,
 }: {
   sections: WhenSection[]
   timeZone: string
   renderItem?: (event: VenueEvent) => ReactNode
+  // The row width, for the one page whose grid does not sit at full width:
+  // the landing feed is a track of a three-column page, so EVENT_GRID's
+  // three-across would put a card at 227px there (see LANDING_FEED_GRID).
+  // Defaulted rather than required, so every other caller keeps the one
+  // grid.
+  gridClassName?: string
+  // Rendered on the first section's heading line, flush right. The
+  // Riso-Style frames put "Add to your iCal or Google Calendar" there
+  // (VEN-1032) — beside "Today" rather than above the whole feed, which is
+  // where it sat before and where it read as a caption on the scope note.
+  //
+  // The *first* section and not every one: it is a property of the list,
+  // not of the day.
+  headingAside?: ReactNode
 }) {
   return (
     <div className="flex flex-col gap-10">
-      {sections.map((section) => (
+      {sections.map((section, index) => (
         <section key={section.title} className="flex flex-col gap-4">
           {/* 24px, the design's `text-lg` step — the same size "Activity
               Feed" and "Follow Suggestions" are set at, which is what makes
               the day headings read as rail headings rather than as a second
               hero. At text-4xl/5xl these set larger than the 40px hero
-              above them and inverted that order. */}
-          <h2 className="font-display text-2xl font-bold">
-            {section.title}
-          </h2>
-          <div className={EVENT_GRID}>
+              above them and inverted that order.
+
+              `items-baseline` on the row, so the aside sits on the
+              heading's baseline rather than being centred against it. */}
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="font-display text-2xl font-bold">{section.title}</h2>
+            {index === 0 && headingAside ? headingAside : null}
+          </div>
+          <div className={gridClassName}>
             {section.items.map((event) => (
               <Fragment key={event.uri}>
                 {renderItem ? (

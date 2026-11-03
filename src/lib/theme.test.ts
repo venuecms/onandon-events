@@ -72,6 +72,32 @@ describe('the Riso-Style theme', () => {
     expect(EVENT_CARD_SURFACE).toMatch(/\bborder\b/)
   })
 
+  it('keeps the verified tick visible as a mark, not just as a colour', () => {
+    // A tick is a graphical object that carries meaning, so WCAG 1.4.11 is
+    // the bar, not the 4.5:1 for text. The colour the frames draw (#3fadd8)
+    // is 2.46:1 on the paper and clears it on nothing — this is the one
+    // token in the theme deliberately darker than what was sampled, and
+    // this is why (VEN-1032).
+    //
+    // Every surface a venue name lands on, not just the paper: the tick
+    // rides the card's header block, the follow rail's panel, and the venue
+    // page heading.
+    const verified = cssToken('verified')
+    for (const surface of ['background', 'card', 'muted', 'popover']) {
+      expect(
+        contrast(verified, cssToken(surface)),
+        `verified on --${surface}`,
+      ).toBeGreaterThanOrEqual(3)
+    }
+    // And the check knocked out of the disc — VerifiedTick strokes it in
+    // --background, so a token pair that converged would leave a plain blue
+    // dot with no tick in it.
+    expect(
+      contrast(cssToken('background'), verified),
+      'the check against its own disc',
+    ).toBeGreaterThanOrEqual(3)
+  })
+
   it('prints every tag chip legibly, in both directions', () => {
     for (const entry of TAG_CHIP_CLASSES) {
       const { bg, fg } = chipColors(entry)
@@ -132,9 +158,9 @@ describe('the type scale', () => {
 
   it('sets the hero at the design 40/48, not at a Tailwind step', () => {
     expect(css.match(/--text-hero:\s*([^;]+);/)?.[1]?.trim()).toBe('40px')
-    expect(
-      css.match(/--text-hero--line-height:\s*([^;]+);/)?.[1]?.trim(),
-    ).toBe('48px')
+    expect(css.match(/--text-hero--line-height:\s*([^;]+);/)?.[1]?.trim()).toBe(
+      '48px',
+    )
   })
 
   it('tracks the meta line at 2% of its size, not at a display tracking', () => {

@@ -85,3 +85,31 @@ describe('the Saved page', () => {
     expect(read('routes', 'saved.tsx')).toContain('unavailable > 0')
   })
 })
+
+// VEN-1032: the Saved page is an agenda keyed by day, not the card grid every
+// browsing feed uses. Two things about that are easy to lose in an edit and
+// invisible without a browser, so they are asserted on the source the same
+// way the rest of this file is.
+describe('the Saved agenda', () => {
+  const source = read('routes', 'saved.tsx')
+
+  it('orders the list before grouping it', () => {
+    // composeSaved sorts ascending by start and agendaDays keeps the caller's
+    // order, so a bare `agendaDays(items)` opens a viewer with any history on
+    // the oldest thing they ever saved. The grid hid that by bucketing
+    // "Earlier" last; a day-keyed list has nowhere to hide it.
+    expect(source).toContain('agendaUpcomingFirst(items')
+  })
+
+  it('hands the gutter a `now`, so a day in another year says which', () => {
+    // The third argument is the whole of formatAgendaDay's year suffix, and
+    // this is the one page it was written for — a saved list holds events
+    // from any year, and the grid it replaced printed the full date on every
+    // card. It was dropped once already, silently.
+    // Whitespace-normalised, so prettier rewrapping the call is not a
+    // failure; the last argument is what this is about.
+    expect(source.replace(/\s+/g, ' ')).toMatch(
+      /agendaDays\(agendaUpcomingFirst\(.*?\), timeZone, now\)/,
+    )
+  })
+})

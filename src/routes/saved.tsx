@@ -8,11 +8,11 @@ import {
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense, useMemo } from 'react'
 import { CalendarExport } from '#/components/calendar-export'
-import { EventSections } from '#/components/event-sections'
-import { EventGridSkeleton } from '#/components/skeletons'
+import { EventAgenda } from '#/components/event-agenda'
+import { AgendaSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { BRAND_NAME } from '#/lib/brand'
-import { whenSections } from '#/lib/display'
+import { agendaDays, agendaUpcomingFirst } from '#/lib/display'
 import { savedQuery } from '#/lib/curation/queries'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -70,7 +70,7 @@ function SavedFrame({ children }: { children: ReactNode }) {
 function SavedPending() {
   return (
     <SavedFrame>
-      <EventGridSkeleton count={8} />
+      <AgendaSkeleton />
     </SavedFrame>
   )
 }
@@ -111,7 +111,7 @@ function SavedPage() {
       {viewerDid === null ? (
         <SignedOutSaved />
       ) : (
-        <Suspense fallback={<EventGridSkeleton count={8} />}>
+        <Suspense fallback={<AgendaSkeleton />}>
           <SavedList viewerDid={viewerDid} />
         </Suspense>
       )}
@@ -173,12 +173,32 @@ function SavedList({ viewerDid }: { viewerDid: string }) {
 function SavedBody({ payload }: { payload: SavedPayload }) {
   const { signedIn, did, items, unavailable, complete, degraded } = payload
   const timeZone = useViewerTimeZone()
-  // Grouped the way every other event list in this app is — Today, This week,
-  // Upcoming, Earlier — rather than one flat run. A saved list keeps events
-  // that have already happened, and "Earlier" is what says so.
-  const sections = useMemo(
-    () => whenSections(items, new Date(), timeZone),
-    [items, timeZone],
+  // A day-keyed agenda rather than the card grid every browsing feed uses
+  // (VEN-1032): this is the viewer's own list, read to plan around, and the
+  // Riso-Style frames draw exactly that — the day in a left gutter with its
+  // events beside it. The grid's Today/This week/Upcoming/Earlier buckets
+  // answered "what is on"; the date on every row answers "when", which is
+  // the question this page is opened with. An already-happened event is
+  // still obvious, because its date is printed next to it.
+  //
+  // Ordered before grouping, and that order is the whole reason this is not
+  // just `agendaDays(items)`. composeSaved sorts ascending by start, so a
+  // viewer with any history would open this page on the oldest thing they
+  // ever saved with tonight's below the fold — the card grid hid that by
+  // bucketing "Earlier" last, and a day-keyed list has nowhere to hide it.
+  // agendaUpcomingFirst restores exactly that order.
+  // `now` twice, for two different jobs: agendaUpcomingFirst uses it to
+  // decide what is still coming, and agendaDays passes it to the gutter so a
+  // day outside the current year says which. A saved list is the one place
+  // in this app holding events from any year, and a bare "10.9" is ambiguous
+  // there — the card grid this replaced printed the full date on every card.
+  const days = useMemo(() => {
+    const now = new Date()
+    return agendaDays(agendaUpcomingFirst(items, now, timeZone), timeZone, now)
+  }, [items, timeZone])
+  const claimedNames = useMemo(
+    () => new Map(payload.claimedVenues.map((v) => [v.did, v.name])),
+    [payload.claimedVenues],
   )
 
   // Degraded first, and the order matters. When the *session read itself* is
@@ -245,7 +265,11 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
           </p>
         </div>
       ) : (
-        <EventSections sections={sections} timeZone={timeZone} />
+        <EventAgenda
+          days={days}
+          timeZone={timeZone}
+          claimedNames={claimedNames}
+        />
       )}
 
       {/* A footnote to a list that does have something in it; the empty case

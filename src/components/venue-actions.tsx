@@ -11,6 +11,7 @@ import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { submitVenueClaim } from '#/lib/venues/functions'
 import { venueProfileQuery } from '#/lib/venues/queries'
 import { safeHref } from '#/lib/url'
+import { cn } from '#/lib/utils'
 import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
 import type { VenuePresence } from '#/lib/venues/types'
 
@@ -88,6 +89,124 @@ export function FollowVenueControl({
       </div>
       {error ? <span className="text-sm text-destructive">{error}</span> : null}
     </div>
+  )
+}
+
+/**
+ * The card-sized follow toggle (VEN-1032): the `FOLLOW` pill the Riso-Style
+ * frames put on an event card's venue line, beside the venue name and its
+ * verified tick.
+ *
+ * A pill, in a theme whose radius ladder is square from end to end. That is
+ * the frames and not an oversight — they keep exactly three round things
+ * (avatars, the icon-only action buttons, and this) — so the corner is
+ * written here rather than reached for through `rounded-*`, which resolves
+ * to 0 everywhere else by design.
+ *
+ * Shares submitFollow with FollowVenueControl, and the same rule about when
+ * state moves: the pill flips only once the server has confirmed, so a
+ * failed PDS write cannot leave a card claiming a follow that does not
+ * exist. What it does *not* share is invalidateCuratedFeeds. The control on
+ * an event page is a deliberate visit to one venue and re-composing the feed
+ * behind it costs nothing the viewer can see; this one is on a card in the
+ * middle of the feed being read, and marking For You stale here would mean
+ * the next navigation back to it re-composed the whole page around the new
+ * follow — pushing the card the viewer just acted on somewhere else. The
+ * caller patches its own cached payload instead, so the pill survives a
+ * remount, and the feed picks the venue up on its next natural read.
+ *
+ * Failure is reported by the pill staying where it was, with the reason on
+ * `title`/`aria-describedby`-less hover text: there is no room on a card for
+ * a sentence, and the event page's control is where a viewer who wants one
+ * gets it. An error that is only a tooltip is a real limitation, which is
+ * why the pill does not pretend the write succeeded.
+ */
+export function FollowPill({
+  did,
+  subject,
+  following,
+  onFollowingChange,
+}: {
+  did: string
+  // What the accessible name calls what this follows, as the object of
+  // "Follow …". Only the word "Follow" fits on a card, and a page of pills
+  // that all announce "Follow" names none of them — so the phrase carries a
+  // subject and the visible text stays short. Same reason VerifiedTick
+  // takes a name.
+  //
+  // Emphatically not "the venue on the line above". `did` is the publishing
+  // *repo*, which since network discovery is often an aggregator rather
+  // than the venue — CurationButtons has the same note, and solves it by
+  // never naming a venue at all. A caller that cannot say whose repo this
+  // is has to say something else true (the card says "the publisher of
+  // <event>"), not borrow the name beside it.
+  subject: string
+  following: boolean
+  // Stable across renders, please: the card is memoised and this prop is
+  // what would defeat it. Callers pass the DID back rather than closing over
+  // one, so a single callback serves a whole feed.
+  onFollowingChange: (did: string, following: boolean) => void
+}) {
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function toggle() {
+    setPending(true)
+    setFailed(false)
+    try {
+      const result = await submitFollow({
+        data: { did, following: !following },
+      })
+      onFollowingChange(did, result.following)
+      track('venue follow toggled', { did, following: result.following })
+    } catch {
+      setFailed(true)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      // `relative` so it paints above the card's stretched link overlay —
+      // without it the whole pill is covered by the anchor spanning the card
+      // and the click opens the event instead (see EventCard).
+      className={cn(
+        'relative shrink-0 rounded-full border px-2 py-px',
+        'text-[10px] font-semibold uppercase tracking-[0.08em] transition',
+        'aria-disabled:opacity-50',
+        following
+          ? 'border-foreground bg-foreground text-background'
+          : 'border-foreground/40 hover:border-foreground',
+      )}
+      aria-pressed={following}
+      aria-label={`${following ? 'Unfollow' : 'Follow'} ${subject}`}
+      // `aria-disabled` and a guard in the handler, not the `disabled`
+      // attribute. A disabled element is not focusable, so disabling the
+      // button a keyboard viewer just pressed blurs it to <body> — they
+      // lose their place in the feed, and the next Tab starts again at the
+      // top of the document. It also takes the card's cover reveal down
+      // with it mid-action, since that now runs off focus (see EventCard).
+      // The write is idempotent-ish and short, and the guard below is what
+      // actually stops a second one.
+      aria-disabled={pending}
+      onClick={(e) => {
+        // The card is one big link; a click on the pill is not a click on
+        // the event. Stopping propagation is not enough on its own — the
+        // overlay is a sibling, not an ancestor — but it is what keeps a
+        // future wrapper from re-navigating.
+        e.preventDefault()
+        e.stopPropagation()
+        if (pending) return
+        void toggle()
+      }}
+      title={
+        failed ? 'Could not update your followed venues. Try again.' : undefined
+      }
+    >
+      {following ? 'Following' : 'Follow'}
+    </button>
   )
 }
 

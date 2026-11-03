@@ -88,6 +88,21 @@
   --muted-foreground: #6b6b6b;
   --accent: #e4e4e1;
   --accent-foreground: #1c1c17;
+  /* The verified tick beside a venue name (VEN-1032) — the one blue in an
+     otherwise inkless theme, and the only token here that is not the colour
+     the frames draw. They sample at #3fadd8, which is 2.46:1 on the paper
+     and 2.19:1 on the card: a tick is a graphical object carrying meaning,
+     so WCAG 1.4.11 wants 3:1 against whatever is behind it, and the sampled
+     cyan clears neither. Darkened until it does on both (3.53:1 on the
+     paper, 3.14:1 on the card) while staying recognisably that blue. The
+     check inside it is drawn in --background, which is the same 3.53:1
+     against the disc.
+
+     The frames' own second blue — the deeper #002be9 on the follow rail's
+     ticks — is not a second token. The two are the same mark at two sizes,
+     and a rail that verified venues in a different colour from the feed
+     would read as a different claim. */
+  --verified: #1f8fbb;
   --destructive: #9e1b1b;
   --destructive-foreground: #fdeaea;
   --border: rgba(28, 28, 23, 0.18);
@@ -148,6 +163,7 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-verified: var(--verified);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);

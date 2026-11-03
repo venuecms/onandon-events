@@ -19,7 +19,7 @@ import {
   loadEventsByUris,
   loadSocialActivity,
 } from '#/lib/events/store'
-import { isKnownVenue } from '#/lib/venues/presence'
+import { claimedVenueNames, isKnownVenue } from '#/lib/venues/presence'
 import { degradedActivity } from '#/lib/activity/types'
 import type { ActivityPayload } from '#/lib/activity/types'
 import {
@@ -54,6 +54,10 @@ export function toFollowInput(data: unknown): FollowInput {
     throw new Error('following must be boolean')
   }
   return { did, following: data.following }
+}
+
+function toClaimedVenues(claimed: Map<string, string | null>): ClaimedVenue[] {
+  return [...claimed].map(([did, name]) => ({ did, name }))
 }
 
 // Reading the viewer's curation of one event lives in
@@ -100,6 +104,11 @@ export const submitFollow = createServerFn({ method: 'POST' })
     return { following: true }
   })
 
+// One claimed publisher as the payloads carry it. `name` is null when the
+// presence record carried none (a url or a description alone is a valid
+// claim), which venueLine reads as "no line of its own, so no tick".
+export type ClaimedVenue = { did: string; name: string | null }
+
 export type SavedPayload = {
   signedIn: boolean
   // Viewer DID, both for the /api/calendar.ics subscription URL and so the
@@ -113,6 +122,13 @@ export type SavedPayload = {
    * `unavailable` is the whole story and the page has to stop claiming it is.
    */
   complete: boolean
+  // The publishers among these that claimed a venue page, each with the name
+  // it claimed under, so the agenda can draw the same verified tick the
+  // feed's cards do (VEN-1032). The name as well as the verdict because the
+  // tick has to sit beside a venue's name rather than a room's — see
+  // claimedVenueNames and venueLine. Pairs rather than a Map, because this
+  // crosses a serverFn boundary as JSON.
+  claimedVenues: ClaimedVenue[]
   degraded: boolean
 }
 
@@ -147,6 +163,7 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
           items: [],
           unavailable: 0,
           complete: true,
+          claimedVenues: [],
           degraded: false,
         }
       }
@@ -163,12 +180,21 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
       ])
       const events = await loadEventsByUris(savedCandidateUris(saved.subjects))
       const { items, unavailable } = composeSaved(events, saved.subjects)
+      // One point read per distinct publisher on the page, degrading to
+      // "nobody is claimed" on its own: a missing tick is a decoration, and
+      // `degraded` here means the saved list could not be loaded at all.
+      const claimed = items.length
+        ? await claimedVenueNames(items.map((e) => e.did)).catch(
+            () => new Map<string, string | null>(),
+          )
+        : new Map<string, string | null>()
       return {
         signedIn: true,
         did: session.did,
         items,
         unavailable,
         complete: saved.complete,
+        claimedVenues: toClaimedVenues(claimed),
         degraded: false,
       }
     } catch {
@@ -187,6 +213,7 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
         items: [],
         unavailable: 0,
         complete: false,
+        claimedVenues: [],
         degraded: true,
       }
     }
@@ -203,6 +230,18 @@ export type FeedPayload = {
   // Viewer DID, for building the public /api/calendar.ics subscription URL.
   did?: string
   items: FeedEvent[]
+  // The repos the viewer follows, so each card's FOLLOW pill can render its
+  // own state (VEN-1032). Already resolved for the feed composition itself —
+  // "venues you follow" is one of its three legs — so this costs nothing but
+  // carrying it out. Not the same question as "is this card here because you
+  // follow it": a saved event published by a followed venue carries only the
+  // `saved` reason, and its pill still has to say Following.
+  followedDids: string[]
+  // Of those repos, the ones that claimed their venue page, each with the
+  // name it claimed under — what the verified tick means. See
+  // claimedVenueNames: publishing into the index is not a claim about who
+  // you are, so this is the narrower set and not `knownVenueDids`.
+  claimedVenues: ClaimedVenue[]
   degraded: boolean
 }
 
@@ -275,19 +314,33 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         fetchPostStats(activityPostUris(entries)),
       ])
       const events = dedupeByUri([...byUri, ...byRepo])
+      const items = signedIn
+        ? composeFeed(events, savedUris, followedDids, friendUris, Date.now())
+        : []
+      // One presence point read per distinct publisher on the feed, and only
+      // for the cards that will actually draw a venue row. Awaited here
+      // rather than left to the client, because the tick is markup the first
+      // paint has to be right about: a card that renders unverified and
+      // sprouts a tick a round trip later is worse than one that never had
+      // it. Nothing at all signed out, where `items` is empty by
+      // construction.
+      //
+      // Failure is not the feed's failure: a flaky presence mirror means the
+      // ticks are missing, which is a decoration, where `degraded` means the
+      // page could not be loaded. So it degrades to "nobody is claimed"
+      // rather than joining the catch below.
+      const claimed = items.length
+        ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
+            () => new Map<string, string | null>(),
+          )
+        : new Map<string, string | null>()
       return {
         feed: {
           signedIn,
           did: session?.did,
-          items: signedIn
-            ? composeFeed(
-                events,
-                savedUris,
-                followedDids,
-                friendUris,
-                Date.now(),
-              )
-            : [],
+          items,
+          followedDids,
+          claimedVenues: toClaimedVenues(claimed),
           // Friends unknown, so the feed is missing that leg while still
           // carrying the other two — the line describing it says so, where
           // the activity column's degraded panel is invisible below lg.
@@ -324,6 +377,8 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           signedIn,
           did: session?.did,
           items: [],
+          followedDids: [],
+          claimedVenues: [],
           friendsDegraded: false,
           degraded: true,
         },

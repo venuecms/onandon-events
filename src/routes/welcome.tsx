@@ -1,6 +1,8 @@
 import {
   Link,
   createFileRoute,
+  rootRouteId,
+  useLoaderData,
   useNavigate,
   useRouter,
 } from '@tanstack/react-router'
@@ -12,13 +14,16 @@ import {
   LocateFixedIcon,
   UserPlusIcon,
 } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
 import { PanelSkeleton } from '#/components/skeletons'
 import { track } from '#/lib/analytics/client'
 import { BRAND_NAME } from '#/lib/brand'
-import { invalidateCuratedFeeds } from '#/lib/curation/queries'
+import {
+  invalidateCuratedFeeds,
+  patchFollowedVenues,
+} from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
 import { geoFilterPatch } from '#/lib/events/filter'
 import {
@@ -32,10 +37,10 @@ import {
   tagKey,
 } from '#/lib/onboarding/first-run'
 import {
-  fetchOnboarding,
   submitDiscoveryPrefs,
   submitFollowPack,
 } from '#/lib/onboarding/functions'
+import { discoveryQuery } from '#/lib/onboarding/queries'
 import { cleanParam } from '#/lib/search'
 import { useLocateMe } from '#/lib/use-locate-me'
 import { cn } from '#/lib/utils'
@@ -59,11 +64,45 @@ const TRANSPORT_FAILED: OnboardingPayload = {
 }
 
 export const Route = createFileRoute('/welcome')({
-  loader: () => fetchOnboarding().catch(() => TRANSPORT_FAILED),
+  // Through the shared query entry rather than straight at the server fn
+  // (VEN-1032): the discovery rail on For You is built from this same
+  // payload, and the two are a hover apart — the feed's nudge links here —
+  // so two independent paths to it meant one desktop visit to `/` plus one
+  // hover ran the 1000-event scan and the appview label fan-out twice.
+  //
+  // fetchQuery, not ensureQueryData, for the reason `/`'s loader spells
+  // out: ensureQueryData hands back whatever is in the entry without
+  // consulting its staleTime, which would make the five-minute window
+  // decorative. fetchQuery still answers from cache inside it, and still
+  // joins a hover's fetch that is already in flight.
+  //
+  // The viewer comes off the parent match, which the header resolves on
+  // every document anyway — but awaiting it does order this read behind the
+  // session restore, where the two used to overlap. That is the price of an
+  // entry that cannot outlive a logout into the next viewer's session, and
+  // this route already awaits a far heavier read.
+  //
+  // Primed and *not returned*, the rule `/` and `/events/` both follow:
+  // router-ssr-query dehydrates every query the loader resolved into the
+  // streamed document, so returning it too would put the whole onboarding
+  // payload in the response twice. The component reads the same entry.
+  //
+  // The rejection is swallowed here and re-derived in the component, rather
+  // than returned as TRANSPORT_FAILED: this is still awaited, so a failure
+  // must not reject the loader — the route has no errorComponent, and the
+  // degraded shell is a better answer than the router's error box.
+  loader: async ({ context, parentMatchPromise }) => {
+    const parent = await parentMatchPromise
+    await context.queryClient
+      .fetchQuery(discoveryQuery(parent.loaderData?.did ?? null))
+      .catch(() => {})
+  },
   // The feed's nudge links here, so with the router's default
   // preloadStaleTime of 0 every hover over "Get started" would re-run the
   // loader — a full index read plus a label fan-out. Onboarding options
-  // churn on ingestion timescales, not hover timescales.
+  // churn on ingestion timescales, not hover timescales. (The query's own
+  // window is the real backstop now; this keeps the router from re-entering
+  // the loader at all.)
   staleTime: 60_000,
   preloadStaleTime: 60_000,
   component: Welcome,
@@ -78,8 +117,29 @@ function WelcomePending() {
   return <PanelSkeleton label="onboarding" width="max-w-2xl" />
 }
 
+// The gate the payload arrives through. Split out so the body below keeps
+// its hooks unconditional: the entry is warm by the time this renders (the
+// loader awaited it), so `pending` is reachable only when that read failed
+// and a retry is in flight, and `undefined` when it failed outright — which
+// is what the degraded shell is for.
 function Welcome() {
-  const payload = Route.useLoaderData()
+  const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
+  const { data, isPending } = useQuery(discoveryQuery(viewerDid))
+  if (isPending) return <WelcomePending />
+  return (
+    <WelcomeBody payload={data ?? TRANSPORT_FAILED} viewerDid={viewerDid} />
+  )
+}
+
+function WelcomeBody({
+  payload,
+  viewerDid,
+}: {
+  payload: OnboardingPayload
+  // Keys the cached onboarding entry this page was loaded through, so a
+  // confirmed pack follow is written back into the right one.
+  viewerDid: string | null
+}) {
   const navigate = useNavigate()
   const router = useRouter()
 
@@ -384,6 +444,7 @@ function Welcome() {
             <StarterPackCard
               key={pack.slug}
               pack={pack}
+              viewerDid={viewerDid}
               signedIn={payload.signedIn}
               followed={followed}
               locked={followingPack !== null && followingPack !== pack.slug}
@@ -444,6 +505,7 @@ type FollowState =
 
 function StarterPackCard({
   pack,
+  viewerDid,
   signedIn,
   followed,
   locked,
@@ -451,6 +513,9 @@ function StarterPackCard({
   onFollowed,
 }: {
   pack: ResolvedStarterPack
+  // Which cached onboarding entry the confirmed follow has to land in; see
+  // patchFollowedVenues.
+  viewerDid: string | null
   signedIn: boolean
   followed: Set<string>
   // Another pack's follow is in flight; see the comment at followingPack.
@@ -484,6 +549,11 @@ function StarterPackCard({
         dropped: pack.venues.length - res.followedDids.length,
       })
       onFollowed(res.followedDids)
+      // Into the shared onboarding entry too (VEN-1032): this screen reads
+      // through it now, and the discovery rail on For You reads the same
+      // one — so without this, both would go on offering a pack the viewer
+      // has already followed until the five-minute window turns over.
+      patchFollowedVenues(queryClient, viewerDid, res.followedDids, true)
       // Finishing onboarding lands straight on For You, so the entry a viewer
       // who had already opened that tab is holding — "Nothing here yet", from
       // before they followed anything — has to be marked for the read-through

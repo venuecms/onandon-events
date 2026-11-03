@@ -6,7 +6,11 @@ import {
   useLoaderData,
   useRouter,
 } from '@tanstack/react-router'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import {
   Suspense,
   useCallback,
@@ -17,6 +21,7 @@ import {
 } from 'react'
 import { BookmarkIcon, UserCheckIcon, UsersIcon } from 'lucide-react'
 import { ActivityFeed } from '#/components/activity-feed'
+import { DiscoveryRail } from '#/components/discovery-rail'
 import { CalendarExport } from '#/components/calendar-export'
 import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
@@ -25,11 +30,11 @@ import { ForYouSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
-import { LANDING_COLUMNS } from '#/lib/layout'
+import { LANDING_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { useMediaQuery } from '#/lib/use-media-query'
 import { carriesFilterParams } from '#/lib/events/filter'
-import { forYouQuery } from '#/lib/curation/queries'
+import { forYouQuery, patchFollowedVenues } from '#/lib/curation/queries'
 import { activityQuery } from '#/lib/activity/queries'
 import { degradedActivity } from '#/lib/activity/types'
 import {
@@ -202,8 +207,8 @@ function ForYou() {
 }
 
 // The boundary the loader's read lands in. Its fallback is laid out on the
-// same two-column grid as the thing it replaces, so the aside beside it does
-// not move when the feed arrives.
+// same grid as the thing it replaces, so the columns beside it do not move
+// when the feed arrives.
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   return (
     <Suspense fallback={<ForYouSkeleton />}>
@@ -224,20 +229,38 @@ function SignedInColumns({ viewerDid }: { viewerDid: string }) {
           signed-out under a signed-in key when session restore degrades (it
           refuses to *cache* that, not to return it), and the page must then
           say what it actually knows. */}
-      <YourFeed payload={data.feed} />
+      <YourFeed payload={data.feed} viewerDid={viewerDid} />
       <ActivityColumn payload={data.activity} timeZone={timeZone} />
+      {/* The third column (VEN-1032). Handed the feed's follow list so a
+          venue followed from a card's pill is not offered here a moment
+          later; it fetches everything else for itself. */}
+      <DiscoveryRail
+        viewerDid={viewerDid}
+        followedDids={data.feed.followedDids}
+      />
     </div>
   )
 }
 
-// Nothing awaited: the hero is static, and the column beside it fetches its
-// own payload after mount. This is the whole signed-out document.
+// Hoisted so the signed-out rail's prop is the same value on every render
+// of a page that re-renders per query state — an inline `[]` would be a new
+// array each time, and it is a dependency of the rail's suggestion memo.
+const EMPTY_DIDS: readonly string[] = []
+
+// Nothing awaited: the hero is static, and the columns beside it fetch their
+// own payloads after mount. This is the whole signed-out document.
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
   return (
     <div className={LANDING_COLUMNS}>
       <SignedOutHero />
       <PublicActivityColumn timeZone={timeZone} />
+      {/* Public: the packs and the tag facet are the index's own, and a
+          first-time visitor is exactly who the suggestions are for. No
+          viewer, so nothing to subtract *and* nobody to follow with — the
+          rows link to the venues instead of offering a write that would be
+          refused. */}
+      <DiscoveryRail viewerDid={null} followedDids={EMPTY_DIDS} />
     </div>
   )
 }
@@ -467,14 +490,44 @@ function ActivityAside({
   )
 }
 
-function YourFeed({ payload }: { payload: FeedPayload }) {
+function YourFeed({
+  payload,
+  viewerDid,
+}: {
+  payload: FeedPayload
+  viewerDid: string
+}) {
   const { signedIn, did, items, degraded, friendsDegraded } = payload
+  const queryClient = useQueryClient()
 
   // Reason badges render per card, so grouping works on the bare events and
   // the reasons are joined back by uri.
   const reasonsByUri = useMemo(
     () => new Map(items.map((i: FeedEvent) => [i.event.uri, i.reasons])),
     [items],
+  )
+  const claimed = useMemo(
+    () => new Map(payload.claimedVenues.map((v) => [v.did, v.name])),
+    [payload.claimedVenues],
+  )
+  const followed = useMemo(
+    () => new Set(payload.followedDids),
+    [payload.followedDids],
+  )
+  // Written into the cached payloads rather than held in local state, for
+  // the same reason the event page patches viewerEventStateQuery instead of
+  // keeping its own copy: the feed is read out of the query cache, so a
+  // navigation away and back remounts this component and local state would
+  // lose the follow the viewer just made. patchFollowedVenues is shared with
+  // the discovery rail — see it for why this is a patch and not
+  // invalidateCuratedFeeds, and why it reaches both entries.
+  //
+  // Stable, because it is handed to every memoised card on the page.
+  const onVenueFollowingChange = useCallback(
+    (venueDid: string, following: boolean) => {
+      patchFollowedVenues(queryClient, viewerDid, [venueDid], following)
+    },
+    [queryClient, viewerDid],
   )
   const timeZone = useViewerTimeZone()
   const sections = useMemo(
@@ -500,11 +553,14 @@ function YourFeed({ payload }: { payload: FeedPayload }) {
       <WelcomeNudge />
       <SavedPicks />
 
-      <section className="flex flex-wrap items-center justify-between gap-2 pt-2">
+      {/* The calendar line moved off this row and onto the first section's
+          heading, where the frames put it (VEN-1032) — see the
+          `headingAside` below. What is left is the scope note, which is
+          about the feed as a whole and belongs above it. */}
+      <section className="pt-2">
         <p className="text-sm text-muted-foreground">
           {feedScopeNote(friendsDegraded)}
         </p>
-        {did && items.length > 0 ? <CalendarExport did={did} /> : null}
       </section>
 
       {degraded ? (
@@ -527,9 +583,23 @@ function YourFeed({ payload }: { payload: FeedPayload }) {
         <EventSections
           sections={sections}
           timeZone={timeZone}
+          // Two across, not EVENT_GRID's three: this grid sits in one track
+          // of a three-column page. See LANDING_FEED_GRID.
+          gridClassName={LANDING_FEED_GRID}
+          headingAside={did ? <CalendarExport did={did} compact /> : undefined}
           renderItem={(event) => (
             <div className="flex flex-col gap-1.5">
-              <EventCard event={event} timeZone={timeZone} />
+              <EventCard
+                event={event}
+                timeZone={timeZone}
+                claimedName={
+                  claimed.has(event.did)
+                    ? (claimed.get(event.did) ?? null)
+                    : undefined
+                }
+                venueFollowing={followed.has(event.did)}
+                onVenueFollowingChange={onVenueFollowingChange}
+              />
               <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />
             </div>
           )}

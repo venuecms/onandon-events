@@ -1,7 +1,14 @@
-import { relative } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { EVENT_GRID } from './layout'
+import {
+  DISCOVERY_RAIL_MEDIA,
+  EVENT_GRID,
+  LANDING_COLUMNS,
+  LANDING_FEED_GRID,
+} from './layout'
 import {
   SRC,
   classNameOf,
@@ -234,5 +241,61 @@ describe('the event grid', () => {
         'components/skeletons.tsx',
       ]),
     )
+  })
+})
+
+// VEN-1032: the discovery rail is a third track that only exists from xl, and
+// a component has to *fetch* for it — so the breakpoint is written twice, in
+// a class and in a media query, with nothing at runtime able to compare them.
+// These are what compare them. Same arrangement, and the same hazard, as
+// ACTIVITY_COLUMN_MEDIA (src/lib/activity/column.test.ts).
+describe('DISCOVERY_RAIL_MEDIA', () => {
+  it('is the breakpoint the landing grid grows its third track at', () => {
+    // The grid is the authority: a rail painted at a width the grid has no
+    // column for lands under the feed as a full-width block, and a gate that
+    // opened earlier than the grid would fetch for it there.
+    const third = LANDING_COLUMNS.split(/\s+/).find((token) =>
+      /^(\w+:)?grid-cols-\[[^\]]*_[^\]]*_[^\]]*\]$/.test(token),
+    )
+    expect(third, LANDING_COLUMNS).toBeTruthy()
+    expect(splitVariants(third as string).prefix).toBe('xl:')
+  })
+
+  it('is the breakpoint the rail itself is hidden below', () => {
+    const source = readFileSync(
+      resolve(SRC, 'components', 'discovery-rail.tsx'),
+      'utf8',
+    )
+    const aside = source.match(/<aside className="hidden (\w+):flex/)
+    expect(aside?.[1]).toBe('xl')
+  })
+
+  it('is the width Tailwind gives that breakpoint', () => {
+    const require = createRequire(import.meta.url)
+    const theme = readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8')
+    const xl = theme.match(/--breakpoint-xl:\s*([^;]+);/)?.[1].trim()
+    expect(xl).toBeTruthy()
+    expect(DISCOVERY_RAIL_MEDIA).toBe(`(min-width: ${xl})`)
+    // Only true while styles.css leaves `xl` alone; an override there would
+    // make the check above compare against a width the app no longer uses.
+    expect(readFileSync(resolve(SRC, 'styles.css'), 'utf8')).not.toContain(
+      '--breakpoint-xl',
+    )
+  })
+})
+
+// The landing feed's grid is a second row width, and the thing worth holding
+// is why: it is narrower than EVENT_GRID because it sits in one track of the
+// three-column page, not because anyone changed their mind about how wide a
+// row should be (VEN-1018 is still the answer for every full-width feed).
+describe('the landing feed grid', () => {
+  it('is narrower than the full-width one, and never wider', () => {
+    const landing = Math.max(
+      ...columnLadder(LANDING_FEED_GRID).map((s) => s.cols),
+    )
+    expect(landing).toBeLessThan(WIDEST_ROW)
+    // And it is a real ladder — `grid gap-5` alone would pass the line above
+    // with a one-column feed nobody asked for.
+    expect(landing).toBeGreaterThan(1)
   })
 })

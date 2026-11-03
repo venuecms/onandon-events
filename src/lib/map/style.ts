@@ -4,12 +4,13 @@ import type { MapOptions } from 'maplibre-gl'
 // import lives in the lazily-loaded map component, so this module stays free
 // of the renderer and can be read by anything.
 
-// Esri's Dark Gray Canvas, served without an API key. It is drawn as a
+// Esri's Light Gray Canvas, served without an API key. It is drawn as a
 // backdrop for data rather than as a map to read on its own, which is exactly
-// what a field of pins wants, and it is already in the register of the App
-// View v0 theme.
+// what a field of pins wants, and it is in the register of the Riso-Style
+// theme — the Dark Gray sibling this used to request was, until VEN-1030
+// turned the app over to paper.
 //
-// Not CARTO's dark_all, the obvious first choice: it now stamps
+// Not CARTO's positron, the obvious first choice: CARTO now stamps
 // "API KEY REQUIRED" across every tile served without one.
 // Not a hosted vector style.json either — keeping the style inline means the
 // whole definition lives in this file (no second endpoint that can change
@@ -19,11 +20,11 @@ const ESRI_CANVAS =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas'
 
 // Base and labels ship as separate services so that labels can sit at full
-// strength over a dimmed base. Exported as templates because the event page's
-// locator map (VEN-1012) requests the same tiles as plain <img> elements
-// rather than through maplibre — see lib/map/locator.ts.
-export const BASE_TILES = `${ESRI_CANVAS}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`
-export const LABEL_TILES = `${ESRI_CANVAS}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`
+// strength over a knocked-back base. Exported as templates because the event
+// page's locator map (VEN-1012) requests the same tiles as plain <img>
+// elements rather than through maplibre — see lib/map/locator.ts.
+export const BASE_TILES = `${ESRI_CANVAS}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`
+export const LABEL_TILES = `${ESRI_CANVAS}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`
 
 // The service stops here; maplibre overzooms past it rather than going blank.
 // A plain <img> has no such fallback, which is why locatorFrame caps on this.
@@ -55,22 +56,27 @@ export const ATTRIBUTION = ATTRIBUTION_PARTS.map((part) =>
 ).join('')
 
 // Matches --background in styles.css. It shows through the base tiles (see
-// raster-opacity) to pull Esri's neutral grey toward the theme's green-black,
-// and it backs the map wherever a tile is missing or still loading so gaps
-// read as background rather than as a white flash.
-const BACKGROUND = '#131c1c'
+// raster-opacity) to pull Esri's grey toward the theme's paper, and it backs
+// the map wherever a tile is missing or still loading so gaps read as
+// background rather than as a dark flash.
+const BACKGROUND = '#fafafa'
 
 // How far the base tiles are pulled toward the theme, and how far the labels
 // are not. One set of numbers for both renderers: the paint properties below
 // and the CSS the locator map puts on its <img> layers are built from these,
 // so the two maps in the app cannot drift to different shades of the same
 // basemap.
-const BASE_OPACITY = 0.55
-const BASE_BRIGHTNESS_MAX = 0.45
+//
+// Brightness is at 1 — identity — because the move is no longer a dimming.
+// Light Gray Canvas is already lighter than the paper in places, so the
+// knock-back is opacity alone: the page tint behind the tiles pulls them
+// toward #fafafa without crushing the road network into it.
+const BASE_OPACITY = 0.72
+const BASE_BRIGHTNESS_MAX = 1
 const BASE_SATURATION = -0.25
 const LABEL_OPACITY = 0.9
 
-// The dimming as CSS, for a renderer that has only CSS. How faithfully it
+// The knock-back as CSS, for a renderer that has only CSS. How faithfully it
 // translates the paint above, stated precisely, because two of the three
 // answers are conditional:
 //
@@ -88,15 +94,12 @@ const LABEL_OPACITY = 0.9
 //     near-neutral basemap — which Esri's dark canvas is, and which is the
 //     only basemap here — the two greys coincide to within nothing visible.
 //     On a colourful one they would not, so this is a property of the tiles
-//     and not of the arithmetic.
+//     and not of the arithmetic. Light Gray Canvas is as near-neutral as the
+//     dark one was, so the equivalence survived the VEN-1030 swap.
 //
-// Hence measured rather than argued: the same block of Stockholm at zoom 15,
-// this renderer against production /map, came out mean luminance 31.3 vs
-// 30.7 and p95 36.1 vs 34.1 out of 255.
-//
-// It is dark, which is the App View v0 basemap and not this map's own
-// choice. Lightening it is a one-line change to the constants above, and
-// both maps in the app move together — the reason they are constants.
+// The shade is the Riso-Style basemap and not this map's own choice. Moving
+// it is a one-line change to the constants above, and both maps in the app
+// move together — the reason they are constants.
 export const BASE_TILE_CSS = {
   opacity: BASE_OPACITY,
   filter: `brightness(${BASE_BRIGHTNESS_MAX}) saturate(${1 + BASE_SATURATION})`,
@@ -114,7 +117,7 @@ export const FIT_MAX_ZOOM = 13
 
 export const FIT_PADDING = 56
 
-export function darkBasemapStyle(): MapOptions['style'] {
+export function basemapStyle(): MapOptions['style'] {
   return {
     version: 8,
     sources: {
@@ -143,17 +146,16 @@ export function darkBasemapStyle(): MapOptions['style'] {
         type: 'raster',
         source: 'basemap',
         paint: {
-          // Esri's canvas is a mid grey, several stops lighter than the
-          // theme. Pulling the top of its range down and letting the themed
-          // background show through brings it to the page's near-black,
-          // which is also what makes white pins read as pins.
+          // Esri's light canvas is a shade cooler and busier than the paper.
+          // Letting the themed background show through settles it onto the
+          // page, which is also what makes ink pins read as pins.
           'raster-opacity': BASE_OPACITY,
           'raster-brightness-max': BASE_BRIGHTNESS_MAX,
           'raster-saturation': BASE_SATURATION,
         },
       },
-      // Place names stay bright: dimming them along with the base is what
-      // turns a dark basemap into an unreadable one.
+      // Place names stay at full strength: fading them along with the base is
+      // what turns a knocked-back basemap into an unreadable one.
       {
         id: 'labels',
         type: 'raster',

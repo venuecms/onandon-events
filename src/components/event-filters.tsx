@@ -39,7 +39,7 @@ function PendingFacets() {
         <div
           key={i}
           aria-hidden
-          className="h-9 w-full animate-pulse rounded-full bg-muted sm:w-44"
+          className="h-9 w-full animate-pulse bg-foreground/10 sm:w-44"
         />
       ))}
     </>
@@ -173,7 +173,7 @@ export function EventFilters({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search events, artists, places…"
-            className="rounded-full border-transparent bg-secondary pl-9"
+            className="border-transparent bg-secondary pl-9"
             name="q"
           />
         </div>
@@ -186,15 +186,12 @@ export function EventFilters({
         {filterParamEntries(search).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={String(value)} />
         ))}
-        <Button type="submit" className="rounded-full">
-          Search
-        </Button>
+        <Button type="submit">Search</Button>
       </form>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
-          className="rounded-full"
           onClick={locateMe}
           disabled={locating}
           aria-label="Find events near me"
@@ -225,7 +222,7 @@ export function EventFilters({
                 value={String(radiusKm)}
                 onValueChange={(radius) => onApply({ radius: Number(radius) })}
               >
-                <SelectTrigger className="w-full rounded-full sm:w-36">
+                <SelectTrigger className="w-full sm:w-36">
                   <SelectValue placeholder="Radius">
                     Within {radiusKm} km
                   </SelectValue>
@@ -266,7 +263,7 @@ export function EventFilters({
                   onApply({ mode: v === 'all' ? undefined : v })
                 }
               >
-                <SelectTrigger className="w-full rounded-full sm:w-44">
+                <SelectTrigger className="w-full sm:w-44">
                   {/* Explicit children keep the label visible during SSR;
                       Radix only resolves item text after hydration. */}
                   <SelectValue placeholder="Mode">

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_SHORT_NAME } from '#/lib/brand'
+import { luminance } from '#/test/theme'
 import { APP_ICONS, APPLE_TOUCH_ICON, ICON_BACKGROUND } from './icons'
 import {
   MANIFEST_FILE,
@@ -50,9 +51,12 @@ describe('the web app manifest', () => {
     expect(field('prefer_related_applications')).toBe(false)
   })
 
-  it('paints the window chrome in the app surface, not browser white', () => {
+  it('paints the window chrome in the app surface, not a browser default', () => {
     // background_color is what the OS fills the splash with before the first
-    // paint; the app is near-black, so the default white is a flash.
+    // paint, and ICON_BACKGROUND is checked against --background in
+    // icons.test.ts — so this holds the splash to the app's own surface
+    // whichever way the theme goes (it went from near-black to paper in
+    // VEN-1030).
     expect(field('theme_color')).toBe(ICON_BACKGROUND)
     expect(field('background_color')).toBe(ICON_BACKGROUND)
   })
@@ -122,10 +126,17 @@ describe('the head the document carries', () => {
     expect(meta('apple-mobile-web-app-title')).toBe(BRAND_SHORT_NAME)
   })
 
-  it('darkens the status bar to match the app behind it', () => {
-    // `black`, not `black-translucent`: translucent hands the app the area
-    // under the clock, and the layout would have to inset itself out of it.
-    expect(meta('apple-mobile-web-app-status-bar-style')).toBe('black')
+  it('keeps the status bar on the same side of light as the app', () => {
+    // iOS only takes one of three words here, so this cannot be derived
+    // from --background — it has to be chosen, and it stayed `black` for a
+    // day after the app became paper (VEN-1030), which draws a black band
+    // above a #fafafa page. `default` is the light strip with dark glyphs.
+    //
+    // Not `black-translucent`: translucent hands the app the area under the
+    // clock, and the layout would have to inset itself out of it.
+    expect(meta('apple-mobile-web-app-status-bar-style')).toBe('default')
+    // The paired half of the claim: the surface behind the strip is light.
+    expect(luminance(ICON_BACKGROUND)).toBeGreaterThan(0.5)
   })
 
   it('tints the browser chrome the same colour as the manifest does', () => {

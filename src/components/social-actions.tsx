@@ -75,7 +75,11 @@ export function SocialActions({
         type="button"
         className={cn(
           ACTION_CLASS,
-          saved ? 'text-yellow-400 hover:text-yellow-300' : IDLE_CLASS,
+          // Saved is a filled star in the page's ink, not a gold one: the
+          // Riso-Style frames print the star monochrome, and the gold that
+          // carried the state against the old near-black surface drops to
+          // roughly 1.8:1 on paper (VEN-1030). The fill does the work.
+          saved ? 'text-foreground' : IDLE_CLASS,
           (!signedIn || save.pending) && !saved && 'opacity-60',
         )}
         disabled={!signedIn || save.pending}

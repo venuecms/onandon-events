@@ -9,7 +9,7 @@
  * Inline rather than an <img>: `currentColor` lets the rings take the colour
  * of whatever they sit in, which is how the mark stays welded to the wordmark
  * beside it. The PNGs in the CMS repo are raster art baked onto a black
- * square and would read as a sticker on this app's near-black surfaces.
+ * square and would read as a sticker on this app's paper surfaces.
  *
  * No intrinsic size — an svg with only a viewBox fills its box — so every
  * caller sizes it, the same contract VenueIcon has.

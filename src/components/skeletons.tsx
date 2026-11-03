@@ -1,5 +1,6 @@
 import {
   EVENT_CARD_BOX,
+  EVENT_CARD_SURFACE,
   EVENT_GRID,
   LANDING_COLUMNS,
   MAP_FRAME,
@@ -27,10 +28,20 @@ import type { ReactNode } from 'react'
 // columns come from #/lib/layout so the real layout and the stand-in for it
 // cannot drift.
 
-// One shimmering bar. `bg-muted` rather than a border: at this size a dashed
+// One shimmering bar. A fill rather than a border: at this size a dashed
 // outline reads as a real empty-state panel, which is a different message.
+//
+// `bg-foreground/10`, not `bg-muted`: the card a bar sits in is `bg-muted`
+// too, so a muted bar on it is invisible — the whole placeholder renders as
+// one flat rectangle. Ink at low alpha reads on the card and on the paper
+// both. Square by default, like everything else in the theme; the round
+// ones say so (avatars).
 function Bar({ className }: { className?: string }) {
-  return <div className={cn('rounded bg-muted animate-pulse', className)} />
+  return (
+    <div
+      className={cn('rounded-none bg-foreground/10 animate-pulse', className)}
+    />
+  )
 }
 
 // The announcement, and the aria-hidden wrapper every bar sits under.
@@ -73,7 +84,10 @@ function CardBody() {
     <div
       data-slot="event-card-skeleton"
       className={cn(
-        'flex flex-col gap-1.5 overflow-hidden rounded-lg bg-card p-4 ring-1 ring-border',
+        // The same surface the real card wears, from the same constant, or
+        // a resolving feed snaps every card from one shape to another.
+        'flex flex-col gap-1.5 p-4',
+        EVENT_CARD_SURFACE,
         EVENT_CARD_BOX,
       )}
     >
@@ -82,8 +96,8 @@ function CardBody() {
       <Bar className="h-5 w-4/5" />
       <Bar className="mt-1 h-3 w-1/2" />
       <div className="mt-auto flex gap-1.5">
-        <Bar className="h-4 w-14 rounded-full" />
-        <Bar className="h-4 w-10 rounded-full" />
+        <Bar className="h-4 w-14 rounded-chip" />
+        <Bar className="h-4 w-10 rounded-chip" />
       </div>
     </div>
   )
@@ -115,10 +129,10 @@ function Section({ count }: { count: number }) {
 function FilterBar() {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Bar className="h-9 w-full max-w-xs rounded-full" />
-      <Bar className="h-9 w-32 rounded-full" />
-      <Bar className="h-9 w-32 rounded-full" />
-      <Bar className="h-9 w-24 rounded-full" />
+      <Bar className="h-9 w-full max-w-xs" />
+      <Bar className="h-9 w-32" />
+      <Bar className="h-9 w-32" />
+      <Bar className="h-9 w-24" />
     </div>
   )
 }
@@ -236,8 +250,8 @@ export function EventDetailSkeleton() {
       <Bar className="h-10 w-4/5" />
       <Bar className="h-4 w-1/2" />
       <div className="flex gap-2">
-        <Bar className="h-9 w-28 rounded-full" />
-        <Bar className="h-9 w-28 rounded-full" />
+        <Bar className="h-9 w-28" />
+        <Bar className="h-9 w-28" />
       </div>
       <div className="flex flex-col gap-2">
         <Bar className="h-4 w-full" />
@@ -282,8 +296,8 @@ export function PanelSkeleton({
     >
       <Bar className="h-8 w-2/3" />
       <Bar className="h-4 w-full" />
-      <Bar className="h-10 w-full rounded-full" />
-      <Bar className="h-10 w-40 rounded-full" />
+      <Bar className="h-10 w-full" />
+      <Bar className="h-10 w-40" />
     </Placeholder>
   )
 }

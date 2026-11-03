@@ -87,7 +87,7 @@ function SavedError({ reset }: ErrorComponentProps) {
         <p>Your saved events couldn’t be loaded right now.</p>
         <Button
           variant="outline"
-          className="mt-4 rounded-full"
+          className="mt-4"
           onClick={() => {
             void router.invalidate()
             reset()
@@ -129,7 +129,7 @@ function SignedOutSaved() {
         Saving an event writes a bookmark to your own atproto repo, so your list
         travels with your account.
       </p>
-      <Button asChild className="rounded-full">
+      <Button asChild>
         {/* Back here afterwards rather than to `/`, which is the whole point
             of having clicked Saved. The login route's sanitizer keeps this
             honest. */}

@@ -44,13 +44,13 @@ describe('EventLocationMap in a server render', () => {
     expect(frame).not.toBeNull()
     const tiles = frame?.tiles ?? []
     expect(tiles.length).toBeGreaterThan(0)
-    // Every tile of both layers — the dimmed base and the labels over it.
+    // Every tile of both layers — the knocked-back base and the labels over it.
     for (const tile of tiles) {
       expect(html).toContain(
-        `World_Dark_Gray_Base/MapServer/tile/${tile.z}/${tile.y}/${tile.x}`,
+        `World_Light_Gray_Base/MapServer/tile/${tile.z}/${tile.y}/${tile.x}`,
       )
       expect(html).toContain(
-        `World_Dark_Gray_Reference/MapServer/tile/${tile.z}/${tile.y}/${tile.x}`,
+        `World_Light_Gray_Reference/MapServer/tile/${tile.z}/${tile.y}/${tile.x}`,
       )
     }
     expect(html.split('<img').length - 1).toBe(tiles.length * 2)
@@ -150,7 +150,7 @@ describe('EventLocationMap in a server render', () => {
       (n, t) => n + (locatorFrame(t.lat, t.lng)?.tiles.length ?? 0),
       0,
     )
-    expect(html.split('World_Dark_Gray_Base').length - 1).toBe(baseTiles)
+    expect(html.split('World_Light_Gray_Base').length - 1).toBe(baseTiles)
     expect(html.split('aria-label=').length - 1).toBe(2)
     expect(html.split('esri.com').length - 1).toBe(1)
   })

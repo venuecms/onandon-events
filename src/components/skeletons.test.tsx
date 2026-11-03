@@ -13,6 +13,7 @@ import {
 } from './skeletons'
 import {
   EVENT_CARD_BOX,
+  EVENT_CARD_SURFACE,
   EVENT_GRID,
   LANDING_COLUMNS,
   MAP_FRAME,
@@ -68,8 +69,28 @@ describe('page skeletons', () => {
     // most of its height on the swap — VEN-1010 made the card's ratio
     // unconditional, and this is the half that keeps the two in step.
     expect(html).toContain(EVENT_CARD_BOX)
+    // And on its surface, not just its box: VEN-1030 squared the card and
+    // dropped its ring, and a placeholder left rounded and outlined makes
+    // every card change shape the moment the feed resolves.
+    expect(html).toContain(EVENT_CARD_SURFACE)
     // One card per count, so a caller can match the page it stands in for.
     expect(html.match(/data-slot="event-card-skeleton"/g)).toHaveLength(4)
+  })
+
+  it.each(SKELETONS)('%s draws bars you can see', (_name, element) => {
+    // A placeholder bar is only a placeholder if it contrasts with what it
+    // sits on. The bars were `bg-muted` and the card became `bg-muted` in
+    // VEN-1030, so every skeleton rendered as one flat rectangle — visible
+    // in a screenshot and in nothing else, since the markup was still
+    // right. The fill is the assertion.
+    const html = renderToStaticMarkup(element)
+    const bars = html.match(/class="[^"]*animate-pulse[^"]*"/g) ?? []
+    expect(bars.length).toBeGreaterThan(0)
+    for (const bar of bars) {
+      expect(bar, 'a bar is filled with its own surface').not.toMatch(
+        /\bbg-(muted|card|background)\b/,
+      )
+    }
   })
 
   it('the feed skeleton stands in for a full first page', () => {

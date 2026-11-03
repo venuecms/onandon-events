@@ -1,5 +1,5 @@
 import {
-  TAG_PILL_CLASS,
+  TAG_CHIP_LG_CLASS,
   formatDateLine,
   formatTimeRange,
   tagChipClass,
@@ -45,7 +45,7 @@ export function TagChip({ tag }: { tag: string }) {
   return (
     <span
       className={cn(
-        'rounded-sm px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere',
+        'rounded-chip px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere',
         tagChipClass(tag),
       )}
     >
@@ -76,7 +76,7 @@ export function TagChipButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        TAG_PILL_CLASS,
+        TAG_CHIP_LG_CLASS,
         'transition',
         tagChipClass(tag),
         active
@@ -92,9 +92,13 @@ export function TagChipButton({
 
 // Free-form, flex item — the same reasoning as TagChip, and as the lineup
 // chips on the event page.
+//
+// `bg-foreground/80` rather than a literal: the frames sample at #383c36,
+// which is exactly the ink at 80% over the mid-grey of a riso cover, so the
+// token reproduces the design and keeps the chip tied to the theme.
 export function ArtistChip({ name }: { name: string }) {
   return (
-    <span className="rounded-sm bg-black/55 px-1.5 py-0.5 text-[11px] font-medium wrap-anywhere text-white/90">
+    <span className="rounded-chip bg-foreground/80 px-1.5 py-0.5 text-[11px] font-medium wrap-anywhere text-background">
       {name}
     </span>
   )

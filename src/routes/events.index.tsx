@@ -84,7 +84,7 @@ function FeedError({ reset }: ErrorComponentProps) {
       <p>The feed couldn’t be loaded right now.</p>
       <Button
         variant="outline"
-        className="mt-4 rounded-full"
+        className="mt-4"
         onClick={() => {
           void router.invalidate()
           reset()

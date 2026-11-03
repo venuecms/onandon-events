@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ATTRIBUTION, BASE_TILE_CSS, darkBasemapStyle } from './style'
+import { cssToken } from '#/test/theme'
+import { ATTRIBUTION, BASE_TILE_CSS, basemapStyle } from './style'
 
-const style = darkBasemapStyle()
+const style = basemapStyle()
 
-// darkBasemapStyle returns maplibre's MapOptions['style'], which also admits
+// basemapStyle returns maplibre's MapOptions['style'], which also admits
 // a URL string and a transform function; narrow to the inline spec the tests
 // are about rather than asserting through an unchecked cast.
 function spec() {
@@ -34,7 +33,7 @@ function rasterSource(id: string) {
   return source
 }
 
-describe('darkBasemapStyle', () => {
+describe('basemapStyle', () => {
   it('serves raster tiles from templated https URLs', () => {
     for (const id of ['basemap', 'labels']) {
       const tiles = rasterSource(id).tiles ?? []
@@ -69,17 +68,26 @@ describe('darkBasemapStyle', () => {
   })
 
   it('paints the theme background beneath the tiles', () => {
-    // Without it, missing or in-flight tiles flash white against a dark page.
+    // Without it, missing or in-flight tiles flash the wrong way against the
+    // page. Asserted against --background rather than against a literal: the
+    // two have to move together, and VEN-1030 moved them.
     const background = spec().layers.find((l) => l.type === 'background')
     expect(
       background?.type === 'background' &&
         background.paint?.['background-color'],
-    ).toBe('#131c1c')
-    const appStyles = readFileSync(
-      resolve(__dirname, '..', '..', 'styles.css'),
-      'utf8',
-    )
-    expect(appStyles).toContain('--background: #131c1c')
+    ).toBe(cssToken('background'))
+  })
+
+  it('requests a basemap in the register of the theme', () => {
+    // The page is paper, so the tiles have to be the light canvas. Reaching
+    // for Esri's dark sibling here is a one-word edit that leaves the map a
+    // near-black hole in a white page, and nothing else would catch it.
+    for (const id of ['basemap', 'labels']) {
+      for (const url of rasterSource(id).tiles ?? []) {
+        expect(url).toContain('Light_Gray')
+        expect(url).not.toContain('Dark_Gray')
+      }
+    }
   })
 
   it('keeps the CSS dimming in step with the paint', () => {

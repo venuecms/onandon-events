@@ -71,7 +71,7 @@ export function FacetCombobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className="w-full justify-between rounded-full font-normal sm:w-44"
+          className="w-full justify-between font-normal sm:w-44"
         >
           <span className="truncate">{label ?? value ?? placeholder}</span>
           <ChevronsUpDownIcon

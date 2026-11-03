@@ -39,6 +39,22 @@ export const EVENT_GRID = 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3'
 // floor on one of the two kinds of card.
 export const EVENT_CARD_BOX = 'aspect-[3/4]'
 
+// The card's surface, as opposed to its box: square, and filled with the
+// shade a cover is washed against. Shared with the skeleton that stands in
+// for a card, so a resolving feed cannot snap from one shape to another —
+// the pair had already drifted once, when VEN-1030 squared the card and
+// left the placeholder rounded and outlined.
+//
+// The hairline is the one place this departs from the frames, which draw no
+// edge at all. Every card there has a photo bleeding into its corner, so the
+// photo *is* the edge; ours does not always have one, and `bg-muted` on the
+// paper is 1.19:1 — a card with no cover would otherwise have no perceptible
+// boundary, and nor would any skeleton. Putting it on every card rather than
+// only the coverless ones costs a 1px line just inside a photo and keeps the
+// loading state honest about the shape it is standing in for.
+export const EVENT_CARD_SURFACE =
+  'overflow-hidden rounded-none border border-border bg-muted'
+
 // The map's own box. Sized against the viewport rather than a fixed height:
 // the heading and filter bar above it are tall enough that a plain 70vh map
 // hangs off the bottom of the fold, taking the pin card with it.

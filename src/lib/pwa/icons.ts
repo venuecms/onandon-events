@@ -14,10 +14,10 @@
  */
 
 /** The app surface the icon is a tile of; `--background` in styles.css. */
-export const ICON_BACKGROUND = '#131c1c'
+export const ICON_BACKGROUND = '#fafafa'
 
 /** The ink the rings are drawn in; `--foreground` in styles.css. */
-export const ICON_FOREGROUND = '#f2f5f4'
+export const ICON_FOREGROUND = '#1c1c17'
 
 /**
  * How much of a maskable icon is guaranteed to survive the mask.

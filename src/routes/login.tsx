@@ -144,7 +144,7 @@ function Login() {
           ) : null}
           <Button
             type="submit"
-            className="w-full rounded-full"
+            className="w-full"
             disabled={handle.trim() === '' || submitting}
           >
             {submitting ? (

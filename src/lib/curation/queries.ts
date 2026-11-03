@@ -37,6 +37,13 @@ function worthKeeping(
 ): boolean {
   if (data === undefined) return false
   if (data.feed.degraded || data.activity.degraded) return false
+  // And a feed missing its friend leg (VEN-1017), for the same reason: it is
+  // a page telling the viewer part of it couldn't be loaded, and nothing
+  // retries it inside the window. Named rather than left to the activity
+  // check above — both flags come off one failed walk today, so that check
+  // does cover it, but a payload that carries the admission must not become
+  // cacheable the day those two stop sharing a source.
+  if (data.feed.friendsDegraded) return false
   // The DID, not just signed-in-ness, because this payload carries one: an
   // account switched in another tab leaves the root match's session behind
   // (staleTime Infinity, so it never re-reads), and the next read here answers

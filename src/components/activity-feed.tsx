@@ -3,14 +3,17 @@ import { XIcon } from 'lucide-react'
 import { EventWhen } from '#/components/event-chrome'
 import { SocialActions } from '#/components/social-actions'
 import { activityPhrase } from '#/lib/activity/display'
+import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
 import type { ActivityItem } from '#/lib/activity/types'
 
 // Activity Feed (desktop For You side column + mobile Activity tab): what
 // people are doing — RSVP going/interested, and posts (invites) quoting an
-// event — as "<actor> is going:" items over a quoted event card with a
-// social action row. Event-record news (added/updated/cancelled) never
-// reaches this component since VEN-869; the loaders scope items to the
+// event — as "<who> is going:" cards over a quoted event card with a social
+// action row. One card per event since VEN-1017: everyone going to or
+// interested in it is named on that one card, where a card each repeated the
+// same event down the column. Event-record news (added/updated/cancelled)
+// never reaches this component since VEN-869; the loaders scope items to the
 // viewer's followed venues and Bluesky follows.
 export function ActivityFeed({
   items,
@@ -66,8 +69,11 @@ export function ActivityFeed({
       ) : (
         <ol className="flex flex-col gap-5">
           {items.map((item) => (
+            // The subject is the card's identity in the join that built it
+            // (one per event for RSVPs, one per post otherwise), so it is
+            // unique here by construction.
             <ActivityFeedItem
-              key={`${item.entry.kind}:${item.entry.uri}:${item.entry.actor}:${item.entry.rkey ?? ''}`}
+              key={activitySubject(item.entry)}
               item={item}
               signedIn={signedIn}
               timeZone={timeZone}
@@ -98,11 +104,16 @@ function ActivityFeedItem({
   signedIn: boolean
   timeZone: string
 }) {
-  const phrase = activityPhrase(item.entry.kind, item.actor)
   return (
     <li className="flex flex-col gap-2">
-      {/* Carries a display name or a handle, so it is user text too. */}
-      <p className="text-sm wrap-anywhere">{phrase}</p>
+      {/* One line per kind on the card: everyone going, then everyone
+          interested (VEN-1017). Each carries display names or handles, so
+          it is user text too. */}
+      {item.lines.map((line, i) => (
+        <p key={line.kind} className="text-sm wrap-anywhere">
+          {activityPhrase(line, i === item.lines.length - 1)}
+        </p>
+      ))}
       {/* Someone's own words, so a pasted URL is one unbreakable token — and
           this column is 340px on a desktop, narrower than the phone viewport
           that caught the same thing in VEN-990. */}

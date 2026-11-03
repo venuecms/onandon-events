@@ -1,5 +1,5 @@
 import { BRAND_NAME } from '#/lib/brand'
-import { parseAtUri, startInstantMs } from '#/lib/events/parse'
+import { refKey, refKeysOf, startInstantMs } from '#/lib/events/parse'
 import { markdownToPlainText } from '#/lib/markdown'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -140,22 +140,14 @@ export function buildCalendar(
   return lines.flatMap(foldLine).join(CRLF) + CRLF
 }
 
-// Dids and rkeys cannot contain '/', so this join is unambiguous (same
-// identity rule as composeFeed: bookmarks match by (did, rkey), not exact
-// uri, so a bookmark under another collection variant still counts).
-function refKey(did: string, rkey: string): string {
-  return `${did}/${rkey}`
-}
-
+// Through the shared identity helpers, the same rule composeFeed and the
+// activity cards use: bookmarks match by (did, rkey), not exact uri, so one
+// written under another collection variant of the record still counts.
 export function selectSavedEvents(
   events: VenueEvent[],
   savedUris: Iterable<string>,
 ): VenueEvent[] {
-  const saved = new Set<string>()
-  for (const uri of savedUris) {
-    const ref = parseAtUri(uri)
-    if (ref) saved.add(refKey(ref.did, ref.rkey))
-  }
+  const saved = refKeysOf(savedUris)
   return events
     .filter((event) => saved.has(refKey(event.did, event.rkey)))
     .sort((a, b) => startInstantMs(a.startsAt) - startInstantMs(b.startsAt))

@@ -51,20 +51,26 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       // Actor identity and post counts are decoration with their own
       // degradation (both appview fetches resolve what they can); they ride
       // alongside the event hydration instead of serializing after it.
+      // Friends get a card's name slots ahead of strangers (VEN-1017), so
+      // the walk's result is read twice here: once to choose whose profile to
+      // resolve, once to attach them.
+      const priority = {
+        ...(session ? { viewerDid: session.did } : {}),
+        friendDids: new Set(scoped.friendDids),
+      }
       const [events, actorProfiles, postStats] = await Promise.all([
         loadEventsByUris(entries.map((e) => e.uri)),
-        fetchActorProfiles(activityActorDids(entries)),
+        fetchActorProfiles(activityActorDids(entries, priority)),
         fetchPostStats(activityPostUris(entries)),
       ])
       return {
         signedIn: session !== null,
-        items: joinActivity(
-          entries,
-          events,
-          new Set(savedList),
+        items: joinActivity(entries, events, {
+          savedUris: new Set(savedList),
+          priority,
           actorProfiles,
           postStats,
-        ),
+        }),
         degraded: false,
       }
     } catch {

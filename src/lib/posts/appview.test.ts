@@ -56,6 +56,35 @@ describe('fetchPostStats', () => {
     expect((await fetchPostStats([URI_A], fetchFn)).size).toBe(0)
   })
 
+  it('walks many batches through a bounded pool, not one burst', async () => {
+    // Same reason as fetchActorProfiles' and fetchFollowedAmong's pool: an
+    // unbounded Promise.all opens one socket per chunk against the public
+    // appview at once.
+    const uris = Array.from(
+      { length: 120 },
+      (_, i) => `at://did:plc:a${i}/app.bsky.feed.post/p1`,
+    )
+    let inFlight = 0
+    let peak = 0
+    let batches = 0
+    const fetchFn: FetchLike = async (url) => {
+      batches += 1
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      await Promise.resolve()
+      inFlight -= 1
+      const asked = new URL(url).searchParams.getAll('uris')
+      return jsonResponse({
+        posts: asked.map((uri) => ({ uri, cid: 'c1', likeCount: 1 })),
+      })
+    }
+    const out = await fetchPostStats(uris, fetchFn)
+    // 120 uris at 25 per request, every one counted.
+    expect(batches).toBe(5)
+    expect(out.size).toBe(120)
+    expect(peak).toBeLessThanOrEqual(4)
+  })
+
   it('drops malformed counts instead of rendering them', async () => {
     const fetchFn: FetchLike = vi.fn(async () =>
       jsonResponse({

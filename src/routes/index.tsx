@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { BookmarkIcon, UserCheckIcon } from 'lucide-react'
+import { BookmarkIcon, UserCheckIcon, UsersIcon } from 'lucide-react'
 import { ActivityFeed } from '#/components/activity-feed'
 import { CalendarExport } from '#/components/calendar-export'
 import { EventCard } from '#/components/event-card'
@@ -39,7 +39,8 @@ import {
 } from '#/lib/activity/column'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
-import type { FeedEvent } from '#/lib/curation/feed'
+import { feedEmptyHint, feedScopeNote } from '#/lib/curation/feed'
+import type { FeedEvent, FeedReason } from '#/lib/curation/feed'
 import type { FeedPayload } from '#/lib/curation/functions'
 
 export const Route = createFileRoute('/')({
@@ -467,7 +468,7 @@ function ActivityAside({
 }
 
 function YourFeed({ payload }: { payload: FeedPayload }) {
-  const { signedIn, did, items, degraded } = payload
+  const { signedIn, did, items, degraded, friendsDegraded } = payload
 
   // Reason badges render per card, so grouping works on the bare events and
   // the reasons are joined back by uri.
@@ -501,7 +502,7 @@ function YourFeed({ payload }: { payload: FeedPayload }) {
 
       <section className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <p className="text-sm text-muted-foreground">
-          Events you saved and venues you follow.
+          {feedScopeNote(friendsDegraded)}
         </p>
         {did && items.length > 0 ? <CalendarExport did={did} /> : null}
       </section>
@@ -519,7 +520,7 @@ function YourFeed({ payload }: { payload: FeedPayload }) {
             <Link to="/events" className="underline underline-offset-4">
               event page
             </Link>{' '}
-            to build your feed.
+            to build your feed{feedEmptyHint(friendsDegraded)}.
           </p>
         </div>
       ) : (
@@ -575,7 +576,7 @@ function SignedOutHero() {
   )
 }
 
-function FeedReasons({ reasons }: { reasons: Array<'saved' | 'following'> }) {
+function FeedReasons({ reasons }: { reasons: FeedReason[] }) {
   if (reasons.length === 0) return null
   return (
     <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
@@ -589,6 +590,16 @@ function FeedReasons({ reasons }: { reasons: Array<'saved' | 'following'> }) {
         <span className="inline-flex items-center gap-1">
           <UserCheckIcon className="size-3" aria-hidden />
           Following
+        </span>
+      ) : null}
+      {/* Why a friend's activity put this card here (VEN-1017). "Friends"
+          rather than "Friends going": the reason covers interest and posts
+          too, and the activity column beside it is where the badge's detail
+          — who, and which of the three — actually lives. */}
+      {reasons.includes('friends') ? (
+        <span className="inline-flex items-center gap-1">
+          <UsersIcon className="size-3" aria-hidden />
+          Friends
         </span>
       ) : null}
     </div>

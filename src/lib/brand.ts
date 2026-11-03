@@ -1,11 +1,14 @@
 /**
  * The product name, written once (VEN-1015).
  *
- * It reaches a viewer from six places that have no reason to know about each
- * other — the header, the document title, the footer, the onboarding
+ * It reaches a viewer from eight places that have no reason to know about
+ * each other — the header, the document title, the footer, the onboarding
  * heading, the consent screen their PDS renders from our OAuth client
- * metadata, and the calendar file their calendar program imports — so it
- * lives here and every one of them reads it. brand.test.ts holds that line.
+ * metadata, the calendar file their calendar program imports, the install
+ * dialog and home screen label, and the Saved page's account of what the
+ * index holds — so it lives here and every one of them reads it.
+ * brand.test.ts holds that line, and is the authority on the count: this
+ * list is prose and drifts, `SURFACES` there does not.
  *
  * Deliberately not the hostname. atoll.events still serves the app and still
  * scopes the iCalendar UIDs; those are identifiers, and renaming an

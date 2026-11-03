@@ -3,6 +3,7 @@ import {
   ACTIVITY_LIMIT,
   activityActorDids,
   activityPostUris,
+  friendActivityUris,
   joinActivity,
 } from '#/lib/activity/feed'
 import { resolveScopedActivity } from '#/lib/activity/scope'
@@ -194,6 +195,11 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
 
 export type FeedPayload = {
   signedIn: boolean
+  // The Bluesky follow walk failed, so the feed is missing its friend leg
+  // (VEN-1017). Separate from `degraded`, which means the feed has nothing
+  // at all: this one still carries saved events and followed venues, and
+  // only the line describing it has to own up. See feedScopeNote.
+  friendsDegraded: boolean
   // Viewer DID, for building the public /api/calendar.ics subscription URL.
   did?: string
   items: FeedEvent[]
@@ -232,9 +238,22 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         session ? listSavedUris(session) : [],
         resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
       ])
-      const { followedDids, entries } = scoped
+      const { followedDids, friendDids, entries } = scoped
       const signedIn = session !== null
       const saved = new Set(savedUris)
+      // The events this page's friend activity is about (VEN-1017), so the
+      // feed carries what friends are going to alongside saved events and
+      // followed venues. Read off the already-scoped entries: no extra walk,
+      // no extra store read — loadEventsByUris below hydrates these uris for
+      // the activity column anyway.
+      const friends = new Set(friendDids)
+      const friendUris = friendActivityUris(entries, friends)
+      // Whose names a crowded card prints, passed to the profile fetch and
+      // the join as one value so they cannot disagree about who to resolve.
+      const priority = {
+        ...(session ? { viewerDid: session.did } : {}),
+        friendDids: friends,
+      }
       // Exactly the events these two columns can show, by point read: the
       // activity log's entries, the viewer's bookmarks, and the repos they
       // follow. composeFeed and joinActivity both narrow a candidate set, so
@@ -252,7 +271,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         loadEventsByDids(followedDids),
         // Actor identity and post counts for social entries; both resolve
         // what they can and never throw, so they ride the same gather.
-        fetchActorProfiles(activityActorDids(entries)),
+        fetchActorProfiles(activityActorDids(entries, priority)),
         fetchPostStats(activityPostUris(entries)),
       ])
       const events = dedupeByUri([...byUri, ...byRepo])
@@ -260,7 +279,19 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         feed: {
           signedIn,
           did: session?.did,
-          items: signedIn ? composeFeed(events, savedUris, followedDids) : [],
+          items: signedIn
+            ? composeFeed(
+                events,
+                savedUris,
+                followedDids,
+                friendUris,
+                Date.now(),
+              )
+            : [],
+          // Friends unknown, so the feed is missing that leg while still
+          // carrying the other two — the line describing it says so, where
+          // the activity column's degraded panel is invisible below lg.
+          friendsDegraded: scoped.degraded,
           degraded: false,
         },
         activity: scoped.degraded
@@ -270,13 +301,12 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
             degradedActivity(signedIn)
           : {
               signedIn,
-              items: joinActivity(
-                entries,
-                events,
-                saved,
+              items: joinActivity(entries, events, {
+                savedUris: saved,
+                priority,
                 actorProfiles,
                 postStats,
-              ),
+              }),
               degraded: false,
             },
       }
@@ -286,7 +316,17 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       session ??= await sessionPromise
       const signedIn = session !== null
       return {
-        feed: { signedIn, did: session?.did, items: [], degraded: true },
+        // friendsDegraded false, not true: the feed has nothing at all here,
+        // and `degraded` is what the page renders for that — a narrowing note
+        // under a "couldn't be loaded" panel would be reporting the smaller
+        // of two failures.
+        feed: {
+          signedIn,
+          did: session?.did,
+          items: [],
+          friendsDegraded: false,
+          degraded: true,
+        },
         activity: degradedActivity(signedIn),
       }
     }

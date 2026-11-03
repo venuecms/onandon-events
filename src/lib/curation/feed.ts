@@ -1,35 +1,19 @@
 import {
   atUri,
+  DAY_MS,
   eventCollections,
   parseAtUri,
+  refKey,
+  refKeysOf,
   startInstantMs,
 } from '#/lib/events/parse'
 import type { VenueEvent } from '#/lib/events/types'
 
-export type FeedReason = 'saved' | 'following'
+export type FeedReason = 'saved' | 'following' | 'friends'
 
 export type FeedEvent = {
   event: VenueEvent
   reasons: FeedReason[]
-}
-
-// Dids and rkeys cannot contain '/', so this join is unambiguous.
-export function refKey(did: string, rkey: string): string {
-  return `${did}/${rkey}`
-}
-
-// The (did, rkey) identities a set of bookmark subjects refers to — the
-// identity the app addresses events by, so a bookmark written against another
-// collection variant of the same record still matches the stored event.
-// Subjects that are not record references (another bookmark client's records,
-// which share the collection) refer to no event and contribute nothing.
-export function savedRefKeys(savedUris: Iterable<string>): Set<string> {
-  const saved = new Set<string>()
-  for (const uri of savedUris) {
-    const ref = parseAtUri(uri)
-    if (ref) saved.add(refKey(ref.did, ref.rkey))
-  }
-  return saved
 }
 
 // The store URIs a set of bookmark subjects could be indexed under, so the
@@ -61,27 +45,55 @@ export function savedCandidateUris(savedUris: Iterable<string>): string[] {
   return [...out]
 }
 
-// Your feed = events the viewer saved ∪ events from venues they follow,
-// intersected with what the store actually has. Saved bookmarks are matched
-// by the subject's (did, rkey) — the identity the app addresses events by —
-// so a bookmark written under another collection variant of the same record
-// still counts. Non-at:// bookmark subjects (other apps' records) never
-// match. Ordering follows the index route: ascending start instant with
-// undated events last, saved winning ties so an explicitly chosen event
-// never hides below a venue-feed one.
+// Your feed = events the viewer saved ∪ events from venues they follow ∪
+// events the friends they follow on Bluesky are going to (VEN-1017),
+// intersected with what the store actually has. Saved bookmarks and friend
+// activity are both matched by (did, rkey) — the identity the app addresses
+// events by — so one written under another collection variant of the same
+// record still counts, and uris that are not record references never match.
+// One card per event, not per uri: see the dedupe below. Ordering follows the
+// index route: ascending start instant with undated events last, saved winning
+// ties so an explicitly chosen event never hides below one the feed picked for
+// the viewer.
 export function composeFeed(
   events: VenueEvent[],
   savedUris: Iterable<string>,
   followedDids: Iterable<string>,
+  // The events friends acted on, as the activity uris resolveScopedActivity
+  // reported them. Empty for a signed-out viewer, and bounded by the activity
+  // page rather than by the viewer's whole follow graph: this reason reaches
+  // as far back as the activity log does, no further.
+  //
+  friendUris: Iterable<string> = [],
+  // Now, for the one reason that needs it. An event already over still sits
+  // in the store (the ingest horizon keeps a month of them) and still has
+  // activity against it, and whenSections files it under "Earlier" — which is
+  // the right home for a past event the viewer *saved*, or one a venue they
+  // follow put on. Those two legs are things the viewer chose. This one is
+  // not: a friend's "interested" on a show three days gone would put a card
+  // in their feed that they neither picked nor can act on.
+  nowMs?: number,
 ): FeedEvent[] {
-  const saved = savedRefKeys(savedUris)
+  const saved = refKeysOf(savedUris)
+  const friends = refKeysOf(friendUris)
   const followed = new Set(followedDids)
+  // By (did, rkey), the same guard composeSaved documents: the store can hold
+  // one record under two collection variants, and savedCandidateUris fans a
+  // bookmark out across all of them deliberately, so the candidate set comes
+  // back as two events with different URIs for one event. dedupeByUri upstream
+  // cannot see that, and every reason here matches collection-blind — so
+  // without this the feed shows the same event twice, with identical badges.
+  const seen = new Set<string>()
   const picked: Array<FeedEvent & { startMs: number }> = []
   for (const event of events) {
     const reasons: FeedReason[] = []
-    if (saved.has(refKey(event.did, event.rkey))) reasons.push('saved')
+    const ref = refKey(event.did, event.rkey)
+    if (seen.has(ref)) continue
+    if (saved.has(ref)) reasons.push('saved')
     if (followed.has(event.did)) reasons.push('following')
+    if (friends.has(ref) && unfinished(event, nowMs)) reasons.push('friends')
     if (reasons.length > 0) {
+      seen.add(ref)
       picked.push({ event, reasons, startMs: startInstantMs(event.startsAt) })
     }
   }
@@ -92,4 +104,118 @@ export function composeFeed(
     return aSaved - bSaved
   })
   return picked.map(({ event, reasons }) => ({ event, reasons }))
+}
+
+// Most records carry no endsAt, so "has it finished" has to be inferred from
+// the start — and a day is the unit the rest of the app answers in, since
+// groupByWhen buckets by calendar day and only files a *past day* under
+// "Earlier". Without this an 8pm show would drop out of the feed at 8:01,
+// while it was happening.
+const NO_END_GRACE_MS = DAY_MS
+
+// What a record's date is worth when it doesn't say where it is. Two shapes
+// reach this: a date-only value, which is how an all-day event is written and
+// which names a day rather than a moment; and a timed value with no Z and no
+// offset, which Date.parse resolves against the *server's* zone. Either way
+// the instant it denotes moves by up to a day and a half depending on the
+// venue, and nothing here knows which — whenSections does the zone-aware
+// bucketing, later and on the client.
+//
+// So the allowance covers the whole range rather than guessing a zone: two
+// days, which only ever errs toward leaving a card up a little long. It also
+// absorbs the other thing a date-only end can mean — the iCal convention
+// where an event "on the 10th" is written as ending on the 11th.
+const ZONELESS_GRACE_MS = 2 * DAY_MS
+
+// Whether a date leaves its own instant open to interpretation (see above).
+function zoneless(value: string | undefined): boolean {
+  if (value === undefined) return false
+  // A day with no time at all.
+  if (!value.includes('T')) return true
+  // A time with no zone designator. Either case of the Zulu marker, which
+  // RFC 3339 allows and Date.parse reads identically — matching only the
+  // uppercase one would hand a two-day grace to an event that said exactly
+  // when it ended.
+  return !/(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(value)
+}
+
+// Has this event not finished yet, as far as its own record says?
+//
+// Deliberately not eventTimeMs, whose createdAt fallback would read an
+// undated event as having happened when it was published and age it out.
+//
+// No `nowMs` means no opinion: the caller didn't bring a clock, so nothing is
+// filtered. That keeps composeFeed's other two legs pure, and a caller that
+// forgets the argument gets the old behaviour rather than an empty feed.
+function unfinished(event: VenueEvent, nowMs: number | undefined): boolean {
+  if (nowMs === undefined) return true
+  const ends = event.endsAt === undefined ? NaN : Date.parse(event.endsAt)
+  const end = Number.isFinite(ends) ? ends : null
+  // +Infinity when the record has no parseable start.
+  const start = startInstantMs(event.startsAt)
+  if (!Number.isFinite(start)) {
+    // Undated: nothing says it is over, so it isn't — unless it carries an
+    // end, which is then the only date there is to go on. (Without that an
+    // endsAt in the past with no startsAt would read as upcoming forever.)
+    // Allowed for the same way as everywhere else here: a date-only end names
+    // a day, and judging it at that day's UTC midnight finishes an event
+    // hours before it does in a western zone.
+    if (end === null) return true
+    return end + (zoneless(event.endsAt) ? ZONELESS_GRACE_MS : 0) >= nowMs
+  }
+  // An end that says the event lasts some time is the authority, and the
+  // grace does not apply to it: a 19:00–22:00 show said when it was over, and
+  // extending it by a day would keep the card up until the following evening.
+  //
+  // Strictly later than the start, because the equal case is not a duration:
+  // an all-day event written `'2026-10-10'`→`'2026-10-10'` parses both halves
+  // to the same midnight, and trusting that would finish it before its own
+  // day began. Same for an endsAt copied from the startsAt.
+  //
+  // An end that doesn't pin its own zone gets the allowance too, which is the
+  // other half of the same bug: a festival ending `'2026-10-12'` reads as over
+  // at Oct 12 00:00Z here, which is still the evening of the 11th on the US
+  // west coast — a day and a half before it actually finishes.
+  if (end !== null && end > start) {
+    return end + (zoneless(event.endsAt) ? ZONELESS_GRACE_MS : 0) >= nowMs
+  }
+  // Nothing usable to end on — no endsAt, the same instant as the start, or
+  // one written *before* it (which happens, and is garbage rather than an
+  // early finish, so it must not drop a show that hasn't started;
+  // latestEventMs refuses the same way). Infer from the start, allowing for a
+  // start that doesn't pin its zone either.
+  return (
+    start + (zoneless(event.startsAt) ? ZONELESS_GRACE_MS : NO_END_GRACE_MS) >=
+    nowMs
+  )
+}
+
+// What the feed says it is made of.
+//
+// Friend activity is the one leg of it that can fail by itself — the Bluesky
+// follow walk is a third-party appview call, and the other two legs are the
+// viewer's own PDS records — and when it does, every friend-sourced event
+// drops out. Taking the whole feed down for that would be wrong: saved
+// events and followed venues are still there and still correct. But leaving
+// the line above claiming friend activity would be a feed quietly narrowed
+// and presented as healthy, which is the failure VEN-869 refused for the
+// activity column.
+//
+// Here rather than only in that column, because the column is `hidden
+// lg:block`: a viewer on a phone never sees its degraded panel, so this line
+// is the only place the narrowing is visible to them at all.
+export function feedScopeNote(friendsDegraded: boolean): string {
+  return friendsDegraded
+    ? 'Events you saved and venues you follow. Friend activity couldn’t be loaded right now.'
+    : 'Events you saved, venues you follow, and what your friends are up to.'
+}
+
+// How to fill an empty feed. Off the same flag as the note above, and for the
+// reason that flag exists: promising that friends' events "show up here too"
+// under a line that just said friend activity couldn't be loaded retracts
+// itself, and below `lg` those two sentences are the entire page.
+export function feedEmptyHint(friendsDegraded: boolean): string {
+  return friendsDegraded
+    ? ''
+    : ' — events your Bluesky friends are going to show up here too'
 }

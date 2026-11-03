@@ -1,9 +1,10 @@
 import {
   eventCollections,
   parseAtUri,
+  refKey,
+  refKeysOf,
   startInstantMs,
 } from '#/lib/events/parse'
-import { refKey, savedRefKeys } from './feed'
 import type { VenueEvent } from '#/lib/events/types'
 
 export type SavedList = {
@@ -62,7 +63,7 @@ export function composeSaved(
   // written against another collection variant of the same record still
   // addresses the stored event, and refusing it here would hide an event the
   // For You feed happily shows.
-  const saved = savedRefKeys(savedUris)
+  const saved = refKeysOf(savedUris)
   // By (did, rkey), not by uri: savedCandidateUris fans each bookmark out
   // across every ingested collection, so a record the store holds under two
   // of them comes back as two events with different URIs — one saved event,

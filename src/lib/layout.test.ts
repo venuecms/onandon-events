@@ -1,0 +1,238 @@
+import { relative } from 'node:path'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+import { EVENT_GRID } from './layout'
+import {
+  SRC,
+  classNameOf,
+  eachNode,
+  parse,
+  sourceFiles,
+  resolvedClasses,
+} from '#/test/source-scan'
+
+// How wide a row of event cards gets is a product decision, not a detail of
+// whichever component renders the grid: scazan asked for three across rather
+// than four (VEN-1018), because the row width is the only thing that decides
+// a card's size — inside the root's 1400px container four tracks are 323px
+// wide and three are 437px. The number is only ever visible as a Tailwind
+// class, so this file is what records it.
+const WIDEST_ROW = 3
+
+// Every way a class can set how many columns a grid has: the utility, and
+// the arbitrary property that writes the CSS out longhand.
+const COLUMNS = /grid-cols-|\[grid-template-columns:/
+
+// Where each variant starts applying, in CSS pixels, so the ladder can be
+// read in order. Deliberately a lookup with no fallback: a prefix that isn't
+// here (`max-lg:`, `dark:`, a stacked `xl:portrait:`) means the ladder can no
+// longer be read by sorting min-widths, and silently guessing a position for
+// it is how a `max-xl:grid-cols-4` would sit in the class string with every
+// assertion still green. `columnLadder` throws on one instead.
+const BREAKPOINTS = new Map([
+  ['', 0],
+  ['sm:', 640],
+  ['md:', 768],
+  ['lg:', 1024],
+  ['xl:', 1280],
+  ['2xl:', 1536],
+])
+
+/**
+ * A class split into its variant prefix and the utility itself, at the last
+ * colon that isn't inside brackets — `xl:[grid-template-columns:repeat(4,…)]`
+ * carries a colon in its own value, and cutting at that one would leave the
+ * whole arbitrary property looking like an unprefixed utility.
+ */
+function splitVariants(token: string): { prefix: string; utility: string } {
+  let depth = 0
+  let cut = -1
+  for (let i = 0; i < token.length; i += 1) {
+    const char = token[i]
+    if (char === '[' || char === '(') depth += 1
+    else if (char === ']' || char === ')') depth -= 1
+    else if (char === ':' && depth === 0) cut = i
+  }
+  return { prefix: token.slice(0, cut + 1), utility: token.slice(cut + 1) }
+}
+
+/**
+ * Every column count the class string steps through, smallest viewport
+ * first. Read per whitespace-delimited class and split at the last variant
+ * colon rather than matched with a prefix pattern: `min-[1700px]:grid-cols-4`
+ * and `xl:dark:grid-cols-4` are both four columns on a wide screen, and a
+ * `(?:\w+:)?` prefix sees neither.
+ *
+ * Anything that sets a column count and can't be placed is thrown on, never
+ * skipped. A class the ladder silently ignores is four columns again with
+ * every assertion below still green — `xl:grid-cols-4!`,
+ * `xl:grid-cols-[repeat(4,minmax(0,1fr))]` and the same track list written
+ * as `xl:[grid-template-columns:…]` are the ones that do it.
+ */
+function columnLadder(classes: string): Array<{ from: number; cols: number }> {
+  const steps: Array<{ from: number; cols: number }> = []
+  for (const token of classes.split(/\s+/).filter(Boolean)) {
+    const { prefix, utility: written } = splitVariants(token)
+    // `!` either end is Tailwind's important modifier, v4's and v3's — it
+    // changes the cascade, not the column count.
+    const utility = written.replace(/^!/, '').replace(/!$/, '')
+    // The property as well as the utility: an arbitrary
+    // `[grid-template-columns:…]` sets the same thing by another name, and a
+    // gate that only knew `grid-cols-` would walk past four columns.
+    if (!COLUMNS.test(utility)) continue
+    const count = /^grid-cols-(\d+)$/.exec(utility)
+    if (!count) {
+      throw new Error(
+        `unreadable column count "${token}" in "${classes}" — ` +
+          'an arbitrary track list says nothing about how many cards a row holds',
+      )
+    }
+    const from = BREAKPOINTS.get(prefix)
+    if (from === undefined) {
+      throw new Error(
+        `unreadable breakpoint "${prefix}" in "${classes}" — ` +
+          'teach BREAKPOINTS where it starts, or say the width another way',
+      )
+    }
+    steps.push({ from, cols: Number(count[1]) })
+  }
+  return steps.sort((a, b) => a.from - b.from)
+}
+
+// What a card is called where it is rendered. A grid of these is a row of
+// events; any other grid is somebody else's layout.
+const CARDS = new Set(['EventCard', 'CardBody'])
+
+function tagName(element: ts.JsxOpeningElement | ts.JsxSelfClosingElement) {
+  return element.tagName.getText()
+}
+
+/**
+ * Whether a card is rendered anywhere beneath this element.
+ *
+ * Opening tags only. A self-closing element has no children at all, and its
+ * `parent` is whatever contains it — walking that would hand it every card
+ * its *siblings* render, so `<CalendarStrip className="grid grid-cols-7" />`
+ * standing next to a card list would read as a grid of events.
+ */
+function holdsCard(element: ts.Node): element is ts.JsxOpeningElement {
+  if (!ts.isJsxOpeningElement(element)) return false
+  if (CARDS.has(tagName(element))) return false
+  let found = false
+  // From the JsxElement, so the children are in the walk — an opening tag's
+  // own subtree is just its attributes.
+  eachNode(element.parent, (node) => {
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      CARDS.has(tagName(node))
+    ) {
+      found = true
+    }
+  })
+  return found
+}
+
+describe('the event grid', () => {
+  it('tops out at three cards per row', () => {
+    const ladder = columnLadder(EVENT_GRID)
+    expect(ladder.length).toBeGreaterThan(0)
+    expect(Math.max(...ladder.map((step) => step.cols))).toBe(WIDEST_ROW)
+  })
+
+  it('is three on the widest screen, not on the way to something else', () => {
+    // Not implied by the cap above: `lg:grid-cols-3 xl:grid-cols-2` never
+    // exceeds three and still leaves a desktop with two. The last step of
+    // the ladder is what a desktop actually gets.
+    const ladder = columnLadder(EVENT_GRID)
+    expect(ladder.at(-1)?.cols).toBe(WIDEST_ROW)
+  })
+
+  it('reads a ladder in any order, and refuses one it cannot place', () => {
+    // The guards above are only worth what the parse is, and the parse is
+    // the half a reviewer can't see by reading the class string.
+    expect(columnLadder('grid xl:grid-cols-4 gap-5 sm:grid-cols-2')).toEqual([
+      { from: 640, cols: 2 },
+      { from: 1280, cols: 4 },
+    ])
+    expect(columnLadder('grid-cols-1 lg:grid-cols-3')).toEqual([
+      { from: 0, cols: 1 },
+      { from: 1024, cols: 3 },
+    ])
+    // A colon inside an arbitrary value is not a variant separator.
+    expect(splitVariants('xl:[grid-template-columns:repeat(4,1fr)]')).toEqual({
+      prefix: 'xl:',
+      utility: '[grid-template-columns:repeat(4,1fr)]',
+    })
+    for (const unreadable of [
+      'min-[1700px]:grid-cols-4',
+      'max-xl:grid-cols-4',
+      'xl:dark:grid-cols-4',
+    ]) {
+      expect(() => columnLadder(unreadable)).toThrow(/unreadable breakpoint/)
+    }
+    // An important modifier is still a column count, so it is read rather
+    // than refused — and then the cap above is what catches it.
+    for (const important of ['xl:grid-cols-4!', 'xl:!grid-cols-4']) {
+      expect(columnLadder(important)).toEqual([{ from: 1280, cols: 4 }])
+    }
+    for (const unreadable of [
+      'xl:grid-cols-[repeat(4,minmax(0,1fr))]',
+      'xl:[grid-template-columns:repeat(4,minmax(0,1fr))]',
+      'lg:grid-cols-subgrid',
+    ]) {
+      expect(() => columnLadder(unreadable)).toThrow(/unreadable column count/)
+    }
+  })
+
+  it('is the only row width any event-card list declares', () => {
+    // EVENT_GRID exists because two copies of a grid class drift: a card
+    // list writing its own `grid-cols-*` would keep the old width while this
+    // one moved, and nothing about editing the constant would say so. The
+    // existing skeletons are already held to the constant itself
+    // (src/components/skeletons.test.tsx); this is about a *new* list.
+    //
+    // Scoped to the elements that actually hold cards, not to the modules
+    // that mention them: a form's two-column layout or a seven-column
+    // calendar is not a row of events, and a file-wide ban would fail one of
+    // those for a reason its author can do nothing with. An element counts
+    // if a card is somewhere beneath it, which is what a grid of cards looks
+    // like through the parser whether the children are written out or mapped.
+    //
+    // Any ancestor of a card, not only the row itself: a column count on the
+    // frame around the feed decides how wide the tracks inside it are just
+    // as surely (LANDING_COLUMNS is one). Those live in #/lib/layout too, so
+    // a new frame written inline here is told where it belongs rather than
+    // failing for nothing.
+    //
+    // Classes are resolved through a local `const`, so a competing width
+    // parked in a variable reads the same as one written inline. An imported
+    // constant deliberately resolves to nothing: layout.ts is the blessed
+    // source, and lending its values here would report its own users.
+    const grids: string[] = []
+    const offenders: string[] = []
+    for (const path of sourceFiles()) {
+      const source = parse(path)
+      eachNode(source, (node) => {
+        if (!holdsCard(node)) return
+        grids.push(relative(SRC, path))
+        const className = classNameOf(node)
+        if (!className) return
+        for (const value of resolvedClasses(source, className)) {
+          if (value.split(/\s+/).some((token) => COLUMNS.test(token))) {
+            offenders.push(`${relative(SRC, path)}: ${value}`)
+          }
+        }
+      })
+    }
+    expect(offenders).toEqual([])
+    // And that it found the grids at all. A scan keyed on component names
+    // passes vacuously the day the card is renamed — which is exactly the
+    // kind of day someone also moves a column count.
+    expect([...new Set(grids)]).toEqual(
+      expect.arrayContaining([
+        'components/event-sections.tsx',
+        'components/skeletons.tsx',
+      ]),
+    )
+  })
+})

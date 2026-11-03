@@ -9,9 +9,14 @@ const SRC = resolve(__dirname, '..')
 // VEN-1015 renamed the product from atoll.events to Venue Events. The rename
 // is only done if it reached every surface a viewer can read, and those are
 // scattered: the header, the document title, the footer, the onboarding
-// heading, the consent screen their PDS renders from our OAuth metadata, and
-// the calendar file their calendar program imports. A screenshot of the
-// header proves one of six.
+// heading, the consent screen their PDS renders from our OAuth metadata, the
+// calendar file their calendar program imports, the install dialog and home
+// screen label, and the Saved page's account of what the index holds. A
+// screenshot of the header proves one of eight.
+//
+// Treat `SURFACES` below as the count, not this sentence — the list is
+// executable and this is prose, and the Saved page is here because the prose
+// was the half that drifted.
 //
 // So the invariant here is structural rather than visual: the name is
 // written once, in brand.ts, and every surface reads it from there. A new
@@ -153,8 +158,11 @@ const SURFACES = [
   // home screen icon.
   'lib/pwa/manifest.ts',
   // The eighth. The Saved page names the product in three sentences about
-  // what the index does and does not hold — copy that arrived with VEN-1000
-  // and that the rename reached only once this list did.
+  // what the index does and does not hold — copy that arrived with VEN-1000,
+  // on a branch cut before the rename existed, so no PR's test run ever saw
+  // the two together. What caught it was the `\batoll\b` scan once both were
+  // in `dev`; it is listed here so the page is held to reading the shared
+  // name from now on, which is the weaker of the two guarantees.
   'routes/saved.tsx',
 ]
 

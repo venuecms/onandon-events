@@ -26,7 +26,11 @@ export function EventWhen({
   return (
     <p
       className={cn(
-        'font-medium uppercase tracking-[0.08em] text-foreground/70',
+        // 400 and 0.02em, not 500 and 0.08em: the frames set this line in
+        // AUTHENTIC Sans 90 with Figma letterSpacing 2 — a percentage of the
+        // size, so 0.2px on the 10px step. The first pass read the tracking
+        // off the render and came out 4x wide.
+        'font-normal uppercase tracking-[0.02em] text-foreground/70',
         className,
       )}
     >

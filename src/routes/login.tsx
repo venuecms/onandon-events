@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { PanelSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
+import { track } from '#/lib/analytics/client'
 import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/functions'
 import { isLoginErrorCode, LOGIN_ERROR_MESSAGES } from '#/lib/auth/login-errors'
 import { sanitizeReturnTo } from '#/lib/auth/return-to'
@@ -88,6 +89,13 @@ function Login() {
     submitEvent.preventDefault()
     startFreshAttempt()
     setSubmitting(true)
+    // Before the round trip, not after: a successful start navigates away to
+    // the viewer's PDS via `window.location.href`, and a capture request
+    // fired in the same tick as a full-page navigation is the one most
+    // likely to be cancelled before it leaves. The handle is never sent —
+    // it identifies the person signing in, which is the whole thing
+    // cookieless tracking is for.
+    track('sign in started', {})
     try {
       const result = await startAtprotoLogin({ data: { handle, returnTo } })
       if (result.ok) {

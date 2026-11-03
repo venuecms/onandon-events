@@ -76,7 +76,10 @@ function sendableCoords(l: EventLocation): Coords | null {
 // coordinate but not always from the same geocoder — c-base in Berlin
 // publishes two spellings metres apart — and that is agreement, not a
 // contradiction.
-const SPOT_TOLERANCE_KM = 0.01
+// Exported because the locator map asks the same question of the same
+// records (VEN-1012): two address lines a few metres apart are one place,
+// and drawing a map of each is the same picture twice.
+export const SPOT_TOLERANCE_KM = 0.01
 
 // How many *distinct* spellings of one place this will consider.
 // `locations[]` comes off a record published by any repo on the network and

@@ -7,6 +7,7 @@ import {
   isEventSaved,
   isVenueFollowed,
   listFollowedDids,
+  listSavedBookmarks,
   listSavedUris,
   saveEvent,
   setVenueFollowed,
@@ -278,6 +279,46 @@ describe('unsaveEvent', () => {
     })
     await unsaveEvent(session, VENUE_DID, 'missing')
     expect(session.ops).toEqual([])
+  })
+})
+
+describe('listSavedBookmarks', () => {
+  it('reports a walk that reached the end of the collection', async () => {
+    const session = fakeSession({
+      [BOOKMARK_COLLECTION]: [[bookmark('r1', EVENT_URI)]],
+    })
+    expect(await listSavedBookmarks(session)).toEqual({
+      subjects: [EVENT_URI],
+      complete: true,
+    })
+  })
+
+  it('reports a walk that stopped at the page cap', async () => {
+    // The Saved page says "every event you've saved" and counts the bookmarks
+    // it could not resolve. Past the cap both claims are about a prefix, and
+    // an event missing from the list is missing from the count too — so the
+    // page would be confidently wrong rather than visibly short.
+    const pages = Array.from({ length: 60 }, (_, i) => [
+      bookmark(
+        `r${i}`,
+        `at://did:plc:venue/community.lexicon.calendar.event/e${i}`,
+      ),
+    ])
+    const { subjects, complete } = await listSavedBookmarks(
+      fakeSession({ [BOOKMARK_COLLECTION]: pages }),
+    )
+    expect(complete).toBe(false)
+    // Exactly the cap's worth, not the whole collection.
+    expect(subjects).toHaveLength(50)
+  })
+
+  it('is complete for a viewer with no bookmarks at all', async () => {
+    // An empty first page ends the walk, and "nothing saved" has to be
+    // distinguishable from "could not read it all".
+    expect(await listSavedBookmarks(fakeSession())).toEqual({
+      subjects: [],
+      complete: true,
+    })
   })
 })
 

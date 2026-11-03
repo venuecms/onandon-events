@@ -9,9 +9,10 @@ import { BOTTOM_NAV } from '#/lib/nav/items'
 const ITEM_CLASS =
   'flex flex-col items-center gap-1 pb-1 pt-2 text-[10px] font-medium text-muted-foreground transition hover:text-foreground data-[status=active]:text-foreground'
 
-// Mobile/tablet bottom tab bar: For You · Activity · Search · Map (VEN-990).
-// It is the whole nav below lg — the header's tab row hides there — so every
-// tab points at a live route and nothing is a placeholder.
+// Mobile/tablet bottom tab bar: For You · Activity · Saved · Map · Search
+// (VEN-990, Saved added and Search moved to the end by VEN-1000). It is the
+// whole nav below lg — the header's tab row hides there — so every tab points
+// at a live route and nothing is a placeholder.
 //
 // `to="/"` needs no exact match: the router's prefix test requires the next
 // character to be '/', so the root path only lights up on the root.

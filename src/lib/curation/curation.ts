@@ -15,10 +15,16 @@ const MAX_PAGES = 50
 // Walk every page of one of the viewer's collections, yielding each record's
 // (rkey, subject). Records whose subject isn't a string are skipped — another
 // app's shape — but a matching subject always wins regardless of other fields.
+//
+// Returns whether the walk actually reached the end: false means it stopped at
+// the page cap with records still unread, so the caller holds a prefix rather
+// than the collection. Every caller that only asks "is X in here" can ignore
+// it, which is why it is a return value and not another yielded shape; a
+// caller that reports on the collection as a whole must not.
 async function* subjectEntries(
   session: AtprotoSession,
   collection: string,
-): AsyncGenerator<{ rkey: string; subject: string }> {
+): AsyncGenerator<{ rkey: string; subject: string }, boolean> {
   let cursor: string | undefined
   for (let page = 0; page < MAX_PAGES; page++) {
     const res = await session.listRecords({
@@ -34,8 +40,9 @@ async function* subjectEntries(
       yield { rkey, subject }
     }
     cursor = res.cursor
-    if (!cursor || res.records.length === 0) break
+    if (!cursor || res.records.length === 0) return true
   }
+  return false
 }
 
 // Rkeys of every record whose subject the matcher accepts, collected before
@@ -201,15 +208,26 @@ export async function followVenues(
   )
 }
 
+export type SubjectList = {
+  subjects: string[]
+  /** False when the page cap stopped the walk short of the collection's end. */
+  complete: boolean
+}
+
+// Driven by hand rather than with `for await`, which discards a generator's
+// return value — and that value is the whole point here.
 async function listSubjects(
   session: AtprotoSession,
   collection: string,
-): Promise<string[]> {
+): Promise<SubjectList> {
   const subjects: string[] = []
-  for await (const entry of subjectEntries(session, collection)) {
-    subjects.push(entry.subject)
+  const walk = subjectEntries(session, collection)
+  let step = await walk.next()
+  while (!step.done) {
+    subjects.push(step.value.subject)
+    step = await walk.next()
   }
-  return subjects
+  return { subjects, complete: step.value }
 }
 
 // The viewer's saved subjects may include bookmarks to non-event URIs written
@@ -218,11 +236,22 @@ async function listSubjects(
 export async function listSavedUris(
   session: AtprotoSession,
 ): Promise<string[]> {
+  return (await listSubjects(session, BOOKMARK_COLLECTION)).subjects
+}
+
+// The same walk, for the one caller that reports on the collection rather than
+// looking things up in it. The Saved page says "every event you've saved" and
+// counts the bookmarks it could not resolve, and both claims are false on a
+// prefix — past the cap a saved event is missing from the list *and* from the
+// count, so the page would be confidently wrong rather than visibly short.
+export async function listSavedBookmarks(
+  session: AtprotoSession,
+): Promise<SubjectList> {
   return listSubjects(session, BOOKMARK_COLLECTION)
 }
 
 export async function listFollowedDids(
   session: AtprotoSession,
 ): Promise<string[]> {
-  return listSubjects(session, FOLLOW_COLLECTION)
+  return (await listSubjects(session, FOLLOW_COLLECTION)).subjects
 }

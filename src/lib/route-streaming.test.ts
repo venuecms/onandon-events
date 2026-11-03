@@ -84,7 +84,16 @@ describe('routes stream their page body instead of blocking the document', () =>
   // The four reads that used to sit in front of a whole SSR response. Named
   // rather than derived, because the rule has real exceptions below and a
   // blanket ban would just be commented out by the next route that needs one.
-  const STREAMING = ['index.tsx', 'events.index.tsx', 'activity.tsx', 'map.tsx']
+  const STREAMING = [
+    'index.tsx',
+    'events.index.tsx',
+    'activity.tsx',
+    'map.tsx',
+    // Added with the page itself (VEN-1000) rather than retrofitted: its read
+    // is a walk of the viewer's whole bookmark collection on their PDS, which
+    // is exactly the kind of read this rule exists to keep off first byte.
+    'saved.tsx',
+  ]
 
   it.each(STREAMING)('%s primes its query without awaiting it', (name) => {
     const loader = loaderBody(source(name))

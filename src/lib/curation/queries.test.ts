@@ -1,15 +1,24 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { activityQuery } from '#/lib/activity/queries'
-import { forYouQuery, invalidateCuratedFeeds } from './queries'
+import { forYouQuery, invalidateCuratedFeeds, savedQuery } from './queries'
 import type { ActivityPayload } from '#/lib/activity/types'
-import type { ForYouPayload } from './functions'
+import type { ForYouPayload, SavedPayload } from './functions'
 
 const VIEWER = 'did:plc:alice'
 
 const payload: ForYouPayload = {
   feed: { signedIn: true, did: VIEWER, items: [], degraded: false },
   activity: { signedIn: true, items: [], degraded: false },
+}
+
+const saved: SavedPayload = {
+  signedIn: true,
+  did: VIEWER,
+  items: [],
+  unavailable: 0,
+  complete: true,
+  degraded: false,
 }
 
 // The query react-query hands the staleTime resolver, taken off the real
@@ -27,6 +36,22 @@ function staleTimeFor(
     throw new Error('expected a per-entry resolver')
   }
   return staleTime({ state: { data } } as Parameters<StaleTimeFn>[0])
+}
+
+type SavedStaleTimeFn = Extract<
+  ReturnType<typeof savedQuery>['staleTime'],
+  (...args: never) => unknown
+>
+
+function savedStaleTimeFor(
+  data: SavedPayload | undefined,
+  viewerDid: string | null = VIEWER,
+): ReturnType<SavedStaleTimeFn> {
+  const { staleTime } = savedQuery(viewerDid)
+  if (typeof staleTime !== 'function') {
+    throw new Error('expected a per-entry resolver')
+  }
+  return staleTime({ state: { data } } as Parameters<SavedStaleTimeFn>[0])
 }
 
 describe('forYouQuery', () => {
@@ -117,7 +142,78 @@ describe('forYouQuery', () => {
   })
 })
 
+// VEN-1000. The Saved page's own entry rather than a selector over For You's:
+// the two reads answer different questions at very different prices — this one
+// is a bookmark walk plus a point read, where For You adds a Bluesky follow
+// walk and two appview fetches for the column beside it.
+describe('savedQuery', () => {
+  it('keys the entry by the viewer, like the feed it sits beside', () => {
+    // These are one account's bookmarks; an entry that outlived a logout in
+    // the same tab would hand the next person the previous one's saved list.
+    expect(savedQuery(VIEWER).queryKey).toEqual(['saved', VIEWER])
+    expect(savedQuery('did:plc:bob').queryKey).not.toEqual(
+      savedQuery(VIEWER).queryKey,
+    )
+    expect(savedQuery(null).queryKey).toEqual(['saved', ''])
+  })
+
+  it('shares no prefix with the feeds it is invalidated beside', () => {
+    // invalidateCuratedFeeds walks prefixes: an entry nested under another
+    // feed's key would be cancelled and re-read whenever that one was.
+    expect(savedQuery(VIEWER).queryKey[0]).not.toBe(
+      forYouQuery(VIEWER).queryKey[0],
+    )
+    expect(savedQuery(VIEWER).queryKey[0]).not.toBe(
+      activityQuery(VIEWER).queryKey[0],
+    )
+  })
+
+  it('holds a healthy answer, so a hover and the click after it are one read', () => {
+    expect(savedStaleTimeFor(saved)).toBeGreaterThan(0)
+  })
+
+  it('never holds on to a degraded answer', () => {
+    // The page renders a "couldn't be loaded" panel whose only retry is a
+    // refresh, so the entry has to stay re-readable.
+    expect(savedStaleTimeFor({ ...saved, degraded: true })).toBe(0)
+    expect(savedStaleTimeFor(undefined)).toBe(0)
+  })
+
+  it('never holds on to an answer that disagrees about who is looking', () => {
+    // A degraded session restore answers signed-out under a signed-in key —
+    // the sign-in prompt behind a header that says they are signed in, which
+    // the root loader (staleTime Infinity) never changes the key to escape.
+    expect(
+      savedStaleTimeFor({ ...saved, signedIn: false, did: undefined }),
+    ).toBe(0)
+    // And an account switched in another tab: same cookie jar, so this read
+    // answers for whoever signed in last. Under the stale key that is one
+    // person's saved list — and their calendar subscription URL, which is
+    // built from this DID — under the other's handle.
+    expect(savedStaleTimeFor({ ...saved, did: 'did:plc:bob' })).toBe(0)
+  })
+
+  it('never re-reads on window focus', () => {
+    // A tab parked here would otherwise re-walk the viewer's whole bookmark
+    // collection on their PDS every time they came back to it.
+    expect(savedQuery(VIEWER).refetchOnWindowFocus).toBe(false)
+  })
+})
+
 describe('invalidateCuratedFeeds', () => {
+  it('reaches the saved list, which is exactly what a save changes', () => {
+    // The most direct case of all: unsaving an event from its page and then
+    // opening Saved would otherwise show it still listed for the rest of the
+    // window, with nothing left to correct it — refetchOnWindowFocus is off
+    // on all three of these entries.
+    const client = new QueryClient()
+    const { queryKey } = savedQuery(VIEWER)
+    client.setQueryData(queryKey, saved)
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false)
+    invalidateCuratedFeeds(client)
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true)
+  })
+
   it('reaches both feeds, since both are composed of the viewer saves and follows', () => {
     // Read-your-writes across a navigation. The activity feed is included
     // because resolveScopedActivity scopes it by the viewer's followed venue

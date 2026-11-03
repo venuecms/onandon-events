@@ -371,6 +371,17 @@ describe('the header nav', () => {
     }
   })
 
+  it('has no placeholder tabs left in it', () => {
+    // Saved was a muted `<span title="Coming soon">` rendered from a list
+    // beside the model — unreachable, and invisible to every assertion in
+    // nav/items.test.ts. VEN-1000 gave it a route, so the escape hatch for
+    // "a tab that isn't a link yet" goes with it: the next one would be added
+    // the same way and nothing would catch it.
+    const source = read('components', 'site-header.tsx')
+    expect(source).not.toContain('UPCOMING_TABS')
+    expect(source).not.toContain('Coming soon')
+  })
+
   it('still sends the bottom nav and the search alias to the filtered feed', () => {
     // Two paths that used to point at `/` for the All Events feed; pointing
     // them at For You would strand the filters each one carries. The bottom

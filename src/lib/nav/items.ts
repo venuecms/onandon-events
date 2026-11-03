@@ -1,6 +1,6 @@
 import {
   BellIcon,
-  CalendarDaysIcon,
+  BookmarkIcon,
   MapIcon,
   SearchIcon,
   SparklesIcon,
@@ -12,7 +12,7 @@ import type { LucideIcon } from 'lucide-react'
 //
 // Paths stay a literal union so `to` keeps checking against the generated
 // route tree instead of widening to string.
-export type NavPath = '/' | '/events' | '/map' | '/activity'
+export type NavPath = '/' | '/events' | '/map' | '/activity' | '/saved'
 
 /** Routes that read the shared event filter params. */
 export const SEARCH_AWARE_PATHS = ['/events', '/map'] as const
@@ -63,12 +63,32 @@ function destination<T extends NavPath>(
   }
 }
 
+// Order is the claim this row makes about the app: the viewer's own pages
+// first, then the way into everything else.
+//
+// The bottom bar has a tab this row doesn't (Activity, which lives in a column
+// beside For You from lg up), so the two can never be the same list — but the
+// destinations they share have to appear in the same order, or crossing the
+// breakpoint silently swaps two tabs under the viewer's thumb. That is the
+// invariant, and items.test.ts asserts it rather than leaving it to whoever
+// edits one row next.
+//
+// "Search" rather than "All Events" (VEN-1000) — that page is a search box,
+// five facet pickers and their results, and the bottom bar has called it
+// Search since VEN-990, so the header was the row disagreeing. Being a search
+// page is also why it goes last: it is where you go to look for something,
+// not one of the places you keep.
+//
+// `exact` on it for the same reason the phone's copy has it: /events/$did/$rkey
+// is nested under this path, and a tab reading "Search" lit while the viewer
+// is reading one event is simply wrong about where they are.
 export const HEADER_NAV = [
   // For You leads: it is the landing page, so the first tab is also where the
   // brand word goes (VEN-975).
   destination('/', 'For You', SparklesIcon),
-  destination('/events', 'All Events', CalendarDaysIcon),
+  destination('/saved', 'Saved', BookmarkIcon),
   destination('/map', 'Map', MapIcon),
+  destination('/events', 'Search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>
 
 // VEN-990: four real destinations, no placeholders. Connections and Add Event
@@ -86,9 +106,17 @@ export const HEADER_NAV = [
 // so Map→listing has to stay a lateral switch rather than a reset — and the
 // listing renders its own Clear button whenever params are set, at every
 // width, which is the one-tap way back to everything.
+//
+// Saved joined it with VEN-1000, and had to: this bar is the whole nav below
+// lg, so a Saved tab that existed only in the header would be unreachable on
+// a phone. Search moved to the end at the same time, so the destinations this
+// row shares with the header appear in the header's order — the model exists
+// so the two rows cannot disagree about the listing's name, and which tab sits
+// where is the same kind of claim.
 export const BOTTOM_NAV = [
   destination('/', 'For You', SparklesIcon),
   destination('/activity', 'Activity', BellIcon),
-  destination('/events', 'Search', SearchIcon, { exact: true }),
+  destination('/saved', 'Saved', BookmarkIcon),
   destination('/map', 'Map', MapIcon),
+  destination('/events', 'Search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>

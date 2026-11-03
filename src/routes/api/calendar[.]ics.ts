@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { BRAND_SLUG } from '#/lib/brand'
 import { buildCalendar, selectSavedEvents } from '#/lib/calendar/ics'
 import { BOOKMARK_COLLECTION } from '#/lib/curation/types'
 import { listAllRecords, resolvePds, timedFetch } from '#/lib/events/backfill'
@@ -47,7 +48,7 @@ export const Route = createFileRoute('/api/calendar.ics')({
         return new Response(body, {
           headers: {
             'content-type': 'text/calendar; charset=utf-8',
-            'content-disposition': 'inline; filename="atoll-saved.ics"',
+            'content-disposition': `inline; filename="${BRAND_SLUG}-saved.ics"`,
             'cache-control': 'public, max-age=300',
           },
         })

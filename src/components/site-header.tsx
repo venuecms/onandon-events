@@ -7,12 +7,14 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '#/components/ui/popover'
+import { VenueMark } from '#/components/venue-mark'
 import {
   accountDisplayName,
   accountInitial,
   accountLabel,
 } from '#/lib/auth/display'
 import { logout } from '#/lib/auth/functions'
+import { BRAND_NAME } from '#/lib/brand'
 import { toEventFilters } from '#/lib/events/filter'
 import { HEADER_NAV } from '#/lib/nav/items'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
@@ -143,11 +145,19 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-8 px-4 sm:px-6">
+        {/* Mark then wordmark, as one link home (VEN-1015). The mark is
+            `shrink-0` because the row is a flex container and a phone has
+            nothing to spare: left to itself the rings would squash into an
+            ellipse before the words gave up a pixel. The words stay
+            breakable — "Venue Events" has a space to wrap at, and the fixed
+            bottom bar below lg is measured against whatever the widest
+            unbreakable run on the page is (VEN-990). */}
         <Link
           to="/"
-          className="font-display text-lg font-bold tracking-tight text-foreground"
+          className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-foreground"
         >
-          atoll.events
+          <VenueMark className="size-6 shrink-0" />
+          {BRAND_NAME}
         </Link>
         {/* Below lg the bottom tab bar is the nav, so this row hides rather
             than competing with it for a phone's width (VEN-990). The two rows

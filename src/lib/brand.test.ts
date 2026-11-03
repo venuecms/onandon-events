@@ -1,0 +1,146 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+import { BRAND_NAME, BRAND_SLUG } from '#/lib/brand'
+
+const SRC = resolve(__dirname, '..')
+
+// VEN-1015 renamed the product from atoll.events to Venue Events. The rename
+// is only done if it reached every surface a viewer can read, and those are
+// scattered: the header, the document title, the footer, the onboarding
+// heading, the consent screen their PDS renders from our OAuth metadata, and
+// the calendar file their calendar program imports. A screenshot of the
+// header proves one of six.
+//
+// So the invariant here is structural rather than visual: the name is
+// written once, in brand.ts, and every surface reads it from there. A new
+// surface that hardcodes the words still passes the "no old name" scan but
+// fails the single-spelling one, which is the drift worth catching — two
+// spellings of a product name diverge silently and only a human eye notices.
+//
+// Read through the TypeScript parser rather than over the raw text: both
+// names are discussed at length in the comments that explain this very
+// decision, and a text scan counts those as occurrences. What can reach a
+// viewer is a literal, so literals are what gets scanned.
+
+/** Every shipped `.ts`/`.tsx` under src — the test files are not surfaces. */
+function sourceFiles(): string[] {
+  const out: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name))
+        out.push(path)
+    }
+  }
+  walk(SRC)
+  return out
+}
+
+/**
+ * The text of every string, template chunk and run of JSX prose in a file.
+ * Template chunks count separately, which is what we want: an interpolation
+ * can only ever be shorter than the name, so no literal is split across one.
+ */
+function literals(path: string): string[] {
+  const source = ts.createSourceFile(
+    path,
+    readFileSync(path, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+    path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  )
+  const out: string[] = []
+  const walk = (node: ts.Node) => {
+    if (
+      ts.isStringLiteralLike(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isJsxText(node)
+    ) {
+      out.push(node.text)
+    }
+    ts.forEachChild(node, walk)
+  }
+  walk(source)
+  return out
+}
+
+function spelling(pattern: RegExp): string[] {
+  return sourceFiles()
+    .filter((path) => literals(path).some((text) => pattern.test(text)))
+    .map((path) => relative(SRC, path).split('\\').join('/'))
+    .sort()
+}
+
+// The old name survives as an identifier in these five files and nowhere
+// else. Each is a key something outside this repo already holds, so
+// rewriting it renames nothing and breaks what points at it:
+//
+//  - the iCalendar UID host, which is how a viewer's calendar program files
+//    a saved event; re-keying it turns the next export of a show they
+//    already have into a duplicate rather than an update (ics.test.ts pins
+//    it from the other side),
+//  - two lexicon NSIDs, which name records already written to viewers' own
+//    repos,
+//  - two sets of localStorage keys, holding onboarding state and interests
+//    on devices we will never see again.
+//
+// Deliberately a whole-word scan rather than `atoll.events`: the review that
+// followed this rename found `atoll-saved.ics` in a Content-Disposition
+// header, which the narrower pattern walked straight past. `\b` still spares
+// `atoll_sid` and `__atoll_venue_label_memo__`, where the underscore is a
+// word character — both are internal keys with no viewer-readable surface.
+const IDENTIFIERS_ONLY = [
+  'lib/calendar/ics.ts',
+  'lib/curation/types.ts',
+  'lib/onboarding/first-run.ts',
+  'lib/venues/types.ts',
+  'routes/index.tsx',
+]
+
+// Any capitalisation of the name that a hardcode would plausibly carry.
+// Not a case-insensitive match: the two words also occur as ordinary prose
+// — `lib/venues/functions.ts` throws "invalid venue events request" — and a
+// guard that cannot tell a sentence from a brand gets an allowlist entry
+// that hides the next real one. A capital V is the signal; everything after
+// it is forgiving, so "Venue events" and "VENUE EVENTS" are still caught.
+const SECOND_SPELLING = /\b(?:Venue|VENUE) +(?:Events|events|EVENTS)\b/
+
+// Where the name is allowed to reach a viewer. Each must read it from
+// brand.ts rather than spell it, which is what makes the scan above cover
+// them.
+const SURFACES = [
+  'components/site-header.tsx',
+  'routes/__root.tsx',
+  'routes/welcome.tsx',
+  'routes/api/calendar[.]ics.ts',
+  'lib/auth/client-metadata.ts',
+  'lib/calendar/ics.ts',
+]
+
+describe('product name', () => {
+  it('is spelled in exactly one place', () => {
+    expect(spelling(SECOND_SPELLING)).toEqual(['lib/brand.ts'])
+  })
+
+  it('leaves the old name behind only where it is an identifier', () => {
+    expect(spelling(/\batoll\b/i)).toEqual(IDENTIFIERS_ONLY)
+  })
+
+  it.each(SURFACES)('%s reads the shared name', (surface) => {
+    expect(readFileSync(join(SRC, surface), 'utf8')).toContain('lib/brand')
+  })
+
+  it('reads as a product name, not a hostname', () => {
+    expect(BRAND_NAME).toBe('Venue Events')
+  })
+
+  it('carries into a filename without anything a header has to quote', () => {
+    expect(BRAND_SLUG).toBe('venue-events')
+    expect(BRAND_SLUG).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  })
+})

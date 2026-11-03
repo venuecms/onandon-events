@@ -1,0 +1,72 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+import { BRAND_NAME } from '#/lib/brand'
+import type { ComponentProps, ReactNode } from 'react'
+
+// The header is router primitives plus a server function, and both throw
+// outside their providers. Anchors stand in for the links: children and
+// className come through verbatim, which is all these tests read. The
+// router's own props are pulled out of the spread rather than landing on the
+// <a> as unknown attributes.
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    to,
+    search: _search,
+    activeOptions: _activeOptions,
+    activeProps: _activeProps,
+    ...rest
+  }: {
+    to: string
+    search?: unknown
+    activeOptions?: unknown
+    activeProps?: unknown
+  } & ComponentProps<'a'>): ReactNode => <a href={to} {...rest} />,
+  useRouter: () => ({ invalidate: () => Promise.resolve() }),
+  useRouterState: () => '/',
+}))
+vi.mock('#/lib/auth/functions', () => ({ logout: () => Promise.resolve() }))
+
+const { SiteHeader } = await import('./site-header')
+
+// The brand sits in the first `href="/"` anchor — ahead of the For You tab,
+// which points at the same route. Matched non-greedily so the capture stops
+// at that anchor's own closing tag.
+function brandLink(html: string): string {
+  const match = html.match(/<a href="\/"[^>]*>([\s\S]*?)<\/a>/)
+  if (!match) throw new Error('no brand link in the header')
+  return match[1]
+}
+
+function text(html: string): string {
+  return html.replace(/<[^>]*>/g, '').trim()
+}
+
+describe('site header brand', () => {
+  const html = renderToStaticMarkup(<SiteHeader user={null} />)
+
+  it('titles the app Venue Events', () => {
+    expect(text(brandLink(html))).toBe(BRAND_NAME)
+  })
+
+  it('says nothing about the old name anywhere in the bar', () => {
+    expect(html).not.toMatch(/atoll/i)
+  })
+
+  it('puts the Venue mark in the brand link', () => {
+    expect(brandLink(html)).toMatch(/<svg[\s\S]*<\/svg>/)
+  })
+
+  it('hides the mark from a screen reader', () => {
+    // Otherwise the link is announced twice over — once for the artwork and
+    // once for the words it already stands for. The words are the label.
+    const svg = brandLink(html).match(/<svg[^>]*>/)?.[0] ?? ''
+    expect(svg).toContain('aria-hidden="true"')
+  })
+
+  it('draws the mark in the header text colour', () => {
+    // A fixed fill would stay put if the surface ever changes; the wordmark
+    // beside it already follows `text-foreground`, and the mark has to move
+    // with it rather than drift to a second shade of white.
+    expect(brandLink(html)).toContain('currentColor')
+  })
+})

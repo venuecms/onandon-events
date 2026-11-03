@@ -14,8 +14,22 @@ export type FeedEvent = {
 }
 
 // Dids and rkeys cannot contain '/', so this join is unambiguous.
-function refKey(did: string, rkey: string): string {
+export function refKey(did: string, rkey: string): string {
   return `${did}/${rkey}`
+}
+
+// The (did, rkey) identities a set of bookmark subjects refers to — the
+// identity the app addresses events by, so a bookmark written against another
+// collection variant of the same record still matches the stored event.
+// Subjects that are not record references (another bookmark client's records,
+// which share the collection) refer to no event and contribute nothing.
+export function savedRefKeys(savedUris: Iterable<string>): Set<string> {
+  const saved = new Set<string>()
+  for (const uri of savedUris) {
+    const ref = parseAtUri(uri)
+    if (ref) saved.add(refKey(ref.did, ref.rkey))
+  }
+  return saved
 }
 
 // The store URIs a set of bookmark subjects could be indexed under, so the
@@ -60,11 +74,7 @@ export function composeFeed(
   savedUris: Iterable<string>,
   followedDids: Iterable<string>,
 ): FeedEvent[] {
-  const saved = new Set<string>()
-  for (const uri of savedUris) {
-    const ref = parseAtUri(uri)
-    if (ref) saved.add(refKey(ref.did, ref.rkey))
-  }
+  const saved = savedRefKeys(savedUris)
   const followed = new Set(followedDids)
   const picked: Array<FeedEvent & { startMs: number }> = []
   for (const event of events) {

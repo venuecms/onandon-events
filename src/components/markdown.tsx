@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { parseMarkdown } from '#/lib/markdown'
 import { cn } from '#/lib/utils'
-import type { MdBlock, MdInline } from '#/lib/markdown'
+import type { MdBlock, MdInline, MdLinkFacet } from '#/lib/markdown'
 import type { ReactNode } from 'react'
 
 // Renders a record's `description` — see lib/markdown.ts for why that text
@@ -52,17 +52,22 @@ const LINK_CLASS =
 
 const CODE_CLASS = 'rounded bg-secondary px-1 py-0.5 text-[0.9em]'
 
-// Memoized on (source, className): the event page re-renders on every RSVP
-// and curation toggle, and the description is the longest string on it —
-// there is no reason to re-parse 7 KB of prose because a button changed.
+// Memoized on (source, facets, className): the event page re-renders on every
+// RSVP and curation toggle, and the description is the longest string on it —
+// there is no reason to re-parse 7 KB of prose because a button changed. The
+// facets array comes straight off the cached event, so its identity is as
+// stable as the source string's.
 export const Markdown = memo(function Markdown({
   source,
+  facets,
   className,
 }: {
   source: string
+  // The links the text does not spell out (VEN-1004); see lib/markdown.ts.
+  facets?: Array<MdLinkFacet>
   className?: string
 }) {
-  const blocks = parseMarkdown(source)
+  const blocks = parseMarkdown(source, facets)
   // A description of nothing but whitespace renders no container either, so a
   // caller can lay this out with a gap and not get an empty row.
   if (!blocks.length) return null
@@ -161,19 +166,26 @@ function Inline({ node }: { node: MdInline }): ReactNode {
           <Inlines nodes={node.children} />
         </em>
       )
-    case 'link':
-      // A description's links point off this app by construction, and the
+    case 'link': {
+      // A description's web links point off this app by construction, and the
       // destination came out of someone else's repo — so they leave in a new
       // tab and carry no referrer, as every other untrusted link here does.
+      // A `mailto:` is handed to the mail client instead, and opening a tab
+      // for it leaves an empty one behind.
+      // Case-insensitive: a facet uri reaches the href verbatim, and the
+      // autolink patterns accept `HTTPS://` too — matched case-sensitively,
+      // exactly those links lost both guarantees.
+      const web = /^https?:/i.test(node.href)
       return (
         <a
           href={node.href}
-          target="_blank"
-          rel="noreferrer"
+          target={web ? '_blank' : undefined}
+          rel={web ? 'noreferrer' : undefined}
           className={LINK_CLASS}
         >
           <Inlines nodes={node.children} />
         </a>
       )
+    }
   }
 }

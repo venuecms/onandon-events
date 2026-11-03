@@ -16,6 +16,21 @@ export type EventUri = {
   name?: string
 }
 
+// A link inside `description` that the text alone does not carry (VEN-1004).
+// VenueCMS flattens its editor's body to plain text and publishes each
+// hyperlink as an app.bsky.richtext.facet#link alongside it, so the label
+// stays in the prose and the url lives only here — ignore these and half the
+// ticket links in the index are invisible.
+//
+// Byte offsets, not character indices: that is what the facet lexicon
+// specifies, and the two differ in any description with a non-ASCII character
+// before the link.
+export type EventFacet = {
+  byteStart: number
+  byteEnd: number
+  uri: string
+}
+
 // Artist from the com.venuecms.event.extras sidecar record. `uri` is a strong
 // at:// ref when the artist profile is independently published.
 export type EventArtist = {
@@ -45,6 +60,10 @@ export type VenueEvent = {
   rkey: string
   name: string
   description?: string
+  // Absent rather than empty when the record published none, so a payload
+  // written before VEN-1004 and one from a publisher that emits no facets
+  // read the same way.
+  descriptionFacets?: EventFacet[]
   createdAt: string
   startsAt?: string
   endsAt?: string

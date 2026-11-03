@@ -95,7 +95,12 @@ function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
     // A calendar client shows DESCRIPTION verbatim and has nowhere to render
     // markup, so a markdown description comes through as the prose it stands
     // for rather than as its syntax (VEN-997).
-    const plain = markdownToPlainText(event.description)
+    // Facets too: a label whose url lives only in a facet would otherwise
+    // reach the calendar as a word with nothing behind it (VEN-1004).
+    const plain = markdownToPlainText(
+      event.description,
+      event.descriptionFacets,
+    )
     if (plain) lines.push(`DESCRIPTION:${icsEscape(plain)}`)
   }
   const location = locationText(event)

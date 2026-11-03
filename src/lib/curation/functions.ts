@@ -22,13 +22,16 @@ import { isKnownVenue } from '#/lib/venues/presence'
 import { degradedActivity } from '#/lib/activity/types'
 import type { ActivityPayload } from '#/lib/activity/types'
 import {
+  listSavedBookmarks,
   listSavedUris,
   saveEvent,
   setVenueFollowed,
   unsaveEvent,
 } from './curation'
 import { composeFeed, savedCandidateUris } from './feed'
+import { composeSaved } from './saved'
 import type { FeedEvent } from './feed'
+import type { VenueEvent } from '#/lib/events/types'
 
 export type SaveInput = { did: string; rkey: string; saved: boolean }
 export type FollowInput = { did: string; following: boolean }
@@ -95,6 +98,99 @@ export const submitFollow = createServerFn({ method: 'POST' })
     await setVenueFollowed(session, data.did, true)
     return { following: true }
   })
+
+export type SavedPayload = {
+  signedIn: boolean
+  // Viewer DID, both for the /api/calendar.ics subscription URL and so the
+  // query cache can tell whose list this is (see savedQuery).
+  did?: string
+  items: VenueEvent[]
+  unavailable: number
+  /**
+   * Whether the bookmark walk reached the end of the collection. False means
+   * this is a prefix of the viewer's bookmarks, so neither `items` nor
+   * `unavailable` is the whole story and the page has to stop claiming it is.
+   */
+  complete: boolean
+  degraded: boolean
+}
+
+// The Saved page (VEN-1000): the events the viewer bookmarked, and nothing
+// else. Deliberately not a slice of fetchForYou, which answers the same
+// question among others — that read also walks the viewer's Bluesky follows
+// and hits two appview endpoints for the activity column beside the feed, and
+// this page renders none of it. One collection walk on the viewer's PDS and
+// one point read of the store is the whole of it.
+export const fetchSaved = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<SavedPayload> => {
+    let session: Awaited<ReturnType<typeof getSession>> | null = null
+    // The same cold-store sweep every other read path runs — one meta read in
+    // steady state, and on an empty store the only thing standing between this
+    // page and telling a viewer with bookmarks that they have saved nothing.
+    //
+    // Started before the session is known, because it does not depend on one:
+    // a session restore can pay a KV read plus an OAuth token refresh, and the
+    // store must not wait behind it (the same ordering fetchForYou spells out).
+    // The stray-catch is what makes that safe — the signed-out branch below
+    // returns without awaiting this, and an unawaited rejection would otherwise
+    // be unhandled (/api/calendar.ics does the same for the same reason).
+    const freshness = ensureFresh()
+    freshness.catch(() => {})
+    try {
+      session = await getSession()
+      // Nothing to read without a viewer, and the page says so rather than
+      // showing an empty list that looks like an answer.
+      if (!session) {
+        return {
+          signedIn: false,
+          items: [],
+          unavailable: 0,
+          complete: true,
+          degraded: false,
+        }
+      }
+      // The store read below depends on the sweep having landed, so it waits
+      // for both that and the viewer's bookmark walk.
+      //
+      // listSavedBookmarks, not listSavedUris: this page reports on the
+      // collection — "every event you've saved", plus a count of the ones it
+      // could not resolve — and both claims are false on the prefix the page
+      // cap leaves behind.
+      const [, saved] = await Promise.all([
+        freshness,
+        listSavedBookmarks(session),
+      ])
+      const events = await loadEventsByUris(savedCandidateUris(saved.subjects))
+      const { items, unavailable } = composeSaved(events, saved.subjects)
+      return {
+        signedIn: true,
+        did: session.did,
+        items,
+        unavailable,
+        complete: saved.complete,
+        degraded: false,
+      }
+    } catch {
+      // A flaky viewer PDS or store degrades the page in place, the way the
+      // feed and the event page do, rather than replacing it with an error
+      // box the viewer can do nothing about.
+      //
+      // `signedIn` here is the weaker claim "a session was restored before
+      // this failed", not "the viewer is signed out" — when getSession itself
+      // is what threw, this handler never found out who was looking. The page
+      // reads `degraded` first for exactly that reason: a viewer the header
+      // shows as signed in must not be told to sign in because a KV read
+      // blipped.
+      return {
+        signedIn: session !== null,
+        items: [],
+        unavailable: 0,
+        complete: false,
+        degraded: true,
+      }
+    }
+  },
+)
 
 export type FeedPayload = {
   signedIn: boolean

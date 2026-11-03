@@ -8,6 +8,7 @@ import {
   parseAtUri,
   startInstantMs,
   toArtists,
+  toDescriptionFacets,
   toEvent,
   toImage,
   toLocations,
@@ -393,7 +394,191 @@ describe('toImage', () => {
   })
 })
 
+describe('toDescriptionFacets', () => {
+  const DESC = 'Biljetter via Tickster.'
+  // Built, not written: a literal NUL in the source would make this file
+  // unsearchable to grep.
+  const NUL = String.fromCharCode(0)
+  const link = (uri: string) => ({
+    $type: 'app.bsky.richtext.facet#link',
+    uri,
+  })
+
+  it('maps a link facet to its byte range and url', () => {
+    expect(
+      toDescriptionFacets(
+        [
+          {
+            index: { byteStart: 14, byteEnd: 22 },
+            features: [link('https://t.co/x')],
+          },
+        ],
+        DESC,
+      ),
+    ).toEqual([{ byteStart: 14, byteEnd: 22, uri: 'https://t.co/x' }])
+  })
+
+  it('keeps publisher order, including ranges published out of order', () => {
+    // One real record facets "Lördag" before "Fredag"; the renderer sorts.
+    expect(
+      toDescriptionFacets(
+        [
+          {
+            index: { byteStart: 20, byteEnd: 26 },
+            features: [link('https://b')],
+          },
+          {
+            index: { byteStart: 0, byteEnd: 6 },
+            features: [link('https://a')],
+          },
+        ],
+        'Fredag och Lördag',
+      ).map((f) => f.uri),
+    ).toEqual(['https://b', 'https://a'])
+  })
+
+  it('ignores features that are not links', () => {
+    expect(
+      toDescriptionFacets(
+        [
+          {
+            index: { byteStart: 0, byteEnd: 4 },
+            features: [
+              { $type: 'app.bsky.richtext.facet#tag', tag: 'jazz' },
+              { $type: 'app.bsky.richtext.facet#mention', did: 'did:plc:x' },
+            ],
+          },
+        ],
+        DESC,
+      ),
+    ).toEqual([])
+  })
+
+  it('takes the first link when one range carries two', () => {
+    expect(
+      toDescriptionFacets(
+        [
+          {
+            index: { byteStart: 0, byteEnd: 4 },
+            features: [link('https://a'), link('https://b')],
+          },
+        ],
+        DESC,
+      ),
+    ).toEqual([{ byteStart: 0, byteEnd: 4, uri: 'https://a' }])
+  })
+
+  it.each([
+    ['not an array', 'facets'],
+    ['an entry with no index', [{ features: [link('https://a')] }]],
+    ['an entry with no features', [{ index: { byteStart: 0, byteEnd: 4 } }]],
+    [
+      'a range with no length',
+      [{ index: { byteStart: 4, byteEnd: 4 }, features: [link('https://a')] }],
+    ],
+    [
+      'a reversed range',
+      [{ index: { byteStart: 9, byteEnd: 4 }, features: [link('https://a')] }],
+    ],
+    [
+      'a negative offset',
+      [{ index: { byteStart: -1, byteEnd: 4 }, features: [link('https://a')] }],
+    ],
+    [
+      'a fractional offset',
+      [
+        {
+          index: { byteStart: 0, byteEnd: 4.5 },
+          features: [link('https://a')],
+        },
+      ],
+    ],
+    [
+      'offsets published as strings',
+      [
+        {
+          index: { byteStart: '0', byteEnd: '4' },
+          features: [link('https://a')],
+        },
+      ],
+    ],
+    [
+      'a link with no uri',
+      [
+        {
+          index: { byteStart: 0, byteEnd: 4 },
+          features: [{ $type: 'app.bsky.richtext.facet#link' }],
+        },
+      ],
+    ],
+  ])('drops %s', (_name, value) => {
+    expect(toDescriptionFacets(value, DESC)).toEqual([])
+  })
+
+  it('drops every facet when the description carries a NUL', () => {
+    // The write path strips NULs out of the payload, which moves every byte
+    // after one — the stored offsets would then name a string that is not
+    // the one rendered, and label the wrong words.
+    expect(
+      toDescriptionFacets(
+        [
+          {
+            index: { byteStart: 15, byteEnd: 23 },
+            features: [link('https://t')],
+          },
+        ],
+        `Biljetter ${NUL}via Tickster.`,
+      ),
+    ).toEqual([])
+  })
+
+  it('caps how many facets one record can store', () => {
+    const many = Array.from({ length: 400 }, (_, i) => ({
+      index: { byteStart: i * 2, byteEnd: i * 2 + 1 },
+      features: [link('https://a')],
+    }))
+    expect(toDescriptionFacets(many, DESC)).toHaveLength(256)
+  })
+})
+
 describe('toEvent', () => {
+  it('carries the description link facets onto the event', () => {
+    const event = toEvent(
+      'community.lexicon.calendar.event',
+      'did:plc:abc',
+      'rkey1',
+      'cid1',
+      {
+        name: 'Concert',
+        createdAt: '2026-08-01T00:00:00.000Z',
+        description: 'Biljetter via Tickster',
+        descriptionFacets: [
+          {
+            index: { byteStart: 14, byteEnd: 22 },
+            features: [
+              { $type: 'app.bsky.richtext.facet#link', uri: 'https://t.co/x' },
+            ],
+          },
+        ],
+      },
+    )
+    expect(event?.descriptionFacets).toEqual([
+      { byteStart: 14, byteEnd: 22, uri: 'https://t.co/x' },
+    ])
+  })
+
+  it('leaves the field off an event whose record carries no facets', () => {
+    const event = toEvent(
+      'community.lexicon.calendar.event',
+      'did:plc:abc',
+      'rkey1',
+      'cid1',
+      { name: 'Concert', createdAt: '2026-08-01T00:00:00.000Z' },
+    )
+    expect(event).not.toBeNull()
+    expect(event).not.toHaveProperty('descriptionFacets')
+  })
+
   it('maps a calendar event with rich locations', () => {
     const event = toEvent(
       'community.lexicon.calendar.event',

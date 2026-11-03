@@ -212,7 +212,9 @@ function EventDetail() {
         />
       ) : null}
 
-      {event.description ? <Markdown source={event.description} /> : null}
+      {event.description ? (
+        <Markdown source={event.description} facets={event.descriptionFacets} />
+      ) : null}
 
       {artists.length ? (
         <section className="flex flex-col gap-3 border-t border-border/60 pt-6">

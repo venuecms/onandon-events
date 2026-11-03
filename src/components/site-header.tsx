@@ -19,10 +19,10 @@ import { clearSavedPicks } from '#/lib/onboarding/first-run'
 import type { SessionUser } from '#/lib/auth/app-session'
 
 // Shell nav per App View v0: brand word on the left, flat tab row, account
-// affordance on the right. Tabs whose features are still in flight (Saved)
-// render as muted placeholders instead of dead links.
-const UPCOMING_TABS = ['Saved'] as const
-
+// affordance on the right. Every tab is a link to a route — Saved was the last
+// muted placeholder in here and has a page of its own since VEN-1000, so the
+// row renders from the shared model alone and there is no second list to drift
+// from it.
 const TAB_CLASS =
   'whitespace-nowrap font-medium text-muted-foreground transition hover:text-foreground'
 const TAB_ACTIVE_CLASS =
@@ -164,15 +164,6 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             >
               {item.label}
             </Link>
-          ))}
-          {UPCOMING_TABS.map((label) => (
-            <span
-              key={label}
-              className="cursor-default text-muted-foreground/60"
-              title="Coming soon"
-            >
-              {label}
-            </span>
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3">

@@ -1,8 +1,8 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
-import { fetchForYou } from './functions'
+import { fetchForYou, fetchSaved } from './functions'
 import type { QueryClient } from '@tanstack/react-query'
-import type { ForYouPayload } from './functions'
+import type { ForYouPayload, SavedPayload } from './functions'
 
 // For You's whole payload — the personal feed and the activity column beside
 // it, which fetchForYou answers in one round trip.
@@ -59,6 +59,45 @@ export function forYouQuery(viewerDid: string | null) {
   })
 }
 
+// The Saved page's payload (VEN-1000). Its own entry rather than a selector
+// over forYouQuery's: the two reads answer different questions and cost
+// different amounts — this one is a bookmark walk and a point read, where For
+// You adds a Bluesky follow walk and two appview fetches for the column beside
+// it — so sharing an entry would make opening Saved pay for a page it isn't.
+const SAVED_QUERY_PREFIX = ['saved'] as const
+
+// As everywhere else here: a deferred re-read, not a prevented one.
+const SAVED_STALE_TIME = 30_000
+
+// The same two refusals forYouQuery documents, for the same reasons: a
+// degraded payload is a page saying it couldn't be loaded, and one that
+// disagrees with the header about who is looking would stick under a key the
+// root loader never changes. The DID and not just signed-in-ness, because an
+// account switched in another tab would otherwise leave one person's saved
+// list cached under the other's handle — and under their calendar
+// subscription URL, which is built from this DID.
+function savedWorthKeeping(
+  data: SavedPayload | undefined,
+  viewerDid: string | null,
+): boolean {
+  if (data === undefined) return false
+  if (data.degraded) return false
+  if ((data.did ?? null) !== viewerDid) return false
+  return data.signedIn === (viewerDid !== null)
+}
+
+export function savedQuery(viewerDid: string | null) {
+  return queryOptions({
+    queryKey: [...SAVED_QUERY_PREFIX, viewerDid ?? ''] as const,
+    queryFn: () => fetchSaved(),
+    staleTime: (query) =>
+      savedWorthKeeping(query.state.data, viewerDid) ? SAVED_STALE_TIME : 0,
+    // A refocus is not a new visit, and this read walks the viewer's whole
+    // bookmark collection on their PDS.
+    refetchOnWindowFocus: false,
+  })
+}
+
 // What a confirmed save or follow has to reach. Both cached feeds are composed
 // out of exactly what these writes change: For You is "events you saved and
 // venues you follow", and the activity feed is scoped by the viewer's followed
@@ -93,8 +132,17 @@ export function forYouQuery(viewerDid: string | null) {
 // the wrong entry. At most one viewer's entries plus the signed-out one exist
 // in a session, and for those the cancel costs a re-read they were about to be
 // told to do anyway.
+//
+// The saved list is in here for the most direct reason of all: it *is* the
+// viewer's bookmarks. Unsaving an event from its page and then opening Saved
+// would otherwise show it still listed for the rest of the window, and
+// nothing would come along to correct it.
 export function invalidateCuratedFeeds(queryClient: QueryClient): void {
-  for (const queryKey of [FOR_YOU_QUERY_PREFIX, ACTIVITY_QUERY_PREFIX]) {
+  for (const queryKey of [
+    FOR_YOU_QUERY_PREFIX,
+    ACTIVITY_QUERY_PREFIX,
+    SAVED_QUERY_PREFIX,
+  ]) {
     void queryClient.cancelQueries({
       queryKey,
       predicate: (query) => query.state.data !== undefined,

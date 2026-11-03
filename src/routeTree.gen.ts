@@ -14,6 +14,7 @@ import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as FeedRouteImport } from './routes/feed'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ApiCalendarDoticsRouteImport } from './routes/api/calendar[.]ics'
@@ -47,6 +48,11 @@ const LoginRoute = LoginRouteImport.update({
 const MapRoute = MapRouteImport.update({
   id: '/map',
   path: '/map',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SavedRoute = SavedRouteImport.update({
+  id: '/saved',
+  path: '/saved',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SearchRoute = SearchRouteImport.update({
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/feed': typeof FeedRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
   '/welcome': typeof WelcomeRoute
   '/api/calendar.ics': typeof ApiCalendarDoticsRoute
@@ -118,6 +125,7 @@ export interface FileRoutesByTo {
   '/feed': typeof FeedRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
   '/welcome': typeof WelcomeRoute
   '/api/calendar.ics': typeof ApiCalendarDoticsRoute
@@ -135,6 +143,7 @@ export interface FileRoutesById {
   '/feed': typeof FeedRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
   '/welcome': typeof WelcomeRoute
   '/api/calendar.ics': typeof ApiCalendarDoticsRoute
@@ -153,6 +162,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/login'
     | '/map'
+    | '/saved'
     | '/search'
     | '/welcome'
     | '/api/calendar.ics'
@@ -169,6 +179,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/login'
     | '/map'
+    | '/saved'
     | '/search'
     | '/welcome'
     | '/api/calendar.ics'
@@ -185,6 +196,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/login'
     | '/map'
+    | '/saved'
     | '/search'
     | '/welcome'
     | '/api/calendar.ics'
@@ -202,6 +214,7 @@ export interface RootRouteChildren {
   FeedRoute: typeof FeedRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
+  SavedRoute: typeof SavedRoute
   SearchRoute: typeof SearchRoute
   WelcomeRoute: typeof WelcomeRoute
   ApiCalendarDoticsRoute: typeof ApiCalendarDoticsRoute
@@ -248,6 +261,13 @@ declare module '@tanstack/react-router' {
       path: '/map'
       fullPath: '/map'
       preLoaderRoute: typeof MapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/saved': {
+      id: '/saved'
+      path: '/saved'
+      fullPath: '/saved'
+      preLoaderRoute: typeof SavedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/search': {
@@ -322,6 +342,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeedRoute: FeedRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,
+  SavedRoute: SavedRoute,
   SearchRoute: SearchRoute,
   WelcomeRoute: WelcomeRoute,
   ApiCalendarDoticsRoute: ApiCalendarDoticsRoute,

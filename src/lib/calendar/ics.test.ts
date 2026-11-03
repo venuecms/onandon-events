@@ -196,6 +196,23 @@ describe('buildCalendar', () => {
     )
   })
 
+  it('carries a facet url into the description a calendar shows', () => {
+    // The label alone is useless in a calendar entry: there is nothing there
+    // to click, so the url has to be written out next to it (VEN-1004).
+    const ics = buildCalendar(
+      [
+        makeEvent({
+          description: 'Biljetter via Tickster',
+          descriptionFacets: [
+            { byteStart: 14, byteEnd: 22, uri: 'https://t.co/x' },
+          ],
+        }),
+      ],
+      OPTS,
+    )
+    expect(ics).toContain('DESCRIPTION:Biljetter via Tickster (https://t.co/x)')
+  })
+
   it('omits DESCRIPTION when a description flattens to nothing', () => {
     // A description of only a divider has no prose to carry.
     const ics = buildCalendar([makeEvent({ description: '---' })], OPTS)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildCalendar, icsEscape, icsUtc, selectSavedEvents } from './ics'
+import { BRAND_NAME } from '#/lib/brand'
 import type { VenueEvent } from '#/lib/events/types'
 
 function makeEvent(overrides: Partial<VenueEvent> = {}): VenueEvent {
@@ -240,6 +241,20 @@ describe('buildCalendar', () => {
 
   it('names the calendar for the saved view', () => {
     const ics = buildCalendar([], OPTS)
-    expect(ics).toContain('X-WR-CALNAME:atoll.events — saved\r\n')
+    // Escaped, like every other TEXT property: a no-op for today's name,
+    // but it states which side of the escaper the shared constant sits on.
+    expect(ics).toContain(`X-WR-CALNAME:${icsEscape(BRAND_NAME)} — saved\r\n`)
+    expect(ics).toContain(
+      `PRODID:-//${icsEscape(BRAND_NAME)}//saved events//EN\r\n`,
+    )
+  })
+
+  it('keeps the UID host across the rename', () => {
+    // VEN-1015 renamed the product but not this: a UID is the key the
+    // viewer's calendar program files the event under, so re-keying it would
+    // turn the next export of a show they already saved into a duplicate
+    // rather than an update.
+    const ics = buildCalendar([makeEvent({})], OPTS)
+    expect(ics).toContain('UID:did:plc:abc.rkey1@atoll.events\r\n')
   })
 })

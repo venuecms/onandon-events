@@ -17,6 +17,7 @@ import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
 import { PanelSkeleton } from '#/components/skeletons'
 import { track } from '#/lib/analytics/client'
+import { BRAND_NAME } from '#/lib/brand'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
 import { geoFilterPatch } from '#/lib/events/filter'
@@ -212,7 +213,7 @@ function Welcome() {
     <div className="mx-auto flex max-w-2xl flex-col gap-10 pt-4">
       <section className="flex flex-col gap-1">
         <h1 className="font-display text-2xl font-bold tracking-tight">
-          Welcome to atoll.events
+          Welcome to {BRAND_NAME}
         </h1>
         <p className="text-sm text-muted-foreground">
           Events across the open social web. A few picks here and the feed

@@ -12,6 +12,7 @@ import { Analytics } from '../components/analytics'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
 import { getCurrentUser } from '../lib/auth/functions'
+import { BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
 
 import appCss from '../styles.css?url'
 
@@ -41,7 +42,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         content: 'width=device-width, initial-scale=1',
       },
       {
-        title: 'atoll.events — events across the open social web',
+        title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
       },
       {
         name: 'description',
@@ -53,6 +54,14 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       {
         rel: 'stylesheet',
         href: appCss,
+      },
+      // The same Venue mark the header draws, served from public/ (VEN-1015).
+      // The app had no icon at all before this, so a tab showed the browser's
+      // default glyph under a title that now names a product.
+      {
+        rel: 'icon',
+        type: 'image/svg+xml',
+        href: '/favicon.svg',
       },
     ],
   }),
@@ -83,7 +92,7 @@ function RootLayout() {
         <Outlet />
       </main>
       <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 pb-24 text-sm text-muted-foreground sm:px-6 lg:pb-8">
-        atoll.events aggregates public calendar events from the AT Protocol.
+        {BRAND_NAME} aggregates public calendar events from the AT Protocol.
       </footer>
       <MobileNav />
     </>

@@ -1,5 +1,6 @@
 import { buildAtprotoLoopbackClientMetadata } from '@atproto/oauth-client-node'
 import type { OAuthClientMetadataInput } from '@atproto/oauth-client-node'
+import { BRAND_NAME } from '#/lib/brand'
 
 export const OAUTH_SCOPE = 'atproto transition:generic'
 export const CALLBACK_PATH = '/oauth/callback'
@@ -30,7 +31,10 @@ export function buildClientMetadata(
   const origin = new URL(appUrl).origin
   return {
     client_id: `${origin}${METADATA_PATH}`,
-    client_name: 'atoll.events',
+    // What the viewer's PDS calls us on its consent screen. The client_id
+    // above is the identity; this is only the label beside it, so renaming it
+    // renames nothing an authorization server has on file.
+    client_name: BRAND_NAME,
     client_uri: origin,
     redirect_uris: [`${origin}${CALLBACK_PATH}`],
     grant_types: ['authorization_code', 'refresh_token'],

@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '#/lib/brand'
 import { parseAtUri, startInstantMs } from '#/lib/events/parse'
 import { markdownToPlainText } from '#/lib/markdown'
 import type { VenueEvent } from '#/lib/events/types'
@@ -84,6 +85,11 @@ function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
   if (!start) return []
   const lines = [
     'BEGIN:VEVENT',
+    // The host here is the product's domain, not its name, and it survived
+    // the rename to Venue Events on purpose (VEN-1015). A UID is the key a
+    // calendar program files an event under: change it and the next export
+    // of a show the viewer already has lands beside the old copy instead of
+    // replacing it.
     `UID:${event.did}.${event.rkey}@atoll.events`,
     `DTSTAMP:${icsUtc(event.createdAt) ?? start}`,
     `DTSTART:${start}`,
@@ -120,10 +126,14 @@ export function buildCalendar(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//atoll.events//saved events//EN',
+    // Both are iCalendar TEXT, so both go through the escaper like every
+    // other TEXT property here. A no-op for today's name — but the name is
+    // now one shared constant, and a later one holding a comma or a
+    // semicolon would otherwise split the property in two.
+    `PRODID:-//${icsEscape(BRAND_NAME)}//saved events//EN`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:atoll.events — saved',
+    `X-WR-CALNAME:${icsEscape(BRAND_NAME)} — saved`,
   ]
   for (const event of events) lines.push(...eventLines(event, opts))
   lines.push('END:VCALENDAR')

@@ -11,7 +11,12 @@ import {
   TextLinesSkeleton,
   VenueSkeleton,
 } from './skeletons'
-import { EVENT_GRID, LANDING_COLUMNS, MAP_FRAME } from '#/lib/layout'
+import {
+  EVENT_CARD_BOX,
+  EVENT_GRID,
+  LANDING_COLUMNS,
+  MAP_FRAME,
+} from '#/lib/layout'
 import type { ReactElement } from 'react'
 
 // These stand in for a page body that hasn't arrived — on a client navigation
@@ -58,6 +63,11 @@ describe('page skeletons', () => {
   it('the event grid skeleton lays out on the real grid', () => {
     const html = renderToStaticMarkup(<EventGridSkeleton count={4} />)
     expect(html).toContain(EVENT_GRID)
+    // And on the real card's box. The placeholder claimed 3/4 of the column
+    // while an imageless card rendered 230px, so a page of them shrank by
+    // most of its height on the swap — VEN-1010 made the card's ratio
+    // unconditional, and this is the half that keeps the two in step.
+    expect(html).toContain(EVENT_CARD_BOX)
     // One card per count, so a caller can match the page it stands in for.
     expect(html.match(/data-slot="event-card-skeleton"/g)).toHaveLength(4)
   })

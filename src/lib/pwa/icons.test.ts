@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { renderAppIcon } from '../../../scripts/icon-render.ts'
+import { cssToken } from '#/test/theme'
 import {
   APP_ICONS,
   APPLE_TOUCH_ICON,
@@ -19,7 +20,6 @@ import {
 
 const PUBLIC = resolve(__dirname, '../../../public')
 const FAVICON = resolve(PUBLIC, 'favicon.svg')
-const STYLES = resolve(__dirname, '../../styles.css')
 
 /** The `d` of the single path the Venue mark is drawn with. */
 function favicon(): string {
@@ -34,15 +34,6 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
   expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG')
   expect(bytes.subarray(12, 16).toString('latin1')).toBe('IHDR')
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
-}
-
-/** One `--token: value;` out of the single `:root` block in styles.css. */
-function cssToken(name: string): string {
-  const match = readFileSync(STYLES, 'utf8').match(
-    new RegExp(`--${name}:\\s*([^;]+);`),
-  )
-  if (!match) throw new Error(`styles.css has no --${name}`)
-  return match[1].trim()
 }
 
 describe('markBounds', () => {

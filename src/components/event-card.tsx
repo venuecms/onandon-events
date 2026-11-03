@@ -2,7 +2,7 @@ import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArtistChip, EventWhen, TagChip } from '#/components/event-chrome'
 import { eventCoverCandidates, locationLabel } from '#/lib/display'
-import { EVENT_CARD_BOX } from '#/lib/layout'
+import { EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -12,8 +12,13 @@ import type { VenueEvent } from '#/lib/events/types'
 // (VEN-1010) — see event-card.test.tsx. Nothing about the box depends on the
 // record any more, so it is one string built once rather than a cn() call per
 // card per render.
+//
+// EVENT_CARD_SURFACE is square and ringless: in the Riso-Style frames the
+// cover bleeds into the corner of the card and the card has no outline of
+// its own — the paper around it is the separation.
 const CARD_BOX = cn(
-  'group relative flex flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border transition hover:ring-foreground/25',
+  'group relative flex flex-col transition',
+  EVENT_CARD_SURFACE,
   EVENT_CARD_BOX,
 )
 
@@ -44,24 +49,30 @@ export const EventCard = memo(function EventCard({
     >
       {cover ? (
         <>
+          {/* The riso treatment: desaturate, then let the card's own light
+              surface read through the photo so it prints as a high-key grey
+              instead of a full-colour image. That is the inversion the new
+              design turns on — the old theme darkened a cover so white text
+              could sit on it; here the cover is lightened so ink can. */}
           <img
             src={cover.url}
             alt=""
             loading="lazy"
             decoding="async"
             onError={() => setCoverIndex((i) => i + 1)}
-            className="absolute inset-0 size-full object-cover opacity-70 transition group-hover:opacity-80"
+            className="absolute inset-0 size-full object-cover grayscale contrast-125 opacity-55 transition group-hover:opacity-65"
           />
+          <div aria-hidden className="riso-grain absolute inset-0 opacity-40" />
+          {/* Legibility wash under the header block only — the frames keep the
+              middle of the photo clear and let the chips carry their own
+              backgrounds at the foot. */}
           <div
             aria-hidden
-            className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/25 to-black/80"
+            className="absolute inset-0 bg-gradient-to-b from-background/85 via-background/0 to-background/20"
           />
         </>
       ) : (
-        <div
-          aria-hidden
-          className="absolute inset-0 bg-gradient-to-b from-white/[0.04] to-black/40"
-        />
+        <div aria-hidden className="riso-grain absolute inset-0 opacity-40" />
       )}
 
       <div className="relative flex flex-col gap-1.5 p-4">
@@ -75,7 +86,9 @@ export const EventCard = memo(function EventCard({
           {event.name}
         </h3>
         {venue ? (
-          <p className="text-sm text-foreground/75 line-clamp-1">{venue}</p>
+          <p className="text-sm font-semibold text-foreground/75 line-clamp-1">
+            {venue}
+          </p>
         ) : null}
       </div>
 

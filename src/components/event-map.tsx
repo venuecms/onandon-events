@@ -19,7 +19,7 @@ import {
   FALLBACK_CAMERA,
   FIT_MAX_ZOOM,
   FIT_PADDING,
-  darkBasemapStyle,
+  basemapStyle,
 } from '#/lib/map/style'
 import type { MapPin } from '#/lib/map/points'
 
@@ -85,7 +85,7 @@ export default function EventMap({
     if (!container) return
     const map = new MapLibreMap({
       container,
-      style: darkBasemapStyle(),
+      style: basemapStyle(),
       ...FALLBACK_CAMERA,
       // The map sits in a scrolling page, so the wheel must scroll the page
       // until the viewer asks for zoom with a modifier.

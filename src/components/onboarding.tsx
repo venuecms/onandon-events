@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { SparklesIcon, XIcon } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
-import { TAG_PILL_CLASS, tagChipClass } from '#/lib/display'
+import { TAG_CHIP_LG_CLASS, tagChipClass } from '#/lib/display'
 import {
   isOnboarded,
   markOnboarded,
@@ -48,7 +48,7 @@ export function WelcomeNudge() {
           follow.
         </p>
       </div>
-      <Button className="shrink-0 rounded-full" asChild>
+      <Button className="shrink-0" asChild>
         <Link to="/welcome">Get started</Link>
       </Button>
       <Button
@@ -137,7 +137,7 @@ export function SavedPicks() {
           // `py-1` because the `sm` size carries no vertical padding of its
           // own — it relies on the fixed h-8 for its breathing room, which
           // h-auto gives up, leaving a wrapped label flush to the border.
-          className="rounded-full whitespace-normal shrink wrap-anywhere h-auto min-h-8 py-1"
+          className="whitespace-normal shrink wrap-anywhere h-auto min-h-8 py-1"
           asChild
         >
           <Link to="/events" search={picksSearch(region)}>
@@ -154,7 +154,7 @@ export function SavedPicks() {
           // keeps its color across tabs — and its wrap, which a second copy
           // of the class string had already lost once (VEN-990).
           className={cn(
-            TAG_PILL_CLASS,
+            TAG_CHIP_LG_CLASS,
             'opacity-70 transition hover:opacity-100',
             tagChipClass(interest),
           )}

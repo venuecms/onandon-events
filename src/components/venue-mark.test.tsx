@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { cssToken } from '#/test/theme'
 import { VenueMark } from './venue-mark'
 
 // The mark is drawn twice — once here for the header, once in
@@ -37,10 +38,16 @@ describe('the Venue mark', () => {
     const favicon = readFileSync(FAVICON, 'utf8')
     expect(favicon).not.toContain('currentColor')
     // Both ends of the tab strip: a browser in either scheme gets a mark it
-    // can actually see.
-    expect(favicon).toMatch(/path\s*\{\s*fill:\s*#131c1c\s*\}/)
+    // can actually see. The app's own ink on a light strip, the app's own
+    // paper on a dark one — read off the theme, because the favicon is one
+    // of the four places that restate a token and have to move with it.
     expect(favicon).toMatch(
-      /@media\s*\(prefers-color-scheme:\s*dark\)[\s\S]*#f2f5f4/,
+      new RegExp(`path\\s*\\{\\s*fill:\\s*${cssToken('foreground')}\\s*\\}`),
+    )
+    expect(favicon).toMatch(
+      new RegExp(
+        `@media\\s*\\(prefers-color-scheme:\\s*dark\\)[\\s\\S]*${cssToken('background')}`,
+      ),
     )
   })
 

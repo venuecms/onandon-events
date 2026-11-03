@@ -148,9 +148,9 @@ function EventLocationMap({
       // *contains* the label, so voice control and search match the address
       // on screen either way.
       aria-label={`Map of ${target.label} — open in maps`}
-      // bg-background is the same #131c1c the style's background layer
+      // bg-background is the same #fafafa the style's background layer
       // paints (style.test.ts pins both to --background), so a tile still
-      // loading or missing reads as page rather than as a white hole.
+      // loading or missing reads as page rather than as a dark hole.
       className="relative block w-full overflow-hidden rounded-lg bg-background ring-1 ring-border"
       style={{ height: frame.height, maxWidth: frame.width }}
     >

@@ -174,7 +174,7 @@ function ForYouError({ reset }: ErrorComponentProps) {
       <p>Your feed couldn’t be loaded right now.</p>
       <Button
         variant="outline"
-        className="mt-4 rounded-full"
+        className="mt-4"
         onClick={() => {
           void router.invalidate()
           reset()
@@ -566,7 +566,7 @@ function SignedOutHero() {
           create a new account for tailored feeds, calendar subscriptions and
           event reminders.
         </p>
-        <Button asChild className="rounded-full">
+        <Button asChild>
           <Link to="/login" search={{ returnTo: '/' }}>
             Sign in
           </Link>

@@ -227,11 +227,7 @@ function Welcome() {
       {payload.degraded ? (
         <div className="flex items-center justify-between gap-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
           <p>Some setup options couldn’t be loaded right now.</p>
-          <Button
-            variant="outline"
-            className="rounded-full"
-            onClick={() => void router.invalidate()}
-          >
+          <Button variant="outline" onClick={() => void router.invalidate()}>
             Try again
           </Button>
         </div>
@@ -256,7 +252,7 @@ function Welcome() {
               you&apos;ll come right back here.
             </p>
           </div>
-          <Button className="shrink-0 rounded-full" asChild>
+          <Button className="shrink-0" asChild>
             <Link to="/login" search={{ returnTo: '/welcome' }}>
               Sign in
             </Link>
@@ -273,7 +269,6 @@ function Welcome() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={region && !region.city ? 'default' : 'outline'}
-            className="rounded-full"
             onClick={locateMe}
             disabled={locating}
           >
@@ -296,7 +291,7 @@ function Welcome() {
               // height does not grow with the extra lines, so the label
               // painted outside its own pill (measured: 37px of text in a
               // 36px box).
-              className="rounded-full whitespace-normal shrink wrap-anywhere h-auto min-h-9"
+              className="whitespace-normal shrink wrap-anywhere h-auto min-h-9"
               onClick={() => pickCity(option)}
             >
               {option.value}
@@ -408,9 +403,7 @@ function Welcome() {
       </section>
 
       <div className="flex items-center gap-3 pb-10">
-        <Button className="rounded-full" onClick={finish}>
-          Show me events
-        </Button>
+        <Button onClick={finish}>Show me events</Button>
         <p className="text-sm text-muted-foreground">
           Everything here can be changed later from the feed.
         </p>
@@ -522,7 +515,7 @@ function StarterPackCard({
           </p>
         </div>
         <Button
-          className="shrink-0 rounded-full"
+          className="shrink-0"
           variant={done ? 'secondary' : 'default'}
           disabled={!signedIn || state.k === 'pending' || done || locked}
           onClick={() => void followAll()}

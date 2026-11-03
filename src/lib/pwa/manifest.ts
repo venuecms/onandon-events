@@ -78,8 +78,8 @@ export function buildManifest(): WebAppManifest {
     scope: '/',
     display: 'standalone',
     theme_color: ICON_BACKGROUND,
-    // The splash the OS paints before the first frame. Same near-black as
-    // the app, or an install opens on a white flash.
+    // The splash the OS paints before the first frame. The app's own paper,
+    // so an install does not open on a flash of some other surface.
     background_color: ICON_BACKGROUND,
     // Stated false rather than omitted: it is one of Chrome's install
     // criteria, and there is no store listing to prefer.
@@ -132,9 +132,13 @@ export const PWA_META: ReadonlyArray<HeadMeta> = [
   // What iOS writes under the icon. Left out it uses the document title,
   // which here is the name, an em dash and a tagline, cut off mid-word.
   { name: 'apple-mobile-web-app-title', content: BRAND_SHORT_NAME },
-  // `black`, not `black-translucent`: translucent hands the app the strip
-  // under the clock, and every page would have to inset itself out of it.
-  { name: 'apple-mobile-web-app-status-bar-style', content: 'black' },
+  // `default` — which on iOS means a light strip with dark glyphs — because
+  // the app is paper. It was `black` for the near-black theme; left there it
+  // draws a black band above a #fafafa page (VEN-1030).
+  //
+  // Not `black-translucent`: translucent hands the app the strip under the
+  // clock, and every page would have to inset itself out of it.
+  { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
   // The address bar in a tab, and the window chrome once installed.
   { name: 'theme-color', content: ICON_BACKGROUND },
 ]

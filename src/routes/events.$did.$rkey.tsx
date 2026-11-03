@@ -248,17 +248,28 @@ function EventDetail() {
       </header>
 
       {cover ? (
-        <img
-          src={cover.url}
-          alt={cover.alt}
-          width={cover.width}
-          height={cover.height}
-          // The hero is the page's LCP element — load it eagerly.
-          fetchPriority="high"
-          decoding="async"
-          onError={() => setCoverIndex((i) => i + 1)}
-          className="w-full rounded-lg object-cover ring-1 ring-border"
-        />
+        // Same riso register as the feed cards — square, monochrome, grained
+        // — because this is the largest cover in the app and a full-colour
+        // one here reads as a different product from the grid it was opened
+        // from. Not the cards' `opacity-55` wash though: that exists to let
+        // ink sit on top of a cover, and nothing is printed over this one.
+        <div className="relative w-full">
+          <img
+            src={cover.url}
+            alt={cover.alt}
+            width={cover.width}
+            height={cover.height}
+            // The hero is the page's LCP element — load it eagerly.
+            fetchPriority="high"
+            decoding="async"
+            onError={() => setCoverIndex((i) => i + 1)}
+            className="w-full rounded-none object-cover grayscale contrast-110"
+          />
+          <div
+            aria-hidden
+            className="riso-grain pointer-events-none absolute inset-0 opacity-40"
+          />
+        </div>
       ) : null}
 
       {event.description ? (

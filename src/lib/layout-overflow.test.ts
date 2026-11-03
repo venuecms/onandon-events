@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { EXTERNAL_LINK_CLASS, TAG_PILL_CLASS } from '#/lib/display'
+import { EXTERNAL_LINK_CLASS, TAG_CHIP_LG_CLASS } from '#/lib/display'
 import {
   SRC,
   classNameOf,
@@ -43,7 +43,7 @@ import {
 // hold the wrap for them.
 const SHARED_CLASSES = new Map([
   ['EXTERNAL_LINK_CLASS', EXTERNAL_LINK_CLASS],
-  ['TAG_PILL_CLASS', TAG_PILL_CLASS],
+  ['TAG_CHIP_LG_CLASS', TAG_CHIP_LG_CLASS],
 ])
 
 // Deliberately NOT `break-words`/`wrap-break-word`. `overflow-wrap:

@@ -50,7 +50,7 @@ const HEADING_SIZES = [
 const LINK_CLASS =
   'wrap-anywhere underline decoration-foreground/40 underline-offset-2 transition hover:text-foreground'
 
-const CODE_CLASS = 'rounded bg-secondary px-1 py-0.5 text-[0.9em]'
+const CODE_CLASS = 'rounded-none bg-secondary px-1 py-0.5 text-[0.9em]'
 
 // Memoized on (source, facets, className): the event page re-renders on every
 // RSVP and curation toggle, and the description is the longest string on it —

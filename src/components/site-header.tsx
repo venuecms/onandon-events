@@ -180,12 +180,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
           {user ? (
             <AccountMenu user={user} />
           ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="rounded-full"
-              asChild
-            >
+            <Button variant="secondary" size="sm" asChild>
               <Link to="/login" search={{ returnTo }}>
                 Sign in
               </Link>

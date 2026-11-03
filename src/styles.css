@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 @plugin '@tailwindcss/typography';
 
@@ -7,50 +6,111 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * App View v0 design language (Figma qLe1c31KFfH8QFAepDtYPz).
- * Single dark theme: near-black green-tinted surfaces (#131c1c sampled from
- * the frames), grotesque display type, colored tag chips, blue verified
- * accents, gold save-stars.
+ * Authentic Sans, self-hosted from github.com/authenticbusiness/authentic-sans
+ * (WTFPL, files in public/fonts). The release ships one .otf per weight rather
+ * than a variable font, and the numeric names are the designer's own width
+ * grades, not CSS weights — the mapping below is read from each file's
+ * usWeightClass (60=300, 90=400, 130=600, 150=700), not guessed.
+ *
+ * .otf and not .woff2 on purpose: the faces are 13-15KB each as shipped, which
+ * is already smaller than a typical subsetted woff2, so compressing them would
+ * buy ~20KB total in exchange for a font build step and a generated binary in
+ * the repo.
+ *
+ * The free release carries 164 glyphs and is missing å Å æ Æ ß (verified by
+ * reading the cmap). Those fall through to the next family in the stack, so
+ * the fallback is Helvetica/Arial rather than a serif — a Swedish or Danish
+ * venue name renders with one substituted letter instead of one in a visibly
+ * different genre. Fixing it properly means licensing Authentic Sans Pro,
+ * which is what the upstream README advises for accented characters.
+ */
+@font-face {
+  font-family: 'Authentic Sans';
+  src: url('/fonts/authentic-sans-60.otf') format('opentype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Authentic Sans';
+  src: url('/fonts/authentic-sans-90.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+/* 500–600, not 600: the release has no 500, and `font-medium` is on 17
+   surfaces here (nav labels, button text, the card date line, artist chips).
+   Declared as 600 alone, every one of them silently renders the 400 face —
+   measured identical at 216px in headless Chrome. The range hands 500 to the
+   next real face up instead, which is what the frames show. */
+@font-face {
+  font-family: 'Authentic Sans';
+  src: url('/fonts/authentic-sans-130.otf') format('opentype');
+  font-weight: 500 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Authentic Sans';
+  src: url('/fonts/authentic-sans-150.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * App View v0 "Riso-Style" design language (Figma qLe1c31KFfH8QFAepDtYPz,
+ * node 282-4983). Single light theme: near-white paper with a printed grain,
+ * warm near-black ink, flat grey panels, square corners, and a palette of
+ * deep riso inks for the tag chips. Every value here was sampled off the
+ * frames rather than eyeballed — see ven1030-riso-design.md in the agent
+ * memory for the capture recipe.
  */
 :root {
-  --background: #131c1c;
-  --foreground: #f2f5f4;
-  --card: #182323;
-  --card-foreground: #f2f5f4;
-  --popover: #1a2626;
-  --popover-foreground: #f2f5f4;
-  --primary: #f2f5f4;
-  --primary-foreground: #131c1c;
-  --secondary: #223030;
-  --secondary-foreground: #f2f5f4;
-  --muted: #1c2828;
-  --muted-foreground: #95a4a2;
-  --accent: #223030;
-  --accent-foreground: #f2f5f4;
-  --destructive: #e5484d;
-  --destructive-foreground: #ffdcdc;
-  --border: rgba(242, 245, 244, 0.1);
-  --input: rgba(242, 245, 244, 0.14);
-  --ring: rgba(149, 164, 162, 0.5);
-  --chart-1: #50a143;
-  --chart-2: #2fa3c2;
-  --chart-3: #d24fb6;
-  --chart-4: #d9b40b;
-  --chart-5: #9d6bf0;
-  --radius: 0.375rem;
-  --sidebar: #182323;
-  --sidebar-foreground: #f2f5f4;
-  --sidebar-primary: #f2f5f4;
-  --sidebar-primary-foreground: #131c1c;
-  --sidebar-accent: #223030;
-  --sidebar-accent-foreground: #f2f5f4;
-  --sidebar-border: rgba(242, 245, 244, 0.1);
-  --sidebar-ring: rgba(149, 164, 162, 0.5);
+  --background: #fafafa;
+  --foreground: #1c1c17;
+  --card: #ededed;
+  --card-foreground: #1c1c17;
+  --popover: #f4f4f3;
+  --popover-foreground: #1c1c17;
+  --primary: #1c1c17;
+  --primary-foreground: #fafafa;
+  --secondary: #e4e4e1;
+  --secondary-foreground: #1c1c17;
+  --muted: #ededed;
+  /* The frames sample at #7b7b7b, which is 4.06:1 on this paper — under AA
+     for the body text it is actually used for (venue lines, date lines, the
+     activity feed's secondary row). Darkened until it clears 4.5:1 against
+     --card as well as --background, because most of its uses are inside a
+     panel: 5.11:1 on the paper, 4.55:1 on the card. Against the paper alone
+     #717171 would have done, and would have been under AA everywhere the
+     text actually lives. */
+  --muted-foreground: #6b6b6b;
+  --accent: #e4e4e1;
+  --accent-foreground: #1c1c17;
+  --destructive: #9e1b1b;
+  --destructive-foreground: #fdeaea;
+  --border: rgba(28, 28, 23, 0.18);
+  --input: rgba(28, 28, 23, 0.3);
+  --ring: rgba(28, 28, 23, 0.45);
+  --chart-1: #064bac;
+  --chart-2: #005a61;
+  --chart-3: #a72d78;
+  --chart-4: #615700;
+  --chart-5: #004d33;
+  --sidebar: #ededed;
+  --sidebar-foreground: #1c1c17;
+  --sidebar-primary: #1c1c17;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #e4e4e1;
+  --sidebar-accent-foreground: #1c1c17;
+  --sidebar-border: rgba(28, 28, 23, 0.18);
+  --sidebar-ring: rgba(28, 28, 23, 0.45);
 }
 
 @theme inline {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Inter Tight', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -75,10 +135,26 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* The whole ladder is square. In the Riso-Style frames nothing with a
+     straight edge is rounded — not the cards, not the panels behind the
+     activity feed and the follow rail, not the Follow buttons, not the
+     search field. Every step is pinned rather than derived from --radius,
+     including 2xl, because a derived ladder off a zero base either goes
+     negative or quietly keeps the old corners (the first pass at this set
+     --radius: 0.25rem and left sm/md/lg/xl at exactly the values they had).
+
+     `rounded-full` is not on this ladder, so it had to be taken off the
+     controls by hand — the whole filter row, every Button, the search field
+     were literal pills and a square ladder does not reach them. What still
+     carries it is what is actually round: the avatar and its focus ring,
+     and the icon-only action buttons. */
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  /* The one visible corner in the frames: ~3px on a 16px chip. */
+  --radius-chip: 3px;
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -87,6 +163,17 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/*
+ * The printed grain. One fractal-noise tile reused for the page and for the
+ * photo treatment on cards, so the page and the covers share a single grain
+ * rather than each inventing one. Monochrome and low-alpha: it should read as
+ * paper under the ink, not as a texture of its own.
+ */
+@utility riso-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
 }
 
 html,
@@ -114,11 +201,30 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* The page grain sits in a fixed pseudo-element rather than on `body`'s own
+   background so it does not scroll against the content, and so it cannot be
+   repainted on every scroll frame. `z-index: -1` puts it above the body
+   background but below every in-flow descendant, so the grain reads as the
+   paper the content is printed on rather than as a film over the text. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.45;
+  @apply riso-grain;
+}
+
+/* Square, like everything else with a straight edge. Not just a matching
+   number: this rule is unlayered, so it beats any `rounded-*` utility a
+   component puts on the same element — markdown.tsx's inline-code class had
+   a corner that could never have taken effect either way. */
 code {
   font-size: 0.9em;
   border: 1px solid var(--border);
   background: var(--card);
-  border-radius: 6px;
+  border-radius: 0;
   padding: 2px 7px;
 }
 

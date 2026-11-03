@@ -163,38 +163,55 @@ export function eventStatusNote(status: string | undefined): string | null {
   return note
 }
 
-// Chip palette sampled from the App View v0 frames (olive, deep teal, teal,
-// purple, magenta, green, blue, rust). Full literal class strings so the
-// Tailwind scanner picks them up.
+// Chip palette read off the "Genres, Artforms & Topics" block of the
+// Riso-Style frames (node 282-4983) by sampling the rendered pixels, not by
+// eye. The inks come in pairs — a saturated one and a greyed "alt" of the same
+// hue — which is what gives a long tag list its printed look; keeping both
+// members of each pair is the point, so don't collapse them as near
+// duplicates. Full literal class strings so the Tailwind scanner picks them up.
 export const TAG_CHIP_CLASSES: readonly string[] = [
-  'bg-[#675e0c] text-[#f1ecc9]',
+  'bg-[#064bac] text-[#dbe6ff]',
+  'bg-[#002861] text-[#cfe0ff]',
+  'bg-[#1b3a65] text-[#d6e3f5]',
+  'bg-[#8506ac] text-[#f0ddfa]',
+  'bg-[#a72d78] text-[#fbdcf3]',
+  'bg-[#610044] text-[#fdd6ef]',
+  'bg-[#651b4f] text-[#f9daec]',
   'bg-[#005a61] text-[#c8f0f2]',
-  'bg-[#206d73] text-[#d2eef0]',
-  'bg-[#6d28c9] text-[#e9dcfc]',
-  'bg-[#b82f9a] text-[#fbdcf3]',
-  'bg-[#3c8a37] text-[#d9f3d4]',
-  'bg-[#2456d6] text-[#d9e4fc]',
-  'bg-[#b0491f] text-[#fde3d7]',
+  'bg-[#004d33] text-[#c9f1e0]',
+  'bg-[#1b654c] text-[#d3f0e3]',
+  'bg-[#615700] text-[#f1ecc9]',
+  'bg-[#613800] text-[#f7ddba]',
+  'bg-[#65461b] text-[#f4e1c7]',
 ]
 
-// Venue/locality accent colors from the mobile list frames.
+// Venue/locality accents. These are the chip inks again rather than a second
+// palette: on the light paper an accent is coloured *text*, so it has to be a
+// dark ink to stay readable. The theme's previous accents were mid-tone
+// colours picked for a near-black background — #d9b40b on #fafafa is about
+// 1.8:1 — so they could not survive the inversion.
 export const VENUE_ACCENT_CLASSES: readonly string[] = [
-  'text-[#50a143]',
-  'text-[#2fa3c2]',
-  'text-[#d24fb6]',
-  'text-[#d9b40b]',
-  'text-[#9d6bf0]',
-  'text-[#e05c8a]',
+  'text-[#064bac]',
+  'text-[#8506ac]',
+  'text-[#a72d78]',
+  'text-[#005a61]',
+  'text-[#004d33]',
+  'text-[#613800]',
 ]
 
-// The pill geometry every interest chip shares — the pressable one on the
-// feed and /welcome, and the linked one in the saved-picks row. Shared so the
-// wrap cannot drop out of one copy: a tag is free-form text up to
-// MAX_INTEREST_LENGTH with no break opportunity of its own, and these sit in
-// a wrapping flex row where an unbreakable token is also the item's minimum
-// width (VEN-990).
-export const TAG_PILL_CLASS =
-  'rounded-full px-3 py-1 text-sm font-semibold wrap-anywhere'
+// The geometry every interest chip shares — the pressable one on the feed and
+// /welcome, and the linked one in the saved-picks row. This is TagChip at a
+// larger size, so it takes the same `rounded-chip` corner: the Riso-Style
+// frames print the "Genres, Artforms & Topics" row as hard-cornered blocks,
+// not pills (it was `rounded-full` under the old dark theme, hence the former
+// TAG_PILL_CLASS name).
+//
+// Shared so the wrap cannot drop out of one copy: a tag is free-form text up
+// to MAX_INTEREST_LENGTH with no break opportunity of its own, and these sit
+// in a wrapping flex row where an unbreakable token is also the item's
+// minimum width (VEN-990).
+export const TAG_CHIP_LG_CLASS =
+  'rounded-chip px-3 py-1 text-sm font-semibold wrap-anywhere'
 
 // The one way an outbound URL is shown: the icon, then the link's own text —
 // which is the raw URL whenever the record carries no title for it. Shared so

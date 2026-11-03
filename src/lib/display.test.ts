@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AGENDA_UNDATED,
   TAG_CHIP_CLASSES,
+  agendaDays,
+  agendaUpcomingFirst,
   dayKey,
   eventCoverCandidates,
   eventImageUrl,
   eventStatusNote,
+  formatAgendaDay,
   formatDateLine,
   formatTimeRange,
   groupByWhen,
@@ -12,6 +16,7 @@ import {
   locationLabel,
   tagChipClass,
   venueAccentClass,
+  venueLine,
 } from './display'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -334,5 +339,225 @@ describe('whenSections', () => {
 
   it('returns no sections for no events', () => {
     expect(whenSections([], now, 'UTC')).toEqual([])
+  })
+})
+
+describe('agendaDays', () => {
+  it('groups by calendar day in the viewer zone, keeping the caller order', () => {
+    const days = agendaDays(
+      [
+        event({ rkey: 'a', startsAt: '2026-09-10T19:00:00Z' }),
+        event({ rkey: 'b', startsAt: '2026-09-10T21:00:00Z' }),
+        event({ rkey: 'c', startsAt: '2026-09-11T18:00:00Z' }),
+      ],
+      'UTC',
+    )
+    expect(days.map((d) => d.key)).toEqual(['2026-09-10', '2026-09-11'])
+    expect(days[0].items.map((e) => e.rkey)).toEqual(['a', 'b'])
+    expect(days[1].items.map((e) => e.rkey)).toEqual(['c'])
+  })
+
+  it('labels the gutter as short weekday and day.month', () => {
+    const [day] = agendaDays(
+      [event({ startsAt: '2026-09-10T19:00:00Z' })],
+      'UTC',
+    )
+    expect(day.label).toBe('Thu 10.9')
+  })
+
+  it('keys the day in the viewer zone, not UTC', () => {
+    // 23:30 UTC is already the next day in Stockholm, so the same record
+    // belongs to a different row of the agenda for a viewer there.
+    const events = [event({ startsAt: '2026-09-10T23:30:00Z' })]
+    expect(agendaDays(events, 'UTC')[0].key).toBe('2026-09-10')
+    expect(agendaDays(events, 'Europe/Stockholm')[0].key).toBe('2026-09-11')
+  })
+
+  it('folds a day the list revisits back into its first group', () => {
+    // A list that is not sorted by day must not print the same date twice
+    // with the rows split between them.
+    const days = agendaDays(
+      [
+        event({ rkey: 'a', startsAt: '2026-09-10T19:00:00Z' }),
+        event({ rkey: 'b', startsAt: '2026-09-11T19:00:00Z' }),
+        event({ rkey: 'c', startsAt: '2026-09-10T20:00:00Z' }),
+      ],
+      'UTC',
+    )
+    expect(days.map((d) => d.key)).toEqual(['2026-09-10', '2026-09-11'])
+    expect(days[0].items.map((e) => e.rkey)).toEqual(['a', 'c'])
+  })
+
+  it('puts undated events last, under their own label', () => {
+    const days = agendaDays(
+      [
+        event({ rkey: 'undated' }),
+        event({ rkey: 'dated', startsAt: '2026-09-10T19:00:00Z' }),
+        event({ rkey: 'unparseable', startsAt: 'not-a-date' }),
+      ],
+      'UTC',
+    )
+    expect(days.map((d) => d.label)).toEqual(['Thu 10.9', AGENDA_UNDATED])
+    expect(days[1].key).toBe('')
+    expect(days[1].items.map((e) => e.rkey)).toEqual(['undated', 'unparseable'])
+  })
+
+  it('returns no days for no events', () => {
+    expect(agendaDays([], 'UTC')).toEqual([])
+  })
+})
+
+describe('venueLine', () => {
+  const at = (over: Partial<VenueEvent>) =>
+    event({ locations: [{ name: 'Stora scenen', locality: 'Malmö' }], ...over })
+
+  it('falls back to the room when nothing names the venue', () => {
+    expect(venueLine(at({}))).toEqual({
+      label: 'Stora scenen, Malmö',
+      verified: false,
+    })
+  })
+
+  it('prefers the sidecar venue name to the room it booked', () => {
+    expect(venueLine(at({ venueName: 'Inkonst' }))).toEqual({
+      label: 'Inkonst',
+      verified: false,
+    })
+  })
+
+  it("ticks the publisher's own claimed name, which is the line it printed", () => {
+    expect(venueLine(at({}), 'Fylkingen')).toEqual({
+      label: 'Fylkingen',
+      verified: true,
+    })
+  })
+
+  it('keeps the per-event name above the publisher, and drops the tick with it', () => {
+    // VEN-1027's case, and the one that makes the tick's rule narrow: a
+    // VenueCMS site with no atproto account publishes through the shared
+    // venuecms.com identity. Titling the card with the claimed aggregator
+    // would undo VEN-1027 outright, and ticking the site's own name would
+    // transfer the aggregator's claim to a venue nobody verified.
+    expect(venueLine(at({ venueName: 'FRIM' }), 'VenueCMS')).toEqual({
+      label: 'FRIM',
+      verified: false,
+    })
+  })
+
+  it('does not tick a claim made under no name', () => {
+    // A presence record can be a url or a description alone. The claim is
+    // real but it printed nothing, so the line is somebody else's name.
+    expect(venueLine(at({ venueName: 'Inkonst' }), null)).toEqual({
+      label: 'Inkonst',
+      verified: false,
+    })
+  })
+
+  it('refuses to tick a room, however claimed the publisher is', () => {
+    // The case the tick would otherwise get wrong: a claimed aggregator
+    // publishing an event whose only name on the card is the room.
+    expect(venueLine(at({}), null)).toEqual({
+      label: 'Stora scenen, Malmö',
+      verified: false,
+    })
+  })
+
+  it('reports no line at all when the record carries no location either', () => {
+    expect(venueLine(event({ locations: [] }), null)).toEqual({
+      label: null,
+      verified: false,
+    })
+  })
+})
+
+describe('agendaUpcomingFirst', () => {
+  const now = new Date('2026-10-03T12:00:00Z')
+
+  it('opens on what is coming, not on the oldest thing in the list', () => {
+    // The Saved page's own order: composeSaved sorts ascending by start, so
+    // the raw list leads with history.
+    const ordered = agendaUpcomingFirst(
+      [
+        event({ rkey: 'long-past', startsAt: '2026-01-01T20:00:00Z' }),
+        event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
+        event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
+        event({ rkey: 'week', startsAt: '2026-10-06T20:00:00Z' }),
+        event({ rkey: 'later', startsAt: '2026-11-20T20:00:00Z' }),
+      ],
+      now,
+      'UTC',
+    )
+    expect(ordered.map((e) => e.rkey)).toEqual([
+      'today',
+      'week',
+      'later',
+      'long-past',
+      'past',
+    ])
+  })
+
+  it('is whenSections’ order flattened, so the two pages agree', () => {
+    // The grid and the agenda show the same saved list; the day a reader
+    // scrolls to must not depend on which one they opened.
+    const events = [
+      event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
+      event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
+      event({ rkey: 'undated' }),
+    ]
+    expect(agendaUpcomingFirst(events, now, 'UTC').map((e) => e.rkey)).toEqual(
+      whenSections(events, now, 'UTC').flatMap((s) =>
+        s.items.map((e) => e.rkey),
+      ),
+    )
+  })
+
+  it('keeps an already-ordered list alone, and copes with an empty one', () => {
+    expect(agendaUpcomingFirst([], now, 'UTC')).toEqual([])
+    const upcoming = [event({ rkey: 'a', startsAt: '2026-10-03T20:00:00Z' })]
+    expect(agendaUpcomingFirst(upcoming, now, 'UTC')).toEqual(upcoming)
+  })
+})
+
+describe('the agenda gutter and the year', () => {
+  it('leaves the year off when the caller has no `now` to compare against', () => {
+    // The frames' label, for a list that cannot reach another year.
+    expect(formatAgendaDay(new Date('2026-09-10T12:00:00Z'), 'UTC')).toBe(
+      'Thu 10.9',
+    )
+  })
+
+  it('says which year once a day is outside the current one', () => {
+    // The Saved page keeps events from any year, and the grid it replaced
+    // printed the full date on every card. A bare "10.9" there is ambiguous
+    // by exactly the amount that matters.
+    const now = new Date('2026-09-10T12:00:00Z')
+    expect(formatAgendaDay(new Date('2026-09-10T12:00:00Z'), 'UTC', now)).toBe(
+      'Thu 10.9',
+    )
+    expect(formatAgendaDay(new Date('2025-09-10T12:00:00Z'), 'UTC', now)).toBe(
+      'Wed 10.9.25',
+    )
+    expect(formatAgendaDay(new Date('2027-01-04T12:00:00Z'), 'UTC', now)).toBe(
+      'Mon 4.1.27',
+    )
+  })
+
+  it('asks the year question in the viewer zone, not in UTC', () => {
+    // 23:30 UTC on 31 December is already next year in Stockholm, so the
+    // comparison has to run in the same zone the label is formatted in.
+    const now = new Date('2026-12-31T23:30:00Z')
+    const day = new Date('2026-12-31T23:30:00Z')
+    expect(formatAgendaDay(day, 'Europe/Stockholm', now)).toBe('Fri 1.1')
+    expect(formatAgendaDay(day, 'UTC', now)).toBe('Thu 31.12')
+  })
+
+  it('reaches agendaDays’ labels without changing its grouping', () => {
+    const now = new Date('2026-09-10T12:00:00Z')
+    const events = [event({ startsAt: '2025-09-10T19:00:00Z' })]
+    expect(agendaDays(events, 'UTC', now)[0]).toMatchObject({
+      key: '2025-09-10',
+      label: 'Wed 10.9.25',
+    })
+    expect(agendaDays(events, 'UTC')[0].key).toBe('2025-09-10')
   })
 })

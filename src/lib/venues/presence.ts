@@ -1,5 +1,9 @@
 import '@tanstack/react-start/server-only'
-import { didsWithEvents, getVenuePresence } from '#/lib/events/store'
+import {
+  didsWithEvents,
+  getVenuePresence,
+  getVenuePresences,
+} from '#/lib/events/store'
 import { ensureFresh, getEventUrisByDid } from '#/lib/events/jetstream'
 import { presenceFromRecord } from './profile'
 import { VENUE_NAME_SCAN_CAP } from './types'
@@ -20,6 +24,51 @@ export async function loadVenuePresence(
   } catch {
     return null
   }
+}
+
+/**
+ * Which of these repos have *claimed* their venue page, and under what name
+ * — what the verified tick on a card means (VEN-1032).
+ *
+ * Deliberately not "known": publishing events into the index says nothing
+ * about who is publishing them, and since network discovery most publishers
+ * are repos this app found rather than venues that turned up. A presence
+ * record is the one thing on the wire that a venue had to write about itself
+ * with its own key (VEN-833), so it is the only claim the tick can make.
+ *
+ * The *name* and not just the verdict, because of where the tick is drawn.
+ * A card's venue line falls back to `locations[]`, which names the room a
+ * venue booked and not the venue — so a tick beside it would be claiming
+ * that "Stora scenen, Malmö" is verified. The claimed name is the publisher
+ * naming itself, so it is both the better line and the only one the tick can
+ * honestly sit next to. `null` where the record carries no name (a claim can
+ * be a url or a description alone), which callers read as "no line of its
+ * own, so no tick".
+ *
+ * One query, not a point read each: this is asked about every distinct
+ * publisher on a page of the feed, and that set is as large as the viewer's
+ * follow list — pgDidsWithEvents is the same move beside the single-DID
+ * follow gate. Presence only, with no `ensureFresh` and no index scan: the
+ * event-index leg of knownVenueDids would make this a second order-index
+ * walk per feed load for a decoration.
+ */
+export async function claimedVenueNames(
+  dids: string[],
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>()
+  for (const [did, raw] of await getVenuePresences(dids)) {
+    // The same parse loadVenuePresence applies, so a mirrored record that
+    // fails to parse — or whose fields were all dropped — counts as no
+    // presence here exactly as it does at the follow gate.
+    let presence: VenuePresence | null = null
+    try {
+      presence = presenceFromRecord(JSON.parse(raw))
+    } catch {
+      presence = null
+    }
+    if (presence) out.set(did, presence.name ?? null)
+  }
+  return out
 }
 
 // The single "is this a venue this app knows" rule: it claimed a presence

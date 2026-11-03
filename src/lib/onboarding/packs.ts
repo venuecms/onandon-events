@@ -23,6 +23,11 @@ export type StarterPackVenue = {
   did: string
   label: string | null
   eventCount: number
+  // Whether the repo claimed its venue page, so the rows that offer it can
+  // draw a verified tick (VEN-1032). Narrower than "the index knows this
+  // publisher", which is true of everything in a pack by construction — see
+  // claimedVenueDids.
+  claimed: boolean
 }
 
 export type ResolvedStarterPack = {

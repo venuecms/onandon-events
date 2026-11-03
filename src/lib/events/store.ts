@@ -35,6 +35,7 @@ import {
   pgGetRepoState,
   pgGetRepoStates,
   pgGetVenuePresence,
+  pgGetVenuePresences,
   pgKnownRepos,
   pgRepoSyncTimes,
   pgLoadAllEvents,
@@ -1088,6 +1089,18 @@ export async function getVenuePresence(did: string): Promise<string | null> {
   if (!key) return null
   const db = await requireDb()
   return pgGetVenuePresence(db, key)
+}
+
+// The same question for a set of repos, in one query — the verified tick is
+// asked about every distinct publisher on a page of the feed, and that set
+// is as big as the viewer's follow list (VEN-1032). Only claimed repos are
+// in the map.
+export async function getVenuePresences(
+  dids: string[],
+): Promise<Map<string, string>> {
+  if (!dids.length) return new Map()
+  const db = await requireDb()
+  return pgGetVenuePresences(db, dids)
 }
 
 // Deleting the presence record from the venue's repo (any atproto client can)

@@ -1,5 +1,9 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
+import {
+  DISCOVERY_QUERY_PREFIX,
+  discoveryQuery,
+} from '#/lib/onboarding/queries'
 import { fetchForYou, fetchSaved } from './functions'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ForYouPayload, SavedPayload } from './functions'
@@ -145,10 +149,18 @@ export function savedQuery(viewerDid: string | null) {
 // would otherwise show it still listed for the rest of the window, and
 // nothing would come along to correct it.
 export function invalidateCuratedFeeds(queryClient: QueryClient): void {
+  // The discovery entry is in here for follows specifically: the rail is a
+  // list of venues to follow, and the onboarding payload it is built from
+  // carries the viewer's follow list. Without this, following from a venue
+  // or event page leaves the rail (and /welcome, which reads the same
+  // entry) offering that venue for the rest of its five-minute window. The
+  // pill on a card does *not* come through here — it patches instead, so
+  // that acting on a card cannot re-compose the feed it sits in.
   for (const queryKey of [
     FOR_YOU_QUERY_PREFIX,
     ACTIVITY_QUERY_PREFIX,
     SAVED_QUERY_PREFIX,
+    DISCOVERY_QUERY_PREFIX,
   ]) {
     void queryClient.cancelQueries({
       queryKey,
@@ -156,4 +168,54 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
     })
     void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
   }
+}
+
+/**
+ * Record one or more confirmed venue follows in every cached payload that
+ * carries a follow list (VEN-1032).
+ *
+ * Deliberately not invalidateCuratedFeeds, which is what the event page's
+ * control uses: this is the pill on a card in the middle of the feed being
+ * read, and marking For You stale here would re-compose the whole page
+ * around the new follow on the next navigation back to it — moving the card
+ * the viewer just acted on somewhere else. A patch is read-your-writes
+ * without the reshuffle; the feed picks the venue up on its next natural
+ * read.
+ *
+ * Both entries, because a venue can be offered in both places at once — the
+ * rail suggests busy publishers, and a saved event from one of those puts a
+ * card for it in the feed. Patching only the surface that was clicked
+ * leaves the other one still saying "Follow" for the rest of its window.
+ *
+ * A list rather than one DID, because /welcome follows a whole pack at
+ * once and reads the onboarding payload through the same entry the rail
+ * does: without this its own screen would re-seed from a payload that does
+ * not know about the follow it just made.
+ */
+export function patchFollowedVenues(
+  queryClient: QueryClient,
+  viewerDid: string | null,
+  dids: readonly string[],
+  following: boolean,
+): void {
+  if (dids.length === 0) return
+  const next = (existing: string[]): string[] => {
+    const set = new Set(existing)
+    for (const did of dids) {
+      if (following) set.add(did)
+      else set.delete(did)
+    }
+    return [...set]
+  }
+  queryClient.setQueryData(forYouQuery(viewerDid).queryKey, (prev) =>
+    prev
+      ? {
+          ...prev,
+          feed: { ...prev.feed, followedDids: next(prev.feed.followedDids) },
+        }
+      : prev,
+  )
+  queryClient.setQueryData(discoveryQuery(viewerDid).queryKey, (prev) =>
+    prev ? { ...prev, followedDids: next(prev.followedDids) } : prev,
+  )
 }

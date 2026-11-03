@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import {
   TAG_CHIP_LG_CLASS,
   formatDateLine,
@@ -26,7 +27,11 @@ export function EventWhen({
   return (
     <p
       className={cn(
-        'font-medium uppercase tracking-[0.08em] text-foreground/70',
+        // 400 and 0.02em, not 500 and 0.08em: the frames set this line in
+        // AUTHENTIC Sans 90 with Figma letterSpacing 2 — a percentage of the
+        // size, so 0.2px on the 10px step. The first pass read the tracking
+        // off the render and came out 4x wide.
+        'font-normal uppercase tracking-[0.02em] text-foreground/70',
         className,
       )}
     >
@@ -51,6 +56,29 @@ export function TagChip({ tag }: { tag: string }) {
     >
       {tag}
     </span>
+  )
+}
+
+// The same chip as a link into the filtered All Events feed, for the
+// discovery rail's topic cloud (VEN-1032). A link and not a TagChipButton:
+// the cloud is navigation — every chip goes somewhere — where the picker's
+// chips are a selection that stays on the page, and a button that navigates
+// is one a viewer cannot open in a new tab.
+//
+// `tag` is a search param, not a path segment, so the router serializes it
+// and nothing here has to encode it.
+export function TagChipLink({ tag }: { tag: string }) {
+  return (
+    <Link
+      to="/events"
+      search={{ tag }}
+      className={cn(
+        'rounded-chip px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere transition hover:opacity-80',
+        tagChipClass(tag),
+      )}
+    >
+      {tag}
+    </Link>
   )
 }
 

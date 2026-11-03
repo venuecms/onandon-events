@@ -65,3 +65,35 @@ export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
 }
+
+/**
+ * `hex` at `alpha` painted over `under`, as the colour that results.
+ *
+ * For the claims about translucent layers — a `bg-background/90` panel over
+ * an arbitrary photograph, ink at `text-foreground/70` on top of it. Those
+ * are the two things a contrast ratio cannot be computed from directly: a
+ * token with a slash is not a colour until something is behind it.
+ *
+ * Blended on the 0–255 channels and not on linear light, because that is
+ * what a browser does — CSS alpha compositing happens in the sRGB space the
+ * colours are written in, so compositing in linear light here would report a
+ * ratio the screen never shows.
+ */
+export function composite(hex: string, alpha: number, under: string): string {
+  if (!(alpha >= 0 && alpha <= 1)) throw new Error(`not an alpha: ${alpha}`)
+  const channels = (colour: string): number[] => {
+    if (!/^#[0-9a-f]{6}$/i.test(colour)) {
+      throw new Error(`not a #rrggbb colour: ${colour}`)
+    }
+    const n = parseInt(colour.slice(1), 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  const [over, below] = [channels(hex), channels(under)]
+  return `#${over
+    .map((v, i) =>
+      Math.round(v * alpha + (below[i] ?? 0) * (1 - alpha))
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`
+}

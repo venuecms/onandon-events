@@ -7,7 +7,7 @@ import { ensureFresh } from '#/lib/events/jetstream'
 import { facetCandidateEvents } from '#/lib/events/store'
 import { isDid } from '#/lib/url'
 import { isObject } from '#/lib/utils'
-import { knownVenueDids } from '#/lib/venues/presence'
+import { claimedVenueNames, knownVenueDids } from '#/lib/venues/presence'
 import { loadVenueLabels } from '#/lib/venues/label'
 import { MAX_PACK_VENUES, resolvePacks } from './packs'
 import {
@@ -117,12 +117,22 @@ async function resolvePacksWithLabels(
   events: VenueEvent[],
 ): Promise<ResolvedStarterPack[]> {
   const resolved = resolvePacks(events)
+  const dids = resolved.flatMap((p) => p.refs.map((r) => r.did))
   // Packs overlap (the most-active publishers also dominate the themed
   // packs); loadVenueLabels dedupes the DIDs, serves memo hits, and batches
-  // the store and appview reads for the rest.
-  const labels = await loadVenueLabels(
-    resolved.flatMap((p) => p.refs.map((r) => r.did)),
-  )
+  // the store and appview reads for the rest. claimedVenueNames dedupes in
+  // the database and answers in one query, so the tick rides alongside the
+  // label fan-out rather than behind it.
+  //
+  // `has`, not the name it carries: the rail titles a row from
+  // loadVenueLabels — which resolves a claimed name first anyway, and falls
+  // through to the appview handle where there is none — so the claim is all
+  // this leg has to add. The card's version of the tick needs the name
+  // because its line can fall back to a *room*, which a rail row never does.
+  const [labels, claimed] = await Promise.all([
+    loadVenueLabels(dids),
+    claimedVenueNames(dids),
+  ])
   return resolved.map(({ def, refs }) => ({
     slug: def.slug,
     title: def.title,
@@ -130,6 +140,7 @@ async function resolvePacksWithLabels(
     venues: refs.map((ref): StarterPackVenue => ({
       ...ref,
       label: labels.get(ref.did) ?? null,
+      claimed: claimed.has(ref.did),
     })),
   }))
 }

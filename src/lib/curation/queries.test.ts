@@ -1,7 +1,13 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { activityQuery } from '#/lib/activity/queries'
-import { forYouQuery, invalidateCuratedFeeds, savedQuery } from './queries'
+import { discoveryQuery } from '#/lib/onboarding/queries'
+import {
+  forYouQuery,
+  invalidateCuratedFeeds,
+  patchFollowedVenues,
+  savedQuery,
+} from './queries'
 import type { ActivityPayload } from '#/lib/activity/types'
 import type { ForYouPayload, SavedPayload } from './functions'
 
@@ -12,6 +18,8 @@ const payload: ForYouPayload = {
     signedIn: true,
     did: VIEWER,
     items: [],
+    followedDids: [],
+    claimedVenues: [],
     friendsDegraded: false,
     degraded: false,
   },
@@ -24,6 +32,7 @@ const saved: SavedPayload = {
   items: [],
   unavailable: 0,
   complete: true,
+  claimedVenues: [],
   degraded: false,
 }
 
@@ -347,5 +356,75 @@ describe('invalidateCuratedFeeds', () => {
     invalidateCuratedFeeds(client)
     expect(calls).toBe(0)
     unsubscribe()
+  })
+})
+
+describe('patchFollowedVenues', () => {
+  const discovery = {
+    signedIn: true,
+    packs: [],
+    interestOptions: [],
+    cityOptions: [],
+    followedDids: ['did:plc:already'],
+    prefs: null,
+    degraded: false,
+  }
+
+  function seeded() {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(forYouQuery(VIEWER).queryKey, payload)
+    queryClient.setQueryData(discoveryQuery(VIEWER).queryKey, discovery)
+    return queryClient
+  }
+
+  it('reaches both cached payloads, not just the one that was clicked', () => {
+    // A venue can be offered in both places at once — the rail suggests busy
+    // publishers, and a saved event from one of those puts a card for it in
+    // the feed. Patching one leaves the other saying "Follow".
+    const queryClient = seeded()
+    patchFollowedVenues(queryClient, VIEWER, ['did:plc:new'], true)
+    expect(
+      queryClient.getQueryData(forYouQuery(VIEWER).queryKey)?.feed.followedDids,
+    ).toEqual(['did:plc:new'])
+    expect(
+      queryClient.getQueryData(discoveryQuery(VIEWER).queryKey)?.followedDids,
+    ).toEqual(['did:plc:already', 'did:plc:new'])
+  })
+
+  it('removes on unfollow, and is idempotent either way', () => {
+    const queryClient = seeded()
+    patchFollowedVenues(queryClient, VIEWER, ['did:plc:already'], false)
+    patchFollowedVenues(queryClient, VIEWER, ['did:plc:already'], false)
+    expect(
+      queryClient.getQueryData(discoveryQuery(VIEWER).queryKey)?.followedDids,
+    ).toEqual([])
+    patchFollowedVenues(queryClient, VIEWER, ['did:plc:a', 'did:plc:a'], true)
+    expect(
+      queryClient.getQueryData(discoveryQuery(VIEWER).queryKey)?.followedDids,
+    ).toEqual(['did:plc:a'])
+  })
+
+  it('leaves another viewer’s entries alone', () => {
+    // The keys are per-viewer precisely because nothing clears this cache on
+    // sign-out; a write that ignored the key would re-create the leak.
+    const queryClient = seeded()
+    queryClient.setQueryData(discoveryQuery(null).queryKey, discovery)
+    patchFollowedVenues(queryClient, VIEWER, ['did:plc:new'], true)
+    expect(
+      queryClient.getQueryData(discoveryQuery(null).queryKey)?.followedDids,
+    ).toEqual(['did:plc:already'])
+  })
+
+  it('does nothing to an entry that was never read, or for no dids', () => {
+    // A rail that has not fetched yet must not be given a payload made of
+    // one follow.
+    const empty = new QueryClient()
+    patchFollowedVenues(empty, VIEWER, ['did:plc:new'], true)
+    expect(empty.getQueryData(discoveryQuery(VIEWER).queryKey)).toBeUndefined()
+    const queryClient = seeded()
+    patchFollowedVenues(queryClient, VIEWER, [], true)
+    expect(
+      queryClient.getQueryData(discoveryQuery(VIEWER).queryKey)?.followedDids,
+    ).toEqual(['did:plc:already'])
   })
 })

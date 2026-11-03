@@ -1,8 +1,10 @@
 import {
+  AGENDA_COLUMNS,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
   EVENT_GRID,
   LANDING_COLUMNS,
+  LANDING_FEED_GRID,
   MAP_FRAME,
 } from '#/lib/layout'
 import { cn } from '#/lib/utils'
@@ -103,9 +105,15 @@ function CardBody() {
   )
 }
 
-function Cards({ count }: { count: number }) {
+function Cards({
+  count,
+  gridClassName = EVENT_GRID,
+}: {
+  count: number
+  gridClassName?: string
+}) {
   return (
-    <div className={EVENT_GRID}>
+    <div className={gridClassName}>
       {Array.from({ length: count }, (_, i) => (
         <CardBody key={i} />
       ))}
@@ -115,11 +123,17 @@ function Cards({ count }: { count: number }) {
 
 // A section heading over its grid — the shape EventSections produces, so the
 // day headings don't appear from nowhere when the real sections land.
-function Section({ count }: { count: number }) {
+function Section({
+  count,
+  gridClassName,
+}: {
+  count: number
+  gridClassName?: string
+}) {
   return (
     <div className="flex flex-col gap-4">
       <Bar className="h-9 w-56 sm:h-12 sm:w-72" />
-      <Cards count={count} />
+      <Cards count={count} gridClassName={gridClassName} />
     </div>
   )
 }
@@ -143,6 +157,26 @@ export function EventGridSkeleton({ count = 12 }: { count?: number }) {
   return (
     <Placeholder label="events">
       <Cards count={count} />
+    </Placeholder>
+  )
+}
+
+// The Saved page's agenda (VEN-1032): the day gutter and its rows, on the
+// same track as EventAgenda's so the dates don't slide sideways when the
+// list lands. Four days of two, which is roughly a screenful — a short
+// placeholder collapses the scroll height and bounces the footer.
+export function AgendaSkeleton({ days = 4 }: { days?: number }) {
+  return (
+    <Placeholder label="your saved events" className="flex flex-col gap-6">
+      {Array.from({ length: days }, (_, d) => (
+        <div key={d} className={AGENDA_COLUMNS}>
+          <Bar className="h-6 w-20" />
+          <div className="flex flex-col gap-2">
+            <Bar className="h-6 w-full max-w-md" />
+            <Bar className="h-6 w-full max-w-sm" />
+          </div>
+        </div>
+      ))}
     </Placeholder>
   )
 }
@@ -181,16 +215,21 @@ export function FeedSkeleton() {
   )
 }
 
-// The landing page's feed half, on the same two-column grid so the activity
-// column beside it doesn't move when the feed lands. The column keeps its
-// own placeholder (it decides for itself whether it is painted at all), so
+// The landing page's feed half, on the same grid so the two columns beside
+// it don't move when the feed lands. Both of those keep their own
+// placeholders — each decides for itself whether it is painted at all — so
 // this is the feed column alone.
+//
+// On LANDING_FEED_GRID, not EVENT_GRID: the real feed is two across in its
+// track (VEN-1032), and a three-across placeholder would re-flow every card
+// on the swap — the same drift VEN-1010 fixed between the card and its
+// stand-in.
 export function ForYouSkeleton() {
   return (
     <Placeholder label="your feed" className={LANDING_COLUMNS}>
       <div className="flex flex-col gap-8">
         <Bar className="mt-2 h-4 w-72" />
-        <Section count={6} />
+        <Section count={6} gridClassName={LANDING_FEED_GRID} />
       </div>
     </Placeholder>
   )

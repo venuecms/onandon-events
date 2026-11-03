@@ -123,6 +123,142 @@ export function whenSections(
   ].filter((s) => s.items.length > 0)
 }
 
+// One day of an agenda list: the gutter label, and the events on that day in
+// the order the caller handed them over.
+//
+// `key` is the dayKey the group was formed on, except for the undated group,
+// which has none — the empty string is not a date any event can carry, so it
+// cannot collide with a real day.
+export type AgendaDay = { key: string; label: string; items: VenueEvent[] }
+
+// The Riso-Style frames' gutter label: short weekday, then day.month —
+// "Tue 10.9". The frames hand-write "Tues"; Intl's `short` weekday is "Tue"
+// in en-GB and there is no width between `short` and `long`, so the app says
+// Tue/Wed/Thu rather than shipping a hand-rolled weekday table.
+//
+// The year is added only when the day is not in `now`'s year, and that
+// conditional is load-bearing rather than a nicety. Dropping the year is
+// what makes a gutter a gutter — "10.9" beside "11.9" reads as adjacent
+// where two spelled-out dates do not — but the Saved page is an agenda of
+// the viewer's own list, which keeps events from any year, and the grid it
+// replaced printed formatDateLine ("WEDNESDAY 10 SEPTEMBER 2025") on every
+// card. An undated "10.9" there is ambiguous by exactly the amount that
+// matters.
+//
+// `now` optional, so a caller whose list cannot reach another year (the
+// frames' near-term agenda) gets the frames' label.
+export function formatAgendaDay(
+  d: Date,
+  timeZone?: string,
+  now?: Date,
+): string {
+  const weekday = cachedFormatter({ weekday: 'short' }, timeZone, 'agendaday')
+    .format(d)
+    .replace(/\.$/, '')
+  // Zeros stripped rather than asked for: en-GB pads the month to two digits
+  // under `month: 'numeric'` as well as `'2-digit'` (10 September formats as
+  // "10/09"), so "10.9" is not a format option — it is this.
+  const [day, month] = cachedFormatter(
+    { day: 'numeric', month: 'numeric' },
+    timeZone,
+    'agendadm',
+  )
+    .format(d)
+    .split('/')
+    .map((part) => String(Number(part)))
+  // Compared through dayKey so "which year is this in" is asked in the
+  // viewer's zone, like every other date question here — on 1 January a
+  // UTC-keyed comparison puts half the world's today in last year.
+  const year = dayKey(d, timeZone).slice(0, 4)
+  const suffix =
+    now && year !== dayKey(now, timeZone).slice(0, 4) ? `.${year.slice(2)}` : ''
+  return `${weekday} ${day}.${month}${suffix}`
+}
+
+// What the undated group's gutter says. Events reach it because the record
+// carried no `startsAt` at all, which is a real state in this index — the
+// grid's sections fold them into "Upcoming", where they are invisible among
+// dated ones; a day-keyed list has to name them.
+export const AGENDA_UNDATED = 'Date TBC'
+
+/**
+ * An event list as consecutive days, for the agenda layout.
+ *
+ * Order is the caller's, both between groups and inside them: every list
+ * that reaches this is already sorted the way its page promises (the saved
+ * list is soonest-first), and re-sorting here would quietly overrule that.
+ * Grouping is by key rather than by run, though, so a list that revisits a
+ * day it has already left folds back into the first group instead of
+ * printing the same date twice.
+ *
+ * The undated group is always last, wherever its events sat in the input —
+ * a date-less row in the middle of a dated run reads as a gap in the dates,
+ * not as a group of its own.
+ *
+ * `now` only reaches the labels: it is what lets a day outside the current
+ * year say so (see formatAgendaDay), and it changes no grouping.
+ */
+export function agendaDays(
+  events: VenueEvent[],
+  timeZone?: string,
+  now?: Date,
+): AgendaDay[] {
+  const byKey = new Map<string, AgendaDay>()
+  const undated: VenueEvent[] = []
+  for (const event of events) {
+    const starts = parseDate(event.startsAt)
+    if (!starts) {
+      undated.push(event)
+      continue
+    }
+    const key = dayKey(starts, timeZone)
+    const group = byKey.get(key)
+    if (group) group.items.push(event)
+    else {
+      byKey.set(key, {
+        key,
+        label: formatAgendaDay(starts, timeZone, now),
+        items: [event],
+      })
+    }
+  }
+  const days = [...byKey.values()]
+  if (undated.length) {
+    days.push({ key: '', label: AGENDA_UNDATED, items: undated })
+  }
+  return days
+}
+
+/**
+ * A list reordered so an agenda of it opens on what is coming, not on what
+ * has been (VEN-1032).
+ *
+ * agendaDays keeps the caller's order on purpose, and the Saved page's
+ * order is ascending by start — so without this a viewer with any history
+ * opens on the oldest event they ever saved, with tonight's below the fold.
+ * The card grid never showed that because whenSections bucketed "Earlier"
+ * last whatever the input order was; a day-keyed list has nowhere to put it
+ * but where the sort left it.
+ *
+ * So this is whenSections' section order, flattened: today, this week,
+ * upcoming, then everything already past. Within each, the caller's order
+ * is kept — including the past, which stays oldest-first rather than being
+ * reversed, because that is what the grid showed and a list that runs
+ * forwards everywhere except its tail is harder to read than one that
+ * doesn't.
+ *
+ * Undated events ride in the "upcoming" bucket, the way groupByWhen puts
+ * them; agendaDays then lifts them into their own trailing group.
+ */
+export function agendaUpcomingFirst(
+  events: VenueEvent[],
+  now: Date,
+  timeZone?: string,
+): VenueEvent[] {
+  const groups = groupByWhen(events, now, timeZone)
+  return [...groups.today, ...groups.thisWeek, ...groups.later, ...groups.past]
+}
+
 // Buckets by calendar day in the given zone: today, the following 7 days,
 // everything further out (undated events included), and already-started
 // days. Day keys instead of millisecond arithmetic keep DST transitions
@@ -322,6 +458,61 @@ export function locationLabel(locations: EventLocation[]): string | null {
     if (parts.length) return parts.join(', ')
   }
   return null
+}
+
+/**
+ * The venue line under an event's title, and whether it may carry a verified
+ * tick (VEN-1032). One rule, because the card and the agenda both draw it
+ * and two copies drifted within an hour of being written — the card said
+ * "Stora scenen" where the agenda said "Inkonst" for the same event.
+ *
+ * Three sources, best first:
+ *
+ *  1. `event.venueName` — the VenueCMS sidecar's (VEN-1027). Per *event*,
+ *     and it names the venue that actually put the event on. Above the
+ *     publisher's own name precisely because the publisher is often not the
+ *     venue: a VenueCMS site with no atproto account publishes through the
+ *     shared venuecms.com identity, so ranking the repo first would title
+ *     every one of those events with the aggregator's name and undo what
+ *     VEN-1027 is for.
+ *  2. `claimedName` — the publishing repo's own name out of its presence
+ *     record. The venue saying what it is called, with its own key — right
+ *     whenever the repo *is* the venue, which is every publisher that is
+ *     not an aggregator.
+ *  3. `locationLabel(event.locations)` — the *room*. A venue books rooms it
+ *     does not own, so this is the weakest of the three and the one that is
+ *     usually there.
+ *
+ * `verified` is narrower than "the publisher claimed a page", and that is
+ * the whole point of it. The tick vouches for the repo that published the
+ * record, so it may only appear when the line printed *is* that repo's own
+ * claimed name. Two cases it therefore refuses:
+ *
+ *  - a claim with no name of its own (a url or a description alone is a
+ *    valid presence record), where the line falls through to a room and a
+ *    tick would be vouching for an address;
+ *  - a sidecar-named event from a claimed aggregator, where the line names
+ *    a venue nobody verified — "FRIM" is not venuecms.com, and a tick there
+ *    would transfer the aggregator's claim to whichever of its sites the
+ *    event belongs to.
+ */
+export type VenueLine = { label: string | null; verified: boolean }
+
+export function venueLine(
+  event: VenueEvent,
+  // undefined when the publisher has not claimed a venue page at all; null
+  // when it has, under no name of its own.
+  claimedName?: string | null,
+): VenueLine {
+  const sidecar = event.venueName ?? null
+  const label = sidecar ?? claimedName ?? locationLabel(event.locations)
+  return {
+    label,
+    // `label === claimedName` and not merely "claimedName is a string": it
+    // is the printed line that the tick is read against, so the test has to
+    // be about the line.
+    verified: typeof claimedName === 'string' && label === claimedName,
+  }
 }
 
 // An EventLocation as one full postal line, in postal order. The longest of

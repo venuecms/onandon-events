@@ -248,28 +248,29 @@ function EventDetail() {
       </header>
 
       {cover ? (
-        // Same riso register as the feed cards — square, monochrome, grained
-        // — because this is the largest cover in the app and a full-colour
-        // one here reads as a different product from the grid it was opened
-        // from. Not the cards' `opacity-55` wash though: that exists to let
-        // ink sit on top of a cover, and nothing is printed over this one.
-        <div className="relative w-full">
-          <img
-            src={cover.url}
-            alt={cover.alt}
-            width={cover.width}
-            height={cover.height}
-            // The hero is the page's LCP element — load it eagerly.
-            fetchPriority="high"
-            decoding="async"
-            onError={() => setCoverIndex((i) => i + 1)}
-            className="w-full rounded-none object-cover grayscale contrast-110"
-          />
-          <div
-            aria-hidden
-            className="riso-grain pointer-events-none absolute inset-0 opacity-40"
-          />
-        </div>
+        // The photograph, in colour, unprinted. The first pass carried the
+        // cards' riso register up here — monochrome and grained — on the
+        // reasoning that the largest cover in the app should match the grid
+        // it was opened from. That is backwards: the grid's grey *is* a
+        // treatment, applied because ink sits on top of a card, and this
+        // cover has nothing printed over it. The card now reveals its photo
+        // in colour on hover (see COVER_PHOTO), so the page it opens is
+        // where that photo was going anyway.
+        //
+        // Square corners still, which is the theme rather than the
+        // treatment, and no wrapper: the grain layer was the only reason
+        // this needed one.
+        <img
+          src={cover.url}
+          alt={cover.alt}
+          width={cover.width}
+          height={cover.height}
+          // The hero is the page's LCP element — load it eagerly.
+          fetchPriority="high"
+          decoding="async"
+          onError={() => setCoverIndex((i) => i + 1)}
+          className="w-full rounded-none object-cover"
+        />
       ) : null}
 
       {event.description ? (

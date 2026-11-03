@@ -117,10 +117,52 @@ describe('the Riso-Style theme', () => {
       expect(Number.parseFloat(value as string), `--radius-${step}`).toBe(0)
     }
     // The one exception the frames do draw, so a blanket zero cannot
-    // silently swallow it.
+    // silently swallow it. 4px exactly: the chip node reads `rounded-[4px]`
+    // off the Figma MCP server, where sampling the render had said ~3px.
+    expect(css.match(/--radius-chip:\s*([^;]+);/)?.[1]?.trim()).toBe('4px')
+  })
+})
+
+describe('the type scale', () => {
+  // The four type steps are bound variables on the design node, so unlike
+  // the colours they are exact rather than measured. These assert the two
+  // that needed tokens of their own — the other two land on Tailwind's
+  // stock `text-2xl`/`text-base` and are checked at their call sites.
+  const css = stylesSource()
+
+  it('sets the hero at the design 40/48, not at a Tailwind step', () => {
+    expect(css.match(/--text-hero:\s*([^;]+);/)?.[1]?.trim()).toBe('40px')
     expect(
-      Number.parseFloat(css.match(/--radius-chip:\s*([^;]+);/)?.[1] ?? '0'),
-    ).toBeGreaterThan(0)
+      css.match(/--text-hero--line-height:\s*([^;]+);/)?.[1]?.trim(),
+    ).toBe('48px')
+  })
+
+  it('tracks the meta line at 2% of its size, not at a display tracking', () => {
+    // Figma letterSpacing is a percentage of the size: 2 on the 10px step
+    // is 0.2px. Read as a flat 0.08em this line set ~4x loose, which is the
+    // kind of drift that survives a screenshot review.
+    expect(
+      css.match(/--text-meta--letter-spacing:\s*([^;]+);/)?.[1]?.trim(),
+    ).toBe('0.02em')
+  })
+
+  it('never sets a heading larger than the hero', () => {
+    // The day headings ("Today", "This week") were at text-4xl/sm:text-5xl
+    // — 36/48px against a 40px hero, so the page's largest type was a
+    // section label. The design sets them at 24px alongside the rail
+    // headings. Guarding the ordering rather than the literal class, since
+    // the failure is "a heading outgrew the hero", not "someone edited a
+    // className".
+    //
+    // Comments stripped first, for the reason `cssToken` strips them: the
+    // note explaining this change names the class it moved away from, and a
+    // raw scan reads the explanation as the code.
+    const src = readFileSync(
+      resolve(__dirname, '..', 'components', 'event-sections.tsx'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(src).not.toMatch(/text-[45]xl/)
+    expect(src).toMatch(/text-2xl/)
   })
 })
 

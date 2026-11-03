@@ -558,7 +558,12 @@ function SignedOutHero() {
     <div className="flex flex-col gap-6">
       <WelcomeNudge />
       <section className="flex flex-col items-start gap-4 py-8">
-        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+        {/* 40/48 with no tracking is the design's `text-2XL` step exactly;
+            `tracking-tight` was a carry-over from the dark theme and pulls
+            this headline in tighter than the frames set it. The smaller
+            step below `sm` has no frame of its own — 40px over two lines
+            is the widest this gets before the sidebar drops away. */}
+        <h1 className="font-display text-3xl font-bold leading-tight sm:text-hero">
           Find and share events with your friends.
         </h1>
         <p className="max-w-xl text-muted-foreground">

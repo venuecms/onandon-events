@@ -111,6 +111,29 @@
 @theme inline {
   --font-sans: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
+
+  /*
+   * The type scale, read off the four bound variables on the design node
+   * (`get_variable_defs` on 282:4983) rather than measured off the render:
+   *
+   *   text-2XL  40/48   AUTHENTIC Sans 150 (700)  letterSpacing 0
+   *   text-lg   24      AUTHENTIC Sans 150 (700)  letterSpacing 0
+   *   text-md   16      AUTHENTIC Sans 150 (700)  letterSpacing 0
+   *   text-xs   10      AUTHENTIC Sans 90  (400)  letterSpacing 2%
+   *
+   * Only `hero` and `meta` are added here. 24/16 already land on Tailwind's
+   * own `text-2xl`/`text-base`, and redeclaring them under design names
+   * would give every call site two spellings of one size.
+   *
+   * letterSpacing in Figma is a percentage of the size, so the 2 on the
+   * 10px step is 0.2px — 0.02em, not the 0.08em the first pass used. At
+   * 0.08em the date line sets about 4x looser than the frames and the card
+   * header wraps a word earlier at narrow widths.
+   */
+  --text-hero: 40px;
+  --text-hero--line-height: 48px;
+  --text-meta: 10px;
+  --text-meta--letter-spacing: 0.02em;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -153,8 +176,12 @@
   --radius-lg: 0;
   --radius-xl: 0;
   --radius-2xl: 0;
-  /* The one visible corner in the frames: ~3px on a 16px chip. */
-  --radius-chip: 3px;
+  /* The one visible corner in the frames. Sampling the render put this at
+     ~3px; reading the node off the Figma MCP server says the chip is
+     `rounded-[4px]` exactly, so this is the design's number rather than an
+     estimate of it. (The card itself reads `rounded-[1px]` — kept at 0
+     above, since a single pixel of radius is not a corner anyone sees.) */
+  --radius-chip: 4px;
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);

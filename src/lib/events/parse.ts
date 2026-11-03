@@ -1,5 +1,6 @@
 import type {
   EventArtist,
+  EventFacet,
   EventImage,
   EventLocation,
   EventMode,
@@ -216,6 +217,66 @@ export function toUris(value: unknown): EventUri[] {
   return out
 }
 
+// The link facets published alongside `description`. The lexicon's facet is a
+// general richtext annotation — bold, mentions and hashtags share the shape —
+// so only the `#link` feature is kept, and only its uri: nothing downstream
+// has a use for a byte range that does not point anywhere.
+//
+// Ranges are not checked against the description here. The renderer resolves
+// every offset against the text it is about to display (lib/markdown.ts), and
+// that is the only place the two are guaranteed to be the same string — a
+// payload can outlive an edit to the record it came from.
+export function toDescriptionFacets(
+  value: unknown,
+  description: string | undefined,
+): EventFacet[] {
+  if (!Array.isArray(value)) return []
+  // Postgres rejects a NUL inside jsonb, so the write path strips them from
+  // every string in the payload — which moves every byte after one. The
+  // facets would then name ranges of a string that no longer exists, so a
+  // description carrying a NUL keeps its text and loses its links rather
+  // than linking the wrong words.
+  if (description?.includes('\u0000')) return []
+  const out: EventFacet[] = []
+  for (const raw of value) {
+    // The cap is a storage bound, not a rendering one: every facet rides in
+    // the stored payload, and a repo must not get to choose how big that is.
+    // The renderer applies its own (FACET_MAX).
+    if (out.length >= DESCRIPTION_FACET_MAX) break
+    if (!raw || typeof raw !== 'object') continue
+    const r = raw as Record<string, unknown>
+    const index = r.index
+    if (!index || typeof index !== 'object') continue
+    const { byteStart, byteEnd } = index as Record<string, unknown>
+    if (
+      typeof byteStart !== 'number' ||
+      typeof byteEnd !== 'number' ||
+      !Number.isInteger(byteStart) ||
+      !Number.isInteger(byteEnd) ||
+      byteStart < 0 ||
+      byteEnd <= byteStart
+    ) {
+      continue
+    }
+    if (!Array.isArray(r.features)) continue
+    for (const feature of r.features) {
+      if (!feature || typeof feature !== 'object') continue
+      const f = feature as Record<string, unknown>
+      if (f.$type !== LINK_FACET_TYPE) continue
+      const uri = cleanStr(f.uri)
+      if (!uri) continue
+      out.push({ byteStart, byteEnd, uri })
+      // One range links to one place; a second link feature on the same range
+      // is a malformed record, and the first is the one the text reads as.
+      break
+    }
+  }
+  return out
+}
+
+const LINK_FACET_TYPE = 'app.bsky.richtext.facet#link'
+const DESCRIPTION_FACET_MAX = 256
+
 export function toTags(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const out = new Set<string>()
@@ -373,14 +434,17 @@ export function toEvent(
   const name = typeof record.name === 'string' ? record.name.trim() : ''
   const createdAt = typeof record.createdAt === 'string' ? record.createdAt : ''
   if (!name || !createdAt) return null
+  const description =
+    typeof record.description === 'string' ? record.description : undefined
+  const facets = toDescriptionFacets(record.descriptionFacets, description)
   return {
     uri: atUri(did, collection, rkey),
     cid,
     did,
     rkey,
     name,
-    description:
-      typeof record.description === 'string' ? record.description : undefined,
+    description,
+    ...(facets.length > 0 ? { descriptionFacets: facets } : {}),
     createdAt,
     startsAt: typeof record.startsAt === 'string' ? record.startsAt : undefined,
     endsAt: typeof record.endsAt === 'string' ? record.endsAt : undefined,

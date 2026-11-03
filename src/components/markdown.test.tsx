@@ -101,4 +101,58 @@ describe('Markdown', () => {
     expect(markup).toContain('Inträde 150: -')
     expect(markup).toContain('Insläpp mellan 17.45-18.00')
   })
+
+  it('anchors a label whose url only the facets carry', () => {
+    // The VEN-1004 case, as a real record publishes it: the flattened text
+    // says "Tickster" and nothing else, and the url is in the facet.
+    const source = 'Biljetter via Tickster'
+    const markup = renderToStaticMarkup(
+      <Markdown
+        source={source}
+        facets={[
+          {
+            byteStart: source.indexOf('Tickster'),
+            byteEnd: source.length,
+            uri: 'https://secure.tickster.com/sv/17beu00e7c24ucy',
+          },
+        ]}
+      />,
+    )
+    expect(markup).toContain(
+      '<a href="https://secure.tickster.com/sv/17beu00e7c24ucy" target="_blank" rel="noreferrer"',
+    )
+    expect(markup).toContain('>Tickster</a>')
+    // The escaping the facet rewrite applies is invisible in the output.
+    expect(markup).not.toContain('\\')
+  })
+
+  it('anchors a bare mail address', () => {
+    const markup = html('Anmälan: info@hojden.house')
+    expect(markup).toContain('href="mailto:info@hojden.house"')
+    expect(markup).toContain('>info@hojden.house</a>')
+    // A mail client takes the href; a new tab would just be left open.
+    expect(markup).not.toContain('target')
+  })
+
+  it('leaves a web link in a new tab whatever case its scheme is in', () => {
+    // A facet's uri reaches the href verbatim, and an uppercase scheme is a
+    // url like any other — matched case-sensitively it lost both the new tab
+    // and the referrer policy.
+    for (const href of ['https://x.example/a', 'HTTPS://x.example/a']) {
+      const markup = renderToStaticMarkup(
+        <Markdown
+          source="Biljetter här"
+          facets={[{ byteStart: 10, byteEnd: 13, uri: href }]}
+        />,
+      )
+      expect(markup).toContain('target="_blank"')
+      expect(markup).toContain('rel="noreferrer"')
+    }
+  })
+
+  it('anchors a bare www host', () => {
+    const markup = html('mer info på www.arneforsen.se')
+    expect(markup).toContain('href="http://www.arneforsen.se"')
+    expect(markup).toContain('>www.arneforsen.se</a>')
+  })
 })

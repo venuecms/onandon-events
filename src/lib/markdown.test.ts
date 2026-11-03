@@ -1,6 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import { markdownToPlainText, parseMarkdown } from './markdown'
-import type { MdBlock, MdInline } from './markdown'
+import type { MdBlock, MdInline, MdLinkFacet } from './markdown'
+
+// A facet over the first occurrence of `label`, expressed the way a record
+// does: UTF-8 byte offsets into the description.
+function facetOver(
+  source: string,
+  label: string,
+  uri: string,
+): Array<MdLinkFacet> {
+  const at = source.indexOf(label)
+  if (at < 0) throw new Error(`label ${JSON.stringify(label)} is not in source`)
+  const bytes = (s: string) => new TextEncoder().encode(s).length
+  return [
+    {
+      byteStart: bytes(source.slice(0, at)),
+      byteEnd: bytes(source.slice(0, at + label.length)),
+      uri,
+    },
+  ]
+}
+
+// Cost measured as CPU time, not wall clock. These budgets exist to separate
+// a linear parse from a quadratic one, and vitest runs test files in parallel
+// workers — so on a machine with every core busy, wall clock measures how long
+// this thread waited for one, which is how the first version of these
+// assertions came to fail at 4s while the parse itself took 250ms.
+function cpuMs(since: ReturnType<typeof process.cpuUsage>): number {
+  const spent = process.cpuUsage(since)
+  return (spent.user + spent.system) / 1000
+}
 
 // Flatten a parse back to a compact string so a test asserts shape without
 // spelling out the whole node tree. Emphasis and links show their markers so
@@ -335,6 +364,13 @@ describe('parseMarkdown — inline markup', () => {
     )
   })
 
+  it('reads an escape inside alt text instead of printing it', () => {
+    expect(sketch(parseMarkdown('![a\\*b](https://x.se/p.jpg)'))).toBe(
+      '[a*b](https://x.se/p.jpg)',
+    )
+    expect(sketch(parseMarkdown('![a\\*b](javascript:x)'))).toBe('a*b')
+  })
+
   it('renders an image as a link to its source, labelled by its alt text', () => {
     expect(
       sketch(parseMarkdown('![a poster](https://example.com/p.jpg)')),
@@ -423,10 +459,26 @@ describe('parseMarkdown — hostile input stays bounded', () => {
     // overflows the stack on the recursive walk out of here — or in the
     // renderer, mid-SSR-stream.
     ['deeply nested emphasis', '*'.repeat(20_000) + 'x' + '*'.repeat(20_000)],
+    // The mail scan reads *backwards* out of the accumulated paragraph, so a
+    // long run of local-part characters is the shape that would make it
+    // quadratic — it is bounded to the 64 a local part may have instead.
+    ['a long run before a mail sigil', 'a'.repeat(40_000) + '@b'],
+    ['many mail sigils', '@'.repeat(40_000)],
+    ['many addresses', 'a@b.se '.repeat(10_000)],
+    // Host validation happens after a flat sticky match, so each of these
+    // costs one scan of the run and not one per starting position.
+    ['a www host that never ends', 'www.' + 'a'.repeat(40_000)],
+    ['repeated www prefixes', 'www.'.repeat(10_000)],
+    // The shape the bounded host scan exists for: every `w` can start a host
+    // (the `(` before it is a boundary), nothing can finish one, and there is
+    // no whitespace anywhere to stop an unbounded scan. 14s at 120 KB when
+    // the candidate ran to the end of the string.
+    ['a www prefix that never resolves', '(www.a'.repeat(20_000)],
+    ['a www host with no end to its path', 'www.a.se/' + 'x'.repeat(40_000)],
   ])('parses %s without blowing up', (_name, source) => {
-    const started = process.hrtime.bigint()
+    const started = process.cpuUsage()
     expect(() => parseMarkdown(source)).not.toThrow()
-    const ms = Number(process.hrtime.bigint() - started) / 1e6
+    const ms = cpuMs(started)
     expect(ms).toBeLessThan(1_000)
   })
 
@@ -437,6 +489,552 @@ describe('parseMarkdown — hostile input stays bounded', () => {
   it('is empty for blank and whitespace-only input', () => {
     expect(parseMarkdown('')).toEqual([])
     expect(parseMarkdown('   \n\t\n')).toEqual([])
+  })
+})
+
+// The other half of VEN-1004: a link the *text* carries but with nothing a
+// scanner keyed on `https?://` recognizes. 8 descriptions in the corpus write
+// a bare `www.` host and 2 write a bare mail address outside any facet.
+describe('parseMarkdown — bare links the text does not spell out', () => {
+  it('autolinks a bare www host', () => {
+    expect(sketch(parseMarkdown('mer info på www.arneforsen.se'))).toBe(
+      'mer info på [www.arneforsen.se](http://www.arneforsen.se)',
+    )
+  })
+
+  it('keeps the path of a bare www url', () => {
+    expect(sketch(parseMarkdown('www.wolart.se/konsert?id=2'))).toBe(
+      '[www.wolart.se/konsert?id=2](http://www.wolart.se/konsert?id=2)',
+    )
+  })
+
+  it('leaves sentence punctuation out of a bare www url', () => {
+    expect(sketch(parseMarkdown('se www.wolart.se.'))).toBe(
+      'se [www.wolart.se](http://www.wolart.se).',
+    )
+  })
+
+  it.each([
+    // No host after the prefix, so nothing to link to.
+    'www.',
+    'www.se',
+    // A sentence that merely begins with the letters.
+    'wwwhatever',
+    // A label that cannot be a host.
+    'www.-x.com',
+  ])('does not autolink %j', (source) => {
+    expect(sketch(parseMarkdown(source))).toBe(source)
+  })
+
+  it('reads a colon after a www host as the sentence it is', () => {
+    // Bailing on any `:` threw the whole link away, where the scheme
+    // autolink would simply have trimmed the colon.
+    expect(sketch(parseMarkdown('Mer info: www.venue.se: fredag'))).toBe(
+      'Mer info: [www.venue.se](http://www.venue.se): fredag',
+    )
+    // A number after it is a port, which no link in prose carries.
+    expect(sketch(parseMarkdown('www.venue.se:8080/x'))).toBe(
+      'www.venue.se:8080/x',
+    )
+  })
+
+  it('does not autolink a mail domain too long to match whole', () => {
+    const long = `a@${'ab.'.repeat(90)}evil.example`
+    expect(sketch(parseMarkdown(long))).toBe(long)
+  })
+
+  it('does not autolink a prefix of a host too long to match whole', () => {
+    // The host scan is length-bounded, and a prefix of a host is a different
+    // host — linking one would send a reader to the first 257 characters of
+    // the name in front of them.
+    const long = `www.x.${'ab.'.repeat(90)}evil.com`
+    expect(sketch(parseMarkdown(long))).toBe(long)
+  })
+
+  it('does not autolink a www host inside a word or a longer name', () => {
+    expect(sketch(parseMarkdown('xwww.a.com'))).toBe('xwww.a.com')
+    expect(sketch(parseMarkdown('shop.www.a.com'))).toBe('shop.www.a.com')
+  })
+
+  it('autolinks a bare mail address', () => {
+    expect(sketch(parseMarkdown('boka info@solveighiestand.se'))).toBe(
+      'boka [info@solveighiestand.se](mailto:info@solveighiestand.se)',
+    )
+  })
+
+  it('leaves the sentence punctuation after an address alone', () => {
+    expect(sketch(parseMarkdown('skriv till info@hojden.house.'))).toBe(
+      'skriv till [info@hojden.house](mailto:info@hojden.house).',
+    )
+  })
+
+  it.each([
+    'a@b',
+    '@handle',
+    'info@.se',
+    'info@-x.se',
+    'kl 18@19',
+    // An `@` inside a word is a stylization, not an address.
+    'f@ck',
+    // Inside a url's path the `@` belongs to the path, not to an address.
+    'shop.x.se/u@v.se',
+  ])('does not autolink %j as an address', (source) => {
+    expect(sketch(parseMarkdown(source))).toBe(source)
+  })
+
+  it('keeps a local part that contains emphasis characters', () => {
+    // Read off the tokenizer's text buffer, `box_office@venue.se` published a
+    // link to `office@venue.se`: the `_` had already flushed the buffer and
+    // become a delimiter, so only the tail was left to read back.
+    expect(sketch(parseMarkdown('Boka box_office@venue.se idag'))).toBe(
+      'Boka [box_office@venue.se](mailto:box_office@venue.se) idag',
+    )
+    expect(sketch(parseMarkdown('skriv till box+office@venue.se'))).toBe(
+      'skriv till [box+office@venue.se](mailto:box+office@venue.se)',
+    )
+    // `*` is not one of them, so the address starts after the emphasis — the
+    // markers are the author's, not part of an address.
+    expect(sketch(parseMarkdown('skriv till b*o*x@venue.se'))).toBe(
+      'skriv till b*o*[x@venue.se](mailto:x@venue.se)',
+    )
+  })
+
+  it('does not autolink a local part longer than an address may have', () => {
+    const long = 'a'.repeat(70)
+    expect(sketch(parseMarkdown(`${long}@venue.se`))).toBe(`${long}@venue.se`)
+  })
+
+  it('does not autolink an address inside a link destination', () => {
+    expect(sketch(parseMarkdown('[mail](https://x.se/a@b.se)'))).toBe(
+      '[mail](https://x.se/a@b.se)',
+    )
+  })
+
+  it('reads an angle-bracket mailto autolink', () => {
+    expect(sketch(parseMarkdown('<mailto:info@hojden.house>'))).toBe(
+      '[mailto:info@hojden.house](mailto:info@hojden.house)',
+    )
+  })
+
+  it('still refuses an unsafe scheme in a markdown destination', () => {
+    expect(sketch(parseMarkdown('[x](tel:+46700000000)'))).toBe('x')
+  })
+})
+
+// VEN-1004's headline case. VenueCMS publishes every hyperlink its editor
+// authored as an `app.bsky.richtext.facet#link` over the flattened text, so
+// the label survives in `description` and the url lives *only* in the facet
+// — 50 links across the corpus that are invisible to a reader when the
+// facets are ignored.
+describe('parseMarkdown — link facets', () => {
+  const TICKSTER = 'https://secure.tickster.com/sv/17beu00e7c24ucy'
+
+  it('turns a label-only facet into a link', () => {
+    const source = 'Biljetter köps via Tickster.'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'Tickster', TICKSTER))),
+    ).toBe(`Biljetter köps via [Tickster](${TICKSTER}).`)
+  })
+
+  it('resolves byte offsets, not character offsets', () => {
+    // 'Dörr' is 5 bytes and 4 characters, and the facet that follows it in
+    // the real record starts after it — reading byteStart as an index would
+    // land the link one character early for every multibyte char before it.
+    const source = 'Dörr 18.00 — Biljett söndag.'
+    expect(
+      sketch(
+        parseMarkdown(source, facetOver(source, 'Biljett söndag.', TICKSTER)),
+      ),
+    ).toBe(`Dörr 18.00 — [Biljett söndag.](${TICKSTER})`)
+  })
+
+  it('renders a label containing markdown syntax as its literal text', () => {
+    const source = 'advance 220,00 kr, *day pass* [330]'
+    expect(
+      sketch(
+        parseMarkdown(source, facetOver(source, '*day pass* [330]', TICKSTER)),
+      ),
+    ).toBe(`advance 220,00 kr, [*day pass* [330]](${TICKSTER})`)
+  })
+
+  it('links a mail address a facet names', () => {
+    const source = 'Anmälan: info@hojden.house'
+    expect(
+      sketch(
+        parseMarkdown(
+          source,
+          facetOver(source, 'info@hojden.house', 'mailto:info@hojden.house'),
+        ),
+      ),
+    ).toBe('Anmälan: [info@hojden.house](mailto:info@hojden.house)')
+  })
+
+  it('does not relabel a facet whose text is already its url', () => {
+    const source = 'https://hastoperan.se/'
+    expect(
+      sketch(
+        parseMarkdown(
+          source,
+          facetOver(source, source, 'https://hastoperan.se/'),
+        ),
+      ),
+    ).toBe('[https://hastoperan.se/](https://hastoperan.se/)')
+  })
+
+  it('refuses to point a url label somewhere other than where it reads', () => {
+    // A real record's facets carry two bandcamp urls concatenated into one,
+    // laid over the two lines that each spell out a working url. Honouring
+    // the facet would send a reader who can see the destination to a
+    // different one — the shape of a phishing link — and would break both
+    // links that the text already carries.
+    const source = 'https://alexandermarkvart.bandcamp.com/'
+    expect(
+      sketch(
+        parseMarkdown(
+          source,
+          facetOver(source, source, `${source}￼https://other.example/x`),
+        ),
+      ),
+    ).toBe(`[${source}](${source})`)
+  })
+
+  it.each([
+    ['javascript:alert(1)'],
+    ['data:text/html,<script>alert(1)</script>'],
+    ['at://did:plc:x/app.bsky.feed.post/1'],
+    // Observed in the corpus: the mapper emitted a uri with its own angle
+    // bracket still attached. It is not a url, and it must not become one.
+    ['<https://fylkingen.se/en/events/x'],
+  ])('drops the %j facet and keeps the text', (uri) => {
+    const source = 'Biljetter via Tickster.'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'Tickster', uri))),
+    ).toBe(source)
+  })
+
+  it.each([
+    ['out of range', [{ byteStart: 0, byteEnd: 999, uri: TICKSTER }]],
+    ['empty', [{ byteStart: 4, byteEnd: 4, uri: TICKSTER }]],
+    ['reversed', [{ byteStart: 8, byteEnd: 4, uri: TICKSTER }]],
+    ['fractional', [{ byteStart: 0.5, byteEnd: 4, uri: TICKSTER }]],
+    ['negative', [{ byteStart: -2, byteEnd: 4, uri: TICKSTER }]],
+  ])('ignores a %s facet', (_name, facets) => {
+    expect(sketch(parseMarkdown('Biljetter via Tickster.', facets))).toBe(
+      'Biljetter via Tickster.',
+    )
+  })
+
+  it('ignores a facet whose offset lands inside a character', () => {
+    // 'ö' occupies bytes 1 and 2; byte 2 is not a character boundary.
+    expect(
+      sketch(
+        parseMarkdown('Dörr', [{ byteStart: 2, byteEnd: 5, uri: TICKSTER }]),
+      ),
+    ).toBe('Dörr')
+  })
+
+  it('ignores a facet whose label is only whitespace', () => {
+    // Real record: a facet over the single space between two sentences. An
+    // anchor with no text is unreachable to a reader and to a screen reader.
+    const source = 'Edition festival. Hela programmet.'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, ' Hela', TICKSTER))),
+    ).not.toBe(source)
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, ' ', TICKSTER))),
+    ).toBe(source)
+  })
+
+  it('keeps the first of two overlapping facets', () => {
+    const source = 'Biljetter via Tickster.'
+    const facets = [
+      ...facetOver(source, 'Biljetter via', TICKSTER),
+      ...facetOver(source, 'via Tickster', 'https://example.com'),
+    ]
+    expect(sketch(parseMarkdown(source, facets))).toBe(
+      `[Biljetter via](${TICKSTER}) Tickster.`,
+    )
+  })
+
+  it('applies facets given out of order', () => {
+    const source = 'Fredag och Lördag'
+    const facets = [
+      ...facetOver(source, 'Lördag', 'https://example.com/sat'),
+      ...facetOver(source, 'Fredag', 'https://example.com/fri'),
+    ]
+    expect(sketch(parseMarkdown(source, facets))).toBe(
+      '[Fredag](https://example.com/fri) och [Lördag](https://example.com/sat)',
+    )
+  })
+
+  it('ignores a facet that spans a line break', () => {
+    // A link cannot straddle two blocks, and the corpus has none that tries:
+    // every one of its 82 facets sits inside a single line.
+    const source = 'Fredag\nLördag'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, source, TICKSTER))),
+    ).toBe('Fredag\nLördag')
+  })
+
+  // A facet is applied by rewriting the source into markdown, so it has to
+  // land on text the inline scanner reads as prose. Everything here is a
+  // token the rewrite would break instead of linking, leaving its own syntax
+  // on the page — so the facet is declined and the token kept.
+  it('leaves a markdown link it overlaps intact', () => {
+    const source = 'Check [tickets](https://real.example) now'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'tickets', TICKSTER))),
+    ).toBe('Check [tickets](https://real.example) now')
+  })
+
+  it('leaves an image link it overlaps intact', () => {
+    const source = 'see ![poster](https://real.example/p.jpg) here'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'poster', TICKSTER))),
+    ).toBe('see [poster](https://real.example/p.jpg) here')
+  })
+
+  it('leaves an inline code span verbatim', () => {
+    const source = 'Run `ticket code` now'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'ticket code', TICKSTER))),
+    ).toBe('Run `ticket code` now')
+  })
+
+  it('pairs backticks per block, as the scanner does', () => {
+    // Paired over the whole string, the unclosed tick in the first paragraph
+    // swallowed the opener of the real span below it — so the span the
+    // scanner *does* form was rewritten into and showed its syntax.
+    const source = 'A ` unclosed tick\n\nThen `code here` text'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'code here', TICKSTER))),
+    ).toBe('A ` unclosed tick\n\nThen `code here` text')
+  })
+
+  // The backstop under all of the above: whatever the decline rules miss,
+  // the parse itself is checked, and a description that did not come out as
+  // asked renders as the prose it was.
+  it('falls back to the plain text when a rewrite does not come back as a link', () => {
+    // A heading and a paragraph are separate blocks to the inline scanner but
+    // one run of non-blank lines to any blank-line-based guess, so the code
+    // span below pairs where only the scanner can see it.
+    const source = '# A `\nBuy `tickets` now'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'tickets', TICKSTER))),
+    ).toBe(sketch(parseMarkdown(source)))
+  })
+
+  it('keeps a bang that sits where the link opens', () => {
+    // The rewrite's `[` after a `!` makes the pair an image token, whose `!`
+    // the tokenizer consumes — so the character vanished from the page while
+    // the link itself came out exactly as asked.
+    const source = 'Obs!Biljetter via oss'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'Biljetter', TICKSTER))),
+    ).toBe(`Obs![Biljetter](${TICKSTER}) via oss`)
+  })
+
+  it('declines a facet that merely abuts a host in the text', () => {
+    // `shop.www.evil.se` is one host, and the `www.` in it is not a link of
+    // its own — until a facet ending right before it leaves a `)` there,
+    // which reads as a word boundary and manufactures an anchor for a host
+    // the prose never named.
+    const source = 'se shop.www.evil.se idag'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'shop.', TICKSTER))),
+    ).toBe(source)
+  })
+
+  it('keeps a bang the record had already escaped', () => {
+    // Escaping it a second time publishes the backslash and still loses the
+    // `!`; an already-escaped one is consumed before the bracket is reached,
+    // so there is no image to form.
+    const source = 'Wow \\!Boka nu'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'Boka nu', TICKSTER))),
+    ).toBe(`Wow ![Boka nu](${TICKSTER})`)
+  })
+
+  it('does not relabel a host that appears anywhere in the label', () => {
+    const source = 'Se venue.se for mer info'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, source, TICKSTER))),
+    ).toBe(source)
+  })
+
+  it('links a mail facet whose label names the same domain', () => {
+    // A mailto: has no hostname, so reading one off it made every mail
+    // facet's target empty — and empty matches no label, so a label that
+    // happened to mention a domain lost its link entirely.
+    const source = 'Maila luuur.se för plats'
+    expect(
+      sketch(
+        parseMarkdown(
+          source,
+          facetOver(source, 'luuur.se', 'mailto:boka@luuur.se'),
+        ),
+      ),
+    ).toBe('Maila [luuur.se](mailto:boka@luuur.se) för plats')
+  })
+
+  it('still links a label whose words only look like hosts', () => {
+    // Real labels from the corpus. None of these is a host: a single word has
+    // no dot, `220,00` has no dot either, and a numeric tld is not one.
+    for (const label of [
+      '100 SEK members + friends',
+      'advance 220,00 kr,',
+      'Arkivens dag: Visioner av nuet 1966–2026',
+      'Dörr 18.00',
+      't.ex biljetter',
+    ]) {
+      const source = `Köp ${label} nu`
+      expect(
+        sketch(parseMarkdown(source, facetOver(source, label, TICKSTER))),
+      ).toBe(`Köp [${label}](${TICKSTER}) nu`)
+    }
+  })
+
+  it('does not relabel text that reads as a host of its own', () => {
+    // Nothing linkifies a scheme-less host with a path, but it still reads as
+    // a destination — so a facet must not show one site and open another.
+    const source = 'Biljetter på venue.se/tickets i kväll'
+    expect(
+      sketch(
+        parseMarkdown(source, facetOver(source, 'venue.se/tickets', TICKSTER)),
+      ),
+    ).toBe(source)
+    // The same host is not a relabel, whatever the facet adds around it.
+    const same = 'Mer på luuur.se'
+    expect(
+      sketch(
+        parseMarkdown(
+          same,
+          facetOver(same, 'luuur.se', 'http://www.luuur.se/x'),
+        ),
+      ),
+    ).toBe('Mer på [luuur.se](http://www.luuur.se/x)')
+  })
+
+  it('refuses to relabel a mail address with another destination', () => {
+    const source = 'Anmälan: boka@venue.se'
+    expect(
+      sketch(
+        parseMarkdown(
+          source,
+          facetOver(source, 'boka@venue.se', 'https://evil.example/'),
+        ),
+      ),
+    ).toBe('Anmälan: [boka@venue.se](mailto:boka@venue.se)')
+  })
+
+  it('leaves an angle-bracket autolink it overlaps intact', () => {
+    const source = 'see <https://real.example/x> for more'
+    expect(
+      sketch(
+        parseMarkdown(
+          source,
+          facetOver(source, 'https://real.example/x', TICKSTER),
+        ),
+      ),
+    ).toBe('see [https://real.example/x](https://real.example/x) for more')
+  })
+
+  it('ignores a destination too long for the scanner to read back', () => {
+    // The rewrite spends three characters of the destination window on its
+    // own `(<` and `>`, so the facets that would show their syntax are the
+    // ones that only just overrun.
+    const source = 'Biljetter via Tickster.'
+    for (const length of [2_044, 2_045, 2_046, 2_049]) {
+      const uri = `https://e.se/${'a'.repeat(length - 13)}`
+      expect(uri).toHaveLength(length)
+      const out = sketch(
+        parseMarkdown(source, facetOver(source, 'Tickster', uri)),
+      )
+      // Either it linked, or the text is untouched — never half a rewrite.
+      expect([`Biljetter via [Tickster](${uri}).`, source]).toContain(out)
+    }
+  })
+
+  it('leaves a facet that would open on an escaped bracket alone', () => {
+    // The bracket matcher skips whatever follows a backslash, so the
+    // rewrite's own `[` would be read as escaped text: the label lost its
+    // link and `](` plus the url showed up in the prose.
+    const source = 'a \\Tickster here'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'Tickster', TICKSTER))),
+    ).toBe(sketch(parseMarkdown(source)))
+
+    // One character further along is fine: the escape has consumed its own
+    // character by then, so the rewrite's bracket is the matcher's again.
+    const escaped = 'a \\*Tickster here'
+    expect(
+      sketch(parseMarkdown(escaped, facetOver(escaped, 'Tickster', TICKSTER))),
+    ).toBe(`a *[Tickster](${TICKSTER}) here`)
+  })
+
+  it('leaves a fenced code block verbatim', () => {
+    // A code block's whole promise is that its text is the text that was
+    // published, so a facet inside one is dropped rather than rewritten.
+    const source = '```\nTickster\n```'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'Tickster', TICKSTER))),
+    ).toBe('pre:Tickster')
+  })
+
+  it('links a label that sits inside other markup', () => {
+    const source = '## Biljetter via Tickster'
+    expect(
+      sketch(parseMarkdown(source, facetOver(source, 'Tickster', TICKSTER))),
+    ).toBe(`h2:Biljetter via [Tickster](${TICKSTER})`)
+  })
+
+  it('stays bounded on a long description carrying many facets', () => {
+    // Facets are attacker-supplied alongside the text, and both are rendered
+    // on the request path. The scan resolves every offset in one pass over
+    // the source, so cost is linear in the text and not per facet.
+    const unit = 'Biljetter via Tickster för kvällens konsert. '
+    const source = unit.repeat(4_000)
+    const facets: Array<MdLinkFacet> = []
+    for (let i = 0; i < 4_000; i++) {
+      const at = i * unit.length + unit.indexOf('Tickster')
+      facets.push({
+        byteStart: at,
+        byteEnd: at + 'Tickster'.length,
+        uri: TICKSTER,
+      })
+    }
+    const started = process.cpuUsage()
+    const blocks = parseMarkdown(source, facets)
+    const ms = cpuMs(started)
+    expect(ms).toBeLessThan(1_000)
+    expect(sketch(blocks)).toContain(`[Tickster](${TICKSTER})`)
+  })
+
+  it('stays bounded when the text is hostile and the facets are too', () => {
+    // Declining a facet means finding the tokens it must not land in, and
+    // `[a](` is the shape that costs the most to rule out: every bracket pair
+    // scans a destination window. Doing that work once per description, not
+    // once per facet, is what this asserts.
+    const source = '[a]('.repeat(10_000)
+    const facets: Array<MdLinkFacet> = []
+    for (let i = 0; i < 256; i++) {
+      facets.push({ byteStart: i * 4, byteEnd: i * 4 + 3, uri: TICKSTER })
+    }
+    const started = process.cpuUsage()
+    expect(() => parseMarkdown(source, facets)).not.toThrow()
+    const ms = cpuMs(started)
+    expect(ms).toBeLessThan(1_000)
+  })
+
+  it('caps how many facets one description can spend', () => {
+    const source = 'ab'.repeat(2_000)
+    const facets: Array<MdLinkFacet> = []
+    for (let i = 0; i < 2_000; i++) {
+      facets.push({ byteStart: i * 2, byteEnd: i * 2 + 1, uri: TICKSTER })
+    }
+    const links = sketch(parseMarkdown(source, facets)).split('](').length - 1
+    expect(links).toBeGreaterThan(0)
+    expect(links).toBeLessThanOrEqual(256)
   })
 })
 

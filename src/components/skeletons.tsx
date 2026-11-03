@@ -1,4 +1,9 @@
-import { EVENT_GRID, LANDING_COLUMNS, MAP_FRAME } from '#/lib/layout'
+import {
+  EVENT_CARD_BOX,
+  EVENT_GRID,
+  LANDING_COLUMNS,
+  MAP_FRAME,
+} from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -67,7 +72,10 @@ function CardBody() {
   return (
     <div
       data-slot="event-card-skeleton"
-      className="flex aspect-[3/4] flex-col gap-1.5 overflow-hidden rounded-lg bg-card p-4 ring-1 ring-border"
+      className={cn(
+        'flex flex-col gap-1.5 overflow-hidden rounded-lg bg-card p-4 ring-1 ring-border',
+        EVENT_CARD_BOX,
+      )}
     >
       <Bar className="h-2.5 w-24" />
       <Bar className="mt-1 h-5 w-full" />

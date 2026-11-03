@@ -15,6 +15,7 @@ import {
   TextLinesSkeleton,
 } from '#/components/skeletons'
 import { whenSections } from '#/lib/display'
+import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { useHydrated } from '#/lib/use-hydrated'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
@@ -149,7 +150,7 @@ function AllEvents() {
   // does support is the form above, which is unaffected.
   const first = useHydrated() ? data?.pages[0] : undefined
 
-  const apply = useCallback(
+  const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
       void navigate({
         search: (prev: Filters): Filters => ({ ...prev, ...patch }),
@@ -157,7 +158,19 @@ function AllEvents() {
     },
     [navigate],
   )
-  const clear = useCallback(() => void navigate({ search: {} }), [navigate])
+  const navigateClear = useCallback(
+    () => void navigate({ search: {} }),
+    [navigate],
+  )
+  // Wrapped so filter use is reported once per real change (VEN-1003). Every
+  // control that narrows this feed takes these, not the raw navigate above —
+  // that is what keeps the reporting from depending on which control was
+  // used. See useTrackedFilters.
+  const { apply, clear } = useTrackedFilters(
+    search,
+    navigateApply,
+    navigateClear,
+  )
 
   return (
     <div className="flex flex-col gap-8">

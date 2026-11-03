@@ -8,6 +8,7 @@ import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
 
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
+import { Analytics } from '../components/analytics'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
 import { getCurrentUser } from '../lib/auth/functions'
@@ -97,6 +98,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
         {children}
+        {/* Renders nothing; starts cookieless PostHog after hydration
+            (VEN-1003). In the shell rather than in RootLayout so it is
+            mounted once per document and never remounted by a navigation. */}
+        <Analytics />
         <TanStackDevtools
           config={{
             position: 'bottom-right',

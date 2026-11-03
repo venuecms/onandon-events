@@ -10,6 +10,27 @@
 export const EVENT_GRID =
   'grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
 
+// An event card's box, and the skeleton card's. A ratio rather than a height
+// so every card in a row is the same size whatever it holds: the grid tracks
+// are equal width, so an equal ratio is an equal height. It is also the only
+// shape a skeleton can stand in for — a card sized by its content has no
+// height to hold open, which is how the placeholder came to claim 3/4 of the
+// column while an imageless card rendered 230px and the page jumped on the
+// swap (VEN-1010).
+//
+// Unprefixed, which is a deliberate trade rather than an oversight. Below
+// `sm` the grid is one column, so rows cannot be uneven there and an
+// `sm:`-prefixed ratio would cost nothing in row alignment — but it would
+// also mean a card is still two different sizes depending on its photo, on
+// the viewport most of the traffic uses, which is the thing VEN-1010 is
+// about. The portrait card is also what App View v0 draws. The cost, phone
+// measured at 390px: an imageless card goes 230px → 477px, so a page of
+// twelve roughly doubles in scroll height, and a sparse card is a tall
+// gradient with three lines in it. If that reads badly, the answer is a
+// shorter ratio on small screens (uniform at every width) rather than a
+// floor on one of the two kinds of card.
+export const EVENT_CARD_BOX = 'aspect-[3/4]'
+
 // The map's own box. Sized against the viewport rather than a fixed height:
 // the heading and filter bar above it are tall enough that a plain 70vh map
 // hangs off the bottom of the fold, taking the pin card with it.

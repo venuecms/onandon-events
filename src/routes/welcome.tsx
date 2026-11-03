@@ -16,6 +16,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
 import { PanelSkeleton } from '#/components/skeletons'
+import { track } from '#/lib/analytics/client'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
 import { geoFilterPatch } from '#/lib/events/filter'
@@ -494,6 +495,15 @@ function StarterPackCard({
       // before they followed anything — has to be marked for the read-through
       // that navigation performs (VEN-860).
       invalidateCuratedFeeds(queryClient)
+      // The confirmed count, not the card's: the server drops DIDs it can't
+      // verify against the index, so `pack.venues.length` would overstate
+      // what the viewer actually ended up following. `slug` rather than
+      // `title` — a stable id, and the titles are editorial copy. Last, after
+      // the invalidation this handler owes the viewer.
+      track('starter pack followed', {
+        pack: pack.slug,
+        venues: res.followedDids.length,
+      })
     } catch {
       setState({ k: 'error' })
     } finally {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Star, X } from 'lucide-react'
 import { Button } from '#/components/ui/button'
+import { track } from '#/lib/analytics/client'
 import { submitRsvp } from '#/lib/rsvp/functions'
 import {
   patchViewerEventState,
@@ -70,6 +71,10 @@ export function RsvpButtons({
       patchViewerEventState(queryClient, options.queryKey, (prev) =>
         withRsvp(prev, result),
       )
+      // `target`, not `next`: clicking the active status clears the RSVP,
+      // and counting that as another "going" would make the status
+      // breakdown a count of clicks rather than of RSVPs.
+      track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
     } catch {
       setError('Could not save your RSVP. Try again.')
     } finally {

@@ -5,6 +5,7 @@ import { BadgeCheck, UserPlus } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
+import { track } from '#/lib/analytics/client'
 import { submitFollow } from '#/lib/curation/functions'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { submitVenueClaim } from '#/lib/venues/functions'
@@ -54,6 +55,13 @@ export function FollowVenueControl({
       // Followed venues are half of what For You composes and part of what
       // scopes the activity feed, so both cached feeds are wrong now.
       invalidateCuratedFeeds(queryClient)
+      // The one *single-venue* follow control, so the one place a deliberate
+      // follow is counted — after the server confirms, for the same reason
+      // the toggle itself waits for it. Onboarding follows a whole pack at
+      // once through submitFollowPack, which reports `starter pack followed`
+      // instead and never reaches here. Last, after the invalidation this
+      // handler owes the viewer.
+      track('venue follow toggled', { did, following: result.following })
     } catch {
       setError('Could not update your followed venues. Try again.')
     } finally {

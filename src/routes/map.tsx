@@ -20,6 +20,7 @@ import {
   hasActiveFilters,
   toEventFilters,
 } from '#/lib/events/filter'
+import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { MAP_FRAME } from '#/lib/layout'
 import { mapCoverageNote } from '#/lib/map/coverage'
 import { mapEventsQuery } from '#/lib/map/queries'
@@ -130,7 +131,7 @@ function MapPage() {
     key: string
   } | null>(null)
 
-  const apply = useCallback(
+  const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
       void navigate({
         search: (prev: Filters): Filters => ({ ...prev, ...patch }),
@@ -138,7 +139,19 @@ function MapPage() {
     },
     [navigate],
   )
-  const clear = useCallback(() => void navigate({ search: {} }), [navigate])
+  const navigateClear = useCallback(
+    () => void navigate({ search: {} }),
+    [navigate],
+  )
+  // Wrapped so filter use is reported once per real change (VEN-1003). Every
+  // control that narrows this feed takes these, not the raw navigate above —
+  // that is what keeps the reporting from depending on which control was
+  // used. See useTrackedFilters.
+  const { apply, clear } = useTrackedFilters(
+    search,
+    navigateApply,
+    navigateClear,
+  )
 
   const pins = data?.pins ?? []
   // Identity of the filter state, so the map refits its camera when the

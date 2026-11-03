@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { track } from '#/lib/analytics/client'
 import { submitSave } from './functions'
 import { invalidateCuratedFeeds } from './queries'
 
@@ -33,6 +34,14 @@ export function useSaveToggle(
       // be missing from the feed they open next, and its star would come back
       // un-pressed — the row seeds that from the payload at mount (VEN-860).
       invalidateCuratedFeeds(queryClient)
+      // Both save controls in the app go through this hook, so this is the
+      // one place a save is counted. After the server confirms, not on the
+      // click: the toggle is deliberately non-optimistic, and counting
+      // intent as action would overstate saves by every failed PDS write.
+      //
+      // Last, after everything this handler owes the viewer: `track` does not
+      // throw, but nothing above should depend on that to have run.
+      track('event save toggled', { did, rkey, saved: result.saved })
     } catch {
       setError('Could not update your saved events. Try again.')
     } finally {

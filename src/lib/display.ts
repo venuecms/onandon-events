@@ -306,3 +306,19 @@ export function locationLabel(locations: EventLocation[]): string | null {
   }
   return null
 }
+
+// An EventLocation as one full postal line, in postal order. The longest of
+// this module's three location formatters and the only per-entry one:
+// locationLabel folds the whole array down to a short card caption, and
+// events/text.ts returns the fields a search indexes.
+//
+// `name` leads because for a venue it is the part a geocoder resolves best
+// ("Fylkingen, Torkel Knutssonsgatan 2"), and this string is load-bearing
+// beyond display — it is exactly what a map link sends as its `?q=`, so the
+// text the viewer reads and the place the link opens cannot drift apart
+// (VEN-1005).
+export function addressText(l: EventLocation): string {
+  return [l.name, l.street, l.locality, l.region, l.postalCode, l.country]
+    .filter((v): v is string => Boolean(v))
+    .join(', ')
+}

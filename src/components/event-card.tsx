@@ -2,8 +2,20 @@ import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArtistChip, EventWhen, TagChip } from '#/components/event-chrome'
 import { eventCoverCandidates, locationLabel } from '#/lib/display'
+import { EVENT_CARD_BOX } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { VenueEvent } from '#/lib/events/types'
+
+// The portrait ratio is the card, not the photo treatment: a cover fills the
+// box it is given rather than deciding how big it is. The imageless card used
+// to take a 230px floor instead, which made the grid uneven in two ways
+// (VEN-1010) — see event-card.test.tsx. Nothing about the box depends on the
+// record any more, so it is one string built once rather than a cn() call per
+// card per render.
+const CARD_BOX = cn(
+  'group relative flex flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border transition hover:ring-foreground/25',
+  EVENT_CARD_BOX,
+)
 
 // Card anatomy per App View v0: uppercase date/time line, bold display
 // title, venue line, then artist chips and colored tag chips pinned to the
@@ -27,12 +39,8 @@ export const EventCard = memo(function EventCard({
     <Link
       to="/events/$did/$rkey"
       params={{ did: event.did, rkey: event.rkey }}
-      className={cn(
-        'group relative flex flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border transition hover:ring-foreground/25',
-        // The portrait ratio is the photo treatment; imageless cards stay
-        // compact instead of presenting a large empty well.
-        cover ? 'aspect-[3/4]' : 'min-h-[230px]',
-      )}
+      data-slot="event-card"
+      className={CARD_BOX}
     >
       {cover ? (
         <>

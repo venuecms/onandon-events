@@ -10,8 +10,8 @@ import {
   extrasTarget,
   ingestCutoffMs,
   parseAtUri,
-  toArtists,
   toEvent,
+  toExtras,
   withinIngestHorizon,
 } from './parse'
 import { backfillDueRepos, registerSeedDids } from './backfill'
@@ -377,7 +377,7 @@ export function applyCommit(
       return writers.deleteExtras(target)
     }
     if (c.operation === 'create' || c.operation === 'update') {
-      return writers.upsertExtras(target, toArtists(record.artists))
+      return writers.upsertExtras(target, toExtras(record, msg.did, target))
     }
     return null
   }

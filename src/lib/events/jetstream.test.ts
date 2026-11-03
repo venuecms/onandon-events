@@ -176,9 +176,9 @@ describe('applyCommit', () => {
       COLLECTIONS,
     )
     expect(w.upsertExtras).toHaveBeenCalledTimes(1)
-    const [target, artists] = w.upsertExtras.mock.calls[0]
+    const [target, extras] = w.upsertExtras.mock.calls[0]
     expect(target).toEqual({ did: DID, rkey: 'other' })
-    expect(artists.map((a) => a.name)).toEqual(['DJ A', 'DJ B'])
+    expect(extras.artists.map((a) => a.name)).toEqual(['DJ A', 'DJ B'])
     expect(w.rememberRepo).toHaveBeenCalledWith(DID)
   })
 
@@ -198,6 +198,51 @@ describe('applyCommit', () => {
     // collection the target event lives in — no per-collection fan-out.
     expect(w.upsertExtras).toHaveBeenCalledTimes(1)
     expect(w.upsertExtras.mock.calls[0][0]).toEqual({ did: DID, rkey: 'abc' })
+  })
+
+  it('carries the sidecar venue name through to the writer', async () => {
+    // Live traffic and a replayed walk must agree about what a sidecar means
+    // (both go through toExtras), or the venue name on an event would depend
+    // on which path ingested it (VEN-1027).
+    const w = writers()
+    await applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: EXTRAS,
+        rkey: 'abc',
+        record: { artists: [], venue: { name: 'FRIM' } },
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.upsertExtras).toHaveBeenCalledWith(
+      { did: DID, rkey: 'abc' },
+      { artists: [], venueName: 'FRIM' },
+    )
+  })
+
+  it("drops a venue name a sidecar claims over another repo's event", async () => {
+    // The commit's own repo is DID; the strong ref points elsewhere, so the
+    // lineup still lands (VEN-838's trade) but the attribution does not.
+    const w = writers()
+    await applyCommit(
+      commitMsg({
+        operation: 'create',
+        collection: EXTRAS,
+        rkey: 'abc',
+        record: {
+          event: 'at://did:plc:victim/community.lexicon.calendar.event/abc',
+          artists: [{ name: 'Solo' }],
+          venue: { name: 'Not Theirs' },
+        },
+      }),
+      w,
+      COLLECTIONS,
+    )
+    expect(w.upsertExtras).toHaveBeenCalledWith(
+      { did: 'did:plc:victim', rkey: 'abc' },
+      { artists: [{ name: 'Solo', order: 0 }] },
+    )
   })
 
   it('deletes the one same-rkey home (deletes carry no record)', async () => {

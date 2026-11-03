@@ -60,6 +60,16 @@ describe('matchesQuery', () => {
     expect(matchesQuery(event, 'berlin techno')).toBe(false)
   })
 
+  it('matches the venue name the sidecar overlays', () => {
+    // The SQL haystack carries it (extrasSearchText), so this predicate has
+    // to as well — a third asymmetry between the two legs is how a re-applied
+    // `q` filter would silently drop every venue-name hit (VEN-1027).
+    const overlaid = makeEvent({ name: 'Hearing Voices', venueName: 'FRIM' })
+    expect(matchesQuery(overlaid, 'frim')).toBe(true)
+    expect(matchesQuery(overlaid, 'fri')).toBe(true)
+    expect(eventTokens(overlaid).has('frim')).toBe(true)
+  })
+
   it('matches everything on an empty query', () => {
     expect(matchesQuery(event, '   ')).toBe(true)
   })

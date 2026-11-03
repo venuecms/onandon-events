@@ -141,9 +141,14 @@ describe('postgres read path', () => {
     db = pgliteDb(lite)
     await runMigrations(db)
     await pgUpsertEvents(db, FEED_ORDER)
-    await pgUpsertExtras(db, { did: BETA, rkey: 'rave' }, [
-      { name: 'Caterina Barbieri', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: BETA, rkey: 'rave' },
+      {
+        artists: [{ name: 'Caterina Barbieri', order: 0 }],
+        venueName: 'FRIM',
+      },
+    )
     await pgSetVenuePresence(db, ALPHA, '{"claimed":true}')
   })
 
@@ -438,9 +443,25 @@ describe('postgres read path', () => {
       expect(await pgLoadEventByUris(db, [], CUTOFF)).toBeNull()
     })
 
-    it('pgLoadEventRecordsByUris skips the artists overlay', async () => {
+    it('pgLoadEventRecordsByUris skips the sidecar overlay', async () => {
       const [record] = await pgLoadEventRecordsByUris(db, [RAVE.uri], CUTOFF)
       expect(record.artists?.map((a) => a.name)).toEqual(['DJ X'])
+      expect(record.venueName).toBeUndefined()
+    })
+
+    it('every reader overlays the sidecar venue name, not just the feed', async () => {
+      // The URI-keyed readers spell their select by hand, so a column added
+      // beside the artists is exactly what gets left out of it — and the
+      // symptom is the event page and the feed disagreeing about the same
+      // event while both look fine on their own (VEN-1027).
+      const [byUris] = await pgLoadEventsByUris(db, [RAVE.uri], CUTOFF)
+      expect(byUris.venueName).toBe('FRIM')
+      expect((await pgLoadEventByUris(db, [RAVE.uri], CUTOFF))?.venueName).toBe(
+        'FRIM',
+      )
+      const feed = await feedPage(db, {})
+      const inFeed = feed.events.find((e) => e.uri === RAVE.uri)
+      expect(inFeed?.venueName).toBe('FRIM')
     })
   })
 

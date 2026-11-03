@@ -53,6 +53,20 @@ export type EventImage = {
   height?: number
 }
 
+// Everything the com.venuecms.event.extras sidecar contributes to an event,
+// as one unit. The sidecar is written and deleted whole, so "is there
+// anything left to keep" has to be one question — asking it of the artists
+// alone would delete a venue name whose event lost its lineup (VEN-1027).
+export type EventExtras = {
+  artists: EventArtist[]
+  // The venue that put the event on, which is NOT the publishing repo: a
+  // VenueCMS site with no atproto account of its own publishes through the
+  // shared venuecms.com identity, so every one of its events resolves to
+  // "VenueCMS" and only this names the venue. Also not the event's location —
+  // a venue books rooms it does not own, and `locations[]` names the room.
+  venueName?: string
+}
+
 export type VenueEvent = {
   uri: string
   cid?: string
@@ -74,6 +88,9 @@ export type VenueEvent = {
   tags: string[]
   image?: EventImage
   artists?: EventArtist[]
+  // Overlaid from the sidecar at read time, never stored in the payload —
+  // the two records arrive in either order (see EventExtras).
+  venueName?: string
   source: 'atproto' | 'local'
 }
 

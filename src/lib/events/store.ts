@@ -49,11 +49,11 @@ import {
   pgSearchTextEvents,
 } from '#/lib/db/reads'
 import type { DbClient } from '#/lib/db/migrations'
-import { envNumber, ingestCutoffMs } from './parse'
+import { envNumber, hasExtras, ingestCutoffMs } from './parse'
 import type { ExtrasTarget } from './parse'
 import type { ActivityEntry } from '#/lib/activity/types'
 import type { RsvpStatus } from '#/lib/rsvp/types'
-import type { EventArtist, EventFilters, VenueEvent } from './types'
+import type { EventExtras, EventFilters, VenueEvent } from './types'
 
 // The event store's entry points. Postgres holds the events (VEN-972); what
 // is left in redis after VEN-980 deleted the redis event leg is exactly the
@@ -640,14 +640,17 @@ async function applyPostDeletes(refs: PostRef[]): Promise<void> {
 // own row and is only combined with the event at read time.
 export async function upsertExtras(
   target: ExtrasTarget,
-  artists: EventArtist[],
+  extras: EventExtras,
 ): Promise<void> {
-  if (!artists.length) {
+  // An empty sidecar means the publisher cleared it, so the row goes rather
+  // than lingering — judged on the whole unit (hasExtras), since an event can
+  // name its venue while crediting nobody.
+  if (!hasExtras(extras)) {
     await deleteExtras(target)
     return
   }
   const db = await requireDb()
-  await pgUpsertExtras(db, target, artists)
+  await pgUpsertExtras(db, target, extras)
 }
 
 export async function deleteExtras(target: ExtrasTarget): Promise<void> {

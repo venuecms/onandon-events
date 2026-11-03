@@ -237,9 +237,11 @@ describe('pgUpsertEvents', () => {
   })
 
   it('joins sidecar artists into search_text when the event lands second', async () => {
-    await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
     await pgUpsertEvents(db, [makeEvent()])
     // "kali" exists only in the sidecar; the joined haystack still matches —
     // the gap the redis prefix index could never close.
@@ -251,20 +253,26 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
   it('reaches the haystack of an event upserted before the sidecar arrived', async () => {
     await pgUpsertEvents(db, [makeEvent()])
     expect(await searchUris('kali')).toEqual([])
-    await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
     expect(await searchUris('kali')).toEqual([uriOf('rk1')])
   })
 
   it('re-crediting replaces the sidecar half of the haystack and facet', async () => {
     await pgUpsertEvents(db, [makeEvent()])
-    await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
-    await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
-      { name: 'Ellen Arkbro', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      { artists: [{ name: 'Ellen Arkbro', order: 0 }] },
+    )
     expect(await searchUris('kali')).toEqual([])
     expect(await searchUris('arkbro')).toEqual([uriOf('rk1')])
     const { rows } = await db.query<{ artist_names: string[] }>(
@@ -276,7 +284,7 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
 
   it('an unchanged re-credit is idempotent (the steady-state re-walk case)', async () => {
     await pgUpsertEvents(db, [makeEvent()])
-    const credit = [{ name: 'Kali Malone', order: 0 }]
+    const credit = { artists: [{ name: 'Kali Malone', order: 0 }] }
     await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, credit)
     await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, credit)
     expect(await searchUris('kali')).toEqual([uriOf('rk1')])
@@ -290,7 +298,7 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
     // broken forever, since the natural repair is exactly a re-walk writing
     // the same sidecar again.
     await pgUpsertEvents(db, [makeEvent()])
-    const credit = [{ name: 'Kali Malone', order: 0 }]
+    const credit = { artists: [{ name: 'Kali Malone', order: 0 }] }
     await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, credit)
     await db.query(
       `update events set search_text = record_text where uri = $1`,
@@ -340,11 +348,33 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
     )
   })
 
+  it('stores a venue name of nothing but NULs as no venue at all', async () => {
+    // Postgres rejects U+0000 and the writers strip it, so a name made of
+    // them strips to '' — the one value the column must never hold, since
+    // every reader treats null as "this event names no venue".
+    await pgUpsertEvents(db, [makeEvent()])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      {
+        artists: [{ name: 'Kali Malone', order: 0 }],
+        venueName: '\u0000\u0000',
+      },
+    )
+    const { rows } = await db.query<{ venue_name: string | null }>(
+      `select venue_name from event_extras where did = $1 and rkey = $2`,
+      [DID, 'rk1'],
+    )
+    expect(rows).toEqual([{ venue_name: null }])
+  })
+
   it('deleting the sidecar removes its tokens but keeps the record half', async () => {
     await pgUpsertEvents(db, [makeEvent({ description: 'cathedral drone' })])
-    await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
     await pgDeleteExtras(db, { did: DID, rkey: 'rk1' })
     expect(await searchUris('kali')).toEqual([])
     expect(await searchUris('cathedral')).toEqual([uriOf('rk1')])
@@ -367,9 +397,11 @@ describe('pgDeleteEvent', () => {
       makeEvent(),
       makeEvent({ uri: uriOf('rk1', twin) }),
     ])
-    await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
     await pgDeleteEvent(db, uriOf('rk1'))
     const kept = await db.query(`select 1 from event_extras`)
     expect(kept.rows).toHaveLength(1)
@@ -389,9 +421,11 @@ describe('pgDeleteEvent', () => {
     // event delete must still take the orphan sidecar with it, or a future
     // same-rkey event would be credited with artists the redis store no
     // longer serves.
-    await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'rk1' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
     await pgDeleteEvent(db, uriOf('rk1'))
     const { rows } = await db.query(`select 1 from event_extras`)
     expect(rows).toEqual([])
@@ -462,18 +496,24 @@ describe('pgTrimEvents', () => {
         startsAt: '2026-11-05T20:00:00.000Z',
       }),
     ])
-    await pgUpsertExtras(db, { did: DID, rkey: 'aged' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
-    await pgUpsertExtras(db, { did: DID, rkey: 'shared' }, [
-      { name: 'Ellen Arkbro', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'aged' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'shared' },
+      { artists: [{ name: 'Ellen Arkbro', order: 0 }] },
+    )
     // A sidecar that arrived ahead of its event (normal replay state) is not
     // the trim's to reclaim: the cursor has passed it, and the repo's
     // rev-skip means no later walk is guaranteed to re-credit it.
-    await pgUpsertExtras(db, { did: DID, rkey: 'early' }, [
-      { name: 'Caterina Barbieri', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'early' },
+      { artists: [{ name: 'Caterina Barbieri', order: 0 }] },
+    )
     await pgTrimEvents(db, CUTOFF)
     expect(await remainingExtras()).toEqual(['early', 'shared'])
   })
@@ -484,18 +524,24 @@ describe('pgTrimEvents', () => {
     // horizon, while a fresh pre-arrival orphan and a sidecar whose event
     // still exists stay — however old — because every upsert refreshes
     // updated_at and the event-held case is not an orphan at all.
-    await pgUpsertExtras(db, { did: DID, rkey: 'fresh-orphan' }, [
-      { name: 'Kali Malone', order: 0 },
-    ])
-    await pgUpsertExtras(db, { did: DID, rkey: 'stale-orphan' }, [
-      { name: 'Ellen Arkbro', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'fresh-orphan' },
+      { artists: [{ name: 'Kali Malone', order: 0 }] },
+    )
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'stale-orphan' },
+      { artists: [{ name: 'Ellen Arkbro', order: 0 }] },
+    )
     await pgUpsertEvents(db, [
       makeEvent({ rkey: 'held', startsAt: '2026-11-05T20:00:00.000Z' }),
     ])
-    await pgUpsertExtras(db, { did: DID, rkey: 'held' }, [
-      { name: 'Caterina Barbieri', order: 0 },
-    ])
+    await pgUpsertExtras(
+      db,
+      { did: DID, rkey: 'held' },
+      { artists: [{ name: 'Caterina Barbieri', order: 0 }] },
+    )
     await db.query(
       `update event_extras set updated_at = '2026-09-01T00:00:00.000Z'
        where rkey in ('stale-orphan', 'held')`,

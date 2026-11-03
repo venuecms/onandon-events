@@ -42,14 +42,18 @@ beforeEach(async () => {
 describe('extras sidecar merge', () => {
   it('embeds artists when extras arrive after the event', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     const events = await store.loadAllEvents()
     expect(events).toHaveLength(1)
     expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
   })
 
   it('embeds artists when extras arrive before the event', async () => {
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Ellen Arkbro', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Ellen Arkbro', order: 0 }],
+    })
     await store.upsertEvent(makeEvent())
     const events = await store.loadAllEvents()
     expect(events).toHaveLength(1)
@@ -57,13 +61,17 @@ describe('extras sidecar merge', () => {
   })
 
   it('extras alone do not create an event', async () => {
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Nobody', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Nobody', order: 0 }],
+    })
     expect(await store.loadAllEvents()).toEqual([])
   })
 
   it('deleting extras removes artists from the event', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     await store.deleteExtras(EVENT_TARGET)
     const events = await store.loadAllEvents()
     expect(events[0].artists).toBeUndefined()
@@ -71,14 +79,66 @@ describe('extras sidecar merge', () => {
 
   it('an emptied sidecar is a delete, not an empty credit list', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
-    await store.upsertExtras(EVENT_TARGET, [])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
+    await store.upsertExtras(EVENT_TARGET, { artists: [] })
     expect((await store.loadAllEvents())[0].artists).toBeUndefined()
+  })
+
+  it('serves the venue name the sidecar carries, in either arrival order', async () => {
+    // VEN-1027: for an event published through the shared VenueCMS identity
+    // this is the only thing that names the venue, and the sidecar and the
+    // event land in either order.
+    await store.upsertExtras(EVENT_TARGET, { artists: [], venueName: 'FRIM' })
+    await store.upsertEvent(makeEvent())
+    expect((await store.loadAllEvents())[0].venueName).toBe('FRIM')
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [],
+      venueName: 'Fylkingen',
+    })
+    expect((await store.loadAllEvents())[0].venueName).toBe('Fylkingen')
+  })
+
+  it('keeps a sidecar that names a venue but credits nobody', async () => {
+    // The emptiness rule is about the whole sidecar: an event with no lineup
+    // still belongs to a venue, and judging it on the artists alone deleted
+    // the row and with it the name.
+    await store.upsertEvent(makeEvent())
+    await store.upsertExtras(EVENT_TARGET, { artists: [], venueName: 'FRIM' })
+    const events = await store.loadAllEvents()
+    expect(events[0].venueName).toBe('FRIM')
+    expect(events[0].artists).toBeUndefined()
+  })
+
+  it('a cleared venue name stops being served', async () => {
+    await store.upsertEvent(makeEvent())
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+      venueName: 'FRIM',
+    })
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
+    const events = await store.loadAllEvents()
+    expect(events[0].venueName).toBeUndefined()
+    expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
+  })
+
+  it('finds an event by the venue name only its sidecar carries', async () => {
+    // The calendar record has no venue field, so without the sidecar in the
+    // haystack a venue cannot find its own events by name.
+    await store.upsertEvent(makeEvent())
+    await store.upsertExtras(EVENT_TARGET, { artists: [], venueName: 'FRIM' })
+    const found = await store.searchEvents({ q: 'frim' })
+    expect(found.map((e) => e.uri)).toEqual([EVENT_URI])
   })
 
   it('deleting the event clears stashed extras', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     await store.deleteEvent(EVENT_URI)
     await store.upsertEvent(makeEvent())
     const events = await store.loadAllEvents()
@@ -89,7 +149,9 @@ describe('extras sidecar merge', () => {
     // The sidecar record carries no collection, so its key must not either
     // (VEN-847): an event on the same rkey in a non-primary collection still
     // picks the artists up.
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     await store.upsertEvent(
       makeEvent({
         uri: 'at://did:plc:test/events.smokesignal.calendar.event/rk1',
@@ -103,7 +165,9 @@ describe('extras sidecar merge', () => {
     const twinUri = 'at://did:plc:test/events.smokesignal.calendar.event/rk1'
     await store.upsertEvent(makeEvent())
     await store.upsertEvent(makeEvent({ uri: twinUri }))
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     await store.deleteEvent(twinUri)
     const events = await store.loadAllEvents()
     expect(events).toHaveLength(1)
@@ -112,7 +176,9 @@ describe('extras sidecar merge', () => {
 
   it('re-upserting the event keeps embedded artists', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     await store.upsertEvent(makeEvent({ name: 'Renamed' }))
     const events = await store.loadAllEvents()
     expect(events[0].name).toBe('Renamed')
@@ -133,9 +199,10 @@ describe('trimStore age eviction', () => {
     await store.upsertEvent(
       eventAt('old', { name: 'Old', startsAt: '2025-06-01T00:00:00Z' }),
     )
-    await store.upsertExtras({ did: 'did:plc:test', rkey: 'old' }, [
-      { name: 'Old Act', order: 0 },
-    ])
+    await store.upsertExtras(
+      { did: 'did:plc:test', rkey: 'old' },
+      { artists: [{ name: 'Old Act', order: 0 }] },
+    )
     await store.upsertEvent(
       eventAt('fresh', { name: 'Fresh', startsAt: '2026-09-20T00:00:00Z' }),
     )
@@ -237,7 +304,9 @@ describe('per-did event lookup', () => {
         rkey: 'rk2',
       }),
     )
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     const events = await store.loadEventsByDid('did:plc:test')
     expect(events.map((e) => e.uri)).toEqual([EVENT_URI])
     expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
@@ -277,7 +346,9 @@ describe('setEventCid', () => {
 
   it('does not bake the joined artists sidecar into the stored record', async () => {
     await store.upsertEvent(makeEvent())
-    await store.upsertExtras(EVENT_TARGET, [{ name: 'Kali Malone', order: 0 }])
+    await store.upsertExtras(EVENT_TARGET, {
+      artists: [{ name: 'Kali Malone', order: 0 }],
+    })
     await store.setEventCid(EVENT_URI, 'bafyrecovered')
     // Deleting the sidecar must remove the artists from the read view; if
     // setEventCid had persisted the joined object they would survive here.

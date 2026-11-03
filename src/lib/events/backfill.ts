@@ -5,11 +5,12 @@ import {
   envNumber,
   eventCollections,
   extrasTarget,
+  hasExtras,
   ingestCutoffMs,
   parseAtUri,
   parseCsvList,
-  toArtists,
   toEvent,
+  toExtras,
   withinIngestHorizon,
 } from './parse'
 import { STORE_GENERATION } from '#/lib/db/migrations'
@@ -751,12 +752,13 @@ export async function backfillRepo(
     // strong ref can't be checked against this repo's walk and passes
     // through.
     if (target.did === did && !ingested.has(target.rkey)) continue
-    const artists = toArtists(rec.value.artists)
+    const sidecar = toExtras(rec.value, did, target)
     try {
-      await writeExtras(target, artists)
-      // An empty-artist sidecar is a delete of the extras, not a synced
-      // sidecar — it must not inflate the extras count in cron output.
-      if (artists.length) result.extras++
+      await writeExtras(target, sidecar)
+      // An empty sidecar is a delete of the extras, not a synced sidecar —
+      // it must not inflate the extras count in cron output. Judged on the
+      // whole unit, since a venue name alone is a sidecar worth keeping.
+      if (hasExtras(sidecar)) result.extras++
     } catch {
       // Same reasoning as a failed event write: with the rev-skip in place, a
       // swallowed sidecar failure would be stamped as a complete walk and the

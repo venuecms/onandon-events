@@ -150,6 +150,29 @@ export function parseAtUri(
   return { did, collection, rkey }
 }
 
+// The identity the app addresses an event by, collection-blind: the same
+// record ingested under two collection variants is two uris but one event,
+// so anything matching events across surfaces — bookmarks, friend activity,
+// the activity feed's own cards — compares these rather than uris. Dids and
+// rkeys cannot contain '/', so this join is unambiguous.
+export function refKey(did: string, rkey: string): string {
+  return `${did}/${rkey}`
+}
+
+// The (did, rkey) identities a set of at-uris refers to, for matching a
+// batch of record references against stored events — bookmark subjects,
+// friend-activity uris, an activity page's saved stars. Uris that are not
+// record references (another bookmark client's records, which share the
+// collection) refer to no event and contribute nothing.
+export function refKeysOf(uris: Iterable<string>): Set<string> {
+  const keys = new Set<string>()
+  for (const uri of uris) {
+    const ref = parseAtUri(uri)
+    if (ref) keys.add(refKey(ref.did, ref.rkey))
+  }
+  return keys
+}
+
 // Start instant for ordering event lists: parsed epoch ms, +Infinity when the
 // record has no parseable start, so undated events sink to the end of every
 // ascending sort instead of each caller inventing its own fallback.

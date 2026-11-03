@@ -24,6 +24,13 @@ const timedPostsFetch: FetchLike = (url) =>
 // getPosts accepts at most this many uris per request.
 const POSTS_BATCH_MAX = 25
 
+// And run through the same small worker pool fetchActorProfiles and
+// fetchFollowedAmong use, for the same reason: an unbounded Promise.all turns
+// a long list into a burst of simultaneous sockets against the public
+// appview. The activity page caps what it asks about (activityPostUris is one
+// uri per card), so this is the backstop rather than the binding constraint.
+const POSTS_CONCURRENCY = 4
+
 function count(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? value
@@ -45,33 +52,42 @@ export async function fetchPostStats(
   for (let i = 0; i < unique.length; i += POSTS_BATCH_MAX) {
     chunks.push(unique.slice(i, i + POSTS_BATCH_MAX))
   }
-  await Promise.all(
-    chunks.map(async (chunk) => {
-      try {
-        const query = chunk
-          .map((uri) => `uris=${encodeURIComponent(uri)}`)
-          .join('&')
-        const res = await fetchFn(
-          `${appViewUrl}/xrpc/app.bsky.feed.getPosts?${query}`,
-        )
-        if (!res.ok) return
-        const body: unknown = await res.json()
-        if (!isObject(body) || !Array.isArray(body.posts)) return
-        const posts: unknown[] = body.posts
-        for (const raw of posts) {
-          if (!isObject(raw) || typeof raw.uri !== 'string') continue
-          const stats: PostStats = {}
-          if (typeof raw.cid === 'string' && raw.cid) stats.cid = raw.cid
-          for (const k of ['likeCount', 'repostCount', 'replyCount'] as const) {
-            const v = count(raw[k])
-            if (v !== undefined) stats[k] = v
-          }
-          out.set(raw.uri, stats)
+  const fetchChunk = async (chunk: string[]): Promise<void> => {
+    try {
+      const query = chunk
+        .map((uri) => `uris=${encodeURIComponent(uri)}`)
+        .join('&')
+      const res = await fetchFn(
+        `${appViewUrl}/xrpc/app.bsky.feed.getPosts?${query}`,
+      )
+      if (!res.ok) return
+      const body: unknown = await res.json()
+      if (!isObject(body) || !Array.isArray(body.posts)) return
+      const posts: unknown[] = body.posts
+      for (const raw of posts) {
+        if (!isObject(raw) || typeof raw.uri !== 'string') continue
+        const stats: PostStats = {}
+        if (typeof raw.cid === 'string' && raw.cid) stats.cid = raw.cid
+        for (const k of ['likeCount', 'repostCount', 'replyCount'] as const) {
+          const v = count(raw[k])
+          if (v !== undefined) stats[k] = v
         }
-      } catch {
-        // This chunk's posts stay uncounted; the caller degrades per item.
+        out.set(raw.uri, stats)
       }
-    }),
+    } catch {
+      // This chunk's posts stay uncounted; the caller degrades per item.
+    }
+  }
+  let next = 0
+  await Promise.all(
+    Array.from(
+      { length: Math.min(POSTS_CONCURRENCY, chunks.length) },
+      async () => {
+        for (let i = next++; i < chunks.length; i = next++) {
+          await fetchChunk(chunks[i])
+        }
+      },
+    ),
   )
   return out
 }

@@ -40,6 +40,7 @@ describe('resolveScopedActivity', () => {
     const out = await resolveScopedActivity(null, candidates, 2)
     expect(out).toEqual({
       followedDids: [],
+      friendDids: [],
       entries: candidates.slice(0, 2),
       degraded: false,
     })
@@ -121,9 +122,33 @@ describe('resolveScopedActivity', () => {
     )
     expect(out).toEqual({
       followedDids: ['did:plc:venue'],
+      friendDids: [],
       entries: [],
       degraded: true,
     })
+  })
+
+  it('reports the friends it resolved, without the viewer among them', async () => {
+    // The feed reads this to say "your friends are going" (VEN-1017), and
+    // the viewer is in actorDids only because they follow themself — their
+    // own RSVP is not friend activity.
+    const out = await resolveScopedActivity(
+      session,
+      [going(VIEWER, 2, 'did:plc:other'), going(FRIEND, 1, 'did:plc:other')],
+      10,
+      deps(),
+    )
+    expect(out.friendDids).toEqual([FRIEND])
+  })
+
+  it('reports no friends when the walk found none', async () => {
+    const out = await resolveScopedActivity(
+      session,
+      [going(STRANGER, 1, 'did:plc:other')],
+      10,
+      deps({ fetchFollowedAmong: async () => new Set<string>() }),
+    )
+    expect(out.friendDids).toEqual([])
   })
 
   it('lets a venue-follow walk failure throw through to the caller', async () => {

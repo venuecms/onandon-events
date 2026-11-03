@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { VenueEvent } from '#/lib/events/types'
 import { eventCollections } from '#/lib/events/parse'
-import { composeFeed, savedCandidateUris } from './feed'
+import {
+  composeFeed,
+  feedEmptyHint,
+  feedScopeNote,
+  savedCandidateUris,
+} from './feed'
 
 function event(rkey: string, did: string, startsAt?: string): VenueEvent {
   return {
@@ -36,10 +41,229 @@ describe('composeFeed', () => {
 
   it('tags each item with every reason that applies', () => {
     const both = event('both', VENUE_A, '2026-10-05T20:00:00Z')
-    const feed = composeFeed([both], [both.uri], [VENUE_A])
-    expect(feed[0]?.reasons).toEqual(['saved', 'following'])
+    const feed = composeFeed([both], [both.uri], [VENUE_A], [both.uri])
+    expect(feed[0]?.reasons).toEqual(['saved', 'following', 'friends'])
   })
 
+  it('includes an event a friend is going to, from no venue you follow (VEN-1017)', () => {
+    const friendEvent = event('friends1', VENUE_B, '2026-10-05T20:00:00Z')
+    const other = event('other', VENUE_B, '2026-10-07T20:00:00Z')
+    const feed = composeFeed([other, friendEvent], [], [], [friendEvent.uri])
+    expect(feed.map((f) => f.event.rkey)).toEqual(['friends1'])
+    expect(feed[0]?.reasons).toEqual(['friends'])
+  })
+
+  it('matches friend activity by (did, rkey), like a bookmark does', () => {
+    // Reached when the event came in under one collection variant and the
+    // friend's activity entry names another — the store can hold the same
+    // record as both, so a followed venue's leg can supply the event while
+    // the log supplies the other uri. Uri equality would show it with the
+    // friends reason missing.
+    const stored = event('e1', VENUE_B, '2026-10-05T20:00:00Z')
+    const variant = `at://${VENUE_B}/events.smokesignal.calendar.event/e1`
+    const feed = composeFeed([stored], [], [VENUE_B], [variant])
+    expect(feed.map((f) => f.reasons)).toEqual([['following', 'friends']])
+  })
+
+  it('ignores friend uris that are not record references', () => {
+    const stored = event('e1', VENUE_B, '2026-10-05T20:00:00Z')
+    const feed = composeFeed([stored], [], [], ['https://example.test/e1'])
+    expect(feed).toEqual([])
+  })
+
+  it('shows one card for a record the store holds under two collections', () => {
+    // savedCandidateUris fans a bookmark across every ingested collection on
+    // purpose, so the candidates come back as two events for one record —
+    // and every reason here matches collection-blind, so both would qualify.
+    const [a, b] = eventCollections()
+    const stored = (collection: string): VenueEvent => ({
+      ...event('e1', VENUE_A, '2026-10-05T20:00:00Z'),
+      uri: `at://${VENUE_A}/${collection}/e1`,
+    })
+    const feed = composeFeed([stored(a), stored(b)], [], [VENUE_A])
+    expect(feed).toHaveLength(1)
+    expect(feed[0]?.reasons).toEqual(['following'])
+  })
+
+  it('does not put an event already over in the feed on a friend’s account', () => {
+    // A friend's "interested" on a show three days gone would land a card in
+    // the viewer's feed that they neither picked nor can act on. Saved and
+    // followed are the viewer's own choices and still reach "Earlier"; this
+    // leg is algorithmic, so it stops at events that haven't finished.
+    const now = Date.parse('2026-10-10T00:00:00Z')
+    const past = event('past', VENUE_B, '2026-10-05T20:00:00Z')
+    expect(composeFeed([past], [], [], [past.uri], now)).toEqual([])
+    // Still there when the viewer saved it themselves.
+    expect(
+      composeFeed([past], [past.uri], [], [past.uri], now).map(
+        (f) => f.reasons,
+      ),
+    ).toEqual([['saved']])
+  })
+
+  it('keeps a friend’s event that is upcoming, running, or undated', () => {
+    const now = Date.parse('2026-10-10T00:00:00Z')
+    const soon = event('soon', VENUE_B, '2026-10-20T20:00:00Z')
+    // Started yesterday, runs through next week — still on.
+    const running: VenueEvent = {
+      ...event('running', VENUE_B, '2026-10-09T20:00:00Z'),
+      endsAt: '2026-10-17T20:00:00Z',
+    }
+    // No date at all has no claim to being over.
+    const undated = event('undated', VENUE_B)
+    const uris = [soon.uri, running.uri, undated.uri]
+    expect(
+      composeFeed([soon, running, undated], [], [], uris, now).map(
+        (f) => f.event.rkey,
+      ),
+      // Start order, so the one already running leads; undated sinks last.
+    ).toEqual(['running', 'soon', 'undated'])
+  })
+
+  it('keeps a friend’s show that started tonight and carries no end', () => {
+    // The common record shape: a start and no endsAt at all. Judging it on
+    // the start alone dropped an 8pm show out of the feed at 8:01, while it
+    // was happening — so a no-end event gets the day the rest of the UI
+    // buckets by.
+    const started = event('tonight', VENUE_B, '2026-10-10T20:00:00Z')
+    const duringIt = Date.parse('2026-10-10T22:30:00Z')
+    expect(
+      composeFeed([started], [], [], [started.uri], duringIt).map(
+        (f) => f.event.rkey,
+      ),
+    ).toEqual(['tonight'])
+    // Two days on it is over, and out.
+    const later = Date.parse('2026-10-12T20:00:00Z')
+    expect(composeFeed([started], [], [], [started.uri], later)).toEqual([])
+  })
+
+  it('drops a friend’s show once its own endsAt has passed', () => {
+    // A well-formed end is the authority: the no-end grace must not extend a
+    // 19:00–22:00 show to the following evening.
+    const show: VenueEvent = {
+      ...event('show', VENUE_B, '2026-10-10T19:00:00Z'),
+      endsAt: '2026-10-10T22:00:00Z',
+    }
+    const during = Date.parse('2026-10-10T21:00:00Z')
+    expect(
+      composeFeed([show], [], [], [show.uri], during).map((f) => f.event.rkey),
+    ).toEqual(['show'])
+    // Next morning — hours after the record says it ended, and well inside
+    // the 24h a no-end event would have got.
+    const after = Date.parse('2026-10-11T09:00:00Z')
+    expect(composeFeed([show], [], [], [show.uri], after)).toEqual([])
+  })
+
+  it('keeps an all-day event on its own day', () => {
+    // Date-only is how an all-day event is written, and both halves parse to
+    // the same midnight — so trusting that end would finish the event before
+    // its day began.
+    const allDay: VenueEvent = {
+      ...event('allday', VENUE_B, '2026-10-10'),
+      endsAt: '2026-10-10',
+    }
+    const duringTheDay = Date.parse('2026-10-10T15:00:00Z')
+    expect(
+      composeFeed([allDay], [], [], [allDay.uri], duringTheDay).map(
+        (f) => f.event.rkey,
+      ),
+    ).toEqual(['allday'])
+    // Still on at 17:00 Pacific, which is already past UTC midnight — the
+    // date names a day, and the server has no viewer zone to resolve it in.
+    const pacificEvening = Date.parse('2026-10-11T01:00:00Z')
+    expect(
+      composeFeed([allDay], [], [], [allDay.uri], pacificEvening),
+    ).toHaveLength(1)
+    // Gone once the day is over everywhere.
+    const wellAfter = Date.parse('2026-10-12T15:00:00Z')
+    expect(composeFeed([allDay], [], [], [allDay.uri], wellAfter)).toEqual([])
+  })
+
+  it('keeps a multi-day all-day run through its own last day', () => {
+    // A date-only end is the same ambiguity as a date-only start, and it
+    // reaches here through a different branch: 'ends 2026-10-12' is Oct 12
+    // 00:00Z by arithmetic, which is still the 11th in California.
+    const festival: VenueEvent = {
+      ...event('festival', VENUE_B, '2026-10-10'),
+      endsAt: '2026-10-12',
+    }
+    for (const at of [
+      '2026-10-11T01:00:00Z', // evening of the 10th, Pacific
+      '2026-10-12T10:00:00Z', // its own last day
+      '2026-10-13T01:00:00Z', // evening of the 12th, Pacific
+    ]) {
+      expect(
+        composeFeed([festival], [], [], [festival.uri], Date.parse(at)),
+      ).toHaveLength(1)
+    }
+    const over = Date.parse('2026-10-15T12:00:00Z')
+    expect(composeFeed([festival], [], [], [festival.uri], over)).toEqual([])
+  })
+
+  it('allows for a timed end that names no zone', () => {
+    // Date.parse resolves a zoneless datetime against the server's clock, so
+    // it is no more pinned than a bare date is.
+    const zoneless: VenueEvent = {
+      ...event('zoneless', VENUE_B, '2026-10-10T19:00:00'),
+      endsAt: '2026-10-10T22:00:00',
+    }
+    const nextMorning = Date.parse('2026-10-11T06:00:00Z')
+    expect(
+      composeFeed([zoneless], [], [], [zoneless.uri], nextMorning),
+    ).toHaveLength(1)
+    // A zoned one is pinned, so it gets no allowance and ends when it says —
+    // in either case of the Zulu marker, both of which RFC 3339 allows.
+    for (const z of ['Z', 'z']) {
+      const zoned: VenueEvent = {
+        ...event(`zoned${z}`, VENUE_B, `2026-10-10T19:00:00${z}`),
+        endsAt: `2026-10-10T22:00:00${z}`,
+      }
+      expect(composeFeed([zoned], [], [], [zoned.uri], nextMorning)).toEqual([])
+    }
+  })
+
+  it('trusts an explicit end over a start it disagrees with', () => {
+    const now = Date.parse('2026-10-10T00:00:00Z')
+    // endsAt written before startsAt — a real malformed shape. The later of
+    // the two wins, so an upcoming show is not dropped by it.
+    const broken: VenueEvent = {
+      ...event('broken', VENUE_B, '2026-10-20T20:00:00Z'),
+      endsAt: '2019-01-01T00:00:00Z',
+    }
+    expect(
+      composeFeed([broken], [], [], [broken.uri], now).map((f) => f.event.rkey),
+    ).toEqual(['broken'])
+    // ...but an end in the past with no usable start is the only date there
+    // is, so it does not read as upcoming forever.
+    const endedOnly: VenueEvent = {
+      ...event('ended', VENUE_B),
+      endsAt: '2019-01-01T00:00:00Z',
+    }
+    expect(composeFeed([endedOnly], [], [], [endedOnly.uri], now)).toEqual([])
+  })
+
+  it('allows for a zoneless end on a record with no start', () => {
+    // The undated branch had no allowance of its own, so a date-only end was
+    // judged at its UTC midnight — finishing an event that still had hours
+    // to run in a western zone.
+    const endOnly: VenueEvent = {
+      ...event('endonly', VENUE_B),
+      endsAt: '2026-10-10',
+    }
+    const pacificEvening = Date.parse('2026-10-11T01:00:00Z')
+    expect(
+      composeFeed([endOnly], [], [], [endOnly.uri], pacificEvening),
+    ).toHaveLength(1)
+    const wellAfter = Date.parse('2026-10-14T12:00:00Z')
+    expect(composeFeed([endOnly], [], [], [endOnly.uri], wellAfter)).toEqual([])
+  })
+
+  it('filters nothing without a clock, so the other legs stay pure', () => {
+    const past = event('past', VENUE_B, '2020-01-01T20:00:00Z')
+    expect(
+      composeFeed([past], [], [], [past.uri]).map((f) => f.reasons),
+    ).toEqual([['friends']])
+  })
   it('sorts by start time with saved winning ties', () => {
     const t = '2026-10-05T20:00:00Z'
     const fromVenue = event('venue', VENUE_A, t)
@@ -88,6 +312,32 @@ describe('composeFeed', () => {
       [],
     )
     expect(feed).toEqual([])
+  })
+})
+
+describe('feedScopeNote (VEN-1017)', () => {
+  it('names all three legs when the feed has them', () => {
+    expect(feedScopeNote(false)).toBe(
+      'Events you saved, venues you follow, and what your friends are up to.',
+    )
+  })
+
+  it('owns up to the missing friend leg rather than claiming it', () => {
+    // The Bluesky walk failed. The feed still has the viewer's own two legs,
+    // so it renders — but it must not go on describing a leg it dropped,
+    // and on a phone this line is the only place that can say so.
+    const note = feedScopeNote(true)
+    expect(note).toContain('Events you saved and venues you follow.')
+    expect(note).toContain('Friend activity couldn’t be loaded')
+    expect(note).not.toContain('what your friends are up to')
+  })
+
+  it('does not promise friends’ events in the empty state it just retracted', () => {
+    // The two lines render inches apart, and below lg they are the whole
+    // page: "friend activity couldn't be loaded" over "friends' events show
+    // up here too" retracts itself.
+    expect(feedEmptyHint(false)).toContain('Bluesky friends')
+    expect(feedEmptyHint(true)).toBe('')
   })
 })
 

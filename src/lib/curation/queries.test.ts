@@ -8,7 +8,13 @@ import type { ForYouPayload, SavedPayload } from './functions'
 const VIEWER = 'did:plc:alice'
 
 const payload: ForYouPayload = {
-  feed: { signedIn: true, did: VIEWER, items: [], degraded: false },
+  feed: {
+    signedIn: true,
+    did: VIEWER,
+    items: [],
+    friendsDegraded: false,
+    degraded: false,
+  },
   activity: { signedIn: true, items: [], degraded: false },
 }
 
@@ -88,6 +94,19 @@ describe('forYouQuery', () => {
       }),
     ).toBe(0)
     expect(staleTimeFor(undefined)).toBe(0)
+  })
+
+  it('never holds on to a feed missing its friend leg (VEN-1017)', () => {
+    // The feed renders, but its own line admits friend activity is missing
+    // and nothing retries the walk inside the window. Asserted on its own
+    // rather than through the activity half, so the refusal survives the two
+    // flags ceasing to share a source.
+    expect(
+      staleTimeFor({
+        ...payload,
+        feed: { ...payload.feed, friendsDegraded: true },
+      }),
+    ).toBe(0)
   })
 
   it('never holds on to an answer that disagrees about who is looking', () => {

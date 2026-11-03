@@ -180,9 +180,14 @@ describe('no user text can push the page wider than the viewport', () => {
       ['components/event-chrome.tsx', 'name'],
       ['routes/events.$did.$rkey.tsx', 'a.name'],
       // The activity feed: someone's own words, their name, and the event
-      // they acted on.
+      // they acted on. The phrase now names everyone on a grouped card
+      // (VEN-1017), so it holds several display names — more text to break,
+      // not less.
       ['components/activity-feed.tsx', 'item.entry.text'],
-      ['components/activity-feed.tsx', 'phrase'],
+      [
+        'components/activity-feed.tsx',
+        'activityPhrase(line, i === item.lines.length - 1)',
+      ],
       ['components/activity-feed.tsx', 'event.name'],
       ['components/activity-feed.tsx', 'venue'],
       // The geo filter's city, straight off the URL with no length cap, and

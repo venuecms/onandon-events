@@ -297,10 +297,13 @@ describe('no user text can push the page wider than the viewport', () => {
       ['routes/venues.$did.tsx', 'title'],
       ['routes/venues.$did.tsx', 'profile.handle'],
       // The venue label, which falls back through handle to the bare DID,
-      // and the address lines straight out of the record.
+      // and the address lines straight out of the record — which became
+      // links into a map program in VEN-1005, except where the entry is not
+      // an address at all and stays the paragraph it was.
       ['routes/events.$did.$rkey.tsx', 'venueLabel'],
       ['routes/events.$did.$rkey.tsx', 'venueName'],
-      ['routes/events.$did.$rkey.tsx', 'label'],
+      ['components/map-link.tsx', 'target.label'],
+      ['routes/events.$did.$rkey.tsx', 'line.label'],
       // The status note, which is the record's status verbatim when it is
       // written without a `#` — no allowlist, no cap.
       ['routes/events.$did.$rkey.tsx', 'statusNote'],

@@ -21,9 +21,10 @@ import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
 import { RsvpButtons } from '#/components/rsvp-buttons'
 import { CurationButtons } from '#/components/curation-buttons'
+import { MapLink } from '#/components/map-link'
 import { isDid, safeHref } from '#/lib/url'
+import { addressLines } from '#/lib/map/links'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
-import type { EventLocation } from '#/lib/events/types'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
@@ -64,12 +65,6 @@ export const Route = createFileRoute('/events/$did/$rkey')({
   // feed on screen for the length of that lookup.
   pendingComponent: EventDetailSkeleton,
 })
-
-function fullLocation(l: EventLocation): string {
-  return [l.name, l.street, l.locality, l.region, l.postalCode, l.country]
-    .filter((v): v is string => Boolean(v))
-    .join(', ')
-}
 
 function EventDetail() {
   const { did, rkey } = Route.useParams()
@@ -169,18 +164,27 @@ function EventDetail() {
               {venueName}
             </p>
           ) : null}
-          {event.locations.map((l) => {
-            const label = fullLocation(l)
-            return label ? (
-              // Raw record text — the same venue name wraps one element up.
+          {/* Linked, not plain text (VEN-1005): the address is the one thing
+              on this page a viewer has to act on away from it, and it used to
+              have to be copied out by hand. MapLink decides the destination —
+              the device's own map program on a phone, Google Maps on a
+              desktop. addressLines decides *which* lines there are and which
+              of them are addresses at all: a record's `locations[]` is a
+              union with the `$type` dropped, so its geo half folds into the
+              address line it belongs to, and an entry that is nothing but a
+              name stays the plain text it always was. */}
+          {addressLines(event.locations).map((line) =>
+            line.map ? (
+              <MapLink key={line.label} target={line.map} />
+            ) : (
               <p
-                key={label}
+                key={line.label}
                 className="text-sm wrap-anywhere text-muted-foreground"
               >
-                {label}
+                {line.label}
               </p>
-            ) : null
-          })}
+            ),
+          )}
         </div>
         {/* Keyed so RSVP/curation state can't leak across param-only
             navigations, where the router reuses the component instance. */}

@@ -17,6 +17,26 @@ export const BRAND_NAME = 'Venue Events'
 export const BRAND_TAGLINE = 'events across the open social web'
 
 /**
+ * The sentence a search result and an install dialog both get.
+ *
+ * Here rather than in `__root.tsx` because the install dialog is a second
+ * reader of it (VEN-1016), and a product described two ways is a product
+ * described badly.
+ */
+export const BRAND_DESCRIPTION =
+  'Discover, search, and follow events published on the AT Protocol.'
+
+/**
+ * The name as a home screen can carry it — the first word, derived rather
+ * than spelled a second time.
+ *
+ * A launcher shows about eleven characters under an icon, and the full name
+ * is twelve. Truncation would pick its own abbreviation; this picks one that
+ * reads.
+ */
+export const BRAND_SHORT_NAME = BRAND_NAME.split(' ')[0]
+
+/**
  * The name as a filename can carry it — derived rather than spelled a second
  * time, so the two cannot drift.
  *

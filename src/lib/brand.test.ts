@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { BRAND_NAME, BRAND_SLUG } from '#/lib/brand'
+import { BRAND_NAME, BRAND_SHORT_NAME, BRAND_SLUG } from '#/lib/brand'
 
 const SRC = resolve(__dirname, '..')
 
@@ -44,14 +44,18 @@ function sourceFiles(): string[] {
  * Template chunks count separately, which is what we want: an interpolation
  * can only ever be shorter than the name, so no literal is split across one.
  */
-function literals(path: string): string[] {
-  const source = ts.createSourceFile(
+function parse(path: string): ts.SourceFile {
+  return ts.createSourceFile(
     path,
     readFileSync(path, 'utf8'),
     ts.ScriptTarget.Latest,
     true,
     path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   )
+}
+
+function literals(path: string): string[] {
+  const source = parse(path)
   const out: string[] = []
   const walk = (node: ts.Node) => {
     if (
@@ -67,6 +71,31 @@ function literals(path: string): string[] {
   }
   walk(source)
   return out
+}
+
+/**
+ * Whether a file imports brand.ts, however it spells the path.
+ *
+ * An import declaration rather than a substring of the source, because a
+ * substring is satisfied by prose: `lib/pwa/manifest.ts` has a comment
+ * explaining why it reaches brand.ts by relative path, and that comment
+ * alone passed this check for a while. The spellings in use are `#/lib/brand`
+ * and `../brand.ts` — the latter so a plain `node scripts/…` run can resolve
+ * the module — so match on the module name, not on the prefix.
+ */
+function readsBrand(path: string): boolean {
+  const source = parse(path)
+  let found = false
+  source.forEachChild((node) => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      /(?:^|\/)brand(?:\.ts)?$/.test(node.moduleSpecifier.text)
+    ) {
+      found = true
+    }
+  })
+  return found
 }
 
 function spelling(pattern: RegExp): string[] {
@@ -120,6 +149,13 @@ const SURFACES = [
   'routes/api/calendar[.]ics.ts',
   'lib/auth/client-metadata.ts',
   'lib/calendar/ics.ts',
+  // The seventh, since VEN-1016: the install dialog and the label under the
+  // home screen icon.
+  'lib/pwa/manifest.ts',
+  // The eighth. The Saved page names the product in three sentences about
+  // what the index does and does not hold — copy that arrived with VEN-1000
+  // and that the rename reached only once this list did.
+  'routes/saved.tsx',
 ]
 
 describe('product name', () => {
@@ -132,11 +168,32 @@ describe('product name', () => {
   })
 
   it.each(SURFACES)('%s reads the shared name', (surface) => {
-    expect(readFileSync(join(SRC, surface), 'utf8')).toContain('lib/brand')
+    expect(readsBrand(join(SRC, surface))).toBe(true)
+  })
+
+  it('is not satisfied by a file that merely discusses brand.ts', () => {
+    // The negative control the check above needs. It read the raw source
+    // once, and a surface passed on the strength of a comment that named
+    // the module it had chosen not to import. brand.ts is entirely about
+    // brand.ts and imports nothing from it.
+    expect(readsBrand(join(SRC, 'lib/brand.ts'))).toBe(false)
   })
 
   it('reads as a product name, not a hostname', () => {
     expect(BRAND_NAME).toBe('Venue Events')
+  })
+
+  it('fits under a home screen icon', () => {
+    // The budget the derivation in brand.ts is for, asserted rather than
+    // described. `BRAND_NAME.split(' ')[0]` is only a short name while the
+    // first word is short: rename the product to something one word long
+    // and the derivation returns the whole thing, which a launcher then
+    // truncates with an ellipsis of its own choosing.
+    expect(BRAND_SHORT_NAME.length).toBeLessThanOrEqual(12)
+    expect(BRAND_SHORT_NAME).not.toContain(' ')
+    // And it has to still be the product: an abbreviation nobody chose
+    // would be worse than the truncation.
+    expect(BRAND_NAME.startsWith(BRAND_SHORT_NAME)).toBe(true)
   })
 
   it('carries into a filename without anything a header has to quote', () => {

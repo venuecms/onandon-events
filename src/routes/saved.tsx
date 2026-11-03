@@ -11,6 +11,7 @@ import { CalendarExport } from '#/components/calendar-export'
 import { EventSections } from '#/components/event-sections'
 import { EventGridSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
+import { BRAND_NAME } from '#/lib/brand'
 import { whenSections } from '#/lib/display'
 import { savedQuery } from '#/lib/curation/queries'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -144,8 +145,7 @@ function SignedOutSaved() {
 // page cap. Both of this page's claims — "every event you've saved" and an
 // exact shortfall — are about the whole collection, and on a prefix neither is
 // something the payload knows.
-const TRUNCATED =
-  'Your bookmark list is longer than atoll reads in one go, so some saved events may be missing.'
+const TRUNCATED = `Your bookmark list is longer than ${BRAND_NAME} reads in one go, so some saved events may be missing.`
 
 // One wording for the shortfall, said in two places: as the whole answer when
 // nothing resolved, and as a footnote when something did.
@@ -153,14 +153,14 @@ const TRUNCATED =
 // "isn't in the index" rather than "is no longer available", because the count
 // cannot tell the two causes apart and only one of them is a disappearance.
 // An event bookmark resolves to nothing either because the event aged past the
-// serving horizon, or because atoll never indexed that repo at all — a viewer
+// serving horizon, or because this app never indexed that repo at all — a viewer
 // arriving from Smoke Signal with a collection of its bookmarks is in the
 // second case, and "no longer available" would tell them their events had been
 // lost rather than that this index has not got to them.
 function shortfall(unavailable: number): string {
   return unavailable === 1
-    ? '1 saved event isn’t in atoll’s index.'
-    : `${unavailable} saved events aren’t in atoll’s index.`
+    ? `1 saved event isn’t in the ${BRAND_NAME} index.`
+    : `${unavailable} saved events aren’t in the ${BRAND_NAME} index.`
 }
 
 // The payload half, so the suspend happens below the heading rather than
@@ -229,8 +229,8 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
             <>
               <p>{shortfall(unavailable)}</p>
               <p className="mt-1 text-sm">
-                Events drop out once they are long past, and atoll only indexes
-                repos it has discovered.
+                Events drop out once they are long past, and {BRAND_NAME} only
+                indexes repos it has discovered.
               </p>
             </>
           ) : (

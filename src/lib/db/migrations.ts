@@ -345,6 +345,22 @@ export const MIGRATIONS: Migration[] = [
       `alter table repo_state add column if not exists gen integer`,
     ],
   },
+  {
+    id: 5,
+    name: 'event-extras-venue-name',
+    statements: [
+      // The venue that put the event on, off the sidecar (VEN-1027). Nullable
+      // with no default: a row written before this column existed, and a
+      // sidecar from a publisher that emits no `venue`, must read the same —
+      // "this event names no venue" — rather than an empty string that the
+      // display rule would have to special-case.
+      //
+      // Unindexed on purpose: it is a display line, and the search path
+      // reaches it through event_extras.search_text, which is already GIN
+      // indexed.
+      `alter table event_extras add column if not exists venue_name text`,
+    ],
+  },
 ]
 
 async function appliedIds(db: DbConn): Promise<Set<number> | null> {

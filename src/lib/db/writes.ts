@@ -25,7 +25,7 @@ import { orderTsSql, pgTsMs } from './migrations'
 import type { DbConn } from './migrations'
 import type { ExtrasTarget } from '#/lib/events/parse'
 import type { RepoState } from '#/lib/events/store'
-import type { EventArtist, EventLocation, VenueEvent } from '#/lib/events/types'
+import type { EventExtras, EventLocation, VenueEvent } from '#/lib/events/types'
 
 // The record half of an event's search haystack: exactly the eventTokens set
 // matchesQuery filters by (name, description, locations, link names, tags,
@@ -48,12 +48,26 @@ export function eventSearchText(e: VenueEvent): string {
   return capTokens([...eventTokens(e)].join(' '), RECORD_TEXT_MAX)
 }
 
-// The sidecar half of the haystack: the artist names, same tokenizer.
-export function extrasSearchText(artists: EventArtist[]): string {
-  return capTokens(
-    [...tokensOf(artistNames(artists))].join(' '),
-    EXTRAS_TEXT_MAX,
-  )
+// The stored venue name, or null — never an empty string, which is the one
+// value the column's migration rules out. A name of nothing but NULs survives
+// cleanStr (NUL is not whitespace) and strips to '' here.
+function venueNameParam(extras: EventExtras): string | null {
+  const name = extras.venueName ? stripNul(extras.venueName).trim() : ''
+  return name || null
+}
+
+// The sidecar half of the haystack: the artist names and the venue name, same
+// tokenizer. The venue name belongs here and not on the record half — the
+// calendar record has no field for it, so for every event published through
+// the shared VenueCMS identity a search for the venue would otherwise miss
+// its own events (VEN-1027).
+export function extrasSearchText(extras: EventExtras): string {
+  // Venue name FIRST, for the reason eventTokens puts prose last: the cap
+  // clips the tail, and a sidecar big enough to hit it must not lose the one
+  // short field a reader actually types.
+  const names = extras.venueName ? [extras.venueName] : []
+  names.push(...artistNames(extras.artists))
+  return capTokens([...tokensOf(names)].join(' '), EXTRAS_TEXT_MAX)
 }
 
 // ISO string Postgres can cast, or null — never a throw: record timestamps
@@ -352,26 +366,32 @@ async function refreshJoinedSearch(
   )
 }
 
+// The sidecar row, written whole: a published extras record replaces what the
+// last one said, so every column it owns is in the conflict set. Leaving one
+// out would let a cleared venue name (or lineup) survive forever.
 export async function pgUpsertExtras(
   db: DbConn,
   target: ExtrasTarget,
-  artists: EventArtist[],
+  extras: EventExtras,
 ): Promise<void> {
-  const names = artistNames(artists).map(stripNul)
+  const names = artistNames(extras.artists).map(stripNul)
   await db.query(
-    `insert into event_extras (did, rkey, artists, artist_names, search_text)
-     values ($1, $2, $3::jsonb, $4::text[], $5)
+    `insert into event_extras
+       (did, rkey, artists, artist_names, venue_name, search_text)
+     values ($1, $2, $3::jsonb, $4::text[], $5, $6)
      on conflict (did, rkey) do update set
        artists = excluded.artists,
        artist_names = excluded.artist_names,
+       venue_name = excluded.venue_name,
        search_text = excluded.search_text,
        updated_at = now()`,
     [
       target.did,
       target.rkey,
-      jsonParam(artists),
+      jsonParam(extras.artists),
       names,
-      extrasSearchText(artists),
+      venueNameParam(extras),
+      extrasSearchText(extras),
     ],
   )
   await refreshJoinedSearch(db, target)

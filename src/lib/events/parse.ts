@@ -1,5 +1,6 @@
 import type {
   EventArtist,
+  EventExtras,
   EventFacet,
   EventImage,
   EventLocation,
@@ -335,18 +336,70 @@ export function toArtists(value: unknown): EventArtist[] {
   return out.sort((a, b) => a.order - b.order)
 }
 
-// Read-time join: overlay sidecar artists onto an event without mutating the
+// A venue name is a label, not a document. The sidecar publishes verbatim
+// Venue text with no cap of its own, and this one goes into a display line —
+// so it is bounded here, at the edge, the same way PRESENCE_FIELD_MAX bounds
+// the name a venue writes about itself.
+const VENUE_NAME_MAX = 120
+
+// Everything a com.venuecms.event.extras record contributes, read in one
+// pass. Every ingest path (jetstream, backfill) must go through this so the
+// sidecar's meaning cannot differ between live and replayed traffic.
+//
+// `writerDid` is the repo the sidecar was published from. A sidecar may name
+// an event in *another* repo (extrasTarget honours an `event` strong ref —
+// VEN-838's deliberate trade), and such a record may still credit a lineup:
+// that is a claim about who played, which the event page shows as chips
+// attributed to nobody in particular. It may not say which venue put the
+// event on. That line is the event's own attribution, rendered as the
+// heading, so honouring a stranger's version of it would let any account
+// rename any event's venue — and the sidecar row is written whole, so it
+// would also erase the real one.
+export function toExtras(
+  record: Record<string, unknown>,
+  writerDid: string,
+  target: ExtrasTarget,
+): EventExtras {
+  const extras: EventExtras = { artists: toArtists(record.artists) }
+  if (writerDid !== target.did) return extras
+  const venue = record.venue
+  if (venue && typeof venue === 'object') {
+    // NULs come off at the edge, not at the write: Postgres rejects them, so
+    // the column cannot hold one — and a name of nothing but NULs surviving
+    // here would make hasExtras keep a row for a name nothing stores.
+    const raw = (venue as Record<string, unknown>).name
+    const name = cleanStr(
+      typeof raw === 'string' ? raw.replaceAll('\u0000', '') : raw,
+    )
+    if (name) extras.venueName = name.slice(0, VENUE_NAME_MAX)
+  }
+  return extras
+}
+
+// Whether a sidecar still carries anything worth a row. Asked of the unit,
+// not of the artists: a venue that clears its lineup keeps its name, and the
+// write path reads "empty" as "delete the row" (VEN-1027).
+export function hasExtras(extras: EventExtras): boolean {
+  return extras.artists.length > 0 || extras.venueName !== undefined
+}
+
+// Read-time join: overlay the sidecar onto an event without mutating the
 // stored event record. When the sidecar is absent (or carries no artists) we
 // keep whatever artists the event itself carried (e.g. a locally-authored
 // event), so the join never destroys data it did not add. Lives here rather
 // than in the store so the redis reader (store.ts) and the Postgres reader
 // (db/reads.ts) apply the identical rule.
-export function mergeArtists(
+export function mergeExtras(
   event: VenueEvent,
-  artists: EventArtist[] | null | undefined,
+  extras: EventExtras | null | undefined,
 ): VenueEvent {
-  if (artists?.length) return { ...event, artists }
-  return event
+  if (!extras) return event
+  const merged =
+    extras.artists.length > 0 ? { ...event, artists: extras.artists } : event
+  if (extras.venueName === undefined) return merged
+  // A fresh object either way: callers hold stored payloads, and the one
+  // above is only a copy when there were artists to overlay.
+  return { ...merged, venueName: extras.venueName }
 }
 
 // Stored payloads can predate the current schema (older writers, manual

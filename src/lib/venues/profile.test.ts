@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { VenueEvent } from '#/lib/events/types'
 import {
   buildVenuePresenceRecord,
+  eventVenueLine,
   parseActorProfile,
   presenceFromRecord,
   sharedVenueName,
@@ -129,5 +130,95 @@ describe('venueTitle', () => {
     )
     expect(venueTitle('did:plc:v', null, { handle: 'h.e' }, null)).toBe('h.e')
     expect(venueTitle('did:plc:v', null, null, null)).toBe('did:plc:v')
+  })
+})
+
+describe('eventVenueLine', () => {
+  it('names the venue and credits the account that published it', () => {
+    // The VEN-1027 case: a VenueCMS site with no atproto account of its own
+    // publishes through venuecms.com, so the account names the platform and
+    // only the sidecar names the venue.
+    expect(eventVenueLine('FRIM', 'VenueCMS')).toEqual({
+      name: 'FRIM',
+      account: 'VenueCMS',
+    })
+  })
+
+  it('names a venue publishing from its own account exactly once', () => {
+    // Case and diacritics differ between a site name and an atproto display
+    // name far more often than substance does.
+    expect(eventVenueLine('Inkonst', 'INKONST')).toEqual({
+      name: null,
+      account: 'INKONST',
+    })
+    expect(eventVenueLine('Malmo Live', 'Malmö Live')).toEqual({
+      name: null,
+      account: 'Malmö Live',
+    })
+  })
+
+  it('treats one name as the other qualified, not as a second venue', () => {
+    // "Edition" (the site) and "Edition Festival" (the account) are one
+    // venue; showing both would read as a venue hosted by itself.
+    expect(eventVenueLine('Edition', 'Edition Festival').name).toBeNull()
+    expect(eventVenueLine('Edition Festival', 'Edition').name).toBeNull()
+  })
+
+  it('keeps the venue name beside a handle the account fell back to', () => {
+    // venueTitle falls through displayName to the handle, and a handle's
+    // domain labels make the venue name a token subset of it — so the rule
+    // that merges two names would show `fylkingen.bsky.social` and drop the
+    // one word a reader wants.
+    expect(eventVenueLine('Fylkingen', 'fylkingen.bsky.social')).toEqual({
+      name: 'Fylkingen',
+      account: 'fylkingen.bsky.social',
+    })
+    expect(eventVenueLine('Edition', 'edition-festival.com').name).toBe(
+      'Edition',
+    )
+    // Two handles still merge: a venue whose site is named after its domain
+    // is naming the same thing twice.
+    expect(
+      eventVenueLine('inkonst.bsky.social', 'inkonst.bsky.social'),
+    ).toEqual({ name: null, account: 'inkonst.bsky.social' })
+  })
+
+  it('does not merge names that merely share a prefix', () => {
+    // The reason this is a token-subset test and not a substring test.
+    expect(eventVenueLine('Bar', 'Barbican')).toEqual({
+      name: 'Bar',
+      account: 'Barbican',
+    })
+  })
+
+  it('reads an unpublished venue name as the account alone', () => {
+    // Every event published before VEN-1027 lands here, and so does any
+    // publisher that emits no sidecar — the page must look exactly as it did.
+    expect(eventVenueLine(undefined, 'VenueCMS')).toEqual({
+      name: null,
+      account: 'VenueCMS',
+    })
+    expect(eventVenueLine('   ', 'VenueCMS')).toEqual({
+      name: null,
+      account: 'VenueCMS',
+    })
+    expect(eventVenueLine(undefined, null)).toEqual({
+      name: null,
+      account: null,
+    })
+  })
+
+  it('shows the venue alone when the account resolved to nothing', () => {
+    // An unresolvable repo has no label (loadVenueLabel returns null for a
+    // bare DID), and a venue name is better than "Venue page".
+    expect(eventVenueLine('FRIM', null)).toEqual({
+      name: 'FRIM',
+      account: null,
+    })
+  })
+
+  it('compares names that tokenize to nothing as written', () => {
+    expect(eventVenueLine('🎉', '🎉').name).toBeNull()
+    expect(eventVenueLine('🎉', '🎈')).toEqual({ name: '🎉', account: '🎈' })
   })
 })

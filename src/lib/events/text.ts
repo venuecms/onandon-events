@@ -45,6 +45,7 @@ export function eventTokens(e: VenueEvent): Set<string> {
   // the right thing to clip; the short fields are what a user types.
   return tokensOf([
     e.name,
+    e.venueName ?? '',
     ...e.locations.flatMap(locationText),
     ...e.uris.map((u) => u.name ?? u.uri),
     ...e.tags,

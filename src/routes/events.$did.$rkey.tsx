@@ -24,6 +24,7 @@ import { CurationButtons } from '#/components/curation-buttons'
 import { MapLink } from '#/components/map-link'
 import { EventLocationMaps } from '#/components/event-location-map'
 import { isDid, safeHref } from '#/lib/url'
+import { eventVenueLine } from '#/lib/venues/profile'
 import { addressLines } from '#/lib/map/links'
 import { locatorTargets } from '#/lib/map/locator'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
@@ -81,7 +82,16 @@ function EventDetail() {
   const timeZone = useViewerTimeZone()
   // Already ordered by toArtists() at ingestion time.
   const artists = event.artists ?? []
-  const venueName = event.locations.find((l) => l.name)?.name
+  const locationName = event.locations.find((l) => l.name)?.name
+  // Which venue put this on, and which account published it — one line each
+  // only when they are really two things (VEN-1027).
+  const venue = eventVenueLine(event.venueName, venueLabel)
+  // The account reads as a credit under the venue's name and as the heading
+  // when it is the only name there is. Guarded on the account itself, not
+  // just on the venue above it, so this can never render the string "via
+  // null" if the condition the Link is gated on ever moves.
+  const accountLine =
+    venue.account && venue.name ? `via ${venue.account}` : venue.account
   const statusNote = eventStatusNote(event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead
   // blob falls back to an artist image instead of a broken hero.
@@ -129,17 +139,39 @@ function EventDetail() {
           </p>
         ) : null}
         <div className="flex flex-col gap-1">
+          {/* The venue that put the event on, when the publishing account is
+              not that venue: a VenueCMS site with no atproto account of its
+              own publishes through the shared venuecms.com identity, so the
+              account line below reads "VenueCMS" and this is the only thing
+              naming the venue (VEN-1027). Plain text, not a link — the only
+              page we could link is /venues/$did, which is the *account's*
+              page, and labelling it with one of the many venues it carries is
+              the mismatch VEN-844 was about. Absent when the account already
+              names this venue, so a venue with its own account reads exactly
+              as it did before. */}
+          {venue.name ? (
+            <p
+              className={cn(
+                'font-display text-lg font-semibold wrap-anywhere',
+                venueAccentClass(venue.name),
+              )}
+            >
+              {venue.name}
+            </p>
+          ) : null}
           {/* Linked: the label is the publishing repo's resolved identity, so
               it names whatever /venues/$did is titled after — never this
               event's own location, which may be one of many venues an
               aggregator repo publishes (VEN-844). The place this event names
-              still shows in the address lines below either way.
+              still shows in the address lines below either way. Demoted to a
+              "via" credit when the venue above has the primary line.
               Unlinked: the venue route 404s DIDs that fail the shared isDid
               charset gate (e.g. percent-encoded did:web), so those render the
-              event's own venue name as plain text — with no link there is no
-              destination to disagree with — instead of a dead link. */}
+              event's own venue or location name as plain text — with no link
+              there is no destination to disagree with — instead of a dead
+              link. */}
           {isDid(event.did) ? (
-            venueLabel ? (
+            venue.account ? (
               <Link
                 to="/venues/$did"
                 params={{ did: event.did }}
@@ -147,11 +179,16 @@ function EventDetail() {
                 // falls back through handle to the bare DID — ~500px of
                 // unbreakable string in a 358px column.
                 className={cn(
-                  'self-start font-display text-lg font-semibold wrap-anywhere underline-offset-4 transition hover:underline',
-                  venueAccentClass(venueLabel),
+                  'self-start wrap-anywhere underline-offset-4 transition hover:underline',
+                  venue.name
+                    ? 'text-sm text-muted-foreground hover:text-foreground'
+                    : cn(
+                        'font-display text-lg font-semibold',
+                        venueAccentClass(venue.account),
+                      ),
                 )}
               >
-                {venueLabel}
+                {accountLine}
               </Link>
             ) : (
               <Link
@@ -162,14 +199,14 @@ function EventDetail() {
                 Venue page
               </Link>
             )
-          ) : venueName ? (
+          ) : !venue.name && locationName ? (
             <p
               className={cn(
                 'font-display text-lg font-semibold wrap-anywhere',
-                venueAccentClass(venueName),
+                venueAccentClass(locationName),
               )}
             >
-              {venueName}
+              {locationName}
             </p>
           ) : null}
           {/* Linked, not plain text (VEN-1005): the address is the one thing

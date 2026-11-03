@@ -4,10 +4,13 @@ import {
   envNumber,
   eventTimeMs,
   extrasTarget,
+  hasExtras,
   ingestCutoffMs,
+  mergeExtras,
   parseAtUri,
   startInstantMs,
   toArtists,
+  toExtras,
   toDescriptionFacets,
   toEvent,
   toImage,
@@ -252,6 +255,104 @@ describe('toArtists', () => {
   it('returns empty for non-arrays', () => {
     expect(toArtists(undefined)).toEqual([])
     expect(toArtists('x')).toEqual([])
+  })
+})
+
+describe('toExtras', () => {
+  const DID = 'did:plc:venue'
+  const own = { did: DID, rkey: 'rk1' }
+  const read = (record: Record<string, unknown>, target = own) =>
+    toExtras(record, DID, target)
+
+  it('reads the venue name the sidecar names alongside the artists', () => {
+    expect(
+      read({
+        artists: [{ name: 'Kali Malone' }],
+        venue: { name: '  FRIM  ' },
+      }),
+    ).toEqual({
+      artists: [{ name: 'Kali Malone', order: 0 }],
+      venueName: 'FRIM',
+    })
+  })
+
+  it('leaves the venue name absent rather than empty when unpublished', () => {
+    // Absent and blank must read the same: every record published before
+    // VEN-1027 carries no `venue`, and an empty string would make the display
+    // rule and the "is this sidecar worth a row" rule disagree.
+    for (const record of [
+      {},
+      { venue: null },
+      { venue: 'FRIM' },
+      { venue: {} },
+      { venue: { name: '   ' } },
+      { venue: { name: 42 } },
+      { venue: { name: '\u0000\u0000' } },
+    ]) {
+      expect(read(record).venueName).toBeUndefined()
+    }
+  })
+
+  it('caps a runaway venue name at a label length', () => {
+    expect(read({ venue: { name: 'x'.repeat(500) } }).venueName).toHaveLength(
+      120,
+    )
+  })
+
+  it("ignores a venue name claimed over another repo's event", () => {
+    // extrasTarget lets a sidecar name an event in another repo, and the row
+    // is written whole — so an honoured cross-repo `venue` would let any
+    // account rename (and erase) the venue of any event. Its artists still
+    // land: that is the trade VEN-838 already made, and a credit is not an
+    // attribution.
+    const stranger = { did: 'did:plc:someone-else', rkey: 'rk1' }
+    expect(
+      read(
+        { artists: [{ name: 'Kali Malone' }], venue: { name: 'Not Theirs' } },
+        stranger,
+      ),
+    ).toEqual({ artists: [{ name: 'Kali Malone', order: 0 }] })
+  })
+})
+
+describe('hasExtras', () => {
+  it('counts a venue name on its own as worth keeping', () => {
+    // The write path reads false as "delete the row", so judging this on the
+    // artists alone would drop the venue name of every event with no lineup.
+    expect(hasExtras({ artists: [], venueName: 'FRIM' })).toBe(true)
+    expect(hasExtras({ artists: [{ name: 'A', order: 0 }] })).toBe(true)
+    expect(hasExtras({ artists: [] })).toBe(false)
+  })
+})
+
+describe('mergeExtras', () => {
+  const event: VenueEvent = {
+    uri: 'at://did:plc:a/community.lexicon.calendar.event/rk',
+    did: 'did:plc:a',
+    rkey: 'rk',
+    name: 'Show',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    locations: [],
+    uris: [],
+    tags: [],
+    source: 'atproto',
+  }
+
+  it('overlays the venue name without touching the stored payload', () => {
+    const merged = mergeExtras(event, { artists: [], venueName: 'FRIM' })
+    expect(merged.venueName).toBe('FRIM')
+    expect(event.venueName).toBeUndefined()
+  })
+
+  it("keeps the record's own artists when the sidecar credits none", () => {
+    const withArtists = { ...event, artists: [{ name: 'Local', order: 0 }] }
+    const merged = mergeExtras(withArtists, { artists: [], venueName: 'FRIM' })
+    expect(merged.artists).toEqual([{ name: 'Local', order: 0 }])
+    expect(merged.venueName).toBe('FRIM')
+  })
+
+  it('is the identity for an absent sidecar', () => {
+    expect(mergeExtras(event, null)).toBe(event)
   })
 })
 

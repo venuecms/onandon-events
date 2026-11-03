@@ -38,7 +38,7 @@ import {
   decodeCursor,
 } from '#/lib/events/page'
 import {
-  mergeArtists,
+  mergeExtras,
   normalizeStoredEvent,
   toArtists,
 } from '#/lib/events/parse'
@@ -47,20 +47,31 @@ import { orderTsSql } from './migrations'
 import type { DbConn } from './migrations'
 import type { FeedCursor, FeedKey } from '#/lib/events/page'
 import type { FeedPage, RepoState, VenueEventsPage } from '#/lib/events/store'
-import type { EventFilters, VenueEvent } from '#/lib/events/types'
+import type { EventExtras, EventFilters, VenueEvent } from '#/lib/events/types'
 
 // --- row hydration ---------------------------------------------------------
 
-// What every event-returning query selects: the stored payload and, joined in
-// the same round trip, the extras sidecar's artists — the read-time overlay
-// the redis path paid a second MGET for. The join can never fan out:
-// event_extras is keyed (did, rkey), so each event row matches at most one.
-const EVENT_SELECT = `e.payload, x.artists as extra_artists`
+// The sidecar columns every event-returning query overlays — the read-time
+// join the redis path paid a second MGET for. One helper rather than a
+// literal, because `joined: false` readers must still select the same column
+// *names* (as nulls): a reader whose select omits one reads it as undefined
+// and silently serves events with that half of the sidecar dropped, while the
+// queries beside it serve the same events with it — and db.query<Row> is an
+// unchecked assertion, so nothing catches it.
+function extrasColumns(joined: boolean): string {
+  const col = (name: string) => (joined ? `x.${name}` : 'null')
+  return `${col('artists')} as extra_artists, ${col('venue_name')} as extra_venue_name`
+}
+
+// The join can never fan out: event_extras is keyed (did, rkey), so each
+// event row matches at most one.
+const EVENT_SELECT = `e.payload, ${extrasColumns(true)}`
 const EXTRAS_JOIN = `left join event_extras x on x.did = e.did and x.rkey = e.rkey`
 
 type EventQueryRow = {
   payload: unknown
   extra_artists: unknown
+  extra_venue_name: unknown
 }
 
 // A payload that does not look like an event is dropped rather than served.
@@ -73,8 +84,20 @@ function rowEvent(row: EventQueryRow): VenueEvent | null {
   if (!payload || typeof payload !== 'object') return null
   const e = payload as VenueEvent
   if (typeof e.uri !== 'string' || typeof e.name !== 'string') return null
+  return mergeExtras(normalizeStoredEvent(e), rowExtras(row))
+}
+
+// The sidecar half of a row, back in the shape the ingest path wrote — so one
+// merge rule (mergeExtras) serves both legs. A row with no sidecar joins as
+// all-nulls, which reads as an absent sidecar rather than an empty one.
+function rowExtras(row: EventQueryRow): EventExtras | null {
   const artists = toArtists(row.extra_artists)
-  return mergeArtists(normalizeStoredEvent(e), artists.length ? artists : null)
+  const venueName =
+    typeof row.extra_venue_name === 'string'
+      ? row.extra_venue_name.trim()
+      : undefined
+  if (!artists.length && !venueName) return null
+  return venueName ? { artists, venueName } : { artists }
 }
 
 function rowEvents(rows: EventQueryRow[]): VenueEvent[] {
@@ -614,7 +637,7 @@ export async function pgFacetCandidateEvents(
 type UriRow = EventQueryRow & { uri: string; recovered_cid: string | null }
 
 // Rows for a uri set, returned in the *input* order (SQL's any() has none),
-// deduped, misses dropped — the mGet contract. `artists: false` skips the
+// deduped, misses dropped — the mGet contract. `extras: false` skips the
 // extras join for readers that only touch fields the stored record already
 // carries. A uri carrying a NUL can never be stored (the writers strip it),
 // so it is dropped from the asked set, like any other miss, instead of
@@ -623,18 +646,18 @@ async function eventRowsByUris(
   db: DbConn,
   uris: string[],
   cutoffMs: number,
-  opts: { artists?: boolean } = {},
+  opts: { extras?: boolean } = {},
 ): Promise<UriRow[]> {
   const wanted = [...new Set(uris)].filter((u) => !hasNul(u))
   if (!wanted.length) return []
-  const withArtists = opts.artists !== false
+  const withExtras = opts.extras !== false
   const sql: SqlParams = { params: [] }
   const urisParam = push(sql, wanted)
   const { rows } = await db.query<UriRow>(
     `select e.payload,
-            ${withArtists ? 'x.artists' : 'null'} as extra_artists,
+            ${extrasColumns(withExtras)},
             e.uri, e.cid as recovered_cid
-     from events e ${withArtists ? EXTRAS_JOIN : ''}
+     from events e ${withExtras ? EXTRAS_JOIN : ''}
      where e.uri = any(${urisParam}::text[])
        and ${horizonClause(sql, cutoffMs)}`,
     sql.params,
@@ -701,16 +724,14 @@ export async function pgExistingEventUris(
   return new Set(rows.map((r) => r.uri))
 }
 
-// The same lookup without the artists overlay — for readers that only touch
+// The same lookup without the sidecar overlay — for readers that only touch
 // fields the stored record already carries (see loadEventRecordsByUris).
 export async function pgLoadEventRecordsByUris(
   db: DbConn,
   uris: string[],
   cutoffMs: number,
 ): Promise<VenueEvent[]> {
-  return rowEvents(
-    await eventRowsByUris(db, uris, cutoffMs, { artists: false }),
-  )
+  return rowEvents(await eventRowsByUris(db, uris, cutoffMs, { extras: false }))
 }
 
 // --- per-repo reads --------------------------------------------------------

@@ -1247,9 +1247,10 @@ describe('backfillRepo extras target resolution (VEN-835)', () => {
   it('treats an empty-artist sidecar as a delete, not a synced extra', async () => {
     // A stale sidecar from an earlier sync that the publisher has since
     // emptied out must be deleted, and must not count as a synced extra.
-    await upsertExtras({ did: DID, rkey: 'evt1' }, [
-      { name: 'Stale Act', order: 0 },
-    ])
+    await upsertExtras(
+      { did: DID, rkey: 'evt1' },
+      { artists: [{ name: 'Stale Act', order: 0 }] },
+    )
     const { fetchFn } = makeFetch({
       pdsByDid: { [DID]: PDS },
       records: {

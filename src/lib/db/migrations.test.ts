@@ -279,6 +279,22 @@ describe('event store schema', () => {
     expect(await searchHits('event_extras', 'did', 'malo:*')).toEqual([KEY.did])
   })
 
+  it('adds the sidecar venue name to a table that predates it', async () => {
+    // The column arrives by `alter table` on an existing event_extras
+    // (VEN-1027), so a row written before it must read as naming no venue —
+    // not as an empty string, which the display rule would have to undo.
+    await db.query(
+      `insert into event_extras (did, rkey, artists, artist_names, search_text)
+       values ($1, $2, '[]'::jsonb, '{}', '')`,
+      [KEY.did, 'pre-venue'],
+    )
+    const { rows } = await db.query<{ venue_name: string | null }>(
+      `select venue_name from event_extras where did = $1 and rkey = $2`,
+      [KEY.did, 'pre-venue'],
+    )
+    expect(rows).toEqual([{ venue_name: null }])
+  })
+
   it('round-trips repo state with millisecond stamps intact', async () => {
     const syncedAt = 1_761_900_000_123
     await db.query(

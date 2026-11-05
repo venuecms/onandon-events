@@ -8,6 +8,7 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import {
+  useInfiniteQuery,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -52,6 +53,7 @@ import {
   forYouQuery,
   patchFollowedVenues,
 } from '#/lib/curation/queries'
+import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
 import { degradedActivity } from '#/lib/activity/types'
 import {
@@ -107,10 +109,10 @@ export const Route = createFileRoute('/')({
   // router-ssr-query streams the feed in behind them. Signed in that takes
   // the heaviest read the document is made of off first byte; signed out the
   // read is skipped outright (VEN-978), because none of it is *rendered*: the
-  // hero is the whole feed half and needs no payload, and the activity column
-  // beside it is `hidden lg:block` *and* gated on a preference read after
-  // mount, so the SSR pass emitted an empty aside however long the loader
-  // waited.
+  // hero needs no payload, the public feed under it reads after mount, and the
+  // activity column beside it is `hidden lg:block` *and* gated on a preference
+  // read after mount, so the SSR pass emitted an empty aside however long the
+  // loader waited.
   //
   // prefetchQuery rather than fetchQuery, and the rest of what fetchQuery was
   // chosen for is unaffected: prefetchQuery *is* fetchQuery with the result
@@ -187,8 +189,8 @@ export const Route = createFileRoute('/')({
   },
   component: ForYou,
   // Reached while this route's own component chunk downloads — the loader no
-  // longer waits for the payload. The signed-out half of this page needs no
-  // payload at all, so the feed is the only thing that can be waiting and its
+  // longer waits for the payload. Nothing on the signed-out half of this page
+  // holds the document, so the feed is the only thing that can be waiting and its
   // skeleton is the right guess.
   pendingComponent: ForYouSkeleton,
   errorComponent: ForYouError,
@@ -295,31 +297,81 @@ function SignedInColumns({
   const { data } = useSuspenseQuery(forYouQuery(viewerDid))
   const timeZone = useViewerTimeZone()
   const { feed, stale } = useShownFeed(viewerDid, search, data.feed)
+  // Still by payload, not by the DID above: forYouQuery can answer signed-out
+  // under a signed-in key when session restore degrades (it refuses to *cache*
+  // that, not to return it), and the page must then say what it actually knows.
+  const signedOut = feed?.signedIn === false
+  let feedColumn = <FeedColumnSkeleton />
+  if (signedOut) {
+    feedColumn = <PublicFeedColumn timeZone={timeZone} />
+  } else if (feed) {
+    feedColumn = (
+      <YourFeed
+        payload={feed}
+        viewerDid={viewerDid}
+        search={search}
+        stale={stale}
+      />
+    )
+  }
   return (
-    <div className={LANDING_COLUMNS}>
-      {/* Still by payload, not by the DID above: forYouQuery can answer
-          signed-out under a signed-in key when session restore degrades (it
-          refuses to *cache* that, not to return it), and the page must then
-          say what it actually knows. */}
-      {feed ? (
-        <YourFeed
-          payload={feed}
-          viewerDid={viewerDid}
+    <div className="flex flex-col gap-6">
+      {signedOut ? <SignedOutHero /> : null}
+      {feed && !signedOut ? (
+        <FeedPreamble
+          itemCount={feed.items.length}
+          friendsDegraded={feed.friendsDegraded}
           search={search}
           stale={stale}
         />
-      ) : (
-        <FeedColumnSkeleton />
-      )}
-      <ActivityColumn payload={data.activity} timeZone={timeZone} />
-      {/* The third column (VEN-1032). Handed the feed's follow list so a
-          venue followed from a card's pill is not offered here a moment
-          later; it fetches everything else for itself. */}
-      <DiscoveryRail
-        viewerDid={viewerDid}
-        followedDids={data.feed.followedDids}
-      />
+      ) : null}
+      <div className={LANDING_COLUMNS}>
+        {feedColumn}
+        <ActivityColumn payload={data.activity} timeZone={timeZone} />
+        {/* The third column (VEN-1032). Handed the feed's follow list so a
+            venue followed from a card's pill is not offered here a moment
+            later; it fetches everything else for itself. */}
+        <DiscoveryRail
+          viewerDid={viewerDid}
+          followedDids={data.feed.followedDids}
+        />
+      </div>
     </div>
+  )
+}
+
+// What is about the feed as a whole. Above the grid rather than in the feed's
+// column, so "Today" lines up with the other two columns' titles.
+function FeedPreamble({
+  itemCount,
+  friendsDegraded,
+  search,
+  stale,
+}: {
+  itemCount: number
+  friendsDegraded: boolean
+  search: Filters
+  stale: boolean
+}) {
+  const filtered = hasActiveFilters(search)
+  let note = feedScopeNote(friendsDegraded)
+  if (stale) note = 'Searching your feed…'
+  else if (filtered) note = filteredFeedNote(itemCount)
+  return (
+    <>
+      {/* For You is the landing page, so the onboarding entry point and the
+          picks it produced must be reachable from here, not only from All
+          Events. */}
+      {filtered ? null : (
+        <>
+          <WelcomeNudge />
+          <SavedPicks />
+        </>
+      )}
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {note}
+      </p>
+    </>
   )
 }
 
@@ -359,20 +411,63 @@ function useShownFeed(
 // array each time, and it is a dependency of the rail's suggestion memo.
 const EMPTY_DIDS: readonly string[] = []
 
-// Nothing awaited: the hero is static, and the columns beside it fetch their
-// own payloads after mount. This is the whole signed-out document.
+// Nothing awaited: the hero is static, and the columns under it fetch their own
+// payloads after mount. This is the whole signed-out document.
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
   return (
-    <div className={LANDING_COLUMNS}>
+    <div className="flex flex-col gap-6">
       <SignedOutHero />
-      <PublicActivityColumn timeZone={timeZone} />
-      {/* Public: the packs and the tag facet are the index's own, and a
-          first-time visitor is exactly who the suggestions are for. No
-          viewer, so nothing to subtract *and* nobody to follow with — the
-          rows link to the venues instead of offering a write that would be
-          refused. */}
-      <DiscoveryRail viewerDid={null} followedDids={EMPTY_DIDS} />
+      <div className={LANDING_COLUMNS}>
+        <PublicFeedColumn timeZone={timeZone} />
+        <PublicActivityColumn timeZone={timeZone} />
+        {/* Public: the packs and the tag facet are the index's own, and a
+            first-time visitor is exactly who the suggestions are for. No
+            viewer, so nothing to subtract *and* nobody to follow with — the
+            rows link to the venues instead of offering a write that would be
+            refused. */}
+        <DiscoveryRail viewerDid={null} followedDids={EMPTY_DIDS} />
+      </div>
+    </div>
+  )
+}
+
+// /events' first page: the same entry, so going on to All Events paints from it.
+const NO_FILTERS: Filters = {}
+
+// The feed column for a viewer with no feed. Not suspending and not primed by the
+// loader, so like the columns beside it this is a read after mount, off the
+// document's first byte. Unlike the activity column it is on screen at every
+// width, so a phone pays for it too.
+function PublicFeedColumn({ timeZone }: { timeZone: string }) {
+  const { data, isPending } = useInfiniteQuery(eventsInfiniteQuery(NO_FILTERS))
+  const events = data?.pages[0]?.events
+  const sections = useMemo(
+    () => (events ? whenSections(events, new Date(), timeZone) : []),
+    [events, timeZone],
+  )
+  if (isPending) return <FeedColumnSkeleton />
+  if (sections.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+        <p>
+          {data
+            ? 'No upcoming events yet.'
+            : 'Events couldn’t be loaded right now.'}
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-8">
+      <EventSections
+        sections={sections}
+        timeZone={timeZone}
+        gridClassName={LANDING_FEED_GRID}
+      />
+      <Link to="/events" className="text-sm font-semibold hover:underline">
+        See all events
+      </Link>
     </div>
   )
 }
@@ -419,8 +514,8 @@ function ActivityColumn({
 
 // Signed out: the column asks for itself, and only once it knows it will be
 // painted — open, and past the breakpoint the aside is hidden below. On a
-// phone that is never, so the signed-out landing page costs no reads at all
-// rather than moving the SSR one to the client (see activity/column.ts).
+// phone that is never, so this column costs no read there rather than moving
+// the SSR one to the client (see activity/column.ts).
 //
 // Through activityQuery rather than forYouQuery, which answers both columns
 // elsewhere on this page: an ActivityPayload is the whole of what this column
@@ -615,7 +710,7 @@ function YourFeed({
   stale: boolean
 }) {
   const filtered = hasActiveFilters(search)
-  const { signedIn, did, items, degraded, friendsDegraded } = payload
+  const { did, items, degraded, friendsDegraded } = payload
   const queryClient = useQueryClient()
 
   // Reason badges render per card, so grouping works on the bare events and
@@ -658,37 +753,8 @@ function YourFeed({
     [items, timeZone],
   )
 
-  // Reached when the payload says signed-out under a signed-in key — a
-  // degraded session restore. SignedOutLanding renders the same hero without
-  // ever asking for a payload.
-  if (!signedIn) return <SignedOutHero />
-
   return (
     <div className="flex flex-col gap-8" aria-busy={stale}>
-      {/* For You is the landing page, so the onboarding entry point and the
-          picks it produced must be reachable from here, not only from All
-          Events. */}
-      {filtered ? null : (
-        <>
-          <WelcomeNudge />
-          <SavedPicks />
-        </>
-      )}
-
-      {/* The calendar line moved off this row and onto the first section's
-          heading, where the frames put it (VEN-1032) — see the
-          `headingAside` below. What is left is the scope note, which is
-          about the feed as a whole and belongs above it. */}
-      <section className="pt-2">
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {stale
-            ? 'Searching your feed…'
-            : filtered
-              ? filteredFeedNote(items.length)
-              : feedScopeNote(friendsDegraded)}
-        </p>
-      </section>
-
       {degraded ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
           <p>Your feed couldn’t be loaded right now.</p>
@@ -758,13 +824,10 @@ function filteredFeedNote(count: number): string {
     : `${count} events in your feed match these filters.`
 }
 
-// Signed-out hero per the For You frame, and the entire feed half of the
-// signed-out landing page: no event content, where `/` used to be the full
-// index for an anonymous visitor. Deliberate per the frame — and since it
-// needs no payload, it is also what takes the heaviest read in the app off
-// the front door's SSR path (VEN-978). The activity column beside it is
-// public, but paints only from lg up and only after mount, so it fetches
-// itself there instead of being awaited here.
+// Signed-out hero per the For You frame, across all three columns. It needs no
+// payload, which keeps the heaviest read in the app off the front door's SSR
+// path (VEN-978): the columns under it are public and fetch for themselves after
+// mount instead of being awaited here.
 //
 // The nudge rides above the hero rather than only on the signed-in feed:
 // this is the page a first-time visitor lands on now, and onboarding is
@@ -785,7 +848,7 @@ function SignedOutHero() {
         <h1 className="font-display text-3xl font-bold leading-tight sm:text-hero">
           Find and share events with your friends.
         </h1>
-        <p className="max-w-xl text-muted-foreground">
+        <p className="text-muted-foreground">
           Login with an existing Bluesky, Venue or other ATproto account or
           create a new account for tailored feeds, calendar subscriptions and
           event reminders.

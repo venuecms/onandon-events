@@ -100,7 +100,7 @@ function RootLayout() {
       <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 pb-24 text-sm text-muted-foreground sm:px-6 lg:pb-8">
         {BRAND_NAME} aggregates public calendar events from the AT Protocol.
       </footer>
-      <MobileNav />
+      <MobileNav signedIn={user !== null} />
     </>
   )
 }

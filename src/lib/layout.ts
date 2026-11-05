@@ -81,6 +81,12 @@ export const MAP_FRAME =
 export const LANDING_COLUMNS =
   'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,1fr)_300px_260px]'
 
+// The heading every landing column opens with: "Today", "Activity Feed", "Follow
+// Suggestions". One value so the three sit on one line. That also takes each
+// column having nothing above its title, so what is about the page as a whole
+// goes above the grid. 24px is the design's `text-lg` step, Tailwind's text-2xl.
+export const COLUMN_TITLE = 'font-display text-2xl font-bold'
+
 // The viewport half of the rail's `hidden xl:flex`, as a media query, so the
 // component that fetches for it can tell whether it is on screen — CSS hides
 // the column but React still mounts it, and the rail's payload is the

@@ -226,8 +226,11 @@ export function FeedSkeleton() {
 // stand-in.
 export function ForYouSkeleton() {
   return (
-    <Placeholder label="your feed" className={LANDING_COLUMNS}>
-      <FeedColumnBars />
+    <Placeholder label="your feed" className="flex flex-col gap-6">
+      <Bar className="h-4 w-72" />
+      <div className={LANDING_COLUMNS}>
+        <FeedColumnBars />
+      </div>
     </Placeholder>
   )
 }
@@ -243,12 +246,7 @@ export function FeedColumnSkeleton() {
 }
 
 function FeedColumnBars() {
-  return (
-    <div className="flex flex-col gap-8">
-      <Bar className="mt-2 h-4 w-72" />
-      <Section count={6} gridClassName={LANDING_FEED_GRID} />
-    </div>
-  )
+  return <Section count={6} gridClassName={LANDING_FEED_GRID} />
 }
 
 // The activity column and the standalone Activity tab. ActivityFeed's own
@@ -258,7 +256,7 @@ function FeedColumnBars() {
 export function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <Placeholder label="activity" className="flex flex-col gap-4">
-      <div className="flex items-center gap-4 border-b border-border/60 pb-2">
+      <div className="flex items-center gap-4">
         <Bar className="h-3 w-20" />
       </div>
       <div className="flex flex-col gap-5">

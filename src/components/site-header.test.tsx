@@ -25,6 +25,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => '/',
 }))
 vi.mock('#/lib/auth/functions', () => ({ logout: () => Promise.resolve() }))
+vi.mock('#/components/city-filter', () => ({ CityFilter: () => null }))
 
 const { SiteHeader } = await import('./site-header')
 

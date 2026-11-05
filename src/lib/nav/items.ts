@@ -5,6 +5,7 @@ import {
   SearchIcon,
   SparklesIcon,
 } from 'lucide-react'
+import { locationFilters, toEventFilters } from '#/lib/events/filter'
 import type { LucideIcon } from 'lucide-react'
 
 // The primary nav lives in two places that must not drift: the header tab row
@@ -61,6 +62,15 @@ function destination<T extends NavPath>(
     ...options,
     activeOptions: { exact: options.exact ?? false, includeSearch: false },
   }
+}
+
+// What a tab carries across. For You takes the location only: the top bar's city
+// stays put on the way to it, while a search typed on All Events stays there.
+// Signed in only, because a filtered `/` sends a signed-out viewer to /events,
+// which would leave them no way to the landing page.
+export function tabSearch(item: NavDestination, signedIn: boolean) {
+  if (item.carriesSearch) return toEventFilters
+  return item.to === '/' && signedIn ? locationFilters : undefined
 }
 
 // Order is the claim this row makes about the app: the viewer's own pages

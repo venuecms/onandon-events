@@ -372,9 +372,7 @@ describe('the header nav', () => {
     // activeOptions, without which a filtered listing lights no tab at all.
     for (const file of ['site-header.tsx', 'mobile-nav.tsx']) {
       const source = read('components', file)
-      expect(source).toContain(
-        'search={item.carriesSearch ? toEventFilters : undefined}',
-      )
+      expect(source).toContain('search={tabSearch(item, ')
       expect(source).toContain('activeOptions={item.activeOptions}')
     }
   })

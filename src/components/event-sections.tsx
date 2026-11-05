@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { EventCard } from '#/components/event-card'
-import { EVENT_GRID } from '#/lib/layout'
+import { COLUMN_TITLE, EVENT_GRID } from '#/lib/layout'
 import type { ReactNode } from 'react'
 import type { WhenSection } from '#/lib/display'
 import type { CardEvent } from '#/lib/events/types'
@@ -46,7 +46,7 @@ export function EventSections({
               `items-baseline` on the row, so the aside sits on the
               heading's baseline rather than being centred against it. */}
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 className="font-display text-2xl font-bold">{section.title}</h2>
+            <h2 className={COLUMN_TITLE}>{section.title}</h2>
             {index === 0 && headingAside ? headingAside : null}
           </div>
           <div className={gridClassName}>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
+import { CityFilter } from '#/components/city-filter'
 import { Button } from '#/components/ui/button'
 import {
   Popover,
@@ -15,8 +16,7 @@ import {
 } from '#/lib/auth/display'
 import { logout } from '#/lib/auth/functions'
 import { BRAND_NAME } from '#/lib/brand'
-import { toEventFilters } from '#/lib/events/filter'
-import { HEADER_NAV } from '#/lib/nav/items'
+import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
 import type { SessionUser } from '#/lib/auth/app-session'
 
@@ -144,7 +144,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
   })
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
-      <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-8 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-6">
         {/* Mark then wordmark, as one link home (VEN-1015). The mark is
             `shrink-0` because the row is a flex container and a phone has
             nothing to spare: left to itself the rings would squash into an
@@ -167,7 +167,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             <Link
               key={item.to}
               to={item.to}
-              search={item.carriesSearch ? toEventFilters : undefined}
+              search={tabSearch(item, user !== null)}
               activeOptions={item.activeOptions}
               className={TAB_CLASS}
               activeProps={{ className: TAB_ACTIVE_CLASS }}
@@ -176,7 +176,8 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex min-w-0 items-center gap-3 lg:gap-12">
+          <CityFilter signedIn={user !== null} />
           {user ? (
             <AccountMenu user={user} />
           ) : (

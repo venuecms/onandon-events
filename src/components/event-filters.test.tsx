@@ -18,10 +18,10 @@ describe('the filter bar while the first page is still reading', () => {
     const pending = renderToStaticMarkup(
       <EventFilters {...props} facets="pending" />,
     )
-    // One placeholder per picker — City, Location, Tag, Artist, Mode — at
+    // One placeholder per picker — Location, Tag, Artist, Mode — at
     // their own `sm:w-44` width, so the row wraps the same way it will once
     // they are real.
-    expect(pending.match(/sm:w-44/g)).toHaveLength(5)
+    expect(pending.match(/sm:w-44/g)).toHaveLength(4)
     // And no actual control: a disabled picker would be a thing to click at.
     expect(pending).not.toContain('Location')
   })

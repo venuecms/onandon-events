@@ -4,7 +4,7 @@ import { MAX_NAMES } from './display'
 import type { PostStats } from '#/lib/posts/appview'
 import type {
   ActivityActor,
-  ActivityActorName,
+  ActivityActorProfile,
   ActivityEntry,
   ActivityItem,
   ActivityKind,
@@ -356,7 +356,10 @@ export function joinActivity(
         // unresolved DID costs the card nothing here; past that the extra is
         // bytes nobody reads.
         actors: line.dids
-          .map((did) => ({ did, profile: actorName(actorProfiles?.get(did)) }))
+          .map((did) => ({
+            did,
+            profile: cardProfile(actorProfiles?.get(did)),
+          }))
           .filter((actor): actor is ActivityActor => actor.profile !== null)
           .slice(0, MAX_NAMES),
       })),
@@ -381,17 +384,18 @@ export type JoinActivityParts = {
   postStats?: ReadonlyMap<string, PostStats>
 }
 
-// The name fields off a resolved profile, dropping the avatar and description
-// a card never prints (see ActivityActorName). Null stays null — an actor the
+// The fields a card prints off a resolved profile, dropping the description
+// (see ActivityActorProfile). Null stays null — an actor the
 // appview couldn't resolve — and so does a profile that carries neither field,
 // since there is no name in it to print either way.
-function actorName(
+function cardProfile(
   profile: ActorProfile | undefined,
-): ActivityActorName | null {
+): ActivityActorProfile | null {
   if (profile === undefined) return null
-  const name: ActivityActorName = {}
+  const name: ActivityActorProfile = {}
   if (profile.handle !== undefined) name.handle = profile.handle
   if (profile.displayName !== undefined) name.displayName = profile.displayName
+  if (profile.avatar !== undefined) name.avatar = profile.avatar
   // A profile that resolved with neither — an avatar only, say — carries no
   // name to print, so it is the same thing as unresolved. Returning `{}` would
   // put a third state on ActivityActor.profile that reads as "resolved" to

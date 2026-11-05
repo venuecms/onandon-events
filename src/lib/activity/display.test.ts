@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityPhrase } from './display'
+import { activityPhrase, cardAvatar } from './display'
 import type { ActivityActor, ActivityKind } from './types'
 
 function actor(
@@ -26,6 +26,50 @@ function line(
 ) {
   return { kind, actors, total }
 }
+
+describe('cardAvatar', () => {
+  it('shows the first person the phrase names', () => {
+    const face = actor('did:plc:e', {
+      displayName: 'Elsa',
+      avatar: 'https://cdn.test/e.jpg',
+    })
+    expect(
+      cardAvatar([line('going', [actor('did:plc:x'), face, BOB])]),
+    ).toEqual({ url: 'https://cdn.test/e.jpg', initial: 'E' })
+  })
+
+  it('does not borrow a later face for a named person without one', () => {
+    const face = actor('did:plc:e', {
+      displayName: 'Elsa',
+      avatar: 'https://cdn.test/e.jpg',
+    })
+    expect(cardAvatar([line('going', [ALICE, face])])).toEqual({
+      url: undefined,
+      initial: 'A',
+    })
+  })
+
+  it('looks past a line with no names, and skips the @ of a handle', () => {
+    const handleOnly = actor('did:plc:h', { handle: 'hana.test' })
+    expect(
+      cardAvatar([
+        line('going', [actor('did:plc:x')]),
+        line('interested', [handleOnly]),
+      ]),
+    ).toEqual({ url: undefined, initial: 'H' })
+  })
+
+  it('keeps an emoji name whole', () => {
+    const emoji = actor('did:plc:e', { displayName: '🌻 Elsa' })
+    expect(cardAvatar([line('going', [emoji])]).initial).toBe('🌻')
+  })
+
+  it('is empty when the card names nobody', () => {
+    expect(cardAvatar([line('going', [actor('did:plc:x')], 4)])).toEqual({
+      initial: '',
+    })
+  })
+})
 
 describe('activityPhrase', () => {
   it('names the actor by display name, then handle, then Someone', () => {

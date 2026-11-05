@@ -5,21 +5,33 @@ import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import { followVenues, listFollowedDids } from '#/lib/curation/curation'
 import { collectFacetOptions } from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
-import { facetCandidateEvents } from '#/lib/events/store'
+import {
+  facetCandidateEvents,
+  loadFollowCandidateRows,
+} from '#/lib/events/store'
 import { isDid } from '#/lib/url'
 import { isObject } from '#/lib/utils'
 import { claimedVenueNames, knownVenueDids } from '#/lib/venues/presence'
+import { fetchActorProfiles } from '#/lib/venues/appview'
 import { loadVenueLabels } from '#/lib/venues/label'
+import { parseRegion } from './first-run'
 import { MAX_PACK_VENUES, resolvePacks } from './packs'
 import {
   readDiscoveryPrefs,
   toDiscoveryPrefs,
   writeDiscoveryPrefs,
 } from './prefs'
+import {
+  FOLLOW_CANDIDATE_CAP,
+  rankFollowCandidates,
+  toFollowCandidates,
+} from './suggestions'
 import type { FacetOption } from '#/lib/events/filter'
 import type { LeanEvent } from '#/lib/events/types'
 import type { ResolvedStarterPack, StarterPackVenue } from './packs'
+import type { SavedRegion } from './first-run'
 import type { DiscoveryPrefs } from './prefs'
+import type { FollowSuggestionsPayload } from './suggestions'
 
 // Enough options to make the pickers feel like a choice, few enough that
 // onboarding stays one screen.
@@ -145,6 +157,76 @@ async function resolvePacksWithLabels(
     })),
   }))
 }
+
+// The device's region comes from localStorage, so it is viewer input: parseRegion
+// bounds and rounds it, which is also what keeps the cache keys few.
+function toFollowSuggestionsInput(input: unknown): {
+  region: SavedRegion | null
+} {
+  return { region: isObject(input) ? parseRegion(input.region) : null }
+}
+
+// How the rail's Follow Suggestions are chosen lives in ./suggestions. The ranked
+// list is public, so it is shared across viewers; who it is filtered for stays
+// out of the cache. A claim must exist for a row to appear, and a followed
+// account never takes one of the rows.
+export const fetchFollowSuggestions = createServerFn({ method: 'GET' })
+  .validator(toFollowSuggestionsInput)
+  .handler(async ({ data }): Promise<FollowSuggestionsPayload> => {
+    const sessionPromise = getSession().catch(() => null)
+    const followedPromise = sessionPromise.then((session) =>
+      session ? listFollowedDids(session).catch(() => []) : [],
+    )
+    const prefsPromise = (async () => {
+      const user = await getAppSessionUser()
+      return user ? readDiscoveryPrefs(getAuthKv(), user.did) : null
+    })().catch(() => null)
+    try {
+      const [session, followedDids, prefs] = await Promise.all([
+        sessionPromise,
+        followedPromise,
+        prefsPromise,
+      ])
+      // The device first: it is the region picked most recently here, and the
+      // account's copy is what covers a device that has none.
+      const region = data.region ?? prefs?.region ?? null
+      const near = region ? { lat: region.lat, lng: region.lng } : null
+      const candidates = await cache({
+        type: 'followCandidates',
+        params: [near],
+        keep: (found) => found.length > 0,
+        fetch: async () =>
+          toFollowCandidates(
+            await loadFollowCandidateRows(near, FOLLOW_CANDIDATE_CAP),
+          ),
+      })
+      const ranked = rankFollowCandidates(
+        candidates,
+        followedDids,
+        session?.did ?? '',
+      )
+      const dids = ranked.map((candidate) => candidate.did)
+      // One appview round trip for the avatars and the labels both.
+      const profiles = await fetchActorProfiles(dids)
+      const labels = await loadVenueLabels(dids, {
+        fetchProfiles: () => Promise.resolve(profiles),
+      })
+      return {
+        signedIn: session !== null,
+        suggestions: ranked.map(({ did, city }) => ({
+          did,
+          label: labels.get(did) ?? null,
+          avatar: profiles.get(did)?.avatar ?? null,
+          city,
+        })),
+        degraded: false,
+      }
+    } catch (error) {
+      console.error('follow suggestions failed', error)
+      const session = await sessionPromise
+      return { signedIn: session !== null, suggestions: [], degraded: true }
+    }
+  })
 
 export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
   async (): Promise<OnboardingPayload> => {

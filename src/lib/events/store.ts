@@ -43,6 +43,7 @@ import {
   pgLoadAllEvents,
   pgLoadEventByUris,
   pgLoadCardEventsByDids,
+  pgLoadFollowCandidates,
   pgLoadCardEventsByUris,
   pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
@@ -51,7 +52,11 @@ import {
   pgLoadModes,
   pgLoadVenueEventsPage,
 } from '#/lib/db/reads'
-import type { EventLocations, MapEventsRead } from '#/lib/db/reads'
+import type {
+  EventLocations,
+  FollowCandidateRow,
+  MapEventsRead,
+} from '#/lib/db/reads'
 import type { DbClient } from '#/lib/db/migrations'
 import { environmentKey } from '#/lib/redis'
 import { envNumber, hasExtras, ingestCutoffMs } from './parse'
@@ -1113,6 +1118,15 @@ export async function getVenuePresences(
   if (!dids.length) return new Map()
   const db = await requireDb()
   return pgGetVenuePresences(db, dids)
+}
+
+// Every claimed venue, nearest first when there is a point to measure from.
+export async function loadFollowCandidateRows(
+  near: { lat: number; lng: number } | null,
+  limit: number,
+): Promise<FollowCandidateRow[]> {
+  const db = await requireDb()
+  return pgLoadFollowCandidates(db, near, limit, servingCutoffMs())
 }
 
 // Deleting the presence record from the venue's repo (any atproto client can)

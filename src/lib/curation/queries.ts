@@ -183,7 +183,7 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
  * read.
  *
  * Both entries, because a venue can be offered in both places at once — the
- * rail suggests busy publishers, and a saved event from one of those puts a
+ * rail suggests venues, and a saved event from one of those puts a
  * card for it in the feed. Patching only the surface that was clicked
  * leaves the other one still saying "Follow" for the rest of its window.
  *

@@ -8,10 +8,14 @@ import { VerifiedTick } from '#/components/verified-tick'
 import { venueAccentClass } from '#/lib/display'
 import { DISCOVERY_RAIL_MEDIA, RAIL_PANEL } from '#/lib/layout'
 import { patchFollowedVenues } from '#/lib/curation/queries'
-import { discoveryQuery } from '#/lib/onboarding/queries'
+import { readRegion } from '#/lib/onboarding/first-run'
 import {
-  followSuggestions,
+  discoveryQuery,
+  followSuggestionsQuery,
+} from '#/lib/onboarding/queries'
+import {
   suggestionLabel,
+  visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
 import { cn } from '#/lib/utils'
@@ -24,14 +28,16 @@ import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 // component is written around that. It fetches for itself after mount rather
 // than joining the landing page's loader — the same shape PublicActivityColumn
 // uses and for the same reason (VEN-978): the rail is `hidden xl:flex`, so
-// below 1280px it must cost nothing at all, and the payload behind it
-// (resolved starter packs plus the index's top tags) is far too expensive to
-// put in front of a document that doesn't paint it. DISCOVERY_RAIL_MEDIA is
-// what makes that true of the fetch as well as of the paint.
+// below 1280px it must cost nothing at all, and the reads behind it (claimed
+// venues ranked by distance, the index's top tags) are far too expensive to put
+// in front of a document that doesn't paint them. DISCOVERY_RAIL_MEDIA is what
+// makes that true of the fetches as well as of the paint.
 //
 // It also never reports a failure. A rail that cannot be loaded renders as no
 // rail: the page it is beside is complete without it, and "suggestions
 // couldn't be loaded" is an apology for something nobody asked for.
+
+const NO_DIDS: ReadonlySet<string> = new Set()
 
 export function DiscoveryRail({
   // Who is looking. It keys the cached payload — which carries this
@@ -69,48 +75,51 @@ export function DiscoveryRail({
   // scan and an appview label fan-out on every crossing, uncapped.
   const everOnScreen = useRef(false)
   if (onScreen === true) everOnScreen.current = true
-  const { data } = useQuery({
-    ...discoveryQuery(viewerDid),
-    enabled: onScreen !== null && (onScreen || everOnScreen.current),
+  const enabled = onScreen !== null && (onScreen || everOnScreen.current)
+  const { data } = useQuery({ ...discoveryQuery(viewerDid), enabled })
+  // The region this device picked. Read once per mount, since it is part of the
+  // query key below and the rows must not change under the viewer. Picking a
+  // region happens on /welcome, so coming back here is a new mount. Nothing is
+  // painted from it until the fetch lands, so hydration has nothing to compare.
+  const [region] = useState(() => readRegion())
+  const { data: candidates } = useQuery({
+    ...followSuggestionsQuery(viewerDid, region),
+    enabled,
   })
+
+  // Venues followed or unfollowed from this rail's own pills. See below.
+  const [usedHere, setUsedHere] = useState<ReadonlySet<string>>(NO_DIDS)
 
   // The same write the feed's cards make, through the same helper: a follow
   // from either surface has to reach both cached payloads, or the other one
-  // keeps offering the venue for the rest of its window. It cannot re-rank
-  // the list it is sitting in, because the membership below is frozen and
-  // only the pill state is live.
+  // keeps offering the venue for the rest of its window.
   const onFollowingChange = useCallback(
     (did: string, following: boolean) => {
+      setUsedHere((used) => (used.has(did) ? used : new Set(used).add(did)))
       patchFollowedVenues(queryClient, viewerDid, [did], following)
     },
     [queryClient, viewerDid],
   )
 
-  // Two different questions off the same two lists, and conflating them is
-  // what makes a follow rail feel broken either way round:
+  // Both lists move while the rail is on screen (a card's pill patches the feed's,
+  // a rail follow the payload's), and the two kinds of follow behave differently:
   //
-  //  - *Which rows to show* is frozen at the first payload. The rows a
-  //    viewer is reading must not re-rank under them as they follow things,
-  //    and both inputs move while the rail is on screen (a card's pill
-  //    patches the feed's list, a rail follow patches the payload's).
-  //    Captured in a ref rather than state because nothing should re-render
-  //    when it is taken, and written during render because it is consumed in
-  //    the same one — idempotent, so StrictMode's double render agrees.
-  //  - *What each pill says* is live. A venue followed from a card a moment
-  //    ago must not still be offered here as "Follow"; the row stays, and
-  //    the pill on it says Following.
-  const baseline = useRef<string[] | null>(null)
-  if (data && baseline.current === null) {
-    baseline.current = [...followedDids, ...data.followedDids]
-  }
-  const frozen = baseline.current
-  const suggestions = useMemo(
-    () => (data && frozen ? followSuggestions(data.packs, frozen) : []),
-    [data, frozen],
-  )
+  //  - One made from a card takes the venue out of the rail and the next row moves
+  //    up. The read sends more rows than are shown for this. It is an account the
+  //    viewer already follows, so it is no longer a suggestion.
+  //  - One made from the rail's own pill keeps its row, which then says Following.
+  //    A row that vanished under the click could not be undone, and every row below
+  //    it would jump.
   const live = useMemo(
     () => new Set([...followedDids, ...(data?.followedDids ?? [])]),
     [followedDids, data],
+  )
+  const suggestions = useMemo(
+    () =>
+      candidates
+        ? visibleSuggestions(candidates.suggestions, live, usedHere)
+        : [],
+    [candidates, live, usedHere],
   )
   const tags = data?.interestOptions ?? []
 
@@ -138,7 +147,7 @@ export function DiscoveryRail({
 // Closable per the frames' ✕, but only for this visit — unlike the activity
 // column, whose closed state is written to the device. The difference is what
 // closing means: that column is a feed the viewer may not want, where this is
-// a list of suggestions that is *different every time*, and a dismissal
+// a list of suggestions that changes with where the viewer is, and a dismissal
 // persisted to localStorage would quietly retire the app's only discovery
 // surface on the strength of one "not these".
 function FollowSuggestions({
@@ -147,8 +156,8 @@ function FollowSuggestions({
   onFollowingChange,
 }: {
   suggestions: FollowSuggestion[]
-  // Which of these the viewer follows *now* — live, where the row list is
-  // frozen. null signed out: no pills at all. See DiscoveryRail.
+  // Which of these the viewer follows *now*. null signed out: no pills at all.
+  // See DiscoveryRail.
   following: ReadonlySet<string> | null
   onFollowingChange: (did: string, following: boolean) => void
 }) {
@@ -179,18 +188,30 @@ function FollowSuggestions({
                 {/* `min-w-0` on the names column, or a long venue name is a
                     flex item whose automatic minimum size is its own text
                     and it pushes the pill out of the 260px track. */}
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Link
-                    to="/venues/$did"
-                    params={{ did: suggestion.did }}
-                    className={cn(
-                      'truncate text-sm font-semibold hover:underline',
-                      venueAccentClass(label),
-                    )}
-                  >
-                    {label}
-                  </Link>
-                  {suggestion.claimed ? <VerifiedTick name={label} /> : null}
+                <div className="flex min-w-0 items-center gap-2">
+                  <SuggestionAvatar url={suggestion.avatar} />
+                  <div className="flex min-w-0 flex-col">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Link
+                        to="/venues/$did"
+                        params={{ did: suggestion.did }}
+                        className={cn(
+                          'truncate text-sm font-semibold hover:underline',
+                          venueAccentClass(label),
+                        )}
+                      >
+                        {label}
+                      </Link>
+                      {/* Every row holds a venue sidecar: that is what makes
+                          it a suggestion. */}
+                      <VerifiedTick name={label} />
+                    </div>
+                    {suggestion.city ? (
+                      <span className="truncate text-xs text-muted-foreground">
+                        {suggestion.city}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 {following ? (
                   <FollowPill
@@ -218,6 +239,22 @@ function FollowSuggestions({
         </Link>
       </div>
     </section>
+  )
+}
+
+// Decorative: the name beside it says who this is. A missing or dead image leaves
+// the row without it rather than a broken icon or an empty ring.
+function SuggestionAvatar({ url }: { url: string | null }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  if (!url || url === failedUrl) return null
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      onError={() => setFailedUrl(url)}
+      className="size-8 shrink-0 rounded-full object-cover ring-1 ring-border"
+    />
   )
 }
 

@@ -18,6 +18,7 @@ import {
   pgLoadEventUrisByDids,
   pgLoadEventsByUris,
   pgLoadFeedPage,
+  pgLoadFollowCandidates,
   pgLoadModes,
   pgLoadVenueEventsPage,
 } from './reads'
@@ -848,5 +849,109 @@ describe('feed filters', () => {
 
   it('treats the equator and prime meridian as real coordinates', async () => {
     expect(await matches({ lat: 0, lng: 0 })).toEqual([])
+  })
+})
+
+describe('pgLoadFollowCandidates', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  const STOCKHOLM = { lat: 59.33, lng: 18.07 }
+  const NEARBY = 'did:plc:nearby'
+  const FARAWAY = 'did:plc:faraway'
+  const UNLOCATED = 'did:plc:unlocated'
+  const HOMELESS = 'did:plc:homeless'
+  const UNCLAIMED = 'did:plc:unclaimed'
+  const LAPSED = 'did:plc:lapsed'
+
+  const event = (
+    did: string,
+    rkey: string,
+    locations: VenueEvent['locations'],
+    startsAt = '2026-12-01T00:00:00.000Z',
+  ) => makeEvent(did, rkey, { startsAt, locations })
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, [
+      // Two places: distance and city both come from the closer one. Locality
+      // sits in a sibling entry for the other event, the way publishers split it.
+      event(NEARBY, 'far', [
+        { locality: 'Berlin', latitude: '52.51', longitude: '13.44' },
+      ]),
+      event(NEARBY, 'near', [
+        { name: 'Fylkingen', locality: 'Stockholm' },
+        { latitude: '59.31', longitude: '18.03' },
+      ]),
+      event(FARAWAY, 'lisbon', [
+        { locality: 'Lisbon', latitude: '38.72', longitude: '-9.14' },
+      ]),
+      event(UNLOCATED, 'named', [{ locality: 'Oslo' }]),
+      // Coordinates no map could use must not count as a distance.
+      event(UNLOCATED, 'island', [{ latitude: '0', longitude: '0' }]),
+      event(UNCLAIMED, 'closest', [
+        { locality: 'Stockholm', latitude: '59.33', longitude: '18.07' },
+      ]),
+      // Beyond the serving horizon: as good as deleted.
+      event(
+        LAPSED,
+        'old',
+        [{ locality: 'Stockholm', latitude: '59.33', longitude: '18.07' }],
+        '2020-01-01T00:00:00.000Z',
+      ),
+    ])
+    for (const did of [NEARBY, FARAWAY, UNLOCATED, HOMELESS, LAPSED]) {
+      await pgSetVenuePresence(db, did, `{"name":"${did}"}`)
+    }
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  const load = (near: { lat: number; lng: number } | null, limit = 50) =>
+    pgLoadFollowCandidates(db, near, limit, CUTOFF)
+
+  it('offers only accounts that hold a venue sidecar', async () => {
+    const dids = (await load(STOCKHOLM)).map((row) => row.did)
+    expect(dids).not.toContain(UNCLAIMED)
+    expect(dids).toContain(HOMELESS)
+  })
+
+  it('ranks by the closest located event, venues with none last', async () => {
+    const rows = await load(STOCKHOLM)
+    expect(rows.slice(0, 2).map((row) => row.did)).toEqual([NEARBY, FARAWAY])
+    expect(rows.slice(2).map((row) => row.km)).toEqual([null, null, null])
+    expect(rows[0].km).toBeLessThan(10)
+    expect(rows[1].km).toBeGreaterThan(2000)
+  })
+
+  it('takes the city from the same event as the distance', async () => {
+    const rows = await load(STOCKHOLM)
+    expect(rows.find((row) => row.did === NEARBY)?.city).toBe('Stockholm')
+    expect(rows.find((row) => row.did === FARAWAY)?.city).toBe('Lisbon')
+  })
+
+  it('leaves out events past the serving horizon', async () => {
+    const rows = await load(STOCKHOLM)
+    expect(rows.find((row) => row.did === LAPSED)).toMatchObject({
+      km: null,
+      city: null,
+    })
+  })
+
+  it('still names a city with no point to measure from', async () => {
+    const rows = await load(null)
+    expect(rows.every((row) => row.km === null)).toBe(true)
+    expect(rows.find((row) => row.did === UNLOCATED)?.city).toBe('Oslo')
+    expect(rows.find((row) => row.did === HOMELESS)?.city).toBeNull()
+  })
+
+  it('returns the mirrored record and honours the limit', async () => {
+    const rows = await load(STOCKHOLM, 1)
+    expect(rows).toHaveLength(1)
+    expect(JSON.parse(rows[0].record)).toEqual({ name: NEARBY })
   })
 })

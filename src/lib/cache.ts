@@ -35,6 +35,7 @@ export type CacheType =
   | 'event'
   | 'facetOptions'
   | 'feedPage'
+  | 'followCandidates'
   | 'mapEvents'
   | 'onboarding'
   | 'venueEvents'

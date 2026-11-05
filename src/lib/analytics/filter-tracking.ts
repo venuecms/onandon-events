@@ -38,7 +38,7 @@ export const INITIAL_FILTER_TRACKING: FilterTracking = { intent: null }
 // unset filter really does arrive as undefined at runtime.
 export function searchSignature(search: EventFilters): string {
   const entries = Object.entries(search) as Array<
-    [string, string | number | undefined]
+    [string, string | number | string[] | undefined]
   >
   return entries
     .filter(([, value]) => value !== undefined)
@@ -71,7 +71,10 @@ export function intentLanded(
   if (intent.kind === 'clear') return !hasFilterParams(search)
   const normalized = toEventFilters(intent.patch)
   const keys = Object.keys(intent.patch) as Array<keyof EventFilters>
-  return keys.every((key) => normalized[key] === search[key])
+  // By value: a list of tags is a fresh array on each side.
+  return keys.every(
+    (key) => JSON.stringify(normalized[key]) === JSON.stringify(search[key]),
+  )
 }
 
 // A filter control was used. Returns the state to hold until a resolve

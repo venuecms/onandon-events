@@ -243,12 +243,21 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
       }
     }
   }
-  const tag = f.tag?.trim()
-  if (tag && tag !== 'all') {
-    // tags are stored lowercased (facet identity); the filter compares the
-    // same way.
+  const tags = (f.tag ?? [])
+    .map((tag) => tag.trim())
+    .filter((tag) => tag && tag !== 'all')
+  if (tags.length > 0) {
+    // Any of them. tags are stored lowercased (facet identity); the filter
+    // compares the same way. A value with a NUL can match nothing and can't be
+    // sent, so it drops out, and a list of only those matches nothing.
+    const usable = tags.filter((tag) => !hasNul(tag))
     clauses.push(
-      hasNul(tag) ? NEVER : `${push(sql, tag.toLowerCase())} = any(e.tags)`,
+      usable.length > 0
+        ? `e.tags && ${push(
+            sql,
+            usable.map((tag) => tag.toLowerCase()),
+          )}::text[]`
+        : NEVER,
     )
   }
   const mode = f.mode?.trim()
@@ -975,6 +984,56 @@ export async function pgLoadTagsInScope(
     sql.params,
   )
   return rows.map((r) => r.tag)
+}
+
+// The artists across the same scope, most credited first, for the feed's artist
+// picker. By the merged-artists rule, as the artist filter is: a sidecar's lineup
+// replaces the record's. Display spelling comes from the JSON, since artist_names
+// is lowercased. Folded here rather than in SQL because SQL lower() only folds
+// what the database locale does, and the filter's identity is JS's toLowerCase.
+export async function pgLoadArtistsInScope(
+  db: DbConn,
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+  cutoffMs: number,
+): Promise<string[]> {
+  const dids = cleanDids(scope.dids)
+  const uris = [...new Set(scope.uris)].filter((u) => !hasNul(u))
+  if (!dids.length && !uris.length) return []
+  const sql: SqlParams = { params: [] }
+  const horizon = horizonClause(sql, cutoffMs)
+  const didsParam = push(sql, dids)
+  const urisParam = push(sql, uris)
+  const { rows } = await db.query<{ name: string; events: number }>(
+    `select btrim(a.entry->>'name') as name, count(distinct e.uri)::int as events
+     from events e
+     ${EXTRAS_JOIN}
+     cross join lateral jsonb_array_elements(
+       case
+         when x.artists is not null and jsonb_array_length(x.artists) > 0
+           then x.artists
+         when jsonb_typeof(e.payload->'artists') = 'array'
+           then e.payload->'artists'
+         else '[]'::jsonb
+       end) as a(entry)
+     where ${horizon}
+       and (e.did = any(${didsParam}::text[]) or e.uri = any(${urisParam}::text[]))
+       and jsonb_typeof(a.entry->'name') = 'string'
+       and btrim(a.entry->>'name') <> ''
+     group by 1`,
+    sql.params,
+  )
+  const byName = new Map<string, { name: string; events: number }>()
+  for (const { name, events } of rows) {
+    const key = name.toLowerCase()
+    const found = byName.get(key)
+    if (found) found.events += events
+    else byName.set(key, { name, events })
+  }
+  return [...byName.values()]
+    .sort((a, b) => b.events - a.events || (a.name < b.name ? -1 : 1))
+    .slice(0, limit)
+    .map((artist) => artist.name)
 }
 
 export async function pgDidsWithEvents(

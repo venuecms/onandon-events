@@ -9,6 +9,7 @@ import { Card, CardContent, CardFooter } from '#/components/ui/card'
 import { FollowButton } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
 import { COLUMN_TITLE, DISCOVERY_RAIL_MEDIA, RAIL_PANEL } from '#/lib/layout'
+import { RAIL_TOPIC_PAGE, visibleTopics } from '#/lib/curation/feed'
 import { patchFollowedVenues } from '#/lib/curation/queries'
 import { readRegion, tagKey } from '#/lib/onboarding/first-run'
 import {
@@ -45,8 +46,8 @@ const NO_DIDS: ReadonlySet<string> = new Set()
 // filters on the page the rail is beside.
 export type RailTopics = {
   tags: string[]
-  activeTag: string | undefined
-  onSelect: (tag: string | undefined) => void
+  activeTags: string[]
+  onToggle: (tag: string) => void
 }
 
 export function DiscoveryRail({
@@ -153,25 +154,46 @@ export function DiscoveryRail({
         />
       ) : null}
       {hasTopics ? (
-        <TopicCloud>
-          {topics
-            ? topics.tags.map((tag) => {
-                const active =
-                  topics.activeTag !== undefined &&
-                  tagKey(topics.activeTag) === tagKey(tag)
-                return (
-                  <TagChipButton
-                    key={tag}
-                    tag={tag}
-                    active={active}
-                    onClick={() => topics.onSelect(active ? undefined : tag)}
-                  />
-                )
-              })
-            : publicTags.map((tag) => <TagChipLink key={tag} tag={tag} />)}
-        </TopicCloud>
+        topics ? (
+          <FeedTopics topics={topics} />
+        ) : (
+          <TopicCloud>
+            {publicTags.map((tag) => (
+              <TagChipLink key={tag} tag={tag} />
+            ))}
+          </TopicCloud>
+        )
       ) : null}
     </aside>
+  )
+}
+
+function FeedTopics({ topics }: { topics: RailTopics }) {
+  const [count, setCount] = useState(RAIL_TOPIC_PAGE)
+  return (
+    <TopicCloud
+      footer={
+        count < topics.tags.length ? (
+          <Button
+            type="button"
+            variant="link"
+            className="self-start px-0 text-foreground"
+            onClick={() => setCount((shown) => shown + RAIL_TOPIC_PAGE)}
+          >
+            show more
+          </Button>
+        ) : null
+      }
+    >
+      {visibleTopics(topics.tags, count, topics.activeTags).map((tag) => (
+        <TagChipButton
+          key={tag}
+          tag={tag}
+          active={topics.activeTags.some((t) => tagKey(t) === tagKey(tag))}
+          onClick={() => topics.onToggle(tag)}
+        />
+      ))}
+    </TopicCloud>
   )
 }
 
@@ -284,7 +306,13 @@ function FollowSuggestions({
 // than a fixed taxonomy: see DiscoveryRail's `topics` for whose. (The heading names three kinds of thing; atproto
 // calendar records carry one undifferentiated tag list, so one cloud is all
 // there is to draw. See atproto-record-tags-standard.)
-function TopicCloud({ children }: { children: ReactNode }) {
+function TopicCloud({
+  children,
+  footer,
+}: {
+  children: ReactNode
+  footer?: ReactNode
+}) {
   return (
     <section
       aria-label="Genres, artforms and topics"
@@ -292,6 +320,7 @@ function TopicCloud({ children }: { children: ReactNode }) {
     >
       <h2 className={COLUMN_TITLE}>Genres, Artforms &amp; Topics</h2>
       <div className="flex flex-wrap gap-1.5">{children}</div>
+      {footer}
     </section>
   )
 }

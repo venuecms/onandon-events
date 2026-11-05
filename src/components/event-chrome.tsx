@@ -5,6 +5,7 @@ import {
   formatTimeRange,
   tagChipClass,
 } from '#/lib/display'
+import { toggleTag } from '#/lib/events/filter'
 import { cn } from '#/lib/utils'
 
 // Small shared pieces of the App View v0 event anatomy, used by both the
@@ -50,7 +51,7 @@ export function TagChip({ tag }: { tag: string }) {
   return (
     <span
       className={cn(
-        'rounded-chip px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere',
+        'rounded-chip px-1.5 py-0.5 text-[11px] font-normal wrap-anywhere',
         tagChipClass(tag),
       )}
     >
@@ -70,7 +71,8 @@ export function TagChip({ tag }: { tag: string }) {
 // chip takes its own click. No z-index, which EventCard rules out (see there).
 //
 // `tag` is a search param, not a path segment, so the router serializes it
-// and nothing here has to encode it.
+// and nothing here has to encode it. It joins whichever tags that feed is
+// already filtered by, or leaves them if it's one.
 export function TagChipLink({
   tag,
   to = '/events',
@@ -81,9 +83,11 @@ export function TagChipLink({
   return (
     <Link
       to={to}
-      search={{ tag }}
+      search={(prev: { tag?: string[] }) => ({
+        tag: toggleTag(prev.tag, tag),
+      })}
       className={cn(
-        'relative rounded-chip px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere transition hover:opacity-80',
+        'relative rounded-chip px-1.5 py-0.5 text-[11px] font-normal wrap-anywhere transition hover:opacity-80',
         tagChipClass(tag),
       )}
     >

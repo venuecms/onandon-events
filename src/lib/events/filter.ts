@@ -13,6 +13,39 @@ export const DEFAULT_RADIUS_KM = 50
 // would be short by the difference, and lose matches at the boundary.
 export const EARTH_RADIUS_KM = 6371
 
+// More than anyone picks by hand: the bound is for a URL anyone can write, whose
+// list ends up as a query parameter.
+const MAX_TAG_FILTERS = 50
+
+// The selected tags off a URL: one value (every link written before tags were
+// multi-select), or several. Deduped the way tags are stored, lowercased, with
+// the first spelling kept. Nothing selected is undefined rather than [], so an
+// unfiltered URL stays clean and truthiness keeps meaning "is filtering".
+export function tagParam(value: unknown): string[] | undefined {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const entry of Array.isArray(value) ? value : [value]) {
+    const tag = cleanParam(entry)
+    if (!tag || seen.has(tag.toLowerCase())) continue
+    seen.add(tag.toLowerCase())
+    out.push(tag)
+    if (out.length === MAX_TAG_FILTERS) break
+  }
+  return out.length > 0 ? out : undefined
+}
+
+// The selection after pressing a tag: added if it wasn't selected, removed if it
+// was.
+export function toggleTag(
+  selected: readonly string[] | undefined,
+  tag: string,
+): string[] | undefined {
+  const current = selected ?? []
+  const key = tag.trim().toLowerCase()
+  const rest = current.filter((t) => t.trim().toLowerCase() !== key)
+  return tagParam(rest.length === current.length ? [...current, tag] : rest)
+}
+
 // The single normalizer for filter params, shared by the route's
 // validateSearch and the server fn's validator. It lives here (not in
 // functions.ts) so client code can import it without dragging the redis
@@ -22,7 +55,7 @@ export function toEventFilters(data: Record<string, unknown>): EventFilters {
     q: cleanParam(data.q),
     location: cleanParam(data.location),
     mode: cleanParam(data.mode),
-    tag: cleanParam(data.tag),
+    tag: tagParam(data.tag),
     artist: cleanParam(data.artist),
     lat: numberParam(data.lat),
     lng: numberParam(data.lng),
@@ -249,6 +282,29 @@ function collectCities(events: LeanEvent[]): Map<string, CityAgg> {
 // to one facet value.
 function valueMatches(value: string, qTokens: string[]): boolean {
   return tokensMatchPrefixes(tokenize(value), qTokens)
+}
+
+// A picker's options when the page already holds the whole list, so typing
+// narrows it here rather than asking the server.
+export function matchingFacetOptions(
+  values: readonly string[],
+  q: string,
+): FacetOption[] {
+  const qTokens = queryTokens(q)
+  return values
+    .filter((value) => valueMatches(value, qTokens))
+    .map((value) => ({ value, count: 0 }))
+}
+
+// Selected values lead the list if it doesn't hold them, or one picked from a
+// link, or from beyond a bounded top-N, could not be unticked.
+export function withSelectedOptions(
+  options: FacetOption[],
+  selected: readonly string[],
+): FacetOption[] {
+  const listed = new Set(options.map((o) => o.value.toLowerCase()))
+  const missing = selected.filter((s) => !listed.has(s.toLowerCase()))
+  return [...missing.map((value) => ({ value, count: 0 })), ...options]
 }
 
 // The values an event contributes to a non-city facet. Locations go through

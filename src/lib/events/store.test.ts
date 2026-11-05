@@ -377,7 +377,7 @@ describe('upsertEvents', () => {
       'Second',
     ])
     await store.upsertEvents([makeEvent({ tags: ['ambient'] })])
-    const byTag = (tag: string) => store.loadFeedPage({ tag }, {}, NOW)
+    const byTag = (tag: string) => store.loadFeedPage({ tag: [tag] }, {}, NOW)
     expect((await byTag('techno')).events).toHaveLength(0)
     expect((await byTag('ambient')).events.map((e) => e.uri)).toEqual([
       EVENT_URI,

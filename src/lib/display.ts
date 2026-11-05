@@ -351,7 +351,7 @@ export const VENUE_ACCENT_CLASSES: readonly string[] = [
 // in a wrapping flex row where an unbreakable token is also the item's
 // minimum width (VEN-990).
 export const TAG_CHIP_LG_CLASS =
-  'rounded-chip px-3 py-1 text-sm font-semibold wrap-anywhere'
+  'rounded-chip px-3 py-1 text-sm font-normal wrap-anywhere'
 
 // The one way an outbound URL is shown: the icon, then the link's own text —
 // which is the raw URL whenever the record carries no title for it. Shared so
@@ -377,8 +377,10 @@ function pick(classes: readonly string[], value: string): string {
   return classes[hashString(key) % classes.length]
 }
 
-export function tagChipClass(tag: string): string {
-  return pick(TAG_CHIP_CLASSES, tag)
+// Every tag is plain white for now. TAG_CHIP_CLASSES stays so the coloured chips
+// can come back by returning `pick(TAG_CHIP_CLASSES, tag)` here.
+export function tagChipClass(_tag: string): string {
+  return 'bg-white text-foreground'
 }
 
 export function venueAccentClass(venue: string): string {

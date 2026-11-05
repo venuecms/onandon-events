@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   AGENDA_UNDATED,
-  TAG_CHIP_CLASSES,
   agendaDays,
   agendaUpcomingFirst,
   dayKey,
@@ -156,18 +155,10 @@ describe('eventStatusNote', () => {
 })
 
 describe('tagChipClass', () => {
-  it('is deterministic and case/whitespace-insensitive', () => {
-    expect(tagChipClass('Free Jazz')).toBe(tagChipClass('  free jazz '))
-    expect(TAG_CHIP_CLASSES).toContain(tagChipClass('Free Jazz'))
-  })
-
-  it('spreads distinct tags across the palette', () => {
-    const classes = new Set(
-      ['Concert', 'Exhibition', 'Free Jazz', 'Techno', 'Painting', 'Queer'].map(
-        tagChipClass,
-      ),
-    )
-    expect(classes.size).toBeGreaterThan(1)
+  it('gives every tag the same white chip', () => {
+    for (const tag of ['Concert', 'Free Jazz', 'Techno']) {
+      expect(tagChipClass(tag)).toBe('bg-white text-foreground')
+    }
   })
 })
 

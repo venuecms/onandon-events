@@ -147,7 +147,7 @@ export function picksSearch(
   const search: EventFilters = region
     ? { lat: region.lat, lng: region.lng, city: region.city }
     : {}
-  if (tag !== undefined) search.tag = tag
+  if (tag !== undefined) search.tag = [tag]
   return search
 }
 

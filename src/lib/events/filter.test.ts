@@ -12,7 +12,11 @@ import {
   hasFilterParams,
   locationCoords,
   locationFilters,
+  matchingFacetOptions,
+  tagParam,
   toEventFilters,
+  toggleTag,
+  withSelectedOptions,
 } from './filter'
 import type { VenueEvent } from './types'
 
@@ -177,7 +181,7 @@ describe('toEventFilters', () => {
       q: 'techno',
       location: 'Berlin',
       mode: undefined,
-      tag: 'music',
+      tag: ['music'],
       artist: undefined,
       lat: undefined,
       lng: undefined,
@@ -417,5 +421,57 @@ describe('locationFilters', () => {
         radius: 25,
       }),
     ).toEqual({ city: 'Stockholm', lat: 59.3, lng: 18.1, radius: 25 })
+  })
+})
+
+describe('tagParam', () => {
+  it('reads one tag or several, deduped by stored identity', () => {
+    expect(tagParam('dance')).toEqual(['dance'])
+    expect(tagParam(['dance', ' Music ', 'DANCE'])).toEqual(['dance', 'Music'])
+  })
+
+  it('reads nothing selected as absent', () => {
+    expect(tagParam(undefined)).toBeUndefined()
+    expect(tagParam([])).toBeUndefined()
+    expect(tagParam(['', 'all', null])).toBeUndefined()
+  })
+
+  it('bounds a list from a URL', () => {
+    const many = Array.from({ length: 200 }, (_, i) => `t${i}`)
+    expect(tagParam(many)).toHaveLength(50)
+  })
+})
+
+describe('toggleTag', () => {
+  it('adds a tag to the selection', () => {
+    expect(toggleTag(['dance'], 'music')).toEqual(['dance', 'music'])
+    expect(toggleTag(undefined, 'music')).toEqual(['music'])
+  })
+
+  it('removes a selected one, whatever its case', () => {
+    expect(toggleTag(['dance', 'music'], 'DANCE')).toEqual(['music'])
+  })
+
+  it('leaves nothing selected as absent, so the URL comes clean', () => {
+    expect(toggleTag(['dance'], 'dance')).toBeUndefined()
+  })
+})
+
+describe('matchingFacetOptions', () => {
+  it('lists everything until typing narrows it', () => {
+    const values = ['drum and bass', 'dance', 'music']
+    expect(matchingFacetOptions(values, '').map((o) => o.value)).toEqual(values)
+    expect(matchingFacetOptions(values, 'da').map((o) => o.value)).toEqual([
+      'dance',
+    ])
+  })
+})
+
+describe('withSelectedOptions', () => {
+  it('leads with selected values the list lacks', () => {
+    const options = [{ value: 'music', count: 0 }]
+    expect(
+      withSelectedOptions(options, ['Music', 'polka']).map((o) => o.value),
+    ).toEqual(['polka', 'music'])
   })
 })

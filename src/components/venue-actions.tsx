@@ -126,6 +126,7 @@ export function FollowPill({
   subject,
   following,
   onFollowingChange,
+  className,
 }: {
   did: string
   // What the accessible name calls what this follows, as the object of
@@ -146,6 +147,7 @@ export function FollowPill({
   // what would defeat it. Callers pass the DID back rather than closing over
   // one, so a single callback serves a whole feed.
   onFollowingChange: (did: string, following: boolean) => void
+  className?: string
 }) {
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -179,6 +181,7 @@ export function FollowPill({
         following
           ? 'border-foreground bg-foreground text-background'
           : 'border-foreground/40 hover:border-foreground',
+        className,
       )}
       aria-pressed={following}
       aria-label={`${following ? 'Unfollow' : 'Follow'} ${subject}`}

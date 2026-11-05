@@ -184,7 +184,6 @@ function AllEvents() {
 
       <EventFilters
         search={search}
-        modes={first?.modes ?? []}
         facets={facetsState(first?.total)}
         onApply={apply}
         onClear={clear}

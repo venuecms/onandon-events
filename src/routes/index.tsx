@@ -269,7 +269,6 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
     <div className="flex flex-col gap-6">
       <EventFilters
         search={search}
-        modes={barData?.modes ?? []}
         // The whole feed's size rather than the filtered one's: a filter that
         // matches nothing must not take the pickers away.
         facets={facetsState(barData?.feed.items.length)}

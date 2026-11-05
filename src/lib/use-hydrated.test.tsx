@@ -27,13 +27,12 @@ describe('useHydrated', () => {
     const html = renderToStaticMarkup(
       <EventFilters
         search={{}}
-        modes={[]}
         facets={facetsState(undefined)}
         onApply={() => {}}
         onClear={() => {}}
       />,
     )
-    expect(html).not.toContain('Location')
+    expect(html).not.toContain('Tag')
     // The form is the half that does work before hydration, and it stays.
     expect(html).toContain('name="q"')
   })

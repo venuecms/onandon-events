@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
-import { EventWhen, TagChip } from '#/components/event-chrome'
+import { EventWhen, TagChipLink } from '#/components/event-chrome'
 import { Markdown } from '#/components/markdown'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
@@ -362,7 +362,7 @@ function EventDetail() {
           {event.tags.length ? (
             <div className="flex flex-wrap gap-1">
               {event.tags.map((t) => (
-                <TagChip key={t} tag={t} />
+                <TagChipLink key={t} tag={t} />
               ))}
             </div>
           ) : null}

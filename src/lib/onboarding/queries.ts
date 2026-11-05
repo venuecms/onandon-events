@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query'
-import { fetchOnboarding } from './functions'
+import { fetchFollowSuggestions, fetchOnboarding } from './functions'
+import type { SavedRegion } from './first-run'
 import type { OnboardingPayload } from './functions'
+import type { FollowSuggestionsPayload } from './suggestions'
 
 // The onboarding payload as a cached query (VEN-1032) — the entry behind
 // both the discovery rail on For You and the /welcome screen.
@@ -66,4 +68,36 @@ export function discoveryQuery(viewerDid: string | null) {
     // a 1000-event slice of the index.
     refetchOnWindowFocus: false,
   })
+}
+
+// The rail's Follow Suggestions. Its own entry rather than a field on the
+// onboarding payload, so a device's region can be part of the key without
+// /welcome paying for a copy per region. Keyed by the region's rounded
+// coordinates (parseRegion applies coordParam).
+export function followSuggestionsQuery(
+  viewerDid: string | null,
+  region: SavedRegion | null,
+) {
+  return queryOptions({
+    queryKey: [
+      'follow-suggestions',
+      viewerDid ?? '',
+      region?.lat ?? null,
+      region?.lng ?? null,
+    ] as const,
+    queryFn: () => fetchFollowSuggestions({ data: { region } }),
+    staleTime: (query) =>
+      suggestionsWorthKeeping(query.state.data, viewerDid)
+        ? DISCOVERY_STALE_TIME
+        : 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
+function suggestionsWorthKeeping(
+  data: FollowSuggestionsPayload | undefined,
+  viewerDid: string | null,
+): boolean {
+  if (data === undefined || data.degraded) return false
+  return data.signedIn === (viewerDid !== null)
 }

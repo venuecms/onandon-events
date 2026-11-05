@@ -642,6 +642,60 @@ describe('toDescriptionFacets', () => {
   })
 })
 
+describe('toEvent link facets', () => {
+  const facetsOf = (fields: Record<string, unknown>) =>
+    toEvent(
+      'community.lexicon.calendar.event',
+      'did:plc:abc',
+      'rkey1',
+      'cid1',
+      {
+        name: 'Concert',
+        createdAt: '2026-08-01T00:00:00.000Z',
+        description: 'Tickets via Tickster and the venue.',
+        ...fields,
+      },
+    )?.descriptionFacets
+  const linkFacet = (uri: string, byteStart = 0, byteEnd = 7) => ({
+    index: { byteStart, byteEnd },
+    features: [{ $type: 'app.bsky.richtext.facet#link', uri }],
+  })
+
+  it('reads link facets from `facets`', () => {
+    expect(facetsOf({ facets: [linkFacet('https://a.example')] })).toEqual([
+      { byteStart: 0, byteEnd: 7, uri: 'https://a.example' },
+    ])
+  })
+
+  it('combines both fields', () => {
+    expect(
+      facetsOf({
+        descriptionFacets: [linkFacet('https://a.example')],
+        facets: [linkFacet('https://b.example', 12, 20)],
+      })?.map((facet) => facet.uri),
+    ).toEqual(['https://a.example', 'https://b.example'])
+  })
+
+  it('keeps `descriptionFacets` when both link the same range', () => {
+    expect(
+      facetsOf({
+        descriptionFacets: [linkFacet('https://a.example')],
+        facets: [linkFacet('https://b.example')],
+      }),
+    ).toEqual([{ byteStart: 0, byteEnd: 7, uri: 'https://a.example' }])
+  })
+
+  it('caps the combined list', () => {
+    const many = (offset: number) =>
+      Array.from({ length: 200 }, (_, i) =>
+        linkFacet('https://a.example', offset + i, offset + i + 1),
+      )
+    expect(
+      facetsOf({ descriptionFacets: many(0), facets: many(1000) }),
+    ).toHaveLength(256)
+  })
+})
+
 describe('toEvent tags', () => {
   const tagsOf = (fields: Record<string, unknown>) =>
     toEvent(

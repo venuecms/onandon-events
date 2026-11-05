@@ -43,6 +43,8 @@ import {
   pgLoadAllEvents,
   pgLoadEventByUris,
   pgLoadCardEventsByDids,
+  pgLoadCardEventsInScope,
+  pgLoadFollowCandidates,
   pgLoadCardEventsByUris,
   pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
@@ -51,7 +53,11 @@ import {
   pgLoadModes,
   pgLoadVenueEventsPage,
 } from '#/lib/db/reads'
-import type { EventLocations, MapEventsRead } from '#/lib/db/reads'
+import type {
+  EventLocations,
+  FollowCandidateRow,
+  MapEventsRead,
+} from '#/lib/db/reads'
 import type { DbClient } from '#/lib/db/migrations'
 import { environmentKey } from '#/lib/redis'
 import { envNumber, hasExtras, ingestCutoffMs } from './parse'
@@ -865,6 +871,24 @@ export async function loadCardEventsByDids(
   return pgLoadCardEventsByDids(db, dids, perDidLimit, nowMs, servingCutoffMs())
 }
 
+// The For You feed under a filter. See pgLoadCardEventsInScope.
+export async function loadCardEventsInScope(
+  filters: EventFilters,
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+  nowMs: number,
+): Promise<CardEvent[]> {
+  const db = await requireDb()
+  return pgLoadCardEventsInScope(
+    db,
+    filters,
+    scope,
+    limit,
+    nowMs,
+    servingCutoffMs(),
+  )
+}
+
 // Which of these repos have at least one indexed event — the follow gate's
 // question, answered without reading an event body.
 export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
@@ -1113,6 +1137,15 @@ export async function getVenuePresences(
   if (!dids.length) return new Map()
   const db = await requireDb()
   return pgGetVenuePresences(db, dids)
+}
+
+// Every claimed venue, nearest first when there is a point to measure from.
+export async function loadFollowCandidateRows(
+  near: { lat: number; lng: number } | null,
+  limit: number,
+): Promise<FollowCandidateRow[]> {
+  const db = await requireDb()
+  return pgLoadFollowCandidates(db, near, limit, servingCutoffMs())
 }
 
 // Deleting the presence record from the venue's repo (any atproto client can)

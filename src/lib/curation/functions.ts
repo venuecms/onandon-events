@@ -10,13 +10,17 @@ import { resolveScopedActivity } from '#/lib/activity/scope'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import { fetchPostStats } from '#/lib/posts/appview'
 import { getSession } from '#/lib/auth/session'
+import { cache } from '#/lib/cache'
 import { isObject } from '#/lib/utils'
+import { toEventFilters } from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
+  loadCardEventsInScope,
+  loadModes,
   loadSocialActivity,
 } from '#/lib/events/store'
 import { claimedVenueNames, isKnownVenue } from '#/lib/venues/presence'
@@ -37,6 +41,10 @@ import type { CardEvent } from '#/lib/events/types'
 // How many events the For You feed reads per followed venue, soonest first. An
 // aggregator repo can hold thousands, and the feed is not paged.
 const FOLLOWED_VENUE_EVENT_CAP = 50
+
+// How many matches a filtered For You feed reads, soonest first. Also not paged,
+// and a filter over a whole feed needs no more than this to be useful.
+const FILTERED_FEED_CAP = 200
 
 export type SaveInput = { did: string; rkey: string; saved: boolean }
 export type FollowInput = { did: string; following: boolean }
@@ -254,6 +262,9 @@ export type FeedPayload = {
 export type ForYouPayload = {
   feed: FeedPayload
   activity: ActivityPayload
+  // Options for the filter bar's mode picker: the index-wide set, the same one
+  // /events offers. Empty if the read failed, which only hides that picker.
+  modes: string[]
 }
 
 // The For You page needs the personal feed and the activity column from one
@@ -308,21 +319,31 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // Deduped because the two reads overlap by design — a saved event
       // published by a followed venue is in both — and composeFeed would
       // otherwise emit it as two feed cards.
-      const [byUri, byRepo, actorProfiles, postStats] = await Promise.all([
-        loadCardEventsByUris([
-          ...entries.map((e) => e.uri),
-          ...savedCandidateUris(savedUris),
-        ]),
-        loadCardEventsByDids(
-          followedDids,
-          FOLLOWED_VENUE_EVENT_CAP,
-          Date.now(),
-        ),
-        // Actor identity and post counts for social entries; both resolve
-        // what they can and never throw, so they ride the same gather.
-        fetchActorProfiles(activityActorDids(entries, priority)),
-        fetchPostStats(activityPostUris(entries)),
-      ])
+      const [byUri, byRepo, actorProfiles, postStats, modes] =
+        await Promise.all([
+          loadCardEventsByUris([
+            ...entries.map((e) => e.uri),
+            ...savedCandidateUris(savedUris),
+          ]),
+          loadCardEventsByDids(
+            followedDids,
+            FOLLOWED_VENUE_EVENT_CAP,
+            Date.now(),
+          ),
+          // Actor identity and post counts for social entries; both resolve
+          // what they can and never throw, so they ride the same gather.
+          fetchActorProfiles(activityActorDids(entries, priority)),
+          fetchPostStats(activityPostUris(entries)),
+          // Nothing renders the bar signed out, where this page is a hero.
+          session
+            ? cache({
+                type: 'facetOptions',
+                params: ['modes'],
+                keep: (found) => found.length > 0,
+                fetch: loadModes,
+              }).catch(() => [])
+            : [],
+        ])
       const events = dedupeByUri([...byUri, ...byRepo])
       const items = signedIn
         ? composeFeed(events, savedUris, followedDids, friendUris, Date.now())
@@ -345,6 +366,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           )
         : new Map<string, string | null>()
       return {
+        modes,
         feed: {
           signedIn,
           did: session?.did,
@@ -379,6 +401,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       session ??= await sessionPromise
       const signedIn = session !== null
       return {
+        modes: [],
         // friendsDegraded false, not true: the feed has nothing at all here,
         // and `degraded` is what the page renders for that — a narrowing note
         // under a "couldn't be loaded" panel would be reporting the smaller
@@ -397,3 +420,79 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
     }
   },
 )
+
+// The feed half of fetchForYou under a filter (the bar on `/`). The same three
+// legs through composeFeed, so reasons and the friend rules can't differ, but the
+// candidates are read by the filter in SQL: a card event carries no description,
+// so a search can't be answered from the unfiltered payload.
+//
+// Viewer-scoped, so never through cache() or cachePublicly().
+export const fetchForYouFiltered = createServerFn({ method: 'GET' })
+  .validator(toEventFilters)
+  .handler(async ({ data }): Promise<FeedPayload> => {
+    const sessionPromise = getSession().catch(() => null)
+    let session: Awaited<ReturnType<typeof getSession>> | null = null
+    try {
+      await ensureFresh()
+      const candidates = await loadSocialActivity()
+      session = await sessionPromise
+      if (!session) {
+        return {
+          signedIn: false,
+          items: [],
+          followedDids: [],
+          claimedVenues: [],
+          friendsDegraded: false,
+          degraded: false,
+        }
+      }
+      const [savedUris, scoped] = await Promise.all([
+        listSavedUris(session),
+        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
+      ])
+      const { followedDids, friendDids, entries } = scoped
+      const friendUris = friendActivityUris(entries, friendDids)
+      const now = Date.now()
+      const events = await loadCardEventsInScope(
+        data,
+        {
+          dids: followedDids,
+          uris: [...savedCandidateUris(savedUris), ...friendUris],
+        },
+        FILTERED_FEED_CAP,
+        now,
+      )
+      const items = composeFeed(
+        events,
+        savedUris,
+        followedDids,
+        friendUris,
+        now,
+      )
+      const claimed = items.length
+        ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
+            () => new Map<string, string | null>(),
+          )
+        : new Map<string, string | null>()
+      return {
+        signedIn: true,
+        did: session.did,
+        items,
+        followedDids,
+        claimedVenues: toClaimedVenues(claimed),
+        friendsDegraded: scoped.degraded,
+        degraded: false,
+      }
+    } catch {
+      session ??= await sessionPromise
+      return {
+        signedIn: session !== null,
+        did: session?.did,
+        items: [],
+        followedDids: [],
+        claimedVenues: [],
+        friendsDegraded: false,
+        degraded: true,
+      }
+    }
+  })

@@ -4,9 +4,10 @@ import {
   DISCOVERY_QUERY_PREFIX,
   discoveryQuery,
 } from '#/lib/onboarding/queries'
-import { fetchForYou, fetchSaved } from './functions'
+import { fetchForYou, fetchForYouFiltered, fetchSaved } from './functions'
 import type { QueryClient } from '@tanstack/react-query'
-import type { ForYouPayload, SavedPayload } from './functions'
+import type { EventFilters } from '#/lib/events/types'
+import type { FeedPayload, ForYouPayload, SavedPayload } from './functions'
 
 // For You's whole payload — the personal feed and the activity column beside
 // it, which fetchForYou answers in one round trip.
@@ -35,27 +36,35 @@ const FOR_YOU_STALE_TIME = 30_000
 // (session restore degraded to null) is a signed-out hero and an unscoped
 // activity column — which cached under a signed-in key would stick, because
 // the root loader never changes that key.
-function worthKeeping(
-  data: ForYouPayload | undefined,
+function feedWorthKeeping(
+  feed: FeedPayload,
   viewerDid: string | null,
 ): boolean {
-  if (data === undefined) return false
-  if (data.feed.degraded || data.activity.degraded) return false
+  if (feed.degraded) return false
   // And a feed missing its friend leg (VEN-1017), for the same reason: it is
   // a page telling the viewer part of it couldn't be loaded, and nothing
   // retries it inside the window. Named rather than left to the activity
-  // check above — both flags come off one failed walk today, so that check
+  // check below — both flags come off one failed walk today, so that check
   // does cover it, but a payload that carries the admission must not become
   // cacheable the day those two stop sharing a source.
-  if (data.feed.friendsDegraded) return false
+  if (feed.friendsDegraded) return false
   // The DID, not just signed-in-ness, because this payload carries one: an
   // account switched in another tab leaves the root match's session behind
   // (staleTime Infinity, so it never re-reads), and the next read here answers
   // for whoever the cookie is now. Cached under the stale key that would be one
   // account's feed under the other's handle — and its calendar subscription
   // URL, which is built from feed.did.
-  if ((data.feed.did ?? null) !== viewerDid) return false
-  return data.feed.signedIn === (viewerDid !== null)
+  if ((feed.did ?? null) !== viewerDid) return false
+  return feed.signedIn === (viewerDid !== null)
+}
+
+function worthKeeping(
+  data: ForYouPayload | undefined,
+  viewerDid: string | null,
+): boolean {
+  if (data === undefined) return false
+  if (data.activity.degraded) return false
+  return feedWorthKeeping(data.feed, viewerDid)
 }
 
 export function forYouQuery(viewerDid: string | null) {
@@ -66,6 +75,29 @@ export function forYouQuery(viewerDid: string | null) {
       worthKeeping(query.state.data, viewerDid) ? FOR_YOU_STALE_TIME : 0,
     // See activityQuery: a refocus is not a new visit, and re-reading this on
     // every one would be the most expensive habit in the app.
+    refetchOnWindowFocus: false,
+  })
+}
+
+// For You's feed under a filter. Its own entry beside forYouQuery's, which keeps
+// answering the activity column and the rail, so a search box doesn't re-read
+// them per keystroke. Under the same prefix, so invalidateCuratedFeeds reaches
+// it, and with the same refusals.
+function forYouFilteredKey(viewerDid: string | null) {
+  return [...FOR_YOU_QUERY_PREFIX, viewerDid ?? '', 'filtered'] as const
+}
+
+export function forYouFilteredQuery(
+  viewerDid: string | null,
+  filters: EventFilters,
+) {
+  return queryOptions({
+    queryKey: [...forYouFilteredKey(viewerDid), filters] as const,
+    queryFn: () => fetchForYouFiltered({ data: filters }),
+    staleTime: (query) =>
+      query.state.data && feedWorthKeeping(query.state.data, viewerDid)
+        ? FOR_YOU_STALE_TIME
+        : 0,
     refetchOnWindowFocus: false,
   })
 }
@@ -182,8 +214,8 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
  * without the reshuffle; the feed picks the venue up on its next natural
  * read.
  *
- * Both entries, because a venue can be offered in both places at once — the
- * rail suggests busy publishers, and a saved event from one of those puts a
+ * All of them, because a venue can be offered in both places at once — the
+ * rail suggests venues, and a saved event from one of those puts a
  * card for it in the feed. Patching only the surface that was clicked
  * leaves the other one still saying "Follow" for the rest of its window.
  *
@@ -214,6 +246,13 @@ export function patchFollowedVenues(
           feed: { ...prev.feed, followedDids: next(prev.feed.followedDids) },
         }
       : prev,
+  )
+  // Every filter state the viewer has visited, so the pill says the same thing
+  // after the filter is changed or cleared and brought back.
+  queryClient.setQueriesData<FeedPayload>(
+    { queryKey: forYouFilteredKey(viewerDid) },
+    (prev) =>
+      prev ? { ...prev, followedDids: next(prev.followedDids) } : prev,
   )
   queryClient.setQueryData(discoveryQuery(viewerDid).queryKey, (prev) =>
     prev ? { ...prev, followedDids: next(prev.followedDids) } : prev,

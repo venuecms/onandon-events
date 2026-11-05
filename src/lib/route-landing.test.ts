@@ -119,14 +119,22 @@ describe('the landing page', () => {
     expect(source).toMatch(/^\s*errorComponent:/m)
   })
 
-  it('forwards a filtered legacy "/" link to All Events instead of eating it', () => {
+  it('forwards a filtered "/" to All Events only for a signed-out viewer', () => {
     const source = read('routes', 'index.tsx')
     expect(source).toContain('carriesFilterParams(')
-    // By href, carrying the query string over verbatim: forwarding the parsed
-    // filters instead would rebuild the URL out of EventFilters alone and drop
-    // whatever else a shared link carried.
+    // After the viewer is known, which beforeLoad can't tell: a signed-in viewer
+    // keeps the URL and gets their own feed filtered.
     expect(source).toMatch(
-      /redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
+      /if \(viewerDid === null\) \{\s+throw redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
+    )
+    expect(source).not.toMatch(/^\s*beforeLoad:/m)
+  })
+
+  it("keeps the For You filter bar outside the feed's suspense boundary", () => {
+    const body = component(read('routes', 'index.tsx'), 'SignedInForYou')
+    expect(body.indexOf('<EventFilters')).toBeGreaterThan(-1)
+    expect(body.indexOf('<EventFilters')).toBeLessThan(
+      body.indexOf('<Suspense'),
     )
   })
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { activityQuery } from '#/lib/activity/queries'
 import { discoveryQuery } from '#/lib/onboarding/queries'
 import {
+  forYouFilteredQuery,
   forYouQuery,
   invalidateCuratedFeeds,
   patchFollowedVenues,
@@ -24,6 +25,7 @@ const payload: ForYouPayload = {
     degraded: false,
   },
   activity: { signedIn: true, items: [], degraded: false },
+  modes: [],
 }
 
 const saved: SavedPayload = {
@@ -391,6 +393,24 @@ describe('patchFollowedVenues', () => {
     ).toEqual(['did:plc:already', 'did:plc:new'])
   })
 
+  it("reaches every filtered feed, and only the viewer's own", () => {
+    const queryClient = seeded()
+    const jazz = forYouFilteredQuery(VIEWER, { tag: 'jazz' }).queryKey
+    const punk = forYouFilteredQuery(VIEWER, { tag: 'punk' }).queryKey
+    const other = forYouFilteredQuery('did:plc:bob', { tag: 'jazz' }).queryKey
+    queryClient.setQueryData(jazz, payload.feed)
+    queryClient.setQueryData(punk, payload.feed)
+    queryClient.setQueryData(other, payload.feed)
+    patchFollowedVenues(queryClient, VIEWER, ['did:plc:new'], true)
+    expect(queryClient.getQueryData(jazz)?.followedDids).toEqual([
+      'did:plc:new',
+    ])
+    expect(queryClient.getQueryData(punk)?.followedDids).toEqual([
+      'did:plc:new',
+    ])
+    expect(queryClient.getQueryData(other)?.followedDids).toEqual([])
+  })
+
   it('removes on unfollow, and is idempotent either way', () => {
     const queryClient = seeded()
     patchFollowedVenues(queryClient, VIEWER, ['did:plc:already'], false)
@@ -426,5 +446,22 @@ describe('patchFollowedVenues', () => {
     expect(
       queryClient.getQueryData(discoveryQuery(VIEWER).queryKey)?.followedDids,
     ).toEqual(['did:plc:already'])
+  })
+})
+
+describe('forYouFilteredQuery', () => {
+  it('sits under forYouQuery so a curation write invalidates it too', async () => {
+    const queryClient = new QueryClient()
+    const { queryKey } = forYouFilteredQuery(VIEWER, { tag: 'jazz' })
+    queryClient.setQueryData(queryKey, payload.feed)
+    invalidateCuratedFeeds(queryClient)
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
+  })
+
+  it('keys by viewer and by filters', () => {
+    const key = (did: string, tag: string) =>
+      forYouFilteredQuery(did, { tag }).queryKey
+    expect(key(VIEWER, 'jazz')).not.toEqual(key(VIEWER, 'punk'))
+    expect(key(VIEWER, 'jazz')).not.toEqual(key('did:plc:bob', 'jazz'))
   })
 })

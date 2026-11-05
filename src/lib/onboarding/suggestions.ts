@@ -1,75 +1,133 @@
-import type { OnboardingPayload } from './functions'
-import type { StarterPackVenue } from './packs'
+import { presenceFromRecord } from '#/lib/venues/profile'
 
-// The discovery rail's Follow Suggestions (VEN-1032): the Riso-Style frames
-// put a short list of venues to follow in a right-hand column of For You.
-//
-// Composed out of the onboarding payload rather than from a read of its own.
-// That payload already resolves the starter packs against the live index —
-// publishers ranked by how many matching events they have — which is the
-// same question "who should I follow" asks, and the rail is a secondary
-// column on a page that must not grow a second expensive read for it.
+// The discovery rail's Follow Suggestions (VEN-1032): accounts holding a venue
+// sidecar, nearest first, never one the viewer follows. With no region for the
+// viewer it is a varied set of the same accounts.
 
 // Enough rows to be a choice, few enough that the rail does not outrun the
 // panel beside it. The frames draw six.
 export const MAX_SUGGESTIONS = 6
 
+// How many rows a read sends. More than the rail shows, so that a follow the read
+// didn't know of (a card's pill in this tab) brings in the next row instead of
+// shortening the list.
+export const SUGGESTION_POOL = 24
+
+// Upper bound on the ranked list one read holds. Far above the rows shown, because
+// followed accounts come out of this list before the rows are taken.
+export const FOLLOW_CANDIDATE_CAP = 500
+
 /**
- * One suggestion row. `label` is null when nothing but the DID identifies
- * the publisher, which the rail renders as a shortened DID rather than
- * dropping — a venue with no resolvable name is still followable, and
- * silently hiding it would make the rail shorter for no reason the viewer
- * can see.
+ * One claimed venue as the store knows it. `km` is the distance from the viewer's
+ * region to its nearest event, null with no region or no located event.
+ */
+export type FollowCandidate = {
+  did: string
+  km: number | null
+  city: string | null
+}
+
+/**
+ * One suggestion row. `label` is null when nothing but the DID identifies the
+ * publisher, which the rail renders as a shortened DID rather than dropping — a
+ * venue with no resolvable name is still followable, and silently hiding it would
+ * make the rail shorter for no reason the viewer can see.
  */
 export type FollowSuggestion = {
   did: string
   label: string | null
-  eventCount: number
-  claimed: boolean
+  avatar: string | null
+  city: string | null
+}
+
+export type FollowSuggestionsPayload = {
+  signedIn: boolean
+  suggestions: FollowSuggestion[]
+  degraded: boolean
+}
+
+// The same parse the follow gate applies, so a mirrored record that fails to
+// parse counts as no sidecar here too.
+export function toFollowCandidates(
+  rows: {
+    did: string
+    record: string
+    km: number | null
+    city: string | null
+  }[],
+): FollowCandidate[] {
+  return rows.flatMap(({ did, record, km, city }) => {
+    try {
+      return presenceFromRecord(JSON.parse(record)) ? [{ did, km, city }] : []
+    } catch {
+      return []
+    }
+  })
+}
+
+// FNV-1a. Only has to scatter DIDs evenly and give the same answer every time.
+function scatter(value: string): number {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return hash >>> 0
 }
 
 /**
- * Venues to suggest, best first, excluding anyone the viewer already
- * follows.
+ * The accounts to offer, best first. Followed accounts come out before the limit
+ * applies, so they never cost a row.
  *
- * Interleaved across packs rather than concatenated: the packs are ordered
- * most-active first and each is already sorted by event count, so taking
- * them in order fills every row from "Most active organizers" and the rail
- * becomes a second copy of the busiest publishers. One from each pack in
- * turn gives a rail that spans themes, which is what a suggestion list is
- * for.
- *
- * Deduped across packs, because they overlap by construction — the busiest
- * publishers also dominate the themed packs.
+ * Measured venues go nearest first. The rest follow in an order scattered by
+ * `seed`, the viewer's DID, which is what "various" means with no region: not the
+ * same busiest accounts for everyone, and no clock or randomness, so it stays the
+ * same across a server render, hydration and every read in the cache window.
  */
-export function followSuggestions(
-  packs: OnboardingPayload['packs'],
+export function rankFollowCandidates(
+  candidates: readonly FollowCandidate[],
   followedDids: Iterable<string>,
-  limit: number = MAX_SUGGESTIONS,
-): FollowSuggestion[] {
+  seed: string,
+  limit: number = SUGGESTION_POOL,
+): FollowCandidate[] {
   const skip = new Set(followedDids)
-  const out: FollowSuggestion[] = []
-  const seen = new Set<string>()
-  const depth = Math.max(0, ...packs.map((p) => p.venues.length))
-  for (let rank = 0; rank < depth && out.length < limit; rank += 1) {
-    for (const pack of packs) {
-      if (out.length >= limit) break
-      // `.at`, not `[rank]`: without noUncheckedIndexedAccess an index
-      // read is typed as present, so the guard below would be dead code the
-      // linter is right to object to — and the packs really are ragged.
-      const venue: StarterPackVenue | undefined = pack.venues.at(rank)
-      if (!venue) continue
-      if (skip.has(venue.did) || seen.has(venue.did)) continue
-      seen.add(venue.did)
-      out.push({
-        did: venue.did,
-        label: venue.label,
-        eventCount: venue.eventCount,
-        claimed: venue.claimed,
+  const measured: FollowCandidate[] = []
+  const unmeasured: { candidate: FollowCandidate; rank: number }[] = []
+  for (const candidate of candidates) {
+    if (skip.has(candidate.did)) continue
+    if (candidate.km === null) {
+      unmeasured.push({
+        candidate,
+        rank: scatter(`${seed}:${candidate.did}`),
       })
+    } else {
+      measured.push(candidate)
     }
   }
-  return out
+  measured.sort(
+    (a, b) => (a.km as number) - (b.km as number) || compareDid(a, b),
+  )
+  unmeasured.sort(
+    (a, b) => a.rank - b.rank || compareDid(a.candidate, b.candidate),
+  )
+  return [...measured, ...unmeasured.map((u) => u.candidate)].slice(0, limit)
+}
+
+function compareDid(a: { did: string }, b: { did: string }): number {
+  return a.did < b.did ? -1 : a.did > b.did ? 1 : 0
+}
+
+// The rows the rail paints: what the read sent, less what the viewer follows.
+// `kept` are the rows that stay anyway, because their own pill was just used.
+export function visibleSuggestions(
+  suggestions: readonly FollowSuggestion[],
+  followedDids: ReadonlySet<string>,
+  kept: ReadonlySet<string>,
+  limit: number = MAX_SUGGESTIONS,
+): FollowSuggestion[] {
+  return suggestions
+    .filter((s) => kept.has(s.did) || !followedDids.has(s.did))
+    .slice(0, limit)
 }
 
 /**

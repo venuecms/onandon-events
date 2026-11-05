@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArtistChip, EventWhen, TagChip } from '#/components/event-chrome'
+import { ArtistChip, EventWhen, TagChipLink } from '#/components/event-chrome'
 import { FollowPill } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
 import { eventCoverCandidates, venueLine } from '#/lib/display'
@@ -55,7 +55,7 @@ const CARD_BOX = cn(
 // `:focus-visible` is the browser's own answer to "did they get here by
 // keyboard", and neither a tap nor a click on a button matches it.
 const COVER_PHOTO = cn(
-  'absolute inset-0 -z-10 size-full object-cover transition duration-300',
+  'absolute inset-0 -z-10 size-full object-cover transition duration-75',
   'grayscale contrast-125 opacity-55',
   'group-hover:grayscale-0 group-hover:contrast-100 group-hover:opacity-100',
   'group-has-focus-visible:grayscale-0 group-has-focus-visible:contrast-100 group-has-focus-visible:opacity-100',
@@ -65,33 +65,30 @@ const COVER_PHOTO = cn(
 // <img> alone would reveal a grained, washed colour photo, which is not the
 // photo — see event-card.test.tsx, which holds the two layers to this.
 const COVER_PRINT = cn(
-  'absolute inset-0 -z-10 transition-opacity duration-300',
+  'absolute inset-0 -z-10 transition-opacity duration-75',
   'group-hover:opacity-0 group-has-focus-visible:opacity-0',
 )
 
-// The header block, and the panel that holds its ink up once the wash over
-// the photo has gone.
-//
-// A flat panel and not the wash turned up: a gradient's alpha where the
-// title actually sits depends on how many lines the title took, so over a
-// photograph nothing here chose there is no gradient that can be shown to
-// clear anything. This can — at 95% the date line (the smallest text on the
-// card), the title, the venue name and the verified tick all clear their
-// bar against a black frame, which is the worst photo there is.
-// event-card.test.tsx computes every one of them from these very classes.
-//
-// `bg-background/95` and not `backdrop-blur`, which would look better and
-// break the card: an element with a backdrop-filter is a stacking context,
-// and the stretched link's `::after` lives inside this block — it would stop
-// spanning the card, the same way a positive z-index here did.
-//
-// PANEL goes only on a card that has a photo to reveal. Most of the corpus
-// has none, and there it would be a paper block appearing over the grain on
-// hover for no reason a viewer could read.
 const HEADER_BLOCK = 'flex flex-col gap-1.5 p-4'
-const HEADER_PANEL = cn(
-  'transition-colors duration-300',
-  'group-hover:bg-background/95 group-has-focus-visible:bg-background/95',
+
+// The header's ink inverts as the photograph comes in, on the same two states
+// and at the same speed. It goes on the block for the title, which inherits
+// its colour, and again on the two lines that set their own.
+//
+// Only on a card with a photo to reveal: a coverless card stays on its light
+// surface, where white text would disappear.
+const HEADER_INK = cn(
+  'transition-colors duration-75',
+  'group-hover:text-white group-has-focus-visible:text-white',
+)
+
+// The outline of a FOLLOW pill on that same photograph. A filled "following"
+// pill does not take this: it carries its own background, so it is readable
+// as it is. `hover:` is here too, or hovering the pill itself would put the
+// dark outline back.
+const FOLLOW_PILL_INK = cn(
+  'hover:border-white',
+  'group-hover:border-white group-has-focus-visible:border-white',
 )
 
 // Card anatomy per App View v0: uppercase date/time line, bold display
@@ -120,12 +117,16 @@ export const EventCard = memo(function EventCard({
   // Stable across renders, for the memo's sake; the DID comes back as an
   // argument so one callback serves a whole feed.
   onVenueFollowingChange,
+  // Which feed a tag chip filters: For You passes its own path, so a chip
+  // narrows the feed it was clicked in.
+  tagFeed,
 }: {
   event: CardEvent
   timeZone: string
   claimedName?: string | null
   venueFollowing?: boolean
   onVenueFollowingChange?: (did: string, following: boolean) => void
+  tagFeed?: '/' | '/events'
 }) {
   const venue = venueLine(event, claimedName)
   const artists = event.artists ?? []
@@ -164,8 +165,7 @@ export const EventCard = memo(function EventCard({
           />
           {/* Legibility wash under the header block only — the frames keep the
               middle of the photo clear and let the chips carry their own
-              backgrounds at the foot. HEADER_BLOCK takes over from it once
-              this fades. */}
+              backgrounds at the foot. HEADER_INK inverts as this fades. */}
           <div
             aria-hidden
             className={cn(
@@ -186,12 +186,12 @@ export const EventCard = memo(function EventCard({
           giving a block its own layer would put it above the title link's
           `::after` — which is a sibling of this div, not a descendant, so it
           cannot be lifted back over by any z-index of its own. */}
-      <div className={cn(HEADER_BLOCK, cover && HEADER_PANEL)}>
+      <div className={cn(HEADER_BLOCK, cover && HEADER_INK)}>
         <EventWhen
           startsAt={event.startsAt}
           endsAt={event.endsAt}
           timeZone={timeZone}
-          className="text-[11px]"
+          className={cn('text-[11px]', cover && HEADER_INK)}
         />
         <h3 className="font-display text-xl font-bold leading-snug line-clamp-3">
           <Link
@@ -209,7 +209,12 @@ export const EventCard = memo(function EventCard({
         </h3>
         {venue.label ? (
           <div className="flex items-center gap-1.5">
-            <p className="text-sm font-semibold text-foreground/75 line-clamp-1">
+            <p
+              className={cn(
+                'text-sm font-semibold text-foreground/75 line-clamp-1',
+                cover && HEADER_INK,
+              )}
+            >
               {venue.label}
             </p>
             {venue.verified ? <VerifiedTick name={venue.label} /> : null}
@@ -230,6 +235,9 @@ export const EventCard = memo(function EventCard({
                 }
                 following={venueFollowing}
                 onFollowingChange={onVenueFollowingChange}
+                className={
+                  cover && !venueFollowing ? FOLLOW_PILL_INK : undefined
+                }
               />
             ) : null}
           </div>
@@ -248,7 +256,7 @@ export const EventCard = memo(function EventCard({
         {event.tags.length ? (
           <div className="flex flex-wrap gap-1">
             {event.tags.slice(0, 4).map((t) => (
-              <TagChip key={t} tag={t} />
+              <TagChipLink key={t} tag={t} to={tagFeed} />
             ))}
           </div>
         ) : null}

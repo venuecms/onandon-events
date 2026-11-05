@@ -310,12 +310,7 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
       select 1 from jsonb_array_elements(e.locations) as loc
       where case when (loc->>'latitude') ~ ${numeric}
                   and (loc->>'longitude') ~ ${numeric}
-        then 2 * ${EARTH_RADIUS_KM} * asin(least(1::float8, sqrt(
-              power(sin(radians((loc->>'latitude')::float8 - ${lat}::float8) / 2), 2)
-            + cos(radians(${lat}::float8))
-            * cos(radians((loc->>'latitude')::float8))
-            * power(sin(radians((loc->>'longitude')::float8 - ${lng}::float8) / 2), 2)
-        ))) <= ${radius}::float8
+        then ${locDistanceKmSql(lat, lng)} <= ${radius}::float8
         else false end
     )`
     const cells = geoCoveringCells(f.lat, f.lng, radiusKm)
@@ -517,17 +512,34 @@ export async function pgLoadVenueEventsPage(
 // (see the geo clause in filterClauses), and the CASE runs the grammar check
 // before the casts for the same reason it does there.
 function plottableSql(sql: SqlParams): string {
+  return `(e.geo_cells <> '{}' and exists (
+    select 1 from jsonb_array_elements(e.locations) as loc
+    where ${locUsableSql(sql)}
+  ))`
+}
+
+// Distance in km from a point to the jsonb location `loc`, whose coordinates the
+// caller has already checked. least(1, …) clamps the float noise that can push
+// the half-chord a hair past 1 at antipodal points, where pg's asin errors.
+function locDistanceKmSql(lat: string, lng: string): string {
+  return `2 * ${EARTH_RADIUS_KM} * asin(least(1::float8, sqrt(
+      power(sin(radians((loc->>'latitude')::float8 - ${lat}::float8) / 2), 2)
+    + cos(radians(${lat}::float8))
+    * cos(radians((loc->>'latitude')::float8))
+    * power(sin(radians((loc->>'longitude')::float8 - ${lng}::float8) / 2), 2)
+  )))`
+}
+
+// Whether the jsonb location `loc` holds coordinates a map could plot.
+function locUsableSql(sql: SqlParams): string {
   const numeric = push(sql, FINITE_NUMBER_RE)
   const lat = `(loc->>'latitude')::float8`
   const lng = `(loc->>'longitude')::float8`
-  return `(e.geo_cells <> '{}' and exists (
-    select 1 from jsonb_array_elements(e.locations) as loc
-    where case when (loc->>'latitude') ~ ${numeric}
+  return `case when (loc->>'latitude') ~ ${numeric}
                 and (loc->>'longitude') ~ ${numeric}
       then abs(${lat}) <= 90 and abs(${lng}) <= 180
        and not (${lat} = 0 and ${lng} = 0)
-      else false end
-  ))`
+      else false end`
 }
 
 export type MapEventsRead = {
@@ -873,6 +885,42 @@ export async function pgLoadCardEventsByDids(
   return rowEvents(rows)
 }
 
+// The For You feed under a filter: the same filter clauses as the public feed,
+// narrowed to what the viewer's feed can hold (repos they follow, plus the
+// events they saved or friends are at). Not pgLoadCardEventsByDids with the
+// filter added, whose per-repo cap would leave a search unable to find anything
+// past a venue's soonest few; this caps the matches as a whole instead.
+export async function pgLoadCardEventsInScope(
+  db: DbConn,
+  filters: EventFilters,
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+  nowMs: number,
+  cutoffMs: number,
+): Promise<CardEvent[]> {
+  const dids = cleanDids(scope.dids)
+  const uris = [...new Set(scope.uris)].filter((u) => !hasNul(u))
+  if (!dids.length && !uris.length) return []
+  const sql: SqlParams = { params: [] }
+  const clauses = [...filterClauses(filters, sql), horizonClause(sql, cutoffMs)]
+  const didsParam = push(sql, dids)
+  const urisParam = push(sql, uris)
+  clauses.push(
+    `(e.did = any(${didsParam}::text[]) or e.uri = any(${urisParam}::text[]))`,
+  )
+  const now = push(sql, new Date(nowMs).toISOString())
+  const limitParam = push(sql, limit)
+  const { rows } = await db.query<EventQueryRow>(
+    `select ${CARD_SELECT}
+     from events e ${EXTRAS_JOIN}
+     ${whereSql(clauses)}
+     order by ${feedOrderSql(now)}
+     limit ${limitParam}`,
+    sql.params,
+  )
+  return rowEvents(rows)
+}
+
 export async function pgDidsWithEvents(
   db: DbConn,
   dids: string[],
@@ -935,6 +983,79 @@ export async function pgGetVenuePresences(
     sql.params,
   )
   return new Map(rows.map((r) => [r.did, r.record]))
+}
+
+export type FollowCandidateRow = {
+  did: string
+  record: string
+  km: number | null
+  city: string | null
+}
+
+// Every claimed venue, nearest first when there is a point to measure from. A
+// venue's distance is its closest usable coordinate across its events, because a
+// venue's own record has no coordinates. Its city comes from that same location,
+// or a sibling entry on the event, since locality and coordinates often live in
+// separate entries. A venue with no located event comes last, with whatever city
+// any of its events names.
+export async function pgLoadFollowCandidates(
+  db: DbConn,
+  near: { lat: number; lng: number } | null,
+  limit: number,
+  cutoffMs: number,
+): Promise<FollowCandidateRow[]> {
+  const sql: SqlParams = { params: [] }
+  const horizon = horizonClause(sql, cutoffMs)
+  const locality = `nullif(btrim(loc->>'locality'), '')`
+  let nearest = ''
+  if (near) {
+    const km = locDistanceKmSql(push(sql, near.lat), push(sql, near.lng))
+    nearest = `left join lateral (
+      select ${km} as km,
+        coalesce(${locality}, (
+          select nullif(btrim(sibling->>'locality'), '')
+          from jsonb_array_elements(e.locations) as sibling
+          where nullif(btrim(sibling->>'locality'), '') is not null
+          limit 1
+        )) as city
+      from events e
+      cross join lateral jsonb_array_elements(e.locations) as loc
+      where e.did = p.did and ${horizon} and e.geo_cells <> '{}'
+        and ${locUsableSql(sql)}
+      order by km, e.uri
+      limit 1
+    ) as nearest on true`
+  }
+  const limitParam = push(sql, limit)
+  const { rows } = await db.query<{
+    did: string
+    record: string
+    km: number | string | null
+    city: string | null
+  }>(
+    `select p.did, p.record,
+       ${near ? 'nearest.km' : 'null::float8'} as km,
+       ${near ? 'coalesce(nearest.city, named.city)' : 'named.city'} as city
+     from venue_presence p
+     ${nearest}
+     left join lateral (
+       select ${locality} as city
+       from events e
+       cross join lateral jsonb_array_elements(e.locations) as loc
+       where e.did = p.did and ${horizon} and ${locality} is not null
+       order by e.uri
+       limit 1
+     ) as named on true
+     order by ${near ? 'nearest.km asc nulls last,' : ''} p.did
+     limit ${limitParam}`,
+    sql.params,
+  )
+  return rows.map((row) => ({
+    did: row.did,
+    record: row.record,
+    km: row.km === null ? null : Number(row.km),
+    city: row.city,
+  }))
 }
 
 // --- pipeline state ---------------------------------------------------------

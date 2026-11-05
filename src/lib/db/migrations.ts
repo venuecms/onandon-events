@@ -99,11 +99,17 @@ export const MIGRATION_LOCK_KEY = 972_0001
 // the constant exists for: a payload-shape change that the rev cannot see.
 // Additive, so one walk per repo settles it (unlike generation 3).
 //
+// 5 is the first generation whose events carry tags published as richtext tag
+// facets, alongside the top-level `tags` array. Same situation as generation 4:
+// the facets were in the records all along and only the mapper is new, so
+// without a bump those tags stay missing from every event already indexed.
+// Additive, so one walk per repo settles it.
+//
 // Lives here, not in events/store.ts (which only carries a pointer comment),
 // because it is a cross-store schema contract — the repo_state.gen column
 // below carries it — and this module stays importable from plain-node
 // scripts, which store.ts's server-only marker forbids.
-export const STORE_GENERATION = 4
+export const STORE_GENERATION = 5
 
 // The by-time clock of the event store — the SQL twin of orderScore/
 // eventTimeMs in src/lib/events: the later of ends/starts (so a running

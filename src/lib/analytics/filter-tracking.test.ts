@@ -62,12 +62,12 @@ describe('a viewer using the filters', () => {
   it('reports one event per applied change', () => {
     expect(
       session([
-        { apply: { tag: 'jazz' } },
-        { resolve: { tag: 'jazz' } },
-        { apply: { tag: 'drone' } },
-        { resolve: { tag: 'drone' } },
+        { apply: { tag: ['jazz'] } },
+        { resolve: { tag: ['jazz'] } },
+        { apply: { tag: ['drone'] } },
+        { resolve: { tag: ['drone'] } },
       ]),
-    ).toEqual([{ tag: 'jazz' }, { tag: 'drone' }])
+    ).toEqual([{ tag: ['jazz'] }, { tag: ['drone'] }])
   })
 
   it('reports two different searches of similar length as two events', () => {
@@ -92,16 +92,16 @@ describe('a viewer using the filters', () => {
     // one's intent, the change the viewer really made would go unreported.
     expect(
       session([
-        { apply: { tag: 'jazz' } }, // real change, in flight
+        { apply: { tag: ['jazz'] } }, // real change, in flight
         { apply: { q: '' } }, // no-op against the URL as it stands
-        { resolve: { tag: 'jazz' } }, // the first one lands
+        { resolve: { tag: ['jazz'] } }, // the first one lands
       ]),
-    ).toEqual([{ tag: 'jazz' }])
+    ).toEqual([{ tag: ['jazz'] }])
   })
 
   it('reports Clear', () => {
     expect(
-      session([{ clear: true }, { resolve: {} }], { tag: 'jazz' }),
+      session([{ clear: true }, { resolve: {} }], { tag: ['jazz'] }),
     ).toEqual([{}])
   })
 
@@ -111,24 +111,24 @@ describe('a viewer using the filters', () => {
     // intent — discarding it would lose the event when the change arrives.
     expect(
       session([
-        { apply: { tag: 'jazz' } },
+        { apply: { tag: ['jazz'] } },
         { resolve: {} }, // still the old filters
-        { resolve: { tag: 'jazz' } }, // the navigation lands
+        { resolve: { tag: ['jazz'] } }, // the navigation lands
       ]),
-    ).toEqual([{ tag: 'jazz' }])
+    ).toEqual([{ tag: ['jazz'] }])
   })
 })
 
 describe('what must never report', () => {
   it('mount, however filtered the URL arrived', () => {
     // A shared link to /events?tag=jazz is not someone filtering.
-    expect(session([], { tag: 'jazz' })).toEqual([])
+    expect(session([], { tag: ['jazz'] })).toEqual([])
   })
 
   it('back and forward', () => {
     expect(
-      session([{ resolve: { tag: 'jazz' } }, { resolve: {} }], {
-        tag: 'drone',
+      session([{ resolve: { tag: ['jazz'] } }, { resolve: {} }], {
+        tag: ['drone'],
       }),
     ).toEqual([])
   })
@@ -137,8 +137,8 @@ describe('what must never report', () => {
     // Pressing Search with the query already applied, or re-picking the
     // facet value already set.
     expect(
-      session([{ apply: { tag: 'jazz' } }, { resolve: { tag: 'jazz' } }], {
-        tag: 'jazz',
+      session([{ apply: { tag: ['jazz'] } }, { resolve: { tag: ['jazz'] } }], {
+        tag: ['jazz'],
       }),
     ).toEqual([])
   })
@@ -151,8 +151,8 @@ describe('what must never report', () => {
     // change for the hook's effect to run on — and then the next filter
     // change of any kind would satisfy it and report as a search nobody ran.
     expect(
-      session([{ apply: { q: '' } }, { resolve: { tag: 'drone' } }], {
-        tag: 'jazz',
+      session([{ apply: { q: '' } }, { resolve: { tag: ['drone'] } }], {
+        tag: ['jazz'],
       }),
     ).toEqual([])
   })
@@ -165,11 +165,11 @@ describe('what must never report', () => {
     expect(
       session(
         [
-          { apply: { tag: 'jazz' } }, // no-op: already ?tag=jazz
-          { resolve: { tag: 'jazz' } },
+          { apply: { tag: ['jazz'] } }, // no-op: already ?tag=jazz
+          { resolve: { tag: ['jazz'] } },
           { resolve: { q: 'something' } }, // back/forward
         ],
-        { tag: 'jazz' },
+        { tag: ['jazz'] },
       ),
     ).toEqual([])
   })
@@ -180,30 +180,32 @@ describe('what must never report', () => {
     // it cannot report.
     expect(
       session([
-        { apply: { tag: 'jazz' } },
-        { resolve: { tag: 'drone' } }, // superseded — spends the intent
-        { resolve: { tag: 'jazz' } }, // forward onto the same value
+        { apply: { tag: ['jazz'] } },
+        { resolve: { tag: ['drone'] } }, // superseded — spends the intent
+        { resolve: { tag: ['jazz'] } }, // forward onto the same value
       ]),
     ).toEqual([])
   })
 
   it('a resolve that changes nothing', () => {
-    expect(session([{ resolve: { tag: 'jazz' } }], { tag: 'jazz' })).toEqual([])
+    expect(
+      session([{ resolve: { tag: ['jazz'] } }], { tag: ['jazz'] }),
+    ).toEqual([])
   })
 })
 
 describe('searchSignature', () => {
   it('ignores key order and absent-versus-undefined', () => {
-    expect(searchSignature({ tag: 'jazz', q: 'a' })).toBe(
-      searchSignature({ q: 'a', tag: 'jazz' }),
+    expect(searchSignature({ tag: ['jazz'], q: 'a' })).toBe(
+      searchSignature({ q: 'a', tag: ['jazz'] }),
     )
-    expect(searchSignature({ tag: 'jazz' })).toBe(
-      searchSignature({ tag: 'jazz', q: undefined }),
+    expect(searchSignature({ tag: ['jazz'] })).toBe(
+      searchSignature({ tag: ['jazz'], q: undefined }),
     )
   })
 
   it('distinguishes a value from the same value under another filter', () => {
-    expect(searchSignature({ tag: 'jazz' })).not.toBe(
+    expect(searchSignature({ tag: ['jazz'] })).not.toBe(
       searchSignature({ artist: 'jazz' }),
     )
   })
@@ -230,8 +232,8 @@ describe('intentLanded', () => {
     // and must not make the intent look superseded.
     expect(
       intentLanded(
-        { kind: 'patch', patch: { tag: 'jazz' } },
-        { tag: 'jazz', artist: 'Jon', lat: 52.5, lng: 13.4 },
+        { kind: 'patch', patch: { tag: ['jazz'] } },
+        { tag: ['jazz'], artist: 'Jon', lat: 52.5, lng: 13.4 },
       ),
     ).toBe(true)
   })
@@ -263,7 +265,7 @@ describe('intentLanded', () => {
     expect(
       intentLanded(
         { kind: 'patch', patch: { lat: undefined, lng: undefined } },
-        { tag: 'jazz' },
+        { tag: ['jazz'] },
       ),
     ).toBe(true)
   })
@@ -273,7 +275,7 @@ describe('intentLanded', () => {
     // narrow nothing too, so an orphaned `?radius=250` left behind means the
     // clear has not landed yet.
     expect(intentLanded({ kind: 'clear' }, {})).toBe(true)
-    expect(intentLanded({ kind: 'clear' }, { tag: 'jazz' })).toBe(false)
+    expect(intentLanded({ kind: 'clear' }, { tag: ['jazz'] })).toBe(false)
     expect(intentLanded({ kind: 'clear' }, { radius: 250 })).toBe(false)
   })
 })

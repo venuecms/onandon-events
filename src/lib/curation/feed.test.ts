@@ -6,7 +6,33 @@ import {
   feedEmptyHint,
   feedScopeNote,
   savedCandidateUris,
+  visibleTopics,
 } from './feed'
+
+describe('visibleTopics', () => {
+  const tags = ['jazz', 'noise', 'music', 'opera']
+
+  it('shows the first page', () => {
+    expect(visibleTopics(tags, 2, [])).toEqual(['jazz', 'noise'])
+  })
+
+  it('keeps active tags from beyond the page reachable', () => {
+    expect(visibleTopics(tags, 2, ['Opera', 'music'])).toEqual([
+      'jazz',
+      'noise',
+      'music',
+      'opera',
+    ])
+  })
+
+  it('does not repeat an active tag already on the page', () => {
+    expect(visibleTopics(tags, 2, ['noise'])).toEqual(['jazz', 'noise'])
+  })
+
+  it('adds nothing for an active tag the feed does not carry', () => {
+    expect(visibleTopics(tags, 2, ['polka'])).toEqual(['jazz', 'noise'])
+  })
+})
 
 function event(rkey: string, did: string, startsAt?: string): VenueEvent {
   return {

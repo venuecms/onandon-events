@@ -256,19 +256,25 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* The page grain sits in a fixed pseudo-element rather than on `body`'s own
-   background so it does not scroll against the content, and so it cannot be
-   repainted on every scroll frame. `z-index: -1` puts it above the body
-   background but below every in-flow descendant, so the grain reads as the
-   paper the content is printed on rather than as a film over the text. */
+/* The grain over the whole site: everything on the page is printed, text and
+   photographs included. A fixed pseudo-element rather than a background on
+   `body` so it does not scroll against the content or repaint on every scroll
+   frame. On top of every layer, popovers and dialogs too, and out of the way of
+   every click. No blend mode, which would repaint the page beneath it. */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: 2147483647;
   pointer-events: none;
-  opacity: 0.45;
+  opacity: 0.25;
   @apply riso-grain;
+}
+
+@media print {
+  body::before {
+    display: none;
+  }
 }
 
 /* Square, like everything else with a straight edge. Not just a matching

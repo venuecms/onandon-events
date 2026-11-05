@@ -43,6 +43,7 @@ import {
   facetsState,
   hasActiveFilters,
   toEventFilters,
+  toggleTag,
 } from '#/lib/events/filter'
 import {
   forYouFilteredQuery,
@@ -262,12 +263,17 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   const { data } = useQuery(forYouQuery(viewerDid))
   const barData = useHydrated() ? data : undefined
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <EventFilters
         search={search}
         // The whole feed's size rather than the filtered one's: a filter that
         // matches nothing must not take the pickers away.
         facets={facetsState(barData?.feed.items.length)}
+        // The whole feed's, where the other pages look values up index-wide.
+        // Off the same hydration gate, so server and first client render agree.
+        feedOptions={
+          barData && { tag: barData.topics, artist: barData.artists }
+        }
         onApply={apply}
         onClear={clear}
       />
@@ -306,8 +312,8 @@ function SignedInColumns({
   // away, and the way out of it, with the cards it hid.
   const topics = {
     tags: data.topics,
-    activeTag: search.tag,
-    onSelect: (tag: string | undefined) => onApply({ tag }),
+    activeTags: search.tag ?? [],
+    onToggle: (tag: string) => onApply({ tag: toggleTag(search.tag, tag) }),
   }
   let feedColumn = <FeedColumnSkeleton />
   if (signedOut) {
@@ -323,7 +329,7 @@ function SignedInColumns({
     )
   }
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       {signedOut ? <SignedOutHero /> : null}
       {feed && !signedOut ? (
         <FeedPreamble
@@ -424,7 +430,7 @@ const EMPTY_DIDS: readonly string[] = []
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <SignedOutHero />
       <div className={LANDING_COLUMNS}>
         <PublicFeedColumn timeZone={timeZone} />

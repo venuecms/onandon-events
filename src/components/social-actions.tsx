@@ -1,12 +1,5 @@
 import { useState } from 'react'
-import {
-  Check,
-  Heart,
-  MessageCircle,
-  Repeat2,
-  Share2,
-  Star,
-} from 'lucide-react'
+import { Check, Heart, MessageCircle, Repeat2, Send, Star } from 'lucide-react'
 import { useSaveToggle } from '#/lib/curation/use-save-toggle'
 import { togglePostAction } from '#/lib/posts/functions'
 import { bskyPostUrl } from '#/lib/posts/types'
@@ -61,7 +54,9 @@ export function SocialActions({
   }
 
   return (
-    <div className="flex items-center gap-1.5">
+    // The negative margin takes back the buttons' hit-area padding, so the
+    // first and last icons sit on the card's content edges as in the frame.
+    <div className="-mx-1.5 flex items-center justify-between">
       {post ? (
         <ReactionButton
           icon={Heart}
@@ -127,7 +122,7 @@ export function SocialActions({
         {shared ? (
           <Check className="size-4" aria-hidden />
         ) : (
-          <Share2 className="size-4" aria-hidden />
+          <Send className="size-4" aria-hidden />
         )}
       </button>
     </div>

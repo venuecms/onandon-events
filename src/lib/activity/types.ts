@@ -50,17 +50,23 @@ export type ActivityPost = {
   replyCount?: number
 }
 
-// The only part of a resolved identity a card can use: it prints a name and
-// nothing else. ActorProfile also carries an avatar and a description, and a
-// page resolves up to ACTIVITY_LIMIT * CARD_NAME_SLOTS of them — shipping
-// those into the landing page's HTML would be bytes a viewer downloads and
-// never sees. Narrowed here rather than at the component, because the cost is
-// serialization, not rendering.
-export type ActivityActorName = Pick<ActorProfile, 'handle' | 'displayName'>
+// The only part of a resolved identity a card can use: a name and an avatar.
+// ActorProfile also carries a description, and a page resolves up to
+// ACTIVITY_LIMIT * CARD_NAME_SLOTS of them — shipping that into the landing
+// page's HTML would be bytes a viewer downloads and never sees. Narrowed here
+// rather than at the component, because the cost is serialization, not
+// rendering.
+export type ActivityActorProfile = Pick<
+  ActorProfile,
+  'handle' | 'displayName' | 'avatar'
+>
 
 // One person on a card. Null profile when the appview couldn't resolve the
 // DID — the phrase degrades to "Someone" rather than printing a DID.
-export type ActivityActor = { did: string; profile: ActivityActorName | null }
+export type ActivityActor = {
+  did: string
+  profile: ActivityActorProfile | null
+}
 
 // One kind's worth of people on a card: "Alice, Bob and Cara are going to:".
 // A card for an event three people are going to and one is interested in has

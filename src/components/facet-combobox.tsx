@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CheckIcon, ChevronsUpDownIcon, XIcon } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import {
@@ -15,6 +15,7 @@ import {
   PopoverTrigger,
 } from '#/components/ui/popover'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
+import { matchingFacetOptions, withSelectedOptions } from '#/lib/events/filter'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import { cn } from '#/lib/utils'
@@ -23,11 +24,14 @@ import type { FacetKind, FacetOption } from '#/lib/events/filter'
 // Searchable filter picker: facet values can number in the thousands, so the
 // list is never enumerated client-side. The server returns a bounded top-N
 // for what the user has typed (see fetchFacetOptions) and cmdk's own
-// filtering stays off — the query already did the narrowing.
+// filtering stays off — the query already did the narrowing. The exception is a
+// page that already holds its whole list (`options`), which narrows it here.
 export function FacetCombobox({
   facet,
   placeholder,
   value,
+  values,
+  options: ownOptions,
   label,
   onSelect,
 }: {
@@ -36,6 +40,11 @@ export function FacetCombobox({
   // Currently selected value (selection identity for the checkmark),
   // undefined when unset.
   value: string | undefined
+  // Set for a picker holding several values at once. It stays open between
+  // picks, and onSelect reports the value pressed for the caller to toggle.
+  values?: string[]
+  // The complete list of values, in place of the server lookup.
+  options?: string[]
   // Optional trigger text when it differs from the selected value (e.g. a
   // geolocation chip with no city value). A set label also means there is an
   // active state to clear.
@@ -47,17 +56,33 @@ export function FacetCombobox({
   const [query, setQuery] = useState('')
   const q = useDebouncedValue(query.trim(), 200)
 
+  const selected = values ?? (value === undefined ? [] : [value])
+
   const {
-    data: options = [],
+    data: fetched = [],
     isFetching,
     isError,
   } = useQuery({
     queryKey: ['facet-options', facet, q],
     queryFn: () => fetchFacetOptions({ data: { facet, q } }),
-    enabled: open,
+    enabled: open && !ownOptions,
     placeholderData: keepPreviousData,
     staleTime: PUBLIC_READ_STALE_TIME,
   })
+
+  const typed = query.trim()
+  const narrowed = useMemo(
+    () => ownOptions && matchingFacetOptions(ownOptions, typed),
+    [ownOptions, typed],
+  )
+  const matches = narrowed ?? fetched
+  const options =
+    values && !typed ? withSelectedOptions(matches, selected) : matches
+  const selectedKeys = new Set(selected.map((s) => s.toLowerCase()))
+  const summary =
+    selected.length > 1
+      ? `${selected[0]} +${selected.length - 1}`
+      : selected.at(0)
 
   return (
     <Popover
@@ -74,7 +99,7 @@ export function FacetCombobox({
           aria-expanded={open}
           className="w-full justify-between font-normal sm:w-44"
         >
-          <span className="truncate">{label ?? value ?? placeholder}</span>
+          <span className="truncate">{label ?? summary ?? placeholder}</span>
           <ChevronsUpDownIcon
             className="size-4 shrink-0 opacity-50"
             aria-hidden
@@ -104,12 +129,12 @@ export function FacetCombobox({
                 value={option.value}
                 onSelect={() => {
                   onSelect(option)
-                  setOpen(false)
+                  if (!values) setOpen(false)
                 }}
               >
                 <CheckIcon
                   className={cn(
-                    value?.toLowerCase() === option.value.toLowerCase()
+                    selectedKeys.has(option.value.toLowerCase())
                       ? 'opacity-100'
                       : 'opacity-0',
                   )}
@@ -123,7 +148,7 @@ export function FacetCombobox({
               strings, so the clear control must not share cmdk's value
               namespace, and it must never steal the default Enter highlight
               from a typed match. */}
-          {(value ?? label) ? (
+          {selected.length > 0 || label ? (
             <button
               type="button"
               className="text-muted-foreground hover:text-foreground flex w-full items-center gap-2 border-t px-3 py-2 text-sm"

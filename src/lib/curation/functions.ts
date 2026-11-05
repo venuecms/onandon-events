@@ -17,6 +17,7 @@ import { ensureFresh } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
+  loadArtistsInScope,
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadCardEventsInScope,
@@ -47,8 +48,9 @@ const FOLLOWED_VENUE_EVENT_CAP = 50
 // and a filter over a whole feed needs no more than this to be useful.
 const FILTERED_FEED_CAP = 200
 
-// How many tags the For You rail offers.
-const FEED_TOPIC_LIMIT = 12
+// A ceiling on the tags one payload carries, not a display size: the rail pages
+// through them with RAIL_TOPIC_PAGE, so every tag on the feed can be reached.
+const FEED_TOPIC_LIMIT = 1000
 
 export type SaveInput = { did: string; rkey: string; saved: boolean }
 export type FollowInput = { did: string; following: boolean }
@@ -273,6 +275,8 @@ export type ForYouPayload = {
   // Read for themselves, because `feed.items` stops at each venue's soonest
   // events. Empty signed out or if the read failed, which only hides the cloud.
   topics: string[]
+  // The feed's artists, for the bar's picker. Same scope and ceiling as topics.
+  artists: string[]
 }
 
 // The For You page needs the personal feed and the activity column from one
@@ -327,7 +331,11 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // Deduped because the two reads overlap by design — a saved event
       // published by a followed venue is in both — and composeFeed would
       // otherwise emit it as two feed cards.
-      const [byUri, byRepo, actorProfiles, postStats, modes, topics] =
+      const feedScope = {
+        dids: followedDids,
+        uris: [...savedCandidateUris(savedUris), ...friendUris],
+      }
+      const [byUri, byRepo, actorProfiles, postStats, modes, topics, artists] =
         await Promise.all([
           loadCardEventsByUris([
             ...entries.map((e) => e.uri),
@@ -352,13 +360,10 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
               }).catch(() => [])
             : [],
           session
-            ? loadTagsInScope(
-                {
-                  dids: followedDids,
-                  uris: [...savedCandidateUris(savedUris), ...friendUris],
-                },
-                FEED_TOPIC_LIMIT,
-              ).catch(() => [])
+            ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
+            : [],
+          session
+            ? loadArtistsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
             : [],
         ])
       const events = dedupeByUri([...byUri, ...byRepo])
@@ -385,6 +390,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       return {
         modes,
         topics,
+        artists,
         feed: {
           signedIn,
           did: session?.did,
@@ -421,6 +427,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       return {
         modes: [],
         topics: [],
+        artists: [],
         // friendsDegraded false, not true: the feed has nothing at all here,
         // and `degraded` is what the page renders for that — a narrowing note
         // under a "couldn't be loaded" panel would be reporting the smaller

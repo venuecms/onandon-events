@@ -8,6 +8,7 @@ import {
   startInstantMs,
 } from '#/lib/events/parse'
 import type { CardEvent } from '#/lib/events/types'
+import { tagKey } from '#/lib/onboarding/first-run'
 
 export type FeedReason = 'saved' | 'following' | 'friends'
 
@@ -43,6 +44,23 @@ export function savedCandidateUris(savedUris: Iterable<string>): string[] {
     }
   }
   return [...out]
+}
+
+// How many tags the For You rail shows, and how many more each "show more" adds.
+export const RAIL_TOPIC_PAGE = 100
+
+// The tags the rail draws: the first `count`, plus any active filter beyond them,
+// so the way out of a filter never hides behind "show more".
+export function visibleTopics(
+  tags: readonly string[],
+  count: number,
+  activeTags: readonly string[],
+): string[] {
+  const active = new Set(activeTags.map(tagKey))
+  return [
+    ...tags.slice(0, count),
+    ...tags.slice(count).filter((tag) => active.has(tagKey(tag))),
+  ]
 }
 
 // Your feed = events the viewer saved ∪ events from venues they follow ∪

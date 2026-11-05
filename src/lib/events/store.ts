@@ -45,6 +45,7 @@ import {
   pgLoadEventByUris,
   pgLoadCardEventsByDids,
   pgLoadCardEventsInScope,
+  pgLoadArtistsInScope,
   pgLoadTagsInScope,
   pgLoadFollowCandidates,
   pgLoadCardEventsByUris,
@@ -894,6 +895,15 @@ export async function loadCardEventsInScope(
     nowMs,
     servingCutoffMs(),
   )
+}
+
+// The artists across the whole For You feed. See pgLoadArtistsInScope.
+export async function loadArtistsInScope(
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+): Promise<string[]> {
+  const db = await requireDb()
+  return pgLoadArtistsInScope(db, scope, limit, servingCutoffMs())
 }
 
 // The tags across the whole For You feed. See pgLoadTagsInScope.

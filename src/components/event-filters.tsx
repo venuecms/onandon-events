@@ -10,7 +10,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '#/components/ui/select'
-import { effectiveRadiusKm, hasFilterParams } from '#/lib/events/filter'
+import {
+  effectiveRadiusKm,
+  hasFilterParams,
+  toggleTag,
+} from '#/lib/events/filter'
 import { cleanParam } from '#/lib/search'
 import type { FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
@@ -43,14 +47,19 @@ function PendingFacets() {
 // The cast is the honest type: Object.entries drops `undefined` from the
 // value type of optional properties, but toEventFilters writes every key
 // explicitly, so absent filters really do arrive as undefined at runtime.
+//
+// A list goes out as one entry per value, the repeated params a native submit
+// can write, which the router reads back as that list.
 function filterParamEntries(search: Filters): [string, string | number][] {
   const entries = Object.entries(search) as [
     string,
-    string | number | undefined,
+    string | number | string[] | undefined,
   ][]
-  return entries.filter((entry): entry is [string, string | number] => {
-    const [name, value] = entry
-    return name !== 'q' && value !== undefined
+  return entries.flatMap(([name, value]): [string, string | number][] => {
+    if (name === 'q' || value === undefined) return []
+    return Array.isArray(value)
+      ? value.map((item): [string, string] => [name, item])
+      : [[name, value]]
   })
 }
 
@@ -63,6 +72,7 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 export function EventFilters({
   search,
   facets,
+  feedOptions,
   onApply,
   onClear,
 }: {
@@ -70,6 +80,9 @@ export function EventFilters({
   // Whether to offer the facet pickers at all, and whether that is settled
   // yet — see FacetsState.
   facets: FacetsState
+  // What the pickers list when the page has its own scope (For You's whole
+  // feed). Absent, they look values up across the index.
+  feedOptions?: { tag: string[]; artist: string[] }
   onApply: (patch: Partial<Filters>) => void
   onClear: () => void
 }) {
@@ -158,7 +171,12 @@ export function EventFilters({
             rather than a list of param names, so a filter added later is
             carried through here without anyone having to remember. */}
         {filterParamEntries(search).map(([name, value]) => (
-          <input key={name} type="hidden" name={name} value={String(value)} />
+          <input
+            key={`${name}=${value}`}
+            type="hidden"
+            name={name}
+            value={String(value)}
+          />
         ))}
         {/* An empty index has nothing to pick from (mirrors the old selects,
             which hid themselves without options) — and until the first page
@@ -189,13 +207,20 @@ export function EventFilters({
             <FacetCombobox
               facet="tag"
               placeholder="Tag"
-              value={search.tag}
-              onSelect={(option) => onApply({ tag: option?.value })}
+              values={search.tag ?? []}
+              value={undefined}
+              options={feedOptions?.tag}
+              onSelect={(option) =>
+                onApply({
+                  tag: option ? toggleTag(search.tag, option.value) : undefined,
+                })
+              }
             />
             <FacetCombobox
               facet="artist"
               placeholder="Artist"
               value={search.artist}
+              options={feedOptions?.artist}
               onSelect={(option) => onApply({ artist: option?.value })}
             />
           </>

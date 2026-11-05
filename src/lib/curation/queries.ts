@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
+import { MAP_EVENTS_QUERY_PREFIX } from '#/lib/map/queries'
 import {
   DISCOVERY_QUERY_PREFIX,
   discoveryQuery,
@@ -161,6 +162,7 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
     ACTIVITY_QUERY_PREFIX,
     SAVED_QUERY_PREFIX,
     DISCOVERY_QUERY_PREFIX,
+    MAP_EVENTS_QUERY_PREFIX,
   ]) {
     void queryClient.cancelQueries({
       queryKey,
@@ -218,4 +220,10 @@ export function patchFollowedVenues(
   queryClient.setQueryData(discoveryQuery(viewerDid).queryKey, (prev) =>
     prev ? { ...prev, followedDids: next(prev.followedDids) } : prev,
   )
+  // Stale rather than patched: pins can't be derived from a follow list. The
+  // map shows the new set the next time it is opened.
+  void queryClient.invalidateQueries({
+    queryKey: MAP_EVENTS_QUERY_PREFIX,
+    refetchType: 'none',
+  })
 }

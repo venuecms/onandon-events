@@ -37,6 +37,7 @@ import {
   pgGetVenuePresence,
   pgGetVenuePresences,
   pgKnownRepos,
+  pgHasPlottableEvents,
   pgLoadMapEvents,
   pgRepoSweepCandidates,
   pgRepoSyncTimes,
@@ -795,15 +796,20 @@ export async function loadFeedPage(
   return pgLoadFeedPage(db, filters, opts, nowMs, servingCutoffMs())
 }
 
-// The map's read: the capped plottable slice in feed order, plus the counts
-// over the whole match set.
+// The map's read: the plottable events in feed order, plus the counts over the
+// whole match set. `dids` limits it to those repos.
 export async function loadMapEvents(
   filters: EventFilters,
-  cap: number,
   nowMs: number,
+  dids?: string[],
 ): Promise<MapEventsRead> {
   const db = await requireDb()
-  return pgLoadMapEvents(db, filters, cap, nowMs, servingCutoffMs())
+  return pgLoadMapEvents(db, filters, nowMs, servingCutoffMs(), dids)
+}
+
+export async function hasPlottableEvents(dids: string[]): Promise<boolean> {
+  const db = await requireDb()
+  return pgHasPlottableEvents(db, dids, servingCutoffMs())
 }
 
 // Point lookup: the first URI with a stored event wins. Callers pass one

@@ -1,16 +1,28 @@
-import type { MapEventsPayload } from './points'
+import type { MapEventsData, MapEventsPayload } from './points'
 
 // What the map can say about itself. Most calendar records carry no
 // coordinates at all, so a map showing far fewer events than the feed is the
 // normal case rather than a fault — this sentence is what stops it reading as
-// one, and it distinguishes "nothing to plot" from "plotted a capped slice".
+// one.
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 
+// The first line of the page's counts: which events the map is drawing from.
+export function mapScopeNote(
+  payload: Pick<MapEventsPayload, 'scope' | 'total' | 'matched'>,
+  filtered: boolean,
+): string {
+  const { scope, total, matched } = payload
+  const matches = filtered ? ` ${matched} match these filters.` : ''
+  return scope === 'followed'
+    ? `Events from venues you follow.${matches}`
+    : `${total} events aggregated from the open social web.${matches}`
+}
+
 export function mapCoverageNote(
-  payload: Pick<MapEventsPayload, 'matched' | 'plottable' | 'plotted'>,
+  payload: Pick<MapEventsData, 'matched' | 'plottable' | 'plotted'>,
   // Whether any filter is narrowing the set. Every sentence below reads
   // differently without one: "3 of 48 matching events" on an unfiltered map
   // invites the question "matching what?", and an empty index blames the
@@ -34,12 +46,6 @@ export function mapCoverageNote(
     return matched === 1
       ? `${theOne} publishes no map coordinates.`
       : `None of the ${subject(matched)} publish map coordinates.`
-  }
-  if (plotted < plottable) {
-    // subject(), not a bare count: `plottable` is how many of the *matching*
-    // events are geocoded, so under a filter a plain "1200 events" reads as
-    // an index-wide figure.
-    return `Showing the ${plotted} soonest of ${subject(plottable)} with map coordinates.`
   }
   if (plottable === matched) {
     return matched === 1

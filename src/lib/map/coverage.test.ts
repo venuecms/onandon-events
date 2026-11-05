@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapCoverageNote } from './coverage'
+import { mapCoverageNote, mapScopeNote } from './coverage'
 
 describe('mapCoverageNote', () => {
   it('blames the filters only when there are filters', () => {
@@ -17,17 +17,6 @@ describe('mapCoverageNote', () => {
     expect(
       mapCoverageNote({ matched: 48, plottable: 0, plotted: 0 }, true),
     ).toBe('None of the 48 matching events publish map coordinates.')
-  })
-
-  it('discloses the cap when the map is truncated', () => {
-    expect(
-      mapCoverageNote({ matched: 3000, plottable: 1200, plotted: 500 }, true),
-    ).toBe(
-      'Showing the 500 soonest of 1200 matching events with map coordinates.',
-    )
-    expect(
-      mapCoverageNote({ matched: 3000, plottable: 1200, plotted: 500 }, false),
-    ).toBe('Showing the 500 soonest of 1200 events with map coordinates.')
   })
 
   it('reports full coverage without a confusing ratio', () => {
@@ -66,5 +55,25 @@ describe('mapCoverageNote', () => {
     expect(
       mapCoverageNote({ matched: 1, plottable: 1, plotted: 1 }, true),
     ).toBe('The one matching event is on the map.')
+  })
+})
+
+describe('mapScopeNote', () => {
+  it('says the followed map is the viewer\u2019s own', () => {
+    expect(
+      mapScopeNote({ scope: 'followed', total: 900, matched: 12 }, false),
+    ).toBe('Events from venues you follow.')
+    expect(
+      mapScopeNote({ scope: 'followed', total: 900, matched: 3 }, true),
+    ).toBe('Events from venues you follow. 3 match these filters.')
+  })
+
+  it('gives the index size on the public map', () => {
+    expect(mapScopeNote({ scope: 'all', total: 900, matched: 3 }, true)).toBe(
+      '900 events aggregated from the open social web. 3 match these filters.',
+    )
+    expect(
+      mapScopeNote({ scope: 'needs-location', total: 900, matched: 0 }, false),
+    ).toBe('900 events aggregated from the open social web.')
   })
 })

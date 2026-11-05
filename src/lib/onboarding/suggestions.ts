@@ -1,8 +1,6 @@
-import { presenceFromRecord } from '#/lib/venues/profile'
-
 // The discovery rail's Follow Suggestions (VEN-1032): accounts holding a venue
-// sidecar, nearest first, never one the viewer follows. With no region for the
-// viewer it is a varied set of the same accounts.
+// sidecar (com.venuecms.event.extras), nearest first, never one the viewer
+// follows. With no region for the viewer it is a varied set of the same accounts.
 
 // Enough rows to be a choice, few enough that the rail does not outrun the
 // panel beside it. The frames draw six.
@@ -18,7 +16,7 @@ export const SUGGESTION_POOL = 24
 export const FOLLOW_CANDIDATE_CAP = 500
 
 /**
- * One claimed venue as the store knows it. `km` is the distance from the viewer's
+ * One venue account as the store knows it. `km` is the distance from the viewer's
  * region to its nearest event, null with no region or no located event.
  */
 export type FollowCandidate = {
@@ -44,25 +42,6 @@ export type FollowSuggestionsPayload = {
   signedIn: boolean
   suggestions: FollowSuggestion[]
   degraded: boolean
-}
-
-// The same parse the follow gate applies, so a mirrored record that fails to
-// parse counts as no sidecar here too.
-export function toFollowCandidates(
-  rows: {
-    did: string
-    record: string
-    km: number | null
-    city: string | null
-  }[],
-): FollowCandidate[] {
-  return rows.flatMap(({ did, record, km, city }) => {
-    try {
-      return presenceFromRecord(JSON.parse(record)) ? [{ did, km, city }] : []
-    } catch {
-      return []
-    }
-  })
 }
 
 // FNV-1a. Only has to scatter DIDs evenly and give the same answer every time.

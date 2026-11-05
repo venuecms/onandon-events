@@ -3,6 +3,7 @@ import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
 import { MAP_EVENTS_QUERY_PREFIX } from '#/lib/map/queries'
 import {
   DISCOVERY_QUERY_PREFIX,
+  FOLLOW_SUGGESTIONS_QUERY_PREFIX,
   discoveryQuery,
 } from '#/lib/onboarding/queries'
 import { fetchForYou, fetchForYouFiltered, fetchSaved } from './functions'
@@ -194,6 +195,7 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
     ACTIVITY_QUERY_PREFIX,
     SAVED_QUERY_PREFIX,
     DISCOVERY_QUERY_PREFIX,
+    FOLLOW_SUGGESTIONS_QUERY_PREFIX,
     MAP_EVENTS_QUERY_PREFIX,
   ]) {
     void queryClient.cancelQueries({
@@ -264,5 +266,14 @@ export function patchFollowedVenues(
   void queryClient.invalidateQueries({
     queryKey: MAP_EVENTS_QUERY_PREFIX,
     refetchType: 'none',
+  })
+  // An unfollow re-reads the suggestions now, because the server left that
+  // account out of the list the rail holds and no patch can put it back. A follow
+  // only marks them stale: the rail already filters a followed account out, and a
+  // re-read would drop the row whose pill was just used, which has to stay so the
+  // follow can be undone. Disabled entries (below xl) are not refetched.
+  void queryClient.invalidateQueries({
+    queryKey: FOLLOW_SUGGESTIONS_QUERY_PREFIX,
+    refetchType: following ? 'none' : 'active',
   })
 }

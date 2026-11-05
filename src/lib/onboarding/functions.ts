@@ -21,11 +21,7 @@ import {
   toDiscoveryPrefs,
   writeDiscoveryPrefs,
 } from './prefs'
-import {
-  FOLLOW_CANDIDATE_CAP,
-  rankFollowCandidates,
-  toFollowCandidates,
-} from './suggestions'
+import { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } from './suggestions'
 import type { FacetOption } from '#/lib/events/filter'
 import type { LeanEvent } from '#/lib/events/types'
 import type { ResolvedStarterPack, StarterPackVenue } from './packs'
@@ -168,8 +164,8 @@ function toFollowSuggestionsInput(input: unknown): {
 
 // How the rail's Follow Suggestions are chosen lives in ./suggestions. The ranked
 // list is public, so it is shared across viewers; who it is filtered for stays
-// out of the cache. A claim must exist for a row to appear, and a followed
-// account never takes one of the rows.
+// out of the cache. The account must hold a venue sidecar for a row to appear,
+// and a followed account never takes one of the rows.
 export const fetchFollowSuggestions = createServerFn({ method: 'GET' })
   .validator(toFollowSuggestionsInput)
   .handler(async ({ data }): Promise<FollowSuggestionsPayload> => {
@@ -195,10 +191,7 @@ export const fetchFollowSuggestions = createServerFn({ method: 'GET' })
         type: 'followCandidates',
         params: [near],
         keep: (found) => found.length > 0,
-        fetch: async () =>
-          toFollowCandidates(
-            await loadFollowCandidateRows(near, FOLLOW_CANDIDATE_CAP),
-          ),
+        fetch: () => loadFollowCandidateRows(near, FOLLOW_CANDIDATE_CAP),
       })
       const ranked = rankFollowCandidates(
         candidates,

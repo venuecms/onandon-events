@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  LoaderCircleIcon,
-  LocateFixedIcon,
-  SearchIcon,
-  XIcon,
-} from 'lucide-react'
+import { SearchIcon, XIcon } from 'lucide-react'
 import { FacetCombobox } from '#/components/facet-combobox'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
@@ -15,27 +10,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from '#/components/ui/select'
-import {
-  effectiveRadiusKm,
-  geoFilterPatch,
-  hasFilterParams,
-} from '#/lib/events/filter'
+import { effectiveRadiusKm, hasFilterParams } from '#/lib/events/filter'
 import { cleanParam } from '#/lib/search'
-import { useLocateMe } from '#/lib/use-locate-me'
 import type { FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
 const RADIUS_OPTIONS = [10, 25, 50, 100, 250]
 
-// The pickers' silhouette, at their own widths (FacetCombobox's trigger is
-// `w-full sm:w-44`, the mode select the same) so the row wraps exactly as it
-// will once they are real. Decoration: the page's own skeleton does the
+// The pickers' silhouette, at their own width (FacetCombobox's trigger is
+// `w-full sm:w-44`) so the row wraps exactly as it will once they are real. Decoration: the page's own skeleton does the
 // announcing, and a reader gains nothing from being told a filter bar is on
 // its way.
 function PendingFacets() {
   return (
     <>
-      {[0, 1, 2, 3].map((i) => (
+      {[0, 1].map((i) => (
         <div
           key={i}
           aria-hidden
@@ -67,19 +56,17 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 
 // The one filter layer, shared by the event list and the map so the two can
 // never drift in what they offer or how they normalize it. The component owns
-// only transient input state (the search box, an in-flight geolocation
-// request); the filters themselves live in the URL, and the route hands down
-// `onApply`/`onClear` bound to its own navigate.
+// only the search box's transient state; the filters themselves live in the
+// URL, and the route hands down `onApply`/`onClear` bound to its own navigate.
+// Where to search is the header's CityFilter; this bar only narrows the radius
+// around what that picked.
 export function EventFilters({
   search,
-  modes,
   facets,
   onApply,
   onClear,
 }: {
   search: Filters
-  // Options for the mode picker, from the current match set.
-  modes: string[]
   // Whether to offer the facet pickers at all, and whether that is settled
   // yet — see FacetsState.
   facets: FacetsState
@@ -87,9 +74,6 @@ export function EventFilters({
   onClear: () => void
 }) {
   const [query, setQuery] = useState(search.q ?? '')
-  const { locateMe, locating, geoError, cancelLocate } = useLocateMe((coords) =>
-    onApply(geoFilterPatch(coords.latitude, coords.longitude)),
-  )
 
   const geoActive = search.lat !== undefined && search.lng !== undefined
   // The radius the feed actually applied, not the raw param — see
@@ -136,14 +120,7 @@ export function EventFilters({
     }
   }, [search.q])
 
-  // The header's city filter changed the location while the permission prompt
-  // was open: a late grant must not overwrite that choice.
-  useEffect(() => {
-    cancelLocate()
-  }, [search.lat, search.lng, search.city, cancelLocate])
-
   function clearGeo() {
-    cancelLocate()
     onApply({
       lat: undefined,
       lng: undefined,
@@ -186,15 +163,7 @@ export function EventFilters({
         <Button type="submit">Search</Button>
       </form>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={locateMe} disabled={locating}>
-          {locating ? (
-            <LoaderCircleIcon className="size-4 animate-spin" aria-hidden />
-          ) : (
-            <LocateFixedIcon className="size-4" aria-hidden />
-          )}
-          Events Near Me
-        </Button>
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {/* An empty index has nothing to pick from (mirrors the old selects,
             which hid themselves without options) — and until the first page
             says which it is, the row holds their shape so the feed under it
@@ -222,12 +191,6 @@ export function EventFilters({
               </Select>
             ) : null}
             <FacetCombobox
-              facet="location"
-              placeholder="Location"
-              value={search.location}
-              onSelect={(option) => onApply({ location: option?.value })}
-            />
-            <FacetCombobox
               facet="tag"
               placeholder="Tag"
               value={search.tag}
@@ -239,32 +202,6 @@ export function EventFilters({
               value={search.artist}
               onSelect={(option) => onApply({ artist: option?.value })}
             />
-            {/* Also rendered while a mode param is active with no matching
-                options, so the filter stays clearable from its own control. */}
-            {modes.length > 0 || search.mode ? (
-              <Select
-                value={search.mode ?? 'all'}
-                onValueChange={(v) =>
-                  onApply({ mode: v === 'all' ? undefined : v })
-                }
-              >
-                <SelectTrigger className="w-full sm:w-44">
-                  {/* Explicit children keep the label visible during SSR;
-                      Radix only resolves item text after hydration. */}
-                  <SelectValue placeholder="Mode">
-                    {search.mode ?? 'Mode'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Mode</SelectItem>
-                  {modes.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
           </>
         ) : null}
         {hasFilterParams(search) ? (
@@ -277,7 +214,6 @@ export function EventFilters({
               // schedule a patch that merges `q` back into the filters we are
               // dropping.
               setQuery('')
-              cancelLocate()
               lastAppliedQ.current = undefined
               onClear()
             }}
@@ -305,11 +241,6 @@ export function EventFilters({
             <XIcon className="size-3" aria-hidden />
             Clear location
           </button>
-        </p>
-      ) : null}
-      {geoError ? (
-        <p className="text-sm text-destructive" role="alert">
-          {geoError}
         </p>
       ) : null}
     </>

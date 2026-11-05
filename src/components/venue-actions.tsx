@@ -92,6 +92,35 @@ export function FollowVenueControl({
   )
 }
 
+// The write behind every in-feed follow control: see FollowPill for why state
+// moves only once the server has confirmed.
+function useFollowToggle(
+  did: string,
+  following: boolean,
+  onFollowingChange: (did: string, following: boolean) => void,
+) {
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function toggle() {
+    setPending(true)
+    setFailed(false)
+    try {
+      const result = await submitFollow({
+        data: { did, following: !following },
+      })
+      onFollowingChange(did, result.following)
+      track('venue follow toggled', { did, following: result.following })
+    } catch {
+      setFailed(true)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return { pending, failed, toggle }
+}
+
 /**
  * The card-sized follow toggle (VEN-1032): the `FOLLOW` pill the Riso-Style
  * frames put on an event card's venue line, beside the venue name and its
@@ -149,24 +178,11 @@ export function FollowPill({
   onFollowingChange: (did: string, following: boolean) => void
   className?: string
 }) {
-  const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
-
-  async function toggle() {
-    setPending(true)
-    setFailed(false)
-    try {
-      const result = await submitFollow({
-        data: { did, following: !following },
-      })
-      onFollowingChange(did, result.following)
-      track('venue follow toggled', { did, following: result.following })
-    } catch {
-      setFailed(true)
-    } finally {
-      setPending(false)
-    }
-  }
+  const { pending, failed, toggle } = useFollowToggle(
+    did,
+    following,
+    onFollowingChange,
+  )
 
   return (
     <button
@@ -210,6 +226,49 @@ export function FollowPill({
     >
       {following ? 'Following' : 'Follow'}
     </button>
+  )
+}
+
+// The discovery rail's follow control: the same write as FollowPill, at the size
+// the Follow Suggestions frame draws it, where there is room for a real button.
+// `aria-disabled` rather than `disabled` for the reason FollowPill gives.
+export function FollowButton({
+  did,
+  subject,
+  following,
+  onFollowingChange,
+}: {
+  did: string
+  subject: string
+  following: boolean
+  onFollowingChange: (did: string, following: boolean) => void
+}) {
+  const { pending, failed, toggle } = useFollowToggle(
+    did,
+    following,
+    onFollowingChange,
+  )
+
+  return (
+    <Button
+      variant={following ? 'default' : 'outline'}
+      className={cn(
+        'rounded-none border border-foreground text-base font-bold shadow-none aria-disabled:opacity-50',
+        !following && 'bg-transparent',
+      )}
+      aria-pressed={following}
+      aria-label={`${following ? 'Unfollow' : 'Follow'} ${subject}`}
+      aria-disabled={pending}
+      onClick={() => {
+        if (pending) return
+        void toggle()
+      }}
+      title={
+        failed ? 'Could not update your followed venues. Try again.' : undefined
+      }
+    >
+      {following ? 'Following' : 'Follow'}
+    </Button>
   )
 }
 

@@ -227,11 +227,27 @@ export function FeedSkeleton() {
 export function ForYouSkeleton() {
   return (
     <Placeholder label="your feed" className={LANDING_COLUMNS}>
-      <div className="flex flex-col gap-8">
-        <Bar className="mt-2 h-4 w-72" />
-        <Section count={6} gridClassName={LANDING_FEED_GRID} />
-      </div>
+      <FeedColumnBars />
     </Placeholder>
+  )
+}
+
+// The feed column alone, for a filtered read landing beside columns that are
+// already painted.
+export function FeedColumnSkeleton() {
+  return (
+    <Placeholder label="your feed">
+      <FeedColumnBars />
+    </Placeholder>
+  )
+}
+
+function FeedColumnBars() {
+  return (
+    <div className="flex flex-col gap-8">
+      <Bar className="mt-2 h-4 w-72" />
+      <Section count={6} gridClassName={LANDING_FEED_GRID} />
+    </div>
   )
 }
 

@@ -885,6 +885,42 @@ export async function pgLoadCardEventsByDids(
   return rowEvents(rows)
 }
 
+// The For You feed under a filter: the same filter clauses as the public feed,
+// narrowed to what the viewer's feed can hold (repos they follow, plus the
+// events they saved or friends are at). Not pgLoadCardEventsByDids with the
+// filter added, whose per-repo cap would leave a search unable to find anything
+// past a venue's soonest few; this caps the matches as a whole instead.
+export async function pgLoadCardEventsInScope(
+  db: DbConn,
+  filters: EventFilters,
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+  nowMs: number,
+  cutoffMs: number,
+): Promise<CardEvent[]> {
+  const dids = cleanDids(scope.dids)
+  const uris = [...new Set(scope.uris)].filter((u) => !hasNul(u))
+  if (!dids.length && !uris.length) return []
+  const sql: SqlParams = { params: [] }
+  const clauses = [...filterClauses(filters, sql), horizonClause(sql, cutoffMs)]
+  const didsParam = push(sql, dids)
+  const urisParam = push(sql, uris)
+  clauses.push(
+    `(e.did = any(${didsParam}::text[]) or e.uri = any(${urisParam}::text[]))`,
+  )
+  const now = push(sql, new Date(nowMs).toISOString())
+  const limitParam = push(sql, limit)
+  const { rows } = await db.query<EventQueryRow>(
+    `select ${CARD_SELECT}
+     from events e ${EXTRAS_JOIN}
+     ${whereSql(clauses)}
+     order by ${feedOrderSql(now)}
+     limit ${limitParam}`,
+    sql.params,
+  )
+  return rowEvents(rows)
+}
+
 export async function pgDidsWithEvents(
   db: DbConn,
   dids: string[],

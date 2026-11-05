@@ -1,89 +1,135 @@
 import { describe, expect, it } from 'vitest'
-import { followSuggestions, suggestionLabel } from './suggestions'
-import type { ResolvedStarterPack } from './packs'
+import {
+  MAX_SUGGESTIONS,
+  rankFollowCandidates,
+  suggestionLabel,
+  toFollowCandidates,
+  visibleSuggestions,
+} from './suggestions'
+import type { FollowCandidate, FollowSuggestion } from './suggestions'
 
-function pack(slug: string, dids: string[]): ResolvedStarterPack {
-  return {
-    slug,
-    title: slug,
-    description: slug,
-    venues: dids.map((did, i) => ({
-      did,
-      label: did.toUpperCase(),
-      // Descending, the way resolvePacks ranks them.
-      eventCount: dids.length - i,
-      claimed: false,
-    })),
-  }
+function candidate(did: string, km: number | null = null): FollowCandidate {
+  return { did, km, city: null }
 }
 
-describe('followSuggestions', () => {
-  it('interleaves the packs instead of draining the first', () => {
-    // The packs are ordered most-active first, so concatenating them fills
-    // every row from one theme — which is the thing this is for.
-    const suggestions = followSuggestions(
-      [pack('active', ['a1', 'a2', 'a3']), pack('music', ['m1', 'm2', 'm3'])],
-      [],
-      4,
-    )
-    expect(suggestions.map((s) => s.did)).toEqual(['a1', 'm1', 'a2', 'm2'])
+function row(did: string): FollowSuggestion {
+  return { did, label: did, avatar: null, city: null }
+}
+
+const dids = (list: { did: string }[]) => list.map((item) => item.did)
+
+const MANY = Array.from({ length: 40 }, (_, i) => candidate(`did:plc:v${i}`))
+
+describe('toFollowCandidates', () => {
+  const stored = (did: string, record: string) => ({
+    did,
+    record,
+    km: 1,
+    city: 'Oslo',
   })
 
-  it('drops venues the viewer already follows', () => {
-    const suggestions = followSuggestions(
-      [pack('active', ['a1', 'a2']), pack('music', ['m1'])],
-      ['a1'],
-    )
-    expect(suggestions.map((s) => s.did)).toEqual(['m1', 'a2'])
+  it('keeps a record the follow gate would accept', () => {
+    expect(toFollowCandidates([stored('a', '{"name":"Fylkingen"}')])).toEqual([
+      { did: 'a', km: 1, city: 'Oslo' },
+    ])
   })
 
-  it('shows a venue once however many packs it is in', () => {
-    // The packs overlap by construction: the busiest publishers also
-    // dominate the themed ones.
-    const suggestions = followSuggestions(
-      [pack('active', ['shared']), pack('music', ['shared', 'm2'])],
-      [],
-    )
-    expect(suggestions.map((s) => s.did)).toEqual(['shared', 'm2'])
-  })
-
-  it('stops at the limit, and copes with ragged and empty packs', () => {
+  it('counts a record that fails to parse as no sidecar', () => {
     expect(
-      followSuggestions([pack('a', ['x', 'y', 'z'])], [], 2).map((s) => s.did),
-    ).toEqual(['x', 'y'])
-    expect(
-      followSuggestions(
-        [pack('empty', []), pack('one', ['o1']), pack('two', ['t1', 't2'])],
-        [],
-      ).map((s) => s.did),
-    ).toEqual(['o1', 't1', 't2'])
-    expect(followSuggestions([], [])).toEqual([])
-    // Math.max() of an empty spread is -Infinity; the loop must not be
-    // handed that as its bound.
-    expect(followSuggestions([pack('empty', [])], [])).toEqual([])
+      toFollowCandidates([
+        stored('empty', '{"createdAt":"2026-01-01"}'),
+        stored('broken', '{not json'),
+      ]),
+    ).toEqual([])
+  })
+})
+
+describe('rankFollowCandidates', () => {
+  it('puts the nearest first', () => {
+    const ranked = rankFollowCandidates(
+      [candidate('far', 900), candidate('near', 2), candidate('mid', 40)],
+      [],
+      'viewer',
+    )
+    expect(dids(ranked)).toEqual(['near', 'mid', 'far'])
   })
 
-  it('carries the label and count through', () => {
-    const [first] = followSuggestions([pack('a', ['x'])], [])
-    expect(first).toEqual({
-      did: 'x',
-      label: 'X',
-      eventCount: 1,
-      claimed: false,
-    })
+  it('ranks unmeasured venues after every measured one', () => {
+    const ranked = rankFollowCandidates(
+      [candidate('unlocated'), candidate('far', 9000)],
+      [],
+      'viewer',
+    )
+    expect(dids(ranked)).toEqual(['far', 'unlocated'])
+  })
+
+  it('removes followed accounts before the limit, so they cost no row', () => {
+    // The nearest are all followed: the rail still fills from the next ones.
+    const ranked = rankFollowCandidates(
+      [
+        candidate('a', 1),
+        candidate('b', 2),
+        candidate('c', 3),
+        candidate('d', 4),
+      ],
+      ['a', 'b'],
+      'viewer',
+      2,
+    )
+    expect(dids(ranked)).toEqual(['c', 'd'])
+  })
+
+  it('gives the same order for the same viewer, whatever the input order', () => {
+    const once = rankFollowCandidates(MANY, [], 'did:plc:viewer')
+    const again = rankFollowCandidates(
+      [...MANY].reverse(),
+      [],
+      'did:plc:viewer',
+    )
+    expect(dids(again)).toEqual(dids(once))
+  })
+
+  it('varies with no region, instead of everyone getting the same accounts', () => {
+    const inputOrder = dids(MANY).slice(0, MAX_SUGGESTIONS)
+    const first = dids(rankFollowCandidates(MANY, [], 'did:plc:one', 6))
+    const second = dids(rankFollowCandidates(MANY, [], 'did:plc:two', 6))
+    expect(first).not.toEqual(inputOrder)
+    expect(first).not.toEqual(second)
+  })
+})
+
+describe('visibleSuggestions', () => {
+  const pool = ['a', 'b', 'c', 'd'].map(row)
+  const none = new Set<string>()
+
+  it('backfills when a card follows a venue in the rail', () => {
+    expect(dids(visibleSuggestions(pool, new Set(['a']), none, 3))).toEqual([
+      'b',
+      'c',
+      'd',
+    ])
+  })
+
+  it('keeps a row in place after its own pill follows it', () => {
+    const kept = new Set(['a'])
+    expect(dids(visibleSuggestions(pool, kept, kept, 3))).toEqual([
+      'a',
+      'b',
+      'c',
+    ])
+  })
+
+  it('stops at the six rows the frames draw', () => {
+    const many = Array.from({ length: 24 }, (_, i) => row(`d${i}`))
+    expect(visibleSuggestions(many, none, none)).toHaveLength(MAX_SUGGESTIONS)
   })
 })
 
 describe('suggestionLabel', () => {
-  it('uses the resolved name when there is one', () => {
-    expect(
-      suggestionLabel({
-        did: 'did:plc:abc',
-        label: 'Fylkingen',
-        eventCount: 1,
-        claimed: true,
-      }),
-    ).toBe('Fylkingen')
+  it('prefers the resolved name', () => {
+    expect(suggestionLabel({ ...row('did:plc:x'), label: 'Fylkingen' })).toBe(
+      'Fylkingen',
+    )
   })
 
   it('falls back to the tail of the DID, not the whole thing', () => {
@@ -91,10 +137,8 @@ describe('suggestionLabel', () => {
     // tells two unnamed publishers apart.
     expect(
       suggestionLabel({
-        did: 'did:plc:abcdefghijklmnopqrstuvwx',
+        ...row('did:plc:abcdefghijklmnopqrstuvwx'),
         label: null,
-        eventCount: 1,
-        claimed: false,
       }),
     ).toBe('…stuvwx')
   })

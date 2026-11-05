@@ -151,10 +151,17 @@ describe('the Riso-Style theme', () => {
 
 describe('the type scale', () => {
   // The four type steps are bound variables on the design node, so unlike
-  // the colours they are exact rather than measured. These assert the two
-  // that needed tokens of their own — the other two land on Tailwind's
-  // stock `text-2xl`/`text-base` and are checked at their call sites.
+  // the colours they are exact rather than measured. These assert the three
+  // that needed tokens of their own — the other lands on Tailwind's stock
+  // `text-base` and is checked at its call sites.
   const css = stylesSource()
+
+  it('sets text-lg at the design 24px at 100%, not at Tailwind 18px', () => {
+    expect(css.match(/--text-lg:\s*([^;]+);/)?.[1]?.trim()).toBe('24px')
+    expect(css.match(/--text-lg--line-height:\s*([^;]+);/)?.[1]?.trim()).toBe(
+      '1',
+    )
+  })
 
   it('sets the hero at the design 40/48, not at a Tailwind step', () => {
     expect(css.match(/--text-hero:\s*([^;]+);/)?.[1]?.trim()).toBe('40px')
@@ -189,7 +196,7 @@ describe('the type scale', () => {
     ).replace(/\/\*[\s\S]*?\*\//g, '')
     expect(src).not.toMatch(/text-[45]xl/)
     expect(src).toContain('COLUMN_TITLE')
-    expect(COLUMN_TITLE).toMatch(/text-2xl/)
+    expect(COLUMN_TITLE).toMatch(/text-lg/)
   })
 })
 

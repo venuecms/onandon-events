@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { fetchMapEvents } from './functions'
 import type { EventFilters } from '#/lib/events/types'
 
@@ -9,6 +10,6 @@ export function mapEventsQuery(filters: EventFilters) {
   return queryOptions({
     queryKey: ['map-events', filters],
     queryFn: () => fetchMapEvents({ data: filters }),
-    staleTime: 30_000,
+    staleTime: PUBLIC_READ_STALE_TIME,
   })
 }

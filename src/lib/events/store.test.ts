@@ -130,8 +130,8 @@ describe('extras sidecar merge', () => {
     // haystack a venue cannot find its own events by name.
     await store.upsertEvent(makeEvent())
     await store.upsertExtras(EVENT_TARGET, { artists: [], venueName: 'FRIM' })
-    const found = await store.searchEvents({ q: 'frim' })
-    expect(found.map((e) => e.uri)).toEqual([EVENT_URI])
+    const found = await store.loadFeedPage({ q: 'frim' }, {}, NOW)
+    expect(found.events.map((e) => e.uri)).toEqual([EVENT_URI])
   })
 
   it('deleting the event clears stashed extras', async () => {
@@ -307,10 +307,16 @@ describe('per-did event lookup', () => {
     await store.upsertExtras(EVENT_TARGET, {
       artists: [{ name: 'Kali Malone', order: 0 }],
     })
-    const events = await store.loadEventsByDid('did:plc:test')
+    const events = await store.loadCardEventsByDids(
+      ['did:plc:test'],
+      10,
+      Date.now(),
+    )
     expect(events.map((e) => e.uri)).toEqual([EVENT_URI])
     expect(events[0].artists).toEqual([{ name: 'Kali Malone', order: 0 }])
-    expect(await store.loadEventsByDid('did:plc:nobody')).toEqual([])
+    expect(
+      await store.loadCardEventsByDids(['did:plc:nobody'], 10, Date.now()),
+    ).toEqual([])
   })
 
   it('didsWithEvents answers existence for the asked set only', async () => {
@@ -371,8 +377,9 @@ describe('upsertEvents', () => {
       'Second',
     ])
     await store.upsertEvents([makeEvent({ tags: ['ambient'] })])
-    expect(await store.loadEventsByTag('techno')).toHaveLength(0)
-    expect((await store.loadEventsByTag('ambient')).map((e) => e.uri)).toEqual([
+    const byTag = (tag: string) => store.loadFeedPage({ tag }, {}, NOW)
+    expect((await byTag('techno')).events).toHaveLength(0)
+    expect((await byTag('ambient')).events.map((e) => e.uri)).toEqual([
       EVENT_URI,
     ])
   })
@@ -410,34 +417,12 @@ describe('repo state cache', () => {
   })
 })
 
-describe('searchEvents dispatch', () => {
-  it('routes q to text search, tag to the tag read, and nothing to everything', async () => {
-    await store.upsertEvents([
-      makeEvent({ name: 'Ambient Night', tags: ['ambient'] }),
-      makeEvent({
-        uri: 'at://did:plc:test/community.lexicon.calendar.event/rk2',
-        rkey: 'rk2',
-        name: 'Techno Night',
-        tags: ['techno'],
-      }),
-    ])
-    expect(
-      (await store.searchEvents({ q: 'ambi' })).map((e) => e.name),
-    ).toEqual(['Ambient Night'])
-    expect(
-      (await store.searchEvents({ tag: 'techno' })).map((e) => e.name),
-    ).toEqual(['Techno Night'])
-    expect(await store.searchEvents({})).toHaveLength(2)
-    // 'all' is the pickers' clear-the-filter sentinel, not a tag.
-    expect(await store.searchEvents({ tag: 'all' })).toHaveLength(2)
-  })
-
-  it('finds a description-only match — one haystack on both sides now', async () => {
+describe('text search', () => {
+  it('finds a description-only match', async () => {
     await store.upsertEvent(
       makeEvent({ name: 'Untitled', description: 'A night of gamelan music' }),
     )
-    expect(
-      (await store.searchEvents({ q: 'gamel' })).map((e) => e.uri),
-    ).toEqual([EVENT_URI])
+    const found = await store.loadFeedPage({ q: 'gamel' }, {}, NOW)
+    expect(found.events.map((e) => e.uri)).toEqual([EVENT_URI])
   })
 })

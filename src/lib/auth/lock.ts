@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { requestLocalLock } from '@atproto/oauth-client-node'
 import type { RuntimeLock } from '@atproto/oauth-client-node'
 import { getAuthRedisClient } from '#/lib/auth/redis'
+import { environmentKey } from '#/lib/redis'
 
 const LOCK_TTL_MS = 30_000
 const ACQUIRE_TIMEOUT_MS = 10_000
@@ -46,7 +47,7 @@ export function createDistributedLock(
       const client = await getClient().catch(() => null)
       if (!client) return fn()
 
-      const key = `auth:lock:${name}`
+      const key = environmentKey(`auth:lock:${name}`)
       const token = randomBytes(16).toString('hex')
       const deadline = now() + ACQUIRE_TIMEOUT_MS
       let acquired = false

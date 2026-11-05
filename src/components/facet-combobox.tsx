@@ -14,6 +14,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '#/components/ui/popover'
+import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import { cn } from '#/lib/utils'
@@ -55,7 +56,7 @@ export function FacetCombobox({
     queryFn: () => fetchFacetOptions({ data: { facet, q } }),
     enabled: open,
     placeholderData: keepPreviousData,
-    staleTime: 30_000,
+    staleTime: PUBLIC_READ_STALE_TIME,
   })
 
   return (

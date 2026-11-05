@@ -25,9 +25,9 @@ export type DiscoveryDeps = {
   collections?: string[]
   maxPages?: number
   // Wall-clock bound shared with the cron pipeline (see runBackfill):
-  // discovery is due on essentially every cron tick, so an unbounded relay
-  // walk here could burn the function budget before the repo sweep ever
-  // consulted its own deadline.
+  // discovery runs inside a cron tick, so an unbounded relay walk here could
+  // burn the function budget before the repo sweep ever consulted its own
+  // deadline.
   deadlineMs?: number
   addKnownReposFn?: typeof addKnownRepos
 }
@@ -122,9 +122,12 @@ export async function discoverRepos(
   return { discovered: seen.size, failed: anyFailed }
 }
 
+// Hourly because each run walks the relay and re-sends every DID it finds to
+// the store, nearly all of them already known. Publishers that post between
+// runs still arrive through the firehose (see addKnownRepo in jetstream.ts).
 const DISCOVERY_INTERVAL_MS = envNumber(
   process.env.DISCOVERY_INTERVAL_MS,
-  5 * 60_000,
+  60 * 60_000,
 )
 const DISCOVERY_STAMP_KEY = 'lastDiscoveredAt'
 

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestEvent } from '#/test/event'
 import { usePgStore } from '#/test/store-fixture'
-import { compareEventsForFeed } from './page'
 import type * as JetstreamModule from './jetstream'
 import type * as StoreModule from './store'
 import type { VenueEvent } from './types'
@@ -41,10 +40,7 @@ const EVENTS = [
   }),
 ]
 
-const ORDER = [...EVENTS]
-  .filter((e) => e.did === VENUE)
-  .sort((a, b) => compareEventsForFeed(a, b, NOW))
-  .map((e) => e.rkey)
+const ORDER = ['up1', 'up2', 'up3', 'undated', 'past1']
 
 let jetstream: typeof JetstreamModule
 let store: typeof StoreModule

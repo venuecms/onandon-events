@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TEST_EVENT_COLLECTION, makeTestEvent as makeEvent } from '#/test/event'
 import { pgliteDb } from '#/test/pglite'
+import { toEventFilters } from '#/lib/events/filter'
 import { atUri } from '#/lib/events/parse'
 import { runMigrations } from './migrations'
 import {
@@ -11,14 +12,14 @@ import {
   pgGetVenuePresence,
   pgLoadAllEvents,
   pgLoadEventByUris,
-  pgLoadEventRecordsByUris,
+  pgLoadCardEventsByDids,
+  pgLoadCardEventsByUris,
+  pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
-  pgLoadEventsByTag,
   pgLoadEventsByUris,
   pgLoadFeedPage,
   pgLoadModes,
   pgLoadVenueEventsPage,
-  pgSearchTextEvents,
 } from './reads'
 import {
   pgSetEventCid,
@@ -52,7 +53,7 @@ function uriOf(did: string, rkey: string): string {
   return atUri(did, TEST_EVENT_COLLECTION, rkey)
 }
 
-function urisOf(events: VenueEvent[]): string[] {
+function urisOf(events: Pick<VenueEvent, 'uri'>[]): string[] {
   return events.map((e) => e.uri)
 }
 
@@ -248,8 +249,7 @@ describe('postgres read path', () => {
         urisOf((await feedPage(db, { artist: 'Kali Malone' })).events),
       ).toEqual([ORGAN.uri])
       // The sidecar replaced the record's DJ X, so the record credit no
-      // longer matches — same verdict filterEvents reaches after
-      // mergeArtists.
+      // longer matches.
       expect((await feedPage(db, { artist: 'DJ X' })).events).toEqual([])
       expect(
         urisOf((await feedPage(db, { artist: 'caterina barbieri' })).events),
@@ -291,7 +291,7 @@ describe('postgres read path', () => {
     it('answers non-ASCII location filters with JS folding on both legs', async () => {
       // SQL lower() under a C-style locale leaves 'Malmö' unfolded; the
       // locations_text column is folded by JS toLowerCase at write time so
-      // the typed-lowercase filter matches here exactly as in filterEvents.
+      // the typed-lowercase filter matches.
       const page = await feedPage(db, { location: 'malmö' })
       expect(urisOf(page.events)).toEqual([ORGAN.uri])
     })
@@ -305,8 +305,6 @@ describe('postgres read path', () => {
       // One token past the tsquery lexeme cap can match nothing — answered
       // as empty instead of letting to_tsquery error.
       expect((await feedPage(db, { q: 'a'.repeat(3000) })).matched).toBe(0)
-      expect(await pgSearchTextEvents(db, 'a'.repeat(3000), CUTOFF)).toEqual([])
-      expect(await pgLoadEventsByTag(db, `${nul}choir`, CUTOFF)).toEqual([])
       expect(await pgLoadEventsByUris(db, [`at://x${nul}`], CUTOFF)).toEqual([])
       // Crafted cursor timestamps inside JS Date range but outside the
       // 4-digit-year ISO range (toISOString renders '+011476-…', which
@@ -380,26 +378,19 @@ describe('postgres read path', () => {
   })
 
   describe('search and facet candidates', () => {
-    it('pgSearchTextEvents returns every match with artists joined', async () => {
-      const choir = await pgSearchTextEvents(db, 'choir', CUTOFF)
+    it('text search returns every match with artists joined', async () => {
+      const choir = (await feedPage(db, { q: 'choir' })).events
       expect(new Set(urisOf(choir))).toEqual(
         new Set([CHOIR_A.uri, CHOIR_B.uri]),
       )
-      const rave = await pgSearchTextEvents(db, 'barbieri', CUTOFF)
+      const rave = (await feedPage(db, { q: 'barbieri' })).events
       expect(rave[0]?.artists?.map((a) => a.name)).toEqual([
         'Caterina Barbieri',
       ])
     })
 
-    it('pgSearchTextEvents with no usable tokens returns everything', async () => {
-      expect((await pgSearchTextEvents(db, '...', CUTOFF)).length).toBe(6)
-    })
-
-    it('pgLoadEventsByTag matches the lowercased tag identity', async () => {
-      expect(urisOf(await pgLoadEventsByTag(db, 'AMBIENT', CUTOFF))).toEqual([
-        ORGAN.uri,
-      ])
-      expect(await pgLoadEventsByTag(db, '  ', CUTOFF)).toEqual([])
+    it('text search with no usable tokens returns everything', async () => {
+      expect((await feedPage(db, { q: '...' })).matched).toBe(6)
     })
 
     it('pgFacetCandidateEvents browses upcoming soonest-first, topped up with recent past', async () => {
@@ -443,10 +434,21 @@ describe('postgres read path', () => {
       expect(await pgLoadEventByUris(db, [], CUTOFF)).toBeNull()
     })
 
-    it('pgLoadEventRecordsByUris skips the sidecar overlay', async () => {
-      const [record] = await pgLoadEventRecordsByUris(db, [RAVE.uri], CUTOFF)
-      expect(record.artists?.map((a) => a.name)).toEqual(['DJ X'])
-      expect(record.venueName).toBeUndefined()
+    it('pgLoadEventLocationsByUris reads only the repo and its locations', async () => {
+      const rows = await pgLoadEventLocationsByUris(db, [ORGAN.uri], CUTOFF)
+      expect(rows).toEqual([{ did: ALPHA, locations: ORGAN.locations }])
+    })
+
+    it('card readers leave the prose and links in the database', async () => {
+      const [byUri] = await pgLoadCardEventsByUris(db, [ORGAN.uri], CUTOFF)
+      const page = await feedPage(db, { artist: 'Kali Malone' })
+      const venue = await pgLoadVenueEventsPage(db, ALPHA, {}, NOW, CUTOFF)
+      const shown = venue.events.find((e) => e.uri === ORGAN.uri)
+      for (const card of [byUri, page.events[0], shown]) {
+        expect(card).toMatchObject({ uri: ORGAN.uri, name: ORGAN.name })
+        expect(card).not.toHaveProperty('description')
+        expect(card).toHaveProperty('uris', [])
+      }
     })
 
     it('every reader overlays the sidecar venue name, not just the feed', async () => {
@@ -560,10 +562,16 @@ describe('serving horizon', () => {
 
     expect(await pgCountEvents(db, H_CUTOFF)).toBe(1)
     expect(urisOf(await pgLoadAllEvents(db, H_CUTOFF))).toEqual([LIVE.uri])
-    expect(urisOf(await pgSearchTextEvents(db, 'bygone', H_CUTOFF))).toEqual([])
-    expect(urisOf(await pgLoadEventsByTag(db, 'choir', H_CUTOFF))).toEqual([
-      LIVE.uri,
-    ])
+    const searched = await pgLoadFeedPage(
+      db,
+      { q: 'bygone' },
+      {},
+      NOW,
+      H_CUTOFF,
+    )
+    expect(searched.events).toEqual([])
+    const tagged = await pgLoadFeedPage(db, { tag: 'choir' }, {}, NOW, H_CUTOFF)
+    expect(urisOf(tagged.events)).toEqual([LIVE.uri])
     expect(
       urisOf(await pgFacetCandidateEvents(db, '', 10, NOW, H_CUTOFF)),
     ).toEqual([LIVE.uri])
@@ -574,7 +582,9 @@ describe('serving horizon', () => {
 
     expect(await pgLoadEventByUris(db, [AGED.uri], H_CUTOFF)).toBeNull()
     expect(await pgLoadEventsByUris(db, [AGED.uri], H_CUTOFF)).toEqual([])
-    expect(await pgLoadEventRecordsByUris(db, [AGED.uri], H_CUTOFF)).toEqual([])
+    expect(await pgLoadEventLocationsByUris(db, [AGED.uri], H_CUTOFF)).toEqual(
+      [],
+    )
 
     const byDid = await pgLoadEventUrisByDids(db, [ALPHA], H_CUTOFF)
     expect(byDid.get(ALPHA)).toEqual([LIVE.uri])
@@ -667,5 +677,176 @@ describe('recovered-cid fill', () => {
     expect((await pgLoadEventByUris(db, [bare.uri], CUTOFF))?.cid).toBe(
       'bafyrecovered2',
     )
+  })
+})
+
+describe('pgLoadCardEventsByDids', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  const at = (rkey: string, startsAt?: string, did = ALPHA) =>
+    makeEvent(did, rkey, {
+      createdAt: '2026-10-15T00:00:00.000Z',
+      description: 'prose',
+      ...(startsAt ? { startsAt } : {}),
+    })
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, [
+      at('past', '2026-10-20T00:00:00.000Z'),
+      at('undated'),
+      at('soon', '2026-11-02T00:00:00.000Z'),
+      at('later', '2026-11-09T00:00:00.000Z'),
+      at('other', '2026-11-03T00:00:00.000Z', BETA),
+    ])
+    await pgUpsertExtras(
+      db,
+      { did: ALPHA, rkey: 'soon' },
+      { artists: [{ name: 'Barbieri', order: 0 }] },
+    )
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  const rkeys = async (dids: string[], cap: number) =>
+    (await pgLoadCardEventsByDids(db, dids, cap, NOW, CUTOFF))
+      .map((e) => e.rkey)
+      .sort()
+
+  it('keeps upcoming events and drops the rest past the cap, per repo', async () => {
+    expect(await rkeys([ALPHA, BETA], 2)).toEqual(['later', 'other', 'soon'])
+  })
+
+  it('reaches past events only once the upcoming ones fit', async () => {
+    expect(await rkeys([ALPHA], 10)).toEqual([
+      'later',
+      'past',
+      'soon',
+      'undated',
+    ])
+  })
+
+  it('overlays the sidecar and leaves the prose in the database', async () => {
+    const events = await pgLoadCardEventsByDids(db, [ALPHA], 1, NOW, CUTOFF)
+    expect(events[0].rkey).toBe('soon')
+    expect(events[0].artists?.map((a) => a.name)).toEqual(['Barbieri'])
+    expect(events[0]).not.toHaveProperty('description')
+  })
+
+  it('answers no repos with no rows', async () => {
+    expect(await rkeys([], 10)).toEqual([])
+  })
+})
+
+// Search and filter behaviour as a user types it, over the SQL that answers it.
+describe('feed filters', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  const BERLIN = makeEvent(ALPHA, 'berlin', {
+    name: 'Noise Night',
+    startsAt: '2026-11-02T00:00:00.000Z',
+    locations: [
+      { locality: 'Berlin', country: 'DE', name: 'Berghain' },
+      { latitude: '52.52', longitude: '13.405' },
+    ],
+    artists: [
+      { name: 'Kali Malone', order: 0 },
+      { name: 'Ellen Arkbro', order: 1 },
+    ],
+    tags: ['drone'],
+  })
+  const STOCKHOLM = makeEvent(ALPHA, 'sthlm', {
+    name: 'Hearing Voices',
+    startsAt: '2026-11-03T00:00:00.000Z',
+    description: 'A long evening of improvised zithers',
+    locations: [
+      {
+        locality: 'Stockholm',
+        country: 'SE',
+        latitude: '59.315',
+        longitude: '18.032',
+      },
+    ],
+    artists: [{ name: 'Kali Malone', order: 0 }],
+  })
+  const STREAM = makeEvent(ALPHA, 'stream', {
+    name: 'Gesamtkunstwerk Abend',
+    startsAt: '2026-11-04T00:00:00.000Z',
+  })
+  const ALL = [BERLIN, STOCKHOLM, STREAM]
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, ALL)
+    await pgUpsertExtras(
+      db,
+      { did: ALPHA, rkey: 'sthlm' },
+      { artists: [{ name: 'Kali Malone', order: 0 }], venueName: 'FRIM' },
+    )
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  const matches = async (filters: EventFilters) =>
+    urisOf((await pgLoadFeedPage(db, filters, {}, NOW, CUTOFF)).events)
+
+  it('matches query tokens as prefixes across the searchable fields', async () => {
+    expect(await matches({ q: 'n' })).toEqual([BERLIN.uri])
+    expect(await matches({ q: 'stockh' })).toEqual([STOCKHOLM.uri])
+    expect(await matches({ q: 'arkbro' })).toEqual([BERLIN.uri])
+    expect(await matches({ q: 'kali mal' })).toEqual([
+      BERLIN.uri,
+      STOCKHOLM.uri,
+    ])
+    expect(await matches({ q: 'improv' })).toEqual([STOCKHOLM.uri])
+  })
+
+  it('matches the venue name the sidecar overlays', async () => {
+    expect(await matches({ q: 'fri' })).toEqual([STOCKHOLM.uri])
+  })
+
+  it('rejects infix fragments, and any missing token', async () => {
+    expect(await matches({ q: 'tockholm' })).toEqual([])
+    expect(await matches({ q: 'berlin techno' })).toEqual([])
+  })
+
+  it('matches a long token in full, not just its leading prefix', async () => {
+    expect(await matches({ q: 'gesamtkunstwerk' })).toEqual([STREAM.uri])
+    expect(await matches({ q: 'gesamtkunstwerx' })).toEqual([])
+  })
+
+  it('treats a blank query as no query', async () => {
+    expect(await matches({ q: '   ' })).toEqual(urisOf(ALL))
+  })
+
+  it('ignores geo params that did not parse', async () => {
+    expect(await matches(toEventFilters({ lat: 'abc', lng: '13.45' }))).toEqual(
+      urisOf(ALL),
+    )
+  })
+
+  it('falls back to the default radius rather than matching nothing', async () => {
+    const near = { lat: 52.5, lng: 13.45 }
+    expect(await matches(near)).toEqual([BERLIN.uri])
+    expect(await matches({ ...near, radius: 0 })).toEqual([BERLIN.uri])
+    expect(await matches({ ...near, radius: -10 })).toEqual([BERLIN.uri])
+    expect(await matches({ ...near, radius: 2000 })).toEqual([
+      BERLIN.uri,
+      STOCKHOLM.uri,
+    ])
+  })
+
+  it('treats the equator and prime meridian as real coordinates', async () => {
+    expect(await matches({ lat: 0, lng: 0 })).toEqual([])
   })
 })

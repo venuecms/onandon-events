@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only'
-import { getAllEvents } from './jetstream'
+import { ensureFresh } from './jetstream'
 import { atUri, eventCollections } from './parse'
 import { loadEventByUris } from './store'
 import type { VenueEvent } from './types'
@@ -9,9 +9,12 @@ import type { VenueEvent } from './types'
 // those modules keeps plain exports verbatim, which would drag the redis
 // store into the browser bundle — see client-safe-imports.test.ts (VEN-841).
 
-// O(1) point lookup across the ingested collections; fall back to the
-// full load (which also triggers a freshness check) only on a miss, e.g.
-// a cold store hit directly on a detail URL.
+// O(1) point lookup across the ingested collections. A miss gets one freshness
+// check and one more point read, so a cold store hit directly on a detail URL
+// still fills itself. The candidates cover every collection, so loading the
+// whole table could never find anything this misses, and misses are what stale
+// links and crawlers produce: they stay dynamic at the edge (see fetchEvent),
+// and a table read per miss is a database's whole transfer budget.
 export async function lookupEvent(
   did: string,
   rkey: string,
@@ -21,8 +24,8 @@ export async function lookupEvent(
   )
   const direct = await loadEventByUris(candidates)
   if (direct) return direct
-  const all = await getAllEvents()
-  return all.find((e) => e.did === did && e.rkey === rkey) ?? null
+  await ensureFresh()
+  return loadEventByUris(candidates)
 }
 
 // Shared did/rkey coercion for server fns that address one event record.

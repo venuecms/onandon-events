@@ -17,10 +17,9 @@ import { STORE_GENERATION } from '#/lib/db/migrations'
 import {
   addKnownRepos,
   deleteEvent,
-  getKnownRepos,
   getRepoState,
   getRepoStates,
-  getRepoSyncTimes,
+  getRepoSweepCandidates,
   loadEventUrisByDids,
   markRepoSynced,
   setRepoState,
@@ -1196,7 +1195,7 @@ export type SweepDeps = BackfillDeps & {
   resyncMs?: number
   batchSize?: number
   failureRetryMs?: number
-  getRepoSyncTimesFn?: typeof getRepoSyncTimes
+  getRepoSweepCandidatesFn?: typeof getRepoSweepCandidates
   getRepoStatesFn?: typeof getRepoStates
   markRepoSyncedFn?: typeof markRepoSynced
 }
@@ -1207,7 +1206,7 @@ export type SweepDeps = BackfillDeps & {
 export async function backfillDueRepos(
   deps: SweepDeps = {},
 ): Promise<RepoBackfillResult[]> {
-  const readSyncTimes = deps.getRepoSyncTimesFn ?? getRepoSyncTimes
+  const readCandidates = deps.getRepoSweepCandidatesFn ?? getRepoSweepCandidates
   const writeSyncTime = deps.markRepoSyncedFn ?? markRepoSynced
   const nowMs = deps.nowMs ?? Date.now()
   const resyncMs = deps.resyncMs ?? DEFAULT_RESYNC_MS
@@ -1216,19 +1215,29 @@ export async function backfillDueRepos(
   const readStates = deps.getRepoStatesFn ?? getRepoStates
 
   const seeds = seedDids()
-  const [known, syncTimes] = await Promise.all([
-    getKnownRepos().catch(() => []),
-    readSyncTimes().catch(() => ({})),
-  ])
+  const batchSize = deps.batchSize ?? DEFAULT_BATCH_SIZE
+  const candidates = await readCandidates(
+    seeds,
+    nowMs - resyncMs,
+    batchSize,
+  ).catch((error) => {
+    // Degrades to the seeds alone, which otherwise looks like nothing being due.
+    console.error('[backfill] sweep candidate read failed', error)
+    return []
+  })
+  const syncTimes: Record<string, number> = {}
+  for (const { did, syncedAtMs } of candidates) {
+    if (syncedAtMs !== undefined) syncTimes[did] = syncedAtMs
+  }
   // Seeds lead the union: among never-synced repos the stable sort preserves
   // this order, so seeds win batch slots on a cold store. Both sources are
   // already trimmed and non-empty; the Set only removes seed/known overlap.
   const due = selectReposToSync(
-    [...new Set([...seeds, ...known])],
+    [...new Set([...seeds, ...candidates.map((c) => c.did)])],
     syncTimes,
     nowMs,
     resyncMs,
-    deps.batchSize,
+    batchSize,
   )
 
   // One HMGET for the batch, after selection — the repo-state hash grows with

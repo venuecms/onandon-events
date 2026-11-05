@@ -113,7 +113,7 @@ describe('pgUpsertEvents', () => {
     expect((row?.payload as VenueEvent).name).toBe('Organ Recital')
   })
 
-  it('searches descriptions and folds diacritics, like matchesQuery', async () => {
+  it('searches descriptions and folds diacritics', async () => {
     await pgUpsertEvents(db, [
       makeEvent({
         description: 'Drone music in the cathedral',

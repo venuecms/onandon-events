@@ -3,11 +3,11 @@ import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   clampLimit,
-  compareEventsForFeed,
   cursorOfFeedKey,
   decodeCursor,
   dedupeByUri,
   encodeCursor,
+  normalizePageRequest,
 } from './page'
 import type { FeedCursor } from './page'
 import type { VenueEvent } from './types'
@@ -29,41 +29,9 @@ function makeEvent(rkey: string, startsAt?: string): VenueEvent {
   }
 }
 
-function sorted(events: VenueEvent[]): VenueEvent[] {
-  return [...events].sort((a, b) => compareEventsForFeed(a, b, NOW))
-}
-
 const past1 = makeEvent('past1', '2026-09-20T20:00:00.000Z')
-const past2 = makeEvent('past2', '2026-10-01T20:00:00.000Z')
 const today = makeEvent('today', '2026-10-03T20:00:00.000Z')
-const nextWeek = makeEvent('nextweek', '2026-10-09T20:00:00.000Z')
-const later = makeEvent('later', '2026-11-01T20:00:00.000Z')
 const undated = makeEvent('undated')
-
-describe('compareEventsForFeed', () => {
-  it('sorts upcoming ascending first, then past ascending', () => {
-    const order = sorted([past2, later, undated, today, past1, nextWeek]).map(
-      (e) => e.rkey,
-    )
-    // Same semantics as the old sortByStart: upcoming (incl. undated at the
-    // end, via Infinity) before past, both ascending by start.
-    expect(order).toEqual([
-      'today',
-      'nextweek',
-      'later',
-      'undated',
-      'past1',
-      'past2',
-    ])
-  })
-
-  it('breaks start-time ties by uri so the order is total', () => {
-    const a = makeEvent('aaa', '2026-10-05T20:00:00.000Z')
-    const b = makeEvent('bbb', '2026-10-05T20:00:00.000Z')
-    expect(sorted([b, a]).map((e) => e.rkey)).toEqual(['aaa', 'bbb'])
-    expect(compareEventsForFeed(a, a, NOW)).toBe(0)
-  })
-})
 
 describe('cursor codec', () => {
   it('round-trips dated, undated, and pipe-containing uris', () => {
@@ -166,5 +134,30 @@ describe('dedupeByUri', () => {
       'Event today',
       'Event past1',
     ])
+  })
+})
+
+describe('normalizePageRequest', () => {
+  it('reads a cursor that does not decode as a first page', () => {
+    const request = normalizePageRequest({ cursor: 'junk' })
+    expect(request.cursor).toBeUndefined()
+    expect(request.resume).toBeNull()
+  })
+
+  it('keeps a real cursor and what it decodes to', () => {
+    const cursor = encodeCursor({
+      nowMs: NOW,
+      bucket: 0,
+      t: Date.parse(today.startsAt ?? ''),
+      uri: today.uri,
+    })
+    const request = normalizePageRequest({ cursor })
+    expect(request.cursor).toBe(cursor)
+    expect(request.resume?.nowMs).toBe(NOW)
+  })
+
+  it('gives every out-of-range limit the same answer', () => {
+    expect(normalizePageRequest({}).limit).toBe(DEFAULT_PAGE_SIZE)
+    expect(normalizePageRequest({ limit: 99999 }).limit).toBe(MAX_PAGE_SIZE)
   })
 })

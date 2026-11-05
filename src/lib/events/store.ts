@@ -37,31 +37,42 @@ import {
   pgGetVenuePresence,
   pgGetVenuePresences,
   pgKnownRepos,
+  pgLoadMapEvents,
+  pgRepoSweepCandidates,
   pgRepoSyncTimes,
   pgLoadAllEvents,
   pgLoadEventByUris,
-  pgLoadEventRecordsByUris,
+  pgLoadCardEventsByDids,
+  pgLoadCardEventsByUris,
+  pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
-  pgLoadEventsByTag,
   pgLoadEventsByUris,
   pgLoadFeedPage,
   pgLoadModes,
   pgLoadVenueEventsPage,
-  pgSearchTextEvents,
 } from '#/lib/db/reads'
+import type { EventLocations, MapEventsRead } from '#/lib/db/reads'
 import type { DbClient } from '#/lib/db/migrations'
+import { environmentKey } from '#/lib/redis'
 import { envNumber, hasExtras, ingestCutoffMs } from './parse'
 import type { ExtrasTarget } from './parse'
 import type { ActivityEntry } from '#/lib/activity/types'
 import type { RsvpStatus } from '#/lib/rsvp/types'
-import type { EventExtras, EventFilters, VenueEvent } from './types'
+import type {
+  CardEvent,
+  EventExtras,
+  EventFilters,
+  LeanEvent,
+  VenueEvent,
+} from './types'
 
 // The event store's entry points. Postgres holds the events (VEN-972); what
 // is left in redis after VEN-980 deleted the redis event leg is exactly the
 // small, hot, genuinely cache-shaped state: the people-activity log, the
 // rsvp/post refs that let a bodyless delete commit find the members it has
 // to drop, and the cross-instance ingest lease. Auth sessions live in redis
-// too, through their own module.
+// too, through their own module, as does the read-through cache of public event
+// reads (src/lib/cache.ts).
 //
 // So there is one store per question and no switch: the event readers and
 // writers below resolve a database and hand off to db/reads.ts and
@@ -77,7 +88,8 @@ const REDIS_URL = process.env.REDIS_URL
 
 // Server-only module, so a plain env read is safe here (unlike the key
 // helpers that once had to stay client-bundle-safe for the parity gate).
-const KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
+const BASE_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
+export const KEY_PREFIX = environmentKey(BASE_KEY_PREFIX)
 
 // People-activity (RSVPs, posts), capacity-capped at MAX_ACTIVITY.
 const SOCIAL_ACTIVITY_KEY = `${KEY_PREFIX}:activity:social`
@@ -134,7 +146,7 @@ function memory(): MemoryStore {
   return created
 }
 
-async function getClient(): Promise<RedisClientType | null> {
+export async function getRedisClient(): Promise<RedisClientType | null> {
   if (!REDIS_URL) return null
   const g = globalThis as G
   const existing = g[REDIS_SEAM_KEY] as Promise<RedisClientType> | undefined
@@ -223,7 +235,7 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
 // the read path drops those at hydration instead of the store scanning
 // members on every event removal.
 export async function loadSocialActivity(): Promise<ActivityEntry[]> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   let raw: Array<{ value: string; score: number }>
   if (redis) {
     raw = await redis.zRangeWithScores(SOCIAL_ACTIVITY_KEY, 0, -1, {
@@ -285,7 +297,7 @@ async function dropSocialMembers(
 ): Promise<void> {
   if (!uris.length) return
   const gone = new Set(uris)
-  const redis = await getClient()
+  const redis = await getRedisClient()
   if (!redis) {
     const m = memory()
     const known = members ?? [...m.socialActivity.keys()]
@@ -304,7 +316,7 @@ async function dropSocialMembers(
 // invisible to readers — joinActivity drops them — but occupy capacity. One
 // sweep per trim bounds their lifetime to the cron interval.
 async function pruneUnjoinableSocial(cutoffMs: number): Promise<void> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   const members = redis
     ? await redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1)
     : [...memory().socialActivity.keys()]
@@ -382,7 +394,7 @@ async function applyRsvpUpsert(
 ): Promise<void> {
   const { actor, rkey, uri, status, createdAt } = input
   const entry = deriveRsvpActivity(status, uri, actor, createdAt, nowMs)
-  const redis = await getClient()
+  const redis = await getRedisClient()
   // One existence probe for both legs, against the store that holds events —
   // started before the ref read so the two round trips overlap. The replay
   // loop fires one of these per RSVP commit, so an extra serialized hop here
@@ -454,7 +466,7 @@ export function deleteRsvpActivity(actor: string, rkey: string): Promise<void> {
 }
 
 async function applyRsvpDelete(actor: string, rkey: string): Promise<void> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   if (!redis) {
     const m = memory()
     const refKey = memSocialRefKey(actor, rkey)
@@ -507,7 +519,7 @@ async function applyPostUpsert(
   const { actor, rkey, uri, text, createdAt } = input
   const entry = derivePostActivity(uri, actor, rkey, text, createdAt, nowMs)
   const member = activityMember(entry)
-  const redis = await getClient()
+  const redis = await getRedisClient()
   // Started before the redis reads so the round trips overlap — see the RSVP
   // path's note.
   const indexed = indexedUris([uri], servingCutoffMs()).then((live) =>
@@ -604,7 +616,7 @@ export function deletePostActivities(refs: PostRef[]): Promise<void> {
 }
 
 async function applyPostDeletes(refs: PostRef[]): Promise<void> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   if (!redis) {
     const m = memory()
     for (const { actor, rkey } of refs) {
@@ -723,7 +735,7 @@ async function trimSocialActivity(cutoffMs: number): Promise<void> {
 }
 
 async function ageOutSocialActivity(cutoffMs: number): Promise<void> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   if (!redis) {
     const m = memory()
     for (const [member, score] of m.socialActivity) {
@@ -755,7 +767,7 @@ export async function loadModes(): Promise<string[]> {
 }
 
 export type FeedPage = {
-  events: VenueEvent[]
+  events: CardEvent[]
   nextCursor: string | null
   matched: number
   // Whether `matched` is the match count or a floor under it. Always true
@@ -778,6 +790,17 @@ export async function loadFeedPage(
   return pgLoadFeedPage(db, filters, opts, nowMs, servingCutoffMs())
 }
 
+// The map's read: the capped plottable slice in feed order, plus the counts
+// over the whole match set.
+export async function loadMapEvents(
+  filters: EventFilters,
+  cap: number,
+  nowMs: number,
+): Promise<MapEventsRead> {
+  const db = await requireDb()
+  return pgLoadMapEvents(db, filters, cap, nowMs, servingCutoffMs())
+}
+
 // Point lookup: the first URI with a stored event wins. Callers pass one
 // candidate URI per ingested collection since the collection isn't recoverable
 // from (did, rkey) alone.
@@ -789,29 +812,28 @@ export async function loadEventByUris(
   return pgLoadEventByUris(db, uris, servingCutoffMs())
 }
 
-// Batch point lookup for the activity join and the For You feed: exactly the
-// requested URIs, artists joined, misses dropped — never the whole store.
+// Batch point lookup: exactly the requested URIs, artists joined, misses
+// dropped — never the whole store. For the calendar, which prints the prose.
 export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
   const db = await requireDb()
   return pgLoadEventsByUris(db, uris, servingCutoffMs())
 }
 
-// The same point lookup without the artists join — for readers that only touch
-// fields the stored record already carries. The venue-name derivation reads
-// `locations` and nothing else, over up to VENUE_NAME_SCAN_CAP events per
-// repo (VEN-862).
-export async function loadEventRecordsByUris(
+// The same lookup for pages that list events as cards.
+export async function loadCardEventsByUris(
   uris: string[],
-): Promise<VenueEvent[]> {
+): Promise<CardEvent[]> {
   const db = await requireDb()
-  return pgLoadEventRecordsByUris(db, uris, servingCutoffMs())
+  return pgLoadCardEventsByUris(db, uris, servingCutoffMs())
 }
 
-export async function loadEventsByTag(tag: string): Promise<VenueEvent[]> {
-  const t = tag.trim()
-  if (!t) return []
+// The venue-name derivation's read, over up to VENUE_NAME_SCAN_CAP events per
+// repo (VEN-862).
+export async function loadEventLocationsByUris(
+  uris: string[],
+): Promise<EventLocations[]> {
   const db = await requireDb()
-  return pgLoadEventsByTag(db, t, servingCutoffMs())
+  return pgLoadEventLocationsByUris(db, uris, servingCutoffMs())
 }
 
 // Which URIs each of these repos published.
@@ -832,23 +854,19 @@ export async function loadEventUrisByDids(
   return pgLoadEventUrisByDids(db, dids, servingCutoffMs(), opts)
 }
 
-// Events published by one repo. Everything this repo ever indexed, so the
-// venue page reaches for loadVenueEventsPage instead (VEN-862) — this stays
-// for the callers that genuinely need the whole set.
-export async function loadEventsByDid(did: string): Promise<VenueEvent[]> {
-  return loadEventsByDids([did])
-}
-
-// Several repos at once, for callers that have a set of them — the For You
-// feed's followed venues.
-export async function loadEventsByDids(dids: string[]): Promise<VenueEvent[]> {
-  const byDid = await loadEventUrisByDids(dids)
-  return loadEventsByUris([...byDid.values()].flat())
+// Several repos at once, for the For You feed's followed venues: each repo's
+// first events in feed order, up to the cap.
+export async function loadCardEventsByDids(
+  dids: string[],
+  perDidLimit: number,
+  nowMs: number,
+): Promise<CardEvent[]> {
+  const db = await requireDb()
+  return pgLoadCardEventsByDids(db, dids, perDidLimit, nowMs, servingCutoffMs())
 }
 
 // Which of these repos have at least one indexed event — the follow gate's
-// question, answered without reading an event body, where loadEventsByDids
-// would haul every event those publishers ever indexed just to be counted.
+// question, answered without reading an event body.
 export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
   const db = await requireDb()
   return pgDidsWithEvents(db, dids, servingCutoffMs())
@@ -859,7 +877,7 @@ export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
 // put a megabyte of HTML on the wire for an aggregator repo and read every
 // one of its payloads to get there.
 export type VenueEventsPage = {
-  events: VenueEvent[]
+  events: CardEvent[]
   nextCursor: string | null
   // How many events this repo has indexed, across all pages.
   matched: number
@@ -882,29 +900,9 @@ export async function loadVenueEventsPage(
 export async function facetCandidateEvents(
   q: string,
   cap: number,
-): Promise<VenueEvent[]> {
+): Promise<LeanEvent[]> {
   const db = await requireDb()
   return pgFacetCandidateEvents(db, q, cap, Date.now(), servingCutoffMs())
-}
-
-export async function searchEvents(
-  filters: EventFilters,
-): Promise<VenueEvent[]> {
-  const q = filters.q?.trim()
-  if (q) {
-    const db = await requireDb()
-    return pgSearchTextEvents(db, q, servingCutoffMs())
-  }
-  // 'all' is the pickers' clear-the-filter sentinel, which filterEvents
-  // ignores; taking it literally here would narrow to a tag nobody writes.
-  // Not reachable over HTTP — cleanParam already maps 'all' to undefined at
-  // both the route boundary and the server fn validator — so this is
-  // agreement between the store's own entry points rather than a live bug,
-  // which is exactly why it is worth stating: nothing downstream would
-  // notice if it broke.
-  const tag = filters.tag?.trim()
-  if (tag && tag !== 'all') return loadEventsByTag(tag)
-  return loadAllEvents()
 }
 
 // --- pipeline state --------------------------------------------------------
@@ -928,7 +926,10 @@ export async function getMeta(field: string): Promise<string | null> {
 // rather than wedging ingestion; there is no unlock, the TTL is the contract.
 // A caller that loses the race skips its run rather than waiting — another
 // instance is already doing the work.
-const INGEST_LEASE_KEY = `${KEY_PREFIX}:ingest-lease`
+//
+// The one key not scoped by environment: it guards the writes to Postgres, and
+// environments that share a redis URL may share a database too.
+const INGEST_LEASE_KEY = `${BASE_KEY_PREFIX}:ingest-lease`
 
 // 'acquired' — this caller owns the pipeline. 'held' — somebody else does, so
 // stand down. 'error' — the store could not answer, which is NOT the same as
@@ -939,7 +940,7 @@ const INGEST_LEASE_KEY = `${KEY_PREFIX}:ingest-lease`
 export type LeaseOutcome = 'acquired' | 'held' | 'error'
 
 export async function acquireIngestLease(ttlMs: number): Promise<LeaseOutcome> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   if (!redis) {
     // Single-process dev/test: the in-process single flights already cover it.
     return 'acquired'
@@ -959,7 +960,7 @@ export async function acquireIngestLease(ttlMs: number): Promise<LeaseOutcome> {
 // next cron tick standing down for the rest of the TTL. The TTL is only the
 // crash net for a holder that never gets here.
 export async function releaseIngestLease(): Promise<void> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   if (!redis) return
   await redis.del(INGEST_LEASE_KEY).catch(() => undefined)
 }
@@ -968,7 +969,7 @@ export async function releaseIngestLease(): Promise<void> {
 // has no business holding it (its function dies long before a pipeline ends),
 // but it does need to know whether a pipeline is running before it writes.
 export async function isIngestLeaseHeld(): Promise<boolean> {
-  const redis = await getClient()
+  const redis = await getRedisClient()
   if (!redis) return false
   return (await redis.get(INGEST_LEASE_KEY).catch(() => null)) !== null
 }
@@ -1005,6 +1006,17 @@ export async function markRepoSynced(
   if (!key) return
   const db = await requireDb()
   await pgMarkRepoSynced(db, key, atMs)
+}
+
+// Which repos a sweep could pick, without reading the whole set (see
+// pgRepoSweepCandidates).
+export async function getRepoSweepCandidates(
+  seeds: string[],
+  dueBeforeMs: number,
+  limit: number,
+): Promise<{ did: string; syncedAtMs?: number }[]> {
+  const db = await requireDb()
+  return pgRepoSweepCandidates(db, seeds, dueBeforeMs, limit)
 }
 
 export async function getRepoSyncTimes(): Promise<Record<string, number>> {

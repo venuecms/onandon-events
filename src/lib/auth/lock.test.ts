@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDistributedLock } from '#/lib/auth/lock'
+import { environmentKey } from '#/lib/redis'
 
 interface FakeEntry {
   value: string
@@ -92,7 +93,7 @@ describe('createDistributedLock', () => {
   it('runs the callback even if the lock is never acquired before timeout', async () => {
     let now = 0
     const client = fakeLockClient(() => now)
-    await client.set('auth:lock:name', 'someone-else', {
+    await client.set(environmentKey('auth:lock:name'), 'someone-else', {
       condition: 'NX',
       expiration: { type: 'PX', value: 60_000 },
     })
@@ -105,6 +106,8 @@ describe('createDistributedLock', () => {
     )
     expect(await lock('name', async () => 'ran-anyway')).toBe('ran-anyway')
     // The other holder's lock must not be released by us.
-    expect(client.entries.get('auth:lock:name')?.value).toBe('someone-else')
+    expect(client.entries.get(environmentKey('auth:lock:name'))?.value).toBe(
+      'someone-else',
+    )
   })
 })

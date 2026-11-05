@@ -1,6 +1,5 @@
 import '@tanstack/react-start/server-only'
 import WebSocket from 'ws'
-import type { EventFilters, VenueEvent } from './types'
 import {
   DAY_MS,
   EXTRAS_COLLECTION,
@@ -16,7 +15,6 @@ import {
 } from './parse'
 import { backfillDueRepos, registerSeedDids } from './backfill'
 import { discoverReposIfDue } from './discovery'
-import { compareEventsForFeed } from './page'
 import {
   acquireIngestLease,
   addKnownRepo,
@@ -29,11 +27,9 @@ import {
   deleteVenuePresence,
   getMeta,
   isIngestLeaseHeld,
-  loadAllEvents,
   loadEventUrisByDids,
   loadVenueEventsPage,
   releaseIngestLease,
-  searchEvents,
   setMeta,
   setVenuePresence,
   trimStore,
@@ -856,14 +852,6 @@ export async function ingestThenTrim(
   return failed
 }
 
-// Canonical feed order, shared with the SQL keyset page (see page.ts): one
-// `now` per sort so an event can't straddle the upcoming/past boundary
-// mid-sort. A caller that slices afterwards must use the same nowMs, or the
-// cursor keys are derived under a different clock than the order they walk.
-function sortForFeed(events: VenueEvent[], nowMs = Date.now()): VenueEvent[] {
-  return events.sort((a, b) => compareEventsForFeed(a, b, nowMs))
-}
-
 // Collaborators of the page-driven refresh, injectable so the decision is
 // testable without a live jetstream socket.
 export type RefreshDeps = {
@@ -924,9 +912,9 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
 
   // Only an *empty* store pays this inline. The sweep blocks the render, so
   // running it for a warm-but-stale store would put its budget on the TTFB of
-  // every SSR path that outlived the refresh window (getAllEvents,
-  // searchStoredEvents, getVenueEventsPage) in exchange for a batch of repos the
-  // cron is already sweeping. An empty feed is worth 8s; a populated one is
+  // every SSR path that outlived the refresh window (fetchEvents, the map,
+  // getVenueEventsPage) in exchange for a batch of repos the cron is already
+  // sweeping. An empty feed is worth 8s; a populated one is
   // not. The cost: an environment where the cron never runs stops advancing
   // once this batch lands, and has to be driven by hitting /api/cron/replay.
   if ((await count()) !== 0) return
@@ -950,22 +938,6 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
     backfill(COLD_BACKFILL_BATCH, Date.now() + COLD_SWEEP_BUDGET_MS),
     COLD_SWEEP_BUDGET_MS,
   )
-}
-
-export async function getAllEvents(): Promise<VenueEvent[]> {
-  await ensureFresh()
-  const events = await loadAllEvents()
-  return sortForFeed(events)
-}
-
-// The store's `q`/`tag` answer in canonical feed order; residual filters
-// still run in filterEvents. No freshness check — the caller owns that.
-export async function sortedStoredEvents(
-  filters: EventFilters,
-  nowMs?: number,
-): Promise<VenueEvent[]> {
-  const events = await searchEvents(filters)
-  return sortForFeed(events, nowMs)
 }
 
 // Which URIs one repo published, with the same freshness guarantee — the

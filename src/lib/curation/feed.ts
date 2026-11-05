@@ -7,12 +7,12 @@ import {
   refKeysOf,
   startInstantMs,
 } from '#/lib/events/parse'
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 
 export type FeedReason = 'saved' | 'following' | 'friends'
 
 export type FeedEvent = {
-  event: VenueEvent
+  event: CardEvent
   reasons: FeedReason[]
 }
 
@@ -56,7 +56,7 @@ export function savedCandidateUris(savedUris: Iterable<string>): string[] {
 // ties so an explicitly chosen event never hides below one the feed picked for
 // the viewer.
 export function composeFeed(
-  events: VenueEvent[],
+  events: CardEvent[],
   savedUris: Iterable<string>,
   followedDids: Iterable<string>,
   // The events friends acted on, as the activity uris resolveScopedActivity
@@ -147,7 +147,7 @@ function zoneless(value: string | undefined): boolean {
 // No `nowMs` means no opinion: the caller didn't bring a clock, so nothing is
 // filtered. That keeps composeFeed's other two legs pure, and a caller that
 // forgets the argument gets the old behaviour rather than an empty feed.
-function unfinished(event: VenueEvent, nowMs: number | undefined): boolean {
+function unfinished(event: CardEvent, nowMs: number | undefined): boolean {
   if (nowMs === undefined) return true
   const ends = event.endsAt === undefined ? NaN : Date.parse(event.endsAt)
   const end = Number.isFinite(ends) ? ends : null

@@ -1,18 +1,20 @@
 import '@tanstack/react-start/server-only'
-import { loadEventRecordsByUris, loadEventUrisByDids } from '#/lib/events/store'
+import {
+  loadEventLocationsByUris,
+  loadEventUrisByDids,
+} from '#/lib/events/store'
 import { fetchActorProfile, fetchActorProfiles } from './appview'
 import { loadVenuePresence } from './presence'
 import { sharedVenueName, venueTitle } from './profile'
 import { VENUE_NAME_SCAN_CAP } from './types'
-import type { VenueEvent } from '#/lib/events/types'
+import type { EventLocations } from '#/lib/db/reads'
 import type { ActorProfile, VenuePresence } from './types'
 
 // The venue name each repo's own events agree on, given the URIs each repo
 // published (the caller already holds them, so this costs no order-index
 // scan). Only the repos small enough to decide exactly have their event
-// bodies read — in one batch, so a caller asking about several (the packs
-// screen) pays one round trip rather than one each, and without the artists
-// join, which sharedVenueName does not look at.
+// locations read — in one batch, so a caller asking about several (the packs
+// screen) pays one round trip rather than one each.
 export async function venueEventNames(
   urisByDid: Map<string, string[]>,
 ): Promise<Map<string, string | null>> {
@@ -26,8 +28,8 @@ export async function venueEventNames(
     }
   }
   if (toRead.length) {
-    const byDid = new Map<string, VenueEvent[]>()
-    for (const event of await loadEventRecordsByUris(toRead)) {
+    const byDid = new Map<string, EventLocations[]>()
+    for (const event of await loadEventLocationsByUris(toRead)) {
       const own = byDid.get(event.did)
       if (own) own.push(event)
       else byDid.set(event.did, [event])

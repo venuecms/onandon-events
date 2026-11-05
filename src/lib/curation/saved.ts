@@ -5,10 +5,10 @@ import {
   refKeysOf,
   startInstantMs,
 } from '#/lib/events/parse'
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 
 export type SavedList = {
-  items: VenueEvent[]
+  items: CardEvent[]
   /**
    * Bookmarks that refer to an event the store could not produce. Saved
    * events age out of the retention horizon, so a list that just came back
@@ -56,7 +56,7 @@ function bookmarkedEventKeys(savedUris: string[]): Set<string> {
 // match set, once for the claim set), so a one-shot iterable would quietly
 // report `unavailable: 0` on its second pass. The caller has an array.
 export function composeSaved(
-  events: VenueEvent[],
+  events: CardEvent[],
   savedUris: string[],
 ): SavedList {
   // Matching stays collection-blind, exactly as composeFeed's does: a bookmark
@@ -69,7 +69,7 @@ export function composeSaved(
   // of them comes back as two events with different URIs — one saved event,
   // which dedupeByUri cannot see and the page must not show twice.
   const seen = new Set<string>()
-  const picked: Array<{ event: VenueEvent; startMs: number }> = []
+  const picked: Array<{ event: CardEvent; startMs: number }> = []
   for (const event of events) {
     const key = refKey(event.did, event.rkey)
     if (!saved.has(key) || seen.has(key)) continue

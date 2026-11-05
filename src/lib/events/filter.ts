@@ -1,12 +1,11 @@
 import { cleanParam, numberParam } from '#/lib/search'
 import {
   locationText,
-  matchesQuery,
   queryTokens,
   tokenize,
   tokensMatchPrefixes,
 } from './text'
-import type { EventFilters, EventLocation, VenueEvent } from './types'
+import type { EventFilters, EventLocation, LeanEvent } from './types'
 
 export const DEFAULT_RADIUS_KM = 50
 // Exported so the grid index derives its bounding boxes from the same sphere
@@ -101,7 +100,7 @@ export function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a))
 }
 
-// What both store legs accept as a coordinate string: plain decimal with an
+// What the store and the map accept as a coordinate string: plain decimal with an
 // optional exponent — the grammar Number() and a SQL ::float8 cast agree on —
 // minus the exotica Number() alone would admit ('0x1A', 'Infinity'). Kept as
 // pattern source because the pg reader embeds it in a POSIX `~` match; the
@@ -116,9 +115,9 @@ export function haversineKm(
 // overflow), '1e-999' (float8 underflow *error* in pg, a finite 0 to JS),
 // and '1e200000' (overflows even ::numeric), each of which aborted the
 // statement the guard exists to protect. Absurdly generous for coordinates
-// measured in degrees; past the bounds a value reads as coordinate-less on
-// both legs. Gate and regex live together so the JS and SQL geo filters
-// cannot drift apart again.
+// measured in degrees; past the bounds a value reads as coordinate-less.
+// Gate and regex live together so the SQL geo filter and the map cannot drift
+// apart.
 export const FINITE_NUMBER_RE = String.raw`^[ \t]*[+-]?([0-9]{1,60}(\.[0-9]{0,60})?|\.[0-9]{1,60})([eE][+-]?[0-9]{1,2})?[ \t]*$`
 const FINITE_NUMBER = new RegExp(FINITE_NUMBER_RE)
 
@@ -138,55 +137,6 @@ export function locationCoords(
   // finite), kept as the belt in case the regex and this gate ever drift.
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
   return { lat, lng }
-}
-
-export function filterEvents(
-  events: VenueEvent[],
-  f: EventFilters,
-): VenueEvent[] {
-  const q = f.q?.trim()
-  const location =
-    f.location && f.location !== 'all' ? f.location.toLowerCase() : null
-  const mode = f.mode && f.mode !== 'all' ? f.mode.toLowerCase() : null
-  const tag = f.tag && f.tag !== 'all' ? f.tag.toLowerCase() : null
-  const artist = f.artist && f.artist !== 'all' ? f.artist.toLowerCase() : null
-
-  const lat = f.lat
-  const lng = f.lng
-  const near = lat !== undefined && lng !== undefined
-  const radiusKm = effectiveRadiusKm(f)
-
-  return events.filter((e) => {
-    if (mode && (e.mode ?? '').toLowerCase() !== mode) return false
-    if (tag) {
-      const hasTag = e.tags.some((t) => t.toLowerCase() === tag)
-      if (!hasTag) return false
-    }
-    if (artist) {
-      const hasArtist = (e.artists ?? []).some(
-        // Trimmed to match the SQL leg, whose artist_names columns are built
-        // from the trimmed names (text.ts artistNames).
-        (a) => a.name.trim().toLowerCase() === artist,
-      )
-      if (!hasArtist) return false
-    }
-    if (location) {
-      const hasLoc = e.locations.some((l) =>
-        locationText(l).some((v) => v.toLowerCase().includes(location)),
-      )
-      if (!hasLoc) return false
-    }
-    if (near) {
-      const within = e.locations.some((l) => {
-        const c = locationCoords(l)
-        if (!c) return false
-        return haversineKm(lat, lng, c.lat, c.lng) <= radiusKm
-      })
-      if (!within) return false
-    }
-    if (q && !matchesQuery(e, q)) return false
-    return true
-  })
 }
 
 export type FacetKind = 'location' | 'tag' | 'artist' | 'city'
@@ -243,7 +193,7 @@ type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 // Cities with coordinates, aggregated across events: an event's locality and
 // its coordinates often live in separate location entries, so each locality
 // falls back to the first coordinates found anywhere on the event.
-function collectCities(events: VenueEvent[]): Map<string, CityAgg> {
+function collectCities(events: LeanEvent[]): Map<string, CityAgg> {
   const cityAgg = new Map<string, CityAgg>()
   for (const e of events) {
     const eventCoords = e.locations.map(locationCoords).find(Boolean) ?? null
@@ -278,7 +228,7 @@ function valueMatches(value: string, qTokens: string[]): boolean {
 // The values an event contributes to a non-city facet. Locations go through
 // locationText so the picker offers exactly the fields the location filter
 // matches against.
-function facetValuesOf(e: VenueEvent, facet: FacetKind): string[] {
+function facetValuesOf(e: LeanEvent, facet: FacetKind): string[] {
   if (facet === 'location') return e.locations.flatMap(locationText)
   if (facet === 'tag') return e.tags
   return (e.artists ?? []).map((a) => a.name)
@@ -289,7 +239,7 @@ function facetValuesOf(e: VenueEvent, facet: FacetKind): string[] {
 // spelling seen wins), counted per event, and ranked by count so the most
 // common matches surface first regardless of how many values exist overall.
 export function collectFacetOptions(
-  events: VenueEvent[],
+  events: LeanEvent[],
   facet: FacetKind,
   q: string,
   limit: number,

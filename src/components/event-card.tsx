@@ -6,7 +6,7 @@ import { VerifiedTick } from '#/components/verified-tick'
 import { eventCoverCandidates, venueLine } from '#/lib/display'
 import { EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
 import { cn } from '#/lib/utils'
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 
 // The portrait ratio is the card, not the photo treatment: a cover fills the
 // box it is given rather than deciding how big it is. The imageless card used
@@ -121,7 +121,7 @@ export const EventCard = memo(function EventCard({
   // argument so one callback serves a whole feed.
   onVenueFollowingChange,
 }: {
-  event: VenueEvent
+  event: CardEvent
   timeZone: string
   claimedName?: string | null
   venueFollowing?: boolean

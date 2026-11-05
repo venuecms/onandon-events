@@ -1,6 +1,7 @@
 import '@tanstack/react-start/server-only'
 import { randomBytes } from 'node:crypto'
 import type { AuthKv } from '#/lib/auth/kv'
+import { environmentKey } from '#/lib/redis'
 
 // The app's own session record, keyed by the random sid in the browser
 // cookie. Distinct from the OAuth client's token session (keyed by did in
@@ -18,7 +19,7 @@ export interface SessionUser {
 export const APP_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
 
 const KEY = {
-  session: (sid: string) => `auth:app-session:${sid}`,
+  session: (sid: string) => environmentKey(`auth:app-session:${sid}`),
 } as const
 
 export function newSessionId(): string {

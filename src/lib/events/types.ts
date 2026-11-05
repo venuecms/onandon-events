@@ -94,6 +94,29 @@ export type VenueEvent = {
   source: 'atproto' | 'local'
 }
 
+// An event without its prose and media, for readers that scan many rows and
+// never render those fields (map pins, facet options, starter packs). The
+// omitted fields are the bulk of a stored payload, and leaving them out of the
+// type makes reading one a compile error rather than a silent undefined.
+export const LEAN_EVENT_OMITS = [
+  'description',
+  'descriptionFacets',
+  'uris',
+  'image',
+] as const
+
+export type LeanEvent = Omit<VenueEvent, (typeof LEAN_EVENT_OMITS)[number]>
+
+// What an event card draws: the lean fields plus the image. For lists of events,
+// where the prose and links are read only on the event's own page.
+export const CARD_EVENT_OMITS = [
+  'description',
+  'descriptionFacets',
+  'uris',
+] as const
+
+export type CardEvent = Omit<VenueEvent, (typeof CARD_EVENT_OMITS)[number]>
+
 export type EventFilters = {
   q?: string
   location?: string

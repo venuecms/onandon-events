@@ -200,8 +200,6 @@ describe('no user text can push the page wider than the viewport', () => {
       // locality off a record and a saved interest.
       ['routes/welcome.tsx', 'option.value'],
       ['routes/welcome.tsx', "region.city ?? 'your location'"],
-      ['components/onboarding.tsx', 'interest'],
-      ['components/onboarding.tsx', "region.city ?? 'you'"],
     ]
     const offenders: string[] = []
     const stale: string[] = []

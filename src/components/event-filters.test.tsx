@@ -53,6 +53,15 @@ describe('the filter bar once its pickers are ready', () => {
     expect(html).toContain('Artist')
   })
 
+  it('puts the pickers and Search on the search box’s own row', () => {
+    const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'))
+    const order = ['name="q"', 'Tag', 'Artist', 'Search</button>'].map((text) =>
+      form.indexOf(text),
+    )
+    expect(order.every((at) => at >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+  })
+
   it('leaves location, near me and mode out', () => {
     expect(html).not.toContain('Location')
     expect(html).not.toContain('Near Me')

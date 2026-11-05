@@ -241,11 +241,8 @@ export function agendaDays(
  * but where the sort left it.
  *
  * So this is whenSections' section order, flattened: today, this week,
- * upcoming, then everything already past. Within each, the caller's order
- * is kept — including the past, which stays oldest-first rather than being
- * reversed, because that is what the grid showed and a list that runs
- * forwards everywhere except its tail is harder to read than one that
- * doesn't.
+ * upcoming, then everything already past. Within each, groupByWhen's order:
+ * the caller's, except the past, which runs most recent first.
  *
  * Undated events ride in the "upcoming" bucket, the way groupByWhen puts
  * them; agendaDays then lifts them into their own trailing group.
@@ -263,6 +260,9 @@ export function agendaUpcomingFirst(
 // everything further out (undated events included), and already-started
 // days. Day keys instead of millisecond arithmetic keep DST transitions
 // from shifting events across section boundaries.
+//
+// The past runs most recent first, the opposite of the others: those lead with
+// what is coming up next, and this one with what only just happened.
 export function groupByWhen(
   events: CardEvent[],
   now: Date,
@@ -286,6 +286,10 @@ export function groupByWhen(
     else if (key <= weekLimitKey) groups.thisWeek.push(event)
     else groups.later.push(event)
   }
+  // Every event here parsed above, so the fallback is only for the type.
+  const startMs = (event: CardEvent) =>
+    parseDate(event.startsAt)?.getTime() ?? 0
+  groups.past.sort((a, b) => startMs(b) - startMs(a))
   return groups
 }
 

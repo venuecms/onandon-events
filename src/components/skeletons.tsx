@@ -142,11 +142,11 @@ function Section({
 // below it sits on, so leaving it out would move the whole feed.
 function FilterBar() {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Bar className="h-9 w-full max-w-xs" />
-      <Bar className="h-9 w-32" />
-      <Bar className="h-9 w-32" />
-      <Bar className="h-9 w-24" />
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <Bar className="h-9 w-full sm:w-auto sm:min-w-48 sm:flex-1" />
+      <Bar className="h-9 w-full sm:w-44" />
+      <Bar className="h-9 w-full sm:w-44" />
+      <Bar className="h-9 w-full sm:w-20" />
     </div>
   )
 }

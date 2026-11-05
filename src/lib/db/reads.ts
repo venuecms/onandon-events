@@ -945,6 +945,38 @@ export async function pgLoadCardEventsInScope(
   return rowEvents(rows)
 }
 
+// The tags across everything the For You feed can hold, most common first: the
+// same scope as above, uncapped by repo or by page, so it answers for the whole
+// feed where the feed's own payload is only each venue's soonest events. Ties
+// break by name so the rail doesn't reshuffle between reads.
+export async function pgLoadTagsInScope(
+  db: DbConn,
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+  cutoffMs: number,
+): Promise<string[]> {
+  const dids = cleanDids(scope.dids)
+  const uris = [...new Set(scope.uris)].filter((u) => !hasNul(u))
+  if (!dids.length && !uris.length) return []
+  const sql: SqlParams = { params: [] }
+  const horizon = horizonClause(sql, cutoffMs)
+  const didsParam = push(sql, dids)
+  const urisParam = push(sql, uris)
+  const limitParam = push(sql, limit)
+  const { rows } = await db.query<{ tag: string }>(
+    `select t.tag
+     from events e
+     cross join lateral unnest(e.tags) as t(tag)
+     where ${horizon}
+       and (e.did = any(${didsParam}::text[]) or e.uri = any(${urisParam}::text[]))
+     group by t.tag
+     order by count(distinct e.uri) desc, t.tag
+     limit ${limitParam}`,
+    sql.params,
+  )
+  return rows.map((r) => r.tag)
+}
+
 export async function pgDidsWithEvents(
   db: DbConn,
   dids: string[],

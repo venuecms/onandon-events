@@ -136,9 +136,8 @@ export function saveInterests(
   )
 }
 
-// Picks → All Events search params. The one translation both exits use —
-// finish() for a signed-out viewer and For You's "Your picks" row — so the
-// two can't drift apart. The city key is always present (explicitly
+// Picks → All Events search params, for finish() and a signed-out viewer. The
+// city key is always present (explicitly
 // undefined when absent) for the same reason geoFilterPatch's is: spread
 // into a merge, it must clear a stale label rather than keep it.
 export function picksSearch(

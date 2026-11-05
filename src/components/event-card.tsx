@@ -41,14 +41,12 @@ const CARD_BOX = cn(
 // underneath at full colour, which is what the frames' flat greys cannot show
 // and what the issue asked for.
 //
-// Two ways in, and touch is not one of them. A reveal needs a state the
-// viewer can leave again, and touch has none: Tailwind v4 compiles
-// `group-hover` inside `@media (hover: hover)` precisely so a tapped card
-// does not sit revealed until something else is tapped. So a phone's route
-// to the photograph is to open the event, where the cover is now in colour
-// outright — that is the touch answer, not an omission to be patched here.
+// Three ways in. Tailwind v4 compiles `group-hover` inside `@media (hover:
+// hover)` so a tapped card does not sit revealed until something else is
+// tapped, which leaves touch to `group-active`: colour for as long as the finger
+// is down, and it can leave again by itself.
 //
-// For a keyboard the state does exist, and `has-focus-visible` is it.
+// For a keyboard the state is `has-focus-visible`.
 // Specifically not `focus-within`, which shipped first and was wrong:
 // focus-within also matches a *tapped* FOLLOW pill, so it reintroduced the
 // stuck card on exactly the devices the media query rules out.
@@ -58,6 +56,7 @@ const COVER_PHOTO = cn(
   'absolute inset-0 -z-10 size-full object-cover transition duration-75',
   'grayscale contrast-125 opacity-55',
   'group-hover:grayscale-0 group-hover:contrast-100 group-hover:opacity-100',
+  'group-active:grayscale-0 group-active:contrast-100 group-active:opacity-100',
   'group-has-focus-visible:grayscale-0 group-has-focus-visible:contrast-100 group-has-focus-visible:opacity-100',
 )
 
@@ -66,7 +65,7 @@ const COVER_PHOTO = cn(
 // photo — see event-card.test.tsx, which holds the two layers to this.
 const COVER_PRINT = cn(
   'absolute inset-0 -z-10 transition-opacity duration-75',
-  'group-hover:opacity-0 group-has-focus-visible:opacity-0',
+  'group-hover:opacity-0 group-active:opacity-0 group-has-focus-visible:opacity-0',
 )
 
 const HEADER_BLOCK = 'flex flex-col gap-1.5 p-4'
@@ -79,7 +78,7 @@ const HEADER_BLOCK = 'flex flex-col gap-1.5 p-4'
 // surface, where white text would disappear.
 const HEADER_INK = cn(
   'transition-colors duration-75',
-  'group-hover:text-white group-has-focus-visible:text-white',
+  'group-hover:text-white group-active:text-white group-has-focus-visible:text-white',
 )
 
 // The outline of a FOLLOW pill on that same photograph. A filled "following"
@@ -88,7 +87,7 @@ const HEADER_INK = cn(
 // dark outline back.
 const FOLLOW_PILL_INK = cn(
   'hover:border-white',
-  'group-hover:border-white group-has-focus-visible:border-white',
+  'group-hover:border-white group-active:border-white group-has-focus-visible:border-white',
 )
 
 // Card anatomy per App View v0: uppercase date/time line, bold display

@@ -337,6 +337,25 @@ describe('whenSections', () => {
     expect(sections[1].items.map((e) => e.rkey)).toEqual(['undated'])
   })
 
+  it('runs Earlier most recent first, whatever order it was handed', () => {
+    const sections = whenSections(
+      [
+        event({ rkey: 'oldest', startsAt: '2026-09-01T20:00:00Z' }),
+        event({ rkey: 'newest', startsAt: '2026-10-02T20:00:00Z' }),
+        event({ rkey: 'middle', startsAt: '2026-09-15T20:00:00Z' }),
+        event({ rkey: 'soon', startsAt: '2026-10-04T20:00:00Z' }),
+        event({ rkey: 'sooner', startsAt: '2026-10-03T20:00:00Z' }),
+      ],
+      now,
+      'UTC',
+    )
+    expect(sections.at(-1)?.items.map((e) => e.rkey)).toEqual([
+      'newest',
+      'middle',
+      'oldest',
+    ])
+  })
+
   it('returns no sections for no events', () => {
     expect(whenSections([], now, 'UTC')).toEqual([])
   })
@@ -491,8 +510,8 @@ describe('agendaUpcomingFirst', () => {
       'today',
       'week',
       'later',
-      'long-past',
       'past',
+      'long-past',
     ])
   })
 

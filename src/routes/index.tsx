@@ -28,11 +28,7 @@ import { CalendarExport } from '#/components/calendar-export'
 import { EventCard } from '#/components/event-card'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
-import {
-  InterestChips,
-  SavedPicks,
-  WelcomeNudge,
-} from '#/components/onboarding'
+import { InterestChips, WelcomeNudge } from '#/components/onboarding'
 import { FeedColumnSkeleton, ForYouSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { readPref, writePref } from '#/lib/client-prefs'
@@ -277,7 +273,11 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
       />
       <InterestChips tag={search.tag} onApply={apply} />
       <Suspense fallback={<ForYouSkeleton />}>
-        <SignedInColumns viewerDid={viewerDid} search={search} />
+        <SignedInColumns
+          viewerDid={viewerDid}
+          search={search}
+          onApply={apply}
+        />
       </Suspense>
     </div>
   )
@@ -286,9 +286,11 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
 function SignedInColumns({
   viewerDid,
   search,
+  onApply,
 }: {
   viewerDid: string
   search: Filters
+  onApply: (patch: Partial<Filters>) => void
 }) {
   // Suspends while the loader's read is in flight — which on a cold document
   // is always, since the loader no longer awaits it (VEN-996). Inside the
@@ -300,6 +302,13 @@ function SignedInColumns({
   // under a signed-in key when session restore degrades (it refuses to *cache*
   // that, not to return it), and the page must then say what it actually knows.
   const signedOut = feed?.signedIn === false
+  // Off the unfiltered entry, so filtering by a tag doesn't take the others
+  // away, and the way out of it, with the cards it hid.
+  const topics = {
+    tags: data.topics,
+    activeTag: search.tag,
+    onSelect: (tag: string | undefined) => onApply({ tag }),
+  }
   let feedColumn = <FeedColumnSkeleton />
   if (signedOut) {
     feedColumn = <PublicFeedColumn timeZone={timeZone} />
@@ -333,6 +342,7 @@ function SignedInColumns({
         <DiscoveryRail
           viewerDid={viewerDid}
           followedDids={data.feed.followedDids}
+          topics={signedOut ? undefined : topics}
         />
       </div>
     </div>
@@ -358,16 +368,15 @@ function FeedPreamble({
   else if (filtered) note = filteredFeedNote(itemCount)
   return (
     <>
-      {/* For You is the landing page, so the onboarding entry point and the
-          picks it produced must be reachable from here, not only from All
-          Events. */}
-      {filtered ? null : (
-        <>
-          <WelcomeNudge />
-          <SavedPicks />
-        </>
-      )}
-      <p className="text-sm text-muted-foreground" aria-live="polite">
+      {/* For You is the landing page, so the onboarding entry point must be
+          reachable from here, not only from All Events. */}
+      {filtered ? null : <WelcomeNudge />}
+      {/* Stays mounted while empty: a live region has to exist before the
+          text it announces does. */}
+      <p
+        className="text-sm text-muted-foreground empty:hidden"
+        aria-live="polite"
+      >
         {note}
       </p>
     </>
@@ -731,8 +740,8 @@ function YourFeed({
   // keeping its own copy: the feed is read out of the query cache, so a
   // navigation away and back remounts this component and local state would
   // lose the follow the viewer just made. patchFollowedVenues is shared with
-  // the discovery rail — see it for why this is a patch and not
-  // invalidateCuratedFeeds, and why it reaches both entries.
+  // the discovery rail — see it for why it patches and re-reads, and why it
+  // reaches both entries.
   //
   // Stable, because it is handed to every memoised card on the page.
   const onVenueFollowingChange = useCallback(

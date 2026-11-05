@@ -188,8 +188,7 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
   // carries the viewer's follow list. Without this, following from a venue
   // or event page leaves the rail (and /welcome, which reads the same
   // entry) offering that venue for the rest of its five-minute window. The
-  // pill on a card does *not* come through here — it patches instead, so
-  // that acting on a card cannot re-compose the feed it sits in.
+  // pill on a card does *not* come through here — see patchFollowedVenues.
   for (const queryKey of [
     FOR_YOU_QUERY_PREFIX,
     ACTIVITY_QUERY_PREFIX,
@@ -210,13 +209,12 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
  * Record one or more confirmed venue follows in every cached payload that
  * carries a follow list (VEN-1032).
  *
- * Deliberately not invalidateCuratedFeeds, which is what the event page's
- * control uses: this is the pill on a card in the middle of the feed being
- * read, and marking For You stale here would re-compose the whole page
- * around the new follow on the next navigation back to it — moving the card
- * the viewer just acted on somewhere else. A patch is read-your-writes
- * without the reshuffle; the feed picks the venue up on its next natural
- * read.
+ * The patch makes every pill agree at once. It says nothing about the events
+ * the follow brings in, which only a read can: so the feeds composed from the
+ * follow list are re-read too, and a venue followed on For You has its events
+ * on the page straight away. That can move the card the viewer just acted on,
+ * which is the price of the feed being right. Not invalidateCuratedFeeds, which
+ * leaves a mounted feed as it is and would wait for the next navigation.
  *
  * All of them, because a venue can be offered in both places at once — the
  * rail suggests venues, and a saved event from one of those puts a
@@ -261,6 +259,19 @@ export function patchFollowedVenues(
   queryClient.setQueryData(discoveryQuery(viewerDid).queryKey, (prev) =>
     prev ? { ...prev, followedDids: next(prev.followedDids) } : prev,
   )
+  // The mounted feed re-reads now, and every other entry on the next visit.
+  // invalidateQueries restarts a mounted read already in flight, so a run of
+  // follows costs one answer that knows them all; an unmounted read in flight
+  // nothing restarts, and landing later it would clear the invalidation, so it
+  // is cancelled (see invalidateCuratedFeeds for why only with data held).
+  for (const queryKey of [FOR_YOU_QUERY_PREFIX, ACTIVITY_QUERY_PREFIX]) {
+    void queryClient.cancelQueries({
+      queryKey,
+      type: 'inactive',
+      predicate: (query) => query.state.data !== undefined,
+    })
+    void queryClient.invalidateQueries({ queryKey })
+  }
   // Stale rather than patched: pins can't be derived from a follow list. The
   // map shows the new set the next time it is opened.
   void queryClient.invalidateQueries({

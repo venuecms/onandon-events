@@ -190,7 +190,8 @@ function unfinished(event: CardEvent, nowMs: number | undefined): boolean {
   )
 }
 
-// What the feed says it is made of.
+// What the feed admits to when it is missing part of itself. A healthy feed
+// says nothing: the filter bar above it already says what is being shown.
 //
 // Friend activity is the one leg of it that can fail by itself — the Bluesky
 // follow walk is a third-party appview call, and the other two legs are the
@@ -204,10 +205,10 @@ function unfinished(event: CardEvent, nowMs: number | undefined): boolean {
 // Here rather than only in that column, because the column is `hidden
 // lg:block`: a viewer on a phone never sees its degraded panel, so this line
 // is the only place the narrowing is visible to them at all.
-export function feedScopeNote(friendsDegraded: boolean): string {
+export function feedScopeNote(friendsDegraded: boolean): string | null {
   return friendsDegraded
     ? 'Events you saved and venues you follow. Friend activity couldn’t be loaded right now.'
-    : 'Events you saved, venues you follow, and what your friends are up to.'
+    : null
 }
 
 // How to fill an empty feed. Off the same flag as the note above, and for the

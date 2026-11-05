@@ -3,17 +3,12 @@ import { useEffect, useState } from 'react'
 import { SparklesIcon, XIcon } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { TagChipButton } from '#/components/event-chrome'
-import { TAG_CHIP_LG_CLASS, tagChipClass } from '#/lib/display'
 import {
   isOnboarded,
   markOnboarded,
-  picksSearch,
   readInterests,
-  readRegion,
   tagKey,
 } from '#/lib/onboarding/first-run'
-import { cn } from '#/lib/utils'
-import type { SavedRegion } from '#/lib/onboarding/first-run'
 import type { EventFilters } from '#/lib/events/types'
 
 // Both components read localStorage, so they render nothing until after
@@ -104,64 +99,6 @@ export function InterestChips({
           />
         )
       })}
-    </div>
-  )
-}
-
-// The picks made during onboarding, surfaced on For You as one-tap links
-// into the filtered All Events feed. For You itself is follow-based and
-// takes no filter params, so without this row a signed-in viewer's region
-// and interests would apply nowhere after onboarding lands them here.
-// picksSearch is the same translation finish() uses, so a tap here lands on
-// the same feed finishing onboarding signed-out would have.
-export function SavedPicks() {
-  const [region, setRegion] = useState<SavedRegion | null>(null)
-  const [interests, setInterests] = useState<string[]>([])
-  useEffect(() => {
-    setRegion(readRegion())
-    setInterests(readInterests())
-  }, [])
-  if (region === null && interests.length === 0) return null
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-muted-foreground">Your picks:</span>
-      {/* Same uncapped locality, same `shrink-0 whitespace-nowrap` base as
-          the city buttons on /welcome — and `size="sm"` pins h-8, which a
-          wrapped label would paint straight out of, into the interest chips
-          sharing this row. */}
-      {region ? (
-        <Button
-          variant="outline"
-          size="sm"
-          // `py-1` because the `sm` size carries no vertical padding of its
-          // own — it relies on the fixed h-8 for its breathing room, which
-          // h-auto gives up, leaving a wrapped label flush to the border.
-          className="whitespace-normal shrink wrap-anywhere h-auto min-h-8 py-1"
-          asChild
-        >
-          <Link to="/events" search={picksSearch(region)}>
-            Events near {region.city ?? 'you'}
-          </Link>
-        </Button>
-      ) : null}
-      {interests.map((interest) => (
-        <Link
-          key={interest}
-          to="/events"
-          search={picksSearch(region, interest)}
-          // Same chip treatment as the All Events interest row, so a tag
-          // keeps its color across tabs — and its wrap, which a second copy
-          // of the class string had already lost once (VEN-990).
-          className={cn(
-            TAG_CHIP_LG_CLASS,
-            'opacity-70 transition hover:opacity-100',
-            tagChipClass(interest),
-          )}
-        >
-          {interest}
-        </Link>
-      ))}
     </div>
   )
 }

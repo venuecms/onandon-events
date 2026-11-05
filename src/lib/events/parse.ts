@@ -312,6 +312,49 @@ export function toTags(value: unknown): string[] {
   return [...out]
 }
 
+// Hashtags published as richtext tag facets. Only the tag matters here, so the
+// byte range is deliberately not read: scrapers use a zero-length range to
+// attach a tag to the whole record rather than to any words in it.
+function toFacetTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const out: string[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const features = (raw as Record<string, unknown>).features
+    if (!Array.isArray(features)) continue
+    for (const feature of features) {
+      // The same storage bound as link facets: a repo must not get to choose
+      // how big the stored payload is.
+      if (out.length >= DESCRIPTION_FACET_MAX) return out
+      if (!feature || typeof feature !== 'object') continue
+      const f = feature as Record<string, unknown>
+      if (f.$type !== TAG_FACET_TYPE || typeof f.tag !== 'string') continue
+      out.push(f.tag.trim().replace(/^#+/, ''))
+    }
+  }
+  return out
+}
+
+const TAG_FACET_TYPE = 'app.bsky.richtext.facet#tag'
+
+// Every tag a record carries, whichever way it was published: the top-level
+// `tags` array (VenueCMS), or tag facets under `descriptionFacets` (VenueCMS)
+// or `facets` (other publishers). They are one list to the rest of the app, so
+// a tag published twice in different casing stays one chip; the first spelling
+// wins, matching the case-insensitive identity of the events.tags column.
+function toEventTags(record: Record<string, unknown>): string[] {
+  const byKey = new Map<string, string>()
+  for (const tag of toTags([
+    ...toTags(record.tags),
+    ...toFacetTags(record.descriptionFacets),
+    ...toFacetTags(record.facets),
+  ])) {
+    const key = tag.toLowerCase()
+    if (!byKey.has(key)) byKey.set(key, tag)
+  }
+  return [...byKey.values()]
+}
+
 export function toArtists(value: unknown): EventArtist[] {
   if (!Array.isArray(value)) return []
   const out: EventArtist[] = []
@@ -528,7 +571,7 @@ export function toEvent(
     status: typeof record.status === 'string' ? record.status : undefined,
     locations: toLocations(record.locations),
     uris: toUris(record.uris),
-    tags: toTags(record.tags),
+    tags: toEventTags(record),
     image: toImage(record.media),
     source: 'atproto',
   }

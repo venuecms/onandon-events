@@ -270,9 +270,7 @@ function TopicCloud({ tags }: { tags: string[] }) {
       aria-label="Genres, artforms and topics"
       className="flex flex-col gap-3"
     >
-      <h2 className="font-display text-xl font-bold">
-        Genres, Artforms &amp; Topics
-      </h2>
+      <h2 className={COLUMN_TITLE}>Genres, Artforms &amp; Topics</h2>
       <div className="flex flex-wrap gap-1.5">
         {tags.map((tag) => (
           <TagChipLink key={tag} tag={tag} />

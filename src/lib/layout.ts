@@ -70,8 +70,8 @@ export const MAP_FRAME =
 // decision. The Activity column collapses below lg because small screens
 // reach it through the bottom nav's Activity tab instead; the rail waits
 // for xl because of arithmetic. Inside the root's 1400px container, three
-// tracks leave the feed 760px — two cards at 370px — and at the 1248px a
-// 1280 viewport actually gives, 608px, or two at 294px. Bringing the rail
+// tracks leave the feed 792px — two cards at 386px — and at the 1248px a
+// 1280 viewport actually gives, 640px, or two at 310px. Bringing the rail
 // in at lg would leave the feed 276px at 1024, which is one card's worth of
 // width holding a grid.
 //
@@ -79,13 +79,13 @@ export const MAP_FRAME =
 // same reason: 340 + 300 of furniture either side of a 1248px page is more
 // than half of it.
 export const LANDING_COLUMNS =
-  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,1fr)_300px_260px]'
+  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,1fr)_300px_260px]'
 
 // The heading every landing column opens with: "Today", "Activity Feed", "Follow
 // Suggestions". One value so the three sit on one line. That also takes each
 // column having nothing above its title, so what is about the page as a whole
-// goes above the grid. 24px is the design's `text-lg` step, Tailwind's text-2xl.
-export const COLUMN_TITLE = 'font-display text-2xl font-bold'
+// goes above the grid. `text-lg` is the design's 24px step (see styles.css).
+export const COLUMN_TITLE = 'font-display text-lg font-bold'
 
 // The viewport half of the rail's `hidden xl:flex`, as a media query, so the
 // component that fetches for it can tell whether it is on screen — CSS hides

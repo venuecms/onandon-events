@@ -7,6 +7,7 @@ import { runMigrations } from './migrations'
 import {
   pgFacetCandidateEvents,
   pgLoadFeedPage,
+  pgHasPlottableEvents,
   pgLoadMapEvents,
   pgRepoSweepCandidates,
 } from './reads'
@@ -94,13 +95,39 @@ describe('pgLoadMapEvents', () => {
     )
   })
 
-  it('returns plottable rows in feed order, up to the cap', async () => {
-    const read = await pgLoadMapEvents(db, {}, 2, NOW, CUTOFF)
-    expect(read.events.map((e) => e.rkey)).toEqual(['soon', 'later'])
+  it('returns every plottable row in feed order', async () => {
+    const read = await pgLoadMapEvents(db, {}, NOW, CUTOFF)
+    expect(read.events.map((e) => e.rkey).slice(0, 2)).toEqual([
+      'soon',
+      'later',
+    ])
+    expect(read.events).toHaveLength(fixtures.filter(isPlottable).length)
   })
 
-  it('counts the whole match set, not the capped slice', async () => {
-    const read = await pgLoadMapEvents(db, {}, 2, NOW, CUTOFF)
+  it('limits rows and counts to the given repos', async () => {
+    const theirs = await pgLoadMapEvents(db, {}, NOW, CUTOFF, ['did:plc:alpha'])
+    expect(theirs.matched).toBe(fixtures.length)
+    const nobody = await pgLoadMapEvents(db, {}, NOW, CUTOFF, [
+      'did:plc:someone-else',
+    ])
+    expect(nobody).toEqual({ events: [], matched: 0, plottable: 0 })
+    expect(await pgLoadMapEvents(db, {}, NOW, CUTOFF, [])).toEqual({
+      events: [],
+      matched: 0,
+      plottable: 0,
+    })
+  })
+
+  it('says whether any of the given repos has a plottable event', async () => {
+    expect(await pgHasPlottableEvents(db, ['did:plc:alpha'], CUTOFF)).toBe(true)
+    expect(
+      await pgHasPlottableEvents(db, ['did:plc:someone-else'], CUTOFF),
+    ).toBe(false)
+    expect(await pgHasPlottableEvents(db, [], CUTOFF)).toBe(false)
+  })
+
+  it('counts the whole match set', async () => {
+    const read = await pgLoadMapEvents(db, {}, NOW, CUTOFF)
     expect(read.matched).toBe(fixtures.length)
     expect(read.plottable).toBe(fixtures.filter(isPlottable).length)
   })
@@ -117,24 +144,18 @@ describe('pgLoadMapEvents', () => {
       { mode: 'inperson' },
     ]) {
       const feed = await pgLoadFeedPage(db, filters, {}, NOW, CUTOFF)
-      const read = await pgLoadMapEvents(db, filters, 500, NOW, CUTOFF)
+      const read = await pgLoadMapEvents(db, filters, NOW, CUTOFF)
       expect(read.matched).toBe(feed.matched)
     }
   })
 
   it('reads an artist filter through the sidecar', async () => {
-    const read = await pgLoadMapEvents(
-      db,
-      { artist: 'barbieri' },
-      500,
-      NOW,
-      CUTOFF,
-    )
+    const read = await pgLoadMapEvents(db, { artist: 'barbieri' }, NOW, CUTOFF)
     expect(read.events.map((e) => e.rkey)).toEqual(['soon'])
   })
 
   it('leaves descriptions, links and media in the database', async () => {
-    const [first] = (await pgLoadMapEvents(db, {}, 1, NOW, CUTOFF)).events
+    const [first] = (await pgLoadMapEvents(db, {}, NOW, CUTOFF)).events
     expect(first).not.toHaveProperty('description')
     expect(first).toHaveProperty('uris', [])
     expect(first).toMatchObject({

@@ -28,10 +28,10 @@ import type { MapPin } from '#/lib/map/points'
 // reaches it through a lazy, client-only mount — nothing here runs during SSR
 // and none of it lands in the bundle for any other page.
 //
-// Pins are DOM markers rather than a GeoJSON symbol layer: the set is bounded
-// (MAP_POINT_CAP), which keeps the marker count manageable, and in exchange
-// each pin is a real <button> that can be focused, labelled, and styled with
-// the same Tailwind tokens as the rest of the page.
+// Pins are DOM markers rather than a GeoJSON symbol layer, so each pin is a
+// real <button> that can be focused, labelled, and styled with the same
+// Tailwind tokens as the rest of the page. The cost is one DOM node per pin,
+// and the pin set has no upper bound.
 
 // maplibre locates its worker by resolving a filename it builds at runtime
 // against `import.meta.url`. A bundler can't see through that, so nothing

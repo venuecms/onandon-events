@@ -543,25 +543,27 @@ function locUsableSql(sql: SqlParams): string {
 }
 
 export type MapEventsRead = {
-  // The first `cap` plottable matches in feed order, without their bulk.
+  // Every plottable match in feed order, without their bulk.
   events: LeanEvent[]
   // Over the whole match set, not just `events`.
   matched: number
   plottable: number
 }
 
-// The map's read. Bounded where the map draws its bound: only the rows it can
-// plot, up to its cap, leave the database. The extras join is paid only when
-// the artist filter needs it, since nothing on a pin reads the sidecar.
+// The map's read. Only the rows it can plot leave the database. The extras
+// join is paid only when the artist filter needs it, since nothing on a pin
+// reads the sidecar. `dids`, when given, limits every count and row to those
+// repos.
 export async function pgLoadMapEvents(
   db: DbConn,
   filters: EventFilters,
-  cap: number,
   nowMs: number,
   cutoffMs: number,
+  dids?: string[],
 ): Promise<MapEventsRead> {
   const sql: SqlParams = { params: [] }
   const clauses = [...filterClauses(filters, sql), horizonClause(sql, cutoffMs)]
+  if (dids) clauses.push(`e.did = any(${push(sql, cleanDids(dids))}::text[])`)
   const join = clauses.some((c) => c.includes('x.')) ? EXTRAS_JOIN : ''
   const plottable = plottableSql(sql)
   const countParams = [...sql.params]
@@ -573,13 +575,11 @@ export async function pgLoadMapEvents(
     countParams,
   )
   const now = push(sql, new Date(nowMs).toISOString())
-  const capParam = push(sql, cap)
   const page = db.query<EventQueryRow>(
     `select ${LEAN_PAYLOAD}, ${extrasColumns(false)}
      from events e ${join}
      ${whereSql([...clauses, plottable])}
-     order by ${feedOrderSql(now)}
-     limit ${capParam}`,
+     order by ${feedOrderSql(now)}`,
     sql.params,
   )
   const [{ rows }, count] = await Promise.all([page, counts])
@@ -588,6 +588,30 @@ export async function pgLoadMapEvents(
     matched: count.rows[0]?.matched ?? 0,
     plottable: count.rows[0]?.plottable ?? 0,
   }
+}
+
+// Whether any of these repos has an event the map could plot, with no filter
+// applied.
+export async function pgHasPlottableEvents(
+  db: DbConn,
+  dids: string[],
+  cutoffMs: number,
+): Promise<boolean> {
+  const wanted = cleanDids(dids)
+  if (!wanted.length) return false
+  const sql: SqlParams = { params: [] }
+  const didsParam = push(sql, wanted)
+  const horizon = horizonClause(sql, cutoffMs)
+  const { rows } = await db.query<{ found: boolean }>(
+    `select exists (
+       select 1 from events e
+       where e.did = any(${didsParam}::text[])
+         and ${horizon}
+         and ${plottableSql(sql)}
+     ) as found`,
+    sql.params,
+  )
+  return rows[0]?.found ?? false
 }
 
 // --- search and facet candidates -------------------------------------------

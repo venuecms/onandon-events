@@ -6,11 +6,6 @@ import type { EventLocation, LeanEvent } from '#/lib/events/types'
 // server fn calls it to build a payload, the tests call it directly, and the
 // map component only ever sees the result.
 
-// How many events one map response plots. The wire cost is ~200 bytes a
-// point and the renderer puts a DOM marker on every pin, so the map shows a
-// bounded, feed-ordered (soonest first) slice and says so when it truncates.
-export const MAP_POINT_CAP = 500
-
 // Coordinates are grouped to 4 decimal places, about 10 m. A venue's records
 // repeat its coordinate, but not always from the same geocoder — c-base in
 // Berlin publishes two spellings metres apart — and two pins that close are
@@ -22,8 +17,8 @@ export const MAP_POINT_CAP = 500
 const PIN_PRECISION = 4
 
 // One plottable event — the feed fields a map card shows, plus coordinates.
-// Deliberately not a whole VenueEvent: 500 full records (descriptions,
-// media, artists) would dwarf the rest of the page.
+// Deliberately not a whole VenueEvent: full records (descriptions, media,
+// artists) would dwarf the rest of the page.
 export type MapEventPoint = {
   uri: string
   did: string
@@ -46,11 +41,17 @@ export type MapPin = {
   events: MapEventPoint[]
 }
 
-// What /map renders. The three counts are deliberately separate: a map with
-// 40 pins out of 900 matching events is doing its job (most records carry no
-// coordinates), and a map showing 500 of 1,200 plottable ones is truncating.
-// Collapsing them into one number would make both read as a bug.
-export type MapEventsPayload = {
+// Which events the map is showing:
+//  - `followed`: events from venues the viewer follows.
+//  - `all`: every event matching the viewer's filters.
+//  - `needs-location`: nothing yet. The viewer has no followed events to show
+//    and no filter applied, so the page asks where they are.
+export type MapScope = 'followed' | 'all' | 'needs-location'
+
+// The pins and counts. The counts are deliberately separate: a map with 40
+// pins out of 900 matching events is doing its job, because most records carry
+// no coordinates.
+export type MapEventsData = {
   pins: MapPin[]
   // Size of the whole index, as the feed reports it.
   total: number
@@ -58,12 +59,16 @@ export type MapEventsPayload = {
   matched: number
   // How many of those could be plotted at all.
   plottable: number
-  // How many are on the map — below `plottable` exactly when capped.
+  // How many are on the map.
   plotted: number
   // Options for the shared filter bar's mode picker, as the feed computes
   // them, so the bar behaves identically on both routes.
   modes: string[]
 }
+
+// `scope` sits outside MapEventsData because the data is what the public Redis
+// entry holds, and the scope depends on who is asking.
+export type MapEventsPayload = MapEventsData & { scope: MapScope }
 
 export type MapBounds = {
   west: number
@@ -127,17 +132,13 @@ export function isPlottable(event: LeanEvent): boolean {
   return plottableCoords(event) !== null
 }
 
-// Events in, map points out, in the order given and bounded by `cap`.
-// Coordless events are skipped without consuming the cap, so a run of
-// online-only events can't crowd plottable ones off the map.
+// Events in, map points out, in the order given. Coordless events are skipped.
 export function toMapPoints(
   events: LeanEvent[],
-  cap: number,
   near?: NearPoint,
 ): MapEventPoint[] {
   const points: MapEventPoint[] = []
   for (const event of events) {
-    if (points.length >= cap) break
     const coords = plottableCoords(event, near)
     if (!coords) continue
     points.push({
@@ -175,10 +176,8 @@ export function toMapPins(points: MapEventPoint[]): MapPin[] {
   return [...pins.values()]
 }
 
-// Assemble the map response. `summary.plottable` is counted over the whole
-// match set, not just the capped slice, so the UI can tell "few events have
-// coordinates" apart from "the map is truncated". The store counts it (see
-// pgLoadMapEvents) because `events` is only that slice.
+// Assemble the map response. The store counts `summary.plottable` over the
+// whole match set (see pgLoadMapEvents).
 //
 // `near` is the active geo filter's centre, if any; it decides which of an
 // event's coordinates gets plotted (see plottableCoords).
@@ -191,11 +190,10 @@ export function toMapPins(points: MapEventPoint[]): MapPin[] {
 // behaving identically on both routes.
 export function toMapEventsPayload(
   events: LeanEvent[],
-  summary: Pick<MapEventsPayload, 'total' | 'matched' | 'plottable' | 'modes'>,
-  cap: number = MAP_POINT_CAP,
+  summary: Pick<MapEventsData, 'total' | 'matched' | 'plottable' | 'modes'>,
   near?: NearPoint,
-): MapEventsPayload {
-  const points = toMapPoints(events, cap, near)
+): MapEventsData {
+  const points = toMapPoints(events, near)
   return { ...summary, pins: toMapPins(points), plotted: points.length }
 }
 

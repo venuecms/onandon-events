@@ -114,7 +114,7 @@ function MapPage() {
   // back again on every filter the viewer touches. The loader's await used to
   // hide that; nothing else does. Observer-level, so the entry MapCounts
   // suspends on is untouched.
-  const { data } = useQuery({
+  const { data, isPlaceholderData } = useQuery({
     ...mapEventsQuery(search),
     placeholderData: keepPreviousData,
   })
@@ -200,6 +200,7 @@ function MapPage() {
               <EventMap
                 pins={pins}
                 fitToken={fitToken}
+                pinsStale={isPlaceholderData}
                 selectedKey={selectedKey}
                 onSelect={(key) =>
                   setSelected(key ? { token: fitToken, key } : null)

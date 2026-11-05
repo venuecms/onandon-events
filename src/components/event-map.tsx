@@ -14,7 +14,7 @@ import {
   MARKER_INTERACTIVE,
   MARKER_SELECTED,
 } from '#/lib/map/marker'
-import { pinLabel, pinsBounds } from '#/lib/map/points'
+import { cameraFitKey, pinLabel, pinsBounds } from '#/lib/map/points'
 import {
   FALLBACK_CAMERA,
   FIT_MAX_ZOOM,
@@ -45,6 +45,7 @@ setWorkerUrl(maplibreWorkerUrl)
 export default function EventMap({
   pins,
   fitToken,
+  pinsStale,
   selectedKey,
   onSelect,
   className,
@@ -54,6 +55,9 @@ export default function EventMap({
   // camera is tied to this rather than to the pin data, so a background
   // refetch can't move a map they panned.
   fitToken: string
+  // True while `pins` are still the previous filter's, shown until the read
+  // for `fitToken` lands. The camera waits for the real ones.
+  pinsStale: boolean
   selectedKey: string | null
   onSelect: (key: string | null) => void
   className?: string
@@ -186,8 +190,8 @@ export default function EventMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    const key = bounds ? fitToken : 'empty'
-    if (lastFitRef.current === key) return
+    const key = cameraFitKey(fitToken, bounds, pinsStale)
+    if (key === null || lastFitRef.current === key) return
     const duration = lastFitRef.current === null ? 0 : 600
     lastFitRef.current = key
     const run = () => {
@@ -210,7 +214,7 @@ export default function EventMap({
     // the load instead, replacing any fit already queued.
     if (loadedRef.current) run()
     else pendingFitRef.current = run
-  }, [bounds, fitToken])
+  }, [bounds, fitToken, pinsStale])
 
   // Selection is pure presentation on an already-mounted marker.
   useEffect(() => {

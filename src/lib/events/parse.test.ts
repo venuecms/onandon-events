@@ -642,6 +642,76 @@ describe('toDescriptionFacets', () => {
   })
 })
 
+describe('toEvent tags', () => {
+  const tagsOf = (fields: Record<string, unknown>) =>
+    toEvent(
+      'community.lexicon.calendar.event',
+      'did:plc:abc',
+      'rkey1',
+      'cid1',
+      { name: 'Concert', createdAt: '2026-08-01T00:00:00.000Z', ...fields },
+    )?.tags
+  const tagFacet = (tag: unknown, byteStart = 0, byteEnd = 4) => ({
+    index: { byteStart, byteEnd },
+    features: [{ $type: 'app.bsky.richtext.facet#tag', tag }],
+  })
+
+  it('keeps the top-level tags array', () => {
+    expect(tagsOf({ tags: ['jazz', ' drone ', ''] })).toEqual(['jazz', 'drone'])
+  })
+
+  it('reads tag facets from `facets`, even on a zero-length range', () => {
+    expect(tagsOf({ facets: [tagFacet('SouthShore', 0, 0)] })).toEqual([
+      'SouthShore',
+    ])
+  })
+
+  it('reads tag facets from `descriptionFacets`', () => {
+    expect(tagsOf({ descriptionFacets: [tagFacet('jazz')] })).toEqual(['jazz'])
+  })
+
+  it('merges every source, treating spellings as one tag', () => {
+    expect(
+      tagsOf({
+        tags: ['Jazz', 'drone'],
+        descriptionFacets: [tagFacet('jazz'), tagFacet('ambient')],
+        facets: [tagFacet('DRONE'), tagFacet('noise')],
+      }),
+    ).toEqual(['Jazz', 'drone', 'ambient', 'noise'])
+  })
+
+  it('strips a leading # from a facet tag', () => {
+    expect(tagsOf({ facets: [tagFacet('#jazz')] })).toEqual(['jazz'])
+  })
+
+  it('ignores other features and malformed facets', () => {
+    expect(
+      tagsOf({
+        facets: [
+          null,
+          'nope',
+          { features: 'nope' },
+          tagFacet(42),
+          tagFacet('   '),
+          tagFacet('#'),
+          {
+            index: { byteStart: 0, byteEnd: 4 },
+            features: [
+              null,
+              { $type: 'app.bsky.richtext.facet#link', uri: 'https://a' },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([])
+  })
+
+  it('bounds how many facet tags one record can store', () => {
+    const facets = Array.from({ length: 300 }, (_, i) => tagFacet(`tag${i}`))
+    expect(tagsOf({ facets })).toHaveLength(256)
+  })
+})
+
 describe('toEvent', () => {
   it('carries the description link facets onto the event', () => {
     const event = toEvent(

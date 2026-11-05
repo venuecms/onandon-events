@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cameraFitKey,
   pinKey,
   pinLabel,
   pinsBounds,
@@ -309,6 +310,24 @@ describe('pinLabel', () => {
     })
     const [pin] = toMapPins(toMapPoints([anonymous], 10))
     expect(pinLabel(pin)).toBe('Secret Show')
+  })
+})
+
+describe('cameraFitKey', () => {
+  const bounds = { west: 18, south: 59, east: 19, north: 60 }
+
+  it('holds the camera while the pins are still the previous filter', () => {
+    expect(cameraFitKey('{"q":"jazz"}', bounds, true)).toBeNull()
+    expect(cameraFitKey('{"q":"jazz"}', null, true)).toBeNull()
+  })
+
+  it('asks for a fit once the new filter has its own pins', () => {
+    expect(cameraFitKey('{"q":"jazz"}', bounds, false)).toBe('{"q":"jazz"}')
+  })
+
+  it('treats every filter with no pins as the same empty view', () => {
+    expect(cameraFitKey('{"q":"a"}', null, false)).toBe('empty')
+    expect(cameraFitKey('{"q":"b"}', null, false)).toBe('empty')
   })
 })
 

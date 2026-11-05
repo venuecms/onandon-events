@@ -199,6 +199,19 @@ export function toMapEventsPayload(
   return { ...summary, pins: toMapPins(points), plotted: points.length }
 }
 
+// What the camera should be fitted for right now, or null to hold still. While
+// a new filter's read is in flight the map still holds the previous filter's
+// pins, and fitting those would record the new filter as already framed, so
+// its real pins would never be fitted when they land.
+export function cameraFitKey(
+  fitToken: string,
+  bounds: MapBounds | null,
+  pinsStale: boolean,
+): string | null {
+  if (pinsStale) return null
+  return bounds ? fitToken : 'empty'
+}
+
 // A marker's accessible name. Markers are real buttons, and "1" or "4" is
 // not a usable label for a screen reader, so the pin says what is there.
 export function pinLabel(pin: MapPin): string {

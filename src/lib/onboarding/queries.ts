@@ -70,6 +70,9 @@ export function discoveryQuery(viewerDid: string | null) {
   })
 }
 
+// Exported for the follow writes that have to reach it. See patchFollowedVenues.
+export const FOLLOW_SUGGESTIONS_QUERY_PREFIX = ['follow-suggestions'] as const
+
 // The rail's Follow Suggestions. Its own entry rather than a field on the
 // onboarding payload, so a device's region can be part of the key without
 // /welcome paying for a copy per region. Keyed by the region's rounded
@@ -80,7 +83,7 @@ export function followSuggestionsQuery(
 ) {
   return queryOptions({
     queryKey: [
-      'follow-suggestions',
+      ...FOLLOW_SUGGESTIONS_QUERY_PREFIX,
       viewerDid ?? '',
       region?.lat ?? null,
       region?.lng ?? null,

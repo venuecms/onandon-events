@@ -864,6 +864,7 @@ describe('pgLoadFollowCandidates', () => {
   const HOMELESS = 'did:plc:homeless'
   const UNCLAIMED = 'did:plc:unclaimed'
   const LAPSED = 'did:plc:lapsed'
+  const PROFILE_ONLY = 'did:plc:profileonly'
 
   const event = (
     did: string,
@@ -904,8 +905,11 @@ describe('pgLoadFollowCandidates', () => {
       ),
     ])
     for (const did of [NEARBY, FARAWAY, UNLOCATED, HOMELESS, LAPSED]) {
-      await pgSetVenuePresence(db, did, `{"name":"${did}"}`)
+      await pgUpsertExtras(db, { did, rkey: 'one' }, { artists: [] })
     }
+    // Several sidecars on one account must still be one row.
+    await pgUpsertExtras(db, { did: NEARBY, rkey: 'two' }, { artists: [] })
+    await pgSetVenuePresence(db, PROFILE_ONLY, '{"name":"Profile"}')
   })
 
   afterAll(async () => {
@@ -918,7 +922,15 @@ describe('pgLoadFollowCandidates', () => {
   it('offers only accounts that hold a venue sidecar', async () => {
     const dids = (await load(STOCKHOLM)).map((row) => row.did)
     expect(dids).not.toContain(UNCLAIMED)
+    expect(dids).not.toContain(PROFILE_ONLY)
     expect(dids).toContain(HOMELESS)
+  })
+
+  it('gives an account one row however many sidecars it holds', async () => {
+    for (const near of [STOCKHOLM, null]) {
+      const rows = await load(near)
+      expect(rows.filter((row) => row.did === NEARBY)).toHaveLength(1)
+    }
   })
 
   it('ranks by the closest located event, venues with none last', async () => {
@@ -950,10 +962,9 @@ describe('pgLoadFollowCandidates', () => {
     expect(rows.find((row) => row.did === HOMELESS)?.city).toBeNull()
   })
 
-  it('returns the mirrored record and honours the limit', async () => {
+  it('honours the limit', async () => {
     const rows = await load(STOCKHOLM, 1)
-    expect(rows).toHaveLength(1)
-    expect(JSON.parse(rows[0].record)).toEqual({ name: NEARBY })
+    expect(rows.map((row) => row.did)).toEqual([NEARBY])
   })
 })
 

@@ -3,7 +3,6 @@ import {
   MAX_SUGGESTIONS,
   rankFollowCandidates,
   suggestionLabel,
-  toFollowCandidates,
   visibleSuggestions,
 } from './suggestions'
 import type { FollowCandidate, FollowSuggestion } from './suggestions'
@@ -19,30 +18,6 @@ function row(did: string): FollowSuggestion {
 const dids = (list: { did: string }[]) => list.map((item) => item.did)
 
 const MANY = Array.from({ length: 40 }, (_, i) => candidate(`did:plc:v${i}`))
-
-describe('toFollowCandidates', () => {
-  const stored = (did: string, record: string) => ({
-    did,
-    record,
-    km: 1,
-    city: 'Oslo',
-  })
-
-  it('keeps a record the follow gate would accept', () => {
-    expect(toFollowCandidates([stored('a', '{"name":"Fylkingen"}')])).toEqual([
-      { did: 'a', km: 1, city: 'Oslo' },
-    ])
-  })
-
-  it('counts a record that fails to parse as no sidecar', () => {
-    expect(
-      toFollowCandidates([
-        stored('empty', '{"createdAt":"2026-01-01"}'),
-        stored('broken', '{not json'),
-      ]),
-    ).toEqual([])
-  })
-})
 
 describe('rankFollowCandidates', () => {
   it('puts the nearest first', () => {

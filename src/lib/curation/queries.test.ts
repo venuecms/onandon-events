@@ -1,7 +1,10 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { activityQuery } from '#/lib/activity/queries'
-import { discoveryQuery } from '#/lib/onboarding/queries'
+import {
+  discoveryQuery,
+  followSuggestionsQuery,
+} from '#/lib/onboarding/queries'
 import {
   forYouFilteredQuery,
   forYouQuery,
@@ -446,6 +449,58 @@ describe('patchFollowedVenues', () => {
     expect(
       queryClient.getQueryData(discoveryQuery(VIEWER).queryKey)?.followedDids,
     ).toEqual(['did:plc:already'])
+  })
+})
+
+describe('follow suggestions after a follow write', () => {
+  const suggestions = { signedIn: true, suggestions: [], degraded: false }
+
+  function mounted(enabled = true) {
+    let calls = 0
+    const client = new QueryClient()
+    const options = {
+      ...followSuggestionsQuery(VIEWER, null),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(suggestions)
+      },
+      enabled,
+    }
+    client.setQueryData(options.queryKey, suggestions)
+    const unsubscribe = new QueryObserver(client, options).subscribe(() => {})
+    return { client, unsubscribe, calls: () => calls, key: options.queryKey }
+  }
+
+  it('re-reads at once on an unfollow', () => {
+    const { client, unsubscribe, calls } = mounted()
+    expect(calls()).toBe(0)
+    patchFollowedVenues(client, VIEWER, ['did:plc:gone'], false)
+    expect(calls()).toBe(1)
+    unsubscribe()
+  })
+
+  it('only marks them stale on a follow, so the used row stays', () => {
+    const { client, unsubscribe, calls, key } = mounted()
+    patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
+    expect(calls()).toBe(0)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    unsubscribe()
+  })
+
+  it('costs nothing where the rail is hidden', () => {
+    const { client, unsubscribe, calls, key } = mounted(false)
+    patchFollowedVenues(client, VIEWER, ['did:plc:gone'], false)
+    expect(calls()).toBe(0)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    unsubscribe()
+  })
+
+  it('goes stale from the venue and event page controls too', () => {
+    const { client, unsubscribe, calls, key } = mounted()
+    invalidateCuratedFeeds(client)
+    expect(calls()).toBe(0)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    unsubscribe()
   })
 })
 

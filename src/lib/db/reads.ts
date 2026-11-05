@@ -1011,12 +1011,12 @@ export async function pgGetVenuePresences(
 
 export type FollowCandidateRow = {
   did: string
-  record: string
   km: number | null
   city: string | null
 }
 
-// Every claimed venue, nearest first when there is a point to measure from. A
+// Every account holding a venue sidecar (com.venuecms.event.extras), nearest
+// first when there is a point to measure from. One row per account. A
 // venue's distance is its closest usable coordinate across its events, because a
 // venue's own record has no coordinates. Its city comes from that same location,
 // or a sibling entry on the event, since locality and coordinates often live in
@@ -1053,14 +1053,13 @@ export async function pgLoadFollowCandidates(
   const limitParam = push(sql, limit)
   const { rows } = await db.query<{
     did: string
-    record: string
     km: number | string | null
     city: string | null
   }>(
-    `select p.did, p.record,
+    `select p.did,
        ${near ? 'nearest.km' : 'null::float8'} as km,
        ${near ? 'coalesce(nearest.city, named.city)' : 'named.city'} as city
-     from venue_presence p
+     from (select did from event_extras group by did) as p
      ${nearest}
      left join lateral (
        select ${locality} as city
@@ -1076,7 +1075,6 @@ export async function pgLoadFollowCandidates(
   )
   return rows.map((row) => ({
     did: row.did,
-    record: row.record,
     km: row.km === null ? null : Number(row.km),
     city: row.city,
   }))

@@ -136,15 +136,18 @@
    *   text-md   16      AUTHENTIC Sans 150 (700)  letterSpacing 0
    *   text-xs   10      AUTHENTIC Sans 90  (400)  letterSpacing 2%
    *
-   * Only `hero` and `meta` are added here. 24/16 already land on Tailwind's
-   * own `text-2xl`/`text-base`, and redeclaring them under design names
-   * would give every call site two spellings of one size.
+   * `text-lg` takes the design's value over Tailwind's 18px, so the class means
+   * what the design calls it. `hero` and `meta` are added under names of their
+   * own. 16 already lands on Tailwind's `text-base`, and redeclaring it would
+   * give every call site two spellings of one size.
    *
    * letterSpacing in Figma is a percentage of the size, so the 2 on the
    * 10px step is 0.2px — 0.02em, not the 0.08em the first pass used. At
    * 0.08em the date line sets about 4x looser than the frames and the card
    * header wraps a word earlier at narrow widths.
    */
+  --text-lg: 24px;
+  --text-lg--line-height: 1;
   --text-hero: 40px;
   --text-hero--line-height: 48px;
   --text-meta: 10px;

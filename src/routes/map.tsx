@@ -223,7 +223,6 @@ function MapPage() {
 
       <EventFilters
         search={search}
-        modes={barData?.modes ?? []}
         facets={facetsState(barData?.total)}
         onApply={apply}
         onClear={clear}

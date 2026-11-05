@@ -3,9 +3,11 @@ import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { XIcon } from 'lucide-react'
 import { TagChipLink } from '#/components/event-chrome'
-import { FollowPill } from '#/components/venue-actions'
+import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
+import { Button } from '#/components/ui/button'
+import { Card, CardContent, CardFooter } from '#/components/ui/card'
+import { FollowButton } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
-import { venueAccentClass } from '#/lib/display'
 import { COLUMN_TITLE, DISCOVERY_RAIL_MEDIA, RAIL_PANEL } from '#/lib/layout'
 import { patchFollowedVenues } from '#/lib/curation/queries'
 import { readRegion } from '#/lib/onboarding/first-run'
@@ -18,7 +20,6 @@ import {
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
-import { cn } from '#/lib/utils'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
 // The third column of For You (VEN-1032): Follow Suggestions over a
@@ -167,94 +168,85 @@ function FollowSuggestions({
     <section aria-label="Follow suggestions" className="flex flex-col gap-3">
       <div className="flex items-center gap-4">
         <h2 className={COLUMN_TITLE}>Follow Suggestions</h2>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-xs"
           onClick={() => setClosed(true)}
-          className="ml-auto text-muted-foreground transition hover:text-foreground"
+          className="ml-auto text-muted-foreground"
           aria-label="Hide follow suggestions"
         >
-          <XIcon className="size-4" aria-hidden />
-        </button>
+          <XIcon aria-hidden />
+        </Button>
       </div>
-      <div className={cn(RAIL_PANEL, 'flex flex-col gap-3')}>
-        <ul className="flex flex-col gap-3">
-          {suggestions.map((suggestion) => {
-            const label = suggestionLabel(suggestion)
-            return (
-              <li
-                key={suggestion.did}
-                className="flex items-center justify-between gap-2"
-              >
-                {/* `min-w-0` on the names column, or a long venue name is a
-                    flex item whose automatic minimum size is its own text
-                    and it pushes the pill out of the 260px track. */}
-                <div className="flex min-w-0 items-center gap-2">
-                  <SuggestionAvatar url={suggestion.avatar} />
-                  <div className="flex min-w-0 flex-col">
-                    <div className="flex min-w-0 items-center gap-1.5">
+      <Card className={RAIL_PANEL}>
+        <CardContent>
+          <ul className="flex flex-col gap-6">
+            {suggestions.map((suggestion) => {
+              const label = suggestionLabel(suggestion)
+              return (
+                <li key={suggestion.did} className="flex items-center gap-4">
+                  {/* Decorative: the name beside it says who this is. The
+                      fallback keeps a dead image from shifting this row's name
+                      out of line with the others. */}
+                  <Avatar className="size-12">
+                    <AvatarImage
+                      src={suggestion.avatar ?? undefined}
+                      alt=""
+                      loading="lazy"
+                      className="object-cover"
+                    />
+                    <AvatarFallback aria-hidden className="font-bold">
+                      {label.charAt(0).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  {/* `min-w-0` or a long venue name is a flex item whose
+                      automatic minimum size is its own text, and it pushes the
+                      button out of the track. */}
+                  <div className="flex min-w-0 flex-1 flex-col text-base leading-tight font-bold">
+                    <div className="flex min-w-0 items-center gap-2">
                       <Link
                         to="/venues/$did"
                         params={{ did: suggestion.did }}
-                        className={cn(
-                          'truncate text-sm font-semibold hover:underline',
-                          venueAccentClass(label),
-                        )}
+                        className="truncate hover:underline"
                       >
                         {label}
                       </Link>
                       {/* Every row holds a venue sidecar: that is what makes
                           it a suggestion. */}
-                      <VerifiedTick name={label} />
+                      <VerifiedTick name={label} className="size-3" />
                     </div>
                     {suggestion.city ? (
-                      <span className="truncate text-xs text-muted-foreground">
+                      <span className="truncate text-muted-foreground">
                         {suggestion.city}
                       </span>
                     ) : null}
                   </div>
-                </div>
-                {following ? (
-                  <FollowPill
-                    did={suggestion.did}
-                    // A rail row *is* a publisher — loadVenueLabels titles
-                    // it from the repo — so here the name beside it is the
-                    // right subject, unlike on a card.
-                    subject={label}
-                    following={following.has(suggestion.did)}
-                    onFollowingChange={onFollowingChange}
-                  />
-                ) : null}
-              </li>
-            )
-          })}
-        </ul>
+                  {following ? (
+                    <FollowButton
+                      did={suggestion.did}
+                      // A rail row *is* a publisher — loadVenueLabels titles
+                      // it from the repo — so here the name beside it is the
+                      // right subject, unlike on a card.
+                      subject={label}
+                      following={following.has(suggestion.did)}
+                      onFollowingChange={onFollowingChange}
+                    />
+                  ) : null}
+                </li>
+              )
+            })}
+          </ul>
+        </CardContent>
         {/* The frames' "see all suggestions". /welcome is where the full
             packs live — the same venues, grouped by theme, with a follow-all
             on each — so this is a link to it rather than a second screen. */}
-        <Link
-          to="/welcome"
-          className="text-center text-sm font-semibold hover:underline"
-        >
-          see all suggestions
-        </Link>
-      </div>
+        <CardFooter className="justify-center">
+          <Button variant="link" asChild className="text-foreground">
+            <Link to="/welcome">see all suggestions</Link>
+          </Button>
+        </CardFooter>
+      </Card>
     </section>
-  )
-}
-
-// Decorative: the name beside it says who this is. A missing or dead image leaves
-// the row without it rather than a broken icon or an empty ring.
-function SuggestionAvatar({ url }: { url: string | null }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  if (!url || url === failedUrl) return null
-  return (
-    <img
-      src={url}
-      alt=""
-      loading="lazy"
-      onError={() => setFailedUrl(url)}
-      className="size-8 shrink-0 rounded-full object-cover ring-1 ring-border"
-    />
   )
 }
 
@@ -270,9 +262,7 @@ function TopicCloud({ tags }: { tags: string[] }) {
       aria-label="Genres, artforms and topics"
       className="flex flex-col gap-3"
     >
-      <h2 className="font-display text-xl font-bold">
-        Genres, Artforms &amp; Topics
-      </h2>
+      <h2 className={COLUMN_TITLE}>Genres, Artforms &amp; Topics</h2>
       <div className="flex flex-wrap gap-1.5">
         {tags.map((tag) => (
           <TagChipLink key={tag} tag={tag} />

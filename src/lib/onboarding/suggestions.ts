@@ -113,8 +113,8 @@ export function visibleSuggestions(
  * How a venue with no resolvable name is named in the rail.
  *
  * The tail of the DID rather than the whole thing: a `did:plc:` identifier
- * is 32 characters of base32 that no viewer reads, and the rail's rows are
- * 260px wide. The prefix is what every DID shares, so the tail is the part
+ * is 32 characters of base32 that no viewer reads, and the rail's rows have
+ * little room for a name. The prefix is what every DID shares, so the tail is the part
  * that distinguishes one row from another.
  */
 export function suggestionLabel(suggestion: FollowSuggestion): string {

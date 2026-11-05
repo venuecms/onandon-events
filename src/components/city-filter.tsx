@@ -45,9 +45,10 @@ const HIDDEN_ON = ['/login', '/welcome']
 // cities, which are untrusted strings.
 const NEAR_ME_VALUE = '__near_me__'
 
-// The top bar's location: which city is being searched, or Near Me. The URL holds
-// it, so anything that writes the geo params (the filter bar's Events Near Me, the
-// map's prompt, a shared link) shows up here with nothing to keep in sync.
+// The top bar's location, and the only control that sets one: which city is being
+// searched, or Near Me. The URL holds it, so anything else that writes the geo
+// params (the map's prompt, a shared link) shows up here with nothing to keep in
+// sync.
 export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const router = useRouter()
   const pathname = useRouterState({

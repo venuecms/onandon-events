@@ -52,7 +52,7 @@ export function EventAgenda({
           {/* Left-aligned in its track, which is how the frames set it: the
               dates line up with each other down the page rather than
               against the titles beside them. */}
-          <h3 className="font-display text-xl font-bold text-muted-foreground">
+          <h3 className="font-display text-lg font-bold text-muted-foreground">
             {day.label}
           </h3>
           <ul className="flex flex-col gap-2">

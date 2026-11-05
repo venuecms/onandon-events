@@ -69,23 +69,22 @@ export const MAP_FRAME =
 // The ladder is 1 → 2 → 3, and the two breakpoints are not the same
 // decision. The Activity column collapses below lg because small screens
 // reach it through the bottom nav's Activity tab instead; the rail waits
-// for xl because of arithmetic. Inside the root's 1400px container, three
-// tracks leave the feed 760px — two cards at 370px — and at the 1248px a
-// 1280 viewport actually gives, 608px, or two at 294px. Bringing the rail
-// in at lg would leave the feed 276px at 1024, which is one card's worth of
-// width holding a grid.
+// for xl because of arithmetic. The root's 1400px container is 1352px inside its
+// padding, so three tracks leave the feed 644px at 2xl — two cards at 312px — and
+// 564px at a 1280 viewport, or two at 272px. Bringing the rail in at lg would leave
+// the feed about 276px at 1024, which is one card's worth of width holding a grid.
 //
-// The side tracks narrow at xl rather than keeping their lg widths for the
-// same reason: 340 + 300 of furniture either side of a 1248px page is more
-// than half of it.
+// The rail is the frames' 360px where the page has room for it, and 320px at xl,
+// which is the least that fits a 48px avatar, a name and a Follow button inside
+// the panel's 24px insets. The Activity track stays at 300px to pay for it.
 export const LANDING_COLUMNS =
-  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,1fr)_300px_260px]'
+  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,1fr)_300px_320px] 2xl:grid-cols-[minmax(0,1fr)_300px_360px]'
 
 // The heading every landing column opens with: "Today", "Activity Feed", "Follow
 // Suggestions". One value so the three sit on one line. That also takes each
 // column having nothing above its title, so what is about the page as a whole
-// goes above the grid. 24px is the design's `text-lg` step, Tailwind's text-2xl.
-export const COLUMN_TITLE = 'font-display text-2xl font-bold'
+// goes above the grid. `text-lg` is the design's 24px step (see styles.css).
+export const COLUMN_TITLE = 'font-display text-lg font-bold'
 
 // The viewport half of the rail's `hidden xl:flex`, as a media query, so the
 // component that fetches for it can tell whether it is on screen — CSS hides
@@ -128,9 +127,7 @@ export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
 export const AGENDA_COLUMNS =
   'flex flex-col gap-2 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-6'
 
-// The discovery rail's panels: the flat grey card the frames give Follow
-// Suggestions, shared with the chip cloud under it so the two read as one
-// column of furniture. Square and borderless — unlike EVENT_CARD_SURFACE,
-// which needs a hairline because a coverless card has nothing else to mark
-// its edge; these are always filled with text.
-export const RAIL_PANEL = 'rounded-none bg-card p-4'
+// The Follow Suggestions panel: the shadcn Card, flattened to the frames' square,
+// borderless grey panel. The Card's own py-6, gap-6 and its content's px-6 are the
+// frame's 24px insets and gaps, so only its chrome is overridden here.
+export const RAIL_PANEL = 'rounded-none border-0 shadow-none'

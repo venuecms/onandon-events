@@ -9,6 +9,7 @@ import {
   readInterests,
   tagKey,
 } from '#/lib/onboarding/first-run'
+import { toggleTag } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 
 // Both components read localStorage, so they render nothing until after
@@ -60,13 +61,12 @@ export function WelcomeNudge() {
 }
 
 // The interests chosen during onboarding, as one-tap tag filters on the
-// feed. Tapping the active chip clears it; the row hides while some other
-// tag filter is active so it can't misreport what the feed is showing.
+// feed: tapping one adds it to the tags selected, tapping it again removes it.
 export function InterestChips({
   tag,
   onApply,
 }: {
-  tag?: string
+  tag?: string[]
   onApply: (patch: Partial<EventFilters>) => void
 }) {
   const [interests, setInterests] = useState<string[]>([])
@@ -74,31 +74,22 @@ export function InterestChips({
     setInterests(readInterests())
   }, [])
   if (interests.length === 0) return null
-  // `tag` already went through the route's cleanParam (trimmed, sentinel
+  // `tag` already went through the route's normalizer (trimmed, sentinel
   // stripped), and interests share the tagKey identity rule with the
-  // welcome picker. One derivation answers both questions (hide the row?
-  // highlight which chip?) so the guard and the highlight can't drift.
-  const activeKey = tag === undefined ? undefined : tagKey(tag)
-  const activeInterest =
-    activeKey === undefined
-      ? undefined
-      : interests.find((t) => tagKey(t) === activeKey)
-  if (activeKey !== undefined && activeInterest === undefined) return null
+  // welcome picker.
+  const activeKeys = new Set((tag ?? []).map(tagKey))
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-sm text-muted-foreground">Your interests:</span>
-      {interests.map((interest) => {
-        const active = interest === activeInterest
-        return (
-          <TagChipButton
-            key={interest}
-            tag={interest}
-            active={active}
-            onClick={() => onApply({ tag: active ? undefined : interest })}
-          />
-        )
-      })}
+      {interests.map((interest) => (
+        <TagChipButton
+          key={interest}
+          tag={interest}
+          active={activeKeys.has(tagKey(interest))}
+          onClick={() => onApply({ tag: toggleTag(tag, interest) })}
+        />
+      ))}
     </div>
   )
 }

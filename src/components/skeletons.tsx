@@ -226,7 +226,7 @@ export function FeedSkeleton() {
 // stand-in.
 export function ForYouSkeleton() {
   return (
-    <Placeholder label="your feed" className="flex flex-col gap-6">
+    <Placeholder label="your feed" className="flex flex-col gap-8">
       <Bar className="h-4 w-72" />
       <div className={LANDING_COLUMNS}>
         <FeedColumnBars />

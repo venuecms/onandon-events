@@ -121,7 +121,9 @@ export type EventFilters = {
   q?: string
   location?: string
   mode?: string
-  tag?: string
+  // Any of these: an event carrying one of them matches. Absent rather than
+  // empty when nothing is selected (see tagParam).
+  tag?: string[]
   artist?: string
   // Numbers, not strings. The router parses each search param with
   // JSON.parse and re-serializes with JSON.stringify, so a value that looks

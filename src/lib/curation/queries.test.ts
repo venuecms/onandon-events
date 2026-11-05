@@ -30,6 +30,7 @@ const payload: ForYouPayload = {
   activity: { signedIn: true, items: [], degraded: false },
   modes: [],
   topics: [],
+  artists: [],
 }
 
 const saved: SavedPayload = {
@@ -399,9 +400,9 @@ describe('patchFollowedVenues', () => {
 
   it("reaches every filtered feed, and only the viewer's own", () => {
     const queryClient = seeded()
-    const jazz = forYouFilteredQuery(VIEWER, { tag: 'jazz' }).queryKey
-    const punk = forYouFilteredQuery(VIEWER, { tag: 'punk' }).queryKey
-    const other = forYouFilteredQuery('did:plc:bob', { tag: 'jazz' }).queryKey
+    const jazz = forYouFilteredQuery(VIEWER, { tag: ['jazz'] }).queryKey
+    const punk = forYouFilteredQuery(VIEWER, { tag: ['punk'] }).queryKey
+    const other = forYouFilteredQuery('did:plc:bob', { tag: ['jazz'] }).queryKey
     queryClient.setQueryData(jazz, payload.feed)
     queryClient.setQueryData(punk, payload.feed)
     queryClient.setQueryData(other, payload.feed)
@@ -461,7 +462,7 @@ describe('patchFollowedVenues', () => {
     let calls = 0
     const client = new QueryClient()
     const options = {
-      ...forYouFilteredQuery(VIEWER, { tag: 'jazz' }),
+      ...forYouFilteredQuery(VIEWER, { tag: ['jazz'] }),
       queryFn: () => {
         calls++
         return Promise.resolve(payload.feed)
@@ -586,7 +587,7 @@ describe('follow suggestions after a follow write', () => {
 describe('forYouFilteredQuery', () => {
   it('sits under forYouQuery so a curation write invalidates it too', async () => {
     const queryClient = new QueryClient()
-    const { queryKey } = forYouFilteredQuery(VIEWER, { tag: 'jazz' })
+    const { queryKey } = forYouFilteredQuery(VIEWER, { tag: ['jazz'] })
     queryClient.setQueryData(queryKey, payload.feed)
     invalidateCuratedFeeds(queryClient)
     expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
@@ -594,7 +595,7 @@ describe('forYouFilteredQuery', () => {
 
   it('keys by viewer and by filters', () => {
     const key = (did: string, tag: string) =>
-      forYouFilteredQuery(did, { tag }).queryKey
+      forYouFilteredQuery(did, { tag: [tag] }).queryKey
     expect(key(VIEWER, 'jazz')).not.toEqual(key(VIEWER, 'punk'))
     expect(key(VIEWER, 'jazz')).not.toEqual(key('did:plc:bob', 'jazz'))
   })

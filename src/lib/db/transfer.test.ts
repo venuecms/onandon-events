@@ -134,8 +134,8 @@ describe('pgLoadMapEvents', () => {
 
   it('agrees with the feed about what matches', async () => {
     for (const filters of [
-      { tag: 'choir' },
-      { tag: 'techno' },
+      { tag: ['choir'] },
+      { tag: ['techno'] },
       { q: 'soon' },
       { lat: 52.5, lng: 13.4, radius: 50 },
       { artist: 'barbieri' },

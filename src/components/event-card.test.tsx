@@ -19,10 +19,11 @@ vi.mock('@tanstack/react-router', () => ({
   }: {
     to: string
     params?: unknown
-    search?: { tag?: string }
-  } & ComponentProps<'a'>): ReactNode => (
-    <a href={search?.tag ? `${to}?tag=${search.tag}` : to} {...rest} />
-  ),
+    search?: (prev: object) => { tag?: string[] }
+  } & ComponentProps<'a'>): ReactNode => {
+    const tag = search?.({}).tag
+    return <a href={tag ? `${to}?tag=${tag.join()}` : to} {...rest} />
+  },
 }))
 
 const { EventCard } = await import('./event-card')

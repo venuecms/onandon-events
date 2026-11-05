@@ -101,7 +101,7 @@ export function filterProperties(search: EventFilters): FilterProperties {
   // rather than present as undefined — PostHog shows those as a real "null"
   // value in breakdowns.
   if (search.location) props.location = facet(search.location)
-  if (search.tag) props.tag = facet(search.tag)
+  if (search.tag) props.tag = facet(search.tag.join(', '))
   if (search.artist) props.artist = facet(search.artist)
   if (search.mode) props.mode = facet(search.mode)
   if (geo) {

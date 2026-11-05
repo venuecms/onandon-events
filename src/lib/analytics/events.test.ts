@@ -16,7 +16,7 @@ describe('filterProperties', () => {
     // typed about the viewer. Knowing people filter by tag=jazz is the whole
     // reason to capture this.
     expect(
-      filterProperties({ tag: 'jazz', artist: 'Jon Fält', mode: 'inperson' }),
+      filterProperties({ tag: ['jazz'], artist: 'Jon Fält', mode: 'inperson' }),
     ).toEqual({
       tag: 'jazz',
       artist: 'Jon Fält',
@@ -90,6 +90,6 @@ describe('filterProperties', () => {
     // address bar and carries no length limit (cleanParam imposes none). An
     // 80KB property would be sent on every filter change for no signal.
     const long = 'x'.repeat(FACET_VALUE_MAX + 50)
-    expect(filterProperties({ tag: long }).tag).toHaveLength(FACET_VALUE_MAX)
+    expect(filterProperties({ tag: [long] }).tag).toHaveLength(FACET_VALUE_MAX)
   })
 })

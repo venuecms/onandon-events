@@ -37,7 +37,7 @@ export function ActivityFeed({
   return (
     <section aria-label="Activity feed" className="flex flex-col gap-4">
       <div className="flex items-center gap-4 border-b border-border/60 pb-2">
-        <h2 className="text-xs font-semibold tracking-[0.12em]">ACTIVITY</h2>
+        <h2 className="font-display text-xl font-bold">Activity Feed</h2>
         {onClose ? (
           <button
             type="button"

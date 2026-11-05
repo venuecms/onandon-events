@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { EVENT_CARD_BOX } from '#/lib/layout'
-import { composite, contrast, cssToken } from '#/test/theme'
 import type { ComponentProps, ReactNode } from 'react'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -265,28 +264,9 @@ function classLists(html: string, tag: string): string[][] {
   return out
 }
 
-/**
- * The markup of the `tag` element opened at `start`, found by counting tag
- * depth rather than by the next closing tag — the block this is used on
- * holds nested divs, and a non-greedy match would end at the first of them.
- */
-function blockAt(html: string, start: number, tag: string): string {
-  const pattern = new RegExp(`<${tag}\\b|</${tag}>`, 'g')
-  pattern.lastIndex = start
-  let depth = 0
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(html)) !== null) {
-    depth += match[0].startsWith('</') ? -1 : 1
-    if (depth === 0) return html.slice(start, pattern.lastIndex)
-  }
-  throw new Error(`unclosed <${tag}> at ${start}`)
-}
-
 // VEN-1032 follow-up: at rest a cover prints as a high-key grey, and on
-// hover the photograph itself is underneath. Four things move together and
-// the fourth is the one that breaks quietly — the wash over the photo is
-// what holds the header's ink up, so taking it off is also taking away the
-// backing for three lines of text sitting on an arbitrary photograph.
+// hover the photograph itself is underneath. The header's ink inverts with it,
+// so the two have to share the same states and the same speed.
 describe('the cover reveals in colour on hover', () => {
   // The loaded card, not the bare one: the tick and the FOLLOW pill ride
   // the same block as the title, so a fixture without them would leave the
@@ -340,99 +320,66 @@ describe('the cover reveals in colour on hover', () => {
     }
   })
 
+  it('reveals quickly enough to feel like a response to the pointer', () => {
+    const layers = classLists(html, 'div').filter((c) => c.includes('-z-10'))
+    for (const layer of [cover, ...layers]) {
+      expect(layer).toContain('duration-75')
+    }
+  })
+
+  it('inverts the header ink instead of putting a panel behind it', () => {
+    expect(html).not.toContain('group-hover:bg-background')
+
+    const inverted = (classes: string[]) => {
+      expect(classes).toContain('group-hover:text-white')
+      expect(classes).toContain('group-has-focus-visible:text-white')
+      expect(classes).toContain('duration-75')
+    }
+    // The block, which the title inherits from, and the two lines that set a
+    // colour of their own and so would not follow it.
+    const block = classLists(html, 'div').find((c) => c.includes('p-4'))
+    inverted(block ?? [])
+    const lines = classLists(html, 'p')
+    expect(lines).toHaveLength(2)
+    for (const line of lines) inverted(line)
+  })
+
+  it("inverts an unfollowed pill's outline, and leaves a filled pill be", () => {
+    const pill = (following: boolean) =>
+      classLists(
+        renderToStaticMarkup(
+          <EventCard
+            event={{ ...BASE, image: { cid: 'bafkreiexamplecoverblobcid' } }}
+            timeZone="UTC"
+            claimedName="Fylkingen"
+            venueFollowing={following}
+            onVenueFollowingChange={() => {}}
+          />,
+        ),
+        'button',
+      )[0]
+
+    expect(pill(false)).toContain('group-hover:border-white')
+    expect(pill(false)).toContain('group-has-focus-visible:border-white')
+    expect(pill(false)).toContain('hover:border-white')
+    expect(pill(false)).not.toContain('hover:border-foreground')
+
+    expect(pill(true)).toContain('bg-foreground')
+    expect(pill(true)).toContain('text-background')
+    expect(pill(true).filter((c) => c.includes('border-white'))).toEqual([])
+  })
+
   it('leaves the coverless card alone', () => {
     // Same layer, opposite rule: with no photo under it the grain *is* the
-    // card's surface, and fading it on hover would blank the card. Nor does
-    // that card want the ink panel below — most of the corpus has no cover,
-    // and there the panel is a paper block appearing over the grain on hover
-    // for no reason a viewer could read.
+    // card's surface, and fading it on hover would blank the card. Nor can
+    // that card take the inverted ink, which would be white on a light
+    // surface.
     const without = render(BASE)
     const layers = classLists(without, 'div').filter((c) =>
       c.includes('riso-grain'),
     )
     expect(layers.length).toBe(1)
     expect(layers[0]).not.toContain('group-hover:opacity-0')
-    expect(without).not.toContain('group-hover:bg-background')
-  })
-
-  it("keeps the header's ink readable over whatever the photo is", () => {
-    // The claim the reveal has to earn. Once the wash is gone the date,
-    // title and venue line sit on a photograph nothing here chose, so the
-    // worst case is a black frame — and a gradient cannot be shown to clear
-    // anything, because its alpha at the title's own band depends on how
-    // many lines the title took. A flat panel can.
-    const open = /<div [^>]*group-hover:bg-background[^>]*>/.exec(html)
-    if (!open) throw new Error('no hover panel behind the header block')
-    const panel = blockAt(html, open.index, 'div')
-    const classes = (/class="([^"]*)"/.exec(open[0])?.[1] ?? '').split(/\s+/)
-
-    // It has to be the block holding every one of them, not some other div.
-    expect(panel).toContain('A show with a title')
-    expect(panel).toContain('Fylkingen')
-    expect(panel).toMatch(/\d{1,2}:\d{2}|DEC|Dec/i)
-    expect(panel, 'the verified tick').toContain('fill-verified')
-    expect(panel, 'the follow pill').toContain('aria-pressed')
-
-    const alphaOf = (token: string, source: string[]): number => {
-      const hit = source
-        .map((c) => new RegExp(`(?:^|:)${token}(?:/(\\d+))?$`).exec(c))
-        .find((m) => m !== null)
-      if (!hit) throw new Error(`no ${token} in ${source.join(' ')}`)
-      // `.at`, not `[1]`: the group is optional, so it is undefined for a
-      // bare `bg-background` — which TypeScript types as `string` on an
-      // index read and the truth of on an `.at` one.
-      const alpha = hit.at(1)
-      return alpha === undefined ? 1 : Number(alpha) / 100
-    }
-
-    // The paper, at the alpha the markup actually sets, over the worst photo
-    // there is. `bg-background` and not `bg-card`: the panel reads as the
-    // page showing through the photo.
-    const paper = composite(
-      cssToken('background'),
-      alphaOf('bg-background', classes),
-      '#000000',
-    )
-
-    // Every ink printed on it. `text-foreground` with no slash is alpha 1,
-    // and so is the title, which carries no colour class at all and
-    // inherits the body's — hence the 1 seeded here.
-    const inks = new Set([1])
-    for (const [, alpha] of panel.matchAll(/text-foreground\/(\d+)\b/g)) {
-      inks.add(Number(alpha) / 100)
-    }
-    expect(inks.size, 'the inks the panel holds up').toBeGreaterThan(1)
-
-    for (const alpha of inks) {
-      const ink = composite(cssToken('foreground'), alpha, paper)
-      expect(
-        contrast(ink, paper),
-        `foreground at ${alpha} on ${paper}`,
-        // 4.5:1 and not 3:1 throughout: the smallest line here is the
-        // 11px date, and the venue line is 14px — neither is large text.
-      ).toBeGreaterThanOrEqual(4.5)
-    }
-
-    // And nothing in this block may use the muted ink, which is the one
-    // colour in the theme that cannot clear 4.5:1 on a panel this thin
-    // (#6b6b6b over a 95% panel on black is about 3.9:1). The loop above
-    // would not catch it — it only reads the inks that are there.
-    expect(panel).not.toContain('text-muted-foreground')
-
-    // The tick is on this line too, and it is a graphic that carries
-    // meaning rather than text, so WCAG 1.4.11's 3:1 is its bar.
-    // theme.test.ts already holds --verified to that on every *opaque*
-    // surface a venue name lands on; the panel is a new one, and it is the
-    // darkest, because the photo under it is unbounded.
-    expect(
-      contrast(cssToken('verified'), paper),
-      `the verified tick on ${paper}`,
-    ).toBeGreaterThanOrEqual(3)
-
-    // Not asserted, and deliberately: the FOLLOW pill's `border-foreground/40`
-    // is 2.4:1 here. It is 2.6:1 on the at-rest card too — the pill's outline
-    // was already below 1.4.11 before the reveal existed, on every surface it
-    // draws on, so tightening it is a change to the pill everywhere rather
-    // than part of this one. Its *label* is in the loop above.
+    expect(without).not.toContain('group-hover:text-white')
   })
 })

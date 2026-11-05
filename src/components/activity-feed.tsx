@@ -1,8 +1,9 @@
 import { Link } from '@tanstack/react-router'
 import { XIcon } from 'lucide-react'
 import { EventWhen } from '#/components/event-chrome'
+import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { SocialActions } from '#/components/social-actions'
-import { activityPhrase } from '#/lib/activity/display'
+import { activityPhrase, cardAvatar } from '#/lib/activity/display'
 import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
 import { COLUMN_TITLE } from '#/lib/layout'
@@ -10,7 +11,7 @@ import type { ActivityItem } from '#/lib/activity/types'
 
 // Activity Feed (desktop For You side column + mobile Activity tab): what
 // people are doing — RSVP going/interested, and posts (invites) quoting an
-// event — as "<who> is going:" cards over a quoted event card with a social
+// event — as "<who> is going to:" cards over the event they mean, with a social
 // action row. One card per event since VEN-1017: everyone going to or
 // interested in it is named on that one card, where a card each repeated the
 // same event down the column. Event-record news (added/updated/cancelled)
@@ -105,16 +106,37 @@ function ActivityFeedItem({
   signedIn: boolean
   timeZone: string
 }) {
+  const avatar = cardAvatar(item.lines)
   return (
-    <li className="flex flex-col gap-2">
-      {/* One line per kind on the card: everyone going, then everyone
-          interested (VEN-1017). Each carries display names or handles, so
-          it is user text too. */}
-      {item.lines.map((line, i) => (
-        <p key={line.kind} className="text-sm wrap-anywhere">
-          {activityPhrase(line, i === item.lines.length - 1)}
-        </p>
-      ))}
+    <li className="relative isolate flex flex-col gap-4 rounded-[2px] bg-foreground/5 p-4">
+      <div
+        aria-hidden
+        className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-30"
+      />
+      <div className="flex items-center gap-3">
+        {/* Decorative: the phrase beside it says who this is. */}
+        <Avatar className="size-8 shrink-0">
+          <AvatarImage
+            src={avatar.url}
+            alt=""
+            loading="lazy"
+            className="object-cover"
+          />
+          <AvatarFallback aria-hidden className="text-sm font-bold">
+            {avatar.initial}
+          </AvatarFallback>
+        </Avatar>
+        <div className="flex min-w-0 flex-1 flex-col gap-1 font-display font-bold">
+          {/* One line per kind on the card: everyone going, then everyone
+              interested (VEN-1017). Each carries display names or handles, so
+              it is user text too. */}
+          {item.lines.map((line, i) => (
+            <p key={line.kind} className="wrap-anywhere">
+              {activityPhrase(line, i === item.lines.length - 1)}
+            </p>
+          ))}
+        </div>
+      </div>
       {/* Someone's own words, so a pasted URL is one unbreakable token — and
           this column is 340px on a desktop, narrower than the phone viewport
           that caught the same thing in VEN-990. */}
@@ -135,8 +157,7 @@ function ActivityFeedItem({
   )
 }
 
-// The quoted event card under a headline: date caps line, bold title, venue
-// line — a compact version of the event card anatomy.
+// The event a card's phrase points at: date caps line, bold title, venue line.
 function ActivityEventRef({
   item,
   timeZone,
@@ -150,23 +171,19 @@ function ActivityEventRef({
     <Link
       to="/events/$did/$rkey"
       params={{ did: event.did, rkey: event.rkey }}
-      className="flex flex-col gap-1 rounded-lg border border-border/60 bg-card p-3 transition hover:border-foreground/25"
+      className="group flex flex-col gap-2 font-display font-bold"
     >
       <EventWhen
         startsAt={event.startsAt}
         endsAt={event.endsAt}
         timeZone={timeZone}
-        className="text-[11px]"
+        className="text-[10px] text-foreground/80"
       />
       {/* Unlike the event cards, these two are not line-clamped — nothing
           else bounds them, so they wrap. */}
-      <span className="font-display font-bold leading-snug wrap-anywhere">
-        {event.name}
-      </span>
+      <span className="wrap-anywhere group-hover:underline">{event.name}</span>
       {venue ? (
-        <span className="text-sm wrap-anywhere text-muted-foreground">
-          {venue}
-        </span>
+        <span className="wrap-anywhere text-muted-foreground">{venue}</span>
       ) : null}
     </Link>
   )

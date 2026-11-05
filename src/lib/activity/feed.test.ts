@@ -140,10 +140,10 @@ describe('joinActivity', () => {
     ])
   })
 
-  it('carries only the name fields of a profile, not avatar or description', () => {
+  it('carries the name and avatar of a profile, not its description', () => {
     // A page resolves up to ACTIVITY_LIMIT * CARD_NAME_SLOTS identities and
-    // prints a name from each; shipping the rest would be bytes the landing
-    // page downloads and never shows.
+    // prints a name and face from them; shipping the bio would be bytes the
+    // landing page downloads and never shows.
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
       savedUris: new Set(),
       actorProfiles: new Map([
@@ -161,6 +161,7 @@ describe('joinActivity', () => {
     expect(items[0].lines[0].actors[0].profile).toEqual({
       handle: 'other.test',
       displayName: 'Other',
+      avatar: 'https://cdn.test/a.jpg',
     })
   })
 

@@ -21,6 +21,26 @@ function actorName(actor: ActivityActor): string | null {
   return null
 }
 
+// The face at the head of a card, which holds one however many people it
+// names: the first person the phrase names, so the avatar and the sentence
+// beside it lead with the same person. `initial` is what shows while the image
+// loads, if it fails, or if that person has no avatar; it is empty when the
+// card names nobody.
+export function cardAvatar(lines: readonly ActivityLine[]): {
+  url?: string
+  initial: string
+} {
+  for (const line of lines) {
+    for (const actor of line.actors) {
+      const name = actorName(actor)
+      if (name === null) continue
+      const initial = Array.from(name.replace(/^@/, ''))[0] ?? ''
+      return { url: actor.profile?.avatar, initial: initial.toUpperCase() }
+    }
+  }
+  return { initial: '' }
+}
+
 // The people on a card as a noun phrase: "Alice", "Alice and Bob",
 // "Alice, Bob and Cara", "Alice, Bob, Cara and 2 others".
 //

@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
+import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { fetchVenueEvents, fetchVenueProfile } from './functions'
 
 // Both halves of what a venue page reads publicly, in the shared query cache.
@@ -17,21 +18,23 @@ import { fetchVenueEvents, fetchVenueProfile } from './functions'
 // production numbers. See loadVenueEventsPage.
 
 // Venue identity. A rename or a claim is rare and lands through an explicit
-// invalidation (VenueClaimForm), so this can sit stale for a minute.
+// invalidation (VenueClaimForm), so this can sit stale. An unknown venue is a
+// 404 the route's loader decides from this entry, and that one must not linger:
+// the venue's first event could land at any moment.
 export function venueProfileQuery(did: string) {
   return queryOptions({
     queryKey: ['venue', did],
     queryFn: () => fetchVenueProfile({ data: { did } }),
-    staleTime: 60_000,
+    staleTime: (query) =>
+      query.state.data?.known === false ? 0 : PUBLIC_READ_STALE_TIME,
   })
 }
 
 // The venue's events, paged the way the index feed is: the loader primes the
 // first page for SSR and the component appends the rest through the same
 // cache, so back-navigation restores every page loaded so far. staleTime
-// matches the store's refresh cadence, which defers — not prevents — the
-// serial all-pages refetch react-query performs when a stale infinite query
-// remounts.
+// defers — not prevents — the serial all-pages refetch react-query performs
+// when a stale infinite query remounts.
 //
 // That refetch is what makes the per-page index scan above compound: coming
 // back to a deeply-scrolled venue past the staleTime re-walks every loaded
@@ -47,6 +50,6 @@ export function venueEventsInfiniteQuery(did: string) {
       fetchVenueEvents({ data: { did, cursor: pageParam ?? undefined } }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    staleTime: 30_000,
+    staleTime: PUBLIC_READ_STALE_TIME,
   })
 }

@@ -9,7 +9,7 @@ import type {
   ActivityItem,
   ActivityKind,
 } from './types'
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 import type { ActorProfile } from '#/lib/venues/types'
 
 // One page of the feed, in cards — cut AFTER scoping (see
@@ -312,7 +312,7 @@ function shareSlots(
 // their quoting post's appview stats when the caller resolved them.
 export function joinActivity(
   entries: ActivityEntry[],
-  events: VenueEvent[],
+  events: CardEvent[],
   { savedUris, priority, actorProfiles, postStats }: JoinActivityParts,
 ): ActivityItem[] {
   // Events by (did, rkey), the identity the card is keyed on — not by uri.
@@ -322,7 +322,7 @@ export function joinActivity(
   // short, and the slots activityActorDids spent on the dropped actors would
   // leave the card attaching someone nobody fetched a name for. First wins,
   // matching composeFeed's dedupe, so which variant a card shows is stable.
-  const byRef = new Map<string, VenueEvent>()
+  const byRef = new Map<string, CardEvent>()
   for (const event of events) {
     const ref = refKey(event.did, event.rkey)
     if (!byRef.has(ref)) byRef.set(ref, event)

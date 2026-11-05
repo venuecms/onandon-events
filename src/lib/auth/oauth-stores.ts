@@ -6,6 +6,7 @@ import type {
 } from '@atproto/oauth-client-node'
 import { createJsonStore } from '#/lib/auth/kv'
 import type { AuthKv } from '#/lib/auth/kv'
+import { environmentKey } from '#/lib/redis'
 
 /** Pending authorization requests are short-lived by design. */
 const STATE_TTL_SECONDS = 60 * 60
@@ -19,7 +20,7 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 60
 export function createStateStore(kv: AuthKv): NodeSavedStateStore {
   return createJsonStore<NodeSavedState>(
     kv,
-    (key) => `auth:oauth:state:${key}`,
+    (key) => environmentKey(`auth:oauth:state:${key}`),
     STATE_TTL_SECONDS,
   )
 }
@@ -27,7 +28,7 @@ export function createStateStore(kv: AuthKv): NodeSavedStateStore {
 export function createSessionStore(kv: AuthKv): NodeSavedSessionStore {
   return createJsonStore<NodeSavedSession>(
     kv,
-    (did) => `auth:oauth:session:${did}`,
+    (did) => environmentKey(`auth:oauth:session:${did}`),
     SESSION_TTL_SECONDS,
   )
 }

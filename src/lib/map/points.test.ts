@@ -235,7 +235,11 @@ describe('toMapPins', () => {
 describe('toMapEventsPayload', () => {
   it('reports matched, plottable and plotted separately', () => {
     const matched = [berghain, online, stockholm, berghainLater]
-    const payload = toMapEventsPayload(matched, 7700, [], 10)
+    const payload = toMapEventsPayload(
+      matched,
+      { total: 7700, matched: 4, plottable: 3, modes: [] },
+      10,
+    )
     expect(payload).toMatchObject({
       total: 7700,
       matched: 4,
@@ -246,7 +250,11 @@ describe('toMapEventsPayload', () => {
   })
 
   it('counts plottable events the cap left off the map', () => {
-    const payload = toMapEventsPayload([berghain, stockholm], 2, [], 1)
+    const payload = toMapEventsPayload(
+      [berghain, stockholm],
+      { total: 2, matched: 2, plottable: 2, modes: [] },
+      1,
+    )
     expect(payload).toMatchObject({ matched: 2, plottable: 2, plotted: 1 })
   })
 
@@ -256,12 +264,24 @@ describe('toMapEventsPayload', () => {
     // selected, so the payload carries the index-wide set the feed also
     // reads (loadModes) and never recomputes it from the matches.
     expect(
-      toMapEventsPayload([online], 2, ['inperson', 'virtual']).modes,
+      toMapEventsPayload([online], {
+        total: 2,
+        matched: 1,
+        plottable: 0,
+        modes: ['inperson', 'virtual'],
+      }).modes,
     ).toEqual(['inperson', 'virtual'])
   })
 
   it('is empty, not broken, with nothing to plot', () => {
-    expect(toMapEventsPayload([online], 1, [])).toMatchObject({
+    expect(
+      toMapEventsPayload([online], {
+        total: 1,
+        matched: 1,
+        plottable: 0,
+        modes: [],
+      }),
+    ).toMatchObject({
       pins: [],
       matched: 1,
       plottable: 0,

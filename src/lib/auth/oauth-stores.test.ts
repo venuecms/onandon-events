@@ -5,6 +5,7 @@ import type {
 } from '@atproto/oauth-client-node'
 import { InMemoryAuthKv } from '#/lib/auth/kv'
 import { createSessionStore, createStateStore } from '#/lib/auth/oauth-stores'
+import { environmentKey } from '#/lib/redis'
 
 const savedState = {
   iss: 'https://bsky.social',
@@ -47,10 +48,10 @@ describe('createStateStore', () => {
 
   it('drops corrupt entries instead of throwing', async () => {
     const kv = new InMemoryAuthKv()
-    await kv.set('auth:oauth:state:key1', 'not json{')
+    await kv.set(environmentKey('auth:oauth:state:key1'), 'not json{')
     const store = createStateStore(kv)
     expect(await store.get('key1')).toBeUndefined()
-    expect(await kv.get('auth:oauth:state:key1')).toBeNull()
+    expect(await kv.get(environmentKey('auth:oauth:state:key1'))).toBeNull()
   })
 
   it('expires state entries', async () => {

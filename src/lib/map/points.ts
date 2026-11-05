@@ -1,6 +1,6 @@
 import { haversineKm, locationCoords, usableCoords } from '#/lib/events/filter'
 import { locationLabel } from '#/lib/display'
-import type { EventLocation, VenueEvent } from '#/lib/events/types'
+import type { EventLocation, LeanEvent } from '#/lib/events/types'
 
 // Projection from stored events to map geometry. Pure and client-safe: the
 // server fn calls it to build a payload, the tests call it directly, and the
@@ -92,7 +92,7 @@ export type NearPoint = { lat: number; lng: number }
 // pinned at the one the search never matched — hundreds of km outside the
 // circle the viewer drew, dragging fitBounds out with it.
 function plottableCoords(
-  event: VenueEvent,
+  event: LeanEvent,
   near?: NearPoint,
 ): { location: EventLocation; lat: number; lng: number } | null {
   let best: { location: EventLocation; lat: number; lng: number } | null = null
@@ -117,13 +117,13 @@ function plottableCoords(
 // Berlin pin "Fylkingen, Stockholm" — in the card heading and the marker's
 // accessible name alike. Coordinates frequently live in an entry of their own
 // with no name on it, so an unnamed match falls back to the event's label.
-function venueLabel(event: VenueEvent, location: EventLocation): string | null {
+function venueLabel(event: LeanEvent, location: EventLocation): string | null {
   return locationLabel([location]) ?? locationLabel(event.locations)
 }
 
-// Whether an event can appear on the map at all — the denominator behind
-// "N of M matching events have coordinates".
-export function isPlottable(event: VenueEvent): boolean {
+// Whether an event can appear on the map at all. The JS statement of the rule
+// plottableSql counts in pgLoadMapEvents; transfer.test.ts holds them in parity.
+export function isPlottable(event: LeanEvent): boolean {
   return plottableCoords(event) !== null
 }
 
@@ -131,7 +131,7 @@ export function isPlottable(event: VenueEvent): boolean {
 // Coordless events are skipped without consuming the cap, so a run of
 // online-only events can't crowd plottable ones off the map.
 export function toMapPoints(
-  events: VenueEvent[],
+  events: LeanEvent[],
   cap: number,
   near?: NearPoint,
 ): MapEventPoint[] {
@@ -175,35 +175,28 @@ export function toMapPins(points: MapEventPoint[]): MapPin[] {
   return [...pins.values()]
 }
 
-// Assemble the map response. `plottable` is counted over the whole match set,
-// not just the capped slice, so the UI can tell "few events have coordinates"
-// apart from "the map is truncated".
+// Assemble the map response. `summary.plottable` is counted over the whole
+// match set, not just the capped slice, so the UI can tell "few events have
+// coordinates" apart from "the map is truncated". The store counts it (see
+// pgLoadMapEvents) because `events` is only that slice.
 //
 // `near` is the active geo filter's centre, if any; it decides which of an
 // event's coordinates gets plotted (see plottableCoords).
 //
-// `modes` is passed through from the store's index-wide mode set (see
-// loadModes) rather than derived from `matched`: options derived from the
-// matches would collapse to the single mode already selected, leaving no way
+// `summary.modes` is the store's index-wide mode set (see loadModes) rather
+// than derived from the matching events: options derived from the matches
+// would collapse to the single mode already selected, leaving no way
 // to switch to another one without clearing the filter first. The feed reads
 // its modes from the same set, which is what keeps the shared filter bar
 // behaving identically on both routes.
 export function toMapEventsPayload(
-  matched: VenueEvent[],
-  total: number,
-  modes: string[],
+  events: LeanEvent[],
+  summary: Pick<MapEventsPayload, 'total' | 'matched' | 'plottable' | 'modes'>,
   cap: number = MAP_POINT_CAP,
   near?: NearPoint,
 ): MapEventsPayload {
-  const points = toMapPoints(matched, cap, near)
-  return {
-    pins: toMapPins(points),
-    total,
-    matched: matched.length,
-    plottable: matched.reduce((n, e) => n + (isPlottable(e) ? 1 : 0), 0),
-    plotted: points.length,
-    modes,
-  }
+  const points = toMapPoints(events, cap, near)
+  return { ...summary, pins: toMapPins(points), plotted: points.length }
 }
 
 // A marker's accessible name. Markers are real buttons, and "1" or "4" is

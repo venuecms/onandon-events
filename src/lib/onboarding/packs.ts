@@ -1,4 +1,4 @@
-import type { VenueEvent } from '#/lib/events/types'
+import type { LeanEvent } from '#/lib/events/types'
 
 // A starter pack is curated as a *rule*, not a list of DIDs: the index is an
 // open firehose whose publishers churn, so a hand-kept DID list would rot
@@ -106,12 +106,11 @@ export type ResolvedPackRefs = { def: StarterPackDef; refs: PackVenueRef[] }
 // match no venue are dropped rather than returned empty. One pass over the
 // index however many packs there are, with each event's tag and locality
 // keys lowercased once — not once per selector entry. Tag matching is
-// lowercased equality, the same rule filterEvents applies for the feed's tag
-// filter, so pack membership can't diverge from what the matching tag chip
+// lowercased equality, the same rule the feed's tag filter applies, so pack membership can't diverge from what the matching tag chip
 // shows. Pure so the ranking is testable without a store; the server fn
 // supplies labels on top.
 export function resolvePacks(
-  events: VenueEvent[],
+  events: LeanEvent[],
   defs: readonly StarterPackDef[] = STARTER_PACKS,
   max: number = MAX_PACK_VENUES,
 ): ResolvedPackRefs[] {

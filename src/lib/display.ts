@@ -1,5 +1,5 @@
 import { isDid, safeHref } from '#/lib/url'
-import type { EventLocation, VenueEvent } from '#/lib/events/types'
+import type { CardEvent, EventLocation } from '#/lib/events/types'
 
 // Presentation helpers for the App View v0 design language: uppercase
 // editorial date lines, 24h time ranges, day-based sections, and the
@@ -98,19 +98,19 @@ export function dayKey(d: Date, timeZone?: string): string {
 }
 
 export type WhenGroups = {
-  today: VenueEvent[]
-  thisWeek: VenueEvent[]
-  later: VenueEvent[]
-  past: VenueEvent[]
+  today: CardEvent[]
+  thisWeek: CardEvent[]
+  later: CardEvent[]
+  past: CardEvent[]
 }
 
-export type WhenSection = { title: string; items: VenueEvent[] }
+export type WhenSection = { title: string; items: CardEvent[] }
 
 // The canonical section list for every event-grid page (home, feed, venue):
 // fixed titles in fixed order with empty buckets dropped, so a renamed or
 // added bucket can never drift between routes.
 export function whenSections(
-  events: VenueEvent[],
+  events: CardEvent[],
   now: Date,
   timeZone?: string,
 ): WhenSection[] {
@@ -129,7 +129,7 @@ export function whenSections(
 // `key` is the dayKey the group was formed on, except for the undated group,
 // which has none — the empty string is not a date any event can carry, so it
 // cannot collide with a real day.
-export type AgendaDay = { key: string; label: string; items: VenueEvent[] }
+export type AgendaDay = { key: string; label: string; items: CardEvent[] }
 
 // The Riso-Style frames' gutter label: short weekday, then day.month —
 // "Tue 10.9". The frames hand-write "Tues"; Intl's `short` weekday is "Tue"
@@ -199,12 +199,12 @@ export const AGENDA_UNDATED = 'Date TBC'
  * year say so (see formatAgendaDay), and it changes no grouping.
  */
 export function agendaDays(
-  events: VenueEvent[],
+  events: CardEvent[],
   timeZone?: string,
   now?: Date,
 ): AgendaDay[] {
   const byKey = new Map<string, AgendaDay>()
-  const undated: VenueEvent[] = []
+  const undated: CardEvent[] = []
   for (const event of events) {
     const starts = parseDate(event.startsAt)
     if (!starts) {
@@ -251,10 +251,10 @@ export function agendaDays(
  * them; agendaDays then lifts them into their own trailing group.
  */
 export function agendaUpcomingFirst(
-  events: VenueEvent[],
+  events: CardEvent[],
   now: Date,
   timeZone?: string,
-): VenueEvent[] {
+): CardEvent[] {
   const groups = groupByWhen(events, now, timeZone)
   return [...groups.today, ...groups.thisWeek, ...groups.later, ...groups.past]
 }
@@ -264,7 +264,7 @@ export function agendaUpcomingFirst(
 // days. Day keys instead of millisecond arithmetic keep DST transitions
 // from shifting events across section boundaries.
 export function groupByWhen(
-  events: VenueEvent[],
+  events: CardEvent[],
   now: Date,
   timeZone?: string,
 ): WhenGroups {
@@ -392,7 +392,7 @@ export type ImageVariant = 'feed_thumbnail' | 'feed_fullsize'
 // instead of percent-encoded — neither set admits a path separator, literal
 // or percent-encoded.
 export function eventImageUrl(
-  event: VenueEvent,
+  event: CardEvent,
   variant: ImageVariant = 'feed_fullsize',
 ): string | null {
   const cid = event.image?.cid
@@ -430,7 +430,7 @@ function artistImageUrl(image: string | undefined): string | undefined {
 // carries its own metadata so alt/dimensions never describe a different
 // image than the one rendered; callers step down the list on load errors.
 export function eventCoverCandidates(
-  event: VenueEvent,
+  event: CardEvent,
   variant: ImageVariant,
 ): EventCover[] {
   const covers: EventCover[] = []
@@ -499,7 +499,7 @@ export function locationLabel(locations: EventLocation[]): string | null {
 export type VenueLine = { label: string | null; verified: boolean }
 
 export function venueLine(
-  event: VenueEvent,
+  event: CardEvent,
   // undefined when the publisher has not claimed a venue page at all; null
   // when it has, under no name of its own.
   claimedName?: string | null,

@@ -1,9 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { BRAND_SLUG } from '#/lib/brand'
 import { buildCalendar, selectSavedEvents } from '#/lib/calendar/ics'
+import { savedCandidateUris } from '#/lib/curation/feed'
 import { BOOKMARK_COLLECTION } from '#/lib/curation/types'
 import { listAllRecords, resolvePds, timedFetch } from '#/lib/events/backfill'
-import { getAllEvents } from '#/lib/events/jetstream'
+import { ensureFresh } from '#/lib/events/jetstream'
+import { loadEventsByUris } from '#/lib/events/store'
 import { isDid } from '#/lib/url'
 
 // Public iCalendar feed of one account's saved events, keyed by DID so
@@ -19,11 +21,6 @@ export const Route = createFileRoute('/api/calendar.ics')({
         if (!isDid(did)) {
           return Response.json({ error: 'invalid did' }, { status: 400 })
         }
-        // The store read is independent of the viewer's PDS reads — start it
-        // now, await it after. The stray-catch keeps an early 404/502 return
-        // from turning a store failure into an unhandled rejection.
-        const allEvents = getAllEvents()
-        allEvents.catch(() => {})
         const pds = await resolvePds(did, timedFetch)
         if (!pds) {
           return Response.json({ error: 'unknown did' }, { status: 404 })
@@ -43,13 +40,27 @@ export const Route = createFileRoute('/api/calendar.ics')({
         const subjects = records.flatMap((rec) =>
           typeof rec.value.subject === 'string' ? [rec.value.subject] : [],
         )
-        const events = selectSavedEvents(await allEvents, subjects)
+        // Only the rows this calendar can show, and only once the bookmarks
+        // are known: calendar apps poll this unattended, per subscriber.
+        await ensureFresh()
+        const candidates = savedCandidateUris(subjects)
+        const stored = candidates.length
+          ? await loadEventsByUris(candidates)
+          : []
+        const events = selectSavedEvents(stored, subjects)
         const body = buildCalendar(events, { origin: url.origin })
         return new Response(body, {
           headers: {
             'content-type': 'text/calendar; charset=utf-8',
             'content-disposition': `inline; filename="${BRAND_SLUG}-saved.ics"`,
-            'cache-control': 'public, max-age=300',
+            // s-maxage so the CDN answers repeat polls too: max-age alone
+            // only spares a client that keeps its own copy. Bookmarks that
+            // found no events may mean a cold store, and pinning that empty
+            // calendar would drop every event from a subscriber's app.
+            'cache-control':
+              candidates.length && !stored.length
+                ? 'no-store'
+                : 'public, max-age=300, s-maxage=300',
           },
         })
       },

@@ -694,6 +694,52 @@ describe('backfillDueRepos', () => {
     expect(calls.every((u) => !u.includes('did:plc:fresh'))).toBe(true)
   })
 
+  describe('with seeds', () => {
+    const now = 1_000_000_000
+    const deps = {
+      fetchFn: makeFetch({}).fetchFn,
+      plcDirectoryUrl: PLC,
+      appViewUrl: APPVIEW,
+      eventCollections: ['community.lexicon.calendar.event'],
+      nowMs: now,
+      cutoffMs: 0,
+      resyncMs: 10_000,
+      failureRetryMs: 2_000,
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('a recently synced seed keeps its stamp and takes no batch slot', async () => {
+      vi.stubEnv('VENUE_SEED_DIDS', 'did:plc:seed')
+      await markRepoSynced('did:plc:seed', now - 1_000)
+      await addKnownRepo('did:plc:stale')
+      await markRepoSynced('did:plc:stale', now - 50_000)
+      const results = await backfillDueRepos({ ...deps, batchSize: 1 })
+      expect(results.map((r) => r.repo)).toEqual(['did:plc:stale'])
+    })
+
+    it('a never-synced seed beats a known repo for the only slot', async () => {
+      vi.stubEnv('VENUE_SEED_DIDS', 'did:plc:seed')
+      await addKnownRepo('did:plc:known')
+      const results = await backfillDueRepos({ ...deps, batchSize: 1 })
+      expect(results.map((r) => r.repo)).toEqual(['did:plc:seed'])
+    })
+
+    it('still sweeps the seeds when the candidate read fails', async () => {
+      vi.stubEnv('VENUE_SEED_DIDS', 'did:plc:seed')
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const results = await backfillDueRepos({
+        ...deps,
+        getRepoSweepCandidatesFn: () => Promise.reject(new Error('pg down')),
+      })
+      expect(results.map((r) => r.repo)).toEqual(['did:plc:seed'])
+      expect(logged).toHaveBeenCalled()
+      logged.mockRestore()
+    })
+  })
+
   it('stamps a mid-way-failed read on the retry horizon, not as fully synced', async () => {
     await addKnownRepo(DID)
     const { fetchFn } = makeFetch({ pdsByDid: { [DID]: PDS } })
@@ -2420,7 +2466,6 @@ describe('reconcile sweep budget', () => {
       appViewUrl: APPVIEW,
       nowMs: Date.now(),
       reconcileBudget: budget,
-      getRepoSyncTimesFn: async () => ({}),
       getRepoStatesFn: async () => ({}),
       markRepoSyncedFn: async () => undefined,
       getRepoStateFn: async () => ({}),

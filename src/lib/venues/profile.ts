@@ -56,7 +56,9 @@ export function buildVenuePresenceRecord(
 // publishing repo may be an aggregator carrying many venues' events, so a
 // name is only derived when every located event names the same place —
 // disagreement means the DID is not one venue and no name is implied.
-export function sharedVenueName(events: VenueEvent[]): string | null {
+export function sharedVenueName(
+  events: Pick<VenueEvent, 'locations'>[],
+): string | null {
   let name: string | null = null
   for (const event of events) {
     const candidate = event.locations.find((l) => l.name)?.name

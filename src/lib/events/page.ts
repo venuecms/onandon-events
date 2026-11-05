@@ -1,6 +1,3 @@
-import { startInstantMs } from './parse'
-import type { VenueEvent } from './types'
-
 export const DEFAULT_PAGE_SIZE = 24
 export const MAX_PAGE_SIZE = 100
 
@@ -32,26 +29,6 @@ export type FeedKey = {
 
 function keyOf(k: FeedKey, nowMs: number): CursorKey {
   return { bucket: k.t >= nowMs ? 0 : 1, t: k.t, uri: k.uri }
-}
-
-function sortKey(e: VenueEvent, nowMs: number): CursorKey {
-  return keyOf({ t: startInstantMs(e.startsAt), uri: e.uri }, nowMs)
-}
-
-function compareKeys(a: CursorKey, b: CursorKey): number {
-  if (a.bucket !== b.bucket) return a.bucket - b.bucket
-  if (a.t !== b.t) return a.t - b.t
-  return a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0
-}
-
-// Same ordering the feed has always used (upcoming ascending, then past),
-// plus the uri tiebreak keyset pagination needs.
-export function compareEventsForFeed(
-  a: VenueEvent,
-  b: VenueEvent,
-  nowMs: number,
-): number {
-  return compareKeys(sortKey(a, nowMs), sortKey(b, nowMs))
 }
 
 // Undated events sort with t = Infinity, so the timestamp field needs a
@@ -119,11 +96,26 @@ export function cursorOfFeedKey(key: FeedKey, nowMs: number): string {
 // Client-side flatten for infinite pages: defense in depth against repeats —
 // the cursor's frozen clock already prevents clock-induced duplicates, but a
 // re-upserted event can still legitimately move between pages mid-session.
-export function dedupeByUri(events: VenueEvent[]): VenueEvent[] {
+export function dedupeByUri<T extends { uri: string }>(events: T[]): T[] {
   const seen = new Set<string>()
   return events.filter((e) => {
     if (seen.has(e.uri)) return false
     seen.add(e.uri)
     return true
   })
+}
+
+// A page request as it should key a cache: junk cursors and limits would each be
+// a separate entry for an answer the store reads the same way. A cursor that
+// does not decode asks for a first page.
+export function normalizePageRequest(request: {
+  cursor?: string | null
+  limit?: number
+}) {
+  const resume = decodeCursor(request.cursor)
+  return {
+    resume,
+    cursor: resume ? request.cursor : undefined,
+    limit: clampLimit(request.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE),
+  }
 }

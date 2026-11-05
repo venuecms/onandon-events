@@ -1,4 +1,4 @@
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 import type { ActorProfile } from '#/lib/venues/types'
 
 // Activity kinds — all of them people-actions (VEN-869): going/interested
@@ -90,7 +90,7 @@ export type ActivityLine = {
 // did what — `entry.kind` is only the newest person's.
 export type ActivityItem = {
   entry: ActivityEntry
-  event: VenueEvent
+  event: CardEvent
   saved: boolean
   lines: ActivityLine[]
   post?: ActivityPost

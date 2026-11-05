@@ -15,8 +15,8 @@ import { ensureFresh } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
-  loadEventsByDids,
-  loadEventsByUris,
+  loadCardEventsByDids,
+  loadCardEventsByUris,
   loadSocialActivity,
 } from '#/lib/events/store'
 import { claimedVenueNames, isKnownVenue } from '#/lib/venues/presence'
@@ -32,7 +32,11 @@ import {
 import { composeFeed, savedCandidateUris } from './feed'
 import { composeSaved } from './saved'
 import type { FeedEvent } from './feed'
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
+
+// How many events the For You feed reads per followed venue, soonest first. An
+// aggregator repo can hold thousands, and the feed is not paged.
+const FOLLOWED_VENUE_EVENT_CAP = 50
 
 export type SaveInput = { did: string; rkey: string; saved: boolean }
 export type FollowInput = { did: string; following: boolean }
@@ -114,7 +118,7 @@ export type SavedPayload = {
   // Viewer DID, both for the /api/calendar.ics subscription URL and so the
   // query cache can tell whose list this is (see savedQuery).
   did?: string
-  items: VenueEvent[]
+  items: CardEvent[]
   unavailable: number
   /**
    * Whether the bookmark walk reached the end of the collection. False means
@@ -178,7 +182,9 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
         freshness,
         listSavedBookmarks(session),
       ])
-      const events = await loadEventsByUris(savedCandidateUris(saved.subjects))
+      const events = await loadCardEventsByUris(
+        savedCandidateUris(saved.subjects),
+      )
       const { items, unavailable } = composeSaved(events, saved.subjects)
       // One point read per distinct publisher on the page, degrading to
       // "nobody is claimed" on its own: a missing tick is a decoration, and
@@ -283,7 +289,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // The events this page's friend activity is about (VEN-1017), so the
       // feed carries what friends are going to alongside saved events and
       // followed venues. Read off the already-scoped entries: no extra walk,
-      // no extra store read — loadEventsByUris below hydrates these uris for
+      // no extra store read — loadCardEventsByUris below hydrates these uris for
       // the activity column anyway.
       const friends = new Set(friendDids)
       const friendUris = friendActivityUris(entries, friends)
@@ -303,11 +309,15 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // published by a followed venue is in both — and composeFeed would
       // otherwise emit it as two feed cards.
       const [byUri, byRepo, actorProfiles, postStats] = await Promise.all([
-        loadEventsByUris([
+        loadCardEventsByUris([
           ...entries.map((e) => e.uri),
           ...savedCandidateUris(savedUris),
         ]),
-        loadEventsByDids(followedDids),
+        loadCardEventsByDids(
+          followedDids,
+          FOLLOWED_VENUE_EVENT_CAP,
+          Date.now(),
+        ),
         // Actor identity and post counts for social entries; both resolve
         // what they can and never throw, so they ride the same gather.
         fetchActorProfiles(activityActorDids(entries, priority)),

@@ -3,7 +3,7 @@ import { EventCard } from '#/components/event-card'
 import { EVENT_GRID } from '#/lib/layout'
 import type { ReactNode } from 'react'
 import type { WhenSection } from '#/lib/display'
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 
 // The one grouped event grid (home, feed, venue): editorial section heading
 // over a responsive card grid. `renderItem` lets a page wrap each card
@@ -17,7 +17,7 @@ export function EventSections({
 }: {
   sections: WhenSection[]
   timeZone: string
-  renderItem?: (event: VenueEvent) => ReactNode
+  renderItem?: (event: CardEvent) => ReactNode
   // The row width, for the one page whose grid does not sit at full width:
   // the landing feed is a track of a three-column page, so EVENT_GRID's
   // three-across would put a card at 227px there (see LANDING_FEED_GRID).

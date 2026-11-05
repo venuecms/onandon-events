@@ -35,9 +35,7 @@ export function tokenize(text: string): string[] {
 // A tsvector column costs no application-managed fan-out, so Postgres
 // carries descriptions for free (see eventSearchText) and the split has no
 // reason to survive the redis leg. Sidecar-only artists stop being a special
-// case with it: pg joins the sidecar's tokens into the same haystack, and
-// every read path merges the sidecar in before calling `matchesQuery`, so
-// both sides see the same credits.
+// case with it: pg joins the sidecar's tokens into the same haystack.
 export function eventTokens(e: VenueEvent): Set<string> {
   // Description LAST, and that order is load-bearing: the Postgres haystack
   // is this set joined and truncated at RECORD_TEXT_MAX (see eventSearchText),
@@ -55,8 +53,8 @@ export function eventTokens(e: VenueEvent): Set<string> {
 }
 
 // Exported for the Postgres haystack builders (src/lib/db/writes.ts): every
-// tokenize-and-dedupe pass must run through here, or the SQL haystack drifts
-// from the eventTokens set matchesQuery filters by.
+// tokenize-and-dedupe pass must run through here, or the SQL haystack and the
+// facet pickers stop agreeing on what a token is.
 export function tokensOf(parts: string[]): Set<string> {
   const out = new Set<string>()
   for (const part of parts) {
@@ -104,21 +102,4 @@ export function tokensMatchPrefixes(
     }
     return false
   })
-}
-
-// As-you-type semantics, the JS twin of the prefix tsquery pgLoadFeedPage
-// builds (see reads.ts qClause): "berl" matches Berlin; "rlin" does not.
-//
-// Reads the same fields the SQL haystack does — descriptions included since
-// VEN-980 — but NOT interchangeably with it, and no caller should re-apply
-// this over a store `q` answer. Two residual asymmetries, in both
-// directions: RECORD_TEXT_MAX clips an oversized record's tail out of
-// search_text (SQL matches fewer), while search_text carries the union of
-// the record's artist tokens and the sidecar's where this reads the merged
-// event, whose sidecar replaces them (SQL matches more). See the note in
-// lib/map/functions.ts, the one caller that had the choice.
-export function matchesQuery(e: VenueEvent, q: string): boolean {
-  const tokens = queryTokens(q)
-  if (!tokens.length) return true
-  return tokensMatchPrefixes(eventTokens(e), tokens)
 }

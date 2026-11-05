@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
 import { listSavedUris } from '#/lib/curation/curation'
 import { ensureFresh } from '#/lib/events/jetstream'
-import { loadEventsByUris, loadSocialActivity } from '#/lib/events/store'
+import { loadCardEventsByUris, loadSocialActivity } from '#/lib/events/store'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import { fetchPostStats } from '#/lib/posts/appview'
 import {
@@ -59,7 +59,7 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
         friendDids: new Set(scoped.friendDids),
       }
       const [events, actorProfiles, postStats] = await Promise.all([
-        loadEventsByUris(entries.map((e) => e.uri)),
+        loadCardEventsByUris(entries.map((e) => e.uri)),
         fetchActorProfiles(activityActorDids(entries, priority)),
         fetchPostStats(activityPostUris(entries)),
       ])

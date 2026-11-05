@@ -5,7 +5,6 @@ import {
   collectFacetOptions,
   effectiveRadiusKm,
   facetsState,
-  filterEvents,
   hasActiveFilters,
   hasFilterParams,
   locationCoords,
@@ -64,76 +63,14 @@ const virtual = makeEvent({
 
 const all = [berlin, stockholm, virtual]
 
-describe('filterEvents', () => {
-  it('filters by artist name case-insensitively', () => {
-    expect(filterEvents(all, { artist: 'kali malone' })).toEqual([
-      berlin,
-      stockholm,
-    ])
-    expect(filterEvents(all, { artist: 'Ellen Arkbro' })).toEqual([berlin])
-  })
-
-  it('matches location filter against locality and country', () => {
-    expect(filterEvents(all, { location: 'berlin' })).toEqual([berlin])
-    expect(filterEvents(all, { location: 'SE' })).toEqual([stockholm])
-  })
-
-  it('filters by proximity to a point', () => {
-    // ~5km from Berlin center: only the Berlin event is within 50km.
-    expect(filterEvents(all, { lat: 52.5, lng: 13.45 })).toEqual([berlin])
-    // Huge radius covers both geo-tagged events.
-    expect(filterEvents(all, { lat: 52.5, lng: 13.45, radius: 2000 })).toEqual([
-      berlin,
-      stockholm,
-    ])
-  })
-
-  it('ignores geo params that did not parse', () => {
-    expect(
-      filterEvents(all, toEventFilters({ lat: 'abc', lng: '13.45' })),
-    ).toEqual(all)
-  })
-
-  it('falls back to the default radius rather than matching nothing', () => {
-    // The coordinates are the filter; a missing or nonsensical radius must
-    // only affect how wide it is.
-    expect(filterEvents(all, { lat: 52.5, lng: 13.45, radius: 0 })).toEqual([
-      berlin,
-    ])
-    expect(filterEvents(all, { lat: 52.5, lng: 13.45, radius: -10 })).toEqual([
-      berlin,
-    ])
-  })
-
-  it('applies the same radius the filter bar displays', () => {
-    // The bar labels the active radius with effectiveRadiusKm; reading
-    // f.radius directly showed "within 0 km" while 50 km was in force.
+describe('effectiveRadiusKm', () => {
+  it('falls back for a missing or nonsensical radius', () => {
+    // The bar labels the active radius with this; reading f.radius directly
+    // showed "within 0 km" while 50 km was in force.
     expect(effectiveRadiusKm({})).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: 0 })).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: -10 })).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: 25 })).toBe(25)
-  })
-
-  it('treats the equator and prime meridian as real coordinates', () => {
-    // lat/lng of 0 are valid; a truthiness check would silently ignore them.
-    expect(filterEvents(all, { lat: 0, lng: 0 })).toEqual([])
-  })
-
-  it('free-text search matches artist names', () => {
-    expect(filterEvents(all, { q: 'arkbro' })).toEqual([berlin])
-  })
-
-  it('free-text search matches locality', () => {
-    expect(filterEvents(all, { q: 'stockholm' })).toEqual([stockholm])
-  })
-
-  it('free-text search matches token prefixes as you type', () => {
-    expect(filterEvents(all, { q: 'stockh' })).toEqual([stockholm])
-    expect(filterEvents(all, { q: 'kali malo' })).toEqual([berlin, stockholm])
-  })
-
-  it('free-text search ignores infix fragments', () => {
-    expect(filterEvents(all, { q: 'tockholm' })).toEqual([])
   })
 })
 
@@ -380,11 +317,10 @@ describe('locationCoords', () => {
     })
   })
 
-  it('rejects what Number() alone would admit — the SQL leg casts the same grammar', () => {
+  it('rejects what Number() alone would admit — the SQL filter casts the same grammar', () => {
     // Number('0x20') is 32 and Number('Infinity') passes parsing, but the
     // pg reader's regex (the same FINITE_NUMBER_RE) reads both rows as
-    // coordinate-less; the JS leg must reach the same verdict or the two
-    // stores answer one geo filter differently.
+    // coordinate-less, and the map must not plot what the filter cannot find.
     expect(locationCoords({ latitude: '0x20', longitude: '13.0' })).toBeNull()
     expect(
       locationCoords({ latitude: '52.5', longitude: 'Infinity' }),
@@ -392,7 +328,7 @@ describe('locationCoords', () => {
     expect(locationCoords({ latitude: 'abc', longitude: '13.0' })).toBeNull()
   })
 
-  it('rejects magnitudes outside the bounded grammar on both legs', () => {
+  it('rejects magnitudes outside the bounded grammar', () => {
     // '1e999' overflows float8, '1e-999' underflows it (a pg cast *error*,
     // where JS reads a finite 0), '1e200000' overflows even ::numeric — the
     // bounded digit counts reject all three before any cast can abort.

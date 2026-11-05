@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
+import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { isDid } from '#/lib/url'
 import { fetchVenueLabel } from '#/lib/venues/functions'
 import { fetchEvent, fetchEvents } from './functions'
@@ -7,9 +8,8 @@ import type { EventFilters, VenueEvent } from './types'
 // Infinite query over the paginated feed, keyed by the filter state. The
 // route loader primes the first page for SSR and the component appends pages
 // through the same cache, so back-navigation restores every loaded page from
-// cache. staleTime (matching the store's own refresh cadence) defers — not
-// prevents — the serial all-pages refetch react-query performs when a stale
-// infinite query remounts.
+// cache. staleTime defers — not prevents — the serial all-pages refetch
+// react-query performs when a stale infinite query remounts.
 export function eventsInfiniteQuery(filters: EventFilters) {
   return infiniteQueryOptions({
     queryKey: ['events', filters],
@@ -17,7 +17,7 @@ export function eventsInfiniteQuery(filters: EventFilters) {
       fetchEvents({ data: { ...filters, cursor: pageParam ?? undefined } }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    staleTime: 30_000,
+    staleTime: PUBLIC_READ_STALE_TIME,
   })
 }
 
@@ -67,7 +67,7 @@ export function eventDetailQuery(ref: { did: string; rkey: string }) {
       )
       return { event, venueLabel: venue.label }
     },
-    staleTime: 60_000,
+    staleTime: PUBLIC_READ_STALE_TIME,
     // A missing event is an answer, not a transient failure — retrying it
     // three times just delays the 404.
     retry: false,

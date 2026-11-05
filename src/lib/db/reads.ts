@@ -11,15 +11,10 @@
 // every filter is one WHERE clause the planner answers exactly, so
 // `matchedExact` is always true and a count is a count.
 //
-// The tsvector haystack reads the same fields matchesQuery does,
-// descriptions included (see eventSearchText) — the two were split while the
-// redis prefix index could not afford description prose, and VEN-980 closed
-// that gap. They are still not interchangeable, in both directions:
-// RECORD_TEXT_MAX clips an oversized record's tail (SQL matches fewer) while
-// search_text carries the UNION of the record's artist tokens and the
-// sidecar's where matchesQuery reads the merged event, whose sidecar
-// replaces them (SQL matches more). So no caller re-applies the JS predicate
-// over a store `q` answer — see the note in lib/map/functions.ts.
+// The tsvector haystack reads the eventTokens fields, descriptions included (see
+// eventSearchText). RECORD_TEXT_MAX clips an oversized record's tail out of it,
+// and search_text carries the union of the record's artist tokens and the
+// sidecar's, where the artists on a served event are the sidecar's alone.
 //
 // Pure module: no pg import, no env reads, no node-only APIs, so PGlite tests
 // and the server bundle share it unchanged.
@@ -47,7 +42,14 @@ import { orderTsSql } from './migrations'
 import type { DbConn } from './migrations'
 import type { FeedCursor, FeedKey } from '#/lib/events/page'
 import type { FeedPage, RepoState, VenueEventsPage } from '#/lib/events/store'
-import type { EventExtras, EventFilters, VenueEvent } from '#/lib/events/types'
+import { CARD_EVENT_OMITS, LEAN_EVENT_OMITS } from '#/lib/events/types'
+import type {
+  CardEvent,
+  EventExtras,
+  EventFilters,
+  LeanEvent,
+  VenueEvent,
+} from '#/lib/events/types'
 
 // --- row hydration ---------------------------------------------------------
 
@@ -67,6 +69,15 @@ function extrasColumns(joined: boolean): string {
 // event row matches at most one.
 const EVENT_SELECT = `e.payload, ${extrasColumns(true)}`
 const EXTRAS_JOIN = `left join event_extras x on x.did = e.did and x.rkey = e.rkey`
+
+// The payload minus its bulk, for readers that scan many rows (see LeanEvent).
+// The column is what crosses the wire, so this is the cut that saves transfer;
+// dropping the fields in JS would not.
+const LEAN_PAYLOAD = `(e.payload - '{${LEAN_EVENT_OMITS.join(',')}}'::text[]) as payload`
+
+// The same cut for lists of event cards (see CardEvent).
+const CARD_PAYLOAD = `(e.payload - '{${CARD_EVENT_OMITS.join(',')}}'::text[]) as payload`
+const CARD_SELECT = `${CARD_PAYLOAD}, ${extrasColumns(true)}`
 
 type EventQueryRow = {
   payload: unknown
@@ -217,9 +228,8 @@ function prefixTsquery(q: string): string | null {
 }
 
 // WHERE clauses for one EventFilters, over the aliases `e` (events) and `x`
-// (the extras join). The semantics mirror filterEvents clause for clause,
-// `q` included: both read the eventTokens haystack, so a caller may re-apply
-// the JS predicate over one of these answers (see the module comment).
+// (the extras join). `q` reads the eventTokens haystack (see the module
+// comment).
 function filterClauses(f: EventFilters, sql: SqlParams): string[] {
   const clauses: string[] = []
   const q = f.q?.trim()
@@ -268,8 +278,7 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
     // field boundary. Folding happens in JS on BOTH sides (the pattern here,
     // the column at write) because SQL lower() folds only what the database
     // locale folds — ASCII under Neon's default C-ish locale — and a
-    // 'malmö' filter must match 'Malmö' on this leg exactly as it does in
-    // filterEvents.
+    // 'malmö' filter must match 'Malmö'.
     clauses.push(
       hasNul(location)
         ? NEVER
@@ -284,7 +293,7 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
     // Candidate narrowing through the GIN'd grid cells when the radius is
     // narrow enough for the grid to help (the cells cover a superset of the
     // circle by construction, see geo.ts) — then the exact
-    // haversine filterEvents applies, in SQL. least(1, …) clamps the float
+    // haversine, in SQL. least(1, …) clamps the float
     // noise that can push the half-chord a hair past 1 at antipodal points,
     // where pg's asin errors and JS's returns NaN (a non-match either way).
     //
@@ -370,14 +379,14 @@ async function keysetEventsPage(
   opts: { cursor?: string | null; limit?: number },
   now: string,
   nowMs: number,
-): Promise<{ events: VenueEvent[]; nextCursor: string | null }> {
+): Promise<{ events: CardEvent[]; nextCursor: string | null }> {
   const after = decodeCursor(opts.cursor)
   const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
   const pageClauses = after
     ? [...clauses, cursorClause(after, now, sql)]
     : clauses
   const { rows } = await db.query<EventQueryRow & FeedRowKey>(
-    `select ${EVENT_SELECT}, ${SORT_T_MS} as t_ms, e.uri
+    `select ${CARD_SELECT}, ${SORT_T_MS} as t_ms, e.uri
      from events e ${EXTRAS_JOIN}
      ${whereSql(pageClauses)}
      order by ${feedOrderSql(now)}
@@ -500,11 +509,79 @@ export async function pgLoadVenueEventsPage(
   return { ...page, matched: count.rows[0]?.count ?? 0 }
 }
 
+// --- map -------------------------------------------------------------------
+
+// Whether an event has a coordinate the map can render: isPlottable's rule
+// (lib/map/points.ts) in SQL, so the plottable count needs no payloads. The
+// geo_cells check spares the jsonb expansion on the coordinate-less majority
+// (see the geo clause in filterClauses), and the CASE runs the grammar check
+// before the casts for the same reason it does there.
+function plottableSql(sql: SqlParams): string {
+  const numeric = push(sql, FINITE_NUMBER_RE)
+  const lat = `(loc->>'latitude')::float8`
+  const lng = `(loc->>'longitude')::float8`
+  return `(e.geo_cells <> '{}' and exists (
+    select 1 from jsonb_array_elements(e.locations) as loc
+    where case when (loc->>'latitude') ~ ${numeric}
+                and (loc->>'longitude') ~ ${numeric}
+      then abs(${lat}) <= 90 and abs(${lng}) <= 180
+       and not (${lat} = 0 and ${lng} = 0)
+      else false end
+  ))`
+}
+
+export type MapEventsRead = {
+  // The first `cap` plottable matches in feed order, without their bulk.
+  events: LeanEvent[]
+  // Over the whole match set, not just `events`.
+  matched: number
+  plottable: number
+}
+
+// The map's read. Bounded where the map draws its bound: only the rows it can
+// plot, up to its cap, leave the database. The extras join is paid only when
+// the artist filter needs it, since nothing on a pin reads the sidecar.
+export async function pgLoadMapEvents(
+  db: DbConn,
+  filters: EventFilters,
+  cap: number,
+  nowMs: number,
+  cutoffMs: number,
+): Promise<MapEventsRead> {
+  const sql: SqlParams = { params: [] }
+  const clauses = [...filterClauses(filters, sql), horizonClause(sql, cutoffMs)]
+  const join = clauses.some((c) => c.includes('x.')) ? EXTRAS_JOIN : ''
+  const plottable = plottableSql(sql)
+  const countParams = [...sql.params]
+  const counts = db.query<{ matched: number; plottable: number }>(
+    `select count(*)::int as matched,
+            count(*) filter (where ${plottable})::int as plottable
+     from events e ${join}
+     ${whereSql(clauses)}`,
+    countParams,
+  )
+  const now = push(sql, new Date(nowMs).toISOString())
+  const capParam = push(sql, cap)
+  const page = db.query<EventQueryRow>(
+    `select ${LEAN_PAYLOAD}, ${extrasColumns(false)}
+     from events e ${join}
+     ${whereSql([...clauses, plottable])}
+     order by ${feedOrderSql(now)}
+     limit ${capParam}`,
+    sql.params,
+  )
+  const [{ rows }, count] = await Promise.all([page, counts])
+  return {
+    events: rowEvents(rows),
+    matched: count.rows[0]?.matched ?? 0,
+    plottable: count.rows[0]?.plottable ?? 0,
+  }
+}
+
 // --- search and facet candidates -------------------------------------------
 
-// Latest-first, with undated events sorting as later than any date. Callers
-// that need feed order re-sort (sortForFeed), so this order only decides ties
-// they never see.
+// Latest-first, with undated events sorting as later than any date. This is not
+// feed order: it only decides which rows a capped scan keeps.
 const LATEST_FIRST = `order by ${SORT_TS} desc, e.uri collate "C" desc`
 
 export async function pgLoadAllEvents(
@@ -521,48 +598,7 @@ export async function pgLoadAllEvents(
   return rowEvents(rows)
 }
 
-// Text-search candidates: all matches of the prefix tsquery, artists joined.
-// A query with no usable tokens matches everything, the matchesQuery rule.
-export async function pgSearchTextEvents(
-  db: DbConn,
-  q: string,
-  cutoffMs: number,
-): Promise<VenueEvent[]> {
-  if (unanswerableQuery(q)) return []
-  const ts = prefixTsquery(q)
-  if (!ts) return pgLoadAllEvents(db, cutoffMs)
-  const sql: SqlParams = { params: [] }
-  const tsParam = push(sql, ts)
-  const { rows } = await db.query<EventQueryRow>(
-    `select ${EVENT_SELECT}
-     from events e ${EXTRAS_JOIN}
-     where e.search @@ to_tsquery('simple', ${tsParam})
-       and ${horizonClause(sql, cutoffMs)}
-     ${LATEST_FIRST}`,
-    sql.params,
-  )
-  return rowEvents(rows)
-}
-
-export async function pgLoadEventsByTag(
-  db: DbConn,
-  tag: string,
-  cutoffMs: number,
-): Promise<VenueEvent[]> {
-  const t = tag.trim()
-  if (!t || hasNul(t)) return []
-  const sql: SqlParams = { params: [] }
-  const tagParam = push(sql, t.toLowerCase())
-  const { rows } = await db.query<EventQueryRow>(
-    `select ${EVENT_SELECT}
-     from events e ${EXTRAS_JOIN}
-     where ${tagParam} = any(e.tags)
-       and ${horizonClause(sql, cutoffMs)}
-     ${LATEST_FIRST}`,
-    sql.params,
-  )
-  return rowEvents(rows)
-}
+const LEAN_SELECT = `${LEAN_PAYLOAD}, ${extrasColumns(true)}`
 
 // Bounded candidate set for facet type-ahead lookups. With a query, the
 // tsvector narrows (full tokens — no prefix-length truncation to re-verify);
@@ -576,7 +612,7 @@ export async function pgFacetCandidateEvents(
   cap: number,
   nowMs: number,
   cutoffMs: number,
-): Promise<VenueEvent[]> {
+): Promise<LeanEvent[]> {
   const query = q.trim()
   if (query && unanswerableQuery(query)) return []
   const ts = prefixTsquery(query)
@@ -585,7 +621,7 @@ export async function pgFacetCandidateEvents(
     const tsParam = push(sql, ts)
     const capParam = push(sql, cap)
     const { rows } = await db.query<EventQueryRow>(
-      `select ${EVENT_SELECT}
+      `select ${LEAN_SELECT}
        from events e ${EXTRAS_JOIN}
        where e.search @@ to_tsquery('simple', ${tsParam})
          and ${horizonClause(sql, cutoffMs)}
@@ -599,7 +635,7 @@ export async function pgFacetCandidateEvents(
   // The upcoming slice needs no horizon clause: cutoff <= now always, so
   // ORDER_TS >= now implies it.
   const upcoming = await db.query<EventQueryRow>(
-    `select ${EVENT_SELECT}
+    `select ${LEAN_SELECT}
      from events e ${EXTRAS_JOIN}
      where ${ORDER_TS} >= $1::timestamptz
      order by ${ORDER_TS}, e.uri collate "C"
@@ -614,7 +650,7 @@ export async function pgFacetCandidateEvents(
   const nowParam = push(pastSql, now)
   const needParam = push(pastSql, need)
   const past = await db.query<EventQueryRow>(
-    `select ${EVENT_SELECT}
+    `select ${LEAN_SELECT}
      from events e ${EXTRAS_JOIN}
      where ${ORDER_TS} < ${nowParam}::timestamptz
        and ${horizonClause(pastSql, cutoffMs)}
@@ -646,18 +682,16 @@ async function eventRowsByUris(
   db: DbConn,
   uris: string[],
   cutoffMs: number,
-  opts: { extras?: boolean } = {},
+  opts: { card?: boolean } = {},
 ): Promise<UriRow[]> {
   const wanted = [...new Set(uris)].filter((u) => !hasNul(u))
   if (!wanted.length) return []
-  const withExtras = opts.extras !== false
   const sql: SqlParams = { params: [] }
   const urisParam = push(sql, wanted)
   const { rows } = await db.query<UriRow>(
-    `select e.payload,
-            ${extrasColumns(withExtras)},
+    `select ${opts.card ? CARD_SELECT : EVENT_SELECT},
             e.uri, e.cid as recovered_cid
-     from events e ${withExtras ? EXTRAS_JOIN : ''}
+     from events e ${EXTRAS_JOIN}
      where e.uri = any(${urisParam}::text[])
        and ${horizonClause(sql, cutoffMs)}`,
     sql.params,
@@ -698,6 +732,14 @@ export async function pgLoadEventsByUris(
   return rowEvents(await eventRowsByUris(db, uris, cutoffMs))
 }
 
+export async function pgLoadCardEventsByUris(
+  db: DbConn,
+  uris: string[],
+  cutoffMs: number,
+): Promise<CardEvent[]> {
+  return rowEvents(await eventRowsByUris(db, uris, cutoffMs, { card: true }))
+}
+
 // Which of these URIs the store actually holds, within the serving horizon.
 //
 // The social activity log's admission gate: an RSVP or post about an event
@@ -724,14 +766,26 @@ export async function pgExistingEventUris(
   return new Set(rows.map((r) => r.uri))
 }
 
-// The same lookup without the sidecar overlay — for readers that only touch
-// fields the stored record already carries (see loadEventRecordsByUris).
-export async function pgLoadEventRecordsByUris(
+export type EventLocations = Pick<VenueEvent, 'did' | 'locations'>
+
+// Just the locations of these events, from the real columns, for readers that
+// never look at the rest (the venue-name derivation).
+export async function pgLoadEventLocationsByUris(
   db: DbConn,
   uris: string[],
   cutoffMs: number,
-): Promise<VenueEvent[]> {
-  return rowEvents(await eventRowsByUris(db, uris, cutoffMs, { extras: false }))
+): Promise<EventLocations[]> {
+  const wanted = [...new Set(uris)].filter((u) => !hasNul(u))
+  if (!wanted.length) return []
+  const sql: SqlParams = { params: [] }
+  const urisParam = push(sql, wanted)
+  const { rows } = await db.query<EventLocations>(
+    `select e.did, e.locations from events e
+     where e.uri = any(${urisParam}::text[])
+       and ${horizonClause(sql, cutoffMs)}`,
+    sql.params,
+  )
+  return rows
 }
 
 // --- per-repo reads --------------------------------------------------------
@@ -785,6 +839,38 @@ export async function pgLoadEventUrisByDids(
     out.get(row.did)?.push(row.uri)
   }
   return out
+}
+
+// Each repo's first events in feed order, so a cap drops a repo's furthest-out
+// events rather than its upcoming ones. The LIMIT sits inside the LATERAL, so an
+// aggregator's history stays in the database.
+export async function pgLoadCardEventsByDids(
+  db: DbConn,
+  dids: string[],
+  perDidLimit: number,
+  nowMs: number,
+  cutoffMs: number,
+): Promise<CardEvent[]> {
+  const wanted = cleanDids(dids)
+  if (!wanted.length) return []
+  const sql: SqlParams = { params: [] }
+  const didsParam = push(sql, wanted)
+  const horizon = horizonClause(sql, cutoffMs)
+  const now = push(sql, new Date(nowMs).toISOString())
+  const limit = push(sql, perDidLimit)
+  const { rows } = await db.query<EventQueryRow>(
+    `select own.payload, own.extra_artists, own.extra_venue_name
+     from unnest(${didsParam}::text[]) as d(did)
+     cross join lateral (
+       select ${CARD_SELECT}
+       from events e ${EXTRAS_JOIN}
+       where e.did = d.did and ${horizon}
+       order by ${feedOrderSql(now)}
+       limit ${limit}
+     ) as own`,
+    sql.params,
+  )
+  return rowEvents(rows)
 }
 
 export async function pgDidsWithEvents(
@@ -926,6 +1012,37 @@ export async function pgGetRepoStates(
 export async function pgKnownRepos(db: DbConn): Promise<string[]> {
   const { rows } = await db.query<{ did: string }>(`select did from repo_state`)
   return rows.map((r) => r.did)
+}
+
+// The repos one sweep could pick: the stalest `limit` due ones plus the seeds,
+// which win batch slots whatever their age. selectReposToSync then decides, so
+// this only has to guarantee its answer is in here. repo_state grows with
+// network-wide discovery and the sweep runs every few minutes, so reading all
+// of it per sweep would be a transfer cost that scales with the whole network.
+export async function pgRepoSweepCandidates(
+  db: DbConn,
+  seeds: string[],
+  dueBeforeMs: number,
+  limit: number,
+): Promise<{ did: string; syncedAtMs?: number }[]> {
+  const { rows } = await db.query<{
+    did: string
+    synced_at_ms: string | number | null
+  }>(
+    `(select did, synced_at_ms from repo_state
+      where synced_at_ms is null or synced_at_ms <= $1
+      order by coalesce(synced_at_ms, 0), did
+      limit $2)
+     union
+     select did, synced_at_ms from repo_state where did = any($3::text[])`,
+    [dueBeforeMs, Math.max(0, limit), seeds],
+  )
+  return rows.map((row) => {
+    const ms = row.synced_at_ms === null ? NaN : Number(row.synced_at_ms)
+    return Number.isFinite(ms)
+      ? { did: row.did, syncedAtMs: ms }
+      : { did: row.did }
+  })
 }
 
 export async function pgRepoSyncTimes(

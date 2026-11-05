@@ -1,4 +1,4 @@
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 
 // A venue is the publishing identity (DID) behind events — the venuecms
 // model, where the venue has its own atproto account and events are published
@@ -105,7 +105,7 @@ export type VenueClaimResult = {
 // One page of a venue's events, in the index feed's order and under the same
 // keyset cursor — a repo's whole history was a megabyte of HTML (VEN-862).
 export type VenueEventsPayload = {
-  events: VenueEvent[]
+  events: CardEvent[]
   nextCursor: string | null
   // How many events this venue has indexed, across all pages.
   matched: number

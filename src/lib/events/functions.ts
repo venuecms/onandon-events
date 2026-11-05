@@ -1,13 +1,14 @@
 import { createServerFn } from '@tanstack/react-start'
+import { cache } from '#/lib/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { cleanParam, numberParam } from '#/lib/search'
 import { FACET_KINDS, collectFacetOptions, toEventFilters } from './filter'
 import { ensureFresh } from './jetstream'
 import { lookupEvent, toEventRef } from './lookup'
-import { clampLimit, decodeCursor } from './page'
+import { clampLimit, normalizePageRequest } from './page'
 import { countEvents, facetCandidateEvents, loadFeedPage } from './store'
 import type { FacetKind, FacetOption } from './filter'
-import type { EventFilters, VenueEvent } from './types'
+import type { CardEvent, EventFilters, VenueEvent } from './types'
 
 type EventsRequest = EventFilters & {
   cursor?: string
@@ -15,7 +16,7 @@ type EventsRequest = EventFilters & {
 }
 
 export type EventsPayload = {
-  events: VenueEvent[]
+  events: CardEvent[]
   nextCursor: string | null
   // How many events match the current filters across all pages — on the
   // first (cursor-less) page, which is the only one the UI reads it from.
@@ -46,22 +47,37 @@ function toEventsRequest(data: Record<string, unknown>): EventsRequest {
 export const fetchEvents = createServerFn({ method: 'GET' })
   .validator(toEventsRequest)
   .handler(async ({ data }): Promise<EventsPayload> => {
-    const { cursor, limit, ...filters } = data
+    const { cursor: rawCursor, limit: rawLimit, ...filters } = data
+    const { resume, cursor, limit } = normalizePageRequest({
+      cursor: rawCursor,
+      limit: rawLimit,
+    })
     // One clock for the whole scroll session: the first page pins Date.now()
     // into the cursor, and every later page sorts, buckets, and slices under
     // that same frozen clock. That keeps the page sequence mutually
     // consistent — an event whose start time passes mid-session can't flip
     // buckets between pages and duplicate or get skipped.
-    const now = decodeCursor(cursor)?.nowMs ?? Date.now()
-    // Freshness is checked once, before the page: a cold store is one
-    // ingestion may fill seconds from now.
-    await ensureFresh()
-    // One path. Every filter is a WHERE clause the planner answers exactly,
-    // so the page reads only the rows it returns and `matched` is a count,
-    // never a floor. The scan fallback this used to carry existed for a
-    // redis index that could be mid-backfill — it went with the keyspace
-    // (VEN-980).
-    const page = await loadFeedPage(filters, { cursor, limit }, now)
+    const now = resume?.nowMs ?? Date.now()
+    const page = await cache({
+      type: 'feedPage',
+      params: [filters, cursor, limit],
+      // Only first pages reach redis. Later pages have a key per scroll position
+      // and clock, so they stop at memory and the CDN. An empty answer may be a
+      // cold store, for the reason below.
+      remote: !cursor,
+      keep: ({ total, events }) => total > 0 || events.length > 0,
+      fetch: async () => {
+        // Freshness is checked once, before the page: a cold store is one
+        // ingestion may fill seconds from now.
+        await ensureFresh()
+        // One path. Every filter is a WHERE clause the planner answers
+        // exactly, so the page reads only the rows it returns and `matched` is
+        // a count, never a floor. The scan fallback this used to carry existed
+        // for a redis index that could be mid-backfill — it went with the
+        // keyspace (VEN-980).
+        return loadFeedPage(filters, { cursor, limit }, now)
+      },
+    })
     // An empty store is not an answer worth keeping: on a fresh deploy
     // ingestion may be seconds away (ensureFresh stands down while the cron
     // holds the lease), and pinning "0 events" at the edge would outlast it
@@ -134,13 +150,18 @@ function toFacetRequest(data: Record<string, unknown>): FacetRequest {
 export const fetchFacetOptions = createServerFn({ method: 'GET' })
   .validator(toFacetRequest)
   .handler(async ({ data }): Promise<FacetOption[]> => {
-    const candidates = await facetCandidateEvents(data.q, FACET_SCAN_CAP)
-    const options = collectFacetOptions(
-      candidates,
-      data.facet,
-      data.q,
-      data.limit,
-    )
+    const options = await cache({
+      type: 'facetOptions',
+      params: [data.facet, data.q, data.limit],
+      keep: (found) => found.length > 0,
+      fetch: async () =>
+        collectFacetOptions(
+          await facetCandidateEvents(data.q, FACET_SCAN_CAP),
+          data.facet,
+          data.q,
+          data.limit,
+        ),
+    })
     // No options means either a cold store or a query that matches nothing,
     // and this endpoint cannot tell them apart — the type-ahead's candidate
     // set is capped, so an empty result is not evidence the store is empty.
@@ -153,7 +174,11 @@ export const fetchFacetOptions = createServerFn({ method: 'GET' })
 export const fetchEvent = createServerFn({ method: 'GET' })
   .validator(toEventRef)
   .handler(async ({ data }): Promise<VenueEvent | null> => {
-    const event = await lookupEvent(data.did, data.rkey)
+    const event = await cache({
+      type: 'event',
+      params: [data.did, data.rkey],
+      fetch: () => lookupEvent(data.did, data.rkey),
+    })
     // A miss stays dynamic: an event that lands moments later must not be
     // answered 404 from the edge for the rest of the window.
     if (event) cachePublicly()

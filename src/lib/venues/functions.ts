@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { cache } from '#/lib/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
 import { isVenueFollowed } from '#/lib/curation/curation'
@@ -7,7 +8,7 @@ import { isDid, safeHref } from '#/lib/url'
 import { awaitWithBudget, getVenueEventsPage } from '#/lib/events/jetstream'
 import { cleanParam, numberParam } from '#/lib/search'
 import { cleanStr } from '#/lib/events/parse'
-import { decodeCursor } from '#/lib/events/page'
+import { normalizePageRequest } from '#/lib/events/page'
 import {
   addKnownRepo,
   loadEventUrisByDids,
@@ -165,12 +166,15 @@ export const fetchVenueEvents = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<VenueEventsPayload> => {
     // One clock for the whole scroll session, read off the cursor — see
     // fetchEvents, whose pages this shares its ordering and cursor with.
-    const now = decodeCursor(data.cursor)?.nowMs ?? Date.now()
-    const page = await getVenueEventsPage(
-      data.did,
-      { cursor: data.cursor, limit: data.limit },
-      now,
-    )
+    const { resume, cursor, limit } = normalizePageRequest(data)
+    const now = resume?.nowMs ?? Date.now()
+    const page = await cache({
+      type: 'venueEvents',
+      params: [data.did, cursor, limit],
+      remote: !cursor,
+      keep: ({ events }) => events.length > 0,
+      fetch: () => getVenueEventsPage(data.did, { cursor, limit }, now),
+    })
     // Only a page that has events. Unlike the feed, "empty" here is a claim
     // about one DID, not about the store: a venue whose first event lands a
     // moment from now would otherwise be answered "no events" from the edge

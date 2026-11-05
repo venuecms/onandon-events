@@ -3,7 +3,7 @@ import { VerifiedTick } from '#/components/verified-tick'
 import { formatTimeRange, venueLine } from '#/lib/display'
 import { AGENDA_COLUMNS } from '#/lib/layout'
 import type { AgendaDay } from '#/lib/display'
-import type { VenueEvent } from '#/lib/events/types'
+import type { CardEvent } from '#/lib/events/types'
 
 /**
  * The agenda list from the Riso-Style frames (VEN-1032): the day in a left
@@ -80,7 +80,7 @@ function AgendaRow({
   timeZone,
   claimedName,
 }: {
-  event: VenueEvent
+  event: CardEvent
   timeZone: string
   claimedName?: string | null
 }) {

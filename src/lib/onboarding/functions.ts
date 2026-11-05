@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { cache } from '#/lib/cache'
 import { getAuthKv } from '#/lib/auth/oauth'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import { followVenues, listFollowedDids } from '#/lib/curation/curation'
@@ -16,7 +17,7 @@ import {
   writeDiscoveryPrefs,
 } from './prefs'
 import type { FacetOption } from '#/lib/events/filter'
-import type { VenueEvent } from '#/lib/events/types'
+import type { LeanEvent } from '#/lib/events/types'
 import type { ResolvedStarterPack, StarterPackVenue } from './packs'
 import type { DiscoveryPrefs } from './prefs'
 
@@ -79,7 +80,7 @@ export function toFollowPackInput(data: unknown): FollowPackInput {
 }
 
 async function storeFields(): Promise<OnboardingStoreFields> {
-  let events: VenueEvent[]
+  let events: LeanEvent[]
   try {
     await ensureFresh()
     events = await facetCandidateEvents('', ONBOARDING_SCAN_CAP)
@@ -114,7 +115,7 @@ async function storeFields(): Promise<OnboardingStoreFields> {
 }
 
 async function resolvePacksWithLabels(
-  events: VenueEvent[],
+  events: LeanEvent[],
 ): Promise<ResolvedStarterPack[]> {
   const resolved = resolvePacks(events)
   const dids = resolved.flatMap((p) => p.refs.map((r) => r.did))
@@ -163,7 +164,12 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
       return user ? readDiscoveryPrefs(getAuthKv(), user.did) : null
     })().catch(() => null)
     const [fields, session, followedDids, prefs] = await Promise.all([
-      storeFields(),
+      // Public, so shared across viewers; the viewer's own fields stay outside.
+      cache({
+        type: 'onboarding',
+        fetch: storeFields,
+        keep: ({ degraded, packs }) => !degraded && packs.length > 0,
+      }),
       sessionPromise,
       followedPromise,
       prefsPromise,

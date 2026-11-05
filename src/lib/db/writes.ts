@@ -28,11 +28,11 @@ import type { RepoState } from '#/lib/events/store'
 import type { EventExtras, EventLocation, VenueEvent } from '#/lib/events/types'
 
 // The record half of an event's search haystack: exactly the eventTokens set
-// matchesQuery filters by (name, description, locations, link names, tags,
+// (name, description, locations, link names, tags,
 // record artists). Emitted as the *token list*, not the raw prose:
 // to_tsvector('simple', …) must yield exactly the tokens tokenize() produces
-// ("Malmö" → "malmo", "don't" → "don t"), or the SQL search and the in-memory
-// matchesQuery would disagree about which events a query matches. Feeding the
+// ("Malmö" → "malmo", "don't" → "don t"), or a query tokenized in JS would miss
+// what the column holds. Feeding the
 // tsvector pre-tokenized text is what keeps one tokenizer authoritative.
 //
 // Persisted as the record_text column, so the joined search_text can be
@@ -41,9 +41,7 @@ import type { EventExtras, EventLocation, VenueEvent } from '#/lib/events/types'
 // the payload and re-tokenize it in JS, racing any concurrent event upsert.
 //
 // RECORD_TEXT_MAX can clip the tail of a very long description, so this is
-// not quite eventTokens — one of the two reasons a caller must not re-apply
-// matchesQuery over a `q` answer from SQL (the other runs the other way; see
-// the note in db/reads.ts).
+// not quite eventTokens (see the note in db/reads.ts).
 export function eventSearchText(e: VenueEvent): string {
   return capTokens([...eventTokens(e)].join(' '), RECORD_TEXT_MAX)
 }
@@ -88,9 +86,8 @@ function lowerTags(tags: string[]): string[] {
 }
 
 // The location filter's haystack (see the events-locations-text migration):
-// every locationText field, lowercased in JS so the SQL leg matches exactly
-// the strings filterEvents lowercases — one entry per field so a substring
-// cannot straddle a field boundary.
+// every locationText field, lowercased in JS the same way the filter value is —
+// one entry per field so a substring cannot straddle a field boundary.
 function locationsText(locations: EventLocation[]): string[] {
   const out = new Set<string>()
   for (const l of locations) {
@@ -241,11 +238,18 @@ const EVENT_FIELDS: EventField[] = [
 const EVENT_COLUMNS = EVENT_FIELDS.map((f) => f.column).join(', ')
 const EVENT_SELECT = EVENT_FIELDS.map((f) => `v.${f.column}`).join(', ')
 const KEY_COLUMNS = new Set(['did', 'collection', 'rkey'])
-const EVENT_CONFLICT_SET = EVENT_FIELDS.filter(
-  (f) => !KEY_COLUMNS.has(f.column),
+const MUTABLE_COLUMNS = EVENT_FIELDS.map((f) => f.column).filter(
+  (column) => !KEY_COLUMNS.has(column),
 )
-  .map((f) => `${f.column} = excluded.${f.column}`)
-  .join(', ')
+const EVENT_CONFLICT_SET = MUTABLE_COLUMNS.map(
+  (column) => `${column} = excluded.${column}`,
+).join(', ')
+// True when a conflicting row differs from what is stored. A resync re-reads a
+// repo's whole collection whenever anything in the repo changed, so most rows
+// arrive identical, and rewriting those only churns WAL and dead tuples.
+const columnsOf = (table: string) =>
+  [...MUTABLE_COLUMNS, 'search_text'].map((c) => `${table}.${c}`).join(', ')
+const EVENT_CHANGED = `(${columnsOf('events')}) is distinct from (${columnsOf('excluded')})`
 
 // The one join rule for search_text, spelled once: record tokens, then the
 // sidecar's tokens when a sidecar row exists. pgUpsertEvents applies it to
@@ -327,7 +331,8 @@ export async function pgUpsertEvents(
        on conflict (did, collection, rkey) do update set
          ${EVENT_CONFLICT_SET},
          search_text = excluded.search_text,
-         updated_at = now()`,
+         updated_at = now()
+       where ${EVENT_CHANGED}`,
       params,
     )
     await db.query(

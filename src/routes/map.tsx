@@ -6,10 +6,20 @@ import {
 import {
   ClientOnly,
   createFileRoute,
+  rootRouteId,
+  useLoaderData,
   useNavigate,
   useRouter,
 } from '@tanstack/react-router'
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { EventFilters } from '#/components/event-filters'
 import { MapPinCard } from '#/components/map-pin-card'
@@ -17,14 +27,16 @@ import { MapSkeleton, TextLinesSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import {
   facetsState,
+  geoFilterPatch,
   hasActiveFilters,
   toEventFilters,
 } from '#/lib/events/filter'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { MAP_FRAME } from '#/lib/layout'
-import { mapCoverageNote } from '#/lib/map/coverage'
+import { mapCoverageNote, mapScopeNote } from '#/lib/map/coverage'
 import { mapEventsQuery } from '#/lib/map/queries'
 import { useHydrated } from '#/lib/use-hydrated'
+import { useLocateMe } from '#/lib/use-locate-me'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { EventFilters as Filters } from '#/lib/events/types'
@@ -58,8 +70,12 @@ export const Route = createFileRoute('/map')({
   // belongs to MapCounts' own mount where useSuspenseQuery performs it.
   // Fire-and-forget is safe because the read that renders is MapCounts', and
   // a rejection surfaces there, to MapError.
-  loader: ({ deps, context }) => {
-    void context.queryClient.ensureQueryData(mapEventsQuery(deps))
+  loader: ({ deps, context, parentMatchPromise }) => {
+    void parentMatchPromise.then((parent) =>
+      context.queryClient.ensureQueryData(
+        mapEventsQuery(parent.loaderData?.did ?? null, deps),
+      ),
+    )
   },
   component: MapPage,
   pendingComponent: MapSkeleton,
@@ -104,6 +120,7 @@ function MapError({ reset }: ErrorComponentProps) {
 function MapPage() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
+  const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   // Non-suspense, deliberately: see above, and a background refetch failure
   // leaves the pins already on screen instead of unmounting the map.
   //
@@ -115,13 +132,14 @@ function MapPage() {
   // hide that; nothing else does. Observer-level, so the entry MapCounts
   // suspends on is untouched.
   const { data, isPlaceholderData } = useQuery({
-    ...mapEventsQuery(search),
+    ...mapEventsQuery(viewerDid, search),
     placeholderData: keepPreviousData,
   })
   // What the filter bar is allowed to know during the hydration render — see
   // the same line on /events. The map below is unaffected: it is ClientOnly,
   // so it has no server markup to disagree with.
-  const barData = useHydrated() ? data : undefined
+  const hydrated = useHydrated()
+  const barData = hydrated ? data : undefined
   const timeZone = useViewerTimeZone()
   // The open pin, tagged with the filter state it was opened under. Derived
   // rather than reset by an effect: a pin filtered away and then brought back
@@ -153,6 +171,35 @@ function MapPage() {
     navigateClear,
   )
 
+  // Not a tracked filter change, because the viewer did not pick a filter, and
+  // `replace` so Back doesn't land on the prompt again. The check runs against
+  // the current URL: a filter chosen while the browser prompt was open wins
+  // over a late grant.
+  const { locateMe, locating, geoError } = useLocateMe((coords) => {
+    void navigate({
+      replace: true,
+      search: (prev: Filters): Filters =>
+        hasActiveFilters(prev)
+          ? prev
+          : { ...prev, ...geoFilterPatch(coords.latitude, coords.longitude) },
+    })
+  })
+  const needsLocation =
+    hydrated && data?.scope === 'needs-location' && !isPlaceholderData
+  // Ask once per visit. Clearing the filters afterwards leaves the button in
+  // LocationPrompt rather than asking again. The timeout is what survives
+  // StrictMode's double effect: useLocateMe cancels its request on the simulated
+  // unmount, so a request made directly here would never report back.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (!needsLocation || asked.current) return
+    const timer = setTimeout(() => {
+      asked.current = true
+      locateMe()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [needsLocation, locateMe])
+
   const pins = data?.pins ?? []
   // Identity of the filter state, so the map refits its camera when the
   // viewer changes what they asked for and not when a refetch shifts the
@@ -170,7 +217,7 @@ function MapPage() {
       <section className="flex flex-col gap-1 pt-2">
         <h1 className="font-display text-3xl font-bold tracking-tight">Map</h1>
         <Suspense fallback={<TextLinesSkeleton widths={COUNT_LINES} />}>
-          <MapCounts search={search} />
+          <MapCounts viewerDid={viewerDid} search={search} />
         </Suspense>
       </section>
 
@@ -210,6 +257,13 @@ function MapPage() {
             )}
           </Suspense>
         </ClientOnly>
+        {needsLocation ? (
+          <LocationPrompt
+            locating={locating}
+            error={geoError}
+            onLocate={locateMe}
+          />
+        ) : null}
         {selectedPin ? (
           // Top-left: the zoom controls own the top-right, and a card pinned
           // to the bottom of a viewport-tall map is the first thing to fall
@@ -236,19 +290,55 @@ function MapPage() {
 // The only part of this page that waits: the totals and the coverage note.
 // Suspends on the same entry MapPage observes, so the SSR response carries
 // both without the document having waited for them (VEN-996).
-function MapCounts({ search }: { search: Filters }) {
-  const { data } = useSuspenseQuery(mapEventsQuery(search))
+function MapCounts({
+  viewerDid,
+  search,
+}: {
+  viewerDid: string | null
+  search: Filters
+}) {
+  const { data } = useSuspenseQuery(mapEventsQuery(viewerDid, search))
   const filtered = hasActiveFilters(search)
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        {data.total} events aggregated from the open social web.
-        {filtered ? ` ${data.matched} match these filters.` : ''}
+        {mapScopeNote(data, filtered)}
       </p>
       <p className="text-sm text-muted-foreground">
-        {mapCoverageNote(data, filtered)}
+        {data.scope === 'needs-location'
+          ? 'Share your location or pick a city to see what’s nearby.'
+          : mapCoverageNote(data, filtered)}
       </p>
     </>
+  )
+}
+
+// Over the empty map, for a viewer with no followed events and no filter. The
+// browser's own prompt has already opened by the time this shows. This is the
+// way back to it, and what explains the map if they dismiss it.
+function LocationPrompt({
+  locating,
+  error,
+  onLocate,
+}: {
+  locating: boolean
+  error: string | null
+  onLocate: () => void
+}) {
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+      <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-lg border bg-card p-6 text-center shadow-sm">
+        <p className="font-semibold">
+          Share your location to see events nearby
+        </p>
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {error ?? 'Or pick a city in the filters above.'}
+        </p>
+        <Button onClick={onLocate} disabled={locating}>
+          {locating ? 'Finding you…' : 'Use my location'}
+        </Button>
+      </div>
+    </div>
   )
 }
 

@@ -1,15 +1,25 @@
 import { queryOptions } from '@tanstack/react-query'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
-import { fetchMapEvents } from './functions'
+import { fetchFollowedMapEvents, fetchMapEvents } from './functions'
 import type { EventFilters } from '#/lib/events/types'
 
-// The map's pin set, keyed by filter state. The route loader primes it for
-// SSR and the component reads the same cache entry, so changing a filter and
-// coming back doesn't refetch. staleTime matches the feed's.
-export function mapEventsQuery(filters: EventFilters) {
+export const MAP_EVENTS_QUERY_PREFIX = ['map-events'] as const
+
+// The map's pin set, keyed by viewer and filter state. Keyed by viewer because
+// a signed-in entry is built from that viewer's follows and must not outlive a
+// logout in the same tab. The route loader primes it for SSR and the component
+// reads the same cache entry, so changing a filter and coming back doesn't
+// refetch. staleTime matches the feed's.
+export function mapEventsQuery(
+  viewerDid: string | null,
+  filters: EventFilters,
+) {
   return queryOptions({
-    queryKey: ['map-events', filters],
-    queryFn: () => fetchMapEvents({ data: filters }),
+    queryKey: [...MAP_EVENTS_QUERY_PREFIX, viewerDid, filters],
+    queryFn: () =>
+      viewerDid === null
+        ? fetchMapEvents({ data: filters })
+        : fetchFollowedMapEvents({ data: filters }),
     staleTime: PUBLIC_READ_STALE_TIME,
   })
 }

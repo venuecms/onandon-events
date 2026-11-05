@@ -69,7 +69,7 @@ const online = makeEvent({
 
 describe('toMapPoints', () => {
   it('projects the feed fields a map card needs', () => {
-    expect(toMapPoints([berghain], 10)).toEqual([
+    expect(toMapPoints([berghain])).toEqual([
       {
         uri: berghain.uri,
         did: 'did:plc:test',
@@ -86,13 +86,13 @@ describe('toMapPoints', () => {
   })
 
   it('drops events with no coordinates anywhere', () => {
-    expect(toMapPoints([online], 10)).toEqual([])
+    expect(toMapPoints([online])).toEqual([])
   })
 
   it('takes coordinates from a sibling location entry', () => {
     // Venue name and coordinates routinely live in separate location
     // entries of the same record.
-    const [point] = toMapPoints([berghain], 10)
+    const [point] = toMapPoints([berghain])
     expect(point.lat).toBe(52.5111)
     expect(point.venue).toBe('Berghain, Berlin, DE')
   })
@@ -108,7 +108,7 @@ describe('toMapPoints', () => {
       rkey: 'swapped',
       locations: [{ latitude: '13.4', longitude: '913.4' }],
     })
-    expect(toMapPoints([bogus, swapped], 10)).toEqual([])
+    expect(toMapPoints([bogus, swapped])).toEqual([])
   })
 
   it('keeps the null island out of the map', () => {
@@ -118,7 +118,7 @@ describe('toMapPoints', () => {
       rkey: 'zero',
       locations: [{ latitude: '0', longitude: '0' }],
     })
-    expect(toMapPoints([nullIsland], 10)).toEqual([])
+    expect(toMapPoints([nullIsland])).toEqual([])
   })
 
   it('plots the coordinate nearest the geo filter, not the first one', () => {
@@ -133,9 +133,9 @@ describe('toMapPoints', () => {
         { name: 'Berghain', latitude: '52.5111', longitude: '13.4432' },
       ],
     })
-    expect(toMapPoints([twoVenues], 10)[0]).toMatchObject({ lat: 59.315 })
+    expect(toMapPoints([twoVenues])[0]).toMatchObject({ lat: 59.315 })
     expect(
-      toMapPoints([twoVenues], 10, { lat: 52.52, lng: 13.405 })[0],
+      toMapPoints([twoVenues], { lat: 52.52, lng: 13.405 })[0],
     ).toMatchObject({ lat: 52.5111, lng: 13.4432 })
   })
 
@@ -159,33 +159,26 @@ describe('toMapPoints', () => {
         },
       ],
     })
-    expect(
-      toMapPoints([twoVenues], 10, { lat: 52.52, lng: 13.405 })[0].venue,
-    ).toBe('Berghain, Berlin')
+    expect(toMapPoints([twoVenues], { lat: 52.52, lng: 13.405 })[0].venue).toBe(
+      'Berghain, Berlin',
+    )
   })
 
   it('falls back to the event label when the matched entry is unnamed', () => {
     // Coordinates routinely sit in an entry of their own with no name; the
     // pin still has to be captioned.
-    expect(toMapPoints([berghain], 10)[0].venue).toBe('Berghain, Berlin, DE')
+    expect(toMapPoints([berghain])[0].venue).toBe('Berghain, Berlin, DE')
   })
 
-  it('caps the number of points, keeping the feed order', () => {
-    const points = toMapPoints([berghain, stockholm, berghainLater], 2)
-    expect(points.map((p) => p.rkey)).toEqual(['berghain', 'sthlm'])
-  })
-
-  it('counts coordless events against neither the cap nor the result', () => {
-    const points = toMapPoints([online, berghain, online, stockholm], 2)
+  it('keeps the feed order and skips coordless events', () => {
+    const points = toMapPoints([online, berghain, online, stockholm])
     expect(points.map((p) => p.rkey)).toEqual(['berghain', 'sthlm'])
   })
 })
 
 describe('toMapPins', () => {
   it('collapses events sharing a coordinate into one pin', () => {
-    const pins = toMapPins(
-      toMapPoints([berghain, stockholm, berghainLater], 10),
-    )
+    const pins = toMapPins(toMapPoints([berghain, stockholm, berghainLater]))
     expect(pins).toHaveLength(2)
     expect(pins[0].events.map((e) => e.rkey)).toEqual([
       'berghain',
@@ -197,7 +190,7 @@ describe('toMapPins', () => {
   it('keeps pins in feed order of first appearance', () => {
     // The caller hands over the feed's own ordering (soonest first), so a
     // pin's position is its first event's position.
-    const pins = toMapPins(toMapPoints([stockholm, berghain], 10))
+    const pins = toMapPins(toMapPoints([stockholm, berghain]))
     expect(pins.map((p) => p.events[0].rkey)).toEqual(['sthlm', 'berghain'])
   })
 
@@ -206,7 +199,7 @@ describe('toMapPins', () => {
       rkey: 'drift',
       locations: [{ latitude: '52.51110000001', longitude: '13.44320000001' }],
     })
-    const pins = toMapPins(toMapPoints([berghain, drifted], 10))
+    const pins = toMapPins(toMapPoints([berghain, drifted]))
     expect(pins).toHaveLength(1)
     expect(pins[0].key).toBe(pinKey(52.5111, 13.4432))
   })
@@ -219,9 +212,7 @@ describe('toMapPins', () => {
       rkey: 'other-geocoder',
       locations: [{ latitude: '52.51113', longitude: '13.44324' }],
     })
-    expect(toMapPins(toMapPoints([berghain, otherGeocoder], 10))).toHaveLength(
-      1,
-    )
+    expect(toMapPins(toMapPoints([berghain, otherGeocoder]))).toHaveLength(1)
   })
 
   it('does not merge distinct nearby venues', () => {
@@ -229,18 +220,19 @@ describe('toMapPins', () => {
       rkey: 'nearby',
       locations: [{ latitude: '52.5121', longitude: '13.4442' }],
     })
-    expect(toMapPins(toMapPoints([berghain, nearby], 10))).toHaveLength(2)
+    expect(toMapPins(toMapPoints([berghain, nearby]))).toHaveLength(2)
   })
 })
 
 describe('toMapEventsPayload', () => {
   it('reports matched, plottable and plotted separately', () => {
     const matched = [berghain, online, stockholm, berghainLater]
-    const payload = toMapEventsPayload(
-      matched,
-      { total: 7700, matched: 4, plottable: 3, modes: [] },
-      10,
-    )
+    const payload = toMapEventsPayload(matched, {
+      total: 7700,
+      matched: 4,
+      plottable: 3,
+      modes: [],
+    })
     expect(payload).toMatchObject({
       total: 7700,
       matched: 4,
@@ -248,15 +240,6 @@ describe('toMapEventsPayload', () => {
       plotted: 3,
     })
     expect(payload.pins).toHaveLength(2)
-  })
-
-  it('counts plottable events the cap left off the map', () => {
-    const payload = toMapEventsPayload(
-      [berghain, stockholm],
-      { total: 2, matched: 2, plottable: 2, modes: [] },
-      1,
-    )
-    expect(payload).toMatchObject({ matched: 2, plottable: 2, plotted: 1 })
   })
 
   it('passes the store-wide mode set through, not one from the matches', () => {
@@ -293,12 +276,12 @@ describe('toMapEventsPayload', () => {
 
 describe('pinLabel', () => {
   it('names the event and venue for a lone pin', () => {
-    const [pin] = toMapPins(toMapPoints([berghain], 10))
+    const [pin] = toMapPins(toMapPoints([berghain]))
     expect(pinLabel(pin)).toBe('Berlin Noise Night, Berghain, Berlin, DE')
   })
 
   it('counts the events for a shared pin', () => {
-    const [pin] = toMapPins(toMapPoints([berghain, berghainLater], 10))
+    const [pin] = toMapPins(toMapPoints([berghain, berghainLater]))
     expect(pinLabel(pin)).toBe('2 events at Berghain, Berlin, DE')
   })
 
@@ -308,7 +291,7 @@ describe('pinLabel', () => {
       name: 'Secret Show',
       locations: [{ latitude: '52.4', longitude: '13.1' }],
     })
-    const [pin] = toMapPins(toMapPoints([anonymous], 10))
+    const [pin] = toMapPins(toMapPoints([anonymous]))
     expect(pinLabel(pin)).toBe('Secret Show')
   })
 })
@@ -337,7 +320,7 @@ describe('pinsBounds', () => {
   })
 
   it('spans every pin', () => {
-    const pins = toMapPins(toMapPoints([berghain, stockholm], 10))
+    const pins = toMapPins(toMapPoints([berghain, stockholm]))
     expect(pinsBounds(pins)).toEqual({
       west: 13.4432,
       south: 52.5111,
@@ -347,7 +330,7 @@ describe('pinsBounds', () => {
   })
 
   it('collapses to a point for a single pin', () => {
-    const pins = toMapPins(toMapPoints([stockholm], 10))
+    const pins = toMapPins(toMapPoints([stockholm]))
     expect(pinsBounds(pins)).toEqual({
       west: 18.032,
       south: 59.315,

@@ -301,6 +301,24 @@ export function toDescriptionFacets(
 const LINK_FACET_TYPE = 'app.bsky.richtext.facet#link'
 const DESCRIPTION_FACET_MAX = 256
 
+// Every link a record publishes over its description, from `descriptionFacets`
+// (VenueCMS) or `facets` (other publishers). A range published in both stays one
+// link, and the renderer settles any that overlap.
+function toEventLinkFacets(
+  record: Record<string, unknown>,
+  description: string | undefined,
+): EventFacet[] {
+  const byRange = new Map<string, EventFacet>()
+  for (const facet of [
+    ...toDescriptionFacets(record.descriptionFacets, description),
+    ...toDescriptionFacets(record.facets, description),
+  ]) {
+    const key = `${facet.byteStart}:${facet.byteEnd}`
+    if (!byRange.has(key)) byRange.set(key, facet)
+  }
+  return [...byRange.values()].slice(0, DESCRIPTION_FACET_MAX)
+}
+
 export function toTags(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const out = new Set<string>()
@@ -555,7 +573,7 @@ export function toEvent(
   if (!name || !createdAt) return null
   const description =
     typeof record.description === 'string' ? record.description : undefined
-  const facets = toDescriptionFacets(record.descriptionFacets, description)
+  const facets = toEventLinkFacets(record, description)
   return {
     uri: atUri(did, collection, rkey),
     cid,

@@ -5,6 +5,7 @@ import { SocialActions } from '#/components/social-actions'
 import { activityPhrase } from '#/lib/activity/display'
 import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
+import { COLUMN_TITLE } from '#/lib/layout'
 import type { ActivityItem } from '#/lib/activity/types'
 
 // Activity Feed (desktop For You side column + mobile Activity tab): what
@@ -36,8 +37,8 @@ export function ActivityFeed({
 }) {
   return (
     <section aria-label="Activity feed" className="flex flex-col gap-4">
-      <div className="flex items-center gap-4 border-b border-border/60 pb-2">
-        <h2 className="font-display text-xl font-bold">Activity Feed</h2>
+      <div className="flex items-center gap-4">
+        <h2 className={COLUMN_TITLE}>Activity Feed</h2>
         {onClose ? (
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // One geolocation flow for every "near me" button (the feed's filter bar,
 // the welcome screen's region step), so the capability check, the error
@@ -64,11 +64,11 @@ export function useLocateMe(
     )
   }
 
-  function cancelLocate() {
+  const cancelLocate = useCallback(() => {
     requestRef.current++
     setLocating(false)
     setGeoError(null)
-  }
+  }, [])
 
   return { locateMe, locating, geoError, cancelLocate }
 }

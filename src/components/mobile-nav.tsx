@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { toEventFilters } from '#/lib/events/filter'
-import { BOTTOM_NAV } from '#/lib/nav/items'
+import { BOTTOM_NAV, tabSearch } from '#/lib/nav/items'
 
 // Active color rides a data-status variant instead of activeProps: the
 // router concatenates className with activeProps.className, and the base
@@ -20,7 +19,7 @@ const ITEM_CLASS =
 // Columns come from the model's length rather than a `grid-cols-N` class:
 // Tailwind can only see literal class names, so a fifth destination would
 // silently wrap onto a second row — and the footer clears one row of bar.
-export function MobileNav() {
+export function MobileNav({ signedIn }: { signedIn: boolean }) {
   return (
     <nav
       aria-label="Primary"
@@ -33,7 +32,7 @@ export function MobileNav() {
         <Link
           key={item.to}
           to={item.to}
-          search={item.carriesSearch ? toEventFilters : undefined}
+          search={tabSearch(item, signedIn)}
           activeOptions={item.activeOptions}
           className={ITEM_CLASS}
         >

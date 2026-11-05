@@ -6,7 +6,7 @@ import { TagChipLink } from '#/components/event-chrome'
 import { FollowPill } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
 import { venueAccentClass } from '#/lib/display'
-import { DISCOVERY_RAIL_MEDIA, RAIL_PANEL } from '#/lib/layout'
+import { COLUMN_TITLE, DISCOVERY_RAIL_MEDIA, RAIL_PANEL } from '#/lib/layout'
 import { patchFollowedVenues } from '#/lib/curation/queries'
 import { readRegion } from '#/lib/onboarding/first-run'
 import {
@@ -166,7 +166,7 @@ function FollowSuggestions({
   return (
     <section aria-label="Follow suggestions" className="flex flex-col gap-3">
       <div className="flex items-center gap-4">
-        <h2 className="font-display text-xl font-bold">Follow Suggestions</h2>
+        <h2 className={COLUMN_TITLE}>Follow Suggestions</h2>
         <button
           type="button"
           onClick={() => setClosed(true)}

@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TAG_CHIP_CLASSES, VENUE_ACCENT_CLASSES } from '#/lib/display'
-import { EVENT_CARD_SURFACE } from '#/lib/layout'
+import { COLUMN_TITLE, EVENT_CARD_SURFACE } from '#/lib/layout'
 import { contrast, cssToken, luminance, stylesSource } from '#/test/theme'
 
 // VEN-1030 turned the app over from the near-black App View v0 theme to the
@@ -188,7 +188,8 @@ describe('the type scale', () => {
       'utf8',
     ).replace(/\/\*[\s\S]*?\*\//g, '')
     expect(src).not.toMatch(/text-[45]xl/)
-    expect(src).toMatch(/text-2xl/)
+    expect(src).toContain('COLUMN_TITLE')
+    expect(COLUMN_TITLE).toMatch(/text-2xl/)
   })
 })
 

@@ -187,6 +187,33 @@ export function geoFilterPatch(
   return { lat: coordParam(lat), lng: coordParam(lng), city }
 }
 
+// Only the location half of the filters, for the tab that keeps where the viewer
+// is searching but not what they searched there.
+export function locationFilters(data: Record<string, unknown>): EventFilters {
+  const { lat, lng, radius, city } = toEventFilters(data)
+  return { lat, lng, radius, city }
+}
+
+export const NEAR_ME_LABEL = 'Near Me'
+
+// What the top bar's location control says. Coordinates with no city name are
+// geolocation: geoFilterPatch only names a city that was picked.
+export function cityFilterLabel(f: EventFilters): string {
+  if (f.city) return f.city
+  return f.lat !== undefined && f.lng !== undefined ? NEAR_ME_LABEL : 'Anywhere'
+}
+
+// Where a location picked in the top bar is searched: the feed being looked at
+// if this page has one, otherwise all events. Signed out `/` has no feed to
+// filter, and its loader would redirect there anyway.
+export function cityFilterRoute(
+  pathname: string,
+  signedIn: boolean,
+): '/' | '/events' | '/map' {
+  if (pathname === '/map') return '/map'
+  return pathname === '/' && signedIn ? '/' : '/events'
+}
+
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 
 // Cities with coordinates, aggregated across events: an event's locality and

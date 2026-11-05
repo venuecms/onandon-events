@@ -29,6 +29,7 @@ const payload: ForYouPayload = {
   },
   activity: { signedIn: true, items: [], degraded: false },
   modes: [],
+  topics: [],
 }
 
 const saved: SavedPayload = {
@@ -436,6 +437,84 @@ describe('patchFollowedVenues', () => {
     expect(
       queryClient.getQueryData(discoveryQuery(null).queryKey)?.followedDids,
     ).toEqual(['did:plc:already'])
+  })
+
+  it('re-reads the mounted feed at once, so the new events show up', () => {
+    let calls = 0
+    const client = new QueryClient()
+    const options = {
+      ...forYouQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload)
+      },
+    }
+    client.setQueryData(options.queryKey, payload)
+    const unsubscribe = new QueryObserver(client, options).subscribe(() => {})
+    expect(calls).toBe(0)
+    patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
+    expect(calls).toBe(1)
+    unsubscribe()
+  })
+
+  it('re-reads the filtered feed on screen too', () => {
+    let calls = 0
+    const client = new QueryClient()
+    const options = {
+      ...forYouFilteredQuery(VIEWER, { tag: 'jazz' }),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload.feed)
+      },
+    }
+    client.setQueryData(options.queryKey, payload.feed)
+    const unsubscribe = new QueryObserver(client, options).subscribe(() => {})
+    patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
+    expect(calls).toBe(1)
+    unsubscribe()
+  })
+
+  it('marks unmounted feeds, so opening For You next reads through', async () => {
+    // The pill on /events, then the click over to For You: inside the 30s
+    // window this entry would otherwise answer from before the follow.
+    let calls = 0
+    const client = new QueryClient()
+    const options = {
+      ...forYouQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload)
+      },
+    }
+    client.setQueryData(options.queryKey, payload)
+    client.setQueryData(activityQuery(VIEWER).queryKey, payload.activity)
+    patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
+    expect(calls).toBe(0)
+    expect(
+      client.getQueryState(activityQuery(VIEWER).queryKey)?.isInvalidated,
+    ).toBe(true)
+    await client.fetchQuery(options)
+    expect(calls).toBe(1)
+  })
+
+  it('does not let an unmounted read from before the follow clear the mark', async () => {
+    const client = new QueryClient()
+    const { queryKey } = forYouQuery(VIEWER)
+    client.setQueryData(queryKey, payload)
+    const inFlight = client.fetchQuery({
+      queryKey,
+      queryFn: () =>
+        new Promise<ForYouPayload>((resolve) =>
+          setTimeout(() => resolve(payload), 20),
+        ),
+    })
+    patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
+    await inFlight.catch(() => undefined)
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryData(queryKey)?.feed.followedDids).toEqual([
+      'did:plc:new',
+    ])
   })
 
   it('does nothing to an entry that was never read, or for no dids', () => {

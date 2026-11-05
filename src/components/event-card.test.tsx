@@ -314,16 +314,19 @@ describe('the cover reveals in colour on hover', () => {
       expect(cover, 'the at-rest print').toContain(resting)
     }
     // Tailwind v4 gates `hover` behind `@media (hover: hover)`, so a card
-    // cannot stick in the revealed state after a tap — and a viewer who
-    // never points at one would then have no way to the photo at all, which
-    // is what the second state is for.
+    // cannot stick in the revealed state after a tap. `active` is the touch
+    // state: colour while the finger is down, gone when it lifts.
     //
     // `has-focus-visible` and not `focus-within`, which is the mistake this
     // asserts against: focus-within matches a *tapped* FOLLOW pill, so it
     // would latch the reveal on exactly the devices the media query above
     // was protecting. A tap or a click on a button is not `:focus-visible`.
     expect(cover.filter((c) => c.includes('focus-within:'))).toEqual([])
-    for (const state of ['group-hover', 'group-has-focus-visible']) {
+    for (const state of [
+      'group-hover',
+      'group-active',
+      'group-has-focus-visible',
+    ]) {
       expect(cover, state).toContain(`${state}:grayscale-0`)
       expect(cover, state).toContain(`${state}:contrast-100`)
       expect(cover, state).toContain(`${state}:opacity-100`)
@@ -340,6 +343,7 @@ describe('the cover reveals in colour on hover', () => {
     expect(layers.length, 'the grain and the wash').toBe(2)
     for (const layer of layers) {
       expect(layer).toContain('group-hover:opacity-0')
+      expect(layer).toContain('group-active:opacity-0')
       expect(layer).toContain('group-has-focus-visible:opacity-0')
     }
   })
@@ -356,6 +360,7 @@ describe('the cover reveals in colour on hover', () => {
 
     const inverted = (classes: string[]) => {
       expect(classes).toContain('group-hover:text-white')
+      expect(classes).toContain('group-active:text-white')
       expect(classes).toContain('group-has-focus-visible:text-white')
       expect(classes).toContain('duration-75')
     }
@@ -384,6 +389,7 @@ describe('the cover reveals in colour on hover', () => {
       )[0]
 
     expect(pill(false)).toContain('group-hover:border-white')
+    expect(pill(false)).toContain('group-active:border-white')
     expect(pill(false)).toContain('group-has-focus-visible:border-white')
     expect(pill(false)).toContain('hover:border-white')
     expect(pill(false)).not.toContain('hover:border-foreground')
@@ -405,5 +411,6 @@ describe('the cover reveals in colour on hover', () => {
     expect(layers.length).toBe(1)
     expect(layers[0]).not.toContain('group-hover:opacity-0')
     expect(without).not.toContain('group-hover:text-white')
+    expect(without).not.toContain('group-active:text-white')
   })
 })

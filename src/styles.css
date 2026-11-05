@@ -127,6 +127,9 @@
   --font-sans: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
 
+  /* The app's bold is the 500 weight, so `font-bold` means 500 everywhere. */
+  --font-weight-bold: 500;
+
   /*
    * The type scale, read off the four bound variables on the design node
    * (`get_variable_defs` on 282:4983) rather than measured off the render:
@@ -226,6 +229,12 @@ html,
 body,
 #app {
   min-height: 100%;
+}
+
+/* Preflight's `bolder` resolves to 700, which would skip the theme's bold. */
+b,
+strong {
+  font-weight: 500;
 }
 
 body {

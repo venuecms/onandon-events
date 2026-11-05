@@ -316,10 +316,8 @@ describe('composeFeed', () => {
 })
 
 describe('feedScopeNote (VEN-1017)', () => {
-  it('names all three legs when the feed has them', () => {
-    expect(feedScopeNote(false)).toBe(
-      'Events you saved, venues you follow, and what your friends are up to.',
-    )
+  it('says nothing about a healthy feed', () => {
+    expect(feedScopeNote(false)).toBeNull()
   })
 
   it('owns up to the missing friend leg rather than claiming it', () => {

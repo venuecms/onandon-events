@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { XIcon } from 'lucide-react'
-import { TagChipLink } from '#/components/event-chrome'
+import { TagChipButton, TagChipLink } from '#/components/event-chrome'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardFooter } from '#/components/ui/card'
@@ -10,7 +10,7 @@ import { FollowButton } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
 import { COLUMN_TITLE, DISCOVERY_RAIL_MEDIA, RAIL_PANEL } from '#/lib/layout'
 import { patchFollowedVenues } from '#/lib/curation/queries'
-import { readRegion } from '#/lib/onboarding/first-run'
+import { readRegion, tagKey } from '#/lib/onboarding/first-run'
 import {
   discoveryQuery,
   followSuggestionsQuery,
@@ -20,6 +20,7 @@ import {
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
+import type { ReactNode } from 'react'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
 // The third column of For You (VEN-1032): Follow Suggestions over a
@@ -40,6 +41,14 @@ import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
 const NO_DIDS: ReadonlySet<string> = new Set()
 
+// The cloud as the personal feed drives it: that feed's own tags, selecting
+// filters on the page the rail is beside.
+export type RailTopics = {
+  tags: string[]
+  activeTag: string | undefined
+  onSelect: (tag: string | undefined) => void
+}
+
 export function DiscoveryRail({
   // Who is looking. It keys the cached payload — which carries this
   // viewer's follow list and saved picks, and would otherwise outlive a
@@ -55,9 +64,13 @@ export function DiscoveryRail({
   // one is the account's state at fetch time, this one is the tab's state
   // now, and neither is a superset of the other.
   followedDids,
+  // Absent signed out, where there is no feed to take tags from or to filter:
+  // the cloud is then the index's top tags, linking on to All Events.
+  topics,
 }: {
   viewerDid: string | null
   followedDids: readonly string[]
+  topics?: RailTopics
 }) {
   const queryClient = useQueryClient()
   // The gate that makes "costs nothing below xl" true rather than a comment:
@@ -122,9 +135,10 @@ export function DiscoveryRail({
         : [],
     [candidates, live, usedHere],
   )
-  const tags = data?.interestOptions ?? []
+  const publicTags = data?.interestOptions.map((option) => option.value) ?? []
+  const hasTopics = (topics?.tags ?? publicTags).length > 0
 
-  if (suggestions.length === 0 && tags.length === 0) return null
+  if (suggestions.length === 0 && !hasTopics) return null
 
   return (
     // `xl:`, matching LANDING_COLUMNS' third track exactly: a rail that
@@ -138,8 +152,24 @@ export function DiscoveryRail({
           onFollowingChange={onFollowingChange}
         />
       ) : null}
-      {tags.length > 0 ? (
-        <TopicCloud tags={tags.map((option) => option.value)} />
+      {hasTopics ? (
+        <TopicCloud>
+          {topics
+            ? topics.tags.map((tag) => {
+                const active =
+                  topics.activeTag !== undefined &&
+                  tagKey(topics.activeTag) === tagKey(tag)
+                return (
+                  <TagChipButton
+                    key={tag}
+                    tag={tag}
+                    active={active}
+                    onClick={() => topics.onSelect(active ? undefined : tag)}
+                  />
+                )
+              })
+            : publicTags.map((tag) => <TagChipLink key={tag} tag={tag} />)}
+        </TopicCloud>
       ) : null}
     </aside>
   )
@@ -250,24 +280,18 @@ function FollowSuggestions({
   )
 }
 
-// The frames' "Genres, Artforms & Topics" chip cloud. The tags are the top
-// of the index's own tag facet — the same list /welcome's interest picker
-// offers — so the cloud is what the network is actually publishing rather
-// than a fixed taxonomy. (The heading names three kinds of thing; atproto
+// The frames' "Genres, Artforms & Topics" chip cloud. Published tags rather
+// than a fixed taxonomy: see DiscoveryRail's `topics` for whose. (The heading names three kinds of thing; atproto
 // calendar records carry one undifferentiated tag list, so one cloud is all
 // there is to draw. See atproto-record-tags-standard.)
-function TopicCloud({ tags }: { tags: string[] }) {
+function TopicCloud({ children }: { children: ReactNode }) {
   return (
     <section
       aria-label="Genres, artforms and topics"
       className="flex flex-col gap-3"
     >
       <h2 className={COLUMN_TITLE}>Genres, Artforms &amp; Topics</h2>
-      <div className="flex flex-wrap gap-1.5">
-        {tags.map((tag) => (
-          <TagChipLink key={tag} tag={tag} />
-        ))}
-      </div>
+      <div className="flex flex-wrap gap-1.5">{children}</div>
     </section>
   )
 }

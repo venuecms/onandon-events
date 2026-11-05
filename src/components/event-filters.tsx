@@ -132,13 +132,13 @@ export function EventFilters({
   return (
     <>
       <form
-        className="flex flex-col gap-3 sm:flex-row sm:items-center"
+        className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
         onSubmit={(e) => {
           e.preventDefault()
           onApply({ q: query })
         }}
       >
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1 sm:min-w-48">
           <SearchIcon
             className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden
@@ -160,14 +160,10 @@ export function EventFilters({
         {filterParamEntries(search).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={String(value)} />
         ))}
-        <Button type="submit">Search</Button>
-      </form>
-
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {/* An empty index has nothing to pick from (mirrors the old selects,
             which hid themselves without options) — and until the first page
-            says which it is, the row holds their shape so the feed under it
-            doesn't move when they arrive. */}
+            says which it is, the row holds their shape so nothing in it moves
+            when they arrive. */}
         {facets === 'pending' ? <PendingFacets /> : null}
         {facets === 'ready' ? (
           <>
@@ -206,6 +202,9 @@ export function EventFilters({
         ) : null}
         {hasFilterParams(search) ? (
           <Button
+            // Inside the form now: an untyped button is a submit, and Enter in
+            // the search box would "click" it as the first one in the form.
+            type="button"
             variant="ghost"
             onClick={() => {
               // Reset the box synchronously, and record the cleared query as
@@ -222,7 +221,10 @@ export function EventFilters({
             Clear
           </Button>
         ) : null}
-      </div>
+        <Button type="submit" className="sm:ml-auto">
+          Search
+        </Button>
+      </form>
 
       {/* `city` comes off the URL with no length cap, and Clear location is a
           sibling flex item — unwrapped, a long value pushed the button out of

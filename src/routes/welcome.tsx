@@ -236,8 +236,7 @@ function WelcomeBody({
 
   // Finishing lands the viewer where their picks apply. Signed in, the picks
   // are saved to the account (so they survive this device) and the
-  // destination is For You — the landing page, whose "Your picks"
-  // row links back into the filtered feed. Signed out, the chosen region
+  // destination is For You, the landing page. Signed out, the chosen region
   // goes into the All Events URL (the same params the filter bar writes);
   // interests are already persisted by the write-through effect above and
   // render as quick filters there.

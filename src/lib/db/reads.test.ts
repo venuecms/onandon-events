@@ -15,6 +15,7 @@ import {
   pgLoadCardEventsByDids,
   pgLoadCardEventsByUris,
   pgLoadCardEventsInScope,
+  pgLoadTagsInScope,
   pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
   pgLoadEventsByUris,
@@ -965,6 +966,55 @@ describe('pgLoadFollowCandidates', () => {
   it('honours the limit', async () => {
     const rows = await load(STOCKHOLM, 1)
     expect(rows.map((row) => row.did)).toEqual([NEARBY])
+  })
+})
+
+describe('pgLoadTagsInScope', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  const tagged = (did: string, rkey: string, tags: string[]) =>
+    makeEvent(did, rkey, {
+      createdAt: '2026-10-15T00:00:00.000Z',
+      startsAt: '2026-11-05T00:00:00.000Z',
+      tags,
+    })
+  const saved = tagged(BETA, 'saved', ['drone'])
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, [
+      tagged(ALPHA, 'one', ['jazz', 'noise']),
+      tagged(ALPHA, 'two', ['jazz', 'ambient']),
+      saved,
+      tagged(BETA, 'stranger', ['opera', 'opera']),
+    ])
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  it('ranks the scope’s tags by count, ties by name, and nothing else', async () => {
+    expect(
+      await pgLoadTagsInScope(
+        db,
+        { dids: [ALPHA], uris: [saved.uri] },
+        10,
+        CUTOFF,
+      ),
+    ).toEqual(['jazz', 'ambient', 'drone', 'noise'])
+  })
+
+  it('caps the list, and reads nothing for an empty scope', async () => {
+    expect(
+      await pgLoadTagsInScope(db, { dids: [ALPHA], uris: [] }, 1, CUTOFF),
+    ).toEqual(['jazz'])
+    expect(
+      await pgLoadTagsInScope(db, { dids: [], uris: [] }, 10, CUTOFF),
+    ).toEqual([])
   })
 })
 

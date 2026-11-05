@@ -98,7 +98,20 @@ function RootLayout() {
         <Outlet />
       </main>
       <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 pb-24 text-sm text-muted-foreground sm:px-6 lg:pb-8">
-        {BRAND_NAME} aggregates public calendar events from the AT Protocol.
+        <p>
+          {BRAND_NAME} pulls together culture events via the decentralized AT
+          Protocol.
+        </p>
+        <p>
+          <a
+            href="https://venuecms.com"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            Built, maintained, and funded by Venue
+          </a>
+        </p>
       </footer>
       <MobileNav signedIn={user !== null} />
     </>

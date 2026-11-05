@@ -45,6 +45,7 @@ import {
   pgLoadEventByUris,
   pgLoadCardEventsByDids,
   pgLoadCardEventsInScope,
+  pgLoadTagsInScope,
   pgLoadFollowCandidates,
   pgLoadCardEventsByUris,
   pgLoadEventLocationsByUris,
@@ -893,6 +894,15 @@ export async function loadCardEventsInScope(
     nowMs,
     servingCutoffMs(),
   )
+}
+
+// The tags across the whole For You feed. See pgLoadTagsInScope.
+export async function loadTagsInScope(
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+): Promise<string[]> {
+  const db = await requireDb()
+  return pgLoadTagsInScope(db, scope, limit, servingCutoffMs())
 }
 
 // Which of these repos have at least one indexed event — the follow gate's

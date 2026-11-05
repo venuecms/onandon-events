@@ -14,6 +14,7 @@ import {
   pgLoadEventByUris,
   pgLoadCardEventsByDids,
   pgLoadCardEventsByUris,
+  pgLoadCardEventsInScope,
   pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
   pgLoadEventsByUris,
@@ -953,5 +954,94 @@ describe('pgLoadFollowCandidates', () => {
     const rows = await load(STOCKHOLM, 1)
     expect(rows).toHaveLength(1)
     expect(JSON.parse(rows[0].record)).toEqual({ name: NEARBY })
+  })
+})
+
+describe('pgLoadCardEventsInScope', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  const at = (
+    did: string,
+    rkey: string,
+    startsAt: string,
+    extra: Partial<VenueEvent> = {},
+  ) =>
+    makeEvent(did, rkey, {
+      createdAt: '2026-10-15T00:00:00.000Z',
+      startsAt,
+      ...extra,
+    })
+
+  const followedJazz = at(ALPHA, 'jazz', '2026-11-05T00:00:00.000Z', {
+    name: 'Late Jazz',
+    tags: ['Jazz'],
+  })
+  const followedNoise = at(ALPHA, 'noise', '2026-11-02T00:00:00.000Z', {
+    name: 'Noise Night',
+    tags: ['noise'],
+  })
+  const savedJazz = at(BETA, 'saved', '2026-11-03T00:00:00.000Z', {
+    name: 'Saved Jazz',
+    tags: ['jazz'],
+  })
+  const strangerJazz = at(BETA, 'stranger', '2026-11-04T00:00:00.000Z', {
+    name: 'Stranger Jazz',
+    tags: ['jazz'],
+  })
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, [
+      followedJazz,
+      followedNoise,
+      savedJazz,
+      strangerJazz,
+    ])
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  const scope = { dids: [ALPHA], uris: [savedJazz.uri] }
+  const rkeys = async (
+    filters: EventFilters,
+    limit = 10,
+    within: { dids: string[]; uris: string[] } = scope,
+  ) =>
+    (
+      await pgLoadCardEventsInScope(db, filters, within, limit, NOW, CUTOFF)
+    ).map((e) => e.rkey)
+
+  it('matches a tag only among followed repos and listed events', async () => {
+    expect(await rkeys(toEventFilters({ tag: 'jazz' }))).toEqual([
+      'saved',
+      'jazz',
+    ])
+  })
+
+  it('answers free text within the scope too', async () => {
+    expect(await rkeys(toEventFilters({ q: 'noise' }))).toEqual(['noise'])
+    expect(await rkeys(toEventFilters({ q: 'stranger' }))).toEqual([])
+  })
+
+  it('caps the matches as a whole, soonest first', async () => {
+    expect(await rkeys(toEventFilters({ tag: 'jazz' }), 1)).toEqual(['saved'])
+  })
+
+  it('reads nothing for an empty scope', async () => {
+    expect(await rkeys({}, 10, { dids: [], uris: [] })).toEqual([])
+  })
+
+  it('reads the listed events when the viewer follows nobody', async () => {
+    expect(
+      await rkeys(toEventFilters({ tag: 'jazz' }), 10, {
+        dids: [],
+        uris: [savedJazz.uri],
+      }),
+    ).toEqual(['saved'])
   })
 })

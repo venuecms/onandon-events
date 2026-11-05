@@ -62,11 +62,10 @@ export function hasFilterParams(f: EventFilters): boolean {
   )
 }
 
-// Whether a URL belongs to the All Events feed by virtue of what it carries.
-// `/` was that feed until For You took the landing slot (VEN-975), and links to
-// `/?tag=drone` outlive the move — in bookmarks, in shared URLs, and in
-// anything the app itself published. For You takes no filter params, so a
-// filtered `/` has to carry on to /events rather than land on a feed that
+// Whether a URL asks for a filtered feed. `/` was All Events until For You took
+// the landing slot (VEN-975), and links to `/?tag=drone` outlive the move. For
+// You answers them for a signed-in viewer, but a signed-out one sees the hero
+// there, so the link has to carry on to /events rather than land on a page that
 // ignores it.
 //
 // `unknown` on purpose: this reads the raw search of a URL anyone can type, on

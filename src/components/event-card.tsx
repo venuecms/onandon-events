@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArtistChip, EventWhen, TagChip } from '#/components/event-chrome'
+import { ArtistChip, EventWhen, TagChipLink } from '#/components/event-chrome'
 import { FollowPill } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
 import { eventCoverCandidates, venueLine } from '#/lib/display'
@@ -120,12 +120,16 @@ export const EventCard = memo(function EventCard({
   // Stable across renders, for the memo's sake; the DID comes back as an
   // argument so one callback serves a whole feed.
   onVenueFollowingChange,
+  // Which feed a tag chip filters: For You passes its own path, so a chip
+  // narrows the feed it was clicked in.
+  tagFeed,
 }: {
   event: CardEvent
   timeZone: string
   claimedName?: string | null
   venueFollowing?: boolean
   onVenueFollowingChange?: (did: string, following: boolean) => void
+  tagFeed?: '/' | '/events'
 }) {
   const venue = venueLine(event, claimedName)
   const artists = event.artists ?? []
@@ -248,7 +252,7 @@ export const EventCard = memo(function EventCard({
         {event.tags.length ? (
           <div className="flex flex-wrap gap-1">
             {event.tags.slice(0, 4).map((t) => (
-              <TagChip key={t} tag={t} />
+              <TagChipLink key={t} tag={t} to={tagFeed} />
             ))}
           </div>
         ) : null}

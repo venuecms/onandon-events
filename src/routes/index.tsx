@@ -4,6 +4,7 @@ import {
   redirect,
   rootRouteId,
   useLoaderData,
+  useNavigate,
   useRouter,
 } from '@tanstack/react-router'
 import {
@@ -24,17 +25,33 @@ import { ActivityFeed } from '#/components/activity-feed'
 import { DiscoveryRail } from '#/components/discovery-rail'
 import { CalendarExport } from '#/components/calendar-export'
 import { EventCard } from '#/components/event-card'
+import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
-import { SavedPicks, WelcomeNudge } from '#/components/onboarding'
-import { ForYouSkeleton } from '#/components/skeletons'
+import {
+  InterestChips,
+  SavedPicks,
+  WelcomeNudge,
+} from '#/components/onboarding'
+import { FeedColumnSkeleton, ForYouSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
 import { LANDING_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
+import { useHydrated } from '#/lib/use-hydrated'
 import { useMediaQuery } from '#/lib/use-media-query'
-import { carriesFilterParams } from '#/lib/events/filter'
-import { forYouQuery, patchFollowedVenues } from '#/lib/curation/queries'
+import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
+import {
+  carriesFilterParams,
+  facetsState,
+  hasActiveFilters,
+  toEventFilters,
+} from '#/lib/events/filter'
+import {
+  forYouFilteredQuery,
+  forYouQuery,
+  patchFollowedVenues,
+} from '#/lib/curation/queries'
 import { activityQuery } from '#/lib/activity/queries'
 import { degradedActivity } from '#/lib/activity/types'
 import {
@@ -47,30 +64,17 @@ import type { ActivityPayload } from '#/lib/activity/types'
 import { feedEmptyHint, feedScopeNote } from '#/lib/curation/feed'
 import type { FeedEvent, FeedReason } from '#/lib/curation/feed'
 import type { FeedPayload } from '#/lib/curation/functions'
+import type { EventFilters as Filters } from '#/lib/events/types'
 
 export const Route = createFileRoute('/')({
   // For You is the landing page, for everyone: signed in it is the personal
   // feed, signed out the hero beside the public activity column. No cookie
   // read decides that any more (VEN-975) — the page answers both.
   //
-  // What the cookie used to buy is now a pure URL question: `/` was the All
-  // Events feed, so a link that carries filter params is an All Events
-  // destination and carries on to /events with them intact. Nothing in the app
-  // links here with a search string, so in practice this is only reached by a
-  // URL that predates the move.
-  //
-  // By href, carrying the query string over as the router parsed it rather
-  // than re-serializing the parsed filters: a round trip through `search:`
-  // would rebuild the URL out of EventFilters alone and drop everything else
-  // (the `?utm_source=` on a shared link, say). /events then canonicalizes
-  // whatever it wants to, so a legacy link lands where the same URL typed at
-  // /events would. Not byte-for-byte: a repeated key collapses and the hash
-  // goes, neither of which either feed has ever meant anything by.
-  beforeLoad: ({ location }) => {
-    if (carriesFilterParams(location.search)) {
-      throw redirect({ href: `/events${location.searchStr}` })
-    }
-  },
+  // Filters are URL params here as on /events, answered from the viewer's own
+  // feed. A signed-out viewer has no feed, so the loader sends them on to /events.
+  validateSearch: toEventFilters,
+  loaderDeps: ({ search }) => search,
   // Primed, not returned: the component reads this out of the query cache, so
   // the hover that preloads this route and the click that follows it are one
   // fetch, and coming back to the tab paints from cache (see forYouQuery).
@@ -152,11 +156,33 @@ export const Route = createFileRoute('/')({
   // under a guessed key or throwing a correct answer away. Signed out the
   // session read short-circuits on the missing cookie anyway, so the overlap
   // was never where the front door's time went.
-  loader: ({ context, parentMatchPromise }) => {
-    void parentMatchPromise.then((parent) => {
-      const viewerDid = parent.loaderData?.did ?? null
+  //
+  // A filtered URL does hold the document for the session read, which it needs
+  // in order to answer with a redirect, and only then: a filtered `/` was All
+  // Events until VEN-975, and signed out that is still the only feed that can
+  // answer it. By href, so the query string goes over as the router parsed it
+  // and anything that isn't a filter (`?utm_source=`) survives. The missing
+  // cookie short-circuits that read for the only viewer who gets redirected.
+  loader: ({ context, deps, location, parentMatchPromise }) => {
+    const viewer = parentMatchPromise.then(
+      (parent) => parent.loaderData?.did ?? null,
+    )
+    void viewer.then((viewerDid) => {
       if (viewerDid === null) return
-      return context.queryClient.prefetchQuery(forYouQuery(viewerDid))
+      return Promise.all([
+        context.queryClient.prefetchQuery(forYouQuery(viewerDid)),
+        hasActiveFilters(deps)
+          ? context.queryClient.prefetchQuery(
+              forYouFilteredQuery(viewerDid, deps),
+            )
+          : undefined,
+      ])
+    })
+    if (!carriesFilterParams(location.search)) return
+    return viewer.then((viewerDid) => {
+      if (viewerDid === null) {
+        throw redirect({ href: `/events${location.searchStr}` })
+      }
     })
   },
   component: ForYou,
@@ -209,27 +235,82 @@ function ForYou() {
 // The boundary the loader's read lands in. Its fallback is laid out on the
 // same grid as the thing it replaces, so the columns beside it do not move
 // when the feed arrives.
+//
+// The filter bar is outside it, as on /map and /events: a suspended boundary
+// hides its subtree and drops the caret out of the search box. It reads the
+// same entry the columns suspend on, through a non-suspense observer, so this
+// costs no extra fetch; gated on hydration because the server rendered it with
+// nothing to go on (see /events).
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const navigateApply = useCallback(
+    (patch: Partial<Filters>) => {
+      void navigate({
+        search: (prev: Filters): Filters => ({ ...prev, ...patch }),
+      })
+    },
+    [navigate],
+  )
+  const navigateClear = useCallback(
+    () => void navigate({ search: {} }),
+    [navigate],
+  )
+  const { apply, clear } = useTrackedFilters(
+    search,
+    navigateApply,
+    navigateClear,
+  )
+  const { data } = useQuery(forYouQuery(viewerDid))
+  const barData = useHydrated() ? data : undefined
   return (
-    <Suspense fallback={<ForYouSkeleton />}>
-      <SignedInColumns viewerDid={viewerDid} />
-    </Suspense>
+    <div className="flex flex-col gap-6">
+      <EventFilters
+        search={search}
+        modes={barData?.modes ?? []}
+        // The whole feed's size rather than the filtered one's: a filter that
+        // matches nothing must not take the pickers away.
+        facets={facetsState(barData?.feed.items.length)}
+        onApply={apply}
+        onClear={clear}
+      />
+      <InterestChips tag={search.tag} onApply={apply} />
+      <Suspense fallback={<ForYouSkeleton />}>
+        <SignedInColumns viewerDid={viewerDid} search={search} />
+      </Suspense>
+    </div>
   )
 }
 
-function SignedInColumns({ viewerDid }: { viewerDid: string }) {
+function SignedInColumns({
+  viewerDid,
+  search,
+}: {
+  viewerDid: string
+  search: Filters
+}) {
   // Suspends while the loader's read is in flight — which on a cold document
   // is always, since the loader no longer awaits it (VEN-996). Inside the
   // query's window this is still a cache read and paints at once.
   const { data } = useSuspenseQuery(forYouQuery(viewerDid))
   const timeZone = useViewerTimeZone()
+  const { feed, stale } = useShownFeed(viewerDid, search, data.feed)
   return (
     <div className={LANDING_COLUMNS}>
       {/* Still by payload, not by the DID above: forYouQuery can answer
           signed-out under a signed-in key when session restore degrades (it
           refuses to *cache* that, not to return it), and the page must then
           say what it actually knows. */}
-      <YourFeed payload={data.feed} viewerDid={viewerDid} />
+      {feed ? (
+        <YourFeed
+          payload={feed}
+          viewerDid={viewerDid}
+          search={search}
+          stale={stale}
+        />
+      ) : (
+        <FeedColumnSkeleton />
+      )}
       <ActivityColumn payload={data.activity} timeZone={timeZone} />
       {/* The third column (VEN-1032). Handed the feed's follow list so a
           venue followed from a card's pill is not offered here a moment
@@ -240,6 +321,37 @@ function SignedInColumns({ viewerDid }: { viewerDid: string }) {
       />
     </div>
   )
+}
+
+// What the feed column shows for these filters. Not suspending, so the columns
+// beside it stay put while a search reads. Until the read lands it holds whatever
+// was on screen, the way keepPreviousData does on /events; that can't reach back
+// across the unfiltered feed, which is a different entry, so the last shown feed
+// is kept here. Undefined only on a filtered document's first paint, where
+// nothing has been shown yet.
+//
+// Gated on hydration because the server rendered without this entry, whatever has
+// streamed into the cache since.
+function useShownFeed(
+  viewerDid: string,
+  search: Filters,
+  unfiltered: FeedPayload,
+): { feed: FeedPayload | undefined; stale: boolean } {
+  const filtered = hasActiveFilters(search)
+  const hydrated = useHydrated()
+  const { data, isError } = useQuery({
+    ...forYouFilteredQuery(viewerDid, search),
+    enabled: filtered,
+  })
+  const failed: FeedPayload | undefined =
+    isError && data === undefined
+      ? { ...unfiltered, items: [], degraded: true }
+      : undefined
+  const read = hydrated ? (data ?? failed) : undefined
+  const current = filtered ? read : unfiltered
+  const shown = useRef(current)
+  if (current) shown.current = current
+  return { feed: shown.current, stale: current === undefined }
 }
 
 // Hoisted so the signed-out rail's prop is the same value on every render
@@ -493,10 +605,16 @@ function ActivityAside({
 function YourFeed({
   payload,
   viewerDid,
+  search,
+  stale,
 }: {
   payload: FeedPayload
   viewerDid: string
+  search: Filters
+  // True while `payload` is still what was on screen before these filters.
+  stale: boolean
 }) {
+  const filtered = hasActiveFilters(search)
   const { signedIn, did, items, degraded, friendsDegraded } = payload
   const queryClient = useQueryClient()
 
@@ -546,20 +664,28 @@ function YourFeed({
   if (!signedIn) return <SignedOutHero />
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-8" aria-busy={stale}>
       {/* For You is the landing page, so the onboarding entry point and the
           picks it produced must be reachable from here, not only from All
           Events. */}
-      <WelcomeNudge />
-      <SavedPicks />
+      {filtered ? null : (
+        <>
+          <WelcomeNudge />
+          <SavedPicks />
+        </>
+      )}
 
       {/* The calendar line moved off this row and onto the first section's
           heading, where the frames put it (VEN-1032) — see the
           `headingAside` below. What is left is the scope note, which is
           about the feed as a whole and belongs above it. */}
       <section className="pt-2">
-        <p className="text-sm text-muted-foreground">
-          {feedScopeNote(friendsDegraded)}
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {stale
+            ? 'Searching your feed…'
+            : filtered
+              ? filteredFeedNote(items.length)
+              : feedScopeNote(friendsDegraded)}
         </p>
       </section>
 
@@ -567,6 +693,21 @@ function YourFeed({
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
           <p>Your feed couldn’t be loaded right now.</p>
           <p className="mt-1 text-sm">Refresh to try again.</p>
+        </div>
+      ) : items.length === 0 && filtered ? (
+        <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+          <p>No events in your feed match these filters.</p>
+          <p className="mt-1 text-sm">
+            Try the same search across{' '}
+            <Link
+              to="/events"
+              search={search}
+              className="underline underline-offset-4"
+            >
+              all events
+            </Link>
+            .
+          </p>
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
@@ -599,6 +740,7 @@ function YourFeed({
                 }
                 venueFollowing={followed.has(event.did)}
                 onVenueFollowingChange={onVenueFollowingChange}
+                tagFeed="/"
               />
               <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />
             </div>
@@ -607,6 +749,13 @@ function YourFeed({
       )}
     </div>
   )
+}
+
+function filteredFeedNote(count: number): string {
+  if (count === 0) return 'Filtering your feed.'
+  return count === 1
+    ? '1 event in your feed matches these filters.'
+    : `${count} events in your feed match these filters.`
 }
 
 // Signed-out hero per the For You frame, and the entire feed half of the

@@ -59,21 +59,31 @@ export function TagChip({ tag }: { tag: string }) {
   )
 }
 
-// The same chip as a link into the filtered All Events feed, for the
-// discovery rail's topic cloud (VEN-1032). A link and not a TagChipButton:
-// the cloud is navigation — every chip goes somewhere — where the picker's
-// chips are a selection that stays on the page, and a button that navigates
-// is one a viewer cannot open in a new tab.
+// The same chip as a link into a feed filtered by that tag: All Events by
+// default, or For You from a card in that feed, so a chip narrows the feed it
+// was clicked in. A link and not a TagChipButton: this is navigation, where the
+// picker's chips are a selection that stays on the page, and a button that
+// navigates is one a viewer cannot open in a new tab.
+//
+// `relative` because a card's title link stretches over the whole card through
+// an `::after`: a positioned element later in the DOM paints above it, so the
+// chip takes its own click. No z-index, which EventCard rules out (see there).
 //
 // `tag` is a search param, not a path segment, so the router serializes it
 // and nothing here has to encode it.
-export function TagChipLink({ tag }: { tag: string }) {
+export function TagChipLink({
+  tag,
+  to = '/events',
+}: {
+  tag: string
+  to?: '/' | '/events'
+}) {
   return (
     <Link
-      to="/events"
+      to={to}
       search={{ tag }}
       className={cn(
-        'rounded-chip px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere transition hover:opacity-80',
+        'relative rounded-chip px-1.5 py-0.5 text-[11px] font-semibold wrap-anywhere transition hover:opacity-80',
         tagChipClass(tag),
       )}
     >

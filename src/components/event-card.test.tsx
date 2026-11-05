@@ -15,9 +15,14 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({
     to,
     params: _params,
+    search,
     ...rest
-  }: { to: string; params?: unknown } & ComponentProps<'a'>): ReactNode => (
-    <a href={to} {...rest} />
+  }: {
+    to: string
+    params?: unknown
+    search?: { tag?: string }
+  } & ComponentProps<'a'>): ReactNode => (
+    <a href={search?.tag ? `${to}?tag=${search.tag}` : to} {...rest} />
   ),
 }))
 
@@ -220,6 +225,25 @@ describe('the card venue row', () => {
     // And the stretched link is what makes the rest of the card clickable,
     // so it cannot be dropped as "just a hover style".
     expect(html).toMatch(/<a[^>]*class="[^"]*after:inset-0/)
+  })
+
+  it('links each tag chip to the feed the card is in', () => {
+    const card = (tagFeed?: '/' | '/events') =>
+      renderToStaticMarkup(
+        <EventCard event={BASE} timeZone="UTC" tagFeed={tagFeed} />,
+      )
+    expect(card()).toContain('href="/events?tag=punk"')
+    expect(card('/events')).toContain('href="/events?tag=punk"')
+    expect(card('/')).toContain('href="/?tag=punk"')
+  })
+
+  it('lifts tag chips above the stretched link without a z-index', () => {
+    // `relative` alone paints them over the title's ::after, so the chip takes
+    // the click. A z-index here would be the lid the next test forbids.
+    const html = renderToStaticMarkup(<EventCard event={BASE} timeZone="UTC" />)
+    const chip = html.match(/<a[^>]*href="\/events\?tag=punk"[^>]*>/)?.[0]
+    expect(chip).toMatch(/class="[^"]*\brelative\b/)
+    expect(chip).not.toMatch(/\bz-/)
   })
 
   it('leaves nothing stacked above the link that spans the card', () => {

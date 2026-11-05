@@ -43,6 +43,7 @@ import {
   pgLoadAllEvents,
   pgLoadEventByUris,
   pgLoadCardEventsByDids,
+  pgLoadCardEventsInScope,
   pgLoadFollowCandidates,
   pgLoadCardEventsByUris,
   pgLoadEventLocationsByUris,
@@ -868,6 +869,24 @@ export async function loadCardEventsByDids(
 ): Promise<CardEvent[]> {
   const db = await requireDb()
   return pgLoadCardEventsByDids(db, dids, perDidLimit, nowMs, servingCutoffMs())
+}
+
+// The For You feed under a filter. See pgLoadCardEventsInScope.
+export async function loadCardEventsInScope(
+  filters: EventFilters,
+  scope: { dids: string[]; uris: string[] },
+  limit: number,
+  nowMs: number,
+): Promise<CardEvent[]> {
+  const db = await requireDb()
+  return pgLoadCardEventsInScope(
+    db,
+    filters,
+    scope,
+    limit,
+    nowMs,
+    servingCutoffMs(),
+  )
 }
 
 // Which of these repos have at least one indexed event — the follow gate's

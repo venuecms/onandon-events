@@ -22,7 +22,7 @@ import {
 } from '#/lib/events/filter'
 import { cleanParam } from '#/lib/search'
 import { useLocateMe } from '#/lib/use-locate-me'
-import type { FacetOption, FacetsState } from '#/lib/events/filter'
+import type { FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
 const RADIUS_OPTIONS = [10, 25, 50, 100, 250]
@@ -35,7 +35,7 @@ const RADIUS_OPTIONS = [10, 25, 50, 100, 250]
 function PendingFacets() {
   return (
     <>
-      {[0, 1, 2, 3, 4].map((i) => (
+      {[0, 1, 2, 3].map((i) => (
         <div
           key={i}
           aria-hidden
@@ -136,6 +136,12 @@ export function EventFilters({
     }
   }, [search.q])
 
+  // The header's city filter changed the location while the permission prompt
+  // was open: a late grant must not overwrite that choice.
+  useEffect(() => {
+    cancelLocate()
+  }, [search.lat, search.lng, search.city, cancelLocate])
+
   function clearGeo() {
     cancelLocate()
     onApply({
@@ -144,15 +150,6 @@ export function EventFilters({
       radius: undefined,
       city: undefined,
     })
-  }
-
-  function applyCity(option: FacetOption | undefined) {
-    if (!option || option.lat === undefined || option.lng === undefined) {
-      clearGeo()
-      return
-    }
-    cancelLocate()
-    onApply(geoFilterPatch(option.lat, option.lng, option.value))
   }
 
   return (
@@ -190,18 +187,13 @@ export function EventFilters({
       </form>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          onClick={locateMe}
-          disabled={locating}
-          aria-label="Find events near me"
-        >
+        <Button variant="outline" onClick={locateMe} disabled={locating}>
           {locating ? (
             <LoaderCircleIcon className="size-4 animate-spin" aria-hidden />
           ) : (
             <LocateFixedIcon className="size-4" aria-hidden />
           )}
-          Near me
+          Events Near Me
         </Button>
         {/* An empty index has nothing to pick from (mirrors the old selects,
             which hid themselves without options) — and until the first page
@@ -210,13 +202,6 @@ export function EventFilters({
         {facets === 'pending' ? <PendingFacets /> : null}
         {facets === 'ready' ? (
           <>
-            <FacetCombobox
-              facet="city"
-              placeholder="City"
-              value={search.city}
-              label={geoActive && !search.city ? 'Current location' : undefined}
-              onSelect={applyCity}
-            />
             {geoActive ? (
               <Select
                 value={String(radiusKm)}

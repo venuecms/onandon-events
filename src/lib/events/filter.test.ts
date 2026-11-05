@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_RADIUS_KM,
+  NEAR_ME_LABEL,
   carriesFilterParams,
+  cityFilterLabel,
+  cityFilterRoute,
   collectFacetOptions,
   effectiveRadiusKm,
   facetsState,
   hasActiveFilters,
   hasFilterParams,
   locationCoords,
+  locationFilters,
   toEventFilters,
 } from './filter'
 import type { VenueEvent } from './types'
@@ -363,5 +367,55 @@ describe('facetsState', () => {
   // and the row really is just the geolocation button.
   it('hides them for an index that is known to be empty', () => {
     expect(facetsState(0)).toBe('empty')
+  })
+})
+
+describe('cityFilterLabel', () => {
+  it('names a picked city, even with its coordinates set', () => {
+    expect(cityFilterLabel({ city: 'Stockholm', lat: 59.3, lng: 18.1 })).toBe(
+      'Stockholm',
+    )
+  })
+
+  it('reads coordinates with no city as Near Me', () => {
+    expect(cityFilterLabel({ lat: 59.3, lng: 18.1 })).toBe(NEAR_ME_LABEL)
+  })
+
+  it('says Anywhere with no location, or only half of one', () => {
+    expect(cityFilterLabel({})).toBe('Anywhere')
+    expect(cityFilterLabel({ lat: 59.3 })).toBe('Anywhere')
+  })
+})
+
+describe('cityFilterRoute', () => {
+  it('filters the feed or map being looked at', () => {
+    expect(cityFilterRoute('/', true)).toBe('/')
+    expect(cityFilterRoute('/map', true)).toBe('/map')
+    expect(cityFilterRoute('/map', false)).toBe('/map')
+    expect(cityFilterRoute('/events', true)).toBe('/events')
+  })
+
+  it('sends a signed-out landing page to all events, which has a feed to filter', () => {
+    expect(cityFilterRoute('/', false)).toBe('/events')
+  })
+
+  it('sends pages with no feed of their own to all events', () => {
+    expect(cityFilterRoute('/saved', true)).toBe('/events')
+    expect(cityFilterRoute('/venues/did:plc:a', false)).toBe('/events')
+  })
+})
+
+describe('locationFilters', () => {
+  it('keeps the location and drops the rest of the search', () => {
+    expect(
+      locationFilters({
+        q: 'jazz',
+        tag: 'music',
+        city: 'Stockholm',
+        lat: 59.3,
+        lng: 18.1,
+        radius: 25,
+      }),
+    ).toEqual({ city: 'Stockholm', lat: 59.3, lng: 18.1, radius: 25 })
   })
 })

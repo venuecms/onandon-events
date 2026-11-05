@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { BOTTOM_NAV, HEADER_NAV, SEARCH_AWARE_PATHS } from './items'
+import { locationFilters, toEventFilters } from '#/lib/events/filter'
+import { BOTTOM_NAV, HEADER_NAV, SEARCH_AWARE_PATHS, tabSearch } from './items'
 
 // VEN-990: the phone nav. The bottom bar is the only nav a phone gets — the
 // header's tab row hides below lg — so every destination that matters has to
@@ -177,5 +178,30 @@ describe('the Saved tab', () => {
 
   it('lights on the page itself, with nothing nested to confuse it', () => {
     for (const saved of tabs) expect(saved?.exact ?? false).toBe(false)
+  })
+})
+
+describe('tabSearch', () => {
+  const tab = (to: string) => {
+    const item = HEADER_NAV.find((candidate) => candidate.to === to)
+    if (!item) throw new Error(`no ${to} tab`)
+    return item
+  }
+
+  it('carries the whole search between the search-aware tabs', () => {
+    expect(tabSearch(tab('/events'), true)).toBe(toEventFilters)
+    expect(tabSearch(tab('/map'), false)).toBe(toEventFilters)
+  })
+
+  it('carries only the location to For You when signed in', () => {
+    expect(tabSearch(tab('/'), true)).toBe(locationFilters)
+  })
+
+  it('carries nothing to a signed-out For You, which would redirect a filtered link', () => {
+    expect(tabSearch(tab('/'), false)).toBeUndefined()
+  })
+
+  it('carries nothing to a tab with no feed to filter', () => {
+    expect(tabSearch(tab('/saved'), true)).toBeUndefined()
   })
 })

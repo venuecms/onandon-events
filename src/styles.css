@@ -67,6 +67,7 @@
  * memory for the capture recipe.
  */
 :root {
+  --surface: #fff;
   --background: #fafafa;
   --foreground: #1c1c17;
   --card: #ededed;
@@ -123,29 +124,69 @@
   --sidebar-ring: rgba(28, 28, 23, 0.45);
 }
 
-:root {
-  /* The surface that is pure white until a viewer picks a colour: tag chips and
-     avatar outlines. */
-  --paper: #fff;
+.dark {
+  /* Dark mode, toggled from the account menu (src/lib/theme/theme.ts). */
+  color-scheme: dark;
+  --surface: #1f1f1c;
+  --background: #141412;
+  --foreground: #ecece6;
+  --card: #1f1f1c;
+  --card-foreground: #ecece6;
+  --popover: #1a1a18;
+  --popover-foreground: #ecece6;
+  --primary: #ecece6;
+  --primary-foreground: #141412;
+  --secondary: #2a2a26;
+  --secondary-foreground: #ecece6;
+  --muted: #1f1f1c;
+  --muted-foreground: #a3a39c;
+  --accent: #2a2a26;
+  --accent-foreground: #ecece6;
+  --verified: #5ab8de;
+  --destructive: #e8706a;
+  --border: rgba(236, 236, 230, 0.18);
+  --input: rgba(236, 236, 230, 0.3);
+  --ring: rgba(236, 236, 230, 0.45);
+  --chart-1: #7fb0f5;
+  --chart-2: #5cc4cc;
+  --chart-3: #e68fc4;
+  --chart-4: #cfc05a;
+  --chart-5: #66c9a3;
+  --sidebar: #1f1f1c;
+  --sidebar-foreground: #ecece6;
+  --sidebar-primary: #ecece6;
+  --sidebar-primary-foreground: #141412;
+  --sidebar-accent: #2a2a26;
+  --sidebar-accent-foreground: #ecece6;
+  --sidebar-border: rgba(236, 236, 230, 0.18);
+  --sidebar-ring: rgba(236, 236, 230, 0.45);
 }
 
-:root[data-paper] {
-  /* A viewer's chosen paper colour (src/lib/theme/paper.ts). The site is ink on
-     white, so everything that is white or a grey step off it follows --paper,
-     and the ink stays. Only present once a colour is picked, so the sampled
-     values above stay exact for everyone else. The mixes reproduce them from
-     #fafafa to within a step. Photo overlays use real white and don't change. */
-  --background: var(--paper);
-  --primary-foreground: var(--paper);
-  --sidebar-primary-foreground: var(--paper);
-  --popover: color-mix(in srgb, var(--paper) 98%, #000);
-  --card: color-mix(in srgb, var(--paper) 95%, #000);
-  --muted: var(--card);
-  --sidebar: var(--card);
-  --secondary: color-mix(in srgb, var(--paper) 91%, #000);
-  --accent: var(--secondary);
-  --sidebar-accent: var(--secondary);
-  --muted-foreground: color-mix(in srgb, var(--paper) 36%, #1c1c17);
+/* The basemap tiles only come light. */
+.dark .maplibregl-canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+:root[data-ink] {
+  /* A viewer's chosen ink colour (src/lib/theme/ink.ts). The site is black on
+     white, so everything printed in black follows --ink and the paper and panel
+     greys stay, in either mode. Only present once a colour is picked, so the sampled values
+     above stay exact for everyone else. The mixes reproduce them from #1c1c17. */
+  --foreground: var(--ink);
+  --card-foreground: var(--ink);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --secondary-foreground: var(--ink);
+  --accent-foreground: var(--ink);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-accent-foreground: var(--ink);
+  --muted-foreground: color-mix(in srgb, var(--ink) 64%, var(--background));
+  --border: color-mix(in srgb, var(--ink) 18%, transparent);
+  --input: color-mix(in srgb, var(--ink) 30%, transparent);
+  --ring: color-mix(in srgb, var(--ink) 45%, transparent);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 @theme inline {
@@ -180,7 +221,7 @@
   --text-hero--line-height: 48px;
   --text-meta: 10px;
   --text-meta--letter-spacing: 0.02em;
-  --color-paper: var(--paper);
+  --color-surface: var(--surface);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

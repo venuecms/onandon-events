@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
-import { activityQuery } from './queries'
+import { activityQuery, venueActivityQuery } from './queries'
 import type { ActivityPayload } from './types'
 
 const payload: ActivityPayload = { signedIn: true, items: [], degraded: false }
@@ -99,5 +99,74 @@ describe('activityQuery', () => {
     await client.fetchQuery(options)
     expect(calls).toBe(1)
     expect(client.getQueryData(options.queryKey)).toEqual(payload)
+  })
+})
+
+describe('venueActivityQuery (VEN-1037)', () => {
+  const venue = 'did:plc:venue'
+
+  // As StaleTimeFn above, off this query's own option type: the two resolvers
+  // take differently keyed queries, so one stub type cannot stand in for both.
+  type VenueStaleTimeFn = Extract<
+    ReturnType<typeof venueActivityQuery>['staleTime'],
+    (...args: never) => unknown
+  >
+
+  function staleTimeFor(
+    viewerDid: string | null,
+    data: ActivityPayload | undefined,
+  ): number {
+    const { staleTime } = venueActivityQuery(venue, viewerDid)
+    if (typeof staleTime !== 'function') {
+      throw new Error('expected a per-entry resolver')
+    }
+    const resolved = staleTime({
+      state: { data },
+    } as Parameters<VenueStaleTimeFn>[0])
+    if (typeof resolved !== 'number') {
+      throw new Error('expected a numeric staleTime')
+    }
+    return resolved
+  }
+
+  it('keys the entry by the account and the viewer', () => {
+    // The account because that is what the payload is about; the viewer
+    // because the payload still carries their saved stars and signed-in copy
+    // — an entry that survived a logout would render the previous viewer's
+    // stars on the next one's page.
+    const alice = venueActivityQuery(venue, 'did:plc:alice').queryKey
+    expect(alice).toEqual(['venue-activity', venue, 'did:plc:alice'])
+    expect(alice).not.toEqual(venueActivityQuery(venue, 'did:plc:bob').queryKey)
+    expect(alice).not.toEqual(
+      venueActivityQuery('did:plc:other', 'did:plc:alice').queryKey,
+    )
+    expect(venueActivityQuery(venue, null).queryKey).toEqual([
+      'venue-activity',
+      venue,
+      '',
+    ])
+  })
+
+  it('holds healthy answers and drops the ones activityQuery drops', () => {
+    // Same keep/drop rule as the main activity entry, for the same reasons:
+    // a degraded payload has nothing in the page to retry it, and one that
+    // disagrees about who is looking is another viewer's stars.
+    expect(staleTimeFor('did:plc:alice', payload)).toBeGreaterThan(0)
+    expect(staleTimeFor('did:plc:alice', { ...payload, degraded: true })).toBe(
+      0,
+    )
+    expect(staleTimeFor('did:plc:alice', undefined)).toBe(0)
+    expect(staleTimeFor('did:plc:alice', { ...payload, signedIn: false })).toBe(
+      0,
+    )
+    expect(staleTimeFor(null, { ...payload, signedIn: false })).toBeGreaterThan(
+      0,
+    )
+  })
+
+  it('never re-reads on window focus', () => {
+    expect(
+      venueActivityQuery(venue, 'did:plc:alice').refetchOnWindowFocus,
+    ).toBe(false)
   })
 })

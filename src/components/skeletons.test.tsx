@@ -120,6 +120,16 @@ describe('page skeletons', () => {
     expect(html.replace(/<[^>]*>/g, '')).toBe('')
   })
 
+  it('the event detail skeleton keeps the landing page column grid', () => {
+    // The event page lays out on the landing columns too (VEN-1037): the
+    // detail in the first track, the account's activity and the discovery
+    // rail beside it. A centered full-width placeholder would slide the
+    // content sideways when the page lands.
+    expect(renderToStaticMarkup(<EventDetailSkeleton />)).toContain(
+      LANDING_COLUMNS,
+    )
+  })
+
   it('the For You skeleton keeps the landing page column grid', () => {
     // The activity column sits in the second track and the discovery rail in
     // the third. A fallback that laid the feed out full-width would move both

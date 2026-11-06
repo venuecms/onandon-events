@@ -9,6 +9,7 @@ import {
   friendActivityUris,
   joinActivity,
   scopeActivity,
+  scopeActivityToAccount,
 } from './feed'
 import { MAX_NAMES } from './display'
 import type { ActivityEntry } from './types'
@@ -886,5 +887,42 @@ describe('scopeActivity', () => {
     }
     const strangerPost: ActivityEntry = { ...post, actor: stranger }
     expect(scopeActivity([post, strangerPost], scope)).toEqual([post])
+  })
+})
+
+describe('scopeActivityToAccount (VEN-1037)', () => {
+  const account = 'did:plc:venue'
+  const accountEvent = `at://${account}/community.lexicon.calendar.event/v1`
+
+  function going(uri: string, actor = OTHER): ActivityEntry {
+    return { kind: 'going', uri, at: '2026-10-03T00:00:00.000Z', actor }
+  }
+
+  it("keeps only entries on the account's own events", () => {
+    const kept = going(accountEvent)
+    const elsewhere = going(makeEvent('a').uri)
+    expect(scopeActivityToAccount([kept, elsewhere], account)).toEqual([kept])
+  })
+
+  it('scopes by the event publisher, never by the actor', () => {
+    // The account posting about someone else's event is activity about that
+    // event, not about the account's page.
+    const ownPost: ActivityEntry = {
+      kind: 'posted',
+      uri: makeEvent('a').uri,
+      at: '',
+      actor: account,
+      rkey: 'p1',
+    }
+    const strangersRsvpHere = going(accountEvent, 'did:plc:stranger')
+    expect(
+      scopeActivityToAccount([ownPost, strangersRsvpHere], account),
+    ).toEqual([strangersRsvpHere])
+  })
+
+  it('drops entries whose uri cannot be parsed', () => {
+    expect(scopeActivityToAccount([going('not-an-at-uri')], account)).toEqual(
+      [],
+    )
   })
 })

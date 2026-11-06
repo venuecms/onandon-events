@@ -43,6 +43,19 @@ export function scopeActivity(
   })
 }
 
+// The event page's activity column (VEN-1037): what people are doing around
+// one account's events, network-wide. Scoped by the event's publisher and
+// never by the actor — the account posting about someone else's event is
+// activity about *that* event — so this is the viewer-agnostic counterpart
+// of scopeActivity, and the payload it feeds can be cached per account
+// rather than per viewer.
+export function scopeActivityToAccount(
+  entries: ActivityEntry[],
+  did: string,
+): ActivityEntry[] {
+  return entries.filter((e) => parseAtUri(e.uri)?.did === did)
+}
+
 // Which family a kind belongs to decides what a card is: rsvp kinds share
 // one card per event, while posts get a card each, so an actor's post never
 // swallows their RSVP or vice versa. A Record so the compiler forces every

@@ -291,25 +291,28 @@ export function MapSkeleton() {
 }
 
 // A single event's page: cover well, title, the when/where lines and the
-// action row.
+// action row, in the first track of the landing column grid the page now
+// lays out on (VEN-1037) — a centered placeholder would slide sideways when
+// the page lands and its side columns take their tracks.
 export function EventDetailSkeleton() {
   return (
-    <Placeholder
-      label="event"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6"
-    >
-      <Bar className="aspect-[16/9] w-full" />
-      <Bar className="h-3 w-32" />
-      <Bar className="h-10 w-4/5" />
-      <Bar className="h-4 w-1/2" />
-      <div className="flex gap-2">
-        <Bar className="h-9 w-28" />
-        <Bar className="h-9 w-28" />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Bar className="h-4 w-full" />
-        <Bar className="h-4 w-full" />
-        <Bar className="h-4 w-2/3" />
+    <Placeholder label="event" className="flex w-full flex-col gap-6">
+      <div className={LANDING_COLUMNS}>
+        <div className="flex min-w-0 flex-col gap-6">
+          <Bar className="h-3 w-32" />
+          <Bar className="h-10 w-4/5" />
+          <Bar className="h-4 w-1/2" />
+          <div className="flex gap-2">
+            <Bar className="h-9 w-28" />
+            <Bar className="h-9 w-28" />
+          </div>
+          <Bar className="aspect-[16/9] w-full" />
+          <div className="flex flex-col gap-2">
+            <Bar className="h-4 w-full" />
+            <Bar className="h-4 w-full" />
+            <Bar className="h-4 w-2/3" />
+          </div>
+        </div>
       </div>
     </Placeholder>
   )

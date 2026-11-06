@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { fetchActivity } from './functions'
+import { fetchActivity, fetchVenueActivity } from './functions'
 import type { ActivityPayload } from './types'
 
 // The standalone Activity tab's payload (/activity, the mobile bottom nav).
@@ -56,6 +56,24 @@ function worthKeeping(
 ): boolean {
   if (data === undefined || data.degraded) return false
   return data.signedIn === (viewerDid !== null)
+}
+
+// The event page's activity column (VEN-1037): activity on one account's
+// events, network-wide — see scopeActivityToAccount. Keyed by the account
+// *and* the viewer: the scope is viewer-agnostic, but the payload still
+// carries the viewer's saved stars and signed-in copy, and an entry that
+// survived a logout would render the previous viewer's stars on the next
+// one's page. Same keep/drop rule as activityQuery, for the same reasons.
+export function venueActivityQuery(did: string, viewerDid: string | null) {
+  return queryOptions({
+    queryKey: ['venue-activity', did, viewerDid ?? ''] as const,
+    queryFn: () => fetchVenueActivity({ data: { did } }),
+    staleTime: (query) =>
+      worthKeeping(query.state.data, viewerDid) ? ACTIVITY_STALE_TIME : 0,
+    // As on activityQuery: a refocus is not a new visit, and the entries not
+    // worth keeping re-read on the next mount instead.
+    refetchOnWindowFocus: false,
+  })
 }
 
 export function activityQuery(viewerDid: string | null) {

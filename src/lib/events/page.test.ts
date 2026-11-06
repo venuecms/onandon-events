@@ -7,6 +7,7 @@ import {
   decodeCursor,
   dedupeByUri,
   encodeCursor,
+  moreEventsFrom,
   normalizePageRequest,
 } from './page'
 import type { FeedCursor } from './page'
@@ -159,5 +160,28 @@ describe('normalizePageRequest', () => {
   it('gives every out-of-range limit the same answer', () => {
     expect(normalizePageRequest({}).limit).toBe(DEFAULT_PAGE_SIZE)
     expect(normalizePageRequest({ limit: 99999 }).limit).toBe(MAX_PAGE_SIZE)
+  })
+})
+
+describe('moreEventsFrom (VEN-1037)', () => {
+  const events = [
+    { uri: 'at://did:plc:a/e/1' },
+    { uri: 'at://did:plc:a/e/2' },
+    { uri: 'at://did:plc:a/e/2' },
+    { uri: 'at://did:plc:a/e/3' },
+  ]
+
+  it('drops the event the page is about, dedupes, and caps the list', () => {
+    expect(moreEventsFrom(events, 'at://did:plc:a/e/2', 4)).toEqual([
+      { uri: 'at://did:plc:a/e/1' },
+      { uri: 'at://did:plc:a/e/3' },
+    ])
+    expect(moreEventsFrom(events, 'at://did:plc:a/e/2', 1)).toEqual([
+      { uri: 'at://did:plc:a/e/1' },
+    ])
+  })
+
+  it('is empty when the account has nothing else', () => {
+    expect(moreEventsFrom([events[0]], 'at://did:plc:a/e/1', 4)).toEqual([])
   })
 })

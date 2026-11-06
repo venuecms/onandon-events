@@ -28,6 +28,10 @@ export function ActivityFeed({
   // before one exists. Lives here rather than in the column so the header and
   // its ✕ are the same markup in every state, and the reveal doesn't reflow.
   pending = false,
+  // What an empty column should say instead of the viewer-scoped default:
+  // the event page's column is scoped to one account's events (VEN-1037),
+  // where "people you follow" would describe a filter that isn't applied.
+  emptyHint,
   onClose,
 }: {
   items: ActivityItem[]
@@ -35,6 +39,7 @@ export function ActivityFeed({
   timeZone: string
   degraded?: boolean
   pending?: boolean
+  emptyHint?: string
   onClose?: () => void
 }) {
   return (
@@ -64,9 +69,10 @@ export function ActivityFeed({
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           <p>No activity yet.</p>
           <p className="mt-1">
-            {signedIn
-              ? 'When people you follow — or anyone at your followed venues’ events — are going or interested, it shows up here.'
-              : 'When people are going to or interested in events, it shows up here.'}
+            {emptyHint ??
+              (signedIn
+                ? 'When people you follow — or anyone at your followed venues’ events — are going or interested, it shows up here.'
+                : 'When people are going to or interested in events, it shows up here.')}
           </p>
         </div>
       ) : (

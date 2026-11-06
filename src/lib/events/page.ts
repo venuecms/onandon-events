@@ -105,6 +105,18 @@ export function dedupeByUri<T extends { uri: string }>(events: T[]): T[] {
   })
 }
 
+// The event page's "More events from this account" strip (VEN-1037): the
+// account's other events, with the event the page is about taken out. Deduped
+// through the same guard the venue page uses on the same payload, so the two
+// can't disagree about what a page of this account's events holds.
+export function moreEventsFrom<T extends { uri: string }>(
+  events: T[],
+  currentUri: string,
+  limit: number,
+): T[] {
+  return dedupeByUri(events.filter((e) => e.uri !== currentUri)).slice(0, limit)
+}
+
 // A page request as it should key a cache: junk cursors and limits would each be
 // a separate entry for an answer the store reads the same way. A cursor that
 // does not decode asks for a first page.

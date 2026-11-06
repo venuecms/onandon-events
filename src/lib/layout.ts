@@ -80,6 +80,17 @@ export const MAP_FRAME =
 export const LANDING_COLUMNS =
   'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,1fr)_300px_320px] 2xl:grid-cols-[minmax(0,1fr)_300px_360px]'
 
+// The event page's reading column (VEN-1037), the first track of
+// LANDING_COLUMNS there: capped and centered below lg — where the grid is a
+// plain stack and nothing else bounds the text, a description at the
+// container's full ~1000px is past any readable measure — and released into
+// the track from lg up, where the side columns take the rest of the row.
+// Shared with EventDetailSkeleton for the reason this module exists: a
+// placeholder on different geometry slides the content sideways when the
+// page lands.
+export const EVENT_DETAIL_COLUMN =
+  'mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 lg:mx-0 lg:max-w-none'
+
 // The heading every landing column opens with: "Today", "Activity Feed", "Follow
 // Suggestions". One value so the three sit on one line. That also takes each
 // column having nothing above its title, so what is about the page as a whole

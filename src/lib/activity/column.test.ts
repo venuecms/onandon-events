@@ -98,8 +98,10 @@ describe('ACTIVITY_COLUMN_MEDIA', () => {
   // would leave a column painted with nothing in it (or, the other way, a
   // fetch paid on a screen that hides it). These two reads are what notice.
   it('is the breakpoint the aside is actually hidden below', () => {
+    // The aside is the shared ActivityAside since VEN-1037 — one shell for
+    // the landing page's column and the event page's account column.
     const source = readFileSync(
-      resolve(__dirname, '..', '..', 'routes', 'index.tsx'),
+      resolve(__dirname, '..', '..', 'components', 'activity-aside.tsx'),
       'utf8',
     )
     const aside = source.match(/<aside className="hidden (\w+):block"/)

@@ -37,7 +37,9 @@ describe('fifoGate', () => {
     await Promise.resolve()
     expect(running).toBe(2)
     gates.forEach((g) => g.resolve())
-    expect(await Promise.all(tasks)).toEqual(Array.from({ length: 5 }, () => 'done'))
+    expect(await Promise.all(tasks)).toEqual(
+      Array.from({ length: 5 }, () => 'done'),
+    )
     expect(peak).toBe(2)
   })
 
@@ -61,9 +63,9 @@ describe('fifoGate', () => {
 
   it('a rejecting task releases its slot', async () => {
     const gate = fifoGate(1)
-    await expect(gate(async () => Promise.reject(new Error('boom')))).rejects.toThrow(
-      'boom',
-    )
+    await expect(
+      gate(async () => Promise.reject(new Error('boom'))),
+    ).rejects.toThrow('boom')
     await expect(gate(async () => 'after')).resolves.toBe('after')
   })
 

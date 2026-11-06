@@ -69,8 +69,12 @@ function worthKeeping(
 // invalidates every activity payload by that prefix (invalidateCuratedFeeds,
 // patchFollowedVenues — they exist because these payloads carry the viewer's
 // stars), and a key outside it would hold a pre-toggle star for the rest of
-// its window. No collision with activityQuery's own keys: its second segment
-// is a viewer DID or '', never the literal 'venue'.
+// its window. The saves are why; the follows ride along as an accepted cost
+// — a follow cannot change this account-scoped payload, so a mounted column
+// re-reads once per follow for nothing, but carving this key out of one
+// sweep and not the other would mean a second key class for a read this
+// cheap to repeat. No collision with activityQuery's own keys: its second
+// segment is a viewer DID or '', never the literal 'venue'.
 export function venueActivityQuery(did: string, viewerDid: string | null) {
   return queryOptions({
     queryKey: [

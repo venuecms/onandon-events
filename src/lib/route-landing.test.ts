@@ -272,7 +272,10 @@ describe('the landing page', () => {
       // A live region inserted together with its own content announces
       // nothing, and everything inside the aside is mounted or unmounted by
       // the states it would be reporting on — so it has to sit above them.
-      const aside = component(read('routes', 'index.tsx'), 'ActivityAside')
+      // The aside is the shared component since VEN-1037 (the event page's
+      // account column is the other caller), and it is that file's only
+      // export, so the module source is the slice.
+      const aside = read('components', 'activity-aside.tsx')
       const region = aside.slice(aside.indexOf('role="status"'))
       expect(region).toContain('aria-live="polite"')
       expect(region).toContain('className="sr-only"')
@@ -330,7 +333,6 @@ describe('the landing page', () => {
       // "Show activity" used to be instant off the primed payload and is now
       // the heaviest read in the app, so the button must not vanish into a
       // blank aside with no way back.
-      const source = read('routes', 'index.tsx')
       // "Meant to have a payload, hasn't got one, hasn't finished trying" —
       // not `isFetching`, which is false for a read query-core has parked at
       // 'paused', and would fall straight through to painting nothing at all.
@@ -340,8 +342,8 @@ describe('the landing page', () => {
       )
       // Rendered by ActivityFeed, not re-built in the column: the header and
       // its ✕ have to be the same markup in every state or the reveal
-      // reflows.
-      const aside = component(source, 'ActivityAside')
+      // reflows. The aside is the shared component since VEN-1037.
+      const aside = read('components', 'activity-aside.tsx')
       expect(aside).toContain('pending={payload === undefined}')
       expect(aside).not.toContain('<h2')
       expect(read('components', 'activity-feed.tsx')).toContain(

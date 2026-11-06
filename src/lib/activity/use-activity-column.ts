@@ -58,7 +58,6 @@ export function useActivityColumn<TKey extends QueryKey>({
   closed,
   whenUnobservable,
   signedIn,
-  enabled = true,
 }: {
   query: UseQueryOptions<ActivityPayload, Error, ActivityPayload, TKey>
   // The viewer's collapse preference, null while unread; a column with no ✕
@@ -70,15 +69,16 @@ export function useActivityColumn<TKey extends QueryKey>({
   whenUnobservable: boolean
   // Shapes the degraded payload a failed round trip renders as.
   signedIn: boolean
-  // An extra gate for columns that can know up front the read would be
-  // refused (the event page's non-DID publisher).
-  enabled?: boolean
 }): ActivityColumnRead {
   // The viewport half of the column's `hidden lg:block`, latched once seen.
+  // Deliberately no extra enabled input: everything ANDed into this gate has
+  // to be latched or constant, or a value flipping false→true re-arms the
+  // fetch and re-pays a stale read per flip — a caller that can know up
+  // front the read would be refused should not mount this hook at all.
   const onScreen = useOnceOnScreen(
     useMediaQuery(ACTIVITY_COLUMN_MEDIA, whenUnobservable),
   )
-  const wanted = enabled && shouldFetchActivityColumn(closed, onScreen)
+  const wanted = shouldFetchActivityColumn(closed, onScreen)
   const { data, isError, fetchStatus } = useQuery({
     ...query,
     enabled: wanted,

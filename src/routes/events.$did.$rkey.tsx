@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
-import { ActivityFeed } from '#/components/activity-feed'
+import { ActivityAside } from '#/components/activity-aside'
 import { DiscoveryRail } from '#/components/discovery-rail'
 import { EventCard } from '#/components/event-card'
 import { EventWhen, TagChipLink } from '#/components/event-chrome'
@@ -18,9 +18,15 @@ import {
   EXTERNAL_LINK_CLASS,
   eventCoverCandidates,
   eventStatusNote,
+  groupByWhen,
   venueAccentClass,
 } from '#/lib/display'
-import { COLUMN_TITLE, LANDING_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
+import {
+  COLUMN_TITLE,
+  EVENT_DETAIL_COLUMN,
+  LANDING_COLUMNS,
+  LANDING_FEED_GRID,
+} from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
 import { RsvpButtons } from '#/components/rsvp-buttons'
@@ -114,12 +120,6 @@ function EventDetail() {
   const lines = addressLines(event.locations)
   const locators = locatorTargets(lines)
 
-  // The strip's heading names the publishing account or nothing: the repo it
-  // lists is the account's, and falling back to the event's own venue name
-  // would title an aggregator's whole list after one venue it carries — the
-  // VEN-844 mismatch the header above refuses, reintroduced at the foot.
-  const accountLabel = venue.account
-
   return (
     // The landing page's frame rather than a centered article (VEN-1037, per
     // App View v0's event page): the event in the first track, the Activity
@@ -139,11 +139,7 @@ function EventDetail() {
       </div>
 
       <div className={LANDING_COLUMNS}>
-        {/* Below lg nothing else bounds the text, and a description at a
-            full ~1000px container is past any readable measure — the old
-            page's centered max-w-3xl, kept exactly there and released at lg
-            where the grid track takes over. */}
-        <article className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 lg:mx-0 lg:max-w-none">
+        <article className={EVENT_DETAIL_COLUMN}>
           <header className="flex flex-col gap-3">
             <EventWhen
               startsAt={event.startsAt}
@@ -404,30 +400,39 @@ function EventDetail() {
 
           {/* Gated on the same charset check the venue route 404s against: a
           non-DID publisher has no venue page to link and the read's validator
-          would refuse it anyway. In-article, so the gate costs no layout. */}
+          would refuse it anyway. In-article, so the gate costs no layout.
+          The label is the publishing account or nothing — never venue.name
+          or the location: the repo the strip lists is the account's, and
+          titling an aggregator's whole list after one venue it carries is
+          the VEN-844 mismatch the header above refuses. */}
           {isDid(event.did) ? (
             <MoreFromAccount
               did={event.did}
               currentRkey={event.rkey}
-              label={accountLabel}
+              label={venue.account}
               timeZone={timeZone}
             />
           ) : null}
         </article>
 
-        {/* Always rendered, never conditionally skipped: the grid places
-            children by order, so dropping this aside would slide the rail
-            into the 300px activity track at xl. For a non-DID publisher it
-            renders as the empty aside instead, and fetches nothing. Keyed by
-            the account so a param-only navigation to another account's event
-            remounts it — the waited latch inside must not carry one page's
-            "was waited on" into announcing the next one's cached paint. */}
-        <VenueActivityColumn
-          key={`activity-${event.did}`}
-          did={event.did}
-          viewerDid={viewerDid}
-          timeZone={timeZone}
-        />
+        {/* The second grid track is always occupied: the grid places children
+            by order, so dropping the aside for a non-DID publisher would
+            slide the rail into the 300px activity track at xl — that case
+            gets the bare aside instead, and never mounts the fetching
+            column. Keyed by the account so a param-only navigation to
+            another account's event remounts it — the waited latch inside
+            must not carry one page's "was waited on" into announcing the
+            next one's cached paint. */}
+        {isDid(event.did) ? (
+          <VenueActivityColumn
+            key={`activity-${event.did}`}
+            did={event.did}
+            viewerDid={viewerDid}
+            timeZone={timeZone}
+          />
+        ) : (
+          <aside className="hidden lg:block" />
+        )}
 
         {/* The same follow suggestions as the front page, same logic (VEN-1037):
         the rail fetches for itself, subtracts the viewer's follows from its
@@ -443,10 +448,11 @@ function EventDetail() {
 // landing feed grid, which is what the left track lays cards out on.
 const MORE_EVENTS_LIMIT = 4
 
-// What the strip asks the server for: enough that dropping the current event
-// — which can appear twice, once per collection variant of one record (see
-// moreEventsFrom) — still leaves a full strip.
-const MORE_EVENTS_FETCH = MORE_EVENTS_LIMIT + 2
+// What the strip asks the server for. The real bound, not dead reckoning:
+// any event in the page — not only the current one — can appear twice, once
+// per collection variant of one record (see moreEventsFrom), so filling the
+// strip plus the current event takes at most two rows per distinct event.
+const MORE_EVENTS_FETCH = 2 * (MORE_EVENTS_LIMIT + 1)
 
 // "More events from this account" (VEN-1037), at the foot of the left column.
 // Read after mount rather than awaited by the loader — the event above it is
@@ -466,15 +472,26 @@ function MoreFromAccount({
   timeZone: string
 }) {
   const { data } = useQuery(venueEventsStripQuery(did, MORE_EVENTS_FETCH))
+  // What is coming, never what has been: the venue feed orders upcoming
+  // first but runs on into the past, and for an account whose only other
+  // indexed events are years old the strip would otherwise present them
+  // styled exactly like live ones. groupByWhen is the same day-keyed,
+  // viewer-zone bucketing every feed section uses; undated events ride in
+  // `later`, as they do there. The venue page link below still reaches the
+  // full history.
+  const groups = groupByWhen(data?.events ?? [], new Date(), timeZone)
   const events = moreEventsFrom(
-    data?.events ?? [],
+    [...groups.today, ...groups.thisWeek, ...groups.later],
     { did, rkey: currentRkey },
     MORE_EVENTS_LIMIT,
   )
   if (events.length === 0) return null
   return (
     <section className="flex flex-col gap-4 border-t border-border/60 pt-6">
-      <h2 className={COLUMN_TITLE}>
+      {/* The label falls back through handle to a bare DID — an unbreakable
+          token that <main> clips rather than scrolls, like every identity
+          line in the header above. */}
+      <h2 className={cn(COLUMN_TITLE, 'wrap-anywhere')}>
         {label ? `More events from ${label}` : 'More events from this account'}
       </h2>
       <div className={LANDING_FEED_GRID}>
@@ -497,13 +514,14 @@ function MoreFromAccount({
 // (VEN-1037): everything people are doing around this account's events,
 // network-wide whoever is looking — the follow-graph scoping stays on For
 // You and /activity. The gate/latch/three-state machinery is the shared
-// useActivityColumn (VEN-978's fetch discipline: `hidden lg:block` only
-// stops the paint, so the read is gated on the breakpoint and latched once
-// seen). This page's own bets: `whenUnobservable: false`, unlike the landing
-// column and like the discovery rail — there the column is the only content
-// beside a static hero, here the event above is the page, so a phone behind
-// a broken matchMedia must not pay the read for an aside its CSS never
-// paints; and no ✕, so `closed` is pinned open.
+// useActivityColumn and the shell is the shared ActivityAside (VEN-978's
+// fetch discipline: `hidden lg:block` only stops the paint, so the read is
+// gated on the breakpoint and latched once seen). This page's own bets:
+// `whenUnobservable: false`, unlike the landing column and like the
+// discovery rail — there the column is the only content beside a static
+// hero, here the event above is the page, so a phone behind a broken
+// matchMedia must not pay the read for an aside its CSS never paints; and
+// no ✕ (no onClosedChange), so `closed` is pinned open.
 function VenueActivityColumn({
   did,
   viewerDid,
@@ -518,27 +536,15 @@ function VenueActivityColumn({
     closed: false,
     whenUnobservable: false,
     signedIn: viewerDid !== null,
-    // The validator would refuse a non-DID publisher; the aside still
-    // renders (empty) so the grid keeps its track order.
-    enabled: isDid(did),
   })
   return (
-    <aside className="hidden lg:block">
-      {/* Above everything that swaps, as on the landing page: a live region
-          inserted with its own text announces nothing. */}
-      <p role="status" aria-live="polite" className="sr-only">
-        {waited ? activityColumnStatus(false, pending, payload) : ''}
-      </p>
-      {payload !== undefined || pending ? (
-        <ActivityFeed
-          items={payload?.items ?? []}
-          signedIn={payload?.signedIn ?? viewerDid !== null}
-          timeZone={timeZone}
-          degraded={payload?.degraded ?? false}
-          pending={payload === undefined}
-          emptyHint="When people are going to, interested in, or posting about this account’s events, it shows up here."
-        />
-      ) : null}
-    </aside>
+    <ActivityAside
+      payload={payload}
+      pending={pending}
+      status={waited ? activityColumnStatus(false, pending, payload) : ''}
+      timeZone={timeZone}
+      closed={false}
+      emptyHint="When people are going to, interested in, or posting about this account’s events, it shows up here."
+    />
   )
 }

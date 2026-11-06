@@ -2,6 +2,7 @@ import {
   AGENDA_COLUMNS,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
+  EVENT_DETAIL_COLUMN,
   EVENT_GRID,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
@@ -298,9 +299,7 @@ export function EventDetailSkeleton() {
   return (
     <Placeholder label="event" className="flex w-full flex-col gap-6">
       <div className={LANDING_COLUMNS}>
-        {/* The page's own article classes: capped and centered below lg,
-            released into the first track above it. */}
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 lg:mx-0 lg:max-w-none">
+        <div className={EVENT_DETAIL_COLUMN}>
           <Bar className="h-3 w-32" />
           <Bar className="h-10 w-4/5" />
           <Bar className="h-4 w-1/2" />

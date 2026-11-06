@@ -14,6 +14,7 @@ import {
 import {
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
+  EVENT_DETAIL_COLUMN,
   EVENT_GRID,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
@@ -125,9 +126,12 @@ describe('page skeletons', () => {
     // detail in the first track, the account's activity and the discovery
     // rail beside it. A centered full-width placeholder would slide the
     // content sideways when the page lands.
-    expect(renderToStaticMarkup(<EventDetailSkeleton />)).toContain(
-      LANDING_COLUMNS,
-    )
+    const html = renderToStaticMarkup(<EventDetailSkeleton />)
+    expect(html).toContain(LANDING_COLUMNS)
+    // And the article's own geometry — capped below lg, released into the
+    // track above it — through the same shared constant, so a route-side
+    // width change cannot leave the placeholder on the old measure.
+    expect(html).toContain(EVENT_DETAIL_COLUMN)
   })
 
   it('the For You skeleton keeps the landing page column grid', () => {

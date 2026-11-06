@@ -191,7 +191,7 @@ export function FollowPill({
       // without it the whole pill is covered by the anchor spanning the card
       // and the click opens the event instead (see EventCard).
       className={cn(
-        'relative shrink-0 rounded-full border px-2 py-px',
+        'relative inline-flex h-[19px] shrink-0 items-center rounded-full border px-2',
         'text-[10px] font-semibold uppercase tracking-[0.08em] transition',
         'aria-disabled:opacity-50',
         following
@@ -224,7 +224,11 @@ export function FollowPill({
         failed ? 'Could not update your followed venues. Try again.' : undefined
       }
     >
-      {following ? 'Following' : 'Follow'}
+      {/* Trimmed to the cap height: these capitals have no descenders, so a
+          whole line box centers them visibly off the middle of the pill. */}
+      <span className="block [text-box:trim-both_cap_alphabetic]">
+        {following ? 'Following' : 'Follow'}
+      </span>
     </button>
   )
 }

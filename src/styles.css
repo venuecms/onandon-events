@@ -123,6 +123,31 @@
   --sidebar-ring: rgba(28, 28, 23, 0.45);
 }
 
+:root {
+  /* The surface that is pure white until a viewer picks a colour: tag chips and
+     avatar outlines. */
+  --paper: #fff;
+}
+
+:root[data-paper] {
+  /* A viewer's chosen paper colour (src/lib/theme/paper.ts). The site is ink on
+     white, so everything that is white or a grey step off it follows --paper,
+     and the ink stays. Only present once a colour is picked, so the sampled
+     values above stay exact for everyone else. The mixes reproduce them from
+     #fafafa to within a step. Photo overlays use real white and don't change. */
+  --background: var(--paper);
+  --primary-foreground: var(--paper);
+  --sidebar-primary-foreground: var(--paper);
+  --popover: color-mix(in srgb, var(--paper) 98%, #000);
+  --card: color-mix(in srgb, var(--paper) 95%, #000);
+  --muted: var(--card);
+  --sidebar: var(--card);
+  --secondary: color-mix(in srgb, var(--paper) 91%, #000);
+  --accent: var(--secondary);
+  --sidebar-accent: var(--secondary);
+  --muted-foreground: color-mix(in srgb, var(--paper) 36%, #1c1c17);
+}
+
 @theme inline {
   --font-sans: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Authentic Sans', 'Helvetica Neue', Arial, sans-serif;
@@ -155,6 +180,7 @@
   --text-hero--line-height: 48px;
   --text-meta: 10px;
   --text-meta--letter-spacing: 0.02em;
+  --color-paper: var(--paper);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

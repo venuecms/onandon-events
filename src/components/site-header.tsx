@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { CityFilter } from '#/components/city-filter'
+import { ThemeMenuItem } from '#/components/theme-menu-item'
 import { Button } from '#/components/ui/button'
 import {
   Popover,
@@ -121,6 +122,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
             @{user.handle}
           </p>
         </div>
+        <ThemeMenuItem />
         <Button
           variant="ghost"
           size="sm"

@@ -377,10 +377,12 @@ function pick(classes: readonly string[], value: string): string {
   return classes[hashString(key) % classes.length]
 }
 
-// Every tag is plain white for now. TAG_CHIP_CLASSES stays so the coloured chips
-// can come back by returning `pick(TAG_CHIP_CLASSES, tag)` here.
+// Every tag is plain white for now, outlined so a chip on a white page still
+// reads as a chip. An inset ring so the outline adds nothing to its size.
+// TAG_CHIP_CLASSES stays so the coloured chips can come back by returning
+// `pick(TAG_CHIP_CLASSES, tag)` here.
 export function tagChipClass(_tag: string): string {
-  return 'bg-white text-foreground'
+  return 'bg-paper text-foreground inset-ring inset-ring-border'
 }
 
 export function venueAccentClass(venue: string): string {

@@ -20,6 +20,17 @@ afterEach(async () => {
 })
 
 describe('runMigrations', () => {
+  it('indexes the lower(mode) expression the mode filter reads', async () => {
+    const db = pgliteDb(lite)
+    await runMigrations(db)
+    const { rows } = await db.query<{ indexname: string; indexdef: string }>(
+      `select indexname, indexdef from pg_indexes
+       where tablename = 'events' and indexname like 'events_mode%'`,
+    )
+    expect(rows.map((r) => r.indexname)).toEqual(['events_mode_lower_idx'])
+    expect(rows[0].indexdef).toContain('lower(mode)')
+  })
+
   it('applies every migration and records each exactly once', async () => {
     const db = pgliteDb(lite)
     await runMigrations(db)

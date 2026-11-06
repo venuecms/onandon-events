@@ -7,11 +7,22 @@ import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { nitro } from 'nitro/vite'
 
+// A long edge life, since a deploy purges the edge. Shorter in browsers, which
+// nothing can purge: these names aren't content-hashed, so `immutable` would pin
+// an old icon.
+const ICON_CACHE =
+  'public, max-age=604800, s-maxage=31536000, stale-while-revalidate=86400'
+
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
     devtools(),
-    nitro(),
+    nitro({
+      routeRules: {
+        '/favicon.svg': { headers: { 'cache-control': ICON_CACHE } },
+        '/icon-*.png': { headers: { 'cache-control': ICON_CACHE } },
+      },
+    }),
     tailwindcss(),
     // Node-only packages must never reach the browser bundle: a plain export
     // in a createServerFn module once pinned the redis client into the client

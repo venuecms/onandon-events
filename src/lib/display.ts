@@ -330,13 +330,14 @@ export const TAG_CHIP_CLASSES: readonly string[] = [
 // dark ink to stay readable. The theme's previous accents were mid-tone
 // colours picked for a near-black background — #d9b40b on #fafafa is about
 // 1.8:1 — so they could not survive the inversion.
+// Dark mode needs the reverse, hence a pale ink for each.
 export const VENUE_ACCENT_CLASSES: readonly string[] = [
-  'text-[#064bac]',
-  'text-[#8506ac]',
-  'text-[#a72d78]',
-  'text-[#005a61]',
-  'text-[#004d33]',
-  'text-[#613800]',
+  'text-[#064bac] dark:text-[#7fb0f5]',
+  'text-[#8506ac] dark:text-[#cf8df0]',
+  'text-[#a72d78] dark:text-[#e68fc4]',
+  'text-[#005a61] dark:text-[#5cc4cc]',
+  'text-[#004d33] dark:text-[#66c9a3]',
+  'text-[#613800] dark:text-[#d9a866]',
 ]
 
 // The geometry every interest chip shares — the pressable one on the feed and
@@ -382,7 +383,7 @@ function pick(classes: readonly string[], value: string): string {
 // TAG_CHIP_CLASSES stays so the coloured chips can come back by returning
 // `pick(TAG_CHIP_CLASSES, tag)` here.
 export function tagChipClass(_tag: string): string {
-  return 'bg-paper text-foreground inset-ring inset-ring-border'
+  return 'bg-surface text-foreground inset-ring inset-ring-border'
 }
 
 export function venueAccentClass(venue: string): string {

@@ -162,16 +162,20 @@ function EventLocationMap({
         className="absolute top-0 left-1/2 -translate-x-1/2"
         style={{ width: frame.width, height: frame.height }}
       >
-        <TileLayer
-          template={BASE_TILES}
-          frame={frame}
-          layerStyle={BASE_TILE_CSS}
-        />
-        <TileLayer
-          template={LABEL_TILES}
-          frame={frame}
-          layerStyle={LABEL_TILE_CSS}
-        />
+        {/* The tiles only come light, so dark mode inverts them, and the pin
+            stays outside the filter. */}
+        <div className="absolute inset-0 dark:invert dark:hue-rotate-180">
+          <TileLayer
+            template={BASE_TILES}
+            frame={frame}
+            layerStyle={BASE_TILE_CSS}
+          />
+          <TileLayer
+            template={LABEL_TILES}
+            frame={frame}
+            layerStyle={LABEL_TILE_CSS}
+          />
+        </div>
         {/* Centred on the coordinate by its own middle, the way maplibre
             centres a marker element on its LngLat — so the dot marks the
             point rather than hanging below and right of it. */}

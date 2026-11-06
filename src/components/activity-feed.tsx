@@ -141,7 +141,7 @@ function ActivityFeedItem({
   )
 }
 
-const FACE_OUTLINE = 'size-8 shrink-0 border border-paper'
+const FACE_OUTLINE = 'size-8 shrink-0 border border-surface'
 
 // Overlapping faces, the first on top, then an ellipsis circle if the card has
 // more people than faces. The count beside the pile says how many, so the
@@ -173,7 +173,7 @@ function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
       {more ? (
         <div
           aria-hidden
-          className="relative z-1 flex size-8 shrink-0 items-center justify-center rounded-full border border-card bg-linear-to-r from-paper to-[rgba(153,153,153,0)]"
+          className="relative z-1 flex size-8 shrink-0 items-center justify-center rounded-full border border-card bg-linear-to-r from-surface to-[rgba(153,153,153,0)]"
         >
           <EllipsisIcon className="size-4" />
         </div>

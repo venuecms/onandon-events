@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 // Whether a CSS media query currently matches, for the cases where a
 // `hidden lg:block` class is not enough: a column that CSS hides is still
@@ -100,4 +100,29 @@ export function useMediaQuery(
     [query, whenUnobservable],
   )
   return matches
+}
+
+// Monotonic: true from the first render in which its argument was. Written
+// during render rather than in an effect because the value it latches is
+// consumed in the same render — and it is idempotent, so a double render
+// under StrictMode reaches the same answer.
+export function useEverTrue(value: boolean): boolean {
+  const ever = useRef(false)
+  if (value) ever.current = true
+  return ever.current
+}
+
+// A media query's answer, latched once true: once the thing gated on it has
+// been on screen, narrowing the window again must not re-arm a fetch gate —
+// `enabled` going false→true refetches a stale entry, and the payloads these
+// gates guard are stale on arrival when degraded, so without the latch a
+// window dragged back and forth across a breakpoint re-pays the read on
+// every crossing, uncapped. Used by the activity columns and the discovery
+// rail; only the viewport is latched, so a closed-preference gate beside it
+// can still re-arm on purpose.
+export function useOnceOnScreen(onScreen: boolean | null): boolean | null {
+  const everOnScreen = useEverTrue(onScreen === true)
+  // Still null before the effect has run, so a gate keeps reading it as
+  // "not yet" rather than "no".
+  return onScreen === null ? null : onScreen || everOnScreen
 }

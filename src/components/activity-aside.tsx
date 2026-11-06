@@ -15,7 +15,7 @@ export function ActivityAside({
   pending = false,
   status = '',
   timeZone,
-  closed,
+  closed = false,
   onClosedChange,
   emptyHint,
 }: {
@@ -27,10 +27,11 @@ export function ActivityAside({
   // payload — see the region below.
   status?: string
   timeZone: string
-  closed: boolean | null
-  // Absent on a column with no ✕ (the event page), whose caller pins
-  // `closed` open — so the collapsed branch below, the only other place
-  // this is called, is unreachable without it.
+  // Default false — pinned open — for a column with no collapse control,
+  // like the placeholder aside that only holds its grid track.
+  closed?: boolean | null
+  // Absent on a column with no ✕; the collapsed branch below renders only
+  // when this exists, so the pair cannot produce a button that does nothing.
   onClosedChange?: (next: boolean) => void
   // Scope-specific empty-state copy; the default is ActivityFeed's
   // viewer-scoped wording.
@@ -40,14 +41,14 @@ export function ActivityAside({
   // reason each empty case is empty needs a comment, and prettier rewrites
   // comments inside a conditional expression into nonsense.
   let content = null
-  if (closed === true) {
+  if (closed === true && onClosedChange) {
     // Collapsed by the viewer, with the way back.
     content = (
       <div className="flex justify-end">
         <Button
           variant="outline"
           size="sm"
-          onClick={() => onClosedChange?.(false)}
+          onClick={() => onClosedChange(false)}
         >
           Show activity
         </Button>

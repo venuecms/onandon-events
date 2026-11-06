@@ -55,17 +55,25 @@ export function venueEventsInfiniteQuery(did: string) {
 }
 
 // The event page's "More events from this account" strip (VEN-1037): the
-// account's first few events as a small entry of their own, not the infinite
+// account's first page as a small client entry of its own, not the infinite
 // one above. Mounting that shared entry would couple the strip to however
 // deep the viewer once scrolled the venue page — react-query refetches every
 // loaded page of a stale infinite query serially on remount, so a ten-page
 // scroll history would be ten whole-index scans to paint a strip that only
-// reads the first handful. The split's cost is one first-page read the venue
-// page could have warmed; the hazard it removes is unbounded.
-export function venueEventsStripQuery(did: string, limit: number) {
+// reads the first handful.
+//
+// The request itself is the default first page, exactly as the venue page
+// asks for it — no limit param — so the two share one server-side cache
+// entry (cache() keys on [did, cursor, limit]) and its count(*), and opening
+// an event warms the venue page behind its "see all" link. A smaller limit
+// looked cheaper and was flagged both ways in review; sharing the read-through
+// entry wins: the strip's slice happens client-side either way, and the
+// default page's headroom covers the collection-variant twins moreEventsFrom
+// drops without any multiplier arithmetic here.
+export function venueEventsStripQuery(did: string) {
   return queryOptions({
-    queryKey: ['venue-events', did, 'strip', limit] as const,
-    queryFn: () => fetchVenueEvents({ data: { did, limit } }),
+    queryKey: ['venue-events', did, 'strip'] as const,
+    queryFn: () => fetchVenueEvents({ data: { did } }),
     staleTime: PUBLIC_READ_STALE_TIME,
   })
 }

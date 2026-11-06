@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { XIcon } from 'lucide-react'
@@ -20,7 +20,7 @@ import {
   suggestionLabel,
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
-import { useMediaQuery } from '#/lib/use-media-query'
+import { useMediaQuery, useOnceOnScreen } from '#/lib/use-media-query'
 import type { ReactNode } from 'react'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
@@ -90,15 +90,12 @@ export function DiscoveryRail({
   // column's guess, because the two are not the same bet: that column is the
   // only thing on a signed-out landing page, where an empty one is the page
   // failing, and this is a third column of suggestions nobody asked for.
-  const onScreen = useMediaQuery(DISCOVERY_RAIL_MEDIA, false)
-  // Latched, for the same reason the activity column's gate is (VEN-978):
-  // `enabled` going false→true refetches a stale entry, and the answers
-  // this query refuses to keep are stale on arrival — so without the latch,
-  // dragging a window back and forth across 1280px re-pays a 1000-event
-  // scan and an appview label fan-out on every crossing, uncapped.
-  const everOnScreen = useRef(false)
-  if (onScreen === true) everOnScreen.current = true
-  const enabled = onScreen !== null && (onScreen || everOnScreen.current)
+  // Latched, for the same reason the activity columns' gate is (VEN-978):
+  // without it, dragging a window back and forth across 1280px re-pays a
+  // 1000-event scan and an appview label fan-out on every crossing, uncapped.
+  // See useOnceOnScreen.
+  const enabled =
+    useOnceOnScreen(useMediaQuery(DISCOVERY_RAIL_MEDIA, false)) === true
   const { data } = useQuery({ ...discoveryQuery(viewerDid), enabled })
   // The region this device picked. Read once per mount, since it is part of the
   // query key below and the rows must not change under the viewer. Picking a

@@ -4,6 +4,7 @@ import {
   agendaDays,
   agendaUpcomingFirst,
   dayKey,
+  fromTodayOn,
   eventCoverCandidates,
   eventImageUrl,
   eventStatusNote,
@@ -571,5 +572,37 @@ describe('the agenda gutter and the year', () => {
       label: 'Wed 10.9.25',
     })
     expect(agendaDays(events, 'UTC')[0].key).toBe('2025-09-10')
+  })
+})
+
+describe('fromTodayOn (VEN-1037)', () => {
+  const now = new Date('2026-10-03T12:00:00Z')
+
+  it('keeps today and later, drops past days, and folds undated into later', () => {
+    const kept = fromTodayOn(
+      [
+        event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
+        // Started this morning: still today's event, same as the feed's
+        // Today section.
+        event({ rkey: 'today', startsAt: '2026-10-03T09:00:00Z' }),
+        event({ rkey: 'week', startsAt: '2026-10-06T20:00:00Z' }),
+        event({ rkey: 'undated' }),
+      ],
+      now,
+      'UTC',
+    )
+    expect(kept.map((e) => e.rkey)).toEqual(['today', 'week', 'undated'])
+  })
+
+  it('is agendaUpcomingFirst without its past tail', () => {
+    // One bucketing (groupByWhen) answers every surface; this helper and the
+    // agenda must not drift into two opinions about what "upcoming" is.
+    const events = [
+      event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
+      event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
+      event({ rkey: 'later', startsAt: '2026-11-20T20:00:00Z' }),
+    ]
+    const agenda = agendaUpcomingFirst(events, now, 'UTC')
+    expect(fromTodayOn(events, now, 'UTC')).toEqual(agenda.slice(0, 2))
   })
 })

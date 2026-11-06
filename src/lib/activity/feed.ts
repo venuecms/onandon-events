@@ -43,18 +43,26 @@ export function scopeActivity(
   })
 }
 
+// Hoisted so the account scope below is not a new Set per call.
+const NO_ACTORS: ReadonlySet<string> = new Set()
+
 // The event page's activity column (VEN-1037): what people are doing around
 // one account's events, network-wide. Scoped by the event's publisher and
 // never by the actor — the account posting about someone else's event is
-// activity about *that* event — so this is the viewer-agnostic counterpart
-// of scopeActivity: no follow walk runs for it, whoever is looking. (The
-// payload built *from* it is still per viewer — it carries their saved
-// stars — which is why venueActivityQuery keys on both.)
+// activity about *that* event — so this is scopeActivity with the account as
+// the only venue and nobody in the actor leg: one definition of "does this
+// entry's event belong to this publisher", not a second copy to drift. No
+// follow walk feeds it, whoever is looking. (The payload built *from* it is
+// still per viewer — it carries their saved stars — which is why
+// venueActivityQuery keys on both.)
 export function scopeActivityToAccount(
   entries: ActivityEntry[],
   did: string,
 ): ActivityEntry[] {
-  return entries.filter((e) => parseAtUri(e.uri)?.did === did)
+  return scopeActivity(entries, {
+    venueDids: new Set([did]),
+    actorDids: NO_ACTORS,
+  })
 }
 
 // Which family a kind belongs to decides what a card is: rsvp kinds share

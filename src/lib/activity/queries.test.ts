@@ -9,10 +9,18 @@ import type { ActivityPayload } from './types'
 
 const payload: ActivityPayload = { signedIn: true, items: [], degraded: false }
 
+// The resolver react-query hands a per-entry staleTime, taken off the real
+// option type so this harness can't drift from the signature it stands in
+// for. Off activityQuery's options; venueActivityQuery's resolver differs
+// only in its query key type, so the one derived shape serves both.
+type StaleTimeFn = Extract<
+  ReturnType<typeof activityQuery>['staleTime'],
+  (...args: never) => unknown
+>
+
 // One resolver harness for every activity query factory: react-query types
-// the staleTime callback by the factory's own query key, so a stub typed off
-// one factory cannot stand in for another's. The single cast lives here, to
-// the only shape any of the resolvers read — `state.data`.
+// the staleTime callback by the factory's own query key, so the stub is cast
+// once here — to the derived type above — instead of once per factory.
 function resolveStaleTime(
   options: { staleTime?: unknown },
   data: ActivityPayload | undefined,
@@ -21,11 +29,9 @@ function resolveStaleTime(
   if (typeof staleTime !== 'function') {
     throw new Error('expected a per-entry resolver')
   }
-  const resolved = (
-    staleTime as (query: {
-      state: { data: ActivityPayload | undefined }
-    }) => unknown
-  )({ state: { data } })
+  const resolved = (staleTime as StaleTimeFn)({
+    state: { data },
+  } as Parameters<StaleTimeFn>[0])
   if (typeof resolved !== 'number') {
     throw new Error('expected a numeric staleTime')
   }

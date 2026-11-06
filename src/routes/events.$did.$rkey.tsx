@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Link,
   createFileRoute,
@@ -9,6 +9,7 @@ import {
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { ActivityAside } from '#/components/activity-aside'
+import { ACCOUNT_ACTIVITY_EMPTY_HINT } from '#/components/activity-feed'
 import { DiscoveryRail } from '#/components/discovery-rail'
 import { EventCard } from '#/components/event-card'
 import { EventWhen, TagChipLink } from '#/components/event-chrome'
@@ -18,7 +19,7 @@ import {
   EXTERNAL_LINK_CLASS,
   eventCoverCandidates,
   eventStatusNote,
-  groupByWhen,
+  fromTodayOn,
   venueAccentClass,
 } from '#/lib/display'
 import {
@@ -37,12 +38,15 @@ import { isDid, safeHref } from '#/lib/url'
 import { eventVenueLine } from '#/lib/venues/profile'
 import { addressLines } from '#/lib/map/links'
 import { locatorTargets } from '#/lib/map/locator'
-import { activityColumnStatus } from '#/lib/activity/column'
 import { venueActivityQuery } from '#/lib/activity/queries'
-import { useActivityColumn } from '#/lib/activity/use-activity-column'
+import {
+  useActivityColumn,
+  useActivityColumnClosed,
+} from '#/lib/activity/use-activity-column'
 import { moreEventsFrom } from '#/lib/events/page'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
 import { venueEventsStripQuery } from '#/lib/venues/queries'
+import type { CardEvent } from '#/lib/events/types'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
@@ -128,18 +132,21 @@ function EventDetail() {
     // event first, the side columns hidden (activity lives in the bottom
     // nav's own tab there, as on the landing page).
     <div className="flex w-full flex-col gap-8 py-4">
-      <div>
-        <Link
-          to="/events"
-          className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
-        >
-          <ArrowLeft className="size-3.5" aria-hidden />
-          All events
-        </Link>
-      </div>
-
       <div className={LANDING_COLUMNS}>
         <article className={EVENT_DETAIL_COLUMN}>
+          {/* Inside the article, not above the grid: below lg the article is
+              a centered, capped column and a full-width link row would sit
+              ~90px left of every other line on the page. */}
+          <div>
+            <Link
+              to="/events"
+              className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden />
+              All events
+            </Link>
+          </div>
+
           <header className="flex flex-col gap-3">
             <EventWhen
               startsAt={event.startsAt}
@@ -431,7 +438,10 @@ function EventDetail() {
             timeZone={timeZone}
           />
         ) : (
-          <aside className="hidden lg:block" />
+          // The shared shell with nothing in it, not a hand-rolled spacer:
+          // one definition of the aside's hidden-below breakpoint, which
+          // column.test.ts pins against ACTIVITY_COLUMN_MEDIA.
+          <ActivityAside payload={undefined} timeZone={timeZone} />
         )}
 
         {/* The same follow suggestions as the front page, same logic (VEN-1037):
@@ -445,14 +455,13 @@ function EventDetail() {
 }
 
 // How many of the account's other events the strip shows: two rows of the
-// landing feed grid, which is what the left track lays cards out on.
+// landing feed grid, which is what the left track lays cards out on. The
+// fetch is the account's whole default first page (see venueEventsStripQuery),
+// so this cap and the twin-dedupe below are client-side slices of it.
 const MORE_EVENTS_LIMIT = 4
 
-// What the strip asks the server for. The real bound, not dead reckoning:
-// any event in the page — not only the current one — can appear twice, once
-// per collection variant of one record (see moreEventsFrom), so filling the
-// strip plus the current event takes at most two rows per distinct event.
-const MORE_EVENTS_FETCH = 2 * (MORE_EVENTS_LIMIT + 1)
+// Hoisted so the pending render's fallback is not a new array per render.
+const NO_EVENTS: CardEvent[] = []
 
 // "More events from this account" (VEN-1037), at the foot of the left column.
 // Read after mount rather than awaited by the loader — the event above it is
@@ -471,19 +480,26 @@ function MoreFromAccount({
   label: string | null
   timeZone: string
 }) {
-  const { data } = useQuery(venueEventsStripQuery(did, MORE_EVENTS_FETCH))
-  // What is coming, never what has been: the venue feed orders upcoming
-  // first but runs on into the past, and for an account whose only other
-  // indexed events are years old the strip would otherwise present them
-  // styled exactly like live ones. groupByWhen is the same day-keyed,
-  // viewer-zone bucketing every feed section uses; undated events ride in
-  // `later`, as they do there. The venue page link below still reaches the
-  // full history.
-  const groups = groupByWhen(data?.events ?? [], new Date(), timeZone)
-  const events = moreEventsFrom(
-    [...groups.today, ...groups.thisWeek, ...groups.later],
-    { did, rkey: currentRkey },
-    MORE_EVENTS_LIMIT,
+  const { data } = useQuery(venueEventsStripQuery(did))
+  // One clock per mount, like the feed pages' cursor clock: a fresh Date per
+  // render would make the grouping below unmemoizable and could re-bucket an
+  // event mid-visit.
+  const [now] = useState(() => new Date())
+  // From today on, never past days: the venue feed orders upcoming first but
+  // runs on into the past, and for an account whose only other indexed
+  // events are years old the strip would otherwise present them styled
+  // exactly like live ones. fromTodayOn is the same day-keyed, viewer-zone
+  // bucketing every feed section uses. An all-past account renders no strip
+  // — the header's account link still reaches the history.
+  const strip = data?.events ?? NO_EVENTS
+  const events = useMemo(
+    () =>
+      moreEventsFrom(
+        fromTodayOn(strip, now, timeZone),
+        { did, rkey: currentRkey },
+        MORE_EVENTS_LIMIT,
+      ),
+    [strip, now, timeZone, did, currentRkey],
   )
   if (events.length === 0) return null
   return (
@@ -513,15 +529,16 @@ function MoreFromAccount({
 // The landing page's activity column, scoped to the publishing account
 // (VEN-1037): everything people are doing around this account's events,
 // network-wide whoever is looking — the follow-graph scoping stays on For
-// You and /activity. The gate/latch/three-state machinery is the shared
-// useActivityColumn and the shell is the shared ActivityAside (VEN-978's
-// fetch discipline: `hidden lg:block` only stops the paint, so the read is
-// gated on the breakpoint and latched once seen). This page's own bets:
-// `whenUnobservable: false`, unlike the landing column and like the
-// discovery rail — there the column is the only content beside a static
-// hero, here the event above is the page, so a phone behind a broken
-// matchMedia must not pay the read for an aside its CSS never paints; and
-// no ✕ (no onClosedChange), so `closed` is pinned open.
+// You and /activity. Everything shared is shared: the gate/latch/three-state
+// machinery and the live-region wording are useActivityColumn, the shell is
+// ActivityAside, and the ✕ writes the same persisted preference as the
+// landing column's — a viewer who closed activity there has said they don't
+// want it, and this page mounting the read anyway would override that on the
+// surface that opens most often. `whenUnobservable: true` for the landing
+// column's reason: the aside always occupies its grid track, so a viewport
+// that can't be observed must not paint a permanently blank gutter — the
+// cost of the wrong guess is one hidden read, which closing the column also
+// ends.
 function VenueActivityColumn({
   did,
   viewerDid,
@@ -531,20 +548,22 @@ function VenueActivityColumn({
   viewerDid: string | null
   timeZone: string
 }) {
-  const { payload, pending, waited } = useActivityColumn({
+  const [closed, setClosed] = useActivityColumnClosed()
+  const { payload, pending, status } = useActivityColumn({
     query: venueActivityQuery(did, viewerDid),
-    closed: false,
-    whenUnobservable: false,
-    signedIn: viewerDid !== null,
+    closed,
+    whenUnobservable: true,
+    viewerDid,
   })
   return (
     <ActivityAside
       payload={payload}
       pending={pending}
-      status={waited ? activityColumnStatus(false, pending, payload) : ''}
+      status={status}
       timeZone={timeZone}
-      closed={false}
-      emptyHint="When people are going to, interested in, or posting about this account’s events, it shows up here."
+      closed={closed}
+      onClosedChange={setClosed}
+      emptyHint={ACCOUNT_ACTIVITY_EMPTY_HINT}
     />
   )
 }

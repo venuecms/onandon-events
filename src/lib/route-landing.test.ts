@@ -245,9 +245,9 @@ describe('the landing page', () => {
       expect(column).toContain('useActivityColumn({')
       // Where the breakpoint can't be observed, assume it matches: the gate
       // treats a null viewport as "not yet", so a column CSS is painting
-      // would otherwise sit empty for the whole visit. This is the landing
-      // page's own bet — the event page guesses false — so it is asserted
-      // at the call site, not in the hook.
+      // would otherwise sit empty for the whole visit. The caller owns the
+      // bet (the discovery rail guesses false), so it is asserted at the
+      // call site, not in the hook.
       expect(column).toContain('whenUnobservable: true')
       const hook = read('lib', 'activity', 'use-activity-column.ts')
       // Gated, not merely deferred: an ungated client fetch would re-pay the
@@ -261,11 +261,13 @@ describe('the landing page', () => {
       // going false→true refetches a stale entry, a degraded payload is stale
       // on arrival, and dragging a window across the breakpoint flips it on
       // every crossing — which would re-pay the heaviest read in the app,
-      // uncapped.
+      // uncapped. The latch itself lives beside useMediaQuery, shared with
+      // the discovery rail.
       expect(hook).toContain('useOnceOnScreen(')
-      expect(hook).toContain('everOnScreen')
+      const latch = read('lib', 'use-media-query.ts')
+      expect(latch).toContain('everOnScreen')
       // Null still has to survive it, or the gate reads "not yet" as "no".
-      expect(hook).toContain('onScreen === null ? null :')
+      expect(latch).toContain('onScreen === null ? null :')
     })
 
     it('announces the wait from a region that outlives the text', () => {
@@ -293,18 +295,18 @@ describe('the landing page', () => {
       expect(
         component(read('routes', 'index.tsx'), 'ActivityColumn'),
       ).not.toContain('status=')
-      // Off the resolved payload, not the raw `data`: the degrade this column
-      // builds for a failed round trip is the only place that failure *is* a
-      // payload, so announcing from `data` would go "Loading activity…" → ''
-      // — which announces nothing — while the visible panel swapped silently.
-      expect(column).toContain(
-        "status={waited ? activityColumnStatus(closed, pending, payload) : ''}",
-      )
-      // And only after a wait, so a return visit inside the 30s staleTime
-      // paints from cache without narrating an item count nobody waited for.
-      // The latch lives in the shared hook.
-      expect(read('lib', 'activity', 'use-activity-column.ts')).toContain(
-        'const waited = useEverTrue(pending)',
+      // Worded in the shared hook, off the resolved payload rather than the
+      // raw `data`: the degrade the hook builds for a failed round trip is
+      // the only place that failure *is* a payload, so announcing from
+      // `data` would go "Loading activity…" → '' — which announces nothing —
+      // while the visible panel swapped silently. And only after a wait, so
+      // a return visit inside the 30s staleTime paints from cache without
+      // narrating an item count nobody waited for.
+      expect(column).toContain('status={status}')
+      const hook = read('lib', 'activity', 'use-activity-column.ts')
+      expect(hook).toContain('const waited = useEverTrue(pending)')
+      expect(hook).toContain(
+        "waited ? activityColumnStatus(closed, pending, payload) : ''",
       )
       // Above the swapping content, not inside it.
       expect(aside.indexOf('role="status"')).toBeLessThan(
@@ -338,7 +340,7 @@ describe('the landing page', () => {
       // 'paused', and would fall straight through to painting nothing at all.
       // In the shared hook since VEN-1037.
       expect(read('lib', 'activity', 'use-activity-column.ts')).toContain(
-        'const pending = wanted && data === undefined && !settledEmpty',
+        "const pending = wanted && data === undefined && fetchStatus !== 'idle'",
       )
       // Rendered by ActivityFeed, not re-built in the column: the header and
       // its ✕ have to be the same markup in every state or the reveal

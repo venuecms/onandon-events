@@ -129,11 +129,15 @@ function spelling(pattern: RegExp): string[] {
 // `atoll_sid` and `__atoll_venue_label_memo__`, where the underscore is a
 // word character — both are internal keys with no viewer-readable surface.
 const IDENTIFIERS_ONLY = [
+  // The activity column's persisted closed preference, moved here from
+  // routes/index.tsx when the column's machinery was shared with the event
+  // page (VEN-1037). The key keeps its stored spelling: renaming it would
+  // reopen the column for everyone who closed it.
+  'lib/activity/use-activity-column.ts',
   'lib/calendar/ics.ts',
   'lib/curation/types.ts',
   'lib/onboarding/first-run.ts',
   'lib/venues/types.ts',
-  'routes/index.tsx',
 ]
 
 // Any capitalisation of the name that a hardcode would plausibly carry.

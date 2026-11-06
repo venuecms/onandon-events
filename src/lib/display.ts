@@ -256,6 +256,28 @@ export function agendaUpcomingFirst(
   return [...groups.today, ...groups.thisWeek, ...groups.later, ...groups.past]
 }
 
+/**
+ * agendaUpcomingFirst without its tail: today's events and everything later,
+ * in section order, with past days dropped (VEN-1037 — the event page's
+ * "More events from this account" strip).
+ *
+ * The cut is groupByWhen's, by calendar day in the viewer's zone, so it means
+ * exactly what the feed sections mean: an event that started earlier today is
+ * still "today" (tonight's show mid-set stays current), and a multi-day run
+ * that *opened* before today sits in `past` here as it does under the feed's
+ * "Earlier" — the surfaces agree about which bucket an event is in, and the
+ * venue page holds the history either way. Undated events ride in `later`,
+ * as everywhere.
+ */
+export function fromTodayOn(
+  events: CardEvent[],
+  now: Date,
+  timeZone?: string,
+): CardEvent[] {
+  const groups = groupByWhen(events, now, timeZone)
+  return [...groups.today, ...groups.thisWeek, ...groups.later]
+}
+
 // Buckets by calendar day in the given zone: today, the following 7 days,
 // everything further out (undated events included), and already-started
 // days. Day keys instead of millisecond arithmetic keep DST transitions

@@ -1,5 +1,8 @@
 import { queryOptions } from '@tanstack/react-query'
-import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
+import {
+  ACTIVITY_QUERY_PREFIX,
+  isVenueActivityKey,
+} from '#/lib/activity/queries'
 import { MAP_EVENTS_QUERY_PREFIX } from '#/lib/map/queries'
 import {
   DISCOVERY_QUERY_PREFIX,
@@ -264,13 +267,23 @@ export function patchFollowedVenues(
   // follows costs one answer that knows them all; an unmounted read in flight
   // nothing restarts, and landing later it would clear the invalidation, so it
   // is cancelled (see invalidateCuratedFeeds for why only with data held).
+  //
+  // The account-scoped activity entries are carved out: their scope is the
+  // publisher, not the viewer's graph, so a follow cannot change them — and
+  // the event page mounts one right beside the rail these follows are clicked
+  // on, where this sweep's active refetch would re-pay the whole read per
+  // click. They still ride invalidateCuratedFeeds for the saves they do carry.
   for (const queryKey of [FOR_YOU_QUERY_PREFIX, ACTIVITY_QUERY_PREFIX]) {
     void queryClient.cancelQueries({
       queryKey,
       type: 'inactive',
-      predicate: (query) => query.state.data !== undefined,
+      predicate: (query) =>
+        query.state.data !== undefined && !isVenueActivityKey(query.queryKey),
     })
-    void queryClient.invalidateQueries({ queryKey })
+    void queryClient.invalidateQueries({
+      queryKey,
+      predicate: (query) => !isVenueActivityKey(query.queryKey),
+    })
   }
   // Stale rather than patched: pins can't be derived from a follow list. The
   // map shows the new set the next time it is opened.

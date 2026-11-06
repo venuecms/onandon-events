@@ -18,6 +18,12 @@ import type { ActivityItem } from '#/lib/activity/types'
 // same event down the column. Event-record news (added/updated/cancelled)
 // never reaches this component since VEN-869; the loaders scope items to the
 // viewer's followed venues and Bluesky follows.
+// The account-scoped column's empty-state wording (the event page), kept
+// beside the viewer-scoped defaults below so a copy edit finds all three
+// sentences in one place.
+export const ACCOUNT_ACTIVITY_EMPTY_HINT =
+  'When people are going to, interested in, or posting about this account’s events, it shows up here.'
+
 export function ActivityFeed({
   items,
   signedIn,

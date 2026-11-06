@@ -65,16 +65,21 @@ function worthKeeping(
 // survived a logout would render the previous viewer's stars on the next
 // one's page. Same keep/drop rule as activityQuery, for the same reasons.
 //
-// Under ACTIVITY_QUERY_PREFIX, not a prefix of its own: a save or a follow
-// invalidates every activity payload by that prefix (invalidateCuratedFeeds,
-// patchFollowedVenues — they exist because these payloads carry the viewer's
-// stars), and a key outside it would hold a pre-toggle star for the rest of
-// its window. The saves are why; the follows ride along as an accepted cost
-// — a follow cannot change this account-scoped payload, so a mounted column
-// re-reads once per follow for nothing, but carving this key out of one
-// sweep and not the other would mean a second key class for a read this
-// cheap to repeat. No collision with activityQuery's own keys: its second
-// segment is a viewer DID or '', never the literal 'venue'.
+// Under ACTIVITY_QUERY_PREFIX, not a prefix of its own: a save invalidates
+// every activity payload by that prefix (invalidateCuratedFeeds — it exists
+// because these payloads carry the viewer's stars), and a key outside it
+// would hold a pre-toggle star for the rest of its window. The *follow*
+// sweep (patchFollowedVenues) carves this key back out by the predicate
+// below: a follow cannot change an account-scoped payload, its sweep
+// refetches active queries, and the one page that mounts this column is the
+// page whose rail the follows are clicked on — so riding it would re-pay
+// the whole read per click for nothing. No collision with activityQuery's
+// own keys: its second segment is a viewer DID or '', never the literal
+// 'venue'.
+export function isVenueActivityKey(queryKey: readonly unknown[]): boolean {
+  return queryKey[0] === ACTIVITY_QUERY_PREFIX[0] && queryKey[1] === 'venue'
+}
+
 export function venueActivityQuery(did: string, viewerDid: string | null) {
   return queryOptions({
     queryKey: [

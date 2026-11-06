@@ -13,14 +13,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { BookmarkIcon, UserCheckIcon, UsersIcon } from 'lucide-react'
 import { ActivityAside } from '#/components/activity-aside'
 import { DiscoveryRail } from '#/components/discovery-rail'
@@ -31,7 +24,6 @@ import { EventSections } from '#/components/event-sections'
 import { InterestChips, WelcomeNudge } from '#/components/onboarding'
 import { FeedColumnSkeleton, ForYouSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
-import { readPref, writePref } from '#/lib/client-prefs'
 import { whenSections } from '#/lib/display'
 import { LANDING_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -51,8 +43,10 @@ import {
 } from '#/lib/curation/queries'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
-import { activityColumnStatus } from '#/lib/activity/column'
-import { useActivityColumn } from '#/lib/activity/use-activity-column'
+import {
+  useActivityColumn,
+  useActivityColumnClosed,
+} from '#/lib/activity/use-activity-column'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
 import { feedEmptyHint, feedScopeNote } from '#/lib/curation/feed'
@@ -479,26 +473,6 @@ function PublicFeedColumn({ timeZone }: { timeZone: string }) {
   )
 }
 
-const ACTIVITY_CLOSED_KEY = 'atoll:activity-feed-closed'
-
-// Closable per the design's ✕. The preference is read after mount (same
-// pattern as CalendarExport's origin) so SSR and first client render agree;
-// `null` until then, because painting the open column first and then
-// collapsing it would shift the whole page for viewers who closed it.
-function useActivityColumnClosed(): [boolean | null, (next: boolean) => void] {
-  const [closed, setClosed] = useState<boolean | null>(null)
-  useEffect(() => {
-    setClosed(readPref(ACTIVITY_CLOSED_KEY) === '1')
-  }, [])
-  // Stable, so the setter crossing into ActivityAside as a prop is not a new
-  // value on every render of a column that re-renders per query state.
-  const setClosedPersisted = useCallback((next: boolean) => {
-    setClosed(next)
-    writePref(ACTIVITY_CLOSED_KEY, next ? '1' : null)
-  }, [])
-  return [closed, setClosedPersisted]
-}
-
 // Signed in: the payload arrived with the feed, in fetchForYou's one round
 // trip.
 function ActivityColumn({
@@ -534,27 +508,28 @@ function ActivityColumn({
 // outside a typed URL or a resize across the breakpoint, the two regimes
 // never overlap. Keying it `for-you` would be a second entry holding the same
 // bytes for no reason, not a saving lost.
-// The gate/latch/three-state machinery lives in useActivityColumn, shared
-// with the event page's account-scoped column (VEN-1037). What stays here is
-// this page's own bets: `whenUnobservable: true` because a column CSS is
-// painting must not sit empty forever because matchMedia was denied — the
-// cost of guessing wrong is one read for a column the viewer can't see,
-// which is what this page already accepts on the way in; `signedIn: false`
-// because the signed-in column is handed a payload the loader already
-// awaited and never self-fetches, so only the public read can fail here.
+// The gate/latch/three-state machinery and the live-region wording live in
+// useActivityColumn, shared with the event page's account-scoped column
+// (VEN-1037). What stays here is this page's own bet: `whenUnobservable:
+// true` because a column CSS is painting must not sit empty forever because
+// matchMedia was denied — the cost of guessing wrong is one read for a
+// column the viewer can't see, which is what this page already accepts on
+// the way in. `viewerDid: null` by construction: this column renders only
+// for signed-out viewers (the signed-in one is handed a payload the loader
+// already awaited and never self-fetches).
 function PublicActivityColumn({ timeZone }: { timeZone: string }) {
   const [closed, setClosed] = useActivityColumnClosed()
-  const { payload, pending, waited } = useActivityColumn({
+  const { payload, pending, status } = useActivityColumn({
     query: activityQuery(null),
     closed,
     whenUnobservable: true,
-    signedIn: false,
+    viewerDid: null,
   })
   return (
     <ActivityAside
       payload={payload}
       pending={pending}
-      status={waited ? activityColumnStatus(closed, pending, payload) : ''}
+      status={status}
       timeZone={timeZone}
       closed={closed}
       onClosedChange={setClosed}

@@ -340,6 +340,10 @@ describe('the cover reveals in colour on hover', () => {
     // which is not the photo. Found by their own negative z-index rather than
     // by position in the markup: these are the layers the card paints behind
     // its content, whatever order they end up in.
+    //
+    // -z-10 and not every negative layer: the duotone wash is at -z-20,
+    // *under* the photo, and an opaque photograph covers it without a
+    // transition of its own — see the test below.
     const layers = classLists(html, 'div').filter((c) => c.includes('-z-10'))
     expect(layers.length, 'the grain and the wash').toBe(2)
     for (const layer of layers) {
@@ -347,6 +351,29 @@ describe('the cover reveals in colour on hover', () => {
       expect(layer).toContain('group-active:opacity-0')
       expect(layer).toContain('group-has-focus-visible:opacity-0')
     }
+  })
+
+  it('pulls the at-rest cover in ink rather than in neutral grey', () => {
+    // VEN-1038's third ask. `grayscale` on its own leaves the photograph as
+    // the one element on the card that ignores the theme: choose a blue ink
+    // and every surface around it turns faintly blue while the cover stays a
+    // grey rectangle.
+    const wash = classLists(html, 'div').find((c) => c.includes('-z-20'))
+    expect(wash, 'the duotone wash').toBeDefined()
+    expect(wash).toContain('bg-foreground/12')
+
+    // Under the photo, which is the only place it can tint the print: the
+    // photo sits at `opacity-55`, so the wash is half of what you see at
+    // rest, and a layer on *top* would tint the revealed colour photograph
+    // too. That also means it needs no reveal state — an opaque photograph
+    // covers it — so it must not carry one, or the card animates a layer
+    // nobody can see.
+    expect(wash).not.toContain('group-hover:opacity-0')
+
+    // And a card with no photograph has nothing to pull in two inks.
+    expect(
+      classLists(render(BASE), 'div').filter((c) => c.includes('-z-20')),
+    ).toEqual([])
   })
 
   it('reveals quickly enough to feel like a response to the pointer', () => {
@@ -360,9 +387,9 @@ describe('the cover reveals in colour on hover', () => {
     expect(html).not.toContain('group-hover:bg-background')
 
     const inverted = (classes: string[]) => {
-      expect(classes).toContain('group-hover:text-white')
-      expect(classes).toContain('group-active:text-white')
-      expect(classes).toContain('group-has-focus-visible:text-white')
+      expect(classes).toContain('group-hover:text-print-paper')
+      expect(classes).toContain('group-active:text-print-paper')
+      expect(classes).toContain('group-has-focus-visible:text-print-paper')
       expect(classes).toContain('duration-75')
     }
     // The block, which the title inherits from, and the two lines that set a
@@ -389,15 +416,17 @@ describe('the cover reveals in colour on hover', () => {
         'button',
       )[0]
 
-    expect(pill(false)).toContain('group-hover:border-white')
-    expect(pill(false)).toContain('group-active:border-white')
-    expect(pill(false)).toContain('group-has-focus-visible:border-white')
-    expect(pill(false)).toContain('hover:border-white')
+    expect(pill(false)).toContain('group-hover:border-print-paper')
+    expect(pill(false)).toContain('group-active:border-print-paper')
+    expect(pill(false)).toContain('group-has-focus-visible:border-print-paper')
+    expect(pill(false)).toContain('hover:border-print-paper')
     expect(pill(false)).not.toContain('hover:border-foreground')
 
     expect(pill(true)).toContain('bg-foreground')
     expect(pill(true)).toContain('text-background')
-    expect(pill(true).filter((c) => c.includes('border-white'))).toEqual([])
+    expect(pill(true).filter((c) => c.includes('border-print-paper'))).toEqual(
+      [],
+    )
   })
 
   it('leaves the coverless card alone', () => {
@@ -411,7 +440,7 @@ describe('the cover reveals in colour on hover', () => {
     )
     expect(layers.length).toBe(1)
     expect(layers[0]).not.toContain('group-hover:opacity-0')
-    expect(without).not.toContain('group-hover:text-white')
-    expect(without).not.toContain('group-active:text-white')
+    expect(without).not.toContain('group-hover:text-print-paper')
+    expect(without).not.toContain('group-active:text-print-paper')
   })
 })

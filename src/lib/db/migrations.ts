@@ -361,6 +361,16 @@ export const MIGRATIONS: Migration[] = [
       `alter table event_extras add column if not exists venue_name text`,
     ],
   },
+  {
+    id: 6,
+    name: 'events-mode-lower-index',
+    statements: [
+      // The mode filter compares lower(e.mode), which the plain index from
+      // migration 1 can't serve, and nothing else reads mode by value.
+      `drop index if exists events_mode_idx`,
+      `create index if not exists events_mode_lower_idx on events (lower(mode))`,
+    ],
+  },
 ]
 
 async function appliedIds(db: DbConn): Promise<Set<number> | null> {

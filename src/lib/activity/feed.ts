@@ -92,8 +92,8 @@ export function activitySubject(entry: ActivityEntry): string {
 // appview profile lookups and payload bytes, and neither is bounded here —
 // see activityActorDids, which bounds the names a page resolves, and
 // CARD_NAME_SLOTS, which bounds what joinActivity attaches. Separating those
-// is what lets a card hold 400 RSVPs, report all 400, and still resolve three
-// names.
+// is what lets a card hold 400 RSVPs, report all 400, and still resolve only a
+// few profiles.
 //
 // Strictly more than the entry slice this replaced, never less: the first
 // `cards` entries can't exhaust a card budget they can only spend one at a
@@ -120,18 +120,17 @@ export function cutActivityPage(
   return out
 }
 
-// How many of a card's people it carries resolved identities for. A line
-// prints at most MAX_NAMES of them and counts the rest, so a card needs only
-// enough to fill that — with one spare for a DID the appview couldn't
-// resolve, which contributes no name and would otherwise cost the card a
-// printed one.
+// How many of a card's people it carries resolved identities for. A card shows
+// at most MAX_NAMES faces and counts the rest, so it needs only enough to fill
+// that — with one spare for a DID the appview couldn't resolve, which has no
+// face to show and would otherwise cost the card one.
 //
 // This is the cap on what a card *attaches*, not on what it *counts*: the
-// total comes off every entry, so "Alice, Bob and 398 others" is exact while
-// only three profiles were ever fetched or serialized. Without it, one
+// total comes off every entry, so "400 going…" is exact while only a few
+// profiles were ever fetched or serialized. Without it, one
 // popular event would pull hundreds of ActorProfiles — description and avatar
-// included — through the appview and into the landing page's HTML to print
-// three names.
+// included — through the appview and into the landing page's HTML to show
+// two faces.
 export const CARD_NAME_SLOTS = MAX_NAMES + 1
 
 // Where a kind's line sits on a grouped card. Fixed rather than taken from
@@ -350,8 +349,8 @@ export function joinActivity(
         total: line.total,
         // Only the people this card can print, and only as many as it will:
         // an actor whose DID the appview didn't resolve has no name to show,
-        // so attaching them would serialize a row the phrase renders as part
-        // of "and N others" anyway — which `total` already covers. The slot
+        // so attaching them would serialize a row that only ever joins the
+        // count — which `total` already covers. The slot
         // allocation asks about one more than MAX_NAMES precisely so an
         // unresolved DID costs the card nothing here; past that the extra is
         // bytes nobody reads.
@@ -434,7 +433,7 @@ export function friendActivityUris(
 // of each card, which is everything joinActivity will attach and everything a
 // phrase can print. Since VEN-1017 a card holds all its RSVPs — that is what
 // makes its count exact — so asking about all of them would let one popular
-// event spend the page's entire appview budget to print three names.
+// event spend the page's entire appview budget to show two faces.
 //
 // `max` is a hard ceiling behind that, and it is deliberately the product of
 // the two caps — a full page of full cards — so it cannot bind: a page that

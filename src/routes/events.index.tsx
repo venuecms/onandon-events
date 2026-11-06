@@ -4,7 +4,7 @@ import {
   useSuspenseInfiniteQuery,
 } from '@tanstack/react-query'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
-import { Suspense, useCallback, useMemo } from 'react'
+import { Suspense, useCallback, useMemo, useState } from 'react'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
@@ -126,6 +126,7 @@ function AllEventsPending() {
 function AllEvents() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
+  const [typing, setTyping] = useState(false)
   // The facets, from the first page the boundary below is suspended on. Both
   // observers read one entry, so whichever renders first starts the fetch and
   // the other joins it.
@@ -177,9 +178,13 @@ function AllEvents() {
       <WelcomeNudge />
 
       <section className="flex flex-col gap-1 pt-2">
-        <Suspense fallback={<TextLinesSkeleton widths={SUMMARY_LINE} />}>
-          <FeedSummary search={search} />
-        </Suspense>
+        {typing ? (
+          <TextLinesSkeleton widths={SUMMARY_LINE} />
+        ) : (
+          <Suspense fallback={<TextLinesSkeleton widths={SUMMARY_LINE} />}>
+            <FeedSummary search={search} />
+          </Suspense>
+        )}
       </section>
 
       <EventFilters
@@ -187,13 +192,18 @@ function AllEvents() {
         facets={facetsState(first?.total)}
         onApply={apply}
         onClear={clear}
+        onTypingChange={setTyping}
       />
 
       <InterestChips tag={search.tag} onApply={apply} />
 
-      <Suspense fallback={<EventGridSkeleton />}>
-        <EventResults search={search} />
-      </Suspense>
+      {typing ? (
+        <EventGridSkeleton />
+      ) : (
+        <Suspense fallback={<EventGridSkeleton />}>
+          <EventResults search={search} />
+        </Suspense>
+      )}
     </div>
   )
 }

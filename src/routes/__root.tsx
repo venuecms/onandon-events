@@ -18,6 +18,7 @@ import { PWA_LINKS, PWA_META } from '../lib/pwa/manifest'
 import appCss from '../styles.css?url'
 
 import type { QueryClient } from '@tanstack/react-query'
+import { PAPER_INIT_SCRIPT } from '#/lib/theme/paper'
 
 interface MyRouterContext {
   queryClient: QueryClient
@@ -120,8 +121,11 @@ function RootLayout() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The inline script marks <html> with the viewer's paper colour before React
+    // hydrates, which is the one difference the server can't know about.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: PAPER_INIT_SCRIPT }} />
         <HeadContent />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">

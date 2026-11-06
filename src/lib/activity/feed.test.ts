@@ -339,7 +339,7 @@ describe('joinActivity name slots (VEN-1017)', () => {
   it('counts every person on a card but names only a few', () => {
     // The whole point of separating total from actors: an event 12 people are
     // going to reports 12 while carrying a handful of identities, so the page
-    // neither fetches nor serializes 12 ActorProfiles to print three names.
+    // neither fetches nor serializes 12 ActorProfiles to show two faces.
     const hot = Array.from({ length: 12 }, (_, i) =>
       going(`did:plc:a${i}`, 'a'),
     )
@@ -350,11 +350,7 @@ describe('joinActivity name slots (VEN-1017)', () => {
     // Asked about one more than it can print, so an unresolvable DID costs
     // the card nothing; attaches only the names it will actually render.
     expect(asked).toHaveLength(CARD_NAME_SLOTS)
-    expect(line.actors.map((a) => a.did)).toEqual([
-      'did:plc:a0',
-      'did:plc:a1',
-      'did:plc:a2',
-    ])
+    expect(line.actors.map((a) => a.did)).toEqual(['did:plc:a0', 'did:plc:a1'])
   })
 
   it('spends one card’s slots across its lines, not per line', () => {
@@ -454,7 +450,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
     // went to the friends.
     expect(goingLine.actors).toHaveLength(1)
     expect(goingLine.total).toBe(4)
-    expect(interestedLine.actors.map((a) => a.did)).toEqual([...friendDids])
+    expect(interestedLine.actors.map((a) => a.did)).toEqual(
+      [...friendDids].slice(0, 2),
+    )
   })
 
   it('does not yet rank a friend kept only by a followed venue', () => {
@@ -483,7 +481,6 @@ describe('joinActivity name slots (VEN-1017)', () => {
     expect(items[0].lines[0].actors.map((a) => a.did)).toEqual([
       'did:plc:s0',
       'did:plc:s1',
-      'did:plc:s2',
     ])
   })
 

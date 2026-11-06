@@ -62,20 +62,20 @@ export type ActivityActorProfile = Pick<
 >
 
 // One person on a card. Null profile when the appview couldn't resolve the
-// DID — the phrase degrades to "Someone" rather than printing a DID.
+// DID — the phrase says "Someone" rather than printing a DID.
 export type ActivityActor = {
   did: string
   profile: ActivityActorProfile | null
 }
 
-// One kind's worth of people on a card: "Alice, Bob and Cara are going to:".
+// One kind's worth of people on a card: "44 going…".
 // A card for an event three people are going to and one is interested in has
 // two of these, going first.
 //
 // `total` is how many people the line is about; `actors` is the subset whose
 // identity the page resolved, capped at CARD_NAME_SLOTS per card. They differ
 // on purpose — an event 400 people are going to says so exactly while only
-// three profiles were fetched or serialized — so the count in a phrase comes
+// a few profiles were fetched or serialized — so the count in a phrase comes
 // from `total`, never from `actors.length`.
 export type ActivityLine = {
   kind: ActivityKind

@@ -260,6 +260,7 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
     navigateApply,
     navigateClear,
   )
+  const [typing, setTyping] = useState(false)
   const { data } = useQuery(forYouQuery(viewerDid))
   const barData = useHydrated() ? data : undefined
   return (
@@ -276,12 +277,14 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
         }
         onApply={apply}
         onClear={clear}
+        onTypingChange={setTyping}
       />
       <InterestChips tag={search.tag} onApply={apply} />
       <Suspense fallback={<ForYouSkeleton />}>
         <SignedInColumns
           viewerDid={viewerDid}
           search={search}
+          typing={typing}
           onApply={apply}
         />
       </Suspense>
@@ -292,10 +295,12 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
 function SignedInColumns({
   viewerDid,
   search,
+  typing,
   onApply,
 }: {
   viewerDid: string
   search: Filters
+  typing: boolean
   onApply: (patch: Partial<Filters>) => void
 }) {
   // Suspends while the loader's read is in flight — which on a cold document
@@ -303,7 +308,9 @@ function SignedInColumns({
   // query's window this is still a cache read and paints at once.
   const { data } = useSuspenseQuery(forYouQuery(viewerDid))
   const timeZone = useViewerTimeZone()
-  const { feed, stale } = useShownFeed(viewerDid, search, data.feed)
+  const { feed, stale: reading } = useShownFeed(viewerDid, search, data.feed)
+  // A search on its way, whether still in the debounce or already reading.
+  const stale = reading || typing
   // Still by payload, not by the DID above: forYouQuery can answer signed-out
   // under a signed-in key when session restore degrades (it refuses to *cache*
   // that, not to return it), and the page must then say what it actually knows.
@@ -318,14 +325,9 @@ function SignedInColumns({
   let feedColumn = <FeedColumnSkeleton />
   if (signedOut) {
     feedColumn = <PublicFeedColumn timeZone={timeZone} />
-  } else if (feed) {
+  } else if (feed && !stale) {
     feedColumn = (
-      <YourFeed
-        payload={feed}
-        viewerDid={viewerDid}
-        search={search}
-        stale={stale}
-      />
+      <YourFeed payload={feed} viewerDid={viewerDid} search={search} />
     )
   }
   return (
@@ -390,11 +392,11 @@ function FeedPreamble({
 }
 
 // What the feed column shows for these filters. Not suspending, so the columns
-// beside it stay put while a search reads. Until the read lands it holds whatever
-// was on screen, the way keepPreviousData does on /events; that can't reach back
-// across the unfiltered feed, which is a different entry, so the last shown feed
-// is kept here. Undefined only on a filtered document's first paint, where
-// nothing has been shown yet.
+// beside it stay put while a search reads; the caller swaps just the feed column
+// for its skeleton while `stale`. The last shown feed is kept for the payload
+// fields the page reads around that column (who is signed in, the preamble).
+// Undefined only on a filtered document's first paint, where nothing has been
+// shown yet.
 //
 // Gated on hydration because the server rendered without this entry, whatever has
 // streamed into the cache since.
@@ -715,13 +717,10 @@ function YourFeed({
   payload,
   viewerDid,
   search,
-  stale,
 }: {
   payload: FeedPayload
   viewerDid: string
   search: Filters
-  // True while `payload` is still what was on screen before these filters.
-  stale: boolean
 }) {
   const filtered = hasActiveFilters(search)
   const { did, items, degraded, friendsDegraded } = payload
@@ -768,7 +767,7 @@ function YourFeed({
   )
 
   return (
-    <div className="flex flex-col gap-8" aria-busy={stale}>
+    <div className="flex flex-col gap-8">
       {degraded ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
           <p>Your feed couldn’t be loaded right now.</p>

@@ -1,3 +1,5 @@
+import { refKey } from './parse'
+
 export const DEFAULT_PAGE_SIZE = 24
 export const MAX_PAGE_SIZE = 100
 
@@ -106,15 +108,26 @@ export function dedupeByUri<T extends { uri: string }>(events: T[]): T[] {
 }
 
 // The event page's "More events from this account" strip (VEN-1037): the
-// account's other events, with the event the page is about taken out. Deduped
-// through the same guard the venue page uses on the same payload, so the two
-// can't disagree about what a page of this account's events holds.
-export function moreEventsFrom<T extends { uri: string }>(
+// account's other events, with the event the page is about taken out. By
+// (did, rkey) rather than by uri — the store can hold one record under two
+// collection variants (see refKey), and a uri comparison would keep the
+// current event's twin in a strip that exists to show *other* events, as a
+// duplicate card at that.
+export function moreEventsFrom<T extends { did: string; rkey: string }>(
   events: T[],
-  currentUri: string,
+  current: { did: string; rkey: string },
   limit: number,
 ): T[] {
-  return dedupeByUri(events.filter((e) => e.uri !== currentUri)).slice(0, limit)
+  const seen = new Set([refKey(current.did, current.rkey)])
+  const out: T[] = []
+  for (const e of events) {
+    if (out.length === limit) break
+    const key = refKey(e.did, e.rkey)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(e)
+  }
+  return out
 }
 
 // A page request as it should key a cache: junk cursors and limits would each be

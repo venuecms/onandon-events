@@ -1,26 +1,39 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
-import { activityQuery, venueActivityQuery } from './queries'
+import {
+  ACTIVITY_QUERY_PREFIX,
+  activityQuery,
+  venueActivityQuery,
+} from './queries'
 import type { ActivityPayload } from './types'
 
 const payload: ActivityPayload = { signedIn: true, items: [], degraded: false }
 
-// The query react-query hands the staleTime resolver. Taken off the real
-// option type so this can't drift from the signature it stands in for; only
-// `state.data` is read, so a stub of that shape is enough.
-type StaleTimeFn = Extract<
-  ReturnType<typeof activityQuery>['staleTime'],
-  (...args: never) => unknown
->
-
-function staleTimeFor(
+// One resolver harness for every activity query factory: react-query types
+// the staleTime callback by the factory's own query key, so a stub typed off
+// one factory cannot stand in for another's. The single cast lives here, to
+// the only shape any of the resolvers read — `state.data`.
+function resolveStaleTime(
+  options: { staleTime?: unknown },
   data: ActivityPayload | undefined,
-): ReturnType<StaleTimeFn> {
-  const { staleTime } = activityQuery('did:plc:alice')
+): number {
+  const { staleTime } = options
   if (typeof staleTime !== 'function') {
     throw new Error('expected a per-entry resolver')
   }
-  return staleTime({ state: { data } } as Parameters<StaleTimeFn>[0])
+  const resolved = (
+    staleTime as (query: {
+      state: { data: ActivityPayload | undefined }
+    }) => unknown
+  )({ state: { data } })
+  if (typeof resolved !== 'number') {
+    throw new Error('expected a numeric staleTime')
+  }
+  return resolved
+}
+
+function staleTimeFor(data: ActivityPayload | undefined): number {
+  return resolveStaleTime(activityQuery('did:plc:alice'), data)
 }
 
 describe('activityQuery', () => {
@@ -63,14 +76,10 @@ describe('activityQuery', () => {
     expect(staleTimeFor({ ...payload, signedIn: false })).toBe(0)
     // And the mirror image: a signed-out visitor must not hold a payload that
     // came back scoped to someone.
-    const { staleTime } = activityQuery(null)
-    if (typeof staleTime !== 'function') {
-      throw new Error('expected a per-entry resolver')
-    }
-    const signedOut = (data: ActivityPayload) =>
-      staleTime({ state: { data } } as Parameters<StaleTimeFn>[0])
-    expect(signedOut(payload)).toBe(0)
-    expect(signedOut({ ...payload, signedIn: false })).toBeGreaterThan(0)
+    expect(resolveStaleTime(activityQuery(null), payload)).toBe(0)
+    expect(
+      resolveStaleTime(activityQuery(null), { ...payload, signedIn: false }),
+    ).toBeGreaterThan(0)
   })
 
   it('never re-reads on window focus', () => {
@@ -105,45 +114,34 @@ describe('activityQuery', () => {
 describe('venueActivityQuery (VEN-1037)', () => {
   const venue = 'did:plc:venue'
 
-  // As StaleTimeFn above, off this query's own option type: the two resolvers
-  // take differently keyed queries, so one stub type cannot stand in for both.
-  type VenueStaleTimeFn = Extract<
-    ReturnType<typeof venueActivityQuery>['staleTime'],
-    (...args: never) => unknown
-  >
-
-  function staleTimeFor(
-    viewerDid: string | null,
-    data: ActivityPayload | undefined,
-  ): number {
-    const { staleTime } = venueActivityQuery(venue, viewerDid)
-    if (typeof staleTime !== 'function') {
-      throw new Error('expected a per-entry resolver')
-    }
-    const resolved = staleTime({
-      state: { data },
-    } as Parameters<VenueStaleTimeFn>[0])
-    if (typeof resolved !== 'number') {
-      throw new Error('expected a numeric staleTime')
-    }
-    return resolved
-  }
-
   it('keys the entry by the account and the viewer', () => {
     // The account because that is what the payload is about; the viewer
     // because the payload still carries their saved stars and signed-in copy
     // — an entry that survived a logout would render the previous viewer's
     // stars on the next one's page.
     const alice = venueActivityQuery(venue, 'did:plc:alice').queryKey
-    expect(alice).toEqual(['venue-activity', venue, 'did:plc:alice'])
+    expect(alice).toEqual(['activity', 'venue', venue, 'did:plc:alice'])
     expect(alice).not.toEqual(venueActivityQuery(venue, 'did:plc:bob').queryKey)
     expect(alice).not.toEqual(
       venueActivityQuery('did:plc:other', 'did:plc:alice').queryKey,
     )
     expect(venueActivityQuery(venue, null).queryKey).toEqual([
-      'venue-activity',
+      'activity',
+      'venue',
       venue,
       '',
+    ])
+  })
+
+  it('sits under the prefix the save/follow invalidation sweeps', () => {
+    // invalidateCuratedFeeds and patchFollowedVenues invalidate by
+    // ACTIVITY_QUERY_PREFIX because activity payloads carry the viewer's
+    // saved stars. A venue-activity key outside that prefix would keep a
+    // pre-toggle star for the rest of its window after a save made from the
+    // event page's own column.
+    const key = venueActivityQuery(venue, 'did:plc:alice').queryKey
+    expect(key.slice(0, ACTIVITY_QUERY_PREFIX.length)).toEqual([
+      ...ACTIVITY_QUERY_PREFIX,
     ])
   })
 
@@ -151,17 +149,18 @@ describe('venueActivityQuery (VEN-1037)', () => {
     // Same keep/drop rule as the main activity entry, for the same reasons:
     // a degraded payload has nothing in the page to retry it, and one that
     // disagrees about who is looking is another viewer's stars.
-    expect(staleTimeFor('did:plc:alice', payload)).toBeGreaterThan(0)
-    expect(staleTimeFor('did:plc:alice', { ...payload, degraded: true })).toBe(
-      0,
-    )
-    expect(staleTimeFor('did:plc:alice', undefined)).toBe(0)
-    expect(staleTimeFor('did:plc:alice', { ...payload, signedIn: false })).toBe(
-      0,
-    )
-    expect(staleTimeFor(null, { ...payload, signedIn: false })).toBeGreaterThan(
-      0,
-    )
+    const signedIn = (data: ActivityPayload | undefined) =>
+      resolveStaleTime(venueActivityQuery(venue, 'did:plc:alice'), data)
+    expect(signedIn(payload)).toBeGreaterThan(0)
+    expect(signedIn({ ...payload, degraded: true })).toBe(0)
+    expect(signedIn(undefined)).toBe(0)
+    expect(signedIn({ ...payload, signedIn: false })).toBe(0)
+    expect(
+      resolveStaleTime(venueActivityQuery(venue, null), {
+        ...payload,
+        signedIn: false,
+      }),
+    ).toBeGreaterThan(0)
   })
 
   it('never re-reads on window focus', () => {

@@ -64,9 +64,21 @@ function worthKeeping(
 // carries the viewer's saved stars and signed-in copy, and an entry that
 // survived a logout would render the previous viewer's stars on the next
 // one's page. Same keep/drop rule as activityQuery, for the same reasons.
+//
+// Under ACTIVITY_QUERY_PREFIX, not a prefix of its own: a save or a follow
+// invalidates every activity payload by that prefix (invalidateCuratedFeeds,
+// patchFollowedVenues — they exist because these payloads carry the viewer's
+// stars), and a key outside it would hold a pre-toggle star for the rest of
+// its window. No collision with activityQuery's own keys: its second segment
+// is a viewer DID or '', never the literal 'venue'.
 export function venueActivityQuery(did: string, viewerDid: string | null) {
   return queryOptions({
-    queryKey: ['venue-activity', did, viewerDid ?? ''] as const,
+    queryKey: [
+      ...ACTIVITY_QUERY_PREFIX,
+      'venue',
+      did,
+      viewerDid ?? '',
+    ] as const,
     queryFn: () => fetchVenueActivity({ data: { did } }),
     staleTime: (query) =>
       worthKeeping(query.state.data, viewerDid) ? ACTIVITY_STALE_TIME : 0,

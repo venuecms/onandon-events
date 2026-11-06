@@ -16,7 +16,51 @@ import {
 } from './feed'
 import { resolveScopedActivity } from './scope'
 import { degradedActivity } from './types'
-import type { ActivityPayload } from './types'
+import type { ActivityNamePriority } from './feed'
+import type { AtprotoSession } from '#/lib/auth/session'
+import type { ActivityEntry, ActivityPayload } from './types'
+
+// The viewer's saved stars, started as early as the caller can and resolved
+// inside the hydration Promise.all below — the walk is the viewer's whole
+// bookmark collection off their PDS, so it must overlap the other reads, not
+// precede them. Decoration: a failing walk must not take the feed down, so
+// it degrades to no stars.
+function savedUrisPromise(session: AtprotoSession | null): Promise<string[]> {
+  return session ? listSavedUris(session).catch(() => []) : Promise.resolve([])
+}
+
+// Hydrate one scoped page of entries into the payload a column renders: the
+// shared tail of every activity read, so a new decoration (post stats were
+// one) lands on all of them at once instead of on whichever copy was edited.
+// Actor identity and post counts are decoration with their own degradation
+// (both appview fetches resolve what they can); they ride alongside the event
+// hydration instead of serializing after it. The priority must be the same
+// value the caller will have built the page around — joinActivity attaches
+// only the names activityActorDids resolved, one value for both.
+async function hydrateActivity(page: {
+  entries: ActivityEntry[]
+  session: AtprotoSession | null
+  savedList: Promise<string[]>
+  priority: ActivityNamePriority
+}): Promise<ActivityPayload> {
+  const { entries, session, savedList, priority } = page
+  const [savedUris, events, actorProfiles, postStats] = await Promise.all([
+    savedList,
+    loadCardEventsByUris(entries.map((e) => e.uri)),
+    fetchActorProfiles(activityActorDids(entries, priority)),
+    fetchPostStats(activityPostUris(entries)),
+  ])
+  return {
+    signedIn: session !== null,
+    items: joinActivity(entries, events, {
+      savedUris: new Set(savedUris),
+      priority,
+      actorProfiles,
+      postStats,
+    }),
+    degraded: false,
+  }
+}
 
 // Standalone activity read for the /activity route. The For You page gets
 // the same payload through fetchForYou, which shares one store read between
@@ -34,48 +78,35 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       await ensureFresh()
       const candidates = await loadSocialActivity()
       const session = await sessionPromise
+      // Started here so the bookmark walk overlaps the scope resolution's
+      // own walks, exactly as before the hydration tail was shared.
+      const savedList = savedUrisPromise(session)
       // Scope resolution is shared with fetchForYou (VEN-869): what people
       // the viewer cares about are doing, network-wide only when signed
       // out. Its venue-follow walk decides what the feed contains, so its
       // failure throws through to the whole-payload degrade below.
-      const [savedList, scoped] = await Promise.all([
-        // Saved stars are decoration; a failing bookmark walk must not
-        // take the activity feed down with it.
-        session ? listSavedUris(session).catch(() => []) : [],
-        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
-      ])
+      const scoped = await resolveScopedActivity(
+        session,
+        candidates,
+        ACTIVITY_LIMIT,
+      )
       // A failed Bluesky follow walk means "friends unknown", and a page
       // missing friend items must say so rather than render as healthy —
       // nothing left to hydrate.
       if (scoped.degraded) {
         return degradedActivity(session !== null)
       }
-      const { entries } = scoped
-      // Actor identity and post counts are decoration with their own
-      // degradation (both appview fetches resolve what they can); they ride
-      // alongside the event hydration instead of serializing after it.
-      // Friends get a card's name slots ahead of strangers (VEN-1017), so
-      // the walk's result is read twice here: once to choose whose profile to
-      // resolve, once to attach them.
+      // Friends get a card's name slots ahead of strangers (VEN-1017).
       const priority = {
         ...(session ? { viewerDid: session.did } : {}),
         friendDids: new Set(scoped.friendDids),
       }
-      const [events, actorProfiles, postStats] = await Promise.all([
-        loadCardEventsByUris(entries.map((e) => e.uri)),
-        fetchActorProfiles(activityActorDids(entries, priority)),
-        fetchPostStats(activityPostUris(entries)),
-      ])
-      return {
-        signedIn: session !== null,
-        items: joinActivity(entries, events, {
-          savedUris: new Set(savedList),
-          priority,
-          actorProfiles,
-          postStats,
-        }),
-        degraded: false,
-      }
+      return await hydrateActivity({
+        entries: scoped.entries,
+        session,
+        savedList,
+        priority,
+      })
     } catch {
       return degradedActivity((await sessionPromise) !== null)
     }
@@ -102,29 +133,15 @@ export const fetchVenueActivity = createServerFn({ method: 'GET' })
         ACTIVITY_LIMIT,
       )
       const session = await sessionPromise
-      // Saved stars are decoration; a failing bookmark walk must not take
-      // the column down with it.
-      const savedList = session
-        ? await listSavedUris(session).catch(() => [])
-        : []
-      // The viewer leads their own cards' name slots; no friendDids, because
-      // nothing here resolved any (that is the Bluesky walk this fn skips).
-      const priority = session ? { viewerDid: session.did } : {}
-      const [events, actorProfiles, postStats] = await Promise.all([
-        loadCardEventsByUris(entries.map((e) => e.uri)),
-        fetchActorProfiles(activityActorDids(entries, priority)),
-        fetchPostStats(activityPostUris(entries)),
-      ])
-      return {
-        signedIn: session !== null,
-        items: joinActivity(entries, events, {
-          savedUris: new Set(savedList),
-          priority,
-          actorProfiles,
-          postStats,
-        }),
-        degraded: false,
-      }
+      return await hydrateActivity({
+        entries,
+        session,
+        savedList: savedUrisPromise(session),
+        // The viewer leads their own cards' name slots; no friendDids,
+        // because nothing here resolved any (that is the Bluesky walk this
+        // fn skips).
+        priority: session ? { viewerDid: session.did } : {},
+      })
     } catch {
       return degradedActivity((await sessionPromise) !== null)
     }

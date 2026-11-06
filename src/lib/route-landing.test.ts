@@ -237,24 +237,35 @@ describe('the landing page', () => {
         'PublicActivityColumn',
       )
       expect(column).toContain('activityQuery(null)')
-      // Gated, not merely deferred: an ungated client fetch would re-pay the
-      // SSR waste on a phone, where CSS never paints the column.
-      expect(column).toContain('shouldFetchActivityColumn(')
-      expect(column).toContain('enabled: wanted')
+      // Through the shared hook (VEN-1037), which owns the gate, its latch
+      // and the three-state read for every self-fetching activity column —
+      // the event page's account column is the other caller, and a column
+      // that re-implemented any of it is exactly the drift the hook exists
+      // to prevent.
+      expect(column).toContain('useActivityColumn({')
       // Where the breakpoint can't be observed, assume it matches: the gate
       // treats a null viewport as "not yet", so a column CSS is painting
-      // would otherwise sit empty for the whole visit.
-      expect(column).toContain('useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)')
+      // would otherwise sit empty for the whole visit. This is the landing
+      // page's own bet — the event page guesses false — so it is asserted
+      // at the call site, not in the hook.
+      expect(column).toContain('whenUnobservable: true')
+      const hook = read('lib', 'activity', 'use-activity-column.ts')
+      // Gated, not merely deferred: an ungated client fetch would re-pay the
+      // SSR waste on a phone, where CSS never paints the column.
+      expect(hook).toContain('shouldFetchActivityColumn(')
+      expect(hook).toContain('enabled: wanted')
+      expect(hook).toContain(
+        'useMediaQuery(ACTIVITY_COLUMN_MEDIA, whenUnobservable)',
+      )
       // Latched, so the gate arms at most once on the viewport: `enabled`
       // going false→true refetches a stale entry, a degraded payload is stale
       // on arrival, and dragging a window across the breakpoint flips it on
       // every crossing — which would re-pay the heaviest read in the app,
       // uncapped.
-      expect(column).toContain('useOnceOnScreen(onScreen)')
-      const latch = component(read('routes', 'index.tsx'), 'useOnceOnScreen')
-      expect(latch).toContain('everOnScreen')
+      expect(hook).toContain('useOnceOnScreen(')
+      expect(hook).toContain('everOnScreen')
       // Null still has to survive it, or the gate reads "not yet" as "no".
-      expect(latch).toContain('onScreen === null ? null :')
+      expect(hook).toContain('onScreen === null ? null :')
     })
 
     it('announces the wait from a region that outlives the text', () => {
@@ -288,7 +299,10 @@ describe('the landing page', () => {
       )
       // And only after a wait, so a return visit inside the 30s staleTime
       // paints from cache without narrating an item count nobody waited for.
-      expect(column).toContain('const waited = useEverTrue(pending)')
+      // The latch lives in the shared hook.
+      expect(read('lib', 'activity', 'use-activity-column.ts')).toContain(
+        'const waited = useEverTrue(pending)',
+      )
       // Above the swapping content, not inside it.
       expect(aside.indexOf('role="status"')).toBeLessThan(
         aside.indexOf('{content}'),
@@ -299,21 +313,17 @@ describe('the landing page', () => {
       // Signed in a rejected round trip rejects the loader and ForYouError
       // owns it. Here there is no loader to reject, and refetchOnWindowFocus
       // is off — so without this the column is silently blank for the visit.
-      const column = component(
-        read('routes', 'index.tsx'),
-        'PublicActivityColumn',
-      )
-      expect(column).toContain('degradedActivity(')
+      // The read lives in the shared hook since VEN-1037.
+      const hook = read('lib', 'activity', 'use-activity-column.ts')
+      expect(hook).toContain('degradedActivity(')
       // Only with nothing to show: query-core keeps the last data through an
       // error and still reports status 'error', so on isError alone a failed
       // *background* re-read would replace a column the viewer is reading.
-      expect(column).toContain('settledEmpty && isError')
+      expect(hook).toContain('settledEmpty && isError')
       // 'idle' rather than !isFetching, which is false for a read query-core
       // has parked at 'paused' — offline, or a retry whose backoff elapsed
       // unfocused — where something is still owed.
-      expect(column).toMatch(
-        /const settledEmpty =[\s\S]*?fetchStatus === 'idle'/,
-      )
+      expect(hook).toMatch(/const settledEmpty =[\s\S]*?fetchStatus === 'idle'/)
     })
 
     it('keeps the column answering while it waits on its own read', () => {
@@ -324,7 +334,8 @@ describe('the landing page', () => {
       // "Meant to have a payload, hasn't got one, hasn't finished trying" —
       // not `isFetching`, which is false for a read query-core has parked at
       // 'paused', and would fall straight through to painting nothing at all.
-      expect(component(source, 'PublicActivityColumn')).toContain(
+      // In the shared hook since VEN-1037.
+      expect(read('lib', 'activity', 'use-activity-column.ts')).toContain(
         'const pending = wanted && data === undefined && !settledEmpty',
       )
       // Rendered by ActivityFeed, not re-built in the column: the header and

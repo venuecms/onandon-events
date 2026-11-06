@@ -47,8 +47,9 @@ export function scopeActivity(
 // one account's events, network-wide. Scoped by the event's publisher and
 // never by the actor — the account posting about someone else's event is
 // activity about *that* event — so this is the viewer-agnostic counterpart
-// of scopeActivity, and the payload it feeds can be cached per account
-// rather than per viewer.
+// of scopeActivity: no follow walk runs for it, whoever is looking. (The
+// payload built *from* it is still per viewer — it carries their saved
+// stars — which is why venueActivityQuery keys on both.)
 export function scopeActivityToAccount(
   entries: ActivityEntry[],
   did: string,

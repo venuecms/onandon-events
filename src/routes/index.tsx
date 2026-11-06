@@ -36,7 +36,6 @@ import { whenSections } from '#/lib/display'
 import { LANDING_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { useHydrated } from '#/lib/use-hydrated'
-import { useMediaQuery } from '#/lib/use-media-query'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import {
   carriesFilterParams,
@@ -52,12 +51,8 @@ import {
 } from '#/lib/curation/queries'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
-import { degradedActivity } from '#/lib/activity/types'
-import {
-  ACTIVITY_COLUMN_MEDIA,
-  activityColumnStatus,
-  shouldFetchActivityColumn,
-} from '#/lib/activity/column'
+import { activityColumnStatus } from '#/lib/activity/column'
+import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
 import { feedEmptyHint, feedScopeNote } from '#/lib/curation/feed'
@@ -422,11 +417,6 @@ function useShownFeed(
   return { feed: shown.current, stale: current === undefined }
 }
 
-// Hoisted so the signed-out rail's prop is the same value on every render
-// of a page that re-renders per query state — an inline `[]` would be a new
-// array each time, and it is a dependency of the rail's suggestion memo.
-const EMPTY_DIDS: readonly string[] = []
-
 // Nothing awaited: the hero is static, and the columns under it fetch their own
 // payloads after mount. This is the whole signed-out document.
 function SignedOutLanding() {
@@ -441,8 +431,9 @@ function SignedOutLanding() {
             first-time visitor is exactly who the suggestions are for. No
             viewer, so nothing to subtract *and* nobody to follow with — the
             rows link to the venues instead of offering a write that would be
-            refused. */}
-        <DiscoveryRail viewerDid={null} followedDids={EMPTY_DIDS} />
+            refused. No followedDids either: the rail's own stable default
+            stands in where there is no feed to take them from. */}
+        <DiscoveryRail viewerDid={null} />
       </div>
     </div>
   )
@@ -543,54 +534,22 @@ function ActivityColumn({
 // outside a typed URL or a resize across the breakpoint, the two regimes
 // never overlap. Keying it `for-you` would be a second entry holding the same
 // bytes for no reason, not a saving lost.
+// The gate/latch/three-state machinery lives in useActivityColumn, shared
+// with the event page's account-scoped column (VEN-1037). What stays here is
+// this page's own bets: `whenUnobservable: true` because a column CSS is
+// painting must not sit empty forever because matchMedia was denied — the
+// cost of guessing wrong is one read for a column the viewer can't see,
+// which is what this page already accepts on the way in; `signedIn: false`
+// because the signed-in column is handed a payload the loader already
+// awaited and never self-fetches, so only the public read can fail here.
 function PublicActivityColumn({ timeZone }: { timeZone: string }) {
   const [closed, setClosed] = useActivityColumnClosed()
-  // `true` where the breakpoint can't be observed at all: a column CSS is
-  // painting must not sit empty forever because matchMedia was denied. See
-  // useMediaQuery — the cost of guessing wrong is one read for a column the
-  // viewer can't see, which is what this page already accepts on the way in.
-  const onScreen = useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)
-  const wanted = shouldFetchActivityColumn(closed, useOnceOnScreen(onScreen))
-  const { data, isError, fetchStatus } = useQuery({
-    ...activityQuery(null),
-    enabled: wanted,
+  const { payload, pending, waited } = useActivityColumn({
+    query: activityQuery(null),
+    closed,
+    whenUnobservable: true,
+    signedIn: false,
   })
-  // Nothing to show and nothing on its way to change that. `fetchStatus`
-  // rather than `isFetching`, because query-core also parks a read at
-  // 'paused' — offline, or a retry whose backoff elapsed while the tab was
-  // unfocused — where isFetching is false and yet something is still owed.
-  // Only 'idle' means the column has been answered as far as it is going to
-  // be.
-  const settledEmpty = wanted && data === undefined && fetchStatus === 'idle'
-  // Meant to have a payload, hasn't got one, and hasn't finished trying. Only
-  // this column can be in that state: the signed-in one is handed a payload
-  // the loader already awaited.
-  const pending = wanted && data === undefined && !settledEmpty
-  // The round trip itself failing, as opposed to the payload's own failures,
-  // which come back as `degraded`. Signed in that rejects the route loader and
-  // ForYouError owns it; here there is no loader to reject, and the column is
-  // secondary to a hero that rendered fine — so it degrades in place rather
-  // than replacing the landing page. Same panel either way.
-  //
-  // Only when there is nothing to show, though. query-core keeps the last data
-  // through an error and still reports `status: 'error'`, so on `isError`
-  // alone a failed background re-read — refetchOnReconnect is on — would
-  // replace a column the viewer is reading with "couldn't be loaded". With
-  // data in hand the stale answer is the better one, and the next successful
-  // read repairs it silently. (`settledEmpty` is not guarding the retry case:
-  // a dataless entry's error is cleared the moment the next attempt starts, so
-  // isError is already false there.)
-  //
-  // One local, read by both the column and its announcement: passing the raw
-  // `data` to the latter instead left the failure case announcing nothing,
-  // since the degrade this builds is the only place the failure is a payload.
-  const payload = settledEmpty && isError ? degradedActivity(false) : data
-  // Only a column that was actually waited on has something to announce: a
-  // return visit inside activityQuery's 30s window paints from cache with
-  // `pending` never true, and reporting an item count nobody waited for is the
-  // idle-page noise this is meant to avoid. Latched rather than momentary, so
-  // the outcome still lands after the wait it followed.
-  const waited = useEverTrue(pending)
   return (
     <ActivityAside
       payload={payload}
@@ -601,34 +560,6 @@ function PublicActivityColumn({ timeZone }: { timeZone: string }) {
       onClosedChange={setClosed}
     />
   )
-}
-
-// Latches on: once the column has been on screen, narrowing the window again
-// must not re-arm the fetch gate above. `enabled` going false→true refetches a
-// stale entry, and a degraded payload is stale on arrival (activityQuery's
-// staleTime is 0 for the answers it refuses to keep) — so without this,
-// dragging a window back and forth across 1024px re-pays the heaviest read in
-// the app on every crossing, uncapped. The same reason refetchOnWindowFocus is
-// off there.
-//
-// Only the viewport is latched. The closed preference re-arms the gate on
-// purpose: reopening a column the viewer collapsed is exactly when to go and
-// get one.
-function useOnceOnScreen(onScreen: boolean | null): boolean | null {
-  const everOnScreen = useEverTrue(onScreen === true)
-  // Still null before the effect has run, so the gate keeps reading it as
-  // "not yet" rather than "no".
-  return onScreen === null ? null : onScreen || everOnScreen
-}
-
-// Monotonic: true from the first render in which its argument was. Written
-// during render rather than in an effect because the value it latches is
-// consumed in the same render — and it is idempotent, so a double render
-// under StrictMode reaches the same answer.
-function useEverTrue(value: boolean): boolean {
-  const ever = useRef(false)
-  if (value) ever.current = true
-  return ever.current
 }
 
 function ActivityAside({

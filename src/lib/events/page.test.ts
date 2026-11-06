@@ -164,24 +164,41 @@ describe('normalizePageRequest', () => {
 })
 
 describe('moreEventsFrom (VEN-1037)', () => {
+  const did = 'did:plc:a'
   const events = [
-    { uri: 'at://did:plc:a/e/1' },
-    { uri: 'at://did:plc:a/e/2' },
-    { uri: 'at://did:plc:a/e/2' },
-    { uri: 'at://did:plc:a/e/3' },
+    { did, rkey: '1' },
+    { did, rkey: '2' },
+    { did, rkey: '2' },
+    { did, rkey: '3' },
   ]
 
   it('drops the event the page is about, dedupes, and caps the list', () => {
-    expect(moreEventsFrom(events, 'at://did:plc:a/e/2', 4)).toEqual([
-      { uri: 'at://did:plc:a/e/1' },
-      { uri: 'at://did:plc:a/e/3' },
+    expect(moreEventsFrom(events, { did, rkey: '2' }, 4)).toEqual([
+      { did, rkey: '1' },
+      { did, rkey: '3' },
     ])
-    expect(moreEventsFrom(events, 'at://did:plc:a/e/2', 1)).toEqual([
-      { uri: 'at://did:plc:a/e/1' },
+    expect(moreEventsFrom(events, { did, rkey: '2' }, 1)).toEqual([
+      { did, rkey: '1' },
     ])
   })
 
+  it('matches collection-blind, so a twin of the current event cannot lead the strip', () => {
+    // The store can hold one record under two collection variants with the
+    // same (did, rkey) — different uris. A uri comparison would keep the
+    // current event's twin in a strip of "other" events.
+    const twins = [
+      { did, rkey: 'x', uri: `at://${did}/community.lexicon.calendar.event/x` },
+      {
+        did,
+        rkey: 'x',
+        uri: `at://${did}/events.smokesignal.calendar.event/x`,
+      },
+      { did, rkey: 'y', uri: `at://${did}/community.lexicon.calendar.event/y` },
+    ]
+    expect(moreEventsFrom(twins, { did, rkey: 'x' }, 4)).toEqual([twins[2]])
+  })
+
   it('is empty when the account has nothing else', () => {
-    expect(moreEventsFrom([events[0]], 'at://did:plc:a/e/1', 4)).toEqual([])
+    expect(moreEventsFrom([events[0]], { did, rkey: '1' }, 4)).toEqual([])
   })
 })

@@ -42,6 +42,13 @@ import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
 const NO_DIDS: ReadonlySet<string> = new Set()
 
+// The default for surfaces with no feed in hand (the signed-out landing, the
+// event page): module-level because the prop feeds the suggestion memo below,
+// and an inline `[]` would be a new array each render. Here rather than a
+// copy per route, since the stability requirement is this component's own
+// memoisation detail.
+const NO_FOLLOWS: readonly string[] = []
+
 // The cloud as the personal feed drives it: that feed's own tags, selecting
 // filters on the page the rail is beside.
 export type RailTopics = {
@@ -63,14 +70,15 @@ export function DiscoveryRail({
   // a card's pill is not offered here a moment later. The payload carries
   // its own copy too, and the two are unioned rather than one chosen: that
   // one is the account's state at fetch time, this one is the tab's state
-  // now, and neither is a superset of the other.
-  followedDids,
+  // now, and neither is a superset of the other. Absent on surfaces with no
+  // feed, where the payload's copy is all there is.
+  followedDids = NO_FOLLOWS,
   // Absent signed out, where there is no feed to take tags from or to filter:
   // the cloud is then the index's top tags, linking on to All Events.
   topics,
 }: {
   viewerDid: string | null
-  followedDids: readonly string[]
+  followedDids?: readonly string[]
   topics?: RailTopics
 }) {
   const queryClient = useQueryClient()

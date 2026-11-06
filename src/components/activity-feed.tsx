@@ -1,17 +1,18 @@
 import { Link } from '@tanstack/react-router'
-import { XIcon } from 'lucide-react'
+import { EllipsisIcon, XIcon } from 'lucide-react'
 import { EventWhen } from '#/components/event-chrome'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { SocialActions } from '#/components/social-actions'
-import { activityPhrase, cardAvatar } from '#/lib/activity/display'
+import { cardFaces, cardPhrase } from '#/lib/activity/display'
 import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
 import { COLUMN_TITLE } from '#/lib/layout'
+import { cn } from '#/lib/utils'
 import type { ActivityItem } from '#/lib/activity/types'
 
 // Activity Feed (desktop For You side column + mobile Activity tab): what
 // people are doing — RSVP going/interested, and posts (invites) quoting an
-// event — as "<who> is going to:" cards over the event they mean, with a social
+// event — as cards with the event, a face pile and "44 going…", and a social
 // action row. One card per event since VEN-1017: everyone going to or
 // interested in it is named on that one card, where a card each repeated the
 // same event down the column. Event-record news (added/updated/cancelled)
@@ -106,36 +107,20 @@ function ActivityFeedItem({
   signedIn: boolean
   timeZone: string
 }) {
-  const avatar = cardAvatar(item.lines)
   return (
     <li className="relative isolate flex flex-col gap-4 rounded-[2px] bg-foreground/5 p-4">
       <div
         aria-hidden
         className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-30"
       />
+      <ActivityEventRef item={item} timeZone={timeZone} />
       <div className="flex items-center gap-3">
-        {/* Decorative: the phrase beside it says who this is. */}
-        <Avatar className="size-8 shrink-0">
-          <AvatarImage
-            src={avatar.url}
-            alt=""
-            loading="lazy"
-            className="object-cover"
-          />
-          <AvatarFallback aria-hidden className="text-sm font-bold">
-            {avatar.initial}
-          </AvatarFallback>
-        </Avatar>
-        <div className="flex min-w-0 flex-1 flex-col gap-1 font-display font-bold">
-          {/* One line per kind on the card: everyone going, then everyone
-              interested (VEN-1017). Each carries display names or handles, so
-              it is user text too. */}
-          {item.lines.map((line, i) => (
-            <p key={line.kind} className="wrap-anywhere">
-              {activityPhrase(line, i === item.lines.length - 1)}
-            </p>
-          ))}
-        </div>
+        <FacePile lines={item.lines} />
+        {/* Carries a display name or handle on a one-person card, so it is
+            user text too. */}
+        <p className="min-w-0 flex-1 font-display font-bold wrap-anywhere">
+          {cardPhrase(item.lines)}
+        </p>
       </div>
       {/* Someone's own words, so a pasted URL is one unbreakable token — and
           this column is 340px on a desktop, narrower than the phone viewport
@@ -145,7 +130,6 @@ function ActivityFeedItem({
           {item.entry.text}
         </p>
       ) : null}
-      <ActivityEventRef item={item} timeZone={timeZone} />
       <SocialActions
         did={item.event.did}
         rkey={item.event.rkey}
@@ -157,7 +141,48 @@ function ActivityFeedItem({
   )
 }
 
-// The event a card's phrase points at: date caps line, bold title, venue line.
+const FACE_OUTLINE = 'size-8 shrink-0 border border-paper'
+
+// Overlapping faces, the first on top, then an ellipsis circle if the card has
+// more people than faces. The count beside the pile says how many, so the
+// circle is hidden from readers. A face is labelled rather than decorative,
+// since a card with several people no longer prints their names.
+function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
+  const { faces, more } = cardFaces(lines)
+  return (
+    <div className="isolate flex shrink-0 items-center *:not-first:-ml-2">
+      {faces.map((face, i) => (
+        <Avatar
+          key={face.did}
+          role="img"
+          aria-label={face.name}
+          title={face.name}
+          className={cn(FACE_OUTLINE, i === 0 ? 'z-3' : 'z-2')}
+        >
+          <AvatarImage
+            src={face.url}
+            alt=""
+            loading="lazy"
+            className="object-cover"
+          />
+          <AvatarFallback aria-hidden className="text-sm font-bold">
+            {face.initial}
+          </AvatarFallback>
+        </Avatar>
+      ))}
+      {more ? (
+        <div
+          aria-hidden
+          className="relative z-1 flex size-8 shrink-0 items-center justify-center rounded-full border border-card bg-linear-to-r from-paper to-[rgba(153,153,153,0)]"
+        >
+          <EllipsisIcon className="size-4" />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// The event a card is about: date caps line, bold title, venue line.
 function ActivityEventRef({
   item,
   timeZone,

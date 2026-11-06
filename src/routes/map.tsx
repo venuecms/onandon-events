@@ -121,6 +121,7 @@ function MapPage() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
+  const [typing, setTyping] = useState(false)
   // Non-suspense, deliberately: see above, and a background refetch failure
   // leaves the pins already on screen instead of unmounting the map.
   //
@@ -216,9 +217,13 @@ function MapPage() {
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-1 pt-2">
         <h1 className="font-display text-3xl font-bold tracking-tight">Map</h1>
-        <Suspense fallback={<TextLinesSkeleton widths={COUNT_LINES} />}>
-          <MapCounts viewerDid={viewerDid} search={search} />
-        </Suspense>
+        {typing ? (
+          <TextLinesSkeleton widths={COUNT_LINES} />
+        ) : (
+          <Suspense fallback={<TextLinesSkeleton widths={COUNT_LINES} />}>
+            <MapCounts viewerDid={viewerDid} search={search} />
+          </Suspense>
+        )}
       </section>
 
       <EventFilters
@@ -226,6 +231,7 @@ function MapPage() {
         facets={facetsState(barData?.total)}
         onApply={apply}
         onClear={clear}
+        onTypingChange={setTyping}
       />
 
       {/* Sized against the viewport rather than a fixed height: the heading

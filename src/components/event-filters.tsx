@@ -75,6 +75,7 @@ export function EventFilters({
   feedOptions,
   onApply,
   onClear,
+  onTypingChange,
 }: {
   search: Filters
   // Whether to offer the facet pickers at all, and whether that is settled
@@ -85,6 +86,10 @@ export function EventFilters({
   feedOptions?: { tag: string[]; artist: string[] }
   onApply: (patch: Partial<Filters>) => void
   onClear: () => void
+  // True from the keystroke that makes the box differ from the URL until the
+  // URL catches up. The debounce below would otherwise leave the results looking
+  // settled for its whole 300ms, so the route hides them from this instead.
+  onTypingChange?: (typing: boolean) => void
 }) {
   const [query, setQuery] = useState(search.q ?? '')
 
@@ -133,6 +138,10 @@ export function EventFilters({
     }
   }, [search.q])
 
+  useEffect(() => {
+    if (cleanParam(query) === search.q) onTypingChange?.(false)
+  }, [query, search.q, onTypingChange])
+
   function clearGeo() {
     onApply({
       lat: undefined,
@@ -158,7 +167,10 @@ export function EventFilters({
           />
           <Input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              onTypingChange?.(cleanParam(e.target.value) !== search.q)
+            }}
             placeholder="Search events, artists, places…"
             className="border-transparent bg-secondary pl-9"
             name="q"

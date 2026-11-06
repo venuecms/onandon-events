@@ -157,7 +157,9 @@ describe('eventStatusNote', () => {
 describe('tagChipClass', () => {
   it('gives every tag the same white chip', () => {
     for (const tag of ['Concert', 'Free Jazz', 'Techno']) {
-      expect(tagChipClass(tag)).toBe('bg-white text-foreground')
+      expect(tagChipClass(tag)).toBe(
+        'bg-paper text-foreground inset-ring inset-ring-border',
+      )
     }
   })
 })

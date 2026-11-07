@@ -276,6 +276,41 @@ describe('eventCoverCandidates', () => {
     expect(covers).toEqual([])
   })
 
+  it('routes venuecms media urls through this origin', () => {
+    // app.venuecms.com sends `cross-origin-resource-policy: same-origin` on
+    // these, so loading them from here is what VEN-1051 fixed. Every artist
+    // image in the index is one of them.
+    const covers = eventCoverCandidates(
+      event({
+        artists: [
+          {
+            name: 'Oasen',
+            order: 0,
+            image:
+              'https://app.venuecms.com/api/v2/media/cdn/inkonst-u2g/cmw0itdj40001l307ks4vb7p8',
+          },
+        ],
+      }),
+      'feed_fullsize',
+    )
+    expect(covers).toEqual([
+      {
+        url: '/api/v2/media/cdn/inkonst-u2g/cmw0itdj40001l307ks4vb7p8',
+        alt: '',
+      },
+    ])
+  })
+
+  it('leaves artist images hosted anywhere else absolute', () => {
+    const covers = eventCoverCandidates(
+      event({
+        artists: [{ name: 'A', order: 0, image: 'https://img.example/a.jpg' }],
+      }),
+      'feed_fullsize',
+    )
+    expect(covers).toEqual([{ url: 'https://img.example/a.jpg', alt: '' }])
+  })
+
   it('resolves venuecms site-relative artist images against the media host', () => {
     const covers = eventCoverCandidates(
       event({

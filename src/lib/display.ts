@@ -1,3 +1,4 @@
+import { proxiedMediaHref } from '#/lib/media/url'
 import { isDid, safeHref } from '#/lib/url'
 import type { CardEvent, EventLocation } from '#/lib/events/types'
 
@@ -525,8 +526,13 @@ const VENUECMS_MEDIA_PATH =
   /^sites\/[A-Za-z0-9_-]+\/media(?:\/(?!\.+(?:\/|$))[A-Za-z0-9._-]+)+$/
 
 function artistImageUrl(image: string | undefined): string | undefined {
+  // An absolute URL is published as-is, and in practice every one of them
+  // points at app.venuecms.com/api/v2/media/, whose responses a browser will
+  // not paint cross-origin. proxiedMediaHref swaps those for the same path on
+  // this origin, where the proxy route serves them; anything else is left
+  // exactly as published (see lib/media/url.ts).
   const direct = safeHref(image)
-  if (direct) return direct
+  if (direct) return proxiedMediaHref(direct)
   if (!image || !VENUECMS_MEDIA_PATH.test(image)) return undefined
   return `https://www.venuecms.com/media/${image}`
 }

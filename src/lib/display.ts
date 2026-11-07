@@ -523,6 +523,68 @@ export function coverCanCap(cover: EventCover | undefined): boolean {
   return cover.height / cover.width >= FLATTEST_CAPPING_COVER
 }
 
+/**
+ * What a capped description's own geometry says about the clip: whether it
+ * is hiding anything, or null where there is no clip in effect to have a
+ * verdict about (VEN-1046).
+ *
+ * That null is the whole reason this is a decision and not a comparison.
+ * Every class applying the cap is `lg:`-prefixed, so below that breakpoint
+ * the box clips nothing and `scrollHeight === clientHeight` means "no clip",
+ * not "the prose fits" — reported as a verdict it would latch the route's
+ * one-way `fits` and switch the cap off for the rest of the page: load a
+ * phone-width window, widen it past lg, and the description would never be
+ * capped again. Asked of the box's own computed overflow rather than through
+ * a matchMedia, so there is no second copy of `lg` to fall out of step with
+ * the classes that are the actual condition.
+ */
+export function clipVerdict(box: {
+  overflowY: string
+  scrollHeight: number
+  clientHeight: number
+}): boolean | null {
+  if (box.overflowY !== 'hidden') return null
+  // A pixel of slack, because a fractional line height rounds the scroll
+  // height up past the client height in a box that is hiding nothing.
+  return box.scrollHeight > box.clientHeight + 1
+}
+
+/**
+ * Whether a clip verdict can be the cap's last word (VEN-1046).
+ *
+ * The route's `fits` is one-way per event, so "the prose fits" is final by
+ * construction: measure it against a fallback face and switch the cap off,
+ * and the webfont swapping in under `font-display: swap` can only make the
+ * prose taller — with the cap off there is nothing left observing it to
+ * notice. So that direction waits for the real face. "It overflows" costs
+ * nothing to report early: it leaves `fits` exactly where it already was,
+ * and a swap can only be re-measured while the cap is still on.
+ */
+export function clipVerdictIsFinal(
+  verdict: boolean,
+  fontsReady: boolean,
+): boolean {
+  return verdict || fontsReady
+}
+
+/**
+ * Pull a clipped description back to its top, answering whether it had been
+ * scrolled away from it (VEN-1046).
+ *
+ * `overflow: hidden` is still a scrollport to the UA: tab to a markdown link
+ * below the cut and the box scrolls down to it, and because a reader cannot
+ * scroll a hidden box back by hand, the top of the description is then gone
+ * for good — with "Read more" still sitting there offering to reveal it. A
+ * non-zero scrollTop is the whole signal, since focus on anything still
+ * visible scrolls nothing, and the answer is the caller's cue to expand:
+ * fully open is where the focused link wanted to be.
+ */
+export function recoverClippedScroll(box: { scrollTop: number }): boolean {
+  if (box.scrollTop === 0) return false
+  box.scrollTop = 0
+  return true
+}
+
 // venuecms extras sidecars store artist images as site-relative media paths
 // ("sites/<siteId>/media/<file>"), not URLs. venuecms serves every site's
 // media at www.venuecms.com/media/<path> (immutable CDN responses), so those

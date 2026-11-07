@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Markdown } from '#/components/markdown'
-import { MUTED_LINK_CLASS } from '#/lib/display'
+import {
+  MUTED_LINK_CLASS,
+  clipVerdict,
+  clipVerdictIsFinal,
+  recoverClippedScroll,
+} from '#/lib/display'
 import { cn } from '#/lib/utils'
 import type { MdLinkFacet } from '#/lib/markdown'
 
@@ -61,38 +66,35 @@ export function EventDescription({
   // the DOM, and it asks about this box rather than anything about the
   // image.
   //
-  // Two elements observed, because the answer moves for two unrelated
-  // reasons. The box itself changes with the column's width and with the
-  // cover's height sizing the row. Its content changes height without the
-  // box moving at all — the prose is pinned by the absolute parent, so a
-  // webfont swapping in under `font-display: swap` reflows the text inside
-  // a box of exactly the same size, and "fits" can become "overflows" with
-  // no resize of the observed box to notice it.
+  // Two elements observed and a font promise awaited, because the answer
+  // moves for unrelated reasons. The box itself changes with the column's
+  // width and with the cover's height sizing the row. Its content changes
+  // height without the box moving at all, because the prose is pinned by the
+  // absolute parent. And the webfont swapping in under `font-display: swap`
+  // reflows that content inside a box of exactly the same size, which a
+  // resize observer on either element can miss entirely — so that one is
+  // waited on by name, and until it lands no measurement may switch the cap
+  // off (clipVerdictIsFinal).
   useEffect(() => {
     const prose = proseRef.current
     if (!clipped || !prose) {
       setOverflowing(null)
       return
     }
+    // Whether the face the reader will actually get is the one being
+    // measured. Only the verdict that latches the cap off waits for it —
+    // see clipVerdictIsFinal.
+    let fontsReady = false
     const measure = () => {
-      // Is the clip in effect at this width? Every class that applies it is
-      // `lg:`-prefixed, and in the stacked flow below that the box is not
-      // clipping anything — so `scrollHeight === clientHeight` there means
-      // "no clip", not "the prose fits". Reported as a verdict it would
-      // latch the route's one-way `fits` and switch the cap off for the
-      // rest of the page: load a phone-width window, widen it past lg, and
-      // the description would never be capped again.
-      //
-      // Asked of the box itself rather than through a matchMedia on the
-      // breakpoint, so there is no second copy of `lg` here to fall out of
-      // step with the classes that are the actual condition.
-      if (getComputedStyle(prose).overflowY !== 'hidden') {
-        setOverflowing(null)
-        return
+      const verdict = clipVerdict({
+        overflowY: getComputedStyle(prose).overflowY,
+        scrollHeight: prose.scrollHeight,
+        clientHeight: prose.clientHeight,
+      })
+      setOverflowing(verdict)
+      if (verdict !== null && clipVerdictIsFinal(verdict, fontsReady)) {
+        onMeasured(verdict)
       }
-      const over = prose.scrollHeight > prose.clientHeight + 1
-      setOverflowing(over)
-      onMeasured(over)
     }
     measure()
     // No feedback loop, though the button this toggles is a flex sibling
@@ -103,8 +105,31 @@ export function EventDescription({
     const observer = new ResizeObserver(measure)
     observer.observe(prose)
     if (prose.firstElementChild) observer.observe(prose.firstElementChild)
-    return () => observer.disconnect()
+    // And once more when the real faces are in, which the observers above
+    // cannot be relied on to notice: the swap reflows the prose inside a box
+    // the absolute parent holds at exactly the same size, and a face that
+    // happens to reflow to the same content height resizes neither element.
+    let live = true
+    void document.fonts.ready.then(() => {
+      if (!live) return
+      fontsReady = true
+      measure()
+    })
+    return () => {
+      live = false
+      observer.disconnect()
+    }
   }, [clipped, onMeasured])
+
+  // Focus reaching a link below the cut scrolls the clipped box away from
+  // its own top, which a reader cannot undo — recoverClippedScroll puts it
+  // back, and expanding is what makes the focused link visible. Bound on the
+  // box itself rather than on the links inside it, which are Markdown's to
+  // render.
+  const onFocusInside = () => {
+    const prose = proseRef.current
+    if (prose && recoverClippedScroll(prose)) onExpand()
+  }
 
   // Markdown renders no container for whitespace-only prose, so a caller
   // can lay it out with a gap and not get an empty row — these wrappers
@@ -117,6 +142,7 @@ export function EventDescription({
     >
       <div
         ref={proseRef}
+        onFocus={clipped ? onFocusInside : undefined}
         className={cn(
           // `min-h-0` because a flex item's floor is its content, which for
           // a long description is the whole of it — without this the box

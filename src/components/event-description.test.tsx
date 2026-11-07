@@ -1,6 +1,10 @@
+import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { SRC, classNameOf, eachNode, parse } from '#/test/source-scan'
 import { EventDescription } from './event-description'
+import type { Element } from '#/test/source-scan'
 
 // Rendered statically, like the skeletons: the cap is CSS now (VEN-1046), so
 // the server-rendered markup is the whole mechanism rather than a guess the
@@ -8,6 +12,24 @@ import { EventDescription } from './event-description'
 // the first paint and that it is scoped to the two-column breakpoint. The one
 // thing left behind a browser is whether the clip hides anything, which is
 // what decides the Read more, and ResizeObserver only exists in one.
+
+const SOURCE = parse(join(SRC, 'components', 'event-description.tsx'))
+
+function elementsOf(source: ts.SourceFile): Element[] {
+  const out: Element[] = []
+  eachNode(source, (node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      out.push(node)
+    }
+  })
+  return out
+}
+
+function attributeNames(element: Element): string[] {
+  return element.attributes.properties
+    .filter(ts.isJsxAttribute)
+    .map((attribute) => attribute.name.getText())
+}
 
 describe('EventDescription', () => {
   it('ships the truncation cue with the clip, not behind a measurement', () => {
@@ -113,6 +135,20 @@ describe('EventDescription', () => {
       )
       expect(html).not.toContain('Read more')
     }
+  })
+
+  it('guards the clipped box against focus scrolling it away', () => {
+    // The recovery itself is recoverClippedScroll, tested in display.test.ts
+    // over a plain box. What no server render can show is whether this
+    // component asks for it, because React serializes no handlers — so this
+    // one is read off the source through the parser, like the route's back
+    // link (see #/test/source-scan). The clipping box is the one that needs
+    // the guard: it is the scrollport focus can scroll away.
+    const clipping = elementsOf(SOURCE).filter((element) =>
+      (classNameOf(element)?.getText() ?? '').includes('lg:overflow-hidden'),
+    )
+    expect(clipping).toHaveLength(1)
+    expect(attributeNames(clipping[0])).toContain('onFocus')
   })
 
   it('renders nothing at all for whitespace-only prose', () => {

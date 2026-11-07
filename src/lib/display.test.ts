@@ -3,6 +3,8 @@ import {
   AGENDA_UNDATED,
   agendaDays,
   agendaUpcomingFirst,
+  clipVerdict,
+  clipVerdictIsFinal,
   coverCanCap,
   dayKey,
   eventCoverCandidates,
@@ -18,6 +20,7 @@ import {
   groupByWhen,
   whenSections,
   locationLabel,
+  recoverClippedScroll,
   tagChipClass,
   venueAccentClass,
   venueLine,
@@ -719,5 +722,92 @@ describe('coverCanCap', () => {
     // artist art, and `covers.at(i)` runs off the end once every candidate
     // has failed to load.
     expect(coverCanCap(undefined)).toBe(false)
+  })
+})
+
+describe('clipVerdict', () => {
+  // What the capped prose box's geometry says about its own clip
+  // (VEN-1046) — the one thing on this page still read from the DOM, and
+  // what decides whether there is a "Read more" to offer.
+  const clipping = { overflowY: 'hidden' }
+
+  it('reads an overflow off the box it is given', () => {
+    expect(
+      clipVerdict({ ...clipping, scrollHeight: 900, clientHeight: 400 }),
+    ).toBe(true)
+  })
+
+  it('allows a pixel of slack before calling it an overflow', () => {
+    // A fractional line height rounds the scroll height up past the client
+    // height in a box that is hiding nothing, which would put a Read more
+    // on prose with nothing more to read.
+    expect(
+      clipVerdict({ ...clipping, scrollHeight: 401, clientHeight: 400 }),
+    ).toBe(false)
+    expect(
+      clipVerdict({ ...clipping, scrollHeight: 402, clientHeight: 400 }),
+    ).toBe(true)
+  })
+
+  it('declines to answer where no clip is in effect', () => {
+    // Below lg the cover is above the prose and every capping class opts
+    // out, so the heights match because nothing is clipping — not because
+    // the prose fits. Answered `false` it would latch the route's one-way
+    // `fits`: load a phone-width window, widen it past lg, and the
+    // description would never be capped again.
+    expect(
+      clipVerdict({
+        overflowY: 'visible',
+        scrollHeight: 900,
+        clientHeight: 900,
+      }),
+    ).toBe(null)
+    expect(
+      clipVerdict({ overflowY: 'auto', scrollHeight: 900, clientHeight: 400 }),
+    ).toBe(null)
+  })
+})
+
+describe('clipVerdictIsFinal', () => {
+  // Which verdicts may latch the cap off (VEN-1046). `fits` is one-way per
+  // event, so the direction that switches the cap off has to be measured
+  // against the face the reader will actually get.
+  it('holds back a "it fits" measured against a fallback face', () => {
+    // Cold cache, a description just inside the cover's height: measured in
+    // the fallback it fits, the cap comes off, the webfont swaps in under
+    // `font-display: swap` and the prose outgrows the cover — with nothing
+    // still observing it to cap it again.
+    expect(clipVerdictIsFinal(false, false)).toBe(false)
+    expect(clipVerdictIsFinal(false, true)).toBe(true)
+  })
+
+  it('reports an overflow straight away, fonts or no fonts', () => {
+    // It latches nothing — `fits` stays where it already was — and the cap
+    // staying on is what keeps the box under observation for the swap.
+    expect(clipVerdictIsFinal(true, false)).toBe(true)
+    expect(clipVerdictIsFinal(true, true)).toBe(true)
+  })
+})
+
+describe('recoverClippedScroll', () => {
+  // A clipped description is `overflow: hidden`, which to the UA is still a
+  // scrollport (VEN-1046): tabbing to a markdown link below the cut scrolls
+  // the box down to it, and a reader has no way to scroll a hidden box back.
+
+  it('pulls a scrolled-away box back to its top and says so', () => {
+    // Said so, because the caller's answer to it is to expand: the top of
+    // the prose is restored, and the link focus went to is on screen.
+    const box = { scrollTop: 120 }
+    expect(recoverClippedScroll(box)).toBe(true)
+    expect(box.scrollTop).toBe(0)
+  })
+
+  it('leaves a box that never moved alone', () => {
+    // Focus on a link in the visible part of the description scrolls
+    // nothing, and expanding on it would be opening prose the reader has
+    // not asked to see in full.
+    const box = { scrollTop: 0 }
+    expect(recoverClippedScroll(box)).toBe(false)
+    expect(box.scrollTop).toBe(0)
   })
 })

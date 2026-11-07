@@ -12,9 +12,12 @@ import {
 } from '#/components/ui/select'
 import {
   effectiveRadiusKm,
+  geoClearPatch,
   hasFilterParams,
+  hasLocationParams,
   toggleTag,
 } from '#/lib/events/filter'
+import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
 import type { FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
@@ -143,12 +146,12 @@ export function EventFilters({
   }, [query, search.q, onTypingChange])
 
   function clearGeo() {
-    onApply({
-      lat: undefined,
-      lng: undefined,
-      radius: undefined,
-      city: undefined,
-    })
+    // An explicit location clear is a selection of its own (VEN-1047):
+    // stored as Anywhere, or the restore (the routes' beforeLoad, the
+    // header's landing effect) would bounce the persisted city straight
+    // back onto the URL this just cleaned.
+    saveLocationSelection({ kind: 'anywhere' })
+    onApply(geoClearPatch())
   }
 
   return (
@@ -251,6 +254,15 @@ export function EventFilters({
               // dropping.
               setQuery('')
               lastAppliedQ.current = undefined
+              // Clear drops the geo params with everything else, so when the
+              // URL carried any location — a full pair, a bare city, a
+              // half-specified coordinate — this is also a location clear,
+              // same rule as clearGeo. Without one there is nothing being
+              // cleared, and a stored city must survive an unrelated filter
+              // reset.
+              if (hasLocationParams(search)) {
+                saveLocationSelection({ kind: 'anywhere' })
+              }
               onClear()
             }}
           >

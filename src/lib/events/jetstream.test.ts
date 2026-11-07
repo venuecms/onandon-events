@@ -621,6 +621,10 @@ describe('ensureFresh (VEN-835)', () => {
         setMetaFn,
         backfillFn,
         nowMs: NOW,
+        // One memo per deps() call, through the same seam as the other
+        // effects: the default is per-process module state, and inheriting
+        // another test's verdict would make the suite order-dependent.
+        memo: { freshUntilMs: 0 },
         ...overrides,
       },
     }
@@ -631,6 +635,85 @@ describe('ensureFresh (VEN-835)', () => {
     await ensureFresh(d.base)
     expect(d.setMetaFn).not.toHaveBeenCalled()
     expect(d.backfillFn).not.toHaveBeenCalled()
+  })
+
+  it('memoizes a fresh verdict for the rest of the proved window', async () => {
+    // VEN-1047: the stamp read led every SSR read path serially; within the
+    // window one read proved, re-reading can only answer fresh again.
+    const getMetaFn = vi.fn(async () => String(NOW - 1_000))
+    const d = deps({ getMetaFn })
+    await ensureFresh(d.base)
+    await ensureFresh(d.base)
+    await ensureFresh({ ...d.base, nowMs: NOW + 30_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(1)
+    // Past what the stamp proved (stamped NOW-1s, 60s window), the verdict
+    // expires and the stamp is read again.
+    await ensureFresh({ ...d.base, nowMs: NOW + 60_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not memoize a failed stamp read', async () => {
+    // A throwing read reports to its own caller (below) and must not plant
+    // a verdict; the next caller re-asks the store.
+    const getMetaFn = vi.fn(async (): Promise<string | null> => {
+      throw new Error('store down')
+    })
+    const d = deps({ getMetaFn })
+    await expect(ensureFresh(d.base)).rejects.toThrow('store down')
+    await expect(ensureFresh(d.base)).rejects.toThrow('store down')
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('a stale verdict is not memoized while the store stays warm', async () => {
+    // Warm-but-stale returns without stamping (the cron owns that sweep), so
+    // nothing is proved and every call keeps consulting the store — the
+    // behavior VEN-835 pinned, unchanged by the memo.
+    const getMetaFn = vi.fn(async () => null)
+    const d = deps({ getMetaFn, countEventsFn: async () => 5 })
+    await ensureFresh(d.base)
+    await ensureFresh(d.base)
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('the cold sweep stamp memoizes like a read-back of itself', async () => {
+    // The stamp written before the sweep is the rate limit on re-paying the
+    // budget; the memo mirrors it so the next render in this process skips
+    // straight past the read.
+    const getMetaFn = vi.fn(async () => null)
+    const d = deps({ getMetaFn })
+    await ensureFresh(d.base)
+    expect(d.backfillFn).toHaveBeenCalledTimes(1)
+    await ensureFresh(d.base)
+    expect(getMetaFn).toHaveBeenCalledTimes(1)
+    expect(d.backfillFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed stamp write does not memoize — the next render retries', async () => {
+    // The stamp is the cross-instance rate limit; when it never landed,
+    // other instances will re-enter the cold path, and this process must not
+    // be the one place that stops re-reading. The re-read is also what makes
+    // a failed-and-abandoned sweep recoverable on a single instance.
+    const getMetaFn = vi.fn(async () => null)
+    const d = deps({ getMetaFn })
+    d.setMetaFn.mockImplementation(async () => {
+      throw new Error('store down')
+    })
+    await ensureFresh(d.base)
+    await ensureFresh(d.base)
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('clamps a clock-skewed stamp so the memo window stays bounded', async () => {
+    // A stamp from a machine ahead of this one must not extend the memoized
+    // window by the skew: the verdict holds for at most REFRESH_MS from the
+    // local clock.
+    const getMetaFn = vi.fn(async () => String(NOW + 50_000))
+    const d = deps({ getMetaFn })
+    await ensureFresh(d.base)
+    await ensureFresh({ ...d.base, nowMs: NOW + 59_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(1)
+    await ensureFresh({ ...d.base, nowMs: NOW + 60_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
   })
 
   it('never starts a replay from a page render', async () => {

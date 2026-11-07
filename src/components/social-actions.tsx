@@ -32,9 +32,12 @@ export function SocialActions({
   post?: ActivityPost
 }) {
   // The feed payload carries the saved flag for every row, so this row owns
-  // its confirmed value; the hook only reports writes back.
-  const [saved, setSaved] = useState(initialSaved)
-  const save = useSaveToggle(did, rkey, saved, setSaved)
+  // its confirmed value; the hook only reports writes back. What the star
+  // renders is the hook's `saved` — the in-flight hope when there is one,
+  // this row's confirmed value otherwise (VEN-1047).
+  const [confirmedSaved, setConfirmedSaved] = useState(initialSaved)
+  const save = useSaveToggle(did, rkey, confirmedSaved, setConfirmedSaved)
+  const saved = save.saved
   const [shared, setShared] = useState(false)
 
   async function share() {

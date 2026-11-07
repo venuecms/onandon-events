@@ -32,9 +32,12 @@ export function CurationButtons({
     pending,
     error,
     toggle: toggleSave,
-  } = useSaveToggle(did, rkey, curation?.saved ?? false, (saved) =>
+    // What the button renders: the hook's hope while a write is in flight,
+    // the shared entry's flag otherwise (VEN-1047).
+    saved,
+  } = useSaveToggle(did, rkey, curation?.saved ?? false, (next) =>
     patchViewerEventState(queryClient, options.queryKey, (prev) =>
-      withSaved(prev, saved),
+      withSaved(prev, next),
     ),
   )
 
@@ -79,16 +82,16 @@ export function CurationButtons({
         />
         <Button
           size="pill"
-          variant={curation?.saved ? 'default' : 'outline'}
+          variant={saved ? 'default' : 'outline'}
           disabled={!signedIn || unresolved || pending}
-          aria-pressed={curation?.saved ?? false}
+          aria-pressed={saved}
           onClick={toggleSave}
         >
           <Bookmark
-            className={curation?.saved ? 'size-4 fill-current' : 'size-4'}
+            className={saved ? 'size-4 fill-current' : 'size-4'}
             aria-hidden
           />
-          {curation?.saved ? 'Saved' : 'Save'}
+          {saved ? 'Saved' : 'Save'}
         </Button>
         {!signedIn ? (
           <span className="text-sm text-muted-foreground">

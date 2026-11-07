@@ -7,6 +7,7 @@ import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
 import { track } from '#/lib/analytics/client'
 import { submitFollow } from '#/lib/curation/functions'
+import { hopefulWrite } from '#/lib/curation/optimistic'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { submitVenueClaim } from '#/lib/venues/functions'
 import { venueProfileQuery } from '#/lib/venues/queries'
@@ -15,10 +16,73 @@ import { cn } from '#/lib/utils'
 import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
 import type { VenuePresence } from '#/lib/venues/types'
 
+// The write behind every follow control: a component-local hope paints the
+// press at once, while `onFollowingChange` — and with it every shared copy
+// of the flag — still fires only after the server confirms, exactly as it
+// always did (VEN-1047). That ordering is load-bearing for the in-feed
+// callers: their change callback runs patchFollowedVenues, which ends in a
+// real For You/activity invalidation, and firing it before the PDS write
+// landed would recompose the feed around a follow that may not exist yet
+// (and pay the app's heaviest read twice per click). A failed write just
+// drops the hope, so the control snaps back; see FollowPill for how that
+// failure is reported on a card.
+//
+// Callers render the returned `following`, not their own copy — that is
+// where the hope lives.
+function useFollowToggle(
+  did: string,
+  following: boolean,
+  onFollowingChange: (did: string, following: boolean) => void,
+  // The event/venue page's post-confirmation invalidation; the in-feed
+  // pills deliberately pass nothing (see FollowPill on why marking For You
+  // stale mid-read would move the card under the cursor).
+  onConfirmed?: (following: boolean) => void,
+) {
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [hope, setHope] = useState<boolean | null>(null)
+
+  async function toggle() {
+    if (pending) return
+    setPending(true)
+    setFailed(false)
+    try {
+      const result = await hopefulWrite({
+        next: !following,
+        paint: setHope,
+        submit: async () =>
+          (await submitFollow({ data: { did, following: !following } }))
+            .following,
+        confirm: (value) => onFollowingChange(did, value),
+      })
+      if (result.ok) {
+        onConfirmed?.(result.value)
+        // One place a deliberate follow is counted — after the server
+        // confirms, because counting the hope would count every failed PDS
+        // write. Onboarding follows a whole pack at once through
+        // submitFollowPack, which reports `starter pack followed` instead
+        // and never reaches here. Last, after the invalidation this handler
+        // owes the viewer.
+        track('venue follow toggled', { did, following: result.value })
+      } else {
+        setFailed(true)
+      }
+    } catch {
+      // A throwing confirm commit: the write landed but the paint-back
+      // didn't; the next read repairs the flag.
+      setFailed(true)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return { pending, failed, toggle, following: hope ?? following }
+}
+
 // The one follow toggle, used by the venue page (through FollowVenueButton
-// below) and composed into CurationButtons on the event page. Like
-// RsvpMenu, state flips only after the server confirms, so a failed PDS
-// write can't leave phantom follow state.
+// below) and composed into CurationButtons on the event page. Optimistic
+// through useFollowToggle's hope, with the confirmed flag still moving only
+// on the server's answer.
 //
 // Controlled, because the two callers learn `following` at different times:
 // the venue page has it in its loader data, while the event page's copy
@@ -46,83 +110,45 @@ export function FollowVenueControl({
   pill?: boolean
 }) {
   const queryClient = useQueryClient()
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function toggleFollow() {
-    setPending(true)
-    setError(null)
-    try {
-      const result = await submitFollow({
-        data: { did, following: !following },
-      })
-      onFollowingChange(result.following)
-      // Followed venues are half of what For You composes and part of what
-      // scopes the activity feed, so both cached feeds are wrong now.
-      invalidateCuratedFeeds(queryClient)
-      // The one *single-venue* follow control, so the one place a deliberate
-      // follow is counted — after the server confirms, for the same reason
-      // the toggle itself waits for it. Onboarding follows a whole pack at
-      // once through submitFollowPack, which reports `starter pack followed`
-      // instead and never reaches here. Last, after the invalidation this
-      // handler owes the viewer.
-      track('venue follow toggled', { did, following: result.following })
-    } catch {
-      setError('Could not update your followed venues. Try again.')
-    } finally {
-      setPending(false)
-    }
-  }
+  const {
+    pending,
+    failed,
+    toggle,
+    following: shown,
+  } = useFollowToggle(
+    did,
+    following,
+    (_did, next) => onFollowingChange(next),
+    // Followed venues are half of what For You composes and part of what
+    // scopes the activity feed, so both cached feeds are wrong once a
+    // follow is confirmed.
+    () => invalidateCuratedFeeds(queryClient),
+  )
 
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size={pill ? 'pill' : 'sm'}
-          variant={following ? 'default' : 'outline'}
+          variant={shown ? 'default' : 'outline'}
           disabled={!signedIn || unresolved || pending}
-          aria-pressed={following}
-          onClick={toggleFollow}
+          aria-pressed={shown}
+          onClick={toggle}
         >
           <UserPlus className="size-4" aria-hidden />
-          {following ? 'Following' : 'Follow venue'}
+          {shown ? 'Following' : 'Follow venue'}
         </Button>
         {!signedIn && hint ? (
           <span className="text-sm text-muted-foreground">{hint}</span>
         ) : null}
       </div>
-      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+      {failed ? (
+        <span className="text-sm text-destructive">
+          Could not update your followed venues. Try again.
+        </span>
+      ) : null}
     </div>
   )
-}
-
-// The write behind every in-feed follow control: see FollowPill for why state
-// moves only once the server has confirmed.
-function useFollowToggle(
-  did: string,
-  following: boolean,
-  onFollowingChange: (did: string, following: boolean) => void,
-) {
-  const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
-
-  async function toggle() {
-    setPending(true)
-    setFailed(false)
-    try {
-      const result = await submitFollow({
-        data: { did, following: !following },
-      })
-      onFollowingChange(did, result.following)
-      track('venue follow toggled', { did, following: result.following })
-    } catch {
-      setFailed(true)
-    } finally {
-      setPending(false)
-    }
-  }
-
-  return { pending, failed, toggle }
 }
 
 /**
@@ -137,9 +163,9 @@ function useFollowToggle(
  * to 0 everywhere else by design.
  *
  * Shares submitFollow with FollowVenueControl, and the same rule about when
- * state moves: the pill flips only once the server has confirmed, so a
- * failed PDS write cannot leave a card claiming a follow that does not
- * exist. What it does *not* share is invalidateCuratedFeeds. The control on
+ * state moves: the pill flips on the press and rolls back if the PDS write
+ * fails (VEN-1047), so a failure cannot leave a card claiming a follow that
+ * does not exist. What it does *not* share is invalidateCuratedFeeds. The control on
  * an event page is a deliberate visit to one venue and re-composing the feed
  * behind it costs nothing the viewer can see; this one is on a card in the
  * middle of the feed being read, and marking For You stale here would mean
@@ -148,11 +174,12 @@ function useFollowToggle(
  * caller patches its own cached payload instead, so the pill survives a
  * remount, and the feed picks the venue up on its next natural read.
  *
- * Failure is reported by the pill staying where it was, with the reason on
- * `title`/`aria-describedby`-less hover text: there is no room on a card for
- * a sentence, and the event page's control is where a viewer who wants one
- * gets it. An error that is only a tooltip is a real limitation, which is
- * why the pill does not pretend the write succeeded.
+ * Failure is reported by the pill snapping back to where it was, with the
+ * reason on `title`/`aria-describedby`-less hover text: there is no room on
+ * a card for a sentence, and the event page's control is where a viewer who
+ * wants one gets it. An error that is only a tooltip is a real limitation,
+ * which is why the rollback never leaves the pill pretending the write
+ * succeeded.
  */
 export function FollowPill({
   did,
@@ -182,11 +209,12 @@ export function FollowPill({
   onFollowingChange: (did: string, following: boolean) => void
   className?: string
 }) {
-  const { pending, failed, toggle } = useFollowToggle(
-    did,
-    following,
-    onFollowingChange,
-  )
+  const {
+    pending,
+    failed,
+    toggle,
+    following: shown,
+  } = useFollowToggle(did, following, onFollowingChange)
 
   return (
     <button
@@ -198,13 +226,13 @@ export function FollowPill({
         'relative inline-flex h-[19px] shrink-0 items-center rounded-full border px-2',
         'text-[10px] font-semibold uppercase tracking-[0.08em] transition',
         'aria-disabled:opacity-50',
-        following
+        shown
           ? 'border-foreground bg-foreground text-background'
           : 'border-foreground/40 hover:border-foreground',
         className,
       )}
-      aria-pressed={following}
-      aria-label={`${following ? 'Unfollow' : 'Follow'} ${subject}`}
+      aria-pressed={shown}
+      aria-label={`${shown ? 'Unfollow' : 'Follow'} ${subject}`}
       // `aria-disabled` and a guard in the handler, not the `disabled`
       // attribute. A disabled element is not focusable, so disabling the
       // button a keyboard viewer just pressed blurs it to <body> — they
@@ -231,7 +259,7 @@ export function FollowPill({
       {/* Trimmed to the cap height: these capitals have no descenders, so a
           whole line box centers them visibly off the middle of the pill. */}
       <span className="block [text-box:trim-both_cap_alphabetic]">
-        {following ? 'Following' : 'Follow'}
+        {shown ? 'Following' : 'Follow'}
       </span>
     </button>
   )
@@ -251,21 +279,22 @@ export function FollowButton({
   following: boolean
   onFollowingChange: (did: string, following: boolean) => void
 }) {
-  const { pending, failed, toggle } = useFollowToggle(
-    did,
-    following,
-    onFollowingChange,
-  )
+  const {
+    pending,
+    failed,
+    toggle,
+    following: shown,
+  } = useFollowToggle(did, following, onFollowingChange)
 
   return (
     <Button
-      variant={following ? 'default' : 'outline'}
+      variant={shown ? 'default' : 'outline'}
       className={cn(
         'rounded-none border border-foreground text-base font-bold shadow-none aria-disabled:opacity-50',
-        !following && 'bg-transparent',
+        !shown && 'bg-transparent',
       )}
-      aria-pressed={following}
-      aria-label={`${following ? 'Unfollow' : 'Follow'} ${subject}`}
+      aria-pressed={shown}
+      aria-label={`${shown ? 'Unfollow' : 'Follow'} ${subject}`}
       aria-disabled={pending}
       onClick={() => {
         if (pending) return
@@ -275,7 +304,7 @@ export function FollowButton({
         failed ? 'Could not update your followed venues. Try again.' : undefined
       }
     >
-      {following ? 'Following' : 'Follow'}
+      {shown ? 'Following' : 'Follow'}
     </Button>
   )
 }

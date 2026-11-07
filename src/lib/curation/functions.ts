@@ -11,9 +11,9 @@ import { fetchActorProfiles } from '#/lib/venues/appview'
 import { fetchPostStats } from '#/lib/posts/appview'
 import { getSession } from '#/lib/auth/session'
 import { cache } from '#/lib/cache'
-import { isObject } from '#/lib/utils'
+import { detach, isObject } from '#/lib/utils'
 import { toEventFilters } from '#/lib/events/filter'
-import { ensureFresh } from '#/lib/events/jetstream'
+import { ensureFresh, freshSocialActivity } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
@@ -22,13 +22,13 @@ import {
   loadCardEventsByUris,
   loadCardEventsInScope,
   loadModes,
-  loadSocialActivity,
   loadTagsInScope,
 } from '#/lib/events/store'
 import { claimedVenueNames, isKnownVenue } from '#/lib/venues/presence'
 import { degradedActivity } from '#/lib/activity/types'
 import type { ActivityPayload } from '#/lib/activity/types'
 import {
+  listFollowedDids,
   listSavedBookmarks,
   listSavedUris,
   saveEvent,
@@ -166,11 +166,10 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
     // Started before the session is known, because it does not depend on one:
     // a session restore can pay a KV read plus an OAuth token refresh, and the
     // store must not wait behind it (the same ordering fetchForYou spells out).
-    // The stray-catch is what makes that safe — the signed-out branch below
-    // returns without awaiting this, and an unawaited rejection would otherwise
-    // be unhandled (/api/calendar.ics does the same for the same reason).
-    const freshness = ensureFresh()
-    freshness.catch(() => {})
+    // detach is what makes that safe — the signed-out branch below returns
+    // without awaiting this, and an unawaited rejection would otherwise be
+    // unhandled (/api/calendar.ics does the same for the same reason).
+    const freshness = detach(ensureFresh())
     try {
       session = await getSession()
       // Nothing to read without a viewer, and the page says so rather than
@@ -279,33 +278,71 @@ export type ForYouPayload = {
   artists: string[]
 }
 
+// Every read the For You pair can start before anything else resolves,
+// started together so the TTFB pays the slowest of them rather than their
+// sum (VEN-1047). The dependency graph, encoded here once for both fns:
+//
+//  - the session restore (a redis read plus a possible OAuth token refresh)
+//    gates only the viewer-scoped walks, so it rides beside the store reads;
+//  - ensureFresh leads only its own chain: the cold-start sweep is what
+//    populates the activity log a fresh deploy would otherwise read as
+//    empty, so loadSocialActivity queues behind it and nothing else does;
+//  - the bookmark walk and the venue-follow walk each need only the session,
+//    so they start the moment it resolves — the follow walk is handed to
+//    resolveScopedActivity through its deps seam, which otherwise would
+//    start it only after the activity read landed too;
+//  - scope resolution (shared with fetchActivity, VEN-869) needs the session
+//    and the candidates, and owns the walk results from there.
+//
+// Everything eagerly started is detach()ed: a sibling's failure makes the
+// caller's try throw before some of these are awaited, and an unawaited
+// rejection must not escape as an unhandled one. Awaits still see the real
+// outcome — a bookmark-walk or follow-walk failure degrades the page through
+// the caller's catch exactly as it did when the reads were serial.
+function startForYouReads() {
+  const sessionPromise = getSession().catch(() => null)
+  const candidatesPromise = freshSocialActivity()
+  const savedPromise = detach(
+    sessionPromise.then((s) => (s ? listSavedUris(s) : [])),
+  )
+  const followedPromise = detach(
+    sessionPromise.then((s) => (s ? listFollowedDids(s) : [])),
+  )
+  const scopedPromise = detach(
+    Promise.all([candidatesPromise, sessionPromise]).then(([candidates, s]) =>
+      // Only the venue walk is overridden — the already-running promise
+      // stands in for the walk the resolver would otherwise start here. The
+      // session gate is re-encoded in followedPromise above by necessity
+      // (the walk starts before the resolver that owns the gate runs); the
+      // two agree because both are "no session, no walk".
+      resolveScopedActivity(s, candidates, ACTIVITY_LIMIT, {
+        listFollowedDids: () => followedPromise,
+      }),
+    ),
+  )
+  return { sessionPromise, candidatesPromise, savedPromise, scopedPromise }
+}
+
 // The For You page needs the personal feed and the activity column from one
 // loader. A single server fn reads the store once and walks the viewer's
 // bookmarks once, instead of two fns independently paying both.
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
-    // Session restore can pay a redis read plus an OAuth token refresh; the
-    // public store reads don't depend on it, so they must not wait for it.
-    const sessionPromise = getSession().catch(() => null)
+    const { sessionPromise, savedPromise, scopedPromise } = startForYouReads()
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
-      // ensureFresh first, on its own: the cold-start sweep is what populates
-      // the activity log a fresh deploy would otherwise read as empty, and it
-      // was the only reason this handler used to load the entire index up
-      // front.
-      await ensureFresh()
-      const candidates = await loadSocialActivity()
-      session = await sessionPromise
       // Scope resolution is shared with fetchActivity (VEN-869): the column
       // shows what people the viewer cares about are doing, network-wide
       // only when signed out. It owns the venue-follow walk — returned as
       // followedDids for the feed below — and degrades alone when the
       // Bluesky walk fails, so the feed column keeps its independence from
       // the third-party appview.
-      const [savedUris, scoped] = await Promise.all([
-        session ? listSavedUris(session) : [],
-        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
+      const [savedUris, scoped, resolvedSession] = await Promise.all([
+        savedPromise,
+        scopedPromise,
+        sessionPromise,
       ])
+      session = resolvedSession
       const { followedDids, friendDids, entries } = scoped
       const signedIn = session !== null
       const saved = new Set(savedUris)
@@ -456,13 +493,23 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
 export const fetchForYouFiltered = createServerFn({ method: 'GET' })
   .validator(toEventFilters)
   .handler(async ({ data }): Promise<FeedPayload> => {
-    const sessionPromise = getSession().catch(() => null)
+    // Same overlapped reads as fetchForYou — this fn runs on every filter
+    // keystroke, so serial round trips here repeat per edit.
+    const { sessionPromise, candidatesPromise, savedPromise, scopedPromise } =
+      startForYouReads()
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
-      await ensureFresh()
-      const candidates = await loadSocialActivity()
       session = await sessionPromise
       if (!session) {
+        // The signed-out answer carries no feed, but the freshness chain is
+        // still awaited before responding: ensureFresh may have just stamped
+        // and started the cold-store sweep, and a serverless response that
+        // returns first freezes the sweep mid-flight behind a fresh stamp —
+        // leaving the store empty for the whole refresh window. Its failure
+        // also has to land in the catch, so a down store reports `degraded`
+        // instead of a healthy empty feed. (The loader redirects signed-out
+        // filtered views to /events, so this path is rare.)
+        await candidatesPromise
         return {
           signedIn: false,
           items: [],
@@ -473,8 +520,8 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         }
       }
       const [savedUris, scoped] = await Promise.all([
-        listSavedUris(session),
-        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
+        savedPromise,
+        scopedPromise,
       ])
       const { followedDids, friendDids, entries } = scoped
       const friendUris = friendActivityUris(entries, friendDids)

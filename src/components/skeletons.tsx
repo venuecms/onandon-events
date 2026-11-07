@@ -290,26 +290,26 @@ export function MapSkeleton() {
   )
 }
 
-// A single event's page: cover well, title, the when/where lines and the
-// action row.
+// A single event's page: title over the when/where line and the action row,
+// then the frame's two columns — description narrow, cover wide — in the
+// same grid the page lays them on, so the cover doesn't jump tracks when the
+// content arrives (VEN-1037).
 export function EventDetailSkeleton() {
   return (
-    <Placeholder
-      label="event"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6"
-    >
-      <Bar className="aspect-[16/9] w-full" />
-      <Bar className="h-3 w-32" />
+    <Placeholder label="event" className="flex w-full flex-col gap-8">
       <Bar className="h-10 w-4/5" />
-      <Bar className="h-4 w-1/2" />
+      <Bar className="h-5 w-1/2" />
       <div className="flex gap-2">
         <Bar className="h-9 w-28" />
         <Bar className="h-9 w-28" />
       </div>
-      <div className="flex flex-col gap-2">
-        <Bar className="h-4 w-full" />
-        <Bar className="h-4 w-full" />
-        <Bar className="h-4 w-2/3" />
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-10">
+        <Bar className="aspect-[16/9] w-full lg:order-2" />
+        <div className="flex flex-col gap-2 lg:order-1">
+          <Bar className="h-4 w-full" />
+          <Bar className="h-4 w-full" />
+          <Bar className="h-4 w-2/3" />
+        </div>
       </div>
     </Placeholder>
   )

@@ -48,12 +48,41 @@ export function formatDateLine(
     .toUpperCase()
 }
 
+// The event page's heading sets the same editorial date in mixed case —
+// "Saturday 4 July 2026" — per the Event Page frame (VEN-1037), where the
+// card grid keeps the uppercase line above.
+export function formatDateTitle(
+  iso: string | undefined,
+  timeZone?: string,
+): string | null {
+  const d = parseDate(iso)
+  if (!d) return null
+  return cachedFormatter(
+    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+    timeZone,
+    'dateline',
+  )
+    .format(d)
+    .replaceAll(',', '')
+}
+
 function formatTime(d: Date, timeZone?: string): string {
   return cachedFormatter(
     { hour: '2-digit', minute: '2-digit', hour12: false },
     timeZone,
     'time',
   ).format(d)
+}
+
+// One time on its own, for the event page's start/end lines — the range
+// formatter above answers the card grid, where the two ends share a line.
+export function formatClock(
+  iso: string | undefined,
+  timeZone?: string,
+): string | null {
+  const d = parseDate(iso)
+  if (!d) return null
+  return formatTime(d, timeZone)
 }
 
 function formatShortDate(d: Date, timeZone?: string): string {

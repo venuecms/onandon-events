@@ -8,7 +8,9 @@ import {
   eventImageUrl,
   eventStatusNote,
   formatAgendaDay,
+  formatClock,
   formatDateLine,
+  formatDateTitle,
   formatTimeRange,
   groupByWhen,
   whenSections,
@@ -571,5 +573,38 @@ describe('the agenda gutter and the year', () => {
       label: 'Wed 10.9.25',
     })
     expect(agendaDays(events, 'UTC')[0].key).toBe('2025-09-10')
+  })
+})
+
+describe('formatDateTitle', () => {
+  it('returns null for missing or invalid input', () => {
+    expect(formatDateTitle(undefined, 'UTC')).toBeNull()
+    expect(formatDateTitle('not-a-date', 'UTC')).toBeNull()
+  })
+
+  it('formats the date line in mixed case for the event page heading', () => {
+    expect(formatDateTitle('2026-07-04T20:00:00.000Z', 'UTC')).toBe(
+      'Saturday 4 July 2026',
+    )
+  })
+
+  it('respects the time zone', () => {
+    expect(
+      formatDateTitle('2026-07-04T23:30:00.000Z', 'Europe/Stockholm'),
+    ).toBe('Sunday 5 July 2026')
+  })
+})
+
+describe('formatClock', () => {
+  it('returns null for missing or invalid input', () => {
+    expect(formatClock(undefined, 'UTC')).toBeNull()
+    expect(formatClock('not-a-time', 'UTC')).toBeNull()
+  })
+
+  it('formats a single 24h time in the viewer zone', () => {
+    expect(formatClock('2026-07-04T18:00:00.000Z', 'UTC')).toBe('18:00')
+    expect(formatClock('2026-07-04T18:00:00.000Z', 'Europe/Stockholm')).toBe(
+      '20:00',
+    )
   })
 })

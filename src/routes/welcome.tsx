@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AtSignIcon,
   CheckIcon,
@@ -172,6 +172,12 @@ function WelcomeBody({
   // selections must survive a viewer who leaves through a pack's venue
   // link or the sign-in redirect instead of the finish button.
   const [picksLoaded, setPicksLoaded] = useState(false)
+  // The value the seed effect below installed, by identity: the write-back
+  // effect must tell a viewer's region *change* apart from its own seed —
+  // mirroring the seed into the location selection would let a mere visit to
+  // /welcome overwrite (or, with no saved region, wipe) a location the
+  // header control picked.
+  const seededRegion = useRef<SavedRegion | null>(null)
   useEffect(() => {
     const localInterests = readInterests()
     setInterests(
@@ -179,7 +185,9 @@ function WelcomeBody({
         ? localInterests
         : (payload.prefs?.interests ?? []),
     )
-    setRegion(readRegion() ?? payload.prefs?.region ?? null)
+    const region = readRegion() ?? payload.prefs?.region ?? null
+    seededRegion.current = region
+    setRegion(region)
     setPicksLoaded(true)
   }, [])
   useEffect(() => {
@@ -188,11 +196,12 @@ function WelcomeBody({
   useEffect(() => {
     if (!picksLoaded) return
     saveRegion(region)
-    // The region is also the persisted location selection (VEN-1047): a
-    // viewer who tells onboarding where they are must find the feed there on
-    // their next visit, the same as a header pick. Removing the chip clears
-    // it back to "never chose" — not Anywhere, which would pin a choice they
-    // didn't make.
+    if (region === seededRegion.current) return
+    // An explicit region pick is also the persisted location selection
+    // (VEN-1047): a viewer who tells onboarding where they are must find the
+    // feed there on their next visit, the same as a header pick. Removing
+    // the chip clears it back to "never chose" — not Anywhere, which would
+    // pin a choice they didn't make.
     if (region === null) clearLocationSelection()
     else saveLocationSelection(locationSelectionOfRegion(region))
   }, [region, picksLoaded])

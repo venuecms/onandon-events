@@ -19,7 +19,7 @@
 // its localStorage home — it feeds client-only surfaces.) Not HttpOnly, by
 // design: the header control writes it from click handlers.
 
-import { coordParam, geoFilterPatch } from '#/lib/events/filter'
+import { geoFilterPatch } from '#/lib/events/filter'
 import { parseRegion } from '#/lib/onboarding/first-run'
 
 // The underscore spelling is deliberate: cookie names take no colon, and the
@@ -44,7 +44,8 @@ export type CookieJar = {
 }
 
 // One cookie value out of a Cookie header (or document.cookie, same shape).
-// Exported for the server fn that reads the request's copy.
+// The server fn reads its copy through TanStack's getCookie instead; this
+// parses the client side, and is exported only so tests can pin it.
 export function readCookieValue(header: string, name: string): string | null {
   for (const part of header.split(';')) {
     const eq = part.indexOf('=')
@@ -59,15 +60,29 @@ export function readCookieValue(header: string, name: string): string | null {
   return null
 }
 
+// Guarded like client-prefs' readPref/writePref, and for the same reason:
+// document.cookie can throw at the property itself (a sandboxed iframe
+// without allow-same-origin raises SecurityError), and a preference is never
+// worth crashing the header over — every failure degrades to "unset".
 function documentJar(): CookieJar | null {
   if (typeof document === 'undefined') return null
   return {
-    get: (name) => readCookieValue(document.cookie, name),
+    get: (name) => {
+      try {
+        return readCookieValue(document.cookie, name)
+      } catch {
+        return null
+      }
+    },
     set: (name, value, maxAgeSeconds) => {
-      document.cookie =
-        value === null
-          ? `${name}=; max-age=0; path=/; samesite=lax`
-          : `${name}=${encodeURIComponent(value)}; max-age=${maxAgeSeconds}; path=/; samesite=lax`
+      try {
+        document.cookie =
+          value === null
+            ? `${name}=; max-age=0; path=/; samesite=lax`
+            : `${name}=${encodeURIComponent(value)}; max-age=${maxAgeSeconds}; path=/; samesite=lax`
+      } catch {
+        // Nowhere to persist — the selection holds for this page only.
+      }
     },
   }
 }
@@ -147,11 +162,12 @@ export function locationSelectionOfRegion(region: {
   lng: number
   city?: string
 }): LocationSelection {
-  const lat = coordParam(region.lat)
-  const lng = coordParam(region.lng)
+  // No normalization here: saveLocationSelection's parse gate already runs
+  // every write through parseRegion, the one place the stored form is
+  // decided.
   return region.city
-    ? { kind: 'city', lat, lng, city: region.city }
-    : { kind: 'near-me', lat, lng }
+    ? { kind: 'city', lat: region.lat, lng: region.lng, city: region.city }
+    : { kind: 'near-me', lat: region.lat, lng: region.lng }
 }
 
 // The geo params a stored selection re-applies on a location-less URL, or

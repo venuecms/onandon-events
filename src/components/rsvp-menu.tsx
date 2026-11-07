@@ -20,7 +20,6 @@ import {
 } from '#/lib/viewer/queries'
 import { withRsvp } from '#/lib/viewer/state'
 import type { RsvpStatus } from '#/lib/rsvp/types'
-import type { ViewerRsvpSelection } from '#/lib/viewer/types'
 
 const OPTIONS: Array<{
   status: RsvpStatus
@@ -52,9 +51,11 @@ export function RsvpMenu({
   const { data, isError, isFetching } = useQuery(options)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // The in-flight selection, painted immediately and local to this menu
-  // (VEN-1047): the shared entry moves only once the server confirms.
-  const [hope, setHope] = useState<ViewerRsvpSelection | null>(null)
+  // The in-flight selection's label, painted immediately and local to this
+  // menu (VEN-1047): the shared entry moves only once the server confirms.
+  // Status only — a fuller hope would carry fields (an rkey, a degraded
+  // flag) that nothing renders and someone could mistake for facts.
+  const [hope, setHope] = useState<{ status: RsvpStatus | null } | null>(null)
 
   // The server's answer wins over the root loader's: getCurrentUser is the
   // cheap KV read that can outlive a dead OAuth grant, so a viewer whose
@@ -85,9 +86,7 @@ export function RsvpMenu({
       // snapshot — losing a newer rkey that way is how a next click would
       // mint a duplicate record (VEN-845).
       const result = await hopefulWrite({
-        // The scan's rkey rides along so the hope is a whole selection, but
-        // only the label ever reads it — this value never reaches the cache.
-        next: { status: target, rkey: rsvp.rkey, degraded: false },
+        next: { status: target },
         paint: setHope,
         submit: () =>
           submitRsvp({

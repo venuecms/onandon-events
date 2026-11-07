@@ -8,13 +8,12 @@ import {
 } from '#/lib/activity/feed'
 import { resolveScopedActivity } from '#/lib/activity/scope'
 import { fetchActorProfiles } from '#/lib/venues/appview'
-import { fetchFollowedAmong } from '#/lib/graph/appview'
 import { fetchPostStats } from '#/lib/posts/appview'
 import { getSession } from '#/lib/auth/session'
 import { cache } from '#/lib/cache'
 import { detach, isObject } from '#/lib/utils'
 import { toEventFilters } from '#/lib/events/filter'
-import { ensureFresh } from '#/lib/events/jetstream'
+import { ensureFresh, freshSocialActivity } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
@@ -23,7 +22,6 @@ import {
   loadCardEventsByUris,
   loadCardEventsInScope,
   loadModes,
-  loadSocialActivity,
   loadTagsInScope,
 } from '#/lib/events/store'
 import { claimedVenueNames, isKnownVenue } from '#/lib/venues/presence'
@@ -168,11 +166,10 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
     // Started before the session is known, because it does not depend on one:
     // a session restore can pay a KV read plus an OAuth token refresh, and the
     // store must not wait behind it (the same ordering fetchForYou spells out).
-    // The stray-catch is what makes that safe — the signed-out branch below
-    // returns without awaiting this, and an unawaited rejection would otherwise
-    // be unhandled (/api/calendar.ics does the same for the same reason).
-    const freshness = ensureFresh()
-    freshness.catch(() => {})
+    // detach is what makes that safe — the signed-out branch below returns
+    // without awaiting this, and an unawaited rejection would otherwise be
+    // unhandled (/api/calendar.ics does the same for the same reason).
+    const freshness = detach(ensureFresh())
     try {
       session = await getSession()
       // Nothing to read without a viewer, and the page says so rather than
@@ -304,7 +301,7 @@ export type ForYouPayload = {
 // the caller's catch exactly as it did when the reads were serial.
 function startForYouReads() {
   const sessionPromise = getSession().catch(() => null)
-  const candidatesPromise = ensureFresh().then(() => loadSocialActivity())
+  const candidatesPromise = freshSocialActivity()
   const savedPromise = detach(
     sessionPromise.then((s) => (s ? listSavedUris(s) : [])),
   )
@@ -313,9 +310,13 @@ function startForYouReads() {
   )
   const scopedPromise = detach(
     Promise.all([candidatesPromise, sessionPromise]).then(([candidates, s]) =>
+      // Only the venue walk is overridden — the already-running promise
+      // stands in for the walk the resolver would otherwise start here. The
+      // session gate is re-encoded in followedPromise above by necessity
+      // (the walk starts before the resolver that owns the gate runs); the
+      // two agree because both are "no session, no walk".
       resolveScopedActivity(s, candidates, ACTIVITY_LIMIT, {
         listFollowedDids: () => followedPromise,
-        fetchFollowedAmong,
       }),
     ),
   )

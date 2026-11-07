@@ -33,6 +33,7 @@ import {
   toEventFilters,
 } from '#/lib/events/filter'
 import {
+  locationSelectionOfRegion,
   readLocationSelection,
   saveLocationSelection,
   storedLocationPatch,
@@ -98,11 +99,12 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     (coords) => {
       // The grant's coordinates persist with the selection, so the next
       // visit filters near here immediately instead of re-prompting.
-      saveLocationSelection({
-        kind: 'near-me',
-        lat: coords.latitude,
-        lng: coords.longitude,
-      })
+      saveLocationSelection(
+        locationSelectionOfRegion({
+          lat: coords.latitude,
+          lng: coords.longitude,
+        }),
+      )
       apply(geoFilterPatch(coords.latitude, coords.longitude))
       close()
     },
@@ -120,8 +122,9 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   // `replace`, so the location-less URL doesn't survive as a history entry
   // whose Back would immediately bounce forward again.
   const locationless = !hasLocationParams(search)
-  const applicableHere =
-    pathname === '/' && cityFilterRoute(pathname, signedIn) === '/'
+  // cityFilterRoute resolves to '/' exactly when this IS the signed-in
+  // landing page, so the mapping stays the one source of the route decision.
+  const applicableHere = cityFilterRoute(pathname, signedIn) === '/'
   useEffect(() => {
     if (!locationless || !applicableHere) return
     const patch = storedLocationPatch(readLocationSelection())

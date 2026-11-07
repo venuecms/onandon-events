@@ -1,9 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
 import { isDid } from '#/lib/url'
 import { getSession } from '#/lib/auth/session'
-import { listSavedUris } from '#/lib/curation/curation'
-import { ensureFresh } from '#/lib/events/jetstream'
-import { loadCardEventsByUris, loadSocialActivity } from '#/lib/events/store'
+import { listFollowedDids, listSavedUris } from '#/lib/curation/curation'
+import { freshSocialActivity } from '#/lib/events/jetstream'
+import { loadCardEventsByUris } from '#/lib/events/store'
+import { detach } from '#/lib/utils'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import { fetchPostStats } from '#/lib/posts/appview'
 import {
@@ -34,10 +35,21 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       // that chain rather than after it (VEN-1047): neither needs the other,
       // and serializing them put both round trips on the TTFB. Point lookups
       // after, never the whole index, to hydrate ≤ACTIVITY_LIMIT entries.
-      // The chain is awaited first: sessionPromise can never reject (caught
-      // at creation), so it can sit unawaited, where an unawaited rejection
-      // of this chain would escape as an unhandled one.
-      const candidatesPromise = ensureFresh().then(() => loadSocialActivity())
+      const candidatesPromise = freshSocialActivity()
+      // Both viewer walks need only the session, so they start the moment it
+      // resolves instead of waiting out the activity read too — the same
+      // overlap startForYouReads spells out, through the same deps seam.
+      // Saved stars are decoration; a failing bookmark walk must not take
+      // the activity feed down with it, so that one swallows its own errors.
+      const savedPromise = sessionPromise.then((s) =>
+        s ? listSavedUris(s).catch(() => []) : [],
+      )
+      const followedPromise = detach(
+        sessionPromise.then((s) => (s ? listFollowedDids(s) : [])),
+      )
+      // The chain is awaited first: sessionPromise (and with it savedPromise)
+      // can never reject, so those can sit unawaited, where an unawaited
+      // rejection of this chain would escape as an unhandled one.
       const candidates = await candidatesPromise
       const session = await sessionPromise
       // Scope resolution is shared with fetchForYou (VEN-869): what people
@@ -45,10 +57,10 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       // out. Its venue-follow walk decides what the feed contains, so its
       // failure throws through to the whole-payload degrade below.
       const [savedList, scoped] = await Promise.all([
-        // Saved stars are decoration; a failing bookmark walk must not
-        // take the activity feed down with it.
-        session ? listSavedUris(session).catch(() => []) : [],
-        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
+        savedPromise,
+        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT, {
+          listFollowedDids: () => followedPromise,
+        }),
       ])
       // A failed Bluesky follow walk means "friends unknown", and a page
       // missing friend items must say so rather than render as healthy —
@@ -115,7 +127,7 @@ export const fetchAccountActivity = createServerFn({ method: 'GET' })
     try {
       // Same overlap as fetchActivity: freshness-then-log in one chain, the
       // session restore beside it (VEN-1047).
-      const candidatesPromise = ensureFresh().then(() => loadSocialActivity())
+      const candidatesPromise = freshSocialActivity()
       // Chain first, like fetchActivity: sessionPromise can never reject.
       const candidates = await candidatesPromise
       const session = await sessionPromise

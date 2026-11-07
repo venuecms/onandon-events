@@ -7,7 +7,6 @@ import {
   forceReplay,
   ingestThenTrim,
   readTimeUs,
-  resetFreshnessMemo,
   shouldSkipPostMessage,
 } from './jetstream'
 import type { CommitWriters, JetstreamMessage } from './jetstream'
@@ -609,12 +608,6 @@ describe('ingestThenTrim (VEN-835)', () => {
 })
 
 describe('ensureFresh (VEN-835)', () => {
-  // The fresh-verdict memo is module state; without the reset, one test's
-  // verdict would answer the next test's injected clock.
-  beforeEach(() => {
-    resetFreshnessMemo()
-  })
-
   function deps(overrides: Parameters<typeof ensureFresh>[0] = {}) {
     const setMetaFn = vi.fn(async () => undefined)
     const backfillFn = vi.fn(async (_batchSize?: number) => undefined)
@@ -628,6 +621,10 @@ describe('ensureFresh (VEN-835)', () => {
         setMetaFn,
         backfillFn,
         nowMs: NOW,
+        // One memo per deps() call, through the same seam as the other
+        // effects: the default is per-process module state, and inheriting
+        // another test's verdict would make the suite order-dependent.
+        memo: { freshUntilMs: 0 },
         ...overrides,
       },
     }

@@ -19,11 +19,15 @@
 // than the paint: counting or refetching on hope would count failed writes
 // and race a feed recompose against the write it is about (the in-feed
 // follow pill's callers invalidate For You inside their change callback).
-export async function hopefulWrite<T>(opts: {
-  next: T
+// H is the hope's own shape, defaulting to the confirmed value's: a control
+// whose confirmed state carries more than the label (the RSVP selection's
+// rkey) hopes only the part it renders, so nothing fabricated ever exists to
+// be mistaken for a fact.
+export async function hopefulWrite<T, H = T>(opts: {
+  next: H
   // Component-local only — a setState for the hoped value, never a cache
   // write. Called with null when the write settles.
-  paint: (hope: T | null) => void
+  paint: (hope: H | null) => void
   submit: () => Promise<T>
   // The post-confirmation commit into shared state (a cache patch, the
   // caller's controlled-state callback).

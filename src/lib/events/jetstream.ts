@@ -28,6 +28,7 @@ import {
   getMeta,
   isIngestLeaseHeld,
   loadEventUrisByDids,
+  loadSocialActivity,
   loadVenueEventsPage,
   releaseIngestLease,
   setMeta,
@@ -861,6 +862,10 @@ export type RefreshDeps = {
   leaseHeldFn?: typeof isIngestLeaseHeld
   backfillFn?: (batchSize?: number, deadlineMs?: number) => Promise<void>
   nowMs?: number
+  // The fresh-verdict memo's home (see FRESHNESS_MEMO). Injectable through
+  // the same seam as every other effect here, so a test with its own clock
+  // brings its own memo instead of inheriting another test's verdict.
+  memo?: FreshnessMemo
 }
 
 // Ingestion is the cron's job (/api/cron/replay, the only route with a 300s
@@ -894,16 +899,12 @@ export type RefreshDeps = {
 // answer fresh again, so the read is skipped (VEN-1047). This is the meta
 // round trip that used to lead *every* SSR read path — fetchEvents, both
 // For You fns, the event lookup — serially, ahead of all their other work.
-// Per process, like migrateOnce's settled promise: another instance can only
-// move the stamp forward, so a memoized verdict can never claim freshness
-// the store would deny.
-let freshUntilMs = 0
+// The default memo object is per-process module state, like migrateOnce's
+// settled promise: another instance can only move the stamp forward, so a
+// memoized verdict can never claim freshness the store would deny.
+export type FreshnessMemo = { freshUntilMs: number }
 
-// Test seam: module state would otherwise leak one test's verdict into the
-// next test's injected clock.
-export function resetFreshnessMemo(): void {
-  freshUntilMs = 0
-}
+const FRESHNESS_MEMO: FreshnessMemo = { freshUntilMs: 0 }
 
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
@@ -918,8 +919,9 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
   const nowMs = deps.nowMs ?? Date.now()
+  const memo = deps.memo ?? FRESHNESS_MEMO
 
-  if (nowMs < freshUntilMs) return
+  if (nowMs < memo.freshUntilMs) return
   const lastRefreshedRaw = await readMeta('lastRefreshedAt')
   const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0
   // Nothing to do, and nothing to measure: the coldness probe below is a round
@@ -931,7 +933,7 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
     // the memoized window by the skew. The worst a memoized verdict can be
     // is REFRESH_MS behind a store that was emptied mid-window — the same
     // staleness the stamp itself already allows.
-    freshUntilMs = Math.min(lastRefreshed, nowMs) + REFRESH_MS
+    memo.freshUntilMs = Math.min(lastRefreshed, nowMs) + REFRESH_MS
     return
   }
 
@@ -954,7 +956,7 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   // per-call read provided, and it still costs just the one meta read.
   await writeMeta('lastRefreshedAt', String(nowMs))
     .then(() => {
-      freshUntilMs = nowMs + REFRESH_MS
+      memo.freshUntilMs = nowMs + REFRESH_MS
     })
     .catch(() => undefined)
   // The cooperative deadline travels with the sweep itself, not just this
@@ -971,6 +973,20 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
     backfill(COLD_BACKFILL_BATCH, Date.now() + COLD_SWEEP_BUDGET_MS),
     COLD_SWEEP_BUDGET_MS,
   )
+}
+
+// The social-activity log behind the freshness gate, as one chain: the
+// cold-start sweep is what populates the log a fresh deploy would otherwise
+// read as empty, so every reader of the log queues behind ensureFresh — and
+// encoding that here keeps a future caller from importing loadSocialActivity
+// bare and reading the empty log the comment above warns about. Lives here
+// rather than beside loadSocialActivity because the store module must stay
+// importable without this one (jetstream already imports the store).
+export async function freshSocialActivity(): Promise<
+  Awaited<ReturnType<typeof loadSocialActivity>>
+> {
+  await ensureFresh()
+  return loadSocialActivity()
 }
 
 // Which URIs one repo published, with the same freshness guarantee — the

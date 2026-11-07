@@ -90,12 +90,12 @@ describe('location selection (VEN-1047)', () => {
     )
     saveLocationSelection({ kind: 'city', lat: 0, lng: 0, city: 'Null I.' }, jar)
     saveLocationSelection({ kind: 'city', lat: 52.52, lng: 13.405, city: ' ' }, jar)
-    expect(readLocationSelection(jar)?.kind).toBe('city')
-    expect(
-      readLocationSelection(jar) && 'city' in readLocationSelection(jar)!
-        ? (readLocationSelection(jar) as { city: string }).city
-        : null,
-    ).toBe('Stockholm')
+    expect(readLocationSelection(jar)).toEqual({
+      kind: 'city',
+      lat: 59.3293,
+      lng: 18.0686,
+      city: 'Stockholm',
+    })
   })
 
   // The stored payload is untrusted: a hand-edited cookie, a stale schema, or

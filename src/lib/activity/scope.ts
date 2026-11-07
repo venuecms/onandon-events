@@ -6,11 +6,14 @@ import { cutActivityPage, scopeActivity } from './feed'
 import type { AtprotoSession } from '#/lib/auth/session'
 import type { ActivityEntry } from './types'
 
-// Injectable for tests; production callers take the defaults.
-export type ScopeDeps = {
+// Injectable: tests fake both, and fetchForYou overrides the venue walk
+// alone to hand in one it started the moment the session resolved (the walk
+// is a PDS round trip, and waiting for the activity read too would serialize
+// the two network legs this seam lets it overlap).
+export type ScopeDeps = Partial<{
   listFollowedDids: typeof listFollowedDids
   fetchFollowedAmong: typeof fetchFollowedAmong
-}
+}>
 
 export type ScopedActivity = {
   // Venue DIDs from the viewer's follow records. Returned so fetchForYou,
@@ -71,7 +74,7 @@ export async function resolveScopedActivity(
   session: AtprotoSession | null,
   candidates: ActivityEntry[],
   limit: number,
-  deps: ScopeDeps = { listFollowedDids, fetchFollowedAmong },
+  deps: ScopeDeps = {},
 ): Promise<ScopedActivity> {
   // A signed-out viewer has no graph to scope by and sees people-activity
   // network-wide.
@@ -83,7 +86,9 @@ export async function resolveScopedActivity(
       degraded: false,
     }
   }
-  const followedDids = await deps.listFollowedDids(session)
+  const followedDids = await (deps.listFollowedDids ?? listFollowedDids)(
+    session,
+  )
   const venueDids = new Set(followedDids)
   const residualActors = new Set<string>()
   for (const e of candidates) {
@@ -94,7 +99,10 @@ export async function resolveScopedActivity(
   }
   let actorDids: Set<string>
   try {
-    actorDids = await deps.fetchFollowedAmong(session.did, [...residualActors])
+    actorDids = await (deps.fetchFollowedAmong ?? fetchFollowedAmong)(
+      session.did,
+      [...residualActors],
+    )
   } catch {
     return { followedDids, friendDids: [], entries: [], degraded: true }
   }

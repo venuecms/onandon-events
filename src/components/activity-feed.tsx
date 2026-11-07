@@ -124,7 +124,7 @@ function ActivityFeedItem({
         <FacePile lines={item.lines} />
         {/* Carries a display name or handle on a one-person card, so it is
             user text too. */}
-        <p className="min-w-0 flex-1 font-display text-lg font-bold wrap-anywhere">
+        <p className="min-w-0 flex-1 font-display text-base leading-[normal] font-bold wrap-anywhere">
           {cardPhrase(item.lines)}
         </p>
       </div>
@@ -201,19 +201,16 @@ function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
 }
 
 // The event a card is about: date caps line, bold title, account line — the
-// three lines of the VEN-1046 frame, in its proportions.
+// three lines of the App View frame (282:5028), at its own numbers.
 //
-// The frame is this column at 1.65x: its panel measures 560px against the
-// 340px lg track, and at that scale its faces land on size-8 and its padding
-// on p-4, which is what the card already set. Reading the type off it at the
-// same scale puts the title, the account and the count on 24px — text-lg,
-// where this card had been setting all three at text-base — and the caps line
-// on 12px rather than the 10px step the event cards use.
-//
-// text-lg's line-height is 1 (the design's own value, see styles.css), so
-// two 24px lines a gap-1 apart sit 28px baseline to baseline, which is the
-// frame's rhythm exactly; the same gap under the caps line's shorter box
-// comes out at 27 against its 28. gap-2, which this was, overshoots both.
+// Those numbers are read off the variables bound to the frame, not off the
+// render (VEN-1053). The frame is a 328px card — this column at 1:1, near
+// enough the 340px lg track — not the 1.65x blow-up VEN-1046 took it for, so
+// its `text-md` means 16px here and not 24. Its block measures 68px: a 12px
+// date line with 2px under it, then 8px gaps to a 19px title and a 19px
+// account. 19 at 16px and 12 at 10px are both the font's own `normal`
+// leading, which is why it is set explicitly — `text-base` would otherwise
+// bring Tailwind's 1.5 and run the block 8px long.
 function ActivityEventRef({
   item,
   timeZone,
@@ -234,13 +231,16 @@ function ActivityEventRef({
       // would fire them all while its own feed read is still streaming. The
       // rows stay on the router's intent preload, which lands well before
       // the click on a one-line target.
-      className="group flex flex-col gap-1 font-display text-lg font-bold"
+      className="group flex flex-col gap-2 font-display text-base leading-[normal] font-bold"
     >
+      {/* `text-meta` is the frame's 10px step, which Tailwind's `text-xs`
+          (12px) would quietly set a fifth over. The 2px is the frame's own
+          padding under this row, on top of the block's 8px gap. */}
       <EventWhen
         startsAt={event.startsAt}
         endsAt={event.endsAt}
         timeZone={timeZone}
-        className="text-xs text-foreground/80"
+        className="pb-[2px] text-meta text-foreground/80"
       />
       {/* Unlike the event cards, these two are not line-clamped — nothing
           else bounds them, so they wrap. */}

@@ -44,7 +44,10 @@ export function EventDescription({
   clipped: boolean
   onExpand: () => void
 }) {
-  const [overflowing, setOverflowing] = useState(false)
+  // null until something has measured: the server cannot know, and the
+  // difference between "does not overflow" and "not yet asked" is what the
+  // fade below turns on.
+  const [overflowing, setOverflowing] = useState<boolean | null>(null)
   const proseRef = useRef<HTMLDivElement | null>(null)
 
   // Whether the clip actually hides anything, which is all that decides
@@ -62,7 +65,7 @@ export function EventDescription({
   useEffect(() => {
     const prose = proseRef.current
     if (!clipped || !prose) {
-      setOverflowing(false)
+      setOverflowing(null)
       return
     }
     const measure = () =>
@@ -95,23 +98,25 @@ export function EventDescription({
           // a long description is the whole of it — without this the box
           // would overrun the cover instead of taking what is left of it.
           //
+          clipped && 'lg:min-h-0 lg:flex-1 lg:overflow-hidden',
           // The cut is a pixel height now rather than a line count, so it
           // can land mid-line where -webkit-line-clamp's ellipsis used to
           // sit; the fade over the foot of the box is what says "this text
-          // carries on" in its place. It rides the clip rather than the
-          // measured overflow so that the cue ships with the server's own
-          // frame — the clamp's ellipsis always did, and a reader looking
-          // at a truncated description before hydration (or with no JS at
-          // all) would otherwise get no sign that it was cut. Nothing is
-          // faded for its own sake either way: the box is the cover's full
-          // height, so prose that fits ends well above the gradient.
-          clipped &&
-            'lg:mask-b-from-90% lg:min-h-0 lg:flex-1 lg:overflow-hidden',
+          // carries on" in its place.
+          //
+          // Up until something has measured, not once it has said no: the
+          // cue has to ship in the server's own frame, as the clamp's
+          // ellipsis did, or a description truncated before hydration (or
+          // with no JS at all) gives no sign that it was cut — but a
+          // description that ends inside the gradient without overflowing
+          // would otherwise have its last line or two faded out with no
+          // Read more to bring them back, which is worse than no cue.
+          clipped && overflowing !== false && 'lg:mask-b-from-90%',
         )}
       >
         <Markdown source={source} facets={facets} />
       </div>
-      {clipped && overflowing ? (
+      {clipped && overflowing === true ? (
         <button
           type="button"
           onClick={onExpand}

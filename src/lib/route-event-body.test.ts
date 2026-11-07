@@ -111,6 +111,8 @@ describe("the event page's body grid", () => {
     )
     expect(prose).toBeDefined()
     expect(attributeText(prose as Element, 'clipped')).toBe('{capped}')
-    expect(source.getText()).toContain('coverCanCap(cover) && !body.expanded')
+    expect(source.getText()).toContain(
+      'description !== null && coverCanCap(cover) && !body.expanded',
+    )
   })
 })

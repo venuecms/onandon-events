@@ -146,15 +146,18 @@ function EventDetail() {
   const headingPlace =
     venue.name ?? eventVenueLine(locationName, venueLabel).name
 
-  // Whether the description is being capped to the cover right now — the
-  // one thing the body's layout turns on, so it is decided here and not
-  // inside the component that draws the prose.
-  const capped = coverCanCap(cover) && !body.expanded
   // Trimmed, because Markdown draws no container for whitespace-only prose
   // (and `toEvent` keeps the record's string verbatim): a cell held open
   // for a description that renders nothing is an empty grid track with the
   // body's row gap above it.
   const description = event.description?.trim() ? event.description : null
+  // Whether the description is being capped to the cover right now — the
+  // one thing the body's layout turns on, so it is decided here and not
+  // inside the component that draws the prose. Prose to cap as well as a
+  // cover to cap it to: splitting the rows for a description that isn't
+  // there would leave the narrow column's first row empty and start the
+  // lineup at the cover's bottom edge.
+  const capped = description !== null && coverCanCap(cover) && !body.expanded
   const hasFacts = Boolean(lines.length || startClock || endTime)
   // Where each block lands — a rule rather than five constants, because
   // what goes where depends on whether that cap is on (eventDetailCells).

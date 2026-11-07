@@ -13,9 +13,9 @@ describe('EventDescription', () => {
   it('ships the truncation cue with the clip, not behind a measurement', () => {
     // The clamp's ellipsis was always in the server's own frame. The fade
     // that replaces it has to be too, or a description truncated before
-    // hydration (or with JS off) carries no sign that it was cut. It costs
-    // nothing on prose that fits: the box is the cover's full height, so
-    // short text ends well above the gradient.
+    // hydration (or with JS off) carries no sign that it was cut. Once a
+    // measurement says the prose fits, the fade comes off — see the
+    // overflow effect, which is the only thing that can tell.
     const html = renderToStaticMarkup(
       <EventDescription
         source="Some prose."

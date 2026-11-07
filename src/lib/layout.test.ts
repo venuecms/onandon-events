@@ -349,26 +349,21 @@ describe('eventDetailCells', () => {
 
   it('keeps the lineup under the description', () => {
     expect(eventDetailCells(full).aside).toBe('lg:col-start-1 lg:row-start-2')
+    expect(eventDetailCells({ ...full, capped: false }).aside).toBe(
+      'lg:col-start-1 lg:row-start-2',
+    )
   })
 
-  it('moves the lineup up only when the first row would be created empty', () => {
-    // A record with nothing but a lineup: left on the second row it opens
-    // the first as a bare track with the grid's row gap above it.
-    expect(
-      eventDetailCells({
-        capped: false,
-        cover: false,
-        description: false,
-        facts: false,
-      }).aside,
-    ).toBe('lg:col-start-1 lg:row-start-1')
-    // Anything at all on the first row and it stays put.
+  it('starts the lineup at the top when there is no description above it', () => {
+    // The cover and the facts are the wide column's business, so with no
+    // prose the narrow column's first row is empty — left on the second
+    // row the lineup would begin at the cover's bottom edge under half a
+    // page of nothing, where auto-placement used to put it at the top.
     for (const body of [
-      { capped: true, cover: true, description: false, facts: false },
-      { capped: false, cover: false, description: true, facts: false },
-      { capped: false, cover: false, description: false, facts: true },
+      { capped: false, cover: true, description: false, facts: true },
+      { capped: false, cover: false, description: false, facts: false },
     ]) {
-      expect(eventDetailCells(body).aside).toBe('lg:col-start-1 lg:row-start-2')
+      expect(eventDetailCells(body).aside).toBe('lg:col-start-1 lg:row-start-1')
     }
   })
 })

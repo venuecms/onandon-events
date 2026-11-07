@@ -140,6 +140,16 @@ async function resolvePacksWithLabels(
   // one query, and asked here rather than in storeFields because the facet
   // pickers above it are about the whole index's tags and cities, which no
   // sidecar gate belongs in front of.
+  //
+  // Eligibility now matches the rail's; the ranking still does not, and
+  // cannot. A pack is "busiest right now", resolved inside this window of
+  // the index, while the rail reads event_extras whole-table and orders by
+  // distance — so a sidecar venue with nothing in the next
+  // ONBOARDING_SCAN_CAP events can be offered there and absent here, and
+  // on an index whose near-term calendar is all scraped repos these packs
+  // can come back empty while the rail is full. Widening that would take a
+  // second, sidecar-filtered scan on the /welcome critical path, which is
+  // the cost this one read was shaped to avoid.
   const sidecar = await didsWithExtras(publisherDids(events))
   const resolved = resolvePacks(sidecarVenueEvents(events, sidecar))
   const dids = resolved.flatMap((p) => p.refs.map((r) => r.did))

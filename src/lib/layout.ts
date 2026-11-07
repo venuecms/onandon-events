@@ -143,9 +143,9 @@ export const EVENT_DETAIL_PROSE_CELL =
 
 /** What an event's body has to place, and whether the cap is on. */
 export type EventDetailBody = {
-  // The cap is live: there is a cover that reserves its own height
-  // (coverCanCap) and the reader has not expanded the description. Implies
-  // `cover`.
+  // The cap is live: there is prose to cap, a cover that reserves its own
+  // height to cap it to (coverCanCap), and a reader who has not pressed
+  // Read more. Implies `cover` and `description`.
   capped: boolean
   cover: boolean
   // Prose that will actually render — whitespace-only descriptions draw no
@@ -187,12 +187,14 @@ export type EventDetailCells = {
  * prose. `contents` rather than two structures, so toggling the cap never
  * unmounts the hero and re-fetches it.
  *
- * The lineup trails the description down the narrow column, moving up only
- * when the first row would otherwise be created empty — a bare track with
- * the grid's row gap above the one that has anything in it.
+ * The lineup trails the description down the narrow column — but only
+ * where there is a description above it to trail. The cover and the facts
+ * are the wide column's business, so with no prose the narrow column's
+ * first row is empty and the lineup starts at the cover's bottom edge
+ * under a blank half-page; it belongs at the top of that column, which is
+ * where auto-placement put it before this grid had rows.
  */
 export function eventDetailCells(body: EventDetailBody): EventDetailCells {
-  const firstRowFilled = body.cover || body.description || body.facts
   return {
     media: body.capped
       ? 'contents'
@@ -202,7 +204,7 @@ export function eventDetailCells(body: EventDetailBody): EventDetailCells {
     prose: body.capped
       ? EVENT_DETAIL_PROSE_CELL
       : 'lg:col-start-1 lg:row-start-1',
-    aside: firstRowFilled
+    aside: body.description
       ? 'lg:col-start-1 lg:row-start-2'
       : 'lg:col-start-1 lg:row-start-1',
   }

@@ -162,13 +162,15 @@ function EventDetail() {
             {statusNote}
           </p>
         ) : null}
-        {/* When and where, on one bold line under the title per the frame —
-            at text-xl with gap-x-6 between the segments, which is the
-            frame's proportion against the title (VEN-1044). timeRange shares
-            dateTitle's gate because the two are null on exactly the same
-            records — both read startsAt through one parse. */}
+        {/* When and where, on one bold line under the title per the frame,
+            with gap-x-6 between the segments (VEN-1044). text-lg on
+            purpose: the theme pins it at the design's 24px (styles.css),
+            so the stock text-xl would actually render this line *smaller*.
+            timeRange shares dateTitle's gate because the two are null on
+            exactly the same records — both read startsAt through one
+            parse. */}
         {dateTitle || headingPlace ? (
-          <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 font-display text-xl font-bold wrap-anywhere">
+          <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 font-display text-lg font-bold wrap-anywhere">
             {dateTitle ? (
               <>
                 <span>{dateTitle}</span>
@@ -203,28 +205,27 @@ function EventDetail() {
                 nothing: the venue route 404s them, and with no link there is
                 no destination to disagree with. */}
             {isDid(event.did) ? (
-              venue.account ? (
-                <Link
-                  to="/venues/$did"
-                  params={{ did: event.did }}
-                  className="inline-flex items-center gap-1.5 text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
-                >
-                  <ExternalLink className="size-4 shrink-0" aria-hidden />
-                  Event listed by
-                  <span className="font-semibold text-foreground">
-                    {venue.account}
-                  </span>
-                </Link>
-              ) : (
-                <Link
-                  to="/venues/$did"
-                  params={{ did: event.did }}
-                  className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
-                >
-                  <ExternalLink className="size-4 shrink-0" aria-hidden />
-                  Venue page
-                </Link>
-              )
+              <Link
+                to="/venues/$did"
+                params={{ did: event.did }}
+                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
+              >
+                {/* The frame's credit glyph. It is the same icon the page's
+                    outbound links carry, but here it marks the publisher
+                    credit the frame draws it on — the destination is the
+                    in-app venue page. */}
+                <ExternalLink className="size-4 shrink-0" aria-hidden />
+                {venue.account ? (
+                  <>
+                    Event listed by
+                    <span className="font-semibold text-foreground">
+                      {venue.account}
+                    </span>
+                  </>
+                ) : (
+                  'Venue page'
+                )}
+              </Link>
             ) : null}
             <CurationButtons
               key={`curation-${event.uri}`}

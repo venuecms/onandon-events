@@ -9,11 +9,6 @@ import {
 } from '#/lib/viewer/queries'
 import { withFollowing, withSaved } from '#/lib/viewer/state'
 
-// The Event Page frame rounds these two controls where the Riso theme
-// squares every other button (see the radius ladder in styles.css) — pills,
-// like the RSVP menu beside them (VEN-1044).
-const PILL = 'rounded-full px-4'
-
 // Save-this-event toggle plus the shared follow-this-venue toggle for the
 // event detail page. The save state machine is shared with the activity
 // feed's star (useSaveToggle).
@@ -80,12 +75,11 @@ export function CurationButtons({
             )
           }
           hint={null}
-          buttonClassName={PILL}
+          pill
         />
         <Button
-          size="sm"
+          size="pill"
           variant={curation?.saved ? 'default' : 'outline'}
-          className={PILL}
           disabled={!signedIn || unresolved || pending}
           aria-pressed={curation?.saved ?? false}
           onClick={toggleSave}

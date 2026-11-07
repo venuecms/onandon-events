@@ -26,8 +26,8 @@ import type { VenuePresence } from '#/lib/venues/types'
 // covers that gap, since a toggle that doesn't know the current value would
 // re-follow a venue the viewer already follows. `hint` is the signed-out
 // helper text; pass null when the surrounding component renders its own.
-// `buttonClassName` lets the event page round this into the frame's pill
-// without the venue page inheriting the shape (VEN-1044).
+// `pill` renders the event page's frame shape (the buttonVariants pill
+// size, VEN-1044) without the venue page inheriting it.
 export function FollowVenueControl({
   did,
   signedIn,
@@ -35,7 +35,7 @@ export function FollowVenueControl({
   onFollowingChange,
   unresolved = false,
   hint = 'Sign in to follow this venue',
-  buttonClassName,
+  pill = false,
 }: {
   did: string
   signedIn: boolean
@@ -43,7 +43,7 @@ export function FollowVenueControl({
   onFollowingChange: (next: boolean) => void
   unresolved?: boolean
   hint?: string | null
-  buttonClassName?: string
+  pill?: boolean
 }) {
   const queryClient = useQueryClient()
   const [pending, setPending] = useState(false)
@@ -78,9 +78,8 @@ export function FollowVenueControl({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          size="sm"
+          size={pill ? 'pill' : 'sm'}
           variant={following ? 'default' : 'outline'}
-          className={buttonClassName}
           disabled={!signedIn || unresolved || pending}
           aria-pressed={following}
           onClick={toggleFollow}

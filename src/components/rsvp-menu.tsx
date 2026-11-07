@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Star, X } from 'lucide-react'
+import { Button } from '#/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -63,6 +64,11 @@ export function RsvpMenu({
   const active = OPTIONS.find((o) => o.status === status)
 
   async function select(target: RsvpStatus | null) {
+    // Re-entry guard instead of a native disabled trigger during the write:
+    // Radix returns focus to the trigger when the menu closes, and a
+    // disabled element is not focusable — the focus-to-<body> hazard the
+    // follow controls document (see FollowPill in venue-actions).
+    if (pending) return
     setPending(true)
     setError(null)
     try {
@@ -97,7 +103,11 @@ export function RsvpMenu({
   // an entry the scan never confirmed could replace the viewer's existing
   // RSVP with a fresh record. Signed out there is nothing to wait for.
   const unresolved = signedIn && (rsvp === undefined || rsvp.degraded)
-  const disabled = !signedIn || unresolved || pending
+  // Natively disabled only while there is nothing to act on at all; a write
+  // in flight keeps the trigger focusable (see the guard in `select`) and
+  // reports itself through aria-disabled.
+  const inert = !signedIn || unresolved
+  const disabled = inert || pending
   // Explained once it won't resolve on its own: either the server said the
   // scan failed, or the round trip itself didn't complete. A first read
   // still in flight is just briefly inert, and react-query keeps the last
@@ -108,26 +118,35 @@ export function RsvpMenu({
     (unresolved && (rsvp !== undefined || isError)
       ? 'Could not load your RSVP.'
       : null)
-  // Something exists to clear: a status, or a foreign record carrying an
-  // unrecognized one (its rkey is there even though no option is).
-  const clearable = status !== null || (rsvp?.rkey ?? null) !== null
-
-  const ActiveIcon = active?.Icon ?? Star
+  // Something exists to clear. Every producer sets a status and its rkey
+  // together, so the rkey alone covers both a recognized status and a
+  // foreign record carrying an unrecognized one.
+  const clearable = rsvp != null && rsvp.rkey != null
+  const ActiveIcon = active?.Icon
 
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-3">
         <DropdownMenu>
-          {/* The frame's pill: rounded-full deliberately, where the Riso
-              theme squares every other control — the Event Page frame draws
-              the RSVP control and the follow pill round. */}
-          <DropdownMenuTrigger
-            disabled={disabled}
-            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border bg-background px-4 text-sm font-medium whitespace-nowrap transition-all outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0"
-          >
-            <ActiveIcon className="size-4" aria-hidden />
-            {active?.label ?? 'RSVP'}
-            <ChevronDown className="size-4 opacity-50" aria-hidden />
+          {/* The real Button via asChild, so the pill keeps the outline
+              variant's full treatment (dark mode included) and the `pill`
+              size next to the follow/save pair using the same tokens. The
+              accessible name says whose status this is — the visible label
+              alone would announce just "Interested". */}
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="pill"
+              disabled={inert}
+              aria-disabled={disabled}
+              aria-label={active ? `RSVP: ${active.label}` : 'RSVP'}
+            >
+              {ActiveIcon ? (
+                <ActiveIcon className="size-4" aria-hidden />
+              ) : null}
+              {active?.label ?? 'RSVP'}
+              <ChevronDown className="size-4 opacity-50" aria-hidden />
+            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuRadioGroup

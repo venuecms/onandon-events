@@ -300,12 +300,16 @@ export function EventDetailSkeleton() {
   return (
     <Placeholder label="event" className="flex w-full flex-col gap-10 py-4">
       <Bar className="h-4 w-24" />
-      <div className="flex flex-col gap-3">
+      {/* Same rhythm as the real header (VEN-1044): gap-4, a 24px
+          when-and-where line (text-lg is pinned at 24px), and the pill
+          control row on pt-3 — so nothing re-spaces when the content
+          arrives. */}
+      <div className="flex flex-col gap-4">
         <Bar className="h-10 w-4/5" />
-        <Bar className="h-5 w-1/2" />
-        <div className="flex gap-2 pt-1">
-          <Bar className="h-9 w-28" />
-          <Bar className="h-9 w-28" />
+        <Bar className="h-6 w-1/2" />
+        <div className="flex gap-x-8 pt-3">
+          <Bar className="h-9 w-32 rounded-full" />
+          <Bar className="h-9 w-40 rounded-full" />
         </div>
       </div>
       <div className={EVENT_DETAIL_COLUMNS}>

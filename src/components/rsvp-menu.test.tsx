@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_CURATION, NO_RSVP, UNRESOLVED_RSVP } from '#/lib/viewer/state'
 import type { ViewerEventState } from '#/lib/viewer/types'
 
@@ -42,6 +42,15 @@ function signedIn(rsvp: ViewerEventState['rsvp']): ViewerEventState {
 }
 
 describe('RsvpMenu', () => {
+  // The stub is one mutable object, so every flag goes back to its default
+  // before each test — a test sets only what it is about, and nothing
+  // leaks forward into the suite.
+  beforeEach(() => {
+    viewer.data = undefined
+    viewer.isError = false
+    viewer.isFetching = false
+  })
+
   // VEN-1044: the frame draws one dropdown pill that carries the viewer's
   // status, not a row of one button per status. Closed, the menu's options
   // are not in the document at all — asserting their absence is the
@@ -65,7 +74,7 @@ describe('RsvpMenu', () => {
     const html = render()
     expect(html).toContain('RSVP')
     expect(html).not.toContain('Interested')
-    expect(html).not.toContain('disabled=""')
+    expect(html).not.toContain(' disabled=""')
   })
 
   // A record written by another app can carry a status token we don't
@@ -78,7 +87,7 @@ describe('RsvpMenu', () => {
   it('is disabled with a sign-in hint for a signed-out viewer', () => {
     viewer.data = undefined
     const html = render(null)
-    expect(html).toContain('disabled=""')
+    expect(html).toContain(' disabled=""')
     expect(html).toContain('Sign in to RSVP')
   })
 
@@ -87,16 +96,14 @@ describe('RsvpMenu', () => {
   it('is disabled with an explanation when the read landed degraded', () => {
     viewer.data = signedIn(UNRESOLVED_RSVP)
     const html = render()
-    expect(html).toContain('disabled=""')
+    expect(html).toContain(' disabled=""')
     expect(html).toContain('Could not load your RSVP.')
   })
 
   // The first read still in flight is just briefly inert — no error line.
   it('is quietly inert while the first read is in flight', () => {
-    viewer.data = undefined
-    viewer.isError = false
     const html = render()
-    expect(html).toContain('disabled=""')
+    expect(html).toContain(' disabled=""')
     expect(html).not.toContain('Could not load your RSVP.')
   })
 })

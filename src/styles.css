@@ -316,7 +316,9 @@
      controls by hand — the whole filter row, every Button, the search field
      were literal pills and a square ladder does not reach them. What still
      carries it is what is actually round: the avatar and its focus ring,
-     and the icon-only action buttons. */
+     the icon-only action buttons, and — per the Event Page frame — the
+     event page's control pills, which get it through buttonVariants'
+     `pill` size rather than ad hoc (VEN-1044). */
   --radius-sm: 0;
   --radius-md: 0;
   --radius-lg: 0;

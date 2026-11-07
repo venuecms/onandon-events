@@ -17,9 +17,7 @@ import { EventDescription } from '#/components/event-description'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
-  EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
-  MUTED_LINK_CLASS,
   coverCanCap,
   eventCoverCandidates,
   eventStatusNote,
@@ -40,10 +38,11 @@ import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
 import { RsvpMenu } from '#/components/rsvp-menu'
 import { CurationButtons } from '#/components/curation-buttons'
-import { MapLink } from '#/components/map-link'
+import { MapLink, MapPlaceLink } from '#/components/map-link'
+import { PublisherCredit } from '#/components/publisher-credit'
 import { isDid, safeHref } from '#/lib/url'
 import { eventVenueLine } from '#/lib/venues/profile'
-import { addressLines } from '#/lib/map/links'
+import { addressLines, headingPlace } from '#/lib/map/links'
 import { accountActivityQuery } from '#/lib/activity/queries'
 import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
@@ -102,9 +101,8 @@ function EventDetail() {
   const timeZone = useViewerTimeZone()
   // Already ordered by toArtists() at ingestion time.
   const artists = event.artists ?? []
-  const locationName = event.locations.find((l) => l.name)?.name
-  // Which venue put this on, and which account published it — one line each
-  // only when they are really two things (VEN-1027).
+  // Which venue put this on, and which account published it — named
+  // separately only when they are really two things (VEN-1027).
   const venue = eventVenueLine(event.venueName, venueLabel)
   const statusNote = eventStatusNote(event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead
@@ -139,13 +137,28 @@ function EventDetail() {
   // Not a bare clock: a multi-day event's end line spells its date out, the
   // same safeguard the heading's range applies (see formatEndTime).
   const endTime = formatEndTime(event.startsAt, event.endsAt, timeZone)
-  // The place on the heading line: the venue the sidecar names when the
-  // publishing account is not that venue (VEN-1027), else the location's
-  // own name — put through the same collapse, so an account whose name IS
-  // the location's never reads twice against the "Event listed by" credit
-  // in the control row below.
-  const headingPlace =
-    venue.name ?? eventVenueLine(locationName, venueLabel).name
+  // The place on the heading line: the location this record names, and the
+  // map it opens (VEN-1055). It used to be the *publisher's* venue — "FRIM"
+  // beside the time on an event held in Timmermansgården — which answered
+  // "who listed this", a question the credit row below now answers in full.
+  // So the two lines have one job each: this one is where, that one is who.
+  //
+  // Deliberately without the sameVenue collapse this line used to run its
+  // name through (VEN-1027). That collapse existed because both lines named
+  // the same thing — the publisher's venue — so a venue publishing its own
+  // events printed it twice and the heading was dropped. They no longer name
+  // the same thing: a venue that hosts its own events now reads "Fylkingen"
+  // up here, linked to a map, and "Event listed by Fylkingen" below, linked
+  // to its page. That is one name twice over, and it is the point — the
+  // issue asks for the location beside the time *and* for it to open the
+  // map, and collapsing would withhold both from every venue whose account
+  // shares its name, which is most of the corpus.
+  //
+  // So the fallback is the sidecar's raw venue name, not `venue.name` —
+  // that one is null exactly when the account label matches it, which is the
+  // same collapse by another route and would empty this line for a venue
+  // publishing its own events.
+  const place = headingPlace(lines, event.venueName)
 
   // Trimmed, because Markdown draws no container for whitespace-only prose
   // (and `toEvent` keeps the record's string verbatim): a cell held open
@@ -225,7 +238,7 @@ function EventDetail() {
             timeRange shares dateTitle's gate because the two are null on
             exactly the same records — both read startsAt through one
             parse. */}
-        {dateTitle || headingPlace ? (
+        {dateTitle || place ? (
           <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 font-display text-lg font-bold wrap-anywhere">
             {dateTitle ? (
               <>
@@ -233,7 +246,13 @@ function EventDetail() {
                 <span>{timeRange}</span>
               </>
             ) : null}
-            {headingPlace ? <span>{headingPlace}</span> : null}
+            {/* The place, as a link into the viewer's map program wherever
+                the record locates it — the same destination the address
+                block's [ map ] link opens, from the name a reader's eye
+                lands on first (VEN-1055). */}
+            {place ? (
+              <MapPlaceLink name={place.name} target={place.map} />
+            ) : null}
           </p>
         ) : null}
         {/* The frame's control row: the RSVP pill, then — as one group —
@@ -251,46 +270,14 @@ function EventDetail() {
             viewerDid={viewerDid}
           />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            {/* Linked: the label is the publishing repo's resolved identity,
-                so it names whatever /venues/$did is titled after — never this
-                event's own location, which may be one of many venues an
-                aggregator repo publishes (VEN-844). "Event listed by" says
-                "publisher, not necessarily this venue" outright, which is
-                what the old "via" demotion (VEN-1027) existed to hedge.
-                Unlinked DIDs that fail the shared isDid charset gate get
-                nothing: the venue route 404s them, and with no link there is
-                no destination to disagree with. */}
-            {isDid(event.did) ? (
-              <Link
-                to="/venues/$did"
-                params={{ did: event.did }}
-                className={cn(
-                  MUTED_LINK_CLASS,
-                  'inline-flex items-center gap-1.5 wrap-anywhere',
-                )}
-              >
-                {/* The frame's credit glyph. It is the same icon the page's
-                    outbound links carry, but here it marks the publisher
-                    credit the frame draws it on — the destination is the
-                    in-app venue page. It keeps the row's muted ink: the
-                    frame draws the credit glyph grey, and only the outbound
-                    arrows in the red highlight (VEN-1044). */}
-                <ExternalLink
-                  className={EXTERNAL_LINK_GLYPH_CLASS}
-                  aria-hidden
-                />
-                {venue.account ? (
-                  <>
-                    Event listed by
-                    <span className="font-semibold text-foreground">
-                      {venue.account}
-                    </span>
-                  </>
-                ) : (
-                  'Venue page'
-                )}
-              </Link>
-            ) : null}
+            {/* Who listed this event, with the follow and save pills
+                right beside it — what those act on is that publisher. The
+                sentence itself, and every decision in it, is
+                PublisherCredit: it is the part of this header worth reading
+                off real markup rather than off the source, and a route
+                behind a loader and a suspending query cannot be rendered in
+                a test (VEN-1055). */}
+            <PublisherCredit did={event.did} venue={venue} />
             <CurationButtons
               key={`curation-${event.uri}`}
               did={event.did}

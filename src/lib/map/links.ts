@@ -248,6 +248,65 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
   })
 }
 
+// The place the event page's heading line names, beside the date and the
+// time, and the map it opens (VEN-1055).
+//
+// The record's own location, not the publisher's venue. Those are two
+// different places and the line showed the wrong one: a VenueCMS site
+// publishing through the shared venuecms.com identity put "FRIM" — the site
+// that listed the event — where a reader scanning the heading wants the room
+// they are walking into, and the room's name appeared only in the address
+// block further down. The publisher now reads as the credit below the title
+// ("Event listed by FRIM via VenueCMS"), so this line is free to answer
+// "where".
+//
+// A projection of addressLines rather than of `locations[]`, for the reason
+// locatorTargets was: the fold has already decided which lines there are and
+// which coordinate each can honestly claim, so "the first place this record
+// names" is a question with an answer here. The `map` comes with the name, so
+// the heading and the block's [ map ] link cannot send a viewer to two
+// different places.
+//
+// The first named line, which is record order — the same order the address
+// block prints them in, so the heading names the place a reader meets first
+// rather than the one that happens to have a coordinate. A named line with
+// no map (a virtual event's `#uri` entry, which reduces to a bare name)
+// therefore prints unlinked even when a later line is mappable: naming the
+// second place up here while the block leads with the first would be a
+// worse answer than a name without a link.
+//
+// `fallbackName` is the sidecar's venue, which is what this line used to
+// show unconditionally: a record that names no place at all still credits
+// its venue up here rather than leaving the line bare.
+//
+// The *raw* sidecar name, deliberately — not the one eventVenueLine has
+// already collapsed, which is null whenever the account label matches it.
+// Feeding that in would leave the line empty for a venue publishing its own
+// events under its own name, which is the commonest shape in the corpus and
+// the one case where the fallback is most obviously right. Trimmed here, the
+// way addressLines trims the names it returns, so a whitespace-only sidecar
+// value cannot print as a blank place.
+//
+// The fallback never carries a map, not even when the record has exactly one
+// unnamed address line to lend one. addressLines makes that sole-line
+// inference for a loose *coordinate*, which is a second half of the same
+// entry; this name is not. It is the publisher's venue — the site that
+// listed the event, which is a promoter as often as a building, and which
+// this whole issue exists to stop presenting as the place. Linking "FRIM" to
+// a street the record names would claim FRIM is that address, from a page
+// that has nothing saying so, and would put the organiser back on the
+// heading line as a location.
+export function headingPlace(
+  lines: AddressLine[],
+  fallbackName: string | null | undefined,
+): { name: string; map: MapTarget | null } | null {
+  for (const line of lines) {
+    if (line.name) return { name: line.name, map: line.map }
+  }
+  const fallback = fallbackName?.trim()
+  return fallback ? { name: fallback, map: null } : null
+}
+
 // Step 1: the entries that have something to show, and the coordinates that
 // do not. A coordinate-only entry is not a line — it is a coordinate for the
 // line beside it (case 2 above).

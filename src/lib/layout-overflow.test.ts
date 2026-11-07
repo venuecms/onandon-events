@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { EXTERNAL_LINK_CLASS, TAG_CHIP_LG_CLASS } from '#/lib/display'
+import {
+  EXTERNAL_LINK_CLASS,
+  NAME_LINK_CLASS,
+  TAG_CHIP_LG_CLASS,
+} from '#/lib/display'
 import {
   SRC,
   classNameOf,
@@ -45,6 +49,7 @@ import {
 // hold the wrap for them.
 const SHARED_CLASSES = new Map([
   ['EXTERNAL_LINK_CLASS', EXTERNAL_LINK_CLASS],
+  ['NAME_LINK_CLASS', NAME_LINK_CLASS],
   ['TAG_CHIP_LG_CLASS', TAG_CHIP_LG_CLASS],
 ])
 
@@ -135,11 +140,19 @@ describe('no user text can push the page wider than the viewport', () => {
       ['routes/events.$did.$rkey.tsx', 'event.name'],
       ['routes/venues.$did.tsx', 'title'],
       ['routes/venues.$did.tsx', 'profile.handle'],
-      // The heading's place (the sidecar's venue or the location's own
-      // name), the "Event listed by" credit — which falls back through
-      // handle to the bare DID — and the bottom column's account title.
-      ['routes/events.$did.$rkey.tsx', 'headingPlace'],
-      ['routes/events.$did.$rkey.tsx', 'venue.account'],
+      // The heading's place: the location the record names, or the sidecar's
+      // venue where it names none (VEN-1055). Rendered by MapPlaceLink,
+      // which is also where an event with no map for it prints the same
+      // name as plain text — so the site is the component, not the route
+      // that hands it the value.
+      ['components/map-link.tsx', 'name'],
+      // Both halves of the "Event listed by … via …" credit: the venue the
+      // sidecar names, and the account label — which falls back through
+      // handle to the bare DID. The wrap is hoisted to the sentence around
+      // them, which is also what lets the line break between words.
+      ['components/publisher-credit.tsx', 'venue.name'],
+      ['components/publisher-credit.tsx', 'venue.account'],
+      // The bottom column's account title.
       ['routes/events.$did.$rkey.tsx', 'name'],
       // The address block straight out of the record (VEN-1044): the place
       // name in bold and the rows under it. The map link beside them prints
@@ -201,6 +214,15 @@ describe('no user text can push the page wider than the viewport', () => {
 
   it('the shared external-link class breaks long URLs', () => {
     expect(EXTERNAL_LINK_CLASS).toMatch(WRAPS)
+  })
+
+  it('the shared name-link class breaks a name written as one token', () => {
+    // Both its callers render a value straight off a record — the place on
+    // the event heading and the account ending the publisher credit — and
+    // both are flex items, where an unbreakable token is also the box's
+    // minimum width. Held here because the sites above resolve this constant
+    // through SHARED_CLASSES rather than reading its declaration.
+    expect(NAME_LINK_CLASS).toMatch(WRAPS)
   })
 
   it('both routes take the external-link class from one place', () => {

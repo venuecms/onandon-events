@@ -117,14 +117,29 @@ export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
 // LANDING_COLUMNS is shared with its skeletons: the copies drift silently,
 // and a cover that jumps tracks when the content arrives is exactly the
 // regression the skeleton exists to prevent.
+//
+// Two rows as well as two columns (VEN-1046), because the cap on the
+// description is the first row's height: the cover is the only thing in
+// flow there, so it alone sizes that row, and the prose cell stretches to
+// it — see EVENT_DETAIL_PROSE_CELL. The rows are implicit rather than a
+// `grid-rows` template, so a body that fills only the first one (the
+// skeleton) grows no empty second track with a gap above it.
+//
+// Each cell places itself with `lg:col-start-*`/`lg:row-start-*` rather
+// than `order`, which is what lets the DOM stay in the stacked mobile
+// reading order — cover, facts, description, lineup — and still swap sides
+// from lg up.
 export const EVENT_DETAIL_COLUMNS =
-  'grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-10'
+  'grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-x-10 lg:gap-y-6'
 
-// The width where EVENT_DETAIL_COLUMNS above becomes two tracks — lg, 64rem
-// — as a media query, for the description clamp that only exists while the
-// cover is actually beside the text (EventDescription). Below it the page
-// is the stacked mobile flow and the prose runs free.
-export const EVENT_DETAIL_SPLIT_MEDIA = '(min-width: 64rem)'
+// The description's cell in the grid above — the other half of the cap
+// (VEN-1046). `self-stretch` against the grid's own `items-start`, so the
+// cell fills the first row however tall the cover made it, and `relative`
+// so the prose inside can be laid out against exactly that box without
+// contributing its own height to it (EventDescription). Below lg the grid
+// is a single column and both drop away with the clip.
+export const EVENT_DETAIL_PROSE_CELL =
+  'lg:relative lg:col-start-1 lg:row-start-1 lg:self-stretch'
 
 // One day of the agenda list: a fixed gutter track so every day's date
 // starts on the same left edge, which is the whole look. It collapses below

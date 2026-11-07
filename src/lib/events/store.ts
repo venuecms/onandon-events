@@ -29,6 +29,7 @@ import {
 import {
   pgCountEvents,
   pgDidsWithEvents,
+  pgDidsWithExtras,
   pgExistingEventUris,
   pgFacetCandidateEvents,
   pgGetMeta,
@@ -920,6 +921,14 @@ export async function loadTagsInScope(
 export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
   const db = await requireDb()
   return pgDidsWithEvents(db, dids, servingCutoffMs())
+}
+
+// Which of these repos hold a venue sidecar — what makes an account
+// offerable, for the onboarding packs that now apply the same gate as the
+// signed-in Follow Suggestions (VEN-1046).
+export async function didsWithExtras(dids: string[]): Promise<Set<string>> {
+  const db = await requireDb()
+  return pgDidsWithExtras(db, dids)
 }
 
 // One page of a single repo's events, in the same feed order and under the

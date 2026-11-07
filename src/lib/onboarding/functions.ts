@@ -6,6 +6,7 @@ import { followVenues, listFollowedDids } from '#/lib/curation/curation'
 import { collectFacetOptions } from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
 import {
+  didsWithExtras,
   facetCandidateEvents,
   loadFollowCandidateRows,
 } from '#/lib/events/store'
@@ -15,7 +16,12 @@ import { claimedVenueNames, knownVenueDids } from '#/lib/venues/presence'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import { loadVenueLabels } from '#/lib/venues/label'
 import { parseRegion } from './first-run'
-import { MAX_PACK_VENUES, resolvePacks } from './packs'
+import {
+  MAX_PACK_VENUES,
+  publisherDids,
+  resolvePacks,
+  sidecarVenueEvents,
+} from './packs'
 import {
   readDiscoveryPrefs,
   toDiscoveryPrefs,
@@ -98,9 +104,12 @@ async function storeFields(): Promise<OnboardingStoreFields> {
     console.error('onboarding store read failed', error)
     return { packs: [], interestOptions: [], cityOptions: [], degraded: true }
   }
-  // The facet pickers need only the events already in hand; the pack labels
-  // additionally touch presence and the appview. Caught separately so a
-  // label-layer fault empties the packs, not steps 1 and 2 with them.
+  // The facet pickers need only the events already in hand; the packs
+  // additionally touch the sidecar gate, presence and the appview. Caught
+  // separately so a fault in any of those three empties the packs rather
+  // than taking steps 1 and 2 down with them — and an empty-handed gate
+  // empties them honestly, since a pack of accounts we cannot confirm hold a
+  // sidecar is the thing this leg exists to stop offering.
   let packs: ResolvedStarterPack[] = []
   let degraded = false
   try {
@@ -125,7 +134,14 @@ async function storeFields(): Promise<OnboardingStoreFields> {
 async function resolvePacksWithLabels(
   events: LeanEvent[],
 ): Promise<ResolvedStarterPack[]> {
-  const resolved = resolvePacks(events)
+  // Only accounts holding a venue sidecar are offerable, which is the gate
+  // the signed-in Follow Suggestions apply (VEN-1046). Asked about this
+  // slice's own publishers — a few hundred DIDs at ONBOARDING_SCAN_CAP — in
+  // one query, and asked here rather than in storeFields because the facet
+  // pickers above it are about the whole index's tags and cities, which no
+  // sidecar gate belongs in front of.
+  const sidecar = await didsWithExtras(publisherDids(events))
+  const resolved = resolvePacks(sidecarVenueEvents(events, sidecar))
   const dids = resolved.flatMap((p) => p.refs.map((r) => r.did))
   // Packs overlap (the most-active publishers also dominate the themed
   // packs); loadVenueLabels dedupes the DIDs, serves memo hits, and batches

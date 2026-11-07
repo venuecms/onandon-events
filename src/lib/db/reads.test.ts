@@ -8,6 +8,7 @@ import { runMigrations } from './migrations'
 import {
   pgCountEvents,
   pgDidsWithEvents,
+  pgDidsWithExtras,
   pgFacetCandidateEvents,
   pgGetVenuePresence,
   pgLoadAllEvents,
@@ -505,6 +506,29 @@ describe('postgres read path', () => {
       const has = await pgDidsWithEvents(db, [ALPHA, 'did:plc:nobody'], CUTOFF)
       expect(has).toEqual(new Set([ALPHA]))
       expect(await pgDidsWithEvents(db, [], CUTOFF)).toEqual(new Set())
+    })
+
+    it('pgDidsWithExtras answers the sidecar gate for the asked set', async () => {
+      // The gate onboarding's packs now apply, which the Follow Suggestions
+      // always did (VEN-1046). BETA is the only repo the fixture wrote a
+      // sidecar for, and ALPHA publishes plenty of events without one — so
+      // this must not degrade into "the index knows this publisher".
+      const has = await pgDidsWithExtras(db, [ALPHA, BETA, 'did:plc:nobody'])
+      expect(has).toEqual(new Set([BETA]))
+      expect(await pgDidsWithExtras(db, [])).toEqual(new Set())
+      // Padded like every other DID-keyed read, so a caller holding a
+      // whitespace-padded DID finds the row the writer wrote.
+      expect(await pgDidsWithExtras(db, [` ${BETA} `])).toEqual(new Set([BETA]))
+    })
+
+    it('pgDidsWithExtras agrees with the whole-table gate the rail reads', async () => {
+      // One rule, two readers: pgLoadFollowCandidates groups `event_extras`
+      // by did for the rail, and this narrows the same membership to a set.
+      // They cannot be allowed to drift, or /welcome offers a venue the
+      // panel beside it refuses.
+      const candidates = await pgLoadFollowCandidates(db, null, 100, CUTOFF)
+      const dids = candidates.map((c) => c.did)
+      expect(await pgDidsWithExtras(db, [ALPHA, BETA])).toEqual(new Set(dids))
     })
   })
 

@@ -170,7 +170,7 @@ function RootLayout() {
             rel="noreferrer"
             className="underline underline-offset-4"
           >
-            Built, maintained, and funded by Venue
+            Built, maintained, and supported by Venue
           </a>
         </p>
       </footer>

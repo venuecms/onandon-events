@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Link,
@@ -31,6 +31,7 @@ import {
 import {
   COLUMN_TITLE,
   EVENT_DETAIL_COLUMNS,
+  EVENT_DETAIL_PROSE_CELL,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
 } from '#/lib/layout'
@@ -118,10 +119,6 @@ function EventDetail() {
     setCoverState({ uri: event.uri, index: 0 })
   }
   const cover = covers.at(coverState.index)
-  // The rendered cover element, for the description's cap: a ref, not
-  // element state, so handing the node to that one child does not re-render
-  // the whole route when the hero mounts.
-  const coverRef = useRef<HTMLImageElement | null>(null)
   // One traversal of the fold for the facts row. The locator maps that used
   // to share it are gone: the frame draws no map on this page, just the
   // [ map ] link out of it (VEN-1044).
@@ -146,8 +143,16 @@ function EventDetail() {
   return (
     <article className="flex w-full flex-col gap-10 py-4">
       <div>
+        {/* For You, not the All Events listing the label names (VEN-1046):
+            the landing page is where an event is opened from — the feed, the
+            activity column, the follow suggestions all live there — so it is
+            the page a reader going "back" wants, and /events is the search
+            surface with its own filter params. The label stays as it is: it
+            describes what is on the other side of the link either way, and
+            "For You" on a signed-out visitor's first page would name a feed
+            they have not got yet. */}
         <Link
-          to="/events"
+          to="/"
           className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" aria-hidden />
@@ -256,122 +261,130 @@ function EventDetail() {
         </div>
       </header>
 
-      {/* The frame's two-column body: description and lineup in a narrow
-          left column, the cover with the facts under it taking the width.
-          The cover block comes first in the DOM so a phone reads title →
-          cover → facts → description, which is the single-column flow the
-          mobile design wants; `order` swaps them only once the grid has two
-          tracks. */}
+      {/* The frame's two-column body, as four cells over two rows: the
+          cover and the description share the first row — which is what caps
+          the prose to the image, with nothing measured (see
+          EVENT_DETAIL_COLUMNS and EventDescription) — and the facts and the
+          lineup the second. The DOM order is the stacked mobile reading
+          order a phone gets, title → cover → facts → description → lineup;
+          each cell names its own column and row for the swap from lg up,
+          where `order` could no longer place them. */}
       <div className={EVENT_DETAIL_COLUMNS}>
-        <div className="flex flex-col gap-6 lg:order-2">
-          {cover ? (
-            // The photograph, in colour, unprinted. The first pass carried the
-            // cards' riso register up here — monochrome and grained — on the
-            // reasoning that the largest cover in the app should match the grid
-            // it was opened from. That is backwards: the grid's grey *is* a
-            // treatment, applied because ink sits on top of a card, and this
-            // cover has nothing printed over it. The card now reveals its photo
-            // in colour on hover (see COVER_PHOTO), so the page it opens is
-            // where that photo was going anyway.
-            //
-            // Square corners still, which is the theme rather than the
-            // treatment, and no wrapper: the grain layer was the only reason
-            // this needed one.
-            <img
-              ref={coverRef}
-              src={cover.url}
-              alt={cover.alt}
-              width={cover.width}
-              height={cover.height}
-              // The hero is the page's LCP element — load it eagerly.
-              fetchPriority="high"
-              decoding="async"
-              onError={() =>
-                setCoverState((s) => ({ uri: s.uri, index: s.index + 1 }))
-              }
-              className="w-full rounded-none object-cover"
-            />
-          ) : null}
-          {/* The facts row under the cover: where, then when, as the frame's
-              annotated columns, each led by the same red ↘ the lineup's
-              links carry (VEN-1044). Accessibility info has no record field
-              yet, so its column is left off.
+        {cover ? (
+          // The photograph, in colour, unprinted. The first pass carried the
+          // cards' riso register up here — monochrome and grained — on the
+          // reasoning that the largest cover in the app should match the grid
+          // it was opened from. That is backwards: the grid's grey *is* a
+          // treatment, applied because ink sits on top of a card, and this
+          // cover has nothing printed over it. The card now reveals its photo
+          // in colour on hover (see COVER_PHOTO), so the page it opens is
+          // where that photo was going anyway.
+          //
+          // Square corners still, which is the theme rather than the
+          // treatment, and no wrapper: the grain layer was the only reason
+          // this needed one — and it is now the one thing in flow in the
+          // grid's first row, which is how it comes to size the description
+          // beside it.
+          <img
+            src={cover.url}
+            alt={cover.alt}
+            width={cover.width}
+            height={cover.height}
+            // The hero is the page's LCP element — load it eagerly.
+            fetchPriority="high"
+            decoding="async"
+            onError={() =>
+              setCoverState((s) => ({ uri: s.uri, index: s.index + 1 }))
+            }
+            className="w-full rounded-none object-cover lg:col-start-2 lg:row-start-1"
+          />
+        ) : null}
+        {/* The facts row under the cover: where, then when, as the frame's
+            annotated columns, each led by the same red ↘ the lineup's
+            links carry (VEN-1044). Accessibility info has no record field
+            yet, so its column is left off.
 
-              The where column is the frame's stacked block: the place name
-              in bold, the address rows plain under it, and a small [ map ]
-              link out at the bottom — which is also where the VEN-1012
-              locator tiles went, since the frame draws no map on this page.
-              The link keeps the address actionable (VEN-1005); MapLink
-              decides the destination. addressLines still decides *which*
-              places there are: a record's `locations[]` is a union with the
-              `$type` dropped, so its geo half folds into the address it
-              belongs to, and an entry that is nothing but a name renders as
-              the bold name alone. */}
-          {lines.length || startClock || endTime ? (
-            <div className="grid gap-6 sm:grid-cols-2">
-              {lines.length ? (
-                <div className="flex flex-col gap-4">
-                  {lines.map((line) => (
-                    <FactsColumn key={line.label}>
-                      {line.name ? (
-                        <p className="font-bold wrap-anywhere">{line.name}</p>
-                      ) : null}
-                      {/* Indexed keys: rows is a static projection of one
+            The where column is the frame's stacked block: the place name
+            in bold, the address rows plain under it, and a small [ map ]
+            link out at the bottom — which is also where the VEN-1012
+            locator tiles went, since the frame draws no map on this page.
+            The link keeps the address actionable (VEN-1005); MapLink
+            decides the destination. addressLines still decides *which*
+            places there are: a record's `locations[]` is a union with the
+            `$type` dropped, so its geo half folds into the address it
+            belongs to, and an entry that is nothing but a name renders as
+            the bold name alone. */}
+        {lines.length || startClock || endTime ? (
+          <div className="grid gap-6 sm:grid-cols-2 lg:col-start-2 lg:row-start-2">
+            {lines.length ? (
+              <div className="flex flex-col gap-4">
+                {lines.map((line) => (
+                  <FactsColumn key={line.label}>
+                    {line.name ? (
+                      <p className="font-bold wrap-anywhere">{line.name}</p>
+                    ) : null}
+                    {/* Indexed keys: rows is a static projection of one
                           record, and two rows can legitimately read the
                           same — street and locality both "Berlin". */}
-                      {line.rows.map((row, i) => (
-                        <p
-                          key={i}
-                          className="wrap-anywhere text-muted-foreground"
-                        >
-                          {row}
-                        </p>
-                      ))}
-                      {line.map ? <MapLink target={line.map} /> : null}
-                    </FactsColumn>
-                  ))}
-                </div>
-              ) : null}
-              {startClock || endTime ? (
-                <FactsColumn>
-                  {startClock ? (
-                    <p className="text-muted-foreground">
-                      start time:{' '}
-                      <span className="font-bold text-foreground">
-                        {startClock}
-                      </span>
-                    </p>
-                  ) : null}
-                  {endTime ? (
-                    <p className="text-muted-foreground">
-                      end time:{' '}
-                      <span className="font-bold text-foreground">
-                        {endTime}
-                      </span>
-                    </p>
-                  ) : null}
-                </FactsColumn>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+                    {line.rows.map((row, i) => (
+                      <p
+                        key={i}
+                        className="wrap-anywhere text-muted-foreground"
+                      >
+                        {row}
+                      </p>
+                    ))}
+                    {line.map ? <MapLink target={line.map} /> : null}
+                  </FactsColumn>
+                ))}
+              </div>
+            ) : null}
+            {startClock || endTime ? (
+              <FactsColumn>
+                {startClock ? (
+                  <p className="text-muted-foreground">
+                    start time:{' '}
+                    <span className="font-bold text-foreground">
+                      {startClock}
+                    </span>
+                  </p>
+                ) : null}
+                {endTime ? (
+                  <p className="text-muted-foreground">
+                    end time:{' '}
+                    <span className="font-bold text-foreground">{endTime}</span>
+                  </p>
+                ) : null}
+              </FactsColumn>
+            ) : null}
+          </div>
+        ) : null}
 
-        <div className="flex flex-col gap-6 lg:order-1">
-          {/* Capped to the cover's height, with an ellipsis and a Read more
-              that expands it (VEN-1037) — see EventDescription. Keyed like
-              the RSVP controls: a param-only navigation reuses this
-              component instance, and event B must not inherit A's expanded
-              state or measured clamp. */}
-          {event.description ? (
+        {/* Capped to the cover beside it, with a Read more on the image's
+            bottom edge that expands it (VEN-1037, VEN-1046). The cell and
+            the component share that mechanism between them — the cell
+            stretches to the row the cover sizes, the prose inside it is
+            what gets clipped; see EVENT_DETAIL_PROSE_CELL. Keyed like the
+            RSVP controls: a param-only navigation reuses this component
+            instance, and event B must not inherit A's expanded state. */}
+        {event.description ? (
+          <div className={EVENT_DETAIL_PROSE_CELL}>
             <EventDescription
               key={event.uri}
               source={event.description}
               facets={event.descriptionFacets}
               hasCover={Boolean(cover)}
-              coverRef={coverRef}
             />
-          ) : null}
-          {/* The lineup as links, not chips, per the frame — and the tags
+          </div>
+        ) : null}
+
+        {/* The lineup, the tags and the record's own links — the second
+            row's narrow cell. Dropped entirely when the record carries none
+            of the three, so an empty cell cannot open a second row with the
+            grid's row gap above it. */}
+        {artists.length || event.tags.length || event.uris.length ? (
+          <div className="flex flex-col gap-6 lg:col-start-1 lg:row-start-2">
+            {/* The lineup as links, not chips, per the frame — and the tags
               right below the artists (VEN-1037). Artist names are free-form
               and these are flex items, so they wrap.
 
@@ -379,75 +392,76 @@ function EventDetail() {
               (VEN-1044): the first pass coloured both with venueAccentClass,
               and a name that hashed to the teal accent read as a stray
               colour where the frame shows an ink name with a red arrow. */}
-          {artists.length ? (
-            <section
-              aria-label="Lineup"
-              className="flex flex-wrap gap-x-4 gap-y-1.5"
-            >
-              {artists.map((a) => {
-                const href = safeHref(a.url)
-                const chip =
-                  'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
-                return href ? (
-                  <a
-                    key={`${a.name}-${a.order}`}
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={cn(
-                      chip,
-                      'underline-offset-4 transition hover:underline',
-                    )}
-                  >
-                    <AnnotationArrow />
-                    {a.name}
-                  </a>
-                ) : (
-                  <span key={`${a.name}-${a.order}`} className={chip}>
-                    <AnnotationArrow />
-                    {a.name}
-                  </span>
-                )
-              })}
-            </section>
-          ) : null}
-          {event.tags.length ? (
-            <div className="flex flex-wrap gap-1">
-              {event.tags.map((t) => (
-                <TagChipLink key={t} tag={t} />
-              ))}
-            </div>
-          ) : null}
-          {event.uris.length ? (
-            <div className="flex flex-col gap-1.5">
-              {event.uris.map((u) => {
-                const href = safeHref(u.uri)
-                return href ? (
-                  <a
-                    key={u.uri}
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={EXTERNAL_LINK_CLASS}
-                  >
-                    <ExternalLink
-                      className={EXTERNAL_LINK_ICON_CLASS}
-                      aria-hidden
-                    />
-                    {u.name ?? u.uri}
-                  </a>
-                ) : (
-                  <span
-                    key={u.uri}
-                    className="inline-flex items-center gap-2 wrap-anywhere text-sm text-muted-foreground"
-                  >
-                    {u.name ?? u.uri}
-                  </span>
-                )
-              })}
-            </div>
-          ) : null}
-        </div>
+            {artists.length ? (
+              <section
+                aria-label="Lineup"
+                className="flex flex-wrap gap-x-4 gap-y-1.5"
+              >
+                {artists.map((a) => {
+                  const href = safeHref(a.url)
+                  const chip =
+                    'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
+                  return href ? (
+                    <a
+                      key={`${a.name}-${a.order}`}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={cn(
+                        chip,
+                        'underline-offset-4 transition hover:underline',
+                      )}
+                    >
+                      <AnnotationArrow />
+                      {a.name}
+                    </a>
+                  ) : (
+                    <span key={`${a.name}-${a.order}`} className={chip}>
+                      <AnnotationArrow />
+                      {a.name}
+                    </span>
+                  )
+                })}
+              </section>
+            ) : null}
+            {event.tags.length ? (
+              <div className="flex flex-wrap gap-1">
+                {event.tags.map((t) => (
+                  <TagChipLink key={t} tag={t} />
+                ))}
+              </div>
+            ) : null}
+            {event.uris.length ? (
+              <div className="flex flex-col gap-1.5">
+                {event.uris.map((u) => {
+                  const href = safeHref(u.uri)
+                  return href ? (
+                    <a
+                      key={u.uri}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={EXTERNAL_LINK_CLASS}
+                    >
+                      <ExternalLink
+                        className={EXTERNAL_LINK_ICON_CLASS}
+                        aria-hidden
+                      />
+                      {u.name ?? u.uri}
+                    </a>
+                  ) : (
+                    <span
+                      key={u.uri}
+                      className="inline-flex items-center gap-2 wrap-anywhere text-sm text-muted-foreground"
+                    >
+                      {u.name ?? u.uri}
+                    </span>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* The landing page's three columns, scoped to this event's account

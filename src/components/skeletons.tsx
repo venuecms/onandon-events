@@ -313,8 +313,13 @@ export function EventDetailSkeleton() {
         </div>
       </div>
       <div className={EVENT_DETAIL_COLUMNS}>
-        <Bar className="aspect-[16/9] w-full lg:order-2" />
-        <div className="flex flex-col gap-2 lg:order-1">
+        {/* The grid's own cells now, not `order` over auto-placement
+            (VEN-1046): the real body names a column and a row per cell, and
+            a stand-in placed any other way is a stand-in that can land
+            somewhere else. Both sit on the first row, so the second one is
+            never created and adds no gap below these bars. */}
+        <Bar className="aspect-[16/9] w-full lg:col-start-2 lg:row-start-1" />
+        <div className="flex flex-col gap-2 lg:col-start-1 lg:row-start-1">
           <Bar className="h-4 w-full" />
           <Bar className="h-4 w-full" />
           <Bar className="h-4 w-2/3" />

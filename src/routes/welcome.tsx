@@ -197,6 +197,11 @@ function WelcomeBody({
     if (!picksLoaded) return
     saveRegion(region)
     if (region === seededRegion.current) return
+    // Advance the baseline past the value just mirrored: without this, a
+    // null seed makes a later Clear compare equal to the seed and skip the
+    // clear below — leaving a city the viewer explicitly removed in the
+    // cookie to be restored on their next visit.
+    seededRegion.current = region
     // An explicit region pick is also the persisted location selection
     // (VEN-1047): a viewer who tells onboarding where they are must find the
     // feed there on their next visit, the same as a header pick. Removing

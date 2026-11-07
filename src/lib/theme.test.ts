@@ -179,12 +179,28 @@ type GrainLayer = { classes: string; opacity: number; overPhoto: boolean }
  * nothing would be red. Matching `className="…"` and `className={cn(…)}`
  * both, since the cover pass is written in the second form.
  */
-/** Every non-test component source in the app, comments stripped. */
+/**
+ * Every shipped source file in the app, comments stripped.
+ *
+ * `.ts` as well as `.tsx`: a class string hoisted into a constant is the
+ * established shape here — EVENT_CARD_SURFACE and COLUMN_TITLE both live in
+ * lib/layout.ts — so a sweep of components alone would miss a grain layer
+ * written the way this codebase already writes its classes.
+ *
+ * Test files and the test helpers are out, and have to be: `src/test/theme.ts`
+ * names the utility in a regex and in an error message, neither of which is a
+ * layer, and the count below would read them as two.
+ */
 const COMPONENT_SOURCES: string[] = readdirSync(resolve(__dirname, '..'), {
   recursive: true,
   encoding: 'utf8',
 })
-  .filter((entry) => entry.endsWith('.tsx') && !entry.endsWith('.test.tsx'))
+  .filter(
+    (entry) =>
+      /\.tsx?$/.test(entry) &&
+      !/\.test\.tsx?$/.test(entry) &&
+      !entry.startsWith('test/'),
+  )
   .map((entry) =>
     readFileSync(resolve(__dirname, '..', entry), 'utf8')
       // Comments go first so the count below cannot be fooled by prose. The

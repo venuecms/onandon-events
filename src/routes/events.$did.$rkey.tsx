@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Link,
@@ -120,9 +120,10 @@ function EventDetail() {
     uri: event.uri,
     coverIndex: 0,
     expanded: false,
+    fits: false,
   })
   if (body.uri !== event.uri) {
-    setBody({ uri: event.uri, coverIndex: 0, expanded: false })
+    setBody({ uri: event.uri, coverIndex: 0, expanded: false, fits: false })
   }
   const cover = covers.at(body.coverIndex)
   // One traversal of the fold for the facts row. The locator maps that used
@@ -157,10 +158,26 @@ function EventDetail() {
   // cover to cap it to: splitting the rows for a description that isn't
   // there would leave the narrow column's first row empty and start the
   // lineup at the cover's bottom edge.
-  const capped = description !== null && coverCanCap(cover) && !body.expanded
+  //
+  // And a cap that is actually holding something back. A portrait poster
+  // makes that first row most of a screen tall, so a description short
+  // enough to fit inside it would leave the lineup stranded at the image's
+  // bottom edge under a column of nothing — for a clip hiding not one
+  // word. `fits` is one-way per event (EventDescription only measures
+  // while the clip is on, so the answer cannot flap), which also means a
+  // description found to fit stays uncapped if the window is later
+  // narrowed: it runs its full height there instead, which is what it was
+  // already doing.
+  const capped =
+    description !== null && coverCanCap(cover) && !body.expanded && !body.fits
   const hasFacts = Boolean(lines.length || startClock || endTime)
   // Which of the body's two shapes to lay out in — see eventDetailCells.
   const cells = eventDetailCells(capped)
+  // Stable, so it is not a fresh dependency on every render of this route —
+  // the effect that calls it re-runs on identity.
+  const onMeasured = useCallback((overflowing: boolean) => {
+    setBody((b) => (b.fits === !overflowing ? b : { ...b, fits: !overflowing }))
+  }, [])
 
   return (
     <article className="flex w-full flex-col gap-10 py-4">
@@ -409,6 +426,7 @@ function EventDetail() {
                 facets={event.descriptionFacets}
                 clipped={capped}
                 onExpand={() => setBody((b) => ({ ...b, expanded: true }))}
+                onMeasured={onMeasured}
               />
             </div>
           ) : null}

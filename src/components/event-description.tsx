@@ -31,6 +31,7 @@ export function EventDescription({
   facets,
   clipped,
   onExpand,
+  onMeasured,
 }: {
   source: string
   facets?: Array<MdLinkFacet>
@@ -43,6 +44,11 @@ export function EventDescription({
   // pressed Read more".
   clipped: boolean
   onExpand: () => void
+  // What the clip turned out to be hiding, reported the moment it is
+  // known. The route needs it as much as this component does: a cap that
+  // hides nothing should not be holding the body in its split shape, where
+  // the lineup is pinned below the cover's row — see `fits` there.
+  onMeasured: (overflowing: boolean) => void
 }) {
   // null until something has measured: the server cannot know, and the
   // difference between "does not overflow" and "not yet asked" is what the
@@ -68,8 +74,11 @@ export function EventDescription({
       setOverflowing(null)
       return
     }
-    const measure = () =>
-      setOverflowing(prose.scrollHeight > prose.clientHeight + 1)
+    const measure = () => {
+      const over = prose.scrollHeight > prose.clientHeight + 1
+      setOverflowing(over)
+      onMeasured(over)
+    }
     measure()
     // No feedback loop, though the button this toggles is a flex sibling
     // that shrinks the box being observed: text that overflows the taller
@@ -80,7 +89,7 @@ export function EventDescription({
     observer.observe(prose)
     if (prose.firstElementChild) observer.observe(prose.firstElementChild)
     return () => observer.disconnect()
-  }, [clipped])
+  }, [clipped, onMeasured])
 
   // Markdown renders no container for whitespace-only prose, so a caller
   // can lay it out with a gap and not get an empty row — these wrappers
@@ -111,7 +120,15 @@ export function EventDescription({
           // description that ends inside the gradient without overflowing
           // would otherwise have its last line or two faded out with no
           // Read more to bring them back, which is worse than no cue.
-          clipped && overflowing !== false && 'lg:mask-b-from-90%',
+          //
+          // A length, not a percentage: this box is as tall as the cover,
+          // so a tenth of it is two lines under a 16:9 photo and five
+          // under a portrait poster — the cue would eat more prose the
+          // taller the image happened to be. ~4rem is the last line and a
+          // half at the prose's leading, whatever the cover.
+          clipped &&
+            overflowing !== false &&
+            'lg:mask-b-from-[calc(100%-4rem)]',
         )}
       >
         <Markdown source={source} facets={facets} />

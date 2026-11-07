@@ -111,9 +111,20 @@ describe("the event page's body grid", () => {
     )
     expect(prose).toBeDefined()
     expect(attributeText(prose as Element, 'clipped')).toBe('{capped}')
-    expect(source.getText()).toContain(
-      'description !== null && coverCanCap(cover) && !body.expanded',
-    )
+    // Prose to cap, a cover that can hold the cap, a reader who has not
+    // expanded — and a clip that is actually hiding something. A portrait
+    // poster makes the capped row most of a screen tall, and holding the
+    // body in that shape for a description short enough to fit inside it
+    // strands the lineup at the image's bottom edge.
+    const text = source.getText()
+    for (const term of [
+      'description !== null',
+      'coverCanCap(cover)',
+      '!body.expanded',
+      '!body.fits',
+    ]) {
+      expect(text).toContain(term)
+    }
     // And the same verdict shapes the grid, so the two can never disagree.
     expect(
       written.filter((c) => c === 'cells.narrow' || c === 'cells.media'),

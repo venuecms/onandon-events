@@ -21,15 +21,17 @@ describe('EventDescription', () => {
         source="Some prose."
         clipped={true}
         onExpand={() => {}}
+        onMeasured={() => {}}
       />,
     )
-    expect(html).toContain('lg:mask-b-from-90%')
+    expect(html).toContain('lg:mask-b-from-[calc(100%-4rem)]')
     expect(
       renderToStaticMarkup(
         <EventDescription
           source="Some prose."
           clipped={false}
           onExpand={() => {}}
+          onMeasured={() => {}}
         />,
       ),
     ).not.toContain('mask-b-from')
@@ -41,6 +43,7 @@ describe('EventDescription', () => {
         source="Some prose."
         clipped={true}
         onExpand={() => {}}
+        onMeasured={() => {}}
       />,
     )
     // Out of flow against the stretched cell, so the prose cannot grow the
@@ -69,6 +72,7 @@ describe('EventDescription', () => {
         source="Some prose."
         clipped={true}
         onExpand={() => {}}
+        onMeasured={() => {}}
       />,
     )
     expect(html).not.toContain('-webkit-line-clamp')
@@ -83,6 +87,7 @@ describe('EventDescription', () => {
         source="Some prose."
         clipped={false}
         onExpand={() => {}}
+        onMeasured={() => {}}
       />,
     )
     expect(html).toContain('Some prose.')
@@ -100,6 +105,7 @@ describe('EventDescription', () => {
           source="Some prose."
           clipped={capped}
           onExpand={() => {}}
+          onMeasured={() => {}}
         />,
       )
       expect(html).not.toContain('Read more')
@@ -114,6 +120,7 @@ describe('EventDescription', () => {
         source={'   \n  '}
         clipped={true}
         onExpand={() => {}}
+        onMeasured={() => {}}
       />,
     )
     expect(html).toBe('')

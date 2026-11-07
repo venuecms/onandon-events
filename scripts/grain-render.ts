@@ -20,20 +20,46 @@ export type GrainAmplitude = {
   deviation: number
 }
 
+/** One rasterised grain tile, as straight RGBA. */
+export type GrainTile = {
+  /** RGBA, four bytes per pixel, row-major. */
+  pixels: Uint8Array
+  width: number
+  height: number
+}
+
+/**
+ * A grain tile rasterised at 1:1.
+ *
+ * Separate from the measurement below because the *shape* of the noise is
+ * worth asserting on and not just its amplitude: VEN-1043's tile replaced one
+ * that carried an acceptable mean and deviation while inking all but 18% of
+ * its pixels to some mid-grey, which no summary statistic distinguishes from
+ * a sparse spatter of discrete specks.
+ */
+export function grainTile(svg: string): GrainTile {
+  const rendered = new Resvg(svg, { background: 'transparent' }).render()
+  if (rendered.width * rendered.height === 0) {
+    throw new Error('grainTile: the tile rendered empty')
+  }
+  return {
+    pixels: rendered.pixels,
+    width: rendered.width,
+    height: rendered.height,
+  }
+}
+
 /**
  * The alpha distribution of a grain tile.
  *
  * The tile is a mask: `riso-grain` supplies the colour with
  * `background-color` and lets this document decide only *where* the ink
- * lands, which is what makes the grain take the theme's ink rather than a
- * fixed grey. So alpha is the whole signal, and the RGB channels carry
- * nothing worth measuring.
+ * lands, which is what lets one tile serve both modes. So alpha is the whole
+ * signal, and the RGB channels carry nothing worth measuring.
  */
 export function grainAmplitude(svg: string): GrainAmplitude {
-  const rendered = new Resvg(svg, { background: 'transparent' }).render()
-  const pixels = rendered.pixels
-  const count = rendered.width * rendered.height
-  if (count === 0) throw new Error('grainAmplitude: the tile rendered empty')
+  const { pixels, width, height } = grainTile(svg)
+  const count = width * height
 
   let total = 0
   const alphas = new Float64Array(count)

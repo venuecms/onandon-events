@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { grainAmplitude } from '../../scripts/grain-render.ts'
+import { grainAmplitude, grainTile } from '../../scripts/grain-render.ts'
 import { TAG_CHIP_CLASSES, VENUE_ACCENT_CLASSES } from '#/lib/display'
 import { COLUMN_TITLE, EVENT_CARD_SURFACE } from '#/lib/layout'
 import {
@@ -215,20 +215,63 @@ describe('the riso grain', () => {
     expect(veil, 'levels of brightness lost to the grain').toBeLessThan(12)
   })
 
-  it('prints the grain in the theme ink, not in a fixed grey', () => {
-    // A data URI cannot read a custom property, so a grain drawn as an image
-    // is stuck at whatever grey it was authored in — which is the third thing
-    // the issue asked about. As a mask it carries no colour of its own and
-    // takes `background-color` instead.
+  it('prints the grain in the default ink, which the picker cannot tint', () => {
+    // VEN-1043. VEN-1038 wired the grain to --foreground so it would follow a
+    // chosen ink; seen on the page that reads as a coloured wash over the
+    // paper rather than as print, so the speckle comes off --ink-default
+    // instead. Both modes still get their own, because a near-black speckle
+    // on near-black paper is no speckle at all.
     const utility = stylesSource().match(/@utility riso-grain \{([\s\S]*?)\n\}/)
     expect(utility?.[1]).toContain('mask-image:')
-    expect(utility?.[1]).toMatch(/background-color:[^;]*var\(--foreground\)/)
-    // The tile itself has to be colourless for that to mean anything: a mask
-    // reads alpha, so any RGB in it is at best ignored and at worst a grey
-    // someone will later mistake for the grain's colour.
+    expect(utility?.[1]).toMatch(/background-color:[^;]*var\(--ink-default\)/)
+    expect(
+      utility?.[1],
+      'the grain must not follow the chosen ink',
+    ).not.toMatch(/background-color:[^;]*var\(--foreground\)/)
+
+    // The assertion that actually holds the behaviour, rather than the one
+    // above that holds the spelling: the picker's one declaration has to miss
+    // this token. --ink-default is the source --foreground is derived from,
+    // so a later edit that moved the picker onto it would silently put the
+    // tint back.
+    const picker = stylesSource().match(/:root\[data-ink\] \{([\s\S]*?)\n\}/)
+    expect(picker?.[1], 'the chosen-ink block').toBeDefined()
+    expect(picker?.[1]).not.toContain('--ink-default:')
+
+    // And the two modes do still disagree about it, or the dark page would
+    // print a near-black grain on near-black paper.
+    expect(cssToken('ink-default', 'light')).not.toBe(
+      cssToken('ink-default', 'dark'),
+    )
+
+    // The tile itself has to be colourless for any of this to mean anything:
+    // a mask reads alpha, so any RGB in it is at best ignored and at worst a
+    // grey someone will later mistake for the grain's colour.
     expect(grainMask()).toMatch(
       /values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/,
     )
+  })
+
+  it('lays down discrete specks rather than inking every pixel', () => {
+    // VEN-1043's other half, and the one a mean/deviation pair cannot see:
+    // the tile VEN-1038 shipped put *some* ink on all but 18% of its pixels,
+    // so magnified it was a field of mid-greys with no speck anywhere in it.
+    // That is a dirty sheet of paper rather than a printed one, and it is why
+    // turning the opacity up only dimmed the page.
+    //
+    // Measured as the share of the tile that is neither clear paper nor solid
+    // ink. The old tile sat at 0.82 here and passed every other assertion in
+    // this file.
+    const { pixels, width, height } = grainTile(grainMask())
+    let partial = 0
+    for (let i = 0; i < width * height; i++) {
+      const alpha = pixels[i * 4 + 3] / 255
+      if (alpha > 0.02 && alpha < 0.98) partial++
+    }
+    expect(
+      partial / (width * height),
+      'pixels that are neither paper nor ink',
+    ).toBeLessThan(0.25)
   })
 
   it('leaves body text clearing AA through the veil it prints over', () => {
@@ -282,7 +325,10 @@ describe('the theme greys', () => {
   const ANCHORS = new Set([
     'paper',
     'paper-raised',
-    'foreground',
+    // The ink itself, which --foreground is now an alias of rather than a
+    // literal — so `foreground` is no longer on this list and is held to the
+    // same derivation rule as every grey below it.
+    'ink-default',
     'verified',
     'destructive',
     'destructive-foreground',

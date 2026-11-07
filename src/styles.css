@@ -100,7 +100,16 @@
      ink only ever darkens — so the lift needs a stock of its own to come
      out of. Only --surface draws on it. */
   --paper-raised: #fff;
-  --foreground: #1c1c17;
+  /* The ink as shipped, and the one colour on the page the viewer's ink
+     picker does not move: :root[data-ink] overrides --foreground, so anything
+     that has to stay put has to be written against this instead.
+     Only the grain is (VEN-1043). A speckle that follows a chosen ink stops
+     reading as print and starts reading as a coloured wash over the paper —
+     a riso's texture comes off the drum and the paper, not off whichever
+     colour is loaded. It still inverts between the modes, because in dark
+     mode a near-black speckle on near-black paper is no speckle at all. */
+  --ink-default: #1c1c17;
+  --foreground: var(--ink-default);
 
   /* The ink printed *over* a photograph — the inverted header on a revealed
      cover, the outline of a FOLLOW pill on one. Its own token rather than
@@ -203,7 +212,12 @@
      the light and dark greys drifted apart in the first place. */
   color-scheme: dark;
   --paper: #141412;
-  --foreground: #ecece6;
+  /* --foreground is not restated: :root declares it as var(--ink-default),
+     and a custom property resolves against the element it is read on, which
+     here is the same <html> this block lands on. Overriding the source is
+     enough, and it is also what keeps the grain's ink inverting with the
+     mode while staying out of the picker's reach. */
+  --ink-default: #ecece6;
   /* The one paper that does not invert. A cover revealed in full colour is a
      photograph in both modes, and ink printed over it has to stay light — the
      dark paper here would put near-black text on a photograph. */
@@ -344,31 +358,42 @@
  * inventing one.
  *
  * A mask and not an image. The tile decides *where* ink lands;
- * `background-color` decides *which* ink, so the speckle follows --foreground
- * and a viewer's chosen ink rather than being a fixed grey. An image cannot
- * do that — a data URI cannot read a custom property — and a neutral grey
- * speckle over a coloured ink reads as dirt rather than as print.
+ * `background-color` decides *which* ink, which is what lets the speckle
+ * invert between the two modes without a second tile. It takes
+ * --ink-default and deliberately not --foreground, so the ink picker does
+ * not tint it; the note on that token says why.
  *
- * `turbulence` with gamma 2 on the alpha, not `fractalNoise`: fractal noise
- * is a cloud centred on half opacity, so every bit of visible speckle costs
- * twice as much muddying of the paper. Measured as alpha over the tile, this
- * one carries mean 0.10 against a deviation of 0.10 — a sparse spatter,
- * which is what a riso print is — where the fractal tile it replaces carried
- * mean 0.50 against 0.12.
+ * Hard specks, not a cloud (VEN-1043). The shape of the noise matters more
+ * here than its strength, and it is the half VEN-1038 did not fix: a
+ * `turbulence` tile under a gamma curve puts *some* ink on every single
+ * pixel, so magnified it is a field of mid-greys with no speck in it
+ * anywhere. Composited, that is a dirty sheet of paper rather than a printed
+ * one, and turning it up — which is what VEN-1038 did — only dims the page.
  *
- * That ratio is the whole bug this fixes (VEN-1038). The grain shipped in
- * VEN-1030 was in the stylesheet, compiled correctly, and invisible: cheap
- * enough in deviation that composited over the paper it moved pixels by
- * 1.3/255, against the 6.5/255 this does. scripts/grain-render.ts measures
- * the tile and theme.test.ts holds it to a floor, because neither a unit test
- * nor a screenshot review caught a grain that was simply too faint to see.
+ * So: `fractalNoise`, two octaves, through a linear transfer steep enough to
+ * clip both ends (slope 8, intercept -4.6). Everything below 0.45 of the
+ * noise goes to clear paper and everything above 0.58 to solid ink, which
+ * leaves ~13% of the tile inked in discrete 1px specks with clean paper
+ * between them. Two octaves rather than one so the specks vary in weight the
+ * way ink off a drum does, instead of reading as a uniform screen.
+ *
+ * Measured over the tile: mean 0.13 against a deviation of 0.28, where the
+ * tile it replaces carried 0.10 against 0.10 and the one before that 0.50
+ * against 0.12. Deviation is the speckle and mean is the veil, so this is
+ * 2.9x the grain of VEN-1038's tile per unit of opacity at 1.3x the cost —
+ * which is why body::before could come *down* from 0.3 to 0.22 and still
+ * land twice the visible grain on slightly less veil than it did before.
+ *
+ * scripts/grain-render.ts measures the tile and theme.test.ts holds it to a
+ * floor on both numbers, because neither a unit test nor a screenshot review
+ * caught a grain that was simply too faint to see.
  */
 @utility riso-grain {
   /*
    * Worth knowing before editing this: the ink below is a sheet of solid
-   * --foreground, and only the mask makes it a speckle. If the mask ever
-   * goes away this does not fade — it paints the whole viewport under 30%
-   * ink at z-index 2147483647, and every card under 20-30%. The
+   * --ink-default, and only the mask makes it a speckle. If the mask ever
+   * goes away this does not fade — it paints the whole viewport under 22%
+   * ink at z-index 2147483647, and every card under 13-22%. The
    * `background-image` form it replaces could only fail to nothing.
    *
    * There is deliberately no `@supports (mask-image: …)` guard, because it
@@ -383,12 +408,12 @@
    * Firefox, a content blocker stripping data: URLs — which leaves the used
    * value `none` and the sheet opaque. There is no CSP in this repo today;
    * if one is added, this layer is the first thing to check. The honest
-   * trade is that a tint has to come from a property that paints on its own,
-   * so no arrangement of these two declarations both follows --foreground
-   * and fails to nothing.
+   * trade is that an ink that inverts with the mode has to come from a
+   * property that paints on its own, so no arrangement of these two
+   * declarations both reads --ink-default and fails to nothing.
    */
-  background-color: var(--foreground);
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='gamma' amplitude='1' exponent='2' offset='0'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-color: var(--ink-default);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='8' intercept='-4.6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
   mask-size: 180px 180px;
   mask-repeat: repeat;
 }
@@ -430,19 +455,25 @@ body {
    frame. On top of every layer, popovers and dialogs too, and out of the way of
    every click. No blend mode, which would repaint the page beneath it.
 
-   0.3 and not the 0.25 this carried: with the tile above that lands the
-   speckle at a deviation of 6.5/255 on the paper and costs the paper 7 levels
-   of brightness, measured in Chrome. It is the one number here that trades
-   against legibility — the veil thins the paper under every line of text, and
-   --muted-foreground on a card is the tightest pair in the theme at 4.63:1, so
-   there is not much room above this before body text stops clearing AA. */
+   0.22 and not the 0.3 this carried, which is a reduction that makes the
+   grain *stronger*: the tile above is 2.9x the speckle per unit of opacity
+   and only 1.3x the veil, so 0.22 lands 14 levels of speckle on the paper
+   against the 6.5 that 0.3 managed before, and costs the paper 6.5 levels of
+   brightness against 6.9. Both numbers move the right way at once, which is
+   the only reason this could be retuned without an argument about which to
+   spend.
+
+   It is still the one number here that trades against legibility — the veil
+   thins the paper under every line of text, and --muted-foreground on a card
+   is the tightest pair in the theme, so there is not much room above this
+   before body text stops clearing AA. */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
   z-index: 2147483647;
   pointer-events: none;
-  opacity: 0.3;
+  opacity: 0.22;
   @apply riso-grain;
 }
 

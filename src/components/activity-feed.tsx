@@ -109,11 +109,12 @@ function ActivityFeedItem({
 }) {
   return (
     <li className="relative isolate flex flex-col gap-4 rounded-[2px] bg-foreground/5 p-4">
-      {/* 18 and not 30: the tile is far stronger per unit of opacity since
-          VEN-1038, and the page's own overlay prints over this panel too. */}
+      {/* 13, down from 18 in VEN-1038 and 30 before that: the tile gets
+          stronger per unit of opacity each time it is retuned, and the page's
+          own overlay prints over this panel too. */}
       <div
         aria-hidden
-        className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-18"
+        className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-13"
       />
       <ActivityEventRef item={item} timeZone={timeZone} />
       <div className="flex items-center gap-3">

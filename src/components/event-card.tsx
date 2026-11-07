@@ -184,13 +184,13 @@ export const EventCard = memo(function EventCard({
             onError={() => setCoverIndex((i) => i + 1)}
             className={COVER_PHOTO}
           />
-          {/* 30 and not the 40 this carried: the grain tile behind
-              `riso-grain` is about four times stronger per unit of opacity
-              since VEN-1038, and body::before now lays a second pass of the
+          {/* 22, down from 30 in VEN-1038 and 40 before that, tracking the
+              tile: `riso-grain` gained another 2.9x of speckle per unit of
+              opacity in VEN-1043, and body::before lays a second pass of the
               same tile over every card. */}
           <div
             aria-hidden
-            className={cn(COVER_PRINT, 'riso-grain opacity-30')}
+            className={cn(COVER_PRINT, 'riso-grain opacity-22')}
           />
           {/* Legibility wash under the header block only — the frames keep the
               middle of the photo clear and let the chips carry their own
@@ -209,7 +209,7 @@ export const EventCard = memo(function EventCard({
         // overlay is already grainy over it.
         <div
           aria-hidden
-          className="riso-grain absolute inset-0 -z-10 opacity-20"
+          className="riso-grain absolute inset-0 -z-10 opacity-15"
         />
       )}
 

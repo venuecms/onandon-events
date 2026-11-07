@@ -6,7 +6,9 @@ const INK_KEY = 'venue-ink'
 const DARK_KEY = 'venue-dark'
 const HEX = /^#[0-9a-f]{6}$/i
 
-// Mirror --foreground in styles.css, for the picker's starting value.
+// Mirror --ink-default in styles.css, for the picker's starting value. That
+// token rather than --foreground because it is the one the picker overrides:
+// --foreground is an alias of it until the viewer picks something.
 const DEFAULT_INK_LIGHT = '#1c1c17'
 const DEFAULT_INK_DARK = '#ecece6'
 // Relative luminance of --background in each mode.

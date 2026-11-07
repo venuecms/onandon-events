@@ -275,6 +275,16 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // second place up here while the block leads with the first would be a
 // worse answer than a name without a link.
 //
+// The one shape that gets out of step is a record whose *first* line is
+// unnamed and whose second names somewhere else — an unnamed Berlin street
+// followed by Fylkingen in Stockholm puts Stockholm on the heading over a
+// block led by Berlin. There is no rule that fixes it without costing the
+// case it is indistinguishable from: the same skip is what makes a record
+// that writes its address twice, once bare and once under its venue's name,
+// read "c-base" up here. So the skip stays, and a record that locates one
+// event in two cities is left half-right rather than every two-entry record
+// being left nameless.
+//
 // `fallbackName` is the sidecar's venue, which is what this line used to
 // show unconditionally, and it now backfills one case only: a record that
 // shows no address at all. There the facts column below has no place in it

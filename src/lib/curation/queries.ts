@@ -186,8 +186,9 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
   // list of venues to follow, and the onboarding payload it is built from
   // carries the viewer's follow list. Without this, following from a venue
   // or event page leaves the rail (and /welcome, which reads the same
-  // entry) offering that venue for the rest of its five-minute window. The
-  // pill on a card does *not* come through here — see patchFollowedVenues.
+  // entry) offering that venue for the rest of its five-minute window. A
+  // follow made *in* the rail does not come through here — see
+  // patchFollowedVenues.
   for (const queryKey of [
     FOR_YOU_QUERY_PREFIX,
     ACTIVITY_QUERY_PREFIX,
@@ -208,17 +209,19 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
  * Record one or more confirmed venue follows in every cached payload that
  * carries a follow list (VEN-1032).
  *
- * The patch makes every pill agree at once. It says nothing about the events
+ * The patch makes every cached copy of the list agree at once, so a control
+ * reading any of them says the same thing. It says nothing about the events
  * the follow brings in, which only a read can: so the feeds composed from the
- * follow list are re-read too, and a venue followed on For You has its events
- * on the page straight away. That can move the card the viewer just acted on,
- * which is the price of the feed being right. Not invalidateCuratedFeeds, which
- * leaves a mounted feed as it is and would wait for the next navigation.
+ * follow list are re-read too, and a venue followed from the rail beside For
+ * You has its events in the feed straight away. That can move what the viewer
+ * was looking at, which is the price of the feed being right. Not
+ * invalidateCuratedFeeds, which leaves a mounted feed as it is and would wait
+ * for the next navigation.
  *
- * All of them, because a venue can be offered in both places at once — the
- * rail suggests venues, and a saved event from one of those puts a
- * card for it in the feed. Patching only the surface that was clicked
- * leaves the other one still saying "Follow" for the rest of its window.
+ * Every entry, not just the one the click came from. The rail and /welcome
+ * read the same list through different keys, and the For You payload carries
+ * its own copy — patching one leaves another still offering to follow a venue
+ * that is already followed, for the rest of its window.
  *
  * A list rather than one DID, because /welcome follows a whole pack at
  * once and reads the onboarding payload through the same entry the rail
@@ -248,8 +251,9 @@ export function patchFollowedVenues(
         }
       : prev,
   )
-  // Every filter state the viewer has visited, so the pill says the same thing
-  // after the filter is changed or cleared and brought back.
+  // Every filter state the viewer has visited: each holds its own copy of the
+  // list, and one left behind would be read back as the truth when the filter
+  // is cleared and brought again.
   queryClient.setQueriesData<FeedPayload>(
     { queryKey: forYouFilteredKey(viewerDid) },
     (prev) =>

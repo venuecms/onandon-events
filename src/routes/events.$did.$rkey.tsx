@@ -33,7 +33,7 @@ import {
 } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
-import { RsvpButtons } from '#/components/rsvp-buttons'
+import { RsvpMenu } from '#/components/rsvp-menu'
 import { CurationButtons } from '#/components/curation-buttons'
 import { MapLink } from '#/components/map-link'
 import { EventLocationMaps } from '#/components/event-location-map'
@@ -144,7 +144,10 @@ function EventDetail() {
         </Link>
       </div>
 
-      <header className="flex flex-col gap-3">
+      {/* gap-4 and the control row's pt-3, not the first pass's gap-3/pt-1:
+          the frame puts clear air between the title block, the when-and-where
+          line and the control row (VEN-1044). */}
+      <header className="flex flex-col gap-4">
         {/* At 4xl/5xl a single long token overruns a phone fast, and <main>
             now clips rather than scrolls — without this the title would be
             cut off instead of merely ugly. */}
@@ -159,12 +162,13 @@ function EventDetail() {
             {statusNote}
           </p>
         ) : null}
-        {/* When and where, on one bold line under the title per the frame.
-            timeRange shares dateTitle's gate because the two are null on
-            exactly the same records — both read startsAt through one
-            parse. */}
+        {/* When and where, on one bold line under the title per the frame —
+            at text-xl with gap-x-6 between the segments, which is the
+            frame's proportion against the title (VEN-1044). timeRange shares
+            dateTitle's gate because the two are null on exactly the same
+            records — both read startsAt through one parse. */}
         {dateTitle || headingPlace ? (
-          <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 font-display text-lg font-bold wrap-anywhere">
+          <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 font-display text-xl font-bold wrap-anywhere">
             {dateTitle ? (
               <>
                 <span>{dateTitle}</span>
@@ -174,50 +178,61 @@ function EventDetail() {
             {headingPlace ? <span>{headingPlace}</span> : null}
           </p>
         ) : null}
-        {/* The frame's control row: RSVP, who listed the event, follow/save.
-            Keyed so RSVP/curation state can't leak across param-only
-            navigations, where the router reuses the component instance. */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
-          <RsvpButtons
+        {/* The frame's control row: the RSVP pill, then — as one group —
+            who listed the event with the follow/save pills right beside it,
+            since what those pills act on is that publisher. gap-x-8 between
+            the two, gap-x-3 inside the group, per the frame's rhythm
+            (VEN-1044). Keyed so RSVP/curation state can't leak across
+            param-only navigations, where the router reuses the component
+            instance. */}
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pt-3">
+          <RsvpMenu
             key={event.uri}
             did={event.did}
             rkey={event.rkey}
             viewerDid={viewerDid}
           />
-          {/* Linked: the label is the publishing repo's resolved identity, so
-              it names whatever /venues/$did is titled after — never this
-              event's own location, which may be one of many venues an
-              aggregator repo publishes (VEN-844). "Event listed by" says
-              "publisher, not necessarily this venue" outright, which is what
-              the old "via" demotion (VEN-1027) existed to hedge. Unlinked
-              DIDs that fail the shared isDid charset gate get nothing: the
-              venue route 404s them, and with no link there is no destination
-              to disagree with. */}
-          {isDid(event.did) ? (
-            venue.account ? (
-              <Link
-                to="/venues/$did"
-                params={{ did: event.did }}
-                className="text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
-              >
-                Event listed by {venue.account}
-              </Link>
-            ) : (
-              <Link
-                to="/venues/$did"
-                params={{ did: event.did }}
-                className="text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
-              >
-                Venue page
-              </Link>
-            )
-          ) : null}
-          <CurationButtons
-            key={`curation-${event.uri}`}
-            did={event.did}
-            rkey={event.rkey}
-            viewerDid={viewerDid}
-          />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {/* Linked: the label is the publishing repo's resolved identity,
+                so it names whatever /venues/$did is titled after — never this
+                event's own location, which may be one of many venues an
+                aggregator repo publishes (VEN-844). "Event listed by" says
+                "publisher, not necessarily this venue" outright, which is
+                what the old "via" demotion (VEN-1027) existed to hedge.
+                Unlinked DIDs that fail the shared isDid charset gate get
+                nothing: the venue route 404s them, and with no link there is
+                no destination to disagree with. */}
+            {isDid(event.did) ? (
+              venue.account ? (
+                <Link
+                  to="/venues/$did"
+                  params={{ did: event.did }}
+                  className="inline-flex items-center gap-1.5 text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
+                >
+                  <ExternalLink className="size-4 shrink-0" aria-hidden />
+                  Event listed by
+                  <span className="font-semibold text-foreground">
+                    {venue.account}
+                  </span>
+                </Link>
+              ) : (
+                <Link
+                  to="/venues/$did"
+                  params={{ did: event.did }}
+                  className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
+                >
+                  <ExternalLink className="size-4 shrink-0" aria-hidden />
+                  Venue page
+                </Link>
+              )
+            ) : null}
+            <CurationButtons
+              key={`curation-${event.uri}`}
+              did={event.did}
+              rkey={event.rkey}
+              viewerDid={viewerDid}
+            />
+          </div>
         </div>
       </header>
 

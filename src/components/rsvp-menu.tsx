@@ -1,7 +1,15 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Star, X } from 'lucide-react'
-import { Button } from '#/components/ui/button'
+import { Check, ChevronDown, Star, X } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu'
 import { track } from '#/lib/analytics/client'
 import { submitRsvp } from '#/lib/rsvp/functions'
 import {
@@ -21,7 +29,10 @@ const OPTIONS: Array<{
   { status: 'notgoing', label: "Can't go", Icon: X },
 ]
 
-export function RsvpButtons({
+// One dropdown pill carrying the viewer's status, per the Event Page frame
+// (VEN-1044) — not a button per status. Closed it reads the current answer
+// ("Interested"), open it offers the three statuses plus a clear row.
+export function RsvpMenu({
   did,
   rkey,
   viewerDid,
@@ -42,14 +53,16 @@ export function RsvpButtons({
   // The server's answer wins over the root loader's: getCurrentUser is the
   // cheap KV read that can outlive a dead OAuth grant, so a viewer whose
   // grant has died is signed-in to the header and signed-out to this read.
-  // Offering them RSVP buttons would only produce a failed write.
+  // Offering them the RSVP menu would only produce a failed write.
   const signedIn = data?.signedIn ?? viewerDid !== null
   const rsvp = data?.rsvp
   const status = rsvp?.status ?? null
+  // The selected option names the pill. A record whose status token we
+  // don't recognize (written by another app) has nothing to show, so the
+  // pill keeps its prompt label while the menu still offers to clear it.
+  const active = OPTIONS.find((o) => o.status === status)
 
-  async function select(next: RsvpStatus) {
-    // Clicking the active status toggles the RSVP off.
-    const target = status === next ? null : next
+  async function select(target: RsvpStatus | null) {
     setPending(true)
     setError(null)
     try {
@@ -71,9 +84,6 @@ export function RsvpButtons({
       patchViewerEventState(queryClient, options.queryKey, (prev) =>
         withRsvp(prev, result),
       )
-      // `target`, not `next`: clicking the active status clears the RSVP,
-      // and counting that as another "going" would make the status
-      // breakdown a count of clicks rather than of RSVPs.
       track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
     } catch {
       setError('Could not save your RSVP. Try again.')
@@ -83,39 +93,68 @@ export function RsvpButtons({
   }
 
   // Inert while the status isn't an answer — the read hasn't landed, or it
-  // landed degraded. `select` reads the current status to decide whether a
-  // click sets or clears it, so acting on a `null` the scan never confirmed
-  // would show the viewer's existing RSVP being replaced by a fresh one.
-  // Signed out there is nothing to wait for.
+  // landed degraded. `select` sends the rkey the scan reported, so acting on
+  // an entry the scan never confirmed could replace the viewer's existing
+  // RSVP with a fresh record. Signed out there is nothing to wait for.
   const unresolved = signedIn && (rsvp === undefined || rsvp.degraded)
   const disabled = !signedIn || unresolved || pending
   // Explained once it won't resolve on its own: either the server said the
   // scan failed, or the round trip itself didn't complete. A first read
   // still in flight is just briefly inert, and react-query keeps the last
-  // value through a failed refetch — buttons driven by a usable value must
+  // value through a failed refetch — a menu driven by a usable value must
   // not carry an error line.
   const note =
     error ??
     (unresolved && (rsvp !== undefined || isError)
       ? 'Could not load your RSVP.'
       : null)
+  // Something exists to clear: a status, or a foreign record carrying an
+  // unrecognized one (its rkey is there even though no option is).
+  const clearable = status !== null || (rsvp?.rkey ?? null) !== null
+
+  const ActiveIcon = active?.Icon ?? Star
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        {OPTIONS.map(({ status: s, label, Icon }) => (
-          <Button
-            key={s}
-            size="sm"
-            variant={status === s ? 'default' : 'outline'}
+      <div className="flex flex-wrap items-center gap-3">
+        <DropdownMenu>
+          {/* The frame's pill: rounded-full deliberately, where the Riso
+              theme squares every other control — the Event Page frame draws
+              the RSVP control and the follow pill round. */}
+          <DropdownMenuTrigger
             disabled={disabled}
-            aria-pressed={status === s}
-            onClick={() => select(s)}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border bg-background px-4 text-sm font-medium whitespace-nowrap transition-all outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0"
           >
-            <Icon className="size-4" aria-hidden />
-            {label}
-          </Button>
-        ))}
+            <ActiveIcon className="size-4" aria-hidden />
+            {active?.label ?? 'RSVP'}
+            <ChevronDown className="size-4 opacity-50" aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup
+              value={status ?? ''}
+              onValueChange={(value) => {
+                const next = OPTIONS.find((o) => o.status === value)
+                // Re-picking the current status is a no-op, not a rewrite.
+                if (next && next.status !== status) void select(next.status)
+              }}
+            >
+              {OPTIONS.map(({ status: s, label, Icon }) => (
+                <DropdownMenuRadioItem key={s} value={s}>
+                  <Icon className="size-4" aria-hidden />
+                  {label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            {clearable ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => void select(null)}>
+                  Clear RSVP
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
         {!signedIn ? (
           <span className="text-sm text-muted-foreground">Sign in to RSVP</span>
         ) : null}

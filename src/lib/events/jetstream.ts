@@ -889,6 +889,22 @@ export type RefreshDeps = {
 // back at the price of a module-scoped promise that can wedge every SSR read
 // path, and of joiners silently inheriting another caller's refresh failure,
 // which is how fetchForYou decides `degraded`.
+// The last fresh verdict, as "fresh until": within the window a read (or
+// this process's own stamp) proved, re-reading lastRefreshedAt can only
+// answer fresh again, so the read is skipped (VEN-1047). This is the meta
+// round trip that used to lead *every* SSR read path — fetchEvents, both
+// For You fns, the event lookup — serially, ahead of all their other work.
+// Per process, like migrateOnce's settled promise: another instance can only
+// move the stamp forward, so a memoized verdict can never claim freshness
+// the store would deny.
+let freshUntilMs = 0
+
+// Test seam: module state would otherwise leak one test's verdict into the
+// next test's injected clock.
+export function resetFreshnessMemo(): void {
+  freshUntilMs = 0
+}
+
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
   // Through setMeta, like the cron probe: the freshness stamp must land in
@@ -903,12 +919,16 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const backfill = deps.backfillFn ?? runBackfill
   const nowMs = deps.nowMs ?? Date.now()
 
+  if (nowMs < freshUntilMs) return
   const lastRefreshedRaw = await readMeta('lastRefreshedAt')
   const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0
   // Nothing to do, and nothing to measure: the coldness probe below is a round
   // trip of its own, so it stays behind this gate — the fresh case is every
   // SSR render in steady state.
-  if (nowMs - lastRefreshed <= REFRESH_MS) return
+  if (nowMs - lastRefreshed <= REFRESH_MS) {
+    freshUntilMs = lastRefreshed + REFRESH_MS
+    return
+  }
 
   // Only an *empty* store pays this inline. The sweep blocks the render, so
   // running it for a warm-but-stale store would put its budget on the TTFB of
@@ -922,7 +942,10 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
 
   // Stamp before sweeping, not after: this is the rate limit on re-paying the
   // budget, and a sweep that fails or gets cut off must not let the next view
-  // pay it again immediately.
+  // pay it again immediately. The memo takes the same stamp for the same
+  // reason — even when the write failed, re-reading sooner would only re-ask
+  // to pay a budget this gate exists to rate-limit.
+  freshUntilMs = nowMs + REFRESH_MS
   await writeMeta('lastRefreshedAt', String(nowMs)).catch(() => undefined)
   // The cooperative deadline travels with the sweep itself, not just this
   // await: awaitWithBudget only stops the render from waiting — the

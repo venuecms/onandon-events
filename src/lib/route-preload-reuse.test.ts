@@ -85,6 +85,20 @@ describe('route loaders reuse what the preload fetched', () => {
     expect(stripped).toContain('#/lib/d/functions')
   })
 
+  it('the visible event links preload on viewport, not only on intent', () => {
+    // VEN-1047: a click on an event link that is already on screen should
+    // find the event page in the query cache. The two list surfaces that
+    // render event links in bulk preload them as they scroll into view; a
+    // refactor that rebuilds either link would otherwise quietly fall back
+    // to hover-only preloading and the instant-open would degrade without
+    // anything failing.
+    const COMPONENTS = resolve(__dirname, '..', 'components')
+    for (const name of ['event-card.tsx', 'activity-feed.tsx']) {
+      const source = readFileSync(join(COMPONENTS, name), 'utf8')
+      expect(source).toMatch(/preload="viewport"/)
+    }
+  })
+
   it('the two feed routes read their payload through the query cache', () => {
     // Named rather than left to the rule above, because the regression that
     // motivated it was specifically these two: the landing page (For You, on

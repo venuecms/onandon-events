@@ -7,6 +7,7 @@ import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
 import { track } from '#/lib/analytics/client'
 import { submitFollow } from '#/lib/curation/functions'
+import { optimisticWrite } from '#/lib/curation/optimistic'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { submitVenueClaim } from '#/lib/venues/functions'
 import { venueProfileQuery } from '#/lib/venues/queries'
@@ -16,9 +17,10 @@ import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
 import type { VenuePresence } from '#/lib/venues/types'
 
 // The one follow toggle, used by the venue page (through FollowVenueButton
-// below) and composed into CurationButtons on the event page. Like
-// RsvpMenu, state flips only after the server confirms, so a failed PDS
-// write can't leave phantom follow state.
+// below) and composed into CurationButtons on the event page. Like RsvpMenu,
+// it paints optimistically and rolls back on a failed PDS write (VEN-1047),
+// so the press lands at once and a failure still can't leave phantom follow
+// state.
 //
 // Controlled, because the two callers learn `following` at different times:
 // the venue page has it in its loader data, while the event page's copy
@@ -52,26 +54,29 @@ export function FollowVenueControl({
   async function toggleFollow() {
     setPending(true)
     setError(null)
-    try {
-      const result = await submitFollow({
-        data: { did, following: !following },
-      })
-      onFollowingChange(result.following)
+    const result = await optimisticWrite({
+      current: following,
+      next: !following,
+      apply: onFollowingChange,
+      submit: async () =>
+        (await submitFollow({ data: { did, following: !following } }))
+          .following,
+    })
+    if (result.ok) {
       // Followed venues are half of what For You composes and part of what
       // scopes the activity feed, so both cached feeds are wrong now.
       invalidateCuratedFeeds(queryClient)
       // The one *single-venue* follow control, so the one place a deliberate
-      // follow is counted — after the server confirms, for the same reason
-      // the toggle itself waits for it. Onboarding follows a whole pack at
-      // once through submitFollowPack, which reports `starter pack followed`
-      // instead and never reaches here. Last, after the invalidation this
-      // handler owes the viewer.
-      track('venue follow toggled', { did, following: result.following })
-    } catch {
+      // follow is counted — after the server confirms, because counting the
+      // optimistic paint would count every failed PDS write. Onboarding
+      // follows a whole pack at once through submitFollowPack, which reports
+      // `starter pack followed` instead and never reaches here. Last, after
+      // the invalidation this handler owes the viewer.
+      track('venue follow toggled', { did, following: result.value })
+    } else {
       setError('Could not update your followed venues. Try again.')
-    } finally {
-      setPending(false)
     }
+    setPending(false)
   }
 
   return (
@@ -96,8 +101,9 @@ export function FollowVenueControl({
   )
 }
 
-// The write behind every in-feed follow control: see FollowPill for why state
-// moves only once the server has confirmed.
+// The write behind every in-feed follow control: optimistic with rollback,
+// like every set-control (VEN-1047) — see FollowPill for how a rolled-back
+// failure is reported.
 function useFollowToggle(
   did: string,
   following: boolean,
@@ -109,17 +115,20 @@ function useFollowToggle(
   async function toggle() {
     setPending(true)
     setFailed(false)
-    try {
-      const result = await submitFollow({
-        data: { did, following: !following },
-      })
-      onFollowingChange(did, result.following)
-      track('venue follow toggled', { did, following: result.following })
-    } catch {
+    const result = await optimisticWrite({
+      current: following,
+      next: !following,
+      apply: (value) => onFollowingChange(did, value),
+      submit: async () =>
+        (await submitFollow({ data: { did, following: !following } }))
+          .following,
+    })
+    if (result.ok) {
+      track('venue follow toggled', { did, following: result.value })
+    } else {
       setFailed(true)
-    } finally {
-      setPending(false)
     }
+    setPending(false)
   }
 
   return { pending, failed, toggle }
@@ -137,9 +146,9 @@ function useFollowToggle(
  * to 0 everywhere else by design.
  *
  * Shares submitFollow with FollowVenueControl, and the same rule about when
- * state moves: the pill flips only once the server has confirmed, so a
- * failed PDS write cannot leave a card claiming a follow that does not
- * exist. What it does *not* share is invalidateCuratedFeeds. The control on
+ * state moves: the pill flips on the press and rolls back if the PDS write
+ * fails (VEN-1047), so a failure cannot leave a card claiming a follow that
+ * does not exist. What it does *not* share is invalidateCuratedFeeds. The control on
  * an event page is a deliberate visit to one venue and re-composing the feed
  * behind it costs nothing the viewer can see; this one is on a card in the
  * middle of the feed being read, and marking For You stale here would mean
@@ -148,11 +157,12 @@ function useFollowToggle(
  * caller patches its own cached payload instead, so the pill survives a
  * remount, and the feed picks the venue up on its next natural read.
  *
- * Failure is reported by the pill staying where it was, with the reason on
- * `title`/`aria-describedby`-less hover text: there is no room on a card for
- * a sentence, and the event page's control is where a viewer who wants one
- * gets it. An error that is only a tooltip is a real limitation, which is
- * why the pill does not pretend the write succeeded.
+ * Failure is reported by the pill snapping back to where it was, with the
+ * reason on `title`/`aria-describedby`-less hover text: there is no room on
+ * a card for a sentence, and the event page's control is where a viewer who
+ * wants one gets it. An error that is only a tooltip is a real limitation,
+ * which is why the rollback never leaves the pill pretending the write
+ * succeeded.
  */
 export function FollowPill({
   did,

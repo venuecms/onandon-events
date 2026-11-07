@@ -30,6 +30,11 @@ import {
   geoFilterPatch,
   toEventFilters,
 } from '#/lib/events/filter'
+import {
+  readLocationSelection,
+  saveLocationSelection,
+  storedLocationPatch,
+} from '#/lib/events/location-selection'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import { useLocateMe } from '#/lib/use-locate-me'
@@ -94,10 +99,43 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
 
   const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
     (coords) => {
+      // The grant's coordinates persist with the selection, so the next
+      // visit filters near here immediately instead of re-prompting.
+      saveLocationSelection({
+        kind: 'near-me',
+        lat: coords.latitude,
+        lng: coords.longitude,
+      })
       apply(geoFilterPatch(coords.latitude, coords.longitude))
       close()
     },
   )
+
+  // Re-apply the persisted selection (VEN-1047): a location-less URL on a
+  // route this control filters gets the viewer's last-picked city or near-me
+  // coordinates, so a return visit opens on the same slice of the index. An
+  // explicit clear stores `anywhere`, which storedLocationPatch answers with
+  // null — so clearing sticks and this can run on every location-less state
+  // rather than guessing which ones are "first" visits. Raw navigate, not
+  // `apply`: restoring a previous choice is not a filter change to track.
+  // `replace`, so the location-less URL this replaces doesn't survive as a
+  // back-button trap that would immediately re-apply.
+  const locationless =
+    search.lat === undefined && search.lng === undefined && !search.city
+  const applicableHere = cityFilterRoute(pathname, signedIn) === pathname
+  useEffect(() => {
+    if (!locationless || !applicableHere) return
+    const patch = storedLocationPatch(readLocationSelection())
+    if (!patch) return
+    void router.navigate({
+      to: pathname,
+      search: (prev: Record<string, unknown>) => ({
+        ...toEventFilters(prev),
+        ...patch,
+      }),
+      replace: true,
+    })
+  }, [locationless, applicableHere, pathname, router])
 
   // Another control changed the location while the permission prompt was open:
   // a late grant must not overwrite that choice.
@@ -131,6 +169,12 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   function pickCity(option: FacetOption) {
     if (option.lat === undefined || option.lng === undefined) return
     cancelLocate()
+    saveLocationSelection({
+      kind: 'city',
+      lat: option.lat,
+      lng: option.lng,
+      city: option.value,
+    })
     apply(geoFilterPatch(option.lat, option.lng, option.value))
     close()
   }
@@ -225,6 +269,9 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
               className="flex w-full items-center gap-2 border-t px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
               onClick={() => {
                 cancelLocate()
+                // Anywhere is a choice of its own: stored, so the re-apply
+                // effect above won't bounce the cleared city back.
+                saveLocationSelection({ kind: 'anywhere' })
                 clear()
                 close()
               }}

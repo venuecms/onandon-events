@@ -12,12 +12,13 @@ import {
   DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu'
 import { track } from '#/lib/analytics/client'
+import { optimisticWrite } from '#/lib/curation/optimistic'
 import { submitRsvp } from '#/lib/rsvp/functions'
 import {
   patchViewerEventState,
   viewerEventStateQuery,
 } from '#/lib/viewer/queries'
-import { withRsvp } from '#/lib/viewer/state'
+import { NO_RSVP, withRsvp } from '#/lib/viewer/state'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 
 const OPTIONS: Array<{
@@ -71,31 +72,41 @@ export function RsvpMenu({
     if (pending) return
     setPending(true)
     setError(null)
-    try {
-      const result = await submitRsvp({
-        data: {
-          did,
-          rkey,
-          status: target,
-          // A revisit paints the cached entry and reconverges behind it, so
-          // while that read is in flight the key on screen may already be
-          // wrong — the viewer could have RSVP'd in another client since.
-          // Reported as unknown (undefined) rather than trusted, so the
-          // server rescans instead of creating a second record (VEN-845).
-          knownRkey: isFetching ? undefined : rsvp?.rkey,
-        },
-      })
+    // `unresolved` keeps the menu inert until the scan has landed, so the
+    // entry on screen is the one to roll back to. The optimistic selection
+    // keeps the scan's rkey: the label is the hope, but what record the next
+    // write would act on is still exactly what the server last reported.
+    const current = rsvp ?? NO_RSVP
+    const result = await optimisticWrite({
+      current,
+      next: { status: target, rkey: current.rkey, degraded: false },
       // Into the shared entry, not local state: CurationButtons reads the
       // same one, and the patch leaves its half of the state alone.
-      patchViewerEventState(queryClient, options.queryKey, (prev) =>
-        withRsvp(prev, result),
-      )
+      apply: (value) =>
+        patchViewerEventState(queryClient, options.queryKey, (prev) =>
+          withRsvp(prev, value),
+        ),
+      submit: () =>
+        submitRsvp({
+          data: {
+            did,
+            rkey,
+            status: target,
+            // A revisit paints the cached entry and reconverges behind it, so
+            // while that read is in flight the key on screen may already be
+            // wrong — the viewer could have RSVP'd in another client since.
+            // Reported as unknown (undefined) rather than trusted, so the
+            // server rescans instead of creating a second record (VEN-845).
+            knownRkey: isFetching ? undefined : rsvp?.rkey,
+          },
+        }),
+    })
+    if (result.ok) {
       track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
-    } catch {
+    } else {
       setError('Could not save your RSVP. Try again.')
-    } finally {
-      setPending(false)
     }
+    setPending(false)
   }
 
   // Inert while the status isn't an answer — the read hasn't landed, or it

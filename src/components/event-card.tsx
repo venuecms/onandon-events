@@ -252,6 +252,14 @@ export const EventCard = memo(function EventCard({
           <Link
             to="/events/$did/$rkey"
             params={{ did: event.did, rkey: event.rkey }}
+            // Preload as soon as the card scrolls into view, not on hover
+            // (VEN-1047): the event page's public half is then already in
+            // the query cache when the click lands, so opening a visible
+            // card paints instantly. Cheap by construction — the detail
+            // loader primes eventDetailQuery, whose staleTime answers a
+            // repeat preload from cache, and the server fn behind it is a
+            // Redis-cached point read.
+            preload="viewport"
             // The card's click target. `after:content-['']` is written out
             // even though the before/after variants supply an empty default,
             // because this one is load-bearing — a pseudo-element with no

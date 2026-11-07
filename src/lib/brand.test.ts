@@ -132,6 +132,9 @@ const IDENTIFIERS_ONLY = [
   'lib/activity/use-activity-column.ts',
   'lib/calendar/ics.ts',
   'lib/curation/types.ts',
+  // The `atoll:location` storage key (VEN-1047), keyed like first-run.ts's
+  // prefs: a rename must not orphan what returning viewers already stored.
+  'lib/events/location-selection.ts',
   'lib/onboarding/first-run.ts',
   'lib/venues/types.ts',
 ]

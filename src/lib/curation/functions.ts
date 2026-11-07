@@ -289,12 +289,25 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
     const sessionPromise = getSession().catch(() => null)
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
-      // ensureFresh first, on its own: the cold-start sweep is what populates
-      // the activity log a fresh deploy would otherwise read as empty, and it
-      // was the only reason this handler used to load the entire index up
-      // front.
-      await ensureFresh()
-      const candidates = await loadSocialActivity()
+      // ensureFresh first in its chain: the cold-start sweep is what
+      // populates the activity log a fresh deploy would otherwise read as
+      // empty, and it was the only reason this handler used to load the
+      // entire index up front. The chain rides beside the session restore
+      // rather than ahead of it (VEN-1047) — neither needs the other, and
+      // serializing them put the slower of two redis/pg round trips on every
+      // TTFB. A failure in either leg still lands in this try.
+      const candidatesPromise = ensureFresh().then(() => loadSocialActivity())
+      // The bookmark walk needs only the session, so it starts the moment
+      // that resolves instead of waiting for the activity read too.
+      const savedPromise = sessionPromise.then((s) =>
+        s ? listSavedUris(s) : [],
+      )
+      // Side-branch, not the handler: when the candidates await below throws
+      // first, control leaves for the catch and nothing would ever consume a
+      // later bookmark-walk rejection — an unhandled rejection. The
+      // Promise.all still reads the real outcome off the original promise.
+      void savedPromise.catch(() => undefined)
+      const candidates = await candidatesPromise
       session = await sessionPromise
       // Scope resolution is shared with fetchActivity (VEN-869): the column
       // shows what people the viewer cares about are doing, network-wide
@@ -303,7 +316,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // Bluesky walk fails, so the feed column keeps its independence from
       // the third-party appview.
       const [savedUris, scoped] = await Promise.all([
-        session ? listSavedUris(session) : [],
+        savedPromise,
         resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
       ])
       const { followedDids, friendDids, entries } = scoped
@@ -459,8 +472,16 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
     const sessionPromise = getSession().catch(() => null)
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
-      await ensureFresh()
-      const candidates = await loadSocialActivity()
+      // Same overlap as fetchForYou (VEN-1047): freshness-then-activity in
+      // one chain, the session restore beside it, and this fn runs on every
+      // filter keystroke so the saved serial round trips repeat per edit.
+      const candidatesPromise = ensureFresh().then(() => loadSocialActivity())
+      // The signed-out answer needs no store reads at all, but the early
+      // return abandons the chain mid-flight — the side-branch keeps its
+      // eventual rejection from surfacing as unhandled. (The loader
+      // redirects signed-out filtered views to /events, so this path is
+      // rare; the catch below reads the chain's real outcome otherwise.)
+      void candidatesPromise.catch(() => undefined)
       session = await sessionPromise
       if (!session) {
         return {
@@ -472,8 +493,11 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
           degraded: false,
         }
       }
+      const savedPromise = listSavedUris(session)
+      void savedPromise.catch(() => undefined)
+      const candidates = await candidatesPromise
       const [savedUris, scoped] = await Promise.all([
-        listSavedUris(session),
+        savedPromise,
         resolveScopedActivity(session, candidates, ACTIVITY_LIMIT),
       ])
       const { followedDids, friendDids, entries } = scoped

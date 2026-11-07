@@ -203,6 +203,10 @@ function ActivityEventRef({
     <Link
       to="/events/$did/$rkey"
       params={{ did: event.did, rkey: event.rkey }}
+      // Same viewport preload as EventCard (VEN-1047): these rows are the
+      // other list of visible event links, and a click on one should find
+      // the event page already cached.
+      preload="viewport"
       className="group flex flex-col gap-2 font-display font-bold"
     >
       <EventWhen

@@ -7,6 +7,7 @@ import {
   forceReplay,
   ingestThenTrim,
   readTimeUs,
+  resetFreshnessMemo,
   shouldSkipPostMessage,
 } from './jetstream'
 import type { CommitWriters, JetstreamMessage } from './jetstream'
@@ -608,6 +609,12 @@ describe('ingestThenTrim (VEN-835)', () => {
 })
 
 describe('ensureFresh (VEN-835)', () => {
+  // The fresh-verdict memo is module state; without the reset, one test's
+  // verdict would answer the next test's injected clock.
+  beforeEach(() => {
+    resetFreshnessMemo()
+  })
+
   function deps(overrides: Parameters<typeof ensureFresh>[0] = {}) {
     const setMetaFn = vi.fn(async () => undefined)
     const backfillFn = vi.fn(async (_batchSize?: number) => undefined)
@@ -631,6 +638,57 @@ describe('ensureFresh (VEN-835)', () => {
     await ensureFresh(d.base)
     expect(d.setMetaFn).not.toHaveBeenCalled()
     expect(d.backfillFn).not.toHaveBeenCalled()
+  })
+
+  it('memoizes a fresh verdict for the rest of the proved window', async () => {
+    // VEN-1047: the stamp read led every SSR read path serially; within the
+    // window one read proved, re-reading can only answer fresh again.
+    const getMetaFn = vi.fn(async () => String(NOW - 1_000))
+    const d = deps({ getMetaFn })
+    await ensureFresh(d.base)
+    await ensureFresh(d.base)
+    await ensureFresh({ ...d.base, nowMs: NOW + 30_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(1)
+    // Past what the stamp proved (stamped NOW-1s, 60s window), the verdict
+    // expires and the stamp is read again.
+    await ensureFresh({ ...d.base, nowMs: NOW + 60_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not memoize a failed stamp read', async () => {
+    // A throwing read reports to its own caller (below) and must not plant
+    // a verdict; the next caller re-asks the store.
+    const getMetaFn = vi.fn(async (): Promise<string | null> => {
+      throw new Error('store down')
+    })
+    const d = deps({ getMetaFn })
+    await expect(ensureFresh(d.base)).rejects.toThrow('store down')
+    await expect(ensureFresh(d.base)).rejects.toThrow('store down')
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('a stale verdict is not memoized while the store stays warm', async () => {
+    // Warm-but-stale returns without stamping (the cron owns that sweep), so
+    // nothing is proved and every call keeps consulting the store — the
+    // behavior VEN-835 pinned, unchanged by the memo.
+    const getMetaFn = vi.fn(async () => null)
+    const d = deps({ getMetaFn, countEventsFn: async () => 5 })
+    await ensureFresh(d.base)
+    await ensureFresh(d.base)
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('the cold sweep stamp memoizes like a read-back of itself', async () => {
+    // The stamp written before the sweep is the rate limit on re-paying the
+    // budget; the memo mirrors it so the next render in this process skips
+    // straight past the read.
+    const getMetaFn = vi.fn(async () => null)
+    const d = deps({ getMetaFn })
+    await ensureFresh(d.base)
+    expect(d.backfillFn).toHaveBeenCalledTimes(1)
+    await ensureFresh(d.base)
+    expect(getMetaFn).toHaveBeenCalledTimes(1)
+    expect(d.backfillFn).toHaveBeenCalledTimes(1)
   })
 
   it('never starts a replay from a page render', async () => {

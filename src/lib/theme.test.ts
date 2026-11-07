@@ -171,15 +171,6 @@ describe('the Riso-Style theme', () => {
 type GrainLayer = { classes: string; opacity: number; overPhoto: boolean }
 
 /**
- * Every `riso-grain` layer in the app, found rather than listed.
- *
- * Swept over all of src/ and not over a couple of named modules, because a
- * list of modules fails open in the direction that matters: a new panel with
- * its own grain under its text would go unmodelled by the AA guard below and
- * nothing would be red. Matching `className="…"` and `className={cn(…)}`
- * both, since the cover pass is written in the second form.
- */
-/**
  * Every shipped source file in the app, comments stripped.
  *
  * `.ts` as well as `.tsx`: a class string hoisted into a constant is the
@@ -225,6 +216,15 @@ const CLASS_ATTRIBUTE = [
   /className=\{cn\(([\s\S]*?)\)\}/g,
 ]
 
+/**
+ * Every `riso-grain` layer in the app, found rather than listed.
+ *
+ * Found and not listed because a hand-kept list fails open in the direction
+ * that matters: a new panel with its own grain under its text would go
+ * unmodelled by the veiled-AA guard below and nothing would be red. The test
+ * that counts these against the raw source is what keeps the finding honest,
+ * since the matching above only knows two shapes.
+ */
 const GRAIN_LAYERS: GrainLayer[] = COMPONENT_SOURCES.flatMap((source) =>
   CLASS_ATTRIBUTE.flatMap((pattern) =>
     [...source.matchAll(pattern)].map((match) => match[1]),
@@ -472,6 +472,19 @@ describe('the riso grain', () => {
     // is nowhere, and compositing the per-pixel maximum models one no reader
     // perceives, since a single speck inside a letter is not what the letter
     // is read by. A 3px window is about a stroke of body text at this size.
+    //
+    // 3px is the assumption worth knowing about, because the answer moves
+    // with it and the window is body text's: at 2px this pair reads p05 4.50
+    // and at 1px 4.06, with 17.6% of positions under the floor. So what is
+    // asserted here covers the 14-16px text the pair is tuned for and not
+    // --text-meta at 10px, whose strokes are nearer a pixel. That is a real
+    // limit rather than a hidden one — but it is also not a bar a dithered
+    // texture can be held to per pixel: WCAG defines contrast on a colour
+    // pair, a 10px stroke is already drawn at partial coverage by
+    // antialiasing before any grain reaches it, and the tile this replaces
+    // measured 3.14 at 1px against this one's 3.64. Every number here is
+    // better than what shipped; none of them is a licence to raise the
+    // opacity until the 3px figure alone complains.
     //
     // And measured as a distribution of *ratios* rather than at some quantile
     // of the veil, which is the only way to get the pairing right. More ink

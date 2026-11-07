@@ -85,18 +85,21 @@ describe('route loaders reuse what the preload fetched', () => {
     expect(stripped).toContain('#/lib/d/functions')
   })
 
-  it('the visible event links preload on viewport, not only on intent', () => {
-    // VEN-1047: a click on an event link that is already on screen should
-    // find the event page in the query cache. The two list surfaces that
-    // render event links in bulk preload them as they scroll into view; a
-    // refactor that rebuilds either link would otherwise quietly fall back
-    // to hover-only preloading and the instant-open would degrade without
-    // anything failing.
-    const COMPONENTS = resolve(__dirname, '..', 'components')
-    for (const name of ['event-card.tsx', 'activity-feed.tsx']) {
-      const source = readFileSync(join(COMPONENTS, name), 'utf8')
-      expect(source).toMatch(/preload="viewport"/)
-    }
+  it('the event card link preloads on viewport, not only on intent', () => {
+    // VEN-1047: a click on a card that is already on screen should find the
+    // event page in the query cache. Anchored to the event link's own `to`,
+    // not the whole file — a viewport preload on some other Link must not
+    // satisfy this, and the window is sized to stay inside one JSX element.
+    // (The activity rail deliberately stays on intent; see its Link comment.)
+    const source = readFileSync(
+      resolve(__dirname, '..', 'components', 'event-card.tsx'),
+      'utf8',
+    )
+    // The window spans the link's props (comments included) but is far too
+    // short to reach the next <Link> in the file.
+    expect(source).toMatch(
+      /to="\/events\/\$did\/\$rkey"[\s\S]{0,2000}?preload="viewport"/,
+    )
   })
 
   it('the two feed routes read their payload through the query cache', () => {

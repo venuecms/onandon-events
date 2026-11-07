@@ -3,7 +3,12 @@ import {
   useInfiniteQuery,
   useSuspenseInfiniteQuery,
 } from '@tanstack/react-query'
-import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  redirect,
+  useNavigate,
+  useRouter,
+} from '@tanstack/react-router'
 import { Suspense, useCallback, useMemo, useState } from 'react'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
@@ -24,6 +29,7 @@ import {
   hasActiveFilters,
   toEventFilters,
 } from '#/lib/events/filter'
+import { restoredLocationSearch } from '#/lib/events/location-restore'
 import { dedupeByUri } from '#/lib/events/page'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -38,6 +44,18 @@ export const Route = createFileRoute('/events/')({
   // toEventFilters is the single normalizer for filter params; it runs on
   // every navigation, so apply() below can patch the search object raw.
   validateSearch: toEventFilters,
+  // The persisted location (VEN-1047): a location-less visit redirects to
+  // the viewer's stored city or near-me coordinates before the loader runs,
+  // so the first fetch is the located one — SSR document and client
+  // navigation alike. An explicit clear stores Anywhere, which restores
+  // nothing. `replace` keeps the location-less URL out of history, where
+  // Back would re-enter this beforeLoad and bounce forward again.
+  beforeLoad: async ({ search }) => {
+    const restored = await restoredLocationSearch(search)
+    if (restored) {
+      throw redirect({ to: '/events', search: restored, replace: true })
+    }
+  },
   loaderDeps: ({ search }) => search,
   // Prime the first page in the shared query cache: SSR renders it, and
   // back-navigation finds every page loaded so far under the same key. The

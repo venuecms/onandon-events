@@ -37,6 +37,11 @@ import {
   tagKey,
 } from '#/lib/onboarding/first-run'
 import {
+  clearLocationSelection,
+  locationSelectionOfRegion,
+  saveLocationSelection,
+} from '#/lib/events/location-selection'
+import {
   submitDiscoveryPrefs,
   submitFollowPack,
 } from '#/lib/onboarding/functions'
@@ -181,7 +186,15 @@ function WelcomeBody({
     if (picksLoaded) saveInterests(interests)
   }, [interests, picksLoaded])
   useEffect(() => {
-    if (picksLoaded) saveRegion(region)
+    if (!picksLoaded) return
+    saveRegion(region)
+    // The region is also the persisted location selection (VEN-1047): a
+    // viewer who tells onboarding where they are must find the feed there on
+    // their next visit, the same as a header pick. Removing the chip clears
+    // it back to "never chose" — not Anywhere, which would pin a choice they
+    // didn't make.
+    if (region === null) clearLocationSelection()
+    else saveLocationSelection(locationSelectionOfRegion(region))
   }, [region, picksLoaded])
 
   // Every selected interest must be visible as a chip, or it could neither

@@ -27,7 +27,9 @@ import {
   NEAR_ME_LABEL,
   cityFilterLabel,
   cityFilterRoute,
+  geoClearPatch,
   geoFilterPatch,
+  hasLocationParams,
   toEventFilters,
 } from '#/lib/events/filter'
 import {
@@ -65,25 +67,20 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const search = useMemo(() => toEventFilters(rawSearch), [rawSearch])
 
   const navigateApply = useCallback(
-    (patch: Partial<EventFilters>) => {
+    (patch: Partial<EventFilters>, opts?: { replace?: boolean }) => {
       void router.navigate({
         to: cityFilterRoute(pathname, signedIn),
         search: (prev: Record<string, unknown>): EventFilters => ({
           ...toEventFilters(prev),
           ...patch,
         }),
+        replace: opts?.replace ?? false,
       })
     },
     [router, pathname, signedIn],
   )
   const clearLocation = useCallback(
-    () =>
-      navigateApply({
-        lat: undefined,
-        lng: undefined,
-        radius: undefined,
-        city: undefined,
-      }),
+    () => navigateApply(geoClearPatch()),
     [navigateApply],
   )
   // Here rather than in a route: this control outlives every route it filters.
@@ -111,31 +108,25 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     },
   )
 
-  // Re-apply the persisted selection (VEN-1047): a location-less URL on a
-  // route this control filters gets the viewer's last-picked city or near-me
-  // coordinates, so a return visit opens on the same slice of the index. An
-  // explicit clear stores `anywhere`, which storedLocationPatch answers with
-  // null — so clearing sticks and this can run on every location-less state
-  // rather than guessing which ones are "first" visits. Raw navigate, not
+  // Re-apply the persisted selection on the landing feed (VEN-1047). /events
+  // and /map restore in their beforeLoad — before their loaders run — but
+  // `/` is For You only when signed in, which a beforeLoad cannot know, so
+  // the one route left to this effect is the signed-in landing page
+  // (cityFilterRoute('/', signedIn) === '/' exactly then). An explicit clear
+  // stores Anywhere, which storedLocationPatch answers with null — so
+  // clearing sticks and this can run on every location-less state rather
+  // than guessing which ones are "first" visits. navigateApply rather than
   // `apply`: restoring a previous choice is not a filter change to track.
-  // `replace`, so the location-less URL this replaces doesn't survive as a
-  // back-button trap that would immediately re-apply.
-  const locationless =
-    search.lat === undefined && search.lng === undefined && !search.city
-  const applicableHere = cityFilterRoute(pathname, signedIn) === pathname
+  // `replace`, so the location-less URL doesn't survive as a history entry
+  // whose Back would immediately bounce forward again.
+  const locationless = !hasLocationParams(search)
+  const applicableHere =
+    pathname === '/' && cityFilterRoute(pathname, signedIn) === '/'
   useEffect(() => {
     if (!locationless || !applicableHere) return
     const patch = storedLocationPatch(readLocationSelection())
-    if (!patch) return
-    void router.navigate({
-      to: pathname,
-      search: (prev: Record<string, unknown>) => ({
-        ...toEventFilters(prev),
-        ...patch,
-      }),
-      replace: true,
-    })
-  }, [locationless, applicableHere, pathname, router])
+    if (patch) navigateApply(patch, { replace: true })
+  }, [locationless, applicableHere, navigateApply])
 
   // Another control changed the location while the permission prompt was open:
   // a late grant must not overwrite that choice.

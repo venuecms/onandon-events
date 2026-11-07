@@ -1,32 +1,45 @@
 // The one optimistic-write shape every set-control shares (VEN-1047): paint
-// the hoped-for value at once, reconcile to whatever the server confirms, and
-// roll back to the prior value when the write fails. Before this, every
-// toggle waited for the PDS round trip before moving — a deliberate choice
-// once, but the selection a viewer just made staying inert for a second
-// reads as a dead control, and the failure case the wait protected against
-// is covered by the rollback plus each control's own error line.
+// a component-local hope at once, and move shared state only on the server's
+// confirmation. The hope is handed to `paint` and cleared (null) when the
+// write settles either way, so the control snaps to whatever the shared
+// state then says — the confirmed value on success, the untouched previous
+// state on failure.
 //
-// `apply` must be a pure paint (a cache patch or a state setter): anything
-// that must only happen for a *confirmed* write — invalidations, analytics —
-// belongs after this resolves `ok`.
-export async function optimisticWrite<T>(opts: {
-  current: T
+// What this deliberately does NOT do is write a rollback into shared state.
+// A failed submit has an *unknown* outcome (the write may have landed and
+// the response been lost), so the click-time snapshot is not a fact this
+// code can assert: patching it back would overwrite a newer truth a refetch
+// already landed, and for an RSVP would resurrect a null rkey whose next
+// submit mints a duplicate record (VEN-845). Leaving shared state alone
+// means whatever read lands next — remount, staleTime-0 refetch — is what
+// repairs the control.
+//
+// `confirm` runs exactly once, after the server answered, which is also why
+// callers hang their invalidations and analytics off the `ok` result rather
+// than the paint: counting or refetching on hope would count failed writes
+// and race a feed recompose against the write it is about (the in-feed
+// follow pill's callers invalidate For You inside their change callback).
+export async function hopefulWrite<T>(opts: {
   next: T
-  apply: (value: T) => void
+  // Component-local only — a setState for the hoped value, never a cache
+  // write. Called with null when the write settles.
+  paint: (hope: T | null) => void
   submit: () => Promise<T>
+  // The post-confirmation commit into shared state (a cache patch, the
+  // caller's controlled-state callback).
+  confirm: (value: T) => void
 }): Promise<{ ok: true; value: T } | { ok: false }> {
-  opts.apply(opts.next)
+  opts.paint(opts.next)
+  let value: T
   try {
-    const value = await opts.submit()
-    opts.apply(value)
-    return { ok: true, value }
+    value = await opts.submit()
   } catch {
-    try {
-      opts.apply(opts.current)
-    } catch {
-      // A rollback paint that itself throws has nowhere better to go than
-      // the failure verdict already being returned.
-    }
     return { ok: false }
+  } finally {
+    opts.paint(null)
   }
+  // Outside the try: a throwing commit must not be reported as a failed
+  // write — the record landed. It propagates to the caller's own guard.
+  opts.confirm(value)
+  return { ok: true, value }
 }

@@ -926,7 +926,12 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   // trip of its own, so it stays behind this gate — the fresh case is every
   // SSR render in steady state.
   if (nowMs - lastRefreshed <= REFRESH_MS) {
-    freshUntilMs = lastRefreshed + REFRESH_MS
+    // Clamped to this process's own clock: the stamp comes from another
+    // machine, and taking a skewed-forward stamp at face value would extend
+    // the memoized window by the skew. The worst a memoized verdict can be
+    // is REFRESH_MS behind a store that was emptied mid-window — the same
+    // staleness the stamp itself already allows.
+    freshUntilMs = Math.min(lastRefreshed, nowMs) + REFRESH_MS
     return
   }
 
@@ -942,11 +947,16 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
 
   // Stamp before sweeping, not after: this is the rate limit on re-paying the
   // budget, and a sweep that fails or gets cut off must not let the next view
-  // pay it again immediately. The memo takes the same stamp for the same
-  // reason — even when the write failed, re-reading sooner would only re-ask
-  // to pay a budget this gate exists to rate-limit.
-  freshUntilMs = nowMs + REFRESH_MS
-  await writeMeta('lastRefreshedAt', String(nowMs)).catch(() => undefined)
+  // pay it again immediately. The memo mirrors the stamp only when the write
+  // actually landed: a failed write left no cross-instance rate limit, and
+  // memoizing anyway would make this process the one place that *stops*
+  // retrying — the next render's re-read is the recovery path the old
+  // per-call read provided, and it still costs just the one meta read.
+  await writeMeta('lastRefreshedAt', String(nowMs))
+    .then(() => {
+      freshUntilMs = nowMs + REFRESH_MS
+    })
+    .catch(() => undefined)
   // The cooperative deadline travels with the sweep itself, not just this
   // await: awaitWithBudget only stops the render from waiting — the
   // abandoned sweep keeps running (or freezes with the lambda) and becomes

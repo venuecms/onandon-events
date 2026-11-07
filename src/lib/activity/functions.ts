@@ -29,10 +29,16 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
     try {
       // The cold-start sweep must complete before the log is read — racing
       // them would render a populated event grid beside a false
-      // "no activity yet" on a fresh deploy. Point lookups after, never the
-      // whole index, to hydrate ≤ACTIVITY_LIMIT entries.
-      await ensureFresh()
-      const candidates = await loadSocialActivity()
+      // "no activity yet" on a fresh deploy — so the activity read queues
+      // behind ensureFresh in one chain. The session restore rides beside
+      // that chain rather than after it (VEN-1047): neither needs the other,
+      // and serializing them put both round trips on the TTFB. Point lookups
+      // after, never the whole index, to hydrate ≤ACTIVITY_LIMIT entries.
+      // The chain is awaited first: sessionPromise can never reject (caught
+      // at creation), so it can sit unawaited, where an unawaited rejection
+      // of this chain would escape as an unhandled one.
+      const candidatesPromise = ensureFresh().then(() => loadSocialActivity())
+      const candidates = await candidatesPromise
       const session = await sessionPromise
       // Scope resolution is shared with fetchForYou (VEN-869): what people
       // the viewer cares about are doing, network-wide only when signed
@@ -107,8 +113,12 @@ export const fetchAccountActivity = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<ActivityPayload> => {
     const sessionPromise = getSession().catch(() => null)
     try {
-      await ensureFresh()
-      const candidates = await loadSocialActivity()
+      // Same overlap as fetchActivity: freshness-then-log in one chain, the
+      // session restore beside it (VEN-1047).
+      const candidatesPromise = ensureFresh().then(() => loadSocialActivity())
+      // Chain first, like fetchActivity: sessionPromise can never reject.
+      const candidates = await candidatesPromise
+      const session = await sessionPromise
       // Cut only after scoping, like resolveScopedActivity: the candidate
       // set is the whole capacity-bounded social log, so a network-wide
       // RSVP burst can't push this account's items out of a page sized
@@ -120,7 +130,6 @@ export const fetchAccountActivity = createServerFn({ method: 'GET' })
         }),
         ACTIVITY_LIMIT,
       )
-      const session = await sessionPromise
       // The viewer still leads a card's name slots; friends go unresolved
       // here by construction rather than by failure, so their absence never
       // renders the column degraded.

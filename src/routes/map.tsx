@@ -6,6 +6,7 @@ import {
 import {
   ClientOnly,
   createFileRoute,
+  redirect,
   rootRouteId,
   useLoaderData,
   useNavigate,
@@ -31,6 +32,8 @@ import {
   hasActiveFilters,
   toEventFilters,
 } from '#/lib/events/filter'
+import { restoredLocationSearch } from '#/lib/events/location-restore'
+import { saveLocationSelection } from '#/lib/events/location-selection'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { MAP_FRAME } from '#/lib/layout'
 import { mapCoverageNote, mapScopeNote } from '#/lib/map/coverage'
@@ -57,6 +60,13 @@ const COUNT_LINES = ['w-64', 'w-80']
 // two keeps the query intact.
 export const Route = createFileRoute('/map')({
   validateSearch: toEventFilters,
+  // Same persisted-location restore as /events (see there, VEN-1047).
+  beforeLoad: async ({ search }) => {
+    const restored = await restoredLocationSearch(search)
+    if (restored) {
+      throw redirect({ to: '/map', search: restored, replace: true })
+    }
+  },
   loaderDeps: ({ search }) => search,
   // Not awaited, since VEN-996: this was the slowest first byte in the app at
   // 2.2–2.5s in production, and every byte of it was a document waiting for
@@ -177,6 +187,18 @@ function MapPage() {
   // the current URL: a filter chosen while the browser prompt was open wins
   // over a late grant.
   const { locateMe, locating, geoError } = useLocateMe((coords) => {
+    // The grant is a location selection like the header's Near Me, so it
+    // persists the same way (VEN-1047) — gated like the navigate below, so a
+    // filter chosen while the browser prompt was open still wins. The gate
+    // reads this render's search where the navigate reads `prev`; the gap
+    // between them is one in-flight navigation wide.
+    if (!hasActiveFilters(search)) {
+      saveLocationSelection({
+        kind: 'near-me',
+        lat: coords.latitude,
+        lng: coords.longitude,
+      })
+    }
     void navigate({
       replace: true,
       search: (prev: Filters): Filters =>

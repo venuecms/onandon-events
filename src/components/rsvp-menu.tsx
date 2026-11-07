@@ -12,14 +12,15 @@ import {
   DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu'
 import { track } from '#/lib/analytics/client'
-import { optimisticWrite } from '#/lib/curation/optimistic'
+import { hopefulWrite } from '#/lib/curation/optimistic'
 import { submitRsvp } from '#/lib/rsvp/functions'
 import {
   patchViewerEventState,
   viewerEventStateQuery,
 } from '#/lib/viewer/queries'
-import { NO_RSVP, withRsvp } from '#/lib/viewer/state'
+import { withRsvp } from '#/lib/viewer/state'
 import type { RsvpStatus } from '#/lib/rsvp/types'
+import type { ViewerRsvpSelection } from '#/lib/viewer/types'
 
 const OPTIONS: Array<{
   status: RsvpStatus
@@ -51,6 +52,9 @@ export function RsvpMenu({
   const { data, isError, isFetching } = useQuery(options)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The in-flight selection, painted immediately and local to this menu
+  // (VEN-1047): the shared entry moves only once the server confirms.
+  const [hope, setHope] = useState<ViewerRsvpSelection | null>(null)
 
   // The server's answer wins over the root loader's: getCurrentUser is the
   // cheap KV read that can outlive a dead OAuth grant, so a viewer whose
@@ -58,7 +62,7 @@ export function RsvpMenu({
   // Offering them the RSVP menu would only produce a failed write.
   const signedIn = data?.signedIn ?? viewerDid !== null
   const rsvp = data?.rsvp
-  const status = rsvp?.status ?? null
+  const status = (hope ?? rsvp)?.status ?? null
   // The selected option names the pill. A record whose status token we
   // don't recognize (written by another app) has nothing to show, so the
   // pill keeps its prompt label while the menu still offers to clear it.
@@ -69,44 +73,54 @@ export function RsvpMenu({
     // Radix returns focus to the trigger when the menu closes, and a
     // disabled element is not focusable — the focus-to-<body> hazard the
     // follow controls document (see FollowPill in venue-actions).
-    if (pending) return
+    // `unresolved` already keeps the menu inert until the scan has landed,
+    // so `rsvp` is an answer here; the guard is belt and braces.
+    if (pending || rsvp === undefined) return
     setPending(true)
     setError(null)
-    // `unresolved` keeps the menu inert until the scan has landed, so the
-    // entry on screen is the one to roll back to. The optimistic selection
-    // keeps the scan's rkey: the label is the hope, but what record the next
-    // write would act on is still exactly what the server last reported.
-    const current = rsvp ?? NO_RSVP
-    const result = await optimisticWrite({
-      current,
-      next: { status: target, rkey: current.rkey, degraded: false },
-      // Into the shared entry, not local state: CurationButtons reads the
-      // same one, and the patch leaves its half of the state alone.
-      apply: (value) =>
-        patchViewerEventState(queryClient, options.queryKey, (prev) =>
-          withRsvp(prev, value),
-        ),
-      submit: () =>
-        submitRsvp({
-          data: {
-            did,
-            rkey,
-            status: target,
-            // A revisit paints the cached entry and reconverges behind it, so
-            // while that read is in flight the key on screen may already be
-            // wrong — the viewer could have RSVP'd in another client since.
-            // Reported as unknown (undefined) rather than trusted, so the
-            // server rescans instead of creating a second record (VEN-845).
-            knownRkey: isFetching ? undefined : rsvp?.rkey,
-          },
-        }),
-    })
-    if (result.ok) {
-      track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
-    } else {
+    try {
+      // The hope is local to this menu; the shared entry (which
+      // CurationButtons also reads) moves only on the server's answer. A
+      // failed write therefore cannot overwrite the entry with a click-time
+      // snapshot — losing a newer rkey that way is how a next click would
+      // mint a duplicate record (VEN-845).
+      const result = await hopefulWrite({
+        // The scan's rkey rides along so the hope is a whole selection, but
+        // only the label ever reads it — this value never reaches the cache.
+        next: { status: target, rkey: rsvp.rkey, degraded: false },
+        paint: setHope,
+        submit: () =>
+          submitRsvp({
+            data: {
+              did,
+              rkey,
+              status: target,
+              // A revisit paints the cached entry and reconverges behind it,
+              // so while that read is in flight the key on screen may
+              // already be wrong — the viewer could have RSVP'd in another
+              // client since. Reported as unknown (undefined) rather than
+              // trusted, so the server rescans instead of creating a second
+              // record (VEN-845).
+              knownRkey: isFetching ? undefined : rsvp.rkey,
+            },
+          }),
+        // Into the shared entry, not local state: CurationButtons reads the
+        // same one, and the patch leaves its half of the state alone.
+        confirm: (value) =>
+          patchViewerEventState(queryClient, options.queryKey, (prev) =>
+            withRsvp(prev, value),
+          ),
+      })
+      if (result.ok) {
+        track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
+      } else {
+        setError('Could not save your RSVP. Try again.')
+      }
+    } catch {
       setError('Could not save your RSVP. Try again.')
+    } finally {
+      setPending(false)
     }
-    setPending(false)
   }
 
   // Inert while the status isn't an answer — the read hasn't landed, or it

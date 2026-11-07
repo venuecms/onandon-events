@@ -691,6 +691,34 @@ describe('ensureFresh (VEN-835)', () => {
     expect(d.backfillFn).toHaveBeenCalledTimes(1)
   })
 
+  it('a failed stamp write does not memoize — the next render retries', async () => {
+    // The stamp is the cross-instance rate limit; when it never landed,
+    // other instances will re-enter the cold path, and this process must not
+    // be the one place that stops re-reading. The re-read is also what makes
+    // a failed-and-abandoned sweep recoverable on a single instance.
+    const getMetaFn = vi.fn(async () => null)
+    const d = deps({ getMetaFn })
+    d.setMetaFn.mockImplementation(async () => {
+      throw new Error('store down')
+    })
+    await ensureFresh(d.base)
+    await ensureFresh(d.base)
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('clamps a clock-skewed stamp so the memo window stays bounded', async () => {
+    // A stamp from a machine ahead of this one must not extend the memoized
+    // window by the skew: the verdict holds for at most REFRESH_MS from the
+    // local clock.
+    const getMetaFn = vi.fn(async () => String(NOW + 50_000))
+    const d = deps({ getMetaFn })
+    await ensureFresh(d.base)
+    await ensureFresh({ ...d.base, nowMs: NOW + 59_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(1)
+    await ensureFresh({ ...d.base, nowMs: NOW + 60_000 })
+    expect(getMetaFn).toHaveBeenCalledTimes(2)
+  })
+
   it('never starts a replay from a page render', async () => {
     // A page function gets ~15s; only /api/cron/replay has the 300s needed
     // for a ~55s replay. Starting one here would die mid-socket having made

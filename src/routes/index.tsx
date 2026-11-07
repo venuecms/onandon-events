@@ -10,7 +10,6 @@ import {
 import {
   useInfiniteQuery,
   useQuery,
-  useQueryClient,
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react'
@@ -36,11 +35,7 @@ import {
   toEventFilters,
   toggleTag,
 } from '#/lib/events/filter'
-import {
-  forYouFilteredQuery,
-  forYouQuery,
-  patchFollowedVenues,
-} from '#/lib/curation/queries'
+import { forYouFilteredQuery, forYouQuery } from '#/lib/curation/queries'
 import { restoreStoredLocation } from '#/lib/events/location-restore'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
@@ -277,7 +272,7 @@ function SignedInColumns({
     feedColumn = <PublicFeedColumn timeZone={timeZone} />
   } else if (feed && !stale) {
     feedColumn = (
-      <YourFeed payload={feed} viewerDid={viewerDid} search={search} />
+      <YourFeed payload={feed} search={search} />
     )
   }
   return (
@@ -295,8 +290,8 @@ function SignedInColumns({
         {feedColumn}
         <ActivityColumn payload={data.activity} timeZone={timeZone} />
         {/* The third column (VEN-1032). Handed the feed's follow list so a
-            venue followed from a card's pill is not offered here a moment
-            later; it fetches everything else for itself. */}
+            venue the feed is already composed out of is not offered here as
+            a suggestion; it fetches everything else for itself. */}
         <DiscoveryRail
           viewerDid={viewerDid}
           followedDids={data.feed.followedDids}
@@ -485,16 +480,13 @@ function PublicActivityColumn({ timeZone }: { timeZone: string }) {
 
 function YourFeed({
   payload,
-  viewerDid,
   search,
 }: {
   payload: FeedPayload
-  viewerDid: string
   search: Filters
 }) {
   const filtered = hasActiveFilters(search)
   const { did, items, degraded, friendsDegraded } = payload
-  const queryClient = useQueryClient()
 
   // Reason badges render per card, so grouping works on the bare events and
   // the reasons are joined back by uri.
@@ -506,25 +498,12 @@ function YourFeed({
     () => new Map(payload.claimedVenues.map((v) => [v.did, v.name])),
     [payload.claimedVenues],
   )
-  const followed = useMemo(
-    () => new Set(payload.followedDids),
-    [payload.followedDids],
-  )
-  // Written into the cached payloads rather than held in local state, for
-  // the same reason the event page patches viewerEventStateQuery instead of
-  // keeping its own copy: the feed is read out of the query cache, so a
-  // navigation away and back remounts this component and local state would
-  // lose the follow the viewer just made. patchFollowedVenues is shared with
-  // the discovery rail — see it for why it patches and re-reads, and why it
-  // reaches both entries.
-  //
-  // Stable, because it is handed to every memoised card on the page.
-  const onVenueFollowingChange = useCallback(
-    (venueDid: string, following: boolean) => {
-      patchFollowedVenues(queryClient, viewerDid, [venueDid], following)
-    },
-    [queryClient, viewerDid],
-  )
+  // `payload.followedDids` is still read on this page — the discovery rail
+  // takes it so it does not suggest a venue the feed already follows — but
+  // no longer here: the cards dropped their FOLLOW pill in VEN-1055, and
+  // with it the only follow a viewer could make without leaving For You. The
+  // patch-the-cached-payload dance that kept a pill's state across a remount
+  // went with it; the rail still does it for its own control.
   const timeZone = useViewerTimeZone()
   const sections = useMemo(
     () =>
@@ -587,8 +566,6 @@ function YourFeed({
                     ? (claimed.get(event.did) ?? null)
                     : undefined
                 }
-                venueFollowing={followed.has(event.did)}
-                onVenueFollowingChange={onVenueFollowingChange}
                 tagFeed="/"
               />
               <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />

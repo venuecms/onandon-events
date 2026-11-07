@@ -3,19 +3,22 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { SRC, eachNode, parse } from '#/test/source-scan'
 
-// The card's FOLLOW pill keeps focus while its write is in flight.
+// The in-feed follow control keeps focus while its write is in flight.
 //
 // It did not: the button carried `disabled={pending}`, and a disabled
-// element is not focusable — so pressing Enter on the pill disabled the very
+// element is not focusable — so pressing Enter on it disabled the very
 // button the keyboard viewer was standing on, the browser moved focus to
-// <body>, and their place in the feed was gone (the next Tab restarts at the
-// top of the document). VEN-1032 made that worse than untidy: the card's
-// cover reveal runs off `:focus-visible`, so the photo also snapped back to
-// grey halfway through the action that was supposed to be happening.
+// <body>, and their place on the page was gone (the next Tab restarts at the
+// top of the document).
 //
 // `aria-disabled` says the same thing to assistive tech without taking the
 // element out of the tab order, and the handler's own `if (pending) return`
 // is what actually stops a second write.
+//
+// Written against the discovery rail's FollowButton, which is the only
+// in-feed follow left since VEN-1055 took the pill off the event card — the
+// hazard first showed up on that pill, where the card's `:focus-visible`
+// cover reveal snapped back to grey mid-action as well.
 //
 // A source guard because this is about an attribute that is only ever
 // present mid-flight: `pending` is false in every static render, so neither
@@ -44,37 +47,38 @@ function attributeNames(element: ts.JsxOpeningLikeElement): string[] {
     .map((p) => p.name.getText())
 }
 
-describe('the card follow pill', () => {
+describe('the in-feed follow button', () => {
   const source = parse(FILE)
-  const pill = functionBody(source, 'FollowPill')
+  const control = functionBody(source, 'FollowButton')
   const buttons: ts.JsxOpeningLikeElement[] = []
-  eachNode(pill, (node) => {
+  eachNode(control, (node) => {
     if (
       (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
-      node.tagName.getText() === 'button'
+      node.tagName.getText() === 'Button'
     ) {
       buttons.push(node)
     }
   })
 
-  it('is the one button on the card', () => {
-    // Guards the scan: a pill that became a <Button> or grew a second
-    // control would leave the assertion below passing over nothing.
+  it('is the one button in the row', () => {
+    // Guards the scan: a control that became a bare <button> or grew a
+    // second one would leave the assertions below passing over nothing.
     expect(buttons).toHaveLength(1)
   })
 
   it('reports its in-flight write without leaving the tab order', () => {
     const names = attributeNames(buttons[0])
-    expect(names, 'disabled takes the pill out of the tab order').not.toContain(
-      'disabled',
-    )
+    expect(
+      names,
+      'disabled takes the button out of the tab order',
+    ).not.toContain('disabled')
     expect(names).toContain('aria-disabled')
   })
 
   it('refuses a second write itself, since nothing else now does', () => {
-    // The guard that `disabled` used to be. Without it, the pill that only
+    // The guard that `disabled` used to be. Without it, the button that only
     // *looks* disabled will happily fire a second toggle.
-    expect(pill.getText()).toContain('if (pending) return')
+    expect(control.getText()).toContain('if (pending) return')
   })
 
   it('dims on the state it actually sets', () => {
@@ -83,7 +87,7 @@ describe('the card follow pill', () => {
     // The lookbehind matters: `aria-disabled:opacity-50` contains the bare
     // variant as a substring, so a plain `not.toContain` fails on the very
     // class this wants.
-    expect(pill.getText()).not.toMatch(/(?<!aria-)disabled:opacity-/)
-    expect(pill.getText()).toContain('aria-disabled:opacity-')
+    expect(control.getText()).not.toMatch(/(?<!aria-)disabled:opacity-/)
+    expect(control.getText()).toContain('aria-disabled:opacity-')
   })
 })

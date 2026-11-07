@@ -141,9 +141,9 @@ describe('an event card is the same box with or without a photo', () => {
   })
 })
 
-// VEN-1032: the Riso-Style frames put a verified tick and a FOLLOW pill on
-// the card's venue line. Both are opt-in, so every surface that doesn't pass
-// them renders the card it rendered before.
+// VEN-1032 put a verified tick and a FOLLOW pill on the card's venue line.
+// The tick is still there and still opt-in, so a surface that doesn't pass a
+// claimed name renders the card it rendered before.
 describe('the card venue row', () => {
   it('is the venue name alone when the surface says nothing', () => {
     const html = render(BASE)
@@ -173,54 +173,43 @@ describe('the card venue row', () => {
     expect(html).not.toContain('verified venue')
   })
 
-  it('draws the follow pill only where the viewer state is known', () => {
-    const noop = () => {}
-    // `venueClaimed` is a different question from `venueFollowing`, so a
-    // card can carry either, both or neither.
-    expect(
-      renderToStaticMarkup(
-        <EventCard event={BASE} timeZone="UTC" venueFollowing={false} />,
-      ),
-      'a pill with nowhere to report a confirmed write is no pill',
-    ).not.toContain('<button')
-    const following = renderToStaticMarkup(
-      <EventCard
-        event={BASE}
-        timeZone="UTC"
-        venueFollowing
-        onVenueFollowingChange={noop}
-      />,
-    )
-    expect(following).toContain('aria-pressed="true"')
-    expect(following).toContain('Following')
-    const not = renderToStaticMarkup(
-      <EventCard
-        event={BASE}
-        timeZone="UTC"
-        venueFollowing={false}
-        onVenueFollowingChange={noop}
-      />,
-    )
-    expect(not).toContain('aria-pressed="false"')
-    expect(not).toContain('>Follow<')
-  })
-
-  it('keeps the pill out of the card link rather than inside it', () => {
-    // The reason the card stopped being a <Link> at the root. A <button>
-    // inside an <a> is interactive content inside a link: the HTML content
-    // model forbids it and browsers disagree about what a click does. The
-    // title's anchor spans the box through an ::after instead.
+  it('carries no follow control, however loaded the card is', () => {
+    // VEN-1055. The pill came off every card: the surface that drew it is
+    // For You, and a card is in For You *because* its publisher is already
+    // followed — so the control was overwhelmingly offering a thing that was
+    // already done. Following moved to the event page, one click in, where
+    // there is room to say whose repo is being followed.
+    //
+    // Asserted on the most loaded card there is (cover, claimed name, tick,
+    // chips), since that is the fixture a re-added pill would appear on, and
+    // on the three strings any follow control in this app renders.
     const html = renderToStaticMarkup(
       <EventCard
-        event={BASE}
+        event={{ ...BASE, image: { cid: 'bafkreiexamplecoverblobcid' } }}
         timeZone="UTC"
-        venueFollowing={false}
-        onVenueFollowingChange={() => {}}
+        claimedName="Fylkingen"
       />,
     )
-    expect(html).toContain('<button')
-    expect(html, 'a button nested inside an anchor').not.toMatch(
-      /<a[^>]*>(?:(?!<\/a>)[\s\S])*?<button/,
+    expect(html).not.toContain('<button')
+    expect(html).not.toContain('aria-pressed')
+    expect(html).not.toContain('Follow')
+  })
+
+  it('keeps interactive content out of the card link rather than inside it', () => {
+    // The reason the card stopped being a <Link> at the root: a control
+    // inside an <a> is interactive content inside a link, which the HTML
+    // content model forbids and browsers disagree about. It was the FOLLOW
+    // pill that forced it; the tag chips are anchors of their own and hold
+    // it in place now that the pill is gone. The title's anchor spans the
+    // box through an ::after instead.
+    const html = renderToStaticMarkup(<EventCard event={BASE} timeZone="UTC" />)
+    expect(html, 'the fixture has to carry a chip to nest').toMatch(
+      /href="\/events\?tag=punk"/,
+    )
+    // `<a\b` and not `<a`, which also opens `<article>` — the card's own
+    // root, which every nesting test would then match against itself.
+    expect(html, 'an anchor nested inside an anchor').not.toMatch(
+      /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<a\b/,
     )
     // And the stretched link is what makes the rest of the card clickable,
     // so it cannot be dropped as "just a hover style".
@@ -264,8 +253,6 @@ describe('the card venue row', () => {
         event={{ ...BASE, image: { cid: 'bafkreiexamplecoverblobcid' } }}
         timeZone="UTC"
         claimedName="Fylkingen"
-        venueFollowing={false}
-        onVenueFollowingChange={() => {}}
       />,
     )
     const zIndexes = html.match(/(?<=\s|")-?z-\[?[\w.]+/g) ?? []
@@ -293,16 +280,14 @@ function classLists(html: string, tag: string): string[][] {
 // hover the photograph itself is underneath. The header's ink inverts with it,
 // so the two have to share the same states and the same speed.
 describe('the cover reveals in colour on hover', () => {
-  // The loaded card, not the bare one: the tick and the FOLLOW pill ride
-  // the same block as the title, so a fixture without them would leave the
-  // one surface that draws them (For You) unguarded.
+  // The loaded card, not the bare one: the verified tick rides the same
+  // block as the title, so a fixture without it would leave the surfaces
+  // that draw it unguarded.
   const html = renderToStaticMarkup(
     <EventCard
       event={{ ...BASE, image: { cid: 'bafkreiexamplecoverblobcid' } }}
       timeZone="UTC"
       claimedName="Fylkingen"
-      venueFollowing={false}
-      onVenueFollowingChange={() => {}}
     />,
   )
   const cover = classLists(html, 'img')[0] ?? []
@@ -319,9 +304,10 @@ describe('the cover reveals in colour on hover', () => {
     // state: colour while the finger is down, gone when it lifts.
     //
     // `has-focus-visible` and not `focus-within`, which is the mistake this
-    // asserts against: focus-within matches a *tapped* FOLLOW pill, so it
-    // would latch the reveal on exactly the devices the media query above
-    // was protecting. A tap or a click on a button is not `:focus-visible`.
+    // asserts against: focus-within matches a control the viewer *tapped*
+    // (the FOLLOW pill when this was written, a tag chip now), so it would
+    // latch the reveal on exactly the devices the media query above was
+    // protecting. A tap or a click is not `:focus-visible`.
     expect(cover.filter((c) => c.includes('focus-within:'))).toEqual([])
     for (const state of [
       'group-hover',
@@ -399,34 +385,6 @@ describe('the cover reveals in colour on hover', () => {
     const lines = classLists(html, 'p')
     expect(lines).toHaveLength(2)
     for (const line of lines) inverted(line)
-  })
-
-  it("inverts an unfollowed pill's outline, and leaves a filled pill be", () => {
-    const pill = (following: boolean) =>
-      classLists(
-        renderToStaticMarkup(
-          <EventCard
-            event={{ ...BASE, image: { cid: 'bafkreiexamplecoverblobcid' } }}
-            timeZone="UTC"
-            claimedName="Fylkingen"
-            venueFollowing={following}
-            onVenueFollowingChange={() => {}}
-          />,
-        ),
-        'button',
-      )[0]
-
-    expect(pill(false)).toContain('group-hover:border-print-paper')
-    expect(pill(false)).toContain('group-active:border-print-paper')
-    expect(pill(false)).toContain('group-has-focus-visible:border-print-paper')
-    expect(pill(false)).toContain('hover:border-print-paper')
-    expect(pill(false)).not.toContain('hover:border-foreground')
-
-    expect(pill(true)).toContain('bg-foreground')
-    expect(pill(true)).toContain('text-background')
-    expect(pill(true).filter((c) => c.includes('border-print-paper'))).toEqual(
-      [],
-    )
   })
 
   it('leaves the coverless card alone', () => {

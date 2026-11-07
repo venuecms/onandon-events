@@ -20,6 +20,44 @@ export type GrainAmplitude = {
   deviation: number
 }
 
+/**
+ * How much a pixel's alpha predicts its right-hand neighbour's, from -1 to 1.
+ *
+ * The size of the speck, which no amplitude number sees: a tile of 20px
+ * blotches and a tile of 1px specks can carry the same mean and the same
+ * deviation, and the first one prints clouds. Adjacent pixels inside a blotch
+ * are nearly equal, so this runs to ~1 for them; for grain at about one noise
+ * cell per pixel it stays low.
+ *
+ * Measured along rows only, and wrapping at the right edge, because the tile
+ * repeats — the column after the last is the first.
+ */
+export function grainNeighbourCorrelation({
+  pixels,
+  width,
+  height,
+}: GrainTile): number {
+  const alpha = (x: number, y: number): number =>
+    pixels[(y * width + x) * 4 + 3] / 255
+
+  const count = width * height
+  let total = 0
+  for (let i = 0; i < count; i++) total += pixels[i * 4 + 3] / 255
+  const mean = total / count
+
+  let covariance = 0
+  let variance = 0
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const here = alpha(x, y) - mean
+      covariance += here * (alpha((x + 1) % width, y) - mean)
+      variance += here * here
+    }
+  }
+  if (variance === 0) throw new Error('grainNeighbourCorrelation: a flat tile')
+  return covariance / variance
+}
+
 /** One rasterised grain tile, as straight RGBA. */
 export type GrainTile = {
   /** RGBA, four bytes per pixel, row-major. */

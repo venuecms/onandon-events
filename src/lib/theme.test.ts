@@ -1,7 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { grainAmplitude, grainTile } from '../../scripts/grain-render.ts'
+import {
+  grainAmplitude,
+  grainNeighbourCorrelation,
+  grainTile,
+} from '../../scripts/grain-render.ts'
 import { TAG_CHIP_CLASSES, VENUE_ACCENT_CLASSES } from '#/lib/display'
 import { COLUMN_TITLE, EVENT_CARD_SURFACE } from '#/lib/layout'
 import {
@@ -197,15 +201,17 @@ describe('the riso grain', () => {
   })
 
   it('spends its opacity on speckle rather than on dimming the paper', () => {
-    // The trap the old tile fell into, and the reason it could not simply be
-    // turned up: fractal noise is a cloud centred on half opacity, so most of
-    // what it paints is a flat veil and only the variation around it reads as
-    // grain. Turning that up far enough to see costs the paper more than the
-    // grain is worth — at this deviation the old tile would have needed an
+    // The trap the first tile fell into, and the reason it could not simply
+    // be turned up: raw fractal noise is a cloud centred on half opacity, so
+    // most of what it paints is a flat veil and only the variation around it
+    // reads as grain. Turning that up far enough to see costs the paper more
+    // than the grain is worth — at its deviation it would have needed an
     // opacity of 1.4.
     //
-    // Deviation against mean is the thing that matters, so that is what is
-    // asserted. The old tile sat at 0.119/0.500, or 0.24.
+    // The tile here is fractal noise too; what keeps it out of that trap is
+    // the steep linear transfer clipping the cloud into specks, not the noise
+    // function. Deviation against mean is the thing that measures it, so that
+    // is what is asserted. The VEN-1030 tile sat at 0.119/0.500, or 0.24.
     expect(tile.deviation / tile.mean, 'speckle against veil').toBeGreaterThan(
       0.6,
     )
@@ -271,6 +277,23 @@ describe('the riso grain', () => {
     expect(
       partial / (width * height),
       'pixels that are neither paper nor ink',
+    ).toBeLessThan(0.25)
+  })
+
+  it('keeps the specks the size of a speck', () => {
+    // The assertion that pins `baseFrequency`, which every number above is
+    // blind to. Clipping a cloud into hard edges says nothing about how big
+    // the resulting shapes are: at baseFrequency 0.05 this same tile measures
+    // mean 0.13, deviation 0.27 and 21% partial pixels — passing all four
+    // assertions above — while printing 20px blotches across the page.
+    //
+    // What separates them is whether a pixel predicts its neighbour. Grain at
+    // about one noise cell per pixel does not: the tile measures -0.04 here.
+    // The blotches do, at 0.96, and 0.4 is still 0.29. So the threshold is
+    // nowhere near either side of what it has to tell apart.
+    expect(
+      grainNeighbourCorrelation(grainTile(grainMask())),
+      'how much one pixel of grain predicts the next',
     ).toBeLessThan(0.25)
   })
 

@@ -212,12 +212,15 @@
      the light and dark greys drifted apart in the first place. */
   color-scheme: dark;
   --paper: #141412;
-  /* --foreground is not restated: :root declares it as var(--ink-default),
-     and a custom property resolves against the element it is read on, which
-     here is the same <html> this block lands on. Overriding the source is
-     enough, and it is also what keeps the grain's ink inverting with the
-     mode while staying out of the picker's reach. */
   --ink-default: #ecece6;
+  /* Restated even though :root already spells it `var(--ink-default)`, which
+     on <html> would resolve against the line above. A custom property is
+     substituted at the element that *declares* it and inherits as a literal,
+     so on a `.dark`-scoped subtree — a preview swatch, a component a test
+     wraps in `<div className="dark">` — the line above would land dark paper
+     under an inherited light-mode ink. This selector is `.dark` and not
+     `:root.dark`, so that subtree is reachable. */
+  --foreground: var(--ink-default);
   /* The one paper that does not invert. A cover revealed in full colour is a
      photograph in both modes, and ink printed over it has to stay light — the
      dark paper here would put near-black text on a photograph. */
@@ -371,11 +374,18 @@
  * one, and turning it up — which is what VEN-1038 did — only dims the page.
  *
  * So: `fractalNoise`, two octaves, through a linear transfer steep enough to
- * clip both ends (slope 8, intercept -4.6). Everything below 0.45 of the
- * noise goes to clear paper and everything above 0.58 to solid ink, which
- * leaves ~13% of the tile inked in discrete 1px specks with clean paper
- * between them. Two octaves rather than one so the specks vary in weight the
- * way ink off a drum does, instead of reading as a uniform screen.
+ * clip both ends (slope 8, intercept -4.6, so alpha is 8n - 4.6 clamped).
+ * Everything below 0.575 of the noise goes to clear paper and everything
+ * above 0.700 to solid ink, which leaves 75% of the tile bare, 5% solid, and
+ * the 20% between them as the edges of discrete 1px specks. Two octaves
+ * rather than one so the specks vary in weight the way ink off a drum does,
+ * instead of reading as a uniform screen.
+ *
+ * `baseFrequency` is the other half of the look and not a free parameter:
+ * 0.9 puts roughly one noise cell per pixel, which is what makes the clipped
+ * output specks rather than blotches. Dropping it an order of magnitude
+ * leaves every amplitude number below unchanged while printing 20px clouds,
+ * so theme.test.ts asserts the scale separately.
  *
  * Measured over the tile: mean 0.13 against a deviation of 0.28, where the
  * tile it replaces carried 0.10 against 0.10 and the one before that 0.50

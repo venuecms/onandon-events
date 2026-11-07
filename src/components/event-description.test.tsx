@@ -10,9 +10,26 @@ import { EventDescription } from './event-description'
 // what decides the Read more, and ResizeObserver only exists in one.
 
 describe('EventDescription', () => {
+  it('ships the truncation cue with the clip, not behind a measurement', () => {
+    // The clamp's ellipsis was always in the server's own frame. The fade
+    // that replaces it has to be too, or a description truncated before
+    // hydration (or with JS off) carries no sign that it was cut. It costs
+    // nothing on prose that fits: the box is the cover's full height, so
+    // short text ends well above the gradient.
+    const html = renderToStaticMarkup(
+      <EventDescription source="Some prose." capped={true} />,
+    )
+    expect(html).toContain('lg:mask-b-from-90%')
+    expect(
+      renderToStaticMarkup(
+        <EventDescription source="Some prose." capped={false} />,
+      ),
+    ).not.toContain('mask-b-from')
+  })
+
   it('clips to the cover from lg up, where the cover is beside the prose', () => {
     const html = renderToStaticMarkup(
-      <EventDescription source="Some prose." hasCover={true} />,
+      <EventDescription source="Some prose." capped={true} />,
     )
     // Out of flow against the stretched cell, so the prose cannot grow the
     // grid row the cover sizes — the cap itself (EVENT_DETAIL_PROSE_CELL).
@@ -36,17 +53,17 @@ describe('EventDescription', () => {
     // the measured count on hydration. The cover's height is the cap now, so
     // there is no count for the server to be wrong about.
     const html = renderToStaticMarkup(
-      <EventDescription source="Some prose." hasCover={true} />,
+      <EventDescription source="Some prose." capped={true} />,
     )
     expect(html).not.toContain('-webkit-line-clamp')
     expect(html).not.toContain('style=')
   })
 
-  it('runs free when there is no cover', () => {
-    // Nothing else is in flow on that grid row, so taking the prose out of
-    // it would collapse the row and hide the description outright.
+  it('runs free with nothing to cap against', () => {
+    // No cover at all, or one that declares no dimensions and so reserves
+    // no row height — capping to either would clip the prose to nothing.
     const html = renderToStaticMarkup(
-      <EventDescription source="Some prose." hasCover={false} />,
+      <EventDescription source="Some prose." capped={false} />,
     )
     expect(html).toContain('Some prose.')
     expect(html).not.toContain('lg:absolute')
@@ -57,14 +74,11 @@ describe('EventDescription', () => {
     // The button is the one part that waits for the client: a server render
     // cannot know whether the clip hides anything, and a Read more that
     // expands nothing is worse than none.
-    for (const hasCover of [true, false]) {
+    for (const capped of [true, false]) {
       const html = renderToStaticMarkup(
-        <EventDescription source="Some prose." hasCover={hasCover} />,
+        <EventDescription source="Some prose." capped={capped} />,
       )
       expect(html).not.toContain('Read more')
-      // The fade that stands in for the old ellipsis rides the same verdict,
-      // so a description that fits never reads as truncated.
-      expect(html).not.toContain('mask-b-from')
     }
   })
 
@@ -72,7 +86,7 @@ describe('EventDescription', () => {
     // Markdown's own no-container contract, upheld through the wrappers:
     // the route's guard is only truthiness, and "   \n  " is truthy.
     const html = renderToStaticMarkup(
-      <EventDescription source={'   \n  '} hasCover={true} />,
+      <EventDescription source={'   \n  '} capped={true} />,
     )
     expect(html).toBe('')
   })

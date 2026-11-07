@@ -491,6 +491,27 @@ export type EventCover = {
   height?: number
 }
 
+/**
+ * Whether a cover can carry the event description's cap (VEN-1046).
+ *
+ * The cap is the height of the grid row this cover sits in, so it only
+ * works while the cover *reserves* that height before its bytes arrive —
+ * which is the intrinsic aspect ratio the width and height attributes give
+ * it. A cover without them is 0px tall until it loads, and a description
+ * capped to one would be clipped to nothing for the length of the load —
+ * permanently if the request hangs rather than errors, since only an error
+ * steps on to the next candidate.
+ *
+ * Both kinds in eventCoverCandidates can be that cover: the record's own
+ * image carries dimensions only when it declared an aspectRatio (toImage),
+ * and the artist-image fallbacks behind it never do. Uncapped, the prose
+ * runs the full height it needs — this page's behaviour before VEN-1037,
+ * not a broken one.
+ */
+export function coverCanCap(cover: EventCover | undefined): boolean {
+  return Boolean(cover && cover.width && cover.height)
+}
+
 // venuecms extras sidecars store artist images as site-relative media paths
 // ("sites/<siteId>/media/<file>"), not URLs. venuecms serves every site's
 // media at www.venuecms.com/media/<path> (immutable CDN responses), so those

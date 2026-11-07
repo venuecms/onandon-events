@@ -20,6 +20,7 @@ import {
   EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
   MUTED_LINK_CLASS,
+  coverCanCap,
   eventCoverCandidates,
   eventStatusNote,
   formatClock,
@@ -31,9 +32,9 @@ import {
 import {
   COLUMN_TITLE,
   EVENT_DETAIL_COLUMNS,
-  EVENT_DETAIL_PROSE_CELL,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
+  eventDetailCells,
 } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
@@ -139,6 +140,16 @@ function EventDetail() {
   // in the control row below.
   const headingPlace =
     venue.name ?? eventVenueLine(locationName, venueLabel).name
+
+  // Where each block of the body lands on the grid — a rule rather than
+  // four constants, because the row a block sits on depends on what else
+  // the record gave us (see eventDetailCells).
+  const hasFacts = Boolean(lines.length || startClock || endTime)
+  const cells = eventDetailCells({
+    cover: Boolean(cover),
+    description: Boolean(event.description),
+    facts: hasFacts,
+  })
 
   return (
     <article className="flex w-full flex-col gap-10 py-4">
@@ -296,7 +307,7 @@ function EventDetail() {
             onError={() =>
               setCoverState((s) => ({ uri: s.uri, index: s.index + 1 }))
             }
-            className="w-full rounded-none object-cover lg:col-start-2 lg:row-start-1"
+            className={cn('w-full rounded-none object-cover', cells.cover)}
           />
         ) : null}
         {/* The facts row under the cover: where, then when, as the frame's
@@ -314,8 +325,8 @@ function EventDetail() {
             `$type` dropped, so its geo half folds into the address it
             belongs to, and an entry that is nothing but a name renders as
             the bold name alone. */}
-        {lines.length || startClock || endTime ? (
-          <div className="grid gap-6 sm:grid-cols-2 lg:col-start-2 lg:row-start-2">
+        {hasFacts ? (
+          <div className={cn('grid gap-6 sm:grid-cols-2', cells.facts)}>
             {lines.length ? (
               <div className="flex flex-col gap-4">
                 {lines.map((line) => (
@@ -368,12 +379,12 @@ function EventDetail() {
             RSVP controls: a param-only navigation reuses this component
             instance, and event B must not inherit A's expanded state. */}
         {event.description ? (
-          <div className={EVENT_DETAIL_PROSE_CELL}>
+          <div className={cells.prose}>
             <EventDescription
               key={event.uri}
               source={event.description}
               facets={event.descriptionFacets}
-              hasCover={Boolean(cover)}
+              capped={coverCanCap(cover)}
             />
           </div>
         ) : null}
@@ -383,7 +394,7 @@ function EventDetail() {
             of the three, so an empty cell cannot open a second row with the
             grid's row gap above it. */}
         {artists.length || event.tags.length || event.uris.length ? (
-          <div className="flex flex-col gap-6 lg:col-start-1 lg:row-start-2">
+          <div className={cn('flex flex-col gap-6', cells.aside)}>
             {/* The lineup as links, not chips, per the frame — and the tags
               right below the artists (VEN-1037). Artist names are free-form
               and these are flex items, so they wrap.

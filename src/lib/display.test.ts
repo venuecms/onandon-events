@@ -3,6 +3,7 @@ import {
   AGENDA_UNDATED,
   agendaDays,
   agendaUpcomingFirst,
+  coverCanCap,
   dayKey,
   eventCoverCandidates,
   eventImageUrl,
@@ -675,5 +676,36 @@ describe('upcomingEvents', () => {
     expect(upcomingEvents([undated], now, 'UTC').map((e) => e.rkey)).toEqual([
       'u',
     ])
+  })
+})
+
+describe('coverCanCap', () => {
+  // Whether a cover can carry the description's cap (VEN-1046). The cap is
+  // the height of the grid row the cover sits in, which only exists before
+  // the image loads if the element reserves it — and only declared
+  // dimensions do that.
+  const url = 'https://cdn.example/cover.jpg'
+
+  it('accepts a cover that declares both dimensions', () => {
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 800 })).toBe(true)
+  })
+
+  it('refuses one that reserves no height', () => {
+    // The artist-image fallbacks never carry dimensions, and the record's
+    // own image carries them only when it declared an aspectRatio — such a
+    // cover is 0px tall until its bytes arrive, so a description capped to
+    // it would be clipped to nothing for the length of the load.
+    expect(coverCanCap({ url, alt: '' })).toBe(false)
+    expect(coverCanCap({ url, alt: '', width: 1200 })).toBe(false)
+    expect(coverCanCap({ url, alt: '', height: 800 })).toBe(false)
+    // A zero is not a reservation either — it yields no aspect ratio.
+    expect(coverCanCap({ url, alt: '', width: 0, height: 800 })).toBe(false)
+  })
+
+  it('refuses the absence of a cover, which is how the chain runs out', () => {
+    // eventCoverCandidates returns [] for an event with no image and no
+    // artist art, and `covers.at(i)` runs off the end once every candidate
+    // has failed to load.
+    expect(coverCanCap(undefined)).toBe(false)
   })
 })

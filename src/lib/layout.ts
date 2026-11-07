@@ -141,6 +141,54 @@ export const EVENT_DETAIL_COLUMNS =
 export const EVENT_DETAIL_PROSE_CELL =
   'lg:relative lg:col-start-1 lg:row-start-1 lg:self-stretch'
 
+/** Which blocks an event's body actually has to place. */
+export type EventDetailBody = {
+  cover: boolean
+  description: boolean
+  facts: boolean
+}
+
+/** Where each of them sits on EVENT_DETAIL_COLUMNS, from lg up. */
+export type EventDetailCells = {
+  cover: string
+  facts: string
+  prose: string
+  aside: string
+}
+
+/**
+ * The body grid's placement rule in one place (VEN-1046), because it is a
+ * rule rather than four constants: which row a block sits on depends on
+ * what else the record gave us.
+ *
+ * The first row is the cover's. It is the only block in flow there, which
+ * is the whole of the cap — the cover alone sizes that row and the prose
+ * cell stretches to whatever it came to.
+ *
+ * With no cover there is nothing to cap against and nothing holding that
+ * row open, so the blocks below move up into it rather than stacking under
+ * a description that now runs its full height: pinned down, the facts would
+ * sit beneath the prose with the top of the wide column left blank, which
+ * is not the two-column body this page had before the grid grew a second
+ * row. The lineup follows the same rule one step later — it moves up only
+ * when the first row would otherwise be created empty, as a bare track with
+ * the grid's row gap above the one that has anything in it.
+ */
+export function eventDetailCells(body: EventDetailBody): EventDetailCells {
+  const secondRow = body.cover
+  const asideSecondRow = body.cover || body.description || body.facts
+  return {
+    cover: 'lg:col-start-2 lg:row-start-1',
+    facts: secondRow
+      ? 'lg:col-start-2 lg:row-start-2'
+      : 'lg:col-start-2 lg:row-start-1',
+    prose: EVENT_DETAIL_PROSE_CELL,
+    aside: asideSecondRow
+      ? 'lg:col-start-1 lg:row-start-2'
+      : 'lg:col-start-1 lg:row-start-1',
+  }
+}
+
 // One day of the agenda list: a fixed gutter track so every day's date
 // starts on the same left edge, which is the whole look. It collapses below
 // sm, where a gutter this wide out of a 390px screen is most of the title's

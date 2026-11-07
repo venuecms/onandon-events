@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   grainAmplitude,
   grainNeighbourCorrelation,
+  grainStrokeVeil,
   grainTile,
 } from '../../scripts/grain-render.ts'
 import { TAG_CHIP_CLASSES, VENUE_ACCENT_CLASSES } from '#/lib/display'
@@ -333,9 +334,22 @@ describe('the riso grain', () => {
     //
     // This is the test that makes the grain's opacity an accessibility
     // decision rather than a visual one: turn body::before up far enough and
-    // this fails, which is the only thing standing between a nicer-looking
-    // grain and body text under the bar.
-    const veil = tile.mean * PAGE
+    // this fails. Measured by doing exactly that, it trips a little above
+    // 0.42, where the veil ceiling in the test above trips at about 0.42 —
+    // so the two bind together rather than this one being the only guard,
+    // and the shipped 0.22 sits at roughly half of either.
+    //
+    // Measured over a stroke and not over the page, which matters now that
+    // the tile is a binary dither rather than a near-uniform wash (VEN-1043).
+    // Its mean is a value almost no pixel of it carries — 75% of the tile is
+    // bare and 5% is solid ink — so compositing the mean models a veil that
+    // is nowhere, and compositing the per-pixel maximum models one no reader
+    // perceives, since a single speck inside a letter is not what the letter
+    // is read by. The 95th percentile of a 3px window is: a stroke of body
+    // text at this type size is about that wide, and 3px windows run from
+    // 0.12 at the median to 0.29 here against the tile's 0.13 mean, so this
+    // is roughly 0.12 of contrast stricter than the mean would report.
+    const veil = grainStrokeVeil(grainTile(grainMask()), 3, 0.95) * PAGE
     // The colour the veil is actually printed in, which since VEN-1043 is
     // --ink-default and not whatever the viewer picked. That makes this the
     // worst case rather than an approximation of it: a chosen ink is held to

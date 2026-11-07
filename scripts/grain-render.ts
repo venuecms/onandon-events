@@ -92,6 +92,44 @@ export function grainTile(svg: string): GrainTile {
 }
 
 /**
+ * The heaviest veil a stroke of text of a given width actually sits under.
+ *
+ * Mean alpha is the right measure for how far the grain dims a whole page and
+ * the wrong one for whether a letter stays legible under it. Since VEN-1043
+ * the tile is a binary dither — 75% bare paper, 5% solid ink — so the mean is
+ * a number almost no pixel carries, and a per-pixel worst case is 100% ink,
+ * which no reader perceives either. What a glyph is read by is the luminance
+ * averaged over its stroke, so that is what this measures: every
+ * `stroke`x`stroke` window of the tile, at the given quantile.
+ *
+ * Wraps at both edges, because the tile repeats. `stroke` is in tile pixels,
+ * which are CSS pixels while mask-size matches the tile's own dimensions —
+ * which theme.test.ts asserts.
+ */
+export function grainStrokeVeil(
+  { pixels, width, height }: GrainTile,
+  stroke: number,
+  quantile: number,
+): number {
+  const alpha = (x: number, y: number): number =>
+    pixels[(((y + height) % height) * width + ((x + width) % width)) * 4 + 3] /
+    255
+
+  const windows = new Float64Array(width * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let total = 0
+      for (let j = 0; j < stroke; j++) {
+        for (let i = 0; i < stroke; i++) total += alpha(x + i, y + j)
+      }
+      windows[y * width + x] = total / (stroke * stroke)
+    }
+  }
+  windows.sort()
+  return windows[Math.floor(quantile * (windows.length - 1))]
+}
+
+/**
  * The alpha distribution of a grain tile.
  *
  * The tile is a mask: `riso-grain` supplies the colour with

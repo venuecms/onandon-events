@@ -213,14 +213,21 @@
   color-scheme: dark;
   --paper: #141412;
   --ink-default: #ecece6;
-  /* Restated even though :root already spells it `var(--ink-default)`, which
-     on <html> would resolve against the line above. A custom property is
-     substituted at the element that *declares* it and inherits as a literal,
-     so on a `.dark`-scoped subtree — a preview swatch, a component a test
-     wraps in `<div className="dark">` — the line above would land dark paper
-     under an inherited light-mode ink. This selector is `.dark` and not
-     `:root.dark`, so that subtree is reachable. */
-  --foreground: var(--ink-default);
+  /* --foreground is deliberately not restated. On <html> it does not need to
+     be: :root spells it `var(--ink-default)`, and a declaration's var() is
+     substituted against the element the declaration lands on, which is this
+     same element — so overriding the source above is enough.
+
+     The only thing restating it would change is a `.dark`-scoped *subtree*,
+     and there it would do harm rather than good. This block is the only part
+     of the theme that is not root-only by accident: every derived token
+     (--background, --card, the greys) is declared once in :root, substituted
+     there, and inherited by a subtree as a finished literal, so a
+     `<div class="dark">` keeps light --background and light --card no matter
+     what this block says. Verified in Chrome. Flipping --foreground to the
+     light ink on top of that is near-white text on near-white paper; leaving
+     it inherited keeps the subtree merely light instead of unreadable.
+     Dark mode belongs on <html>, which is where theme.ts puts it. */
   /* The one paper that does not invert. A cover revealed in full colour is a
      photograph in both modes, and ink printed over it has to stay light — the
      dark paper here would put near-black text on a photograph. */
@@ -473,10 +480,15 @@ body {
    the only reason this could be retuned without an argument about which to
    spend.
 
-   It is still the one number here that trades against legibility — the veil
+   It is still the one number here that trades against legibility, and it is
+   the tile that bought the room rather than the trade going away: the veil
    thins the paper under every line of text, and --muted-foreground on a card
-   is the tightest pair in the theme, so there is not much room above this
-   before body text stops clearing AA. */
+   is the tightest pair in the theme. Measured by raising this against the
+   assertions in theme.test.ts, the veil ceiling trips at about 0.42 and the
+   veiled-AA check just above it — so 0.22 now sits at roughly half the
+   ceiling, where 0.3 against the old tile sat much closer to it. Anything
+   that puts the speckle back up belongs in the opacity, not in the tile's
+   mean. */
 body::before {
   content: '';
   position: fixed;

@@ -38,6 +38,14 @@ function brandLink(html: string): string {
   return match[1]
 }
 
+// That same anchor's opening tag, for the assertions about how the wordmark
+// is set rather than what it says.
+function brandTag(html: string): string {
+  const match = html.match(/<a href="\/"[^>]*>/)
+  if (!match) throw new Error('no brand link in the header')
+  return match[0]
+}
+
 function text(html: string): string {
   return html.replace(/<[^>]*>/g, '').trim()
 }
@@ -62,6 +70,13 @@ describe('site header brand', () => {
     // once for the words it already stands for. The words are the label.
     const svg = brandLink(html).match(/<svg[^>]*>/)?.[0] ?? ''
     expect(svg).toContain('aria-hidden="true"')
+  })
+
+  it('sets the wordmark on the design’s 16px step', () => {
+    // VEN-1046: the title drops to the scale's `text-md`, which this theme
+    // spells `text-base` — 24px (`text-lg` here) read too loud in the bar.
+    expect(brandTag(html)).toContain('text-base')
+    expect(brandTag(html)).not.toContain('text-lg')
   })
 
   it('draws the mark in the header text colour', () => {

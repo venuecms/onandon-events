@@ -57,13 +57,17 @@ describe('addressLines', () => {
   const FULL = addressText(FYLKINGEN)
 
   // The three answers a line can get: a pin, a search for its own text, or
-  // no link at all.
-  const pin = (label: string, spot: { lat: number; lng: number }) => ({
-    label,
-    map: { label, ...spot },
-  })
-  const search = (label: string) => ({ label, map: { label } })
-  const text = (label: string) => ({ label, map: null })
+  // no link at all. Containing matchers, not whole shapes: these tests are
+  // about which lines there are and where each one opens, and the display
+  // split (`name`/`rows`, VEN-1044) has its own describe below.
+  const pin = (label: string, spot: { lat: number; lng: number }) =>
+    expect.objectContaining({
+      label,
+      map: { label, ...spot },
+    })
+  const search = (label: string) =>
+    expect.objectContaining({ label, map: { label } })
+  const text = (label: string) => expect.objectContaining({ label, map: null })
 
   it('renders nothing for a record with no locations at all', () => {
     expect(addressLines([])).toEqual([])
@@ -511,6 +515,64 @@ describe('addressLines', () => {
   it('takes the coordinate off whichever copy of a repeated line has one', () => {
     expect(addressLines([FYLKINGEN, { ...FYLKINGEN, ...GEO }])).toEqual([
       pin(FULL, STOCKHOLM),
+    ])
+  })
+})
+
+// The display split (VEN-1044): the frame stacks each place as a bold name
+// over plain address rows — street, then the town with its code beside it —
+// with the map link under them. `label` stays the single joined line the
+// map is sent; these fields are what the page prints instead of it.
+describe('the stacked address block', () => {
+  it('heads the block with the name and keeps it out of the rows', () => {
+    const [line] = addressLines([FYLKINGEN])
+    expect(line.name).toBe('Fylkingen')
+    expect(line.rows).toEqual([
+      'Torkel Knutssonsgatan 2',
+      'Stockholm 118 25',
+      'SE',
+    ])
+  })
+
+  it('joins region and country after the town line', () => {
+    const [line] = addressLines([
+      {
+        name: 'Roulette',
+        street: '509 Atlantic Ave',
+        locality: 'Brooklyn',
+        region: 'NY',
+        country: 'US',
+      },
+    ])
+    expect(line.rows).toEqual(['509 Atlantic Ave', 'Brooklyn', 'NY, US'])
+  })
+
+  it('renders a bare name as a heading with no rows', () => {
+    const [line] = addressLines([{ name: 'Jitsi' }])
+    expect(line.name).toBe('Jitsi')
+    expect(line.rows).toEqual([])
+  })
+
+  it('keeps the rows of an entry that has no name to head them', () => {
+    const [line] = addressLines([
+      { street: 'Rungestrasse 20', locality: 'Berlin' },
+    ])
+    expect(line.name).toBeUndefined()
+    expect(line.rows).toEqual(['Rungestrasse 20', 'Berlin'])
+  })
+
+  // The fold drops the geo half's bare repeat of the name; the line that
+  // survives is the host, so the block prints the host's address.
+  it('keeps the host’s rows when the geo half folds into it', () => {
+    const [line] = addressLines([
+      FYLKINGEN,
+      { name: 'Fylkingen', latitude: '59.3157', longitude: '18.0598' },
+    ])
+    expect(line.name).toBe('Fylkingen')
+    expect(line.rows).toEqual([
+      'Torkel Knutssonsgatan 2',
+      'Stockholm 118 25',
+      'SE',
     ])
   })
 })

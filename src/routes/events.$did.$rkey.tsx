@@ -37,11 +37,9 @@ import { cn } from '#/lib/utils'
 import { RsvpMenu } from '#/components/rsvp-menu'
 import { CurationButtons } from '#/components/curation-buttons'
 import { MapLink } from '#/components/map-link'
-import { EventLocationMaps } from '#/components/event-location-map'
 import { isDid, safeHref } from '#/lib/url'
 import { eventVenueLine } from '#/lib/venues/profile'
 import { addressLines } from '#/lib/map/links'
-import { locatorTargets } from '#/lib/map/locator'
 import { accountActivityQuery } from '#/lib/activity/queries'
 import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
@@ -110,12 +108,10 @@ function EventDetail() {
   const covers = eventCoverCandidates(event, 'feed_fullsize')
   const [coverIndex, setCoverIndex] = useState(0)
   const cover = covers.at(coverIndex)
-  // Once, for both the address lines in the facts row and the locator maps
-  // under it (VEN-1012). Deriving them twice would be two traversals of the
-  // same fold, and — worse — two chances for the lines and the maps to
-  // disagree about which place is which.
+  // One traversal of the fold for the facts row. The locator maps that used
+  // to share it are gone: the frame draws no map on this page, just the
+  // [ map ] link out of it (VEN-1044).
   const lines = addressLines(event.locations)
-  const locators = locatorTargets(lines)
   // The heading's when-and-where line, per the frame: "Saturday 4 July 2026
   // 20:00–23:00 Fylkingen Black Box". Mixed case where the cards keep the
   // uppercase editorial line.
@@ -277,72 +273,78 @@ function EventDetail() {
             />
           ) : null}
           {/* The facts row under the cover: where, then when, as the frame's
-              annotated columns. Accessibility info has no record field yet,
-              so its column is left off. No separate bold place name above
-              the address: addressLines already leads each line with the
-              location's own name, and printing it twice stacked was the
-              first draft's mistake. */}
+              annotated columns, each led by the same red ↘ the lineup's
+              links carry (VEN-1044). Accessibility info has no record field
+              yet, so its column is left off.
+
+              The where column is the frame's stacked block: the place name
+              in bold, the address rows plain under it, and a small [ map ]
+              link out at the bottom — which is also where the VEN-1012
+              locator tiles went, since the frame draws no map on this page.
+              The link keeps the address actionable (VEN-1005); MapLink
+              decides the destination. addressLines still decides *which*
+              places there are: a record's `locations[]` is a union with the
+              `$type` dropped, so its geo half folds into the address it
+              belongs to, and an entry that is nothing but a name renders as
+              the bold name alone. */}
           {lines.length || startClock || endTime ? (
             <div className="grid gap-6 sm:grid-cols-2">
               {lines.length ? (
-                <div className="flex flex-col gap-1">
-                  {/* Linked, not plain text (VEN-1005): the address is the
-                      one thing on this page a viewer has to act on away from
-                      it. MapLink decides the destination — the device's own
-                      map program on a phone, Google Maps on a desktop.
-                      addressLines decides *which* lines there are and which
-                      of them are addresses at all: a record's `locations[]`
-                      is a union with the `$type` dropped, so its geo half
-                      folds into the address line it belongs to, and an entry
-                      that is nothing but a name stays the plain text it
-                      always was. */}
-                  {lines.map((line) =>
-                    line.map ? (
-                      <MapLink key={line.label} target={line.map} />
-                    ) : (
-                      <p
-                        key={line.label}
-                        className="text-sm wrap-anywhere text-muted-foreground"
+                <div className="flex flex-col gap-4">
+                  {lines.map((line) => (
+                    <div key={line.label} className="flex gap-2 text-sm">
+                      {/* The annotation arrow, in the frames' fixed red like
+                          the lineup's — never the viewer's ink. */}
+                      <span
+                        aria-hidden
+                        className="font-semibold text-highlight"
                       >
-                        {line.label}
-                      </p>
-                    ),
-                  )}
+                        ↘
+                      </span>
+                      <div className="flex flex-col gap-1">
+                        {line.name ? (
+                          <p className="font-bold wrap-anywhere">{line.name}</p>
+                        ) : null}
+                        {line.rows.map((row) => (
+                          <p
+                            key={row}
+                            className="wrap-anywhere text-muted-foreground"
+                          >
+                            {row}
+                          </p>
+                        ))}
+                        {line.map ? <MapLink target={line.map} /> : null}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : null}
               {startClock || endTime ? (
-                <div className="flex flex-col gap-1">
-                  {startClock ? (
-                    <p className="text-sm text-muted-foreground">
-                      start time:{' '}
-                      <span className="font-bold text-foreground">
-                        {startClock}
-                      </span>
-                    </p>
-                  ) : null}
-                  {endTime ? (
-                    <p className="text-sm text-muted-foreground">
-                      end time:{' '}
-                      <span className="font-bold text-foreground">
-                        {endTime}
-                      </span>
-                    </p>
-                  ) : null}
+                <div className="flex gap-2 text-sm">
+                  <span aria-hidden className="font-semibold text-highlight">
+                    ↘
+                  </span>
+                  <div className="flex flex-col gap-1">
+                    {startClock ? (
+                      <p className="text-muted-foreground">
+                        start time:{' '}
+                        <span className="font-bold text-foreground">
+                          {startClock}
+                        </span>
+                      </p>
+                    ) : null}
+                    {endTime ? (
+                      <p className="text-muted-foreground">
+                        end time:{' '}
+                        <span className="font-bold text-foreground">
+                          {endTime}
+                        </span>
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>
-          ) : null}
-          {/* Where, as a map (VEN-1012), directly under the address it
-              draws. Only for the places the record gave a coordinate; the
-              rest keep the address link above, which opens a text search in
-              the viewer's map program. Still a named section: the heading is
-              for a reader navigating by structure, even though the frame
-              draws none. */}
-          {locators.length ? (
-            <section className="flex flex-col gap-3">
-              <h2 className="sr-only">Where</h2>
-              <EventLocationMaps targets={locators} />
-            </section>
           ) : null}
         </div>
 

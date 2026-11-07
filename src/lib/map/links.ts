@@ -28,13 +28,20 @@ export type MapTarget = {
   lng?: number
 }
 
-// One line under the event title, and where it opens. `map` is null for a
+// One place under the event cover, and where it opens. `map` is null for a
 // line that is not an address at all: `locations[]` is a union and
 // toLocations() drops the `$type`, so a virtual event's `#uri` entry arrives
 // here as nothing but a name. Those stay the plain text they have always
 // been — a map search for "Jitsi" is a worse answer than no link.
+//
+// `label` is still the whole address joined on one line, because it is what
+// a map provider is sent and what the fold and the dedup key on. The page no
+// longer prints it: the frame stacks each place as a bold `name` over the
+// address `rows`, with a small map link out underneath (VEN-1044).
 export type AddressLine = {
   label: string
+  name: string | undefined
+  rows: string[]
   map: MapTarget | null
 }
 
@@ -76,10 +83,7 @@ function sendableCoords(l: EventLocation): Coords | null {
 // coordinate but not always from the same geocoder — c-base in Berlin
 // publishes two spellings metres apart — and that is agreement, not a
 // contradiction.
-// Exported because the locator map asks the same question of the same
-// records (VEN-1012): two address lines a few metres apart are one place,
-// and drawing a map of each is the same picture twice.
-export const SPOT_TOLERANCE_KM = 0.01
+const SPOT_TOLERANCE_KM = 0.01
 
 // How many *distinct* spellings of one place this will consider.
 // `locations[]` comes off a record published by any repo on the network and
@@ -159,8 +163,20 @@ function soleSpot(spots: Coords[]): Coords | null {
 type Draft = {
   label: string
   name?: string
+  rows: string[]
   postal: boolean
   spots: Coords[]
+}
+
+// The stacked block the frame draws under the bold place name: the street on
+// its own line, then the town with its code beside it ("stockholm 118 50"),
+// then whatever the record says past the town. The name is deliberately not
+// a row — it is the block's heading, and the joined single line this
+// replaces on the page repeated it there.
+function addressRows(l: EventLocation): string[] {
+  const town = [l.locality, l.postalCode].filter(Boolean).join(' ')
+  const rest = [l.region, l.country].filter(Boolean).join(', ')
+  return [l.street ?? '', town, rest].filter((row) => row !== '')
 }
 
 // The lines one event's `locations[]` renders, in record order, each with the
@@ -230,10 +246,13 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
   if (loose.length > 0 && lines.length === 1) lines[0].spots.push(...loose)
 
   // The one vote, over each line's whole pool.
-  return lines.map(({ label, postal, spots }) => {
+  return lines.map(({ label, name, rows, postal, spots }) => {
     const spot = soleSpot(spots)
-    if (spot) return { label, map: { label, lat: spot.lat, lng: spot.lng } }
-    return { label, map: postal ? { label } : null }
+    const line = { label, name, rows }
+    if (spot) {
+      return { ...line, map: { label, lat: spot.lat, lng: spot.lng } }
+    }
+    return { ...line, map: postal ? { label } : null }
   })
 }
 
@@ -256,6 +275,7 @@ function toDrafts(locations: EventLocation[]): {
     drafts.push({
       label,
       name: l.name,
+      rows: addressRows(l),
       postal: isPostal(l),
       spots: coords ? [coords] : [],
     })

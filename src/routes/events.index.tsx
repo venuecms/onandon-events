@@ -24,6 +24,7 @@ import {
   hasActiveFilters,
   toEventFilters,
 } from '#/lib/events/filter'
+import { locationRestoreBeforeLoad } from '#/lib/events/location-restore'
 import { dedupeByUri } from '#/lib/events/page'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -38,6 +39,12 @@ export const Route = createFileRoute('/events/')({
   // toEventFilters is the single normalizer for filter params; it runs on
   // every navigation, so apply() below can patch the search object raw.
   validateSearch: toEventFilters,
+  // The persisted location (VEN-1047): a location-less visit redirects to
+  // the viewer's stored city or near-me coordinates before the loader runs,
+  // so the first fetch is the located one — SSR document and client
+  // navigation alike. An explicit clear stores Anywhere, which restores
+  // nothing.
+  beforeLoad: locationRestoreBeforeLoad('/events'),
   loaderDeps: ({ search }) => search,
   // Prime the first page in the shared query cache: SSR renders it, and
   // back-navigation finds every page loaded so far under the same key. The

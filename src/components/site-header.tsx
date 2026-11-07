@@ -18,6 +18,7 @@ import {
 import { logout } from '#/lib/auth/functions'
 import { BRAND_NAME } from '#/lib/brand'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
+import { clearLocationSelection } from '#/lib/events/location-selection'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
 import type { SessionUser } from '#/lib/auth/app-session'
 
@@ -55,6 +56,10 @@ function AccountMenu({ user }: { user: SessionUser }) {
       // viewer signed in, and wiping their picks then would lose state for
       // nothing.
       clearSavedPicks()
+      // The persisted location selection is the same class of pick, in its
+      // own store (a cookie — see location-selection.ts): without this, the
+      // restore would hand the next viewer the previous one's city.
+      clearLocationSelection()
     } catch (error) {
       console.error('sign out failed', error)
     } finally {

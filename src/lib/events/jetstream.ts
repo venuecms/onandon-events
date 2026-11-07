@@ -28,6 +28,7 @@ import {
   getMeta,
   isIngestLeaseHeld,
   loadEventUrisByDids,
+  loadSocialActivity,
   loadVenueEventsPage,
   releaseIngestLease,
   setMeta,
@@ -861,6 +862,10 @@ export type RefreshDeps = {
   leaseHeldFn?: typeof isIngestLeaseHeld
   backfillFn?: (batchSize?: number, deadlineMs?: number) => Promise<void>
   nowMs?: number
+  // The fresh-verdict memo's home (see FRESHNESS_MEMO). Injectable through
+  // the same seam as every other effect here, so a test with its own clock
+  // brings its own memo instead of inheriting another test's verdict.
+  memo?: FreshnessMemo
 }
 
 // Ingestion is the cron's job (/api/cron/replay, the only route with a 300s
@@ -889,6 +894,18 @@ export type RefreshDeps = {
 // back at the price of a module-scoped promise that can wedge every SSR read
 // path, and of joiners silently inheriting another caller's refresh failure,
 // which is how fetchForYou decides `degraded`.
+// The last fresh verdict, as "fresh until": within the window a read (or
+// this process's own stamp) proved, re-reading lastRefreshedAt can only
+// answer fresh again, so the read is skipped (VEN-1047). This is the meta
+// round trip that used to lead *every* SSR read path — fetchEvents, both
+// For You fns, the event lookup — serially, ahead of all their other work.
+// The default memo object is per-process module state, like migrateOnce's
+// settled promise: another instance can only move the stamp forward, so a
+// memoized verdict can never claim freshness the store would deny.
+export type FreshnessMemo = { freshUntilMs: number }
+
+const FRESHNESS_MEMO: FreshnessMemo = { freshUntilMs: 0 }
+
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
   // Through setMeta, like the cron probe: the freshness stamp must land in
@@ -902,13 +919,23 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
   const nowMs = deps.nowMs ?? Date.now()
+  const memo = deps.memo ?? FRESHNESS_MEMO
 
+  if (nowMs < memo.freshUntilMs) return
   const lastRefreshedRaw = await readMeta('lastRefreshedAt')
   const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0
   // Nothing to do, and nothing to measure: the coldness probe below is a round
   // trip of its own, so it stays behind this gate — the fresh case is every
   // SSR render in steady state.
-  if (nowMs - lastRefreshed <= REFRESH_MS) return
+  if (nowMs - lastRefreshed <= REFRESH_MS) {
+    // Clamped to this process's own clock: the stamp comes from another
+    // machine, and taking a skewed-forward stamp at face value would extend
+    // the memoized window by the skew. The worst a memoized verdict can be
+    // is REFRESH_MS behind a store that was emptied mid-window — the same
+    // staleness the stamp itself already allows.
+    memo.freshUntilMs = Math.min(lastRefreshed, nowMs) + REFRESH_MS
+    return
+  }
 
   // Only an *empty* store pays this inline. The sweep blocks the render, so
   // running it for a warm-but-stale store would put its budget on the TTFB of
@@ -922,8 +949,16 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
 
   // Stamp before sweeping, not after: this is the rate limit on re-paying the
   // budget, and a sweep that fails or gets cut off must not let the next view
-  // pay it again immediately.
-  await writeMeta('lastRefreshedAt', String(nowMs)).catch(() => undefined)
+  // pay it again immediately. The memo mirrors the stamp only when the write
+  // actually landed: a failed write left no cross-instance rate limit, and
+  // memoizing anyway would make this process the one place that *stops*
+  // retrying — the next render's re-read is the recovery path the old
+  // per-call read provided, and it still costs just the one meta read.
+  await writeMeta('lastRefreshedAt', String(nowMs))
+    .then(() => {
+      memo.freshUntilMs = nowMs + REFRESH_MS
+    })
+    .catch(() => undefined)
   // The cooperative deadline travels with the sweep itself, not just this
   // await: awaitWithBudget only stops the render from waiting — the
   // abandoned sweep keeps running (or freezes with the lambda) and becomes
@@ -938,6 +973,20 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
     backfill(COLD_BACKFILL_BATCH, Date.now() + COLD_SWEEP_BUDGET_MS),
     COLD_SWEEP_BUDGET_MS,
   )
+}
+
+// The social-activity log behind the freshness gate, as one chain: the
+// cold-start sweep is what populates the log a fresh deploy would otherwise
+// read as empty, so every reader of the log queues behind ensureFresh — and
+// encoding that here keeps a future caller from importing loadSocialActivity
+// bare and reading the empty log the comment above warns about. Lives here
+// rather than beside loadSocialActivity because the store module must stay
+// importable without this one (jetstream already imports the store).
+export async function freshSocialActivity(): Promise<
+  Awaited<ReturnType<typeof loadSocialActivity>>
+> {
+  await ensureFresh()
+  return loadSocialActivity()
 }
 
 // Which URIs one repo published, with the same freshness guarantee — the

@@ -1,13 +1,16 @@
 import { createServerFn } from '@tanstack/react-start'
+import { getCookie } from '@tanstack/react-start/server'
 import { cache } from '#/lib/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { cleanParam, numberParam } from '#/lib/search'
 import { FACET_KINDS, collectFacetOptions, toEventFilters } from './filter'
 import { ensureFresh } from './jetstream'
+import { LOCATION_COOKIE, parseStoredLocation } from './location-selection'
 import { lookupEvent, toEventRef } from './lookup'
 import { clampLimit, normalizePageRequest } from './page'
 import { countEvents, facetCandidateEvents, loadFeedPage } from './store'
 import type { FacetKind, FacetOption } from './filter'
+import type { LocationSelection } from './location-selection'
 import type { CardEvent, EventFilters, VenueEvent } from './types'
 
 type EventsRequest = EventFilters & {
@@ -184,3 +187,13 @@ export const fetchEvent = createServerFn({ method: 'GET' })
     if (event) cachePublicly()
     return event
   })
+
+// The persisted location selection off the request's cookie (VEN-1047), for
+// the beforeLoad restore on the routes the top-bar control filters. Only the
+// SSR pass calls this: on the client the restore reads document.cookie
+// directly, so this never costs a navigation an extra round trip. Never
+// publicly cached — the answer is one viewer's cookie.
+export const fetchStoredLocation = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<LocationSelection | null> =>
+    parseStoredLocation(getCookie(LOCATION_COOKIE)),
+)

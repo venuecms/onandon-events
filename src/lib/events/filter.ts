@@ -227,6 +227,26 @@ export function locationFilters(data: Record<string, unknown>): EventFilters {
   return { lat, lng, radius, city }
 }
 
+// Whether the URL already says where. A bare `city` (or a half-specified
+// coordinate) counts: cityFilterLabel names it and the clear controls offer
+// to drop it, so the restore must not paper over it and a clear of it must
+// persist like any other location clear (VEN-1047).
+export function hasLocationParams(f: EventFilters): boolean {
+  return f.lat !== undefined || f.lng !== undefined || Boolean(f.city)
+}
+
+// geoFilterPatch's clear-side counterpart: every control that drops the
+// location merges this one object, so none can forget a param. radius too —
+// it modifies a location that is no longer there.
+export function geoClearPatch(): {
+  lat: undefined
+  lng: undefined
+  radius: undefined
+  city: undefined
+} {
+  return { lat: undefined, lng: undefined, radius: undefined, city: undefined }
+}
+
 export const NEAR_ME_LABEL = 'Near Me'
 
 // What the top bar's location control says. Coordinates with no city name are

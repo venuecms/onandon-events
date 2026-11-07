@@ -203,6 +203,13 @@ function ActivityEventRef({
     <Link
       to="/events/$did/$rkey"
       params={{ did: event.did, rkey: event.rkey }}
+      // Deliberately NOT preload="viewport", unlike EventCard (VEN-1047):
+      // the activity payload runs to ACTIVITY_LIMIT (80) short rows, a
+      // dozen-plus of which intersect the viewport at once, and each preload
+      // is the detail loader's two server-fn round trips — a landing page
+      // would fire them all while its own feed read is still streaming. The
+      // rows stay on the router's intent preload, which lands well before
+      // the click on a one-line target.
       className="group flex flex-col gap-2 font-display font-bold"
     >
       <EventWhen

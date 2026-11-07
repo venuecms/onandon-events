@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AtSignIcon,
   CheckIcon,
@@ -36,6 +36,11 @@ import {
   saveRegion,
   tagKey,
 } from '#/lib/onboarding/first-run'
+import {
+  clearLocationSelection,
+  locationSelectionOfRegion,
+  saveLocationSelection,
+} from '#/lib/events/location-selection'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
@@ -167,6 +172,12 @@ function WelcomeBody({
   // selections must survive a viewer who leaves through a pack's venue
   // link or the sign-in redirect instead of the finish button.
   const [picksLoaded, setPicksLoaded] = useState(false)
+  // The value the seed effect below installed, by identity: the write-back
+  // effect must tell a viewer's region *change* apart from its own seed —
+  // mirroring the seed into the location selection would let a mere visit to
+  // /welcome overwrite (or, with no saved region, wipe) a location the
+  // header control picked.
+  const seededRegion = useRef<SavedRegion | null>(null)
   useEffect(() => {
     const localInterests = readInterests()
     setInterests(
@@ -174,14 +185,30 @@ function WelcomeBody({
         ? localInterests
         : (payload.prefs?.interests ?? []),
     )
-    setRegion(readRegion() ?? payload.prefs?.region ?? null)
+    const region = readRegion() ?? payload.prefs?.region ?? null
+    seededRegion.current = region
+    setRegion(region)
     setPicksLoaded(true)
   }, [])
   useEffect(() => {
     if (picksLoaded) saveInterests(interests)
   }, [interests, picksLoaded])
   useEffect(() => {
-    if (picksLoaded) saveRegion(region)
+    if (!picksLoaded) return
+    saveRegion(region)
+    if (region === seededRegion.current) return
+    // Advance the baseline past the value just mirrored: without this, a
+    // null seed makes a later Clear compare equal to the seed and skip the
+    // clear below — leaving a city the viewer explicitly removed in the
+    // cookie to be restored on their next visit.
+    seededRegion.current = region
+    // An explicit region pick is also the persisted location selection
+    // (VEN-1047): a viewer who tells onboarding where they are must find the
+    // feed there on their next visit, the same as a header pick. Removing
+    // the chip clears it back to "never chose" — not Anywhere, which would
+    // pin a choice they didn't make.
+    if (region === null) clearLocationSelection()
+    else saveLocationSelection(locationSelectionOfRegion(region))
   }, [region, picksLoaded])
 
   // Every selected interest must be visible as a chip, or it could neither

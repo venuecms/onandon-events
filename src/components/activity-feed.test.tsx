@@ -155,3 +155,77 @@ describe('an activity card (VEN-1046)', () => {
     expect(text.toUpperCase()).toContain('DECEMBER')
   })
 })
+
+// The class list of the first element whose classes include `marker`. Every
+// element asserted below is reachable by a class only it carries, which beats
+// indexing into the markup — that would move the moment a wrapper appeared.
+function classesOf(html: string, marker: string): string[] {
+  const found = [...html.matchAll(/class="([^"]*)"/g)]
+    .map((m) => m[1].split(' '))
+    .find((classes) => classes.includes(marker))
+  if (!found) throw new Error(`no element carries ${marker}`)
+  return found
+}
+
+// VEN-1053. The numbers are read off the App View frame (282:5028, a 328px
+// card — this column's own width, not a blow-up of it) and the variables bound
+// to it, so each assertion below names the Figma value it holds.
+//
+// What went wrong before: VEN-1046 measured the type off the render and read
+// the frame as this column at 1.65x, which put the title, the account and the
+// count on 24px — text-lg — where the frame's own `text-md` variable says 16.
+describe('activity card type and spacing match the frame (VEN-1053)', () => {
+  // The card alone, without the column's own heading above it — that heading
+  // is 24px by the same design, so a whole-feed assertion about 24px would
+  // never be able to tell the two apart.
+  const html = render(card(44, 2)).replace(/^.*<li /s, '<li ')
+
+  // `text-md` in the file is 16px/700 — Tailwind's `text-base`, since the two
+  // already agree and styles.css deliberately does not redeclare 16.
+  it('sets the event block and the count on the 16px step', () => {
+    expect(classesOf(html, 'group')).toContain('text-base')
+    expect(classesOf(html, 'flex-1')).toContain('text-base')
+  })
+
+  // The regression this issue is about: 24px is the frame's `text-lg`, which
+  // nothing on this card is set in.
+  it('sets nothing on the card at 24px', () => {
+    expect(html).not.toContain('text-lg')
+  })
+
+  // `text-xs` in the file is the 10px/400 step with 2% tracking — `text-meta`
+  // here, because Tailwind's own `text-xs` is 12px and would read as a match
+  // while setting the line a fifth too large.
+  it('sets the date line on the 10px meta step, not Tailwind’s 12px', () => {
+    const date = classesOf(html, 'uppercase')
+    expect(date).toContain('text-meta')
+    expect(date).not.toContain('text-xs')
+    // opacity 80 on the frame's text node, over EventWhen's own /70 default.
+    expect(date).toContain('text-foreground/80')
+  })
+
+  // The frame's text boxes measure 12px at 10px and 19px at 16px — 1.19, the
+  // font's own normal. Tailwind's `text-base` would otherwise bring 1.5 with
+  // it and set the block 8px taller than the frame's 68.
+  it('leads every line at the font’s normal, not Tailwind’s 1.5', () => {
+    expect(classesOf(html, 'group')).toContain('leading-[normal]')
+    expect(classesOf(html, 'flex-1')).toContain('leading-[normal]')
+  })
+
+  // Frame 282:5035 is 68px tall: a 12px date line, 2px under it, then 8px
+  // gaps to a 19px title and a 19px account.
+  it('stacks the event block on 8px, with 2px under the date line', () => {
+    expect(classesOf(html, 'group')).toContain('gap-2')
+    expect(classesOf(html, 'uppercase')).toContain('pb-[2px]')
+  })
+
+  // Unchanged by this pass, and asserted so the next one cannot drift them:
+  // 16px padding and a 16px gap on the card, 12px between the pile and the
+  // count, 32px faces overlapping by 8.
+  it('keeps the card’s 16/16/12 padding and gaps and its 32px faces', () => {
+    expect(classesOf(html, 'p-4')).toContain('gap-4')
+    expect(classesOf(html, 'gap-3')).toContain('items-center')
+    expect(classesOf(html, '*:not-first:-ml-2')).toContain('isolate')
+    expect(html).toContain('size-8')
+  })
+})

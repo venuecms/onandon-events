@@ -167,41 +167,73 @@ describe('the Riso-Style theme', () => {
 
 // VEN-1038. Two halves of one complaint: there was no grain anywhere on the
 // site, and the greys did not follow the ink.
+/** Every `riso-grain` layer a component mounts, with its opacity. */
+type GrainLayer = { classes: string; opacity: number; overPhoto: boolean }
+
 /**
- * The `riso-grain` opacities components lay over a *theme surface*, as
- * fractions — a second pass of the tile under the text on that surface.
+ * Every `riso-grain` layer in the app, found rather than listed.
  *
- * The cover pass in event-card.tsx is deliberately not among them: it prints
- * over a photograph, where no token pair is being asserted and the legibility
- * wash does the work instead. The two that are left both sit at `inset-0
- * -z-10` behind a panel's own content, which is what the match keys on.
+ * Swept over all of src/ and not over a couple of named modules, because a
+ * list of modules fails open in the direction that matters: a new panel with
+ * its own grain under its text would go unmodelled by the AA guard below and
+ * nothing would be red. Matching `className="…"` and `className={cn(…)}`
+ * both, since the cover pass is written in the second form.
  */
-const PANEL_GRAIN: number[] = [
-  'components/event-card',
-  'components/activity-feed',
-]
-  .map((module) =>
-    readFileSync(resolve(__dirname, '..', `${module}.tsx`), 'utf8'),
-  )
-  .flatMap((source) => [...source.matchAll(/className=["'`]([^"'`]*)["'`]/g)])
-  .map((match) => match[1])
-  .filter((classes) => /\briso-grain\b/.test(classes) && /-z-10/.test(classes))
+const GRAIN_LAYERS: GrainLayer[] = readdirSync(resolve(__dirname, '..'), {
+  recursive: true,
+  encoding: 'utf8',
+})
+  .filter((entry) => entry.endsWith('.tsx') && !entry.endsWith('.test.tsx'))
+  .flatMap((entry) => {
+    const source = readFileSync(resolve(__dirname, '..', entry), 'utf8')
+    return [
+      ...source.matchAll(/className=(?:"([^"]*)"|\{cn\(([\s\S]*?)\)\})/g),
+    ].map((match) => match[1] ?? match[2])
+  })
+  .filter((classes) => /\briso-grain\b/.test(classes))
   .map((classes) => {
     const opacity = classes.match(/\bopacity-(\d+)\b/)?.[1]
-    if (!opacity)
-      throw new Error(`a panel grain layer has no opacity: ${classes}`)
-    return Number(opacity) / 100
+    if (!opacity) {
+      throw new Error(`a riso-grain layer has no opacity: ${classes}`)
+    }
+    return {
+      classes,
+      opacity: Number(opacity) / 100,
+      // The one pass that prints onto a photograph rather than onto a theme
+      // token. No token pair is asserted there — the legibility wash under
+      // the header block is what carries that — so it is not a veil over any
+      // of the surfaces below. COVER_PRINT and not `-z-10`, which it also
+      // carries: the panel passes do too, so that would match everything.
+      overPhoto: /\bCOVER_PRINT\b/.test(classes),
+    }
   })
+
+/**
+ * The opacities of the grain a panel prints under its own text, as fractions.
+ *
+ * A second pass of the tile between the panel's fill and the page's layer, so
+ * text on a panel reads through two.
+ */
+const PANEL_GRAIN: number[] = GRAIN_LAYERS.filter(
+  (layer) => !layer.overPhoto,
+).map((layer) => layer.opacity)
 
 describe('the riso grain', () => {
   const tile = grainAmplitude(grainMask())
   const PAGE = ruleOpacity('body::before')
 
-  it('finds both of the panel grain layers it has to account for', () => {
-    // The list above is built by matching source text, so it fails open: a
-    // refactor that moves one of these layers onto `cn(...)` or renames the
-    // utility would silently shorten it and quietly loosen the AA guard that
-    // consumes it, with nothing red.
+  it('accounts for every grain layer the app mounts', () => {
+    // GRAIN_LAYERS is built by matching source text, so it fails open: a
+    // refactor that writes a layer's classes in some third form would
+    // silently shorten it and quietly loosen the AA guard that consumes it,
+    // with nothing red. Pinned to what the app has today — three layers, one
+    // of them the cover pass — so adding a panel is a deliberate edit here
+    // rather than a silent gap.
+    expect(
+      GRAIN_LAYERS.map((l) => l.classes),
+      'riso-grain layers',
+    ).toHaveLength(3)
+    expect(GRAIN_LAYERS.filter((l) => l.overPhoto)).toHaveLength(1)
     expect(PANEL_GRAIN, 'panel riso-grain layers').toHaveLength(2)
     for (const opacity of PANEL_GRAIN) {
       expect(opacity).toBeGreaterThan(0)
@@ -372,10 +404,12 @@ describe('the riso grain', () => {
     //
     // This is the test that makes the grain's opacity an accessibility
     // decision rather than a visual one: turn body::before up far enough and
-    // this fails. Measured by doing exactly that, it trips between 0.34 and
-    // 0.36, where the veil ceiling in the test above does not trip until
-    // about 0.42 — so this is the binding constraint, and the shipped 0.22
-    // sits at roughly 60% of it.
+    // this fails. Measured by doing exactly that, it trips between 0.24 and
+    // 0.26, where the veil ceiling in the test above does not trip until
+    // about 0.42 — so this is by far the binding constraint, and the shipped
+    // 0.22 is close enough under it that the panel layers were trimmed to
+    // 0.10 to keep a margin. The pair that binds is light
+    // --muted-foreground on --card, at 4.62 against the 4.5 floor.
     //
     // Measured over a stroke and not over the page, which matters now that
     // the tile is a binary dither rather than a near-uniform wash (VEN-1043).
@@ -416,17 +450,27 @@ describe('the riso grain', () => {
     const ink = (mode: 'light' | 'dark') => cssToken('ink-default', mode)
     for (const mode of ['light', 'dark'] as const) {
       for (const surface of ['background', 'card', 'muted', 'popover']) {
-        // --background is the page itself; the rest are panels, and a panel
-        // is where the second pass lands.
-        const veil = surface === 'background' ? page : panel
-        const printed = (token: string) =>
-          composite(ink(mode), veil, cssToken(token, mode))
+        // The two layers do not reach the same things, and giving the text
+        // the heavier veil would report a ratio better than the rendered one:
+        // ink over dark text darkens the text, which *raises* contrast
+        // against a lighter surface. So the panel's own pass veils only the
+        // surface — it sits at `-z-10`, behind the content, and never prints
+        // over a glyph — while body::before veils both, being fixed above
+        // every layer on the page. --background is the page itself and takes
+        // one pass on each side.
+        const printedText = (token: string) =>
+          composite(ink(mode), page, cssToken(token, mode))
+        const printedSurface = composite(
+          ink(mode),
+          surface === 'background' ? page : panel,
+          cssToken(surface, mode),
+        )
         expect(
-          contrast(printed('muted-foreground'), printed(surface)),
+          contrast(printedText('muted-foreground'), printedSurface),
           `${mode} muted-foreground on --${surface}, as rendered`,
         ).toBeGreaterThanOrEqual(4.5)
         expect(
-          contrast(printed('foreground'), printed(surface)),
+          contrast(printedText('foreground'), printedSurface),
           `${mode} foreground on --${surface}, as rendered`,
         ).toBeGreaterThanOrEqual(4.5)
       }

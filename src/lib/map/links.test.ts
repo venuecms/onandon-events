@@ -565,6 +565,20 @@ describe('the heading line’s place', () => {
     expect(headingPlace(lines, null)?.name).toBe('c-base')
   })
 
+  // Deliberately NOT collapsed against the publisher the credit row names,
+  // which is what this line used to do (the VEN-1027 sameVenue check). A
+  // venue hosting its own events now reads "Fylkingen" here and "Event
+  // listed by Fylkingen" below — one name twice, and that is the point: the
+  // two lines answer different questions and open different pages, and
+  // collapsing would withhold the heading's map link from every venue whose
+  // account shares its name.
+  it('names the place even when the publisher shares its name', () => {
+    expect(headingPlace(addressLines([FYLKINGEN]), null)).toEqual({
+      name: 'Fylkingen',
+      map: { label: addressText(FYLKINGEN) },
+    })
+  })
+
   // An aggregator repo can publish a record naming two venues. Record order
   // decides, the same way the address block and the map targets order them.
   it('keeps the first place a record names', () => {

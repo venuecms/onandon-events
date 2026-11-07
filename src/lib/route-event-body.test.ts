@@ -143,12 +143,28 @@ describe("the event page's heading place", () => {
 
 describe("the event page's publisher credit", () => {
   const source = parse(ROUTE)
-  const credit = elements(source).filter(
+  const all = elements(source)
+  // The sentence: the element wrapping the words, found by them rather than
+  // by tag — it stopped being the <Link> when the link narrowed to the
+  // account alone (VEN-1055).
+  const credit = all.filter(
     (element) =>
-      element.tagName.getText() === 'Link' &&
-      attributeText(element, 'to') === '"/venues/$did"' &&
-      element.parent.getText().includes('Event listed by'),
+      element.tagName.getText() === 'span' &&
+      wordsIn(element).startsWith('Event listed by'),
   )
+  // The anchors inside it, in source order.
+  const links = credit.flatMap((element) => {
+    const out: Element[] = []
+    eachNode(element.parent, (node) => {
+      if (
+        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+        node.tagName.getText() === 'Link'
+      ) {
+        out.push(node)
+      }
+    })
+    return out
+  })
 
   it('is the one credit in the control row', () => {
     expect(credit).toHaveLength(1)
@@ -159,7 +175,9 @@ describe("the event page's publisher credit", () => {
     // the shared venuecms.com identity, so this read "Event listed by
     // VenueCMS" and the site that listed the event was named nowhere
     // (VEN-1055). Both names now, in the app's site-via-account phrasing.
-    expect(wordsIn(credit[0])).toBe('Event listed by via')
+    // Every fixed word under the credit, in source order: the two halves of
+    // the sentence, then the fallback for a page that knows neither name.
+    expect(wordsIn(credit[0])).toBe('Event listed by via Venue page')
     const rendered = new Set<string>()
     eachNode(credit[0].parent, (node) => {
       if (ts.isJsxExpression(node) && ts.isJsxElement(node.parent)) {
@@ -177,6 +195,23 @@ describe("the event page's publisher credit", () => {
     // account label at all. Gated on the account alone, such a page fell
     // back to "Venue page" and dropped "FRIM" entirely (VEN-1055).
     expect(credit[0].parent.getText()).toContain('venue.name || venue.account')
+  })
+
+  it('links the account, never the venue credited beside it', () => {
+    // The VEN-844 rule: /venues/$did is the *publishing repo's* page, and
+    // the repo may be an aggregator carrying many venues' events — so link
+    // text naming one of them points a name at a page about something else.
+    // eventVenueLine documents `name` as not-a-link for exactly this; what
+    // can go wrong here is the sentence being wrapped in one anchor, which
+    // would put the credited venue inside the account's link.
+    const linked = links.map((link) => wordsIn(link) || link.parent.getText())
+    expect(linked).toHaveLength(2)
+    // The account, as the only name in its anchor…
+    expect(linked[0]).toContain('venue.account')
+    expect(linked[0]).not.toContain('venue.name')
+    // …and the fallback for a page that knows neither name, which names its
+    // destination rather than claiming a credit it hasn't got.
+    expect(linked[1]).toBe('Venue page')
   })
 
   it('can wrap a sentence holding two uncapped names', () => {

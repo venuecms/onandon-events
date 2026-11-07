@@ -133,6 +133,22 @@ export function FollowVenueControl({
           variant={shown ? 'default' : 'outline'}
           disabled={!signedIn || unresolved || pending}
           aria-pressed={shown}
+          // The subject the visible text drops, kept for assistive tech —
+          // the same split FollowPill and FollowButton make on a card. It
+          // matters most where the page's own words give out: the event
+          // page's credit falls back to "Venue page" when neither the
+          // sidecar nor the appview names the publisher, and a lone "Follow"
+          // beside that announces nothing.
+          //
+          // "this venue", never the venue's name: `did` is the publishing
+          // *repo*, which since network discovery is often an aggregator
+          // rather than the venue, so a name here would claim more than the
+          // button knows (the note in CurationButtons). Phrased so the
+          // visible word is contained in the spoken one in both states —
+          // "Following"/"Following this venue", "Follow"/"Follow this venue"
+          // — which is what keeps voice control able to match what is on
+          // screen (WCAG 2.5.3).
+          aria-label={shown ? 'Following this venue' : 'Follow this venue'}
           onClick={toggle}
         >
           <UserPlus className="size-4" aria-hidden />
@@ -141,9 +157,8 @@ export function FollowVenueControl({
               page's credit line ("Event listed by FRIM via VenueCMS") and
               the venue page's own title — so the noun was repeating the
               sentence the pill sits at the end of. It pairs with "Following"
-              the way every other follow control in the app does, and
-              `aria-pressed` is what carries the state; there is one of these
-              per page, so "Follow" alone names it unambiguously. */}
+              the way every other follow control in the app does, and the
+              subject it drops is carried by the label above. */}
           {shown ? 'Following' : 'Follow'}
         </Button>
         {!signedIn && hint ? (

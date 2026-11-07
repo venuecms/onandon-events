@@ -434,10 +434,13 @@ export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
 // colours the *text*, which does follow the ink.
 export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
 
-// The quieter link register: the event page's "Event listed by" credit and
-// its [ map ] link. Shared for the reason EXTERNAL_LINK_CLASS is — two
-// spellings of one affordance drift — but deliberately not that constant:
-// this one is muted, keeps its underline for hover, and carries no icon gap.
+// The quieter link register: the event page's [ map ] link, and the credit's
+// "Venue page" fallback — the link it shows when neither the sidecar nor the
+// appview names the publisher. (The credit's usual ending, the account name,
+// is emphasised rather than muted; see CREDIT_ACCOUNT_CLASS in the route.)
+// Shared for the reason EXTERNAL_LINK_CLASS is — two spellings of one
+// affordance drift — but deliberately not that constant: this one is muted,
+// keeps its underline for hover, and carries no icon gap.
 export const MUTED_LINK_CLASS =
   'text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline'
 

@@ -1,0 +1,49 @@
+// Rasterises the riso grain tile so a test can measure it (VEN-1038).
+//
+// Under scripts/ rather than src/ for the reason icon-render.ts is:
+// @resvg/resvg-js is a native module, and nothing under scripts/ can be
+// reached from a route, so it can never follow a component into a serverless
+// bundle.
+//
+// Why measure it at all: the grain this replaces was present in the
+// stylesheet, compiled correctly, and invisible. Its noise carried a standard
+// deviation of 1.3/255 once composited — real, assertable, and about five
+// times below the point anyone can see it. Nothing in a unit test or a
+// screenshot review catches that, so the amplitude is asserted here.
+import { Resvg } from '@resvg/resvg-js'
+
+/** How much ink one grain tile lays down, as fractions of full opacity. */
+export type GrainAmplitude = {
+  /** Mean alpha over the tile — how far the tile dirties a flat surface. */
+  mean: number
+  /** Standard deviation of alpha — how strongly the speckle reads as grain. */
+  deviation: number
+}
+
+/**
+ * The alpha distribution of a grain tile.
+ *
+ * The tile is a mask: `riso-grain` supplies the colour with
+ * `background-color` and lets this document decide only *where* the ink
+ * lands, which is what makes the grain take the theme's ink rather than a
+ * fixed grey. So alpha is the whole signal, and the RGB channels carry
+ * nothing worth measuring.
+ */
+export function grainAmplitude(svg: string): GrainAmplitude {
+  const rendered = new Resvg(svg, { background: 'transparent' }).render()
+  const pixels = rendered.pixels
+  const count = rendered.width * rendered.height
+  if (count === 0) throw new Error('grainAmplitude: the tile rendered empty')
+
+  let total = 0
+  const alphas = new Float64Array(count)
+  for (let i = 0; i < count; i++) {
+    const alpha = pixels[i * 4 + 3] / 255
+    alphas[i] = alpha
+    total += alpha
+  }
+  const mean = total / count
+  let variance = 0
+  for (let i = 0; i < count; i++) variance += (alphas[i] - mean) ** 2
+  return { mean, deviation: Math.sqrt(variance / count) }
+}

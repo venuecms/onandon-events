@@ -151,13 +151,15 @@ export function FollowVenueControl({
           onClick={toggle}
         >
           <UserPlus className="size-4" aria-hidden />
-          {/* "Follow", not "Follow venue" (VEN-1055). Both callers already
-              say what is being followed right beside the button — the event
-              page's credit line ("Event listed by FRIM via VenueCMS") and
-              the venue page's own title — so the noun was repeating the
-              sentence the pill sits at the end of. It pairs with "Following"
-              the way every other follow control in the app does, and the
-              subject it drops is carried by the label above. */}
+          {/* "Follow", not "Follow venue" (VEN-1055). Both callers put the
+              button in a row that is already about the publisher — the event
+              page's credit sentence, the venue page's own title — so the
+              noun was naming the row it sits in. Note what that does *not*
+              say: the credit's names are the site and the account, and this
+              follows the repo, which may be either; that is why the label
+              above stays "this venue" instead of borrowing a name from the
+              sentence beside it. It pairs with "Following" the way every
+              other follow control in the app does. */}
           {shown ? 'Following' : 'Follow'}
         </Button>
         {!signedIn && hint ? (

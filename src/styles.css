@@ -169,16 +169,14 @@
      and a rail that verified venues in a different colour from the feed
      would read as a different claim. */
   --verified: #1f8fbb;
-  /* The second ink: the red the frames highlight the outbound-link arrows
-     with (VEN-1044). An absolute hex and not a mix, deliberately — the whole
-     point of the token is that it does *not* follow a viewer's chosen ink.
-     The first pass had no token here at all, the arrow inherited the link's
-     currentColor, and a viewer who chose a teal ink got a teal arrow — the
-     defect this fixes. The frame's own value is pending a token-level read
-     (the Figma plugin needs re-authentication), so until then the hex is set
-     the way --verified's was: a riso red darkened until a graphical object
-     clears WCAG 1.4.11's 3:1 on every surface the links land on — 4.07:1 on
-     the paper, 3.63:1 on the card. */
+  /* The second ink: the red the frames highlight the link arrows with
+     (VEN-1044) — the ↗ on an outbound link, the ↘ on a lineup artist. An
+     absolute hex and not a mix, deliberately: the whole point of the token
+     is that it does *not* follow a viewer's chosen ink. Provisional until
+     the frame value is read off the node itself; set the way --verified's
+     was, a riso red darkened until a graphical object clears WCAG 1.4.11's
+     3:1 on every surface the links land on — 4.07:1 on the paper, 3.63:1 on
+     the card. */
   --highlight: #e0402e;
   --destructive: #9e1b1b;
   --destructive-foreground: #fdeaea;
@@ -207,8 +205,8 @@
 
 .dark {
   /* Dark mode, toggled from the account menu (src/lib/theme/theme.ts).
-     Only the two sources and the colours that are not greys are
-     restated: every mix in :root is written against var(--foreground) and
+     Only the two sources and the non-grey colours that take a dark value of
+     their own are restated: every mix in :root is written against var(--foreground) and
      var(--paper), so swapping those two inverts the whole scale here. The
      mixes used to be spelled out a second time in this block, which is how
      the light and dark greys drifted apart in the first place. */
@@ -224,7 +222,12 @@
      panel is the card — ink mixed in rather than out. */
   --surface: var(--card);
   --verified: #5ab8de;
-  --highlight: #f4705f;
+  /* Toward orange rather than a plain lightening: dark --destructive is the
+     salmon #e8706a, and a highlight lifted straight off the light red lands
+     a few levels from it — an "opens externally" mark reading as a danger
+     one. The warmth keeps the two reds apart while staying the same ink as
+     the light mode's #e0402e. */
+  --highlight: #f2603f;
   --destructive: #e8706a;
   --chart-1: #7fb0f5;
   --chart-2: #5cc4cc;

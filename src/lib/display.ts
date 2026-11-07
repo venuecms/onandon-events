@@ -421,15 +421,17 @@ export const TAG_CHIP_LG_CLASS =
 export const EXTERNAL_LINK_CLASS =
   'inline-flex items-center gap-2 wrap-anywhere text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground'
 
+// The glyph's geometry alone — also the credit glyph on the event page,
+// which shares the icon's size but deliberately not its colour.
+export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
+
 // The ↗ inside that link. Its colour is stated here rather than inherited:
 // through currentColor the icon takes the link's text-foreground/85, which
 // follows whatever ink the viewer chose — and the frames print this arrow in
 // their fixed red regardless of the ink (VEN-1044; --highlight in
 // styles.css). Not part of EXTERNAL_LINK_CLASS, because that class also
-// colours the *text*, which does follow the ink. The credit glyph beside
-// "Event listed by" deliberately does not take this: the frame draws it in
-// the row's muted grey.
-export const EXTERNAL_LINK_ICON_CLASS = 'size-4 shrink-0 text-highlight'
+// colours the *text*, which does follow the ink.
+export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
 
 function hashString(value: string): number {
   let hash = 5381

@@ -16,6 +16,7 @@ import { Markdown } from '#/components/markdown'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
+  EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
   eventCoverCandidates,
   eventStatusNote,
@@ -24,7 +25,6 @@ import {
   formatEndTime,
   formatTimeRange,
   upcomingEvents,
-  venueAccentClass,
 } from '#/lib/display'
 import {
   COLUMN_TITLE,
@@ -214,11 +214,13 @@ function EventDetail() {
                 {/* The frame's credit glyph. It is the same icon the page's
                     outbound links carry, but here it marks the publisher
                     credit the frame draws it on — the destination is the
-                    in-app venue page. It keeps the row's muted ink rather
-                    than EXTERNAL_LINK_ICON_CLASS's red: the frame draws the
-                    credit glyph grey, and only the outbound arrows in the
-                    highlight (VEN-1044). */}
-                <ExternalLink className="size-4 shrink-0" aria-hidden />
+                    in-app venue page. It keeps the row's muted ink: the
+                    frame draws the credit glyph grey, and only the outbound
+                    arrows in the red highlight (VEN-1044). */}
+                <ExternalLink
+                  className={EXTERNAL_LINK_GLYPH_CLASS}
+                  aria-hidden
+                />
                 {venue.account ? (
                   <>
                     Event listed by
@@ -351,9 +353,14 @@ function EventDetail() {
               facets={event.descriptionFacets}
             />
           ) : null}
-          {/* The lineup as accent links, not chips, per the frame — and the
-              tags right below the artists (VEN-1037). Artist names are
-              free-form and these are flex items, so they wrap. */}
+          {/* The lineup as links, not chips, per the frame — and the tags
+              right below the artists (VEN-1037). Artist names are free-form
+              and these are flex items, so they wrap.
+
+              The name prints in the ink and the ↘ in the red highlight
+              (VEN-1044): the first pass coloured both with venueAccentClass,
+              and a name that hashed to the teal accent read as a stray
+              colour where the frame shows an ink name with a red arrow. */}
           {artists.length ? (
             <section
               aria-label="Lineup"
@@ -361,10 +368,8 @@ function EventDetail() {
             >
               {artists.map((a) => {
                 const href = safeHref(a.url)
-                const chip = cn(
-                  'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere',
-                  venueAccentClass(a.name),
-                )
+                const chip =
+                  'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
                 return href ? (
                   <a
                     key={`${a.name}-${a.order}`}
@@ -376,12 +381,16 @@ function EventDetail() {
                       'underline-offset-4 transition hover:underline',
                     )}
                   >
-                    <span aria-hidden>↘</span>
+                    <span aria-hidden className="text-highlight">
+                      ↘
+                    </span>
                     {a.name}
                   </a>
                 ) : (
                   <span key={`${a.name}-${a.order}`} className={chip}>
-                    <span aria-hidden>↘</span>
+                    <span aria-hidden className="text-highlight">
+                      ↘
+                    </span>
                     {a.name}
                   </span>
                 )

@@ -1,13 +1,28 @@
 import { readFileSync, readdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { relative, resolve } from 'node:path'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { grainAmplitude } from '../../scripts/grain-render.ts'
 import {
+  EXTERNAL_LINK_CLASS,
+  EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
   TAG_CHIP_CLASSES,
   VENUE_ACCENT_CLASSES,
 } from '#/lib/display'
 import { COLUMN_TITLE, EVENT_CARD_SURFACE } from '#/lib/layout'
+import {
+  SRC,
+  classNameOf,
+  eachNode,
+  enclosingElements,
+  owningElement,
+  parse,
+  parseText,
+  resolvedClasses,
+  sourceFiles,
+} from '#/test/source-scan'
+import type { Element } from '#/test/source-scan'
 import {
   composite,
   contrast,
@@ -27,6 +42,11 @@ import {
 // worth holding are the ones no screenshot review would catch.
 
 const PUBLIC = resolve(__dirname, '../../public')
+
+// The surfaces text and marks actually land on: the page, the panels, and
+// the menus. One list — several tests each holding a hand-copied set is how
+// one of them goes stale when a surface is added.
+const SURFACES = ['background', 'card', 'muted', 'popover'] as const
 
 // `font-weight` takes either one number or a `lo hi` range, and matching the
 // range as an optional group gives a value TypeScript types as a string and
@@ -63,7 +83,7 @@ describe('the Riso-Style theme', () => {
     // most of what wears `text-muted-foreground` sits inside a panel (the
     // activity feed, the onboarding and login cards, the map pin card), and
     // a grey tuned to the paper alone lands under AA in all of them.
-    for (const surface of ['background', 'card', 'muted', 'popover']) {
+    for (const surface of SURFACES) {
       expect(
         contrast(cssToken('muted-foreground'), cssToken(surface)),
         `muted-foreground on --${surface}`,
@@ -87,68 +107,139 @@ describe('the Riso-Style theme', () => {
     expect(EVENT_CARD_SURFACE).toMatch(/\bborder\b/)
   })
 
-  it('keeps the verified tick visible as a mark, not just as a colour', () => {
-    // A tick is a graphical object that carries meaning, so WCAG 1.4.11 is
-    // the bar, not the 4.5:1 for text. The colour the frames draw (#3fadd8)
-    // is 2.46:1 on the paper and clears it on nothing — this is the one
-    // token in the theme deliberately darker than what was sampled, and
-    // this is why (VEN-1032).
-    //
-    // Every surface a venue name lands on, not just the paper: the tick
-    // rides the card's header block, the follow rail's panel, and the venue
-    // page heading.
-    const verified = cssToken('verified')
-    for (const surface of ['background', 'card', 'muted', 'popover']) {
+  it('keeps the graphical accents visible as marks, in both modes', () => {
+    // Marks that carry meaning in a colour of their own: the verified tick
+    // (VEN-1032) and the link arrows' red highlight (VEN-1044). Both are
+    // graphical objects, so WCAG 1.4.11's 3:1 is the bar, not the 4.5:1 for
+    // text — held on every surface a venue name or a link lands on. The
+    // frames sample the tick at #3fadd8, 2.46:1 on the paper and clearing
+    // it on nothing, which is why these are the tokens deliberately darker
+    // than what was sampled; the highlight has no sampled value yet (see
+    // its note in styles.css) and is held to the same bar.
+    for (const token of ['verified', 'highlight'] as const) {
+      // Each accent restates a dark value of its own. cssToken falls back
+      // to :root when .dark omits a token, and the light value happens to
+      // clear the dark surfaces too — so without this, deleting the .dark
+      // line would leave every contrast assertion green while dark mode
+      // prints the light-mode colour.
       expect(
-        contrast(verified, cssToken(surface)),
-        `verified on --${surface}`,
-      ).toBeGreaterThanOrEqual(3)
+        cssToken(token, 'dark'),
+        `--${token} needs its own .dark value`,
+      ).not.toBe(cssToken(token, 'light'))
+      // And the bridge into Tailwind: without the @theme entry,
+      // text-verified / text-highlight compile to no CSS at all, and the
+      // mark silently inherits whatever colour cascades to it.
+      expect(stylesSource(), `--color-${token} in @theme`).toContain(
+        `--color-${token}: var(--${token})`,
+      )
+      for (const mode of ['light', 'dark'] as const) {
+        for (const surface of SURFACES) {
+          expect(
+            contrast(cssToken(token, mode), cssToken(surface, mode)),
+            `${token} on --${surface} (${mode})`,
+          ).toBeGreaterThanOrEqual(3)
+        }
+      }
     }
-    // And the check knocked out of the disc — VerifiedTick strokes it in
-    // --background, so a token pair that converged would leave a plain blue
-    // dot with no tick in it.
+    // The check knocked out of the verified disc — VerifiedTick strokes it
+    // in --background, so a token pair that converged would leave a plain
+    // blue dot with no tick in it.
     expect(
-      contrast(cssToken('background'), verified),
+      contrast(cssToken('background'), cssToken('verified')),
       'the check against its own disc',
     ).toBeGreaterThanOrEqual(3)
   })
 
-  it('prints the outbound-link arrows in the second ink, visibly, in both modes', () => {
-    // The frames highlight the ↗ beside an outbound link in red — a second
-    // ink printed next to whatever ink the viewer chose, not a shade of it
-    // (VEN-1044). An absolute hex for the same reason as --verified: an
-    // accent mixed from --foreground would follow a chosen ink, and a teal
-    // arrow on a teal link was exactly the defect this token fixes. The
-    // arrow is a graphical object carrying meaning, so WCAG 1.4.11's 3:1 is
-    // the bar, on every surface the links land on.
-    for (const mode of ['light', 'dark'] as const) {
-      const highlight = cssToken('highlight', mode)
-      for (const surface of ['background', 'card', 'muted', 'popover']) {
-        expect(
-          contrast(highlight, cssToken(surface, mode)),
-          `highlight on --${surface} (${mode})`,
-        ).toBeGreaterThanOrEqual(3)
-      }
+  it('sends every link arrow through the highlight, not the ink', () => {
+    // Two arrow marks, one rule: the ↗ icon inside the shared outbound-link
+    // anchor and the lineup's ↘ glyph both print in the second ink. Left to
+    // currentColor they inherit the link's own colour — the viewer's ink —
+    // and VEN-1044 was exactly that, a teal arrow riding a teal link.
+    //
+    // Found through the parser, not a text grep: the constant's name also
+    // appears in import lines and comments, which a grep accepts as usage
+    // (the trap #/test/source-scan exists for). The credit glyph beside
+    // "Event listed by" is excluded by shape rather than by file name — it
+    // sits in a <Link> with its own muted class, not EXTERNAL_LINK_CLASS.
+    const KNOWN = new Map([
+      ['EXTERNAL_LINK_CLASS', EXTERNAL_LINK_CLASS],
+      ['EXTERNAL_LINK_GLYPH_CLASS', EXTERNAL_LINK_GLYPH_CLASS],
+      ['EXTERNAL_LINK_ICON_CLASS', EXTERNAL_LINK_ICON_CLASS],
+    ])
+    const HIGHLIGHTED = /(?:^|\s)text-highlight(?:\s|$)/
+    const inHighlight = (source: ts.SourceFile, element?: Element) => {
+      const className = element && classNameOf(element)
+      return (
+        !!className &&
+        resolvedClasses(source, className, KNOWN).some((value) =>
+          HIGHLIGHTED.test(value),
+        )
+      )
     }
-  })
+    const inkArrows = (source: ts.SourceFile, where: string) => {
+      let arrows = 0
+      const offenders: string[] = []
+      eachNode(source, (node) => {
+        if (
+          (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+          node.tagName.getText() === 'ExternalLink' &&
+          enclosingElements(node).some((element) => {
+            const className = classNameOf(element)
+            return (
+              !!className &&
+              resolvedClasses(source, className, KNOWN).includes(
+                EXTERNAL_LINK_CLASS,
+              )
+            )
+          })
+        ) {
+          arrows++
+          if (!inHighlight(source, node)) offenders.push(`${where}: ↗`)
+        }
+        if (ts.isJsxText(node) && node.text.trim() === '↘') {
+          arrows++
+          if (!inHighlight(source, owningElement(node)))
+            offenders.push(`${where}: ↘`)
+        }
+      })
+      return { arrows, offenders }
+    }
+    // The guard proves it can see both failures before it clears the app:
+    // an ink ↗ inside the shared anchor, and a bare ↘.
+    expect(
+      inkArrows(
+        parseText(
+          '<a className={EXTERNAL_LINK_CLASS}><ExternalLink className="size-4 shrink-0" /></a>',
+        ),
+        'fixture',
+      ).offenders,
+    ).toEqual(['fixture: ↗'])
+    expect(
+      inkArrows(parseText('<span aria-hidden>↘</span>'), 'fixture').offenders,
+    ).toEqual(['fixture: ↘'])
+    // And that the credit glyph's shape — same icon, muted row, no
+    // EXTERNAL_LINK_CLASS — is not its business.
+    expect(
+      inkArrows(
+        parseText(
+          '<Link className="text-sm text-muted-foreground"><ExternalLink className={EXTERNAL_LINK_GLYPH_CLASS} /></Link>',
+        ),
+        'fixture',
+      ),
+    ).toEqual({ arrows: 0, offenders: [] })
 
-  it('sends the outbound-link arrows through the highlight, not the ink', () => {
-    // Inside EXTERNAL_LINK_CLASS the icon inherits the link's own
-    // text-foreground/85 via currentColor, which is the viewer's ink. The
-    // colour has to be stated on the icon itself, from the one constant,
-    // or whichever copy drifts goes back to printing in the ink.
-    expect(EXTERNAL_LINK_ICON_CLASS).toContain('text-highlight')
-    // Both routes that draw the ↗ take it from that constant. The credit
-    // glyph beside "Event listed by" is deliberately not held to this: the
-    // frame draws it in the row's muted grey, and only the outbound arrows
-    // in the red.
-    for (const file of [
-      'routes/events.$did.$rkey.tsx',
-      'routes/venues.$did.tsx',
-    ]) {
-      const source = readFileSync(resolve(__dirname, '..', file), 'utf8')
-      expect(source, file).toContain('EXTERNAL_LINK_ICON_CLASS')
+    let arrows = 0
+    const offenders: string[] = []
+    for (const file of sourceFiles()) {
+      const found = inkArrows(parse(file), relative(SRC, file))
+      arrows += found.arrows
+      offenders.push(...found.offenders)
     }
+    expect(offenders).toEqual([])
+    // If the arrows moved into a shape this walk cannot see, the guard has
+    // stopped checking anything — the event page alone draws two ↗s and the
+    // lineup's two ↘ spans.
+    expect(arrows).toBeGreaterThanOrEqual(4)
   })
 
   it('prints every tag chip legibly, in both directions', () => {
@@ -289,7 +380,7 @@ describe('the riso grain', () => {
     for (const mode of ['light', 'dark'] as const) {
       const printed = (token: string) =>
         composite(ink(mode), veil, cssToken(token, mode))
-      for (const surface of ['background', 'card', 'muted', 'popover']) {
+      for (const surface of SURFACES) {
         expect(
           contrast(printed('muted-foreground'), printed(surface)),
           `${mode} muted-foreground on --${surface}, as rendered`,
@@ -385,7 +476,7 @@ describe('the theme greys', () => {
       0.8,
     )
     expect(luminance(cssToken('background', 'dark'))).toBeLessThan(0.05)
-    for (const surface of ['background', 'card', 'muted', 'popover']) {
+    for (const surface of SURFACES) {
       expect(
         contrast(
           cssToken('muted-foreground', 'dark'),

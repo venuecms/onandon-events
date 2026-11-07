@@ -167,9 +167,47 @@ describe('the Riso-Style theme', () => {
 
 // VEN-1038. Two halves of one complaint: there was no grain anywhere on the
 // site, and the greys did not follow the ink.
+/**
+ * The `riso-grain` opacities components lay over a *theme surface*, as
+ * fractions — a second pass of the tile under the text on that surface.
+ *
+ * The cover pass in event-card.tsx is deliberately not among them: it prints
+ * over a photograph, where no token pair is being asserted and the legibility
+ * wash does the work instead. The two that are left both sit at `inset-0
+ * -z-10` behind a panel's own content, which is what the match keys on.
+ */
+const PANEL_GRAIN: number[] = [
+  'components/event-card',
+  'components/activity-feed',
+]
+  .map((module) =>
+    readFileSync(resolve(__dirname, '..', `${module}.tsx`), 'utf8'),
+  )
+  .flatMap((source) => [...source.matchAll(/className=["'`]([^"'`]*)["'`]/g)])
+  .map((match) => match[1])
+  .filter((classes) => /\briso-grain\b/.test(classes) && /-z-10/.test(classes))
+  .map((classes) => {
+    const opacity = classes.match(/\bopacity-(\d+)\b/)?.[1]
+    if (!opacity)
+      throw new Error(`a panel grain layer has no opacity: ${classes}`)
+    return Number(opacity) / 100
+  })
+
 describe('the riso grain', () => {
   const tile = grainAmplitude(grainMask())
   const PAGE = ruleOpacity('body::before')
+
+  it('finds both of the panel grain layers it has to account for', () => {
+    // The list above is built by matching source text, so it fails open: a
+    // refactor that moves one of these layers onto `cn(...)` or renames the
+    // utility would silently shorten it and quietly loosen the AA guard that
+    // consumes it, with nothing red.
+    expect(PANEL_GRAIN, 'panel riso-grain layers').toHaveLength(2)
+    for (const opacity of PANEL_GRAIN) {
+      expect(opacity).toBeGreaterThan(0)
+      expect(opacity).toBeLessThan(1)
+    }
+  })
 
   // How far one layer of grain moves a pixel of paper, in 0-255 levels. The
   // paper and the ink are the two ends the speckle swings between, so the
@@ -334,10 +372,10 @@ describe('the riso grain', () => {
     //
     // This is the test that makes the grain's opacity an accessibility
     // decision rather than a visual one: turn body::before up far enough and
-    // this fails. Measured by doing exactly that, it trips a little above
-    // 0.42, where the veil ceiling in the test above trips at about 0.42 —
-    // so the two bind together rather than this one being the only guard,
-    // and the shipped 0.22 sits at roughly half of either.
+    // this fails. Measured by doing exactly that, it trips between 0.34 and
+    // 0.36, where the veil ceiling in the test above does not trip until
+    // about 0.42 — so this is the binding constraint, and the shipped 0.22
+    // sits at roughly 60% of it.
     //
     // Measured over a stroke and not over the page, which matters now that
     // the tile is a binary dither rather than a near-uniform wash (VEN-1043).
@@ -349,7 +387,27 @@ describe('the riso grain', () => {
     // text at this type size is about that wide, and 3px windows run from
     // 0.12 at the median to 0.29 here against the tile's 0.13 mean, so this
     // is roughly 0.12 of contrast stricter than the mean would report.
-    const veil = grainStrokeVeil(grainTile(grainMask()), 3, 0.95) * PAGE
+    //
+    // A panel takes two passes and the page one. The coverless card and the
+    // activity panel each print their own `riso-grain` under their text, so
+    // text there reads through both that layer and body::before — which the
+    // page's opacity alone understates by about 0.19 of contrast.
+    //
+    // The panel opacities are read off the components rather than restated
+    // here, because the whole failure mode is the two drifting: they were
+    // retuned in the same commit that retuned body::before, and a guard
+    // holding a copy of the old pair would not have noticed.
+    // The heaviest of the panel layers and not all of them: they are
+    // alternatives, one per kind of panel, not a stack.
+    const tilePixels = grainTile(grainMask())
+    const page = grainStrokeVeil(tilePixels, [PAGE], 3, 0.95)
+    const panel = grainStrokeVeil(
+      tilePixels,
+      [PAGE, Math.max(...PANEL_GRAIN)],
+      3,
+      0.95,
+    )
+
     // The colour the veil is actually printed in, which since VEN-1043 is
     // --ink-default and not whatever the viewer picked. That makes this the
     // worst case rather than an approximation of it: a chosen ink is held to
@@ -357,9 +415,12 @@ describe('the riso grain', () => {
     // lays down a heavier veil than the default one does.
     const ink = (mode: 'light' | 'dark') => cssToken('ink-default', mode)
     for (const mode of ['light', 'dark'] as const) {
-      const printed = (token: string) =>
-        composite(ink(mode), veil, cssToken(token, mode))
       for (const surface of ['background', 'card', 'muted', 'popover']) {
+        // --background is the page itself; the rest are panels, and a panel
+        // is where the second pass lands.
+        const veil = surface === 'background' ? page : panel
+        const printed = (token: string) =>
+          composite(ink(mode), veil, cssToken(token, mode))
         expect(
           contrast(printed('muted-foreground'), printed(surface)),
           `${mode} muted-foreground on --${surface}, as rendered`,

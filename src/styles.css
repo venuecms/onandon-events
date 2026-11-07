@@ -483,12 +483,12 @@ body {
    It is still the one number here that trades against legibility, and it is
    the tile that bought the room rather than the trade going away: the veil
    thins the paper under every line of text, and --muted-foreground on a card
-   is the tightest pair in the theme. Measured by raising this against the
-   assertions in theme.test.ts, the veil ceiling trips at about 0.42 and the
-   veiled-AA check just above it — so 0.22 now sits at roughly half the
-   ceiling, where 0.3 against the old tile sat much closer to it. Anything
-   that puts the speckle back up belongs in the opacity, not in the tile's
-   mean. */
+   is the tightest pair in the theme — a card prints this layer *and* its own,
+   so text there reads through two passes. Measured by raising this against
+   the assertions in theme.test.ts, the veiled-AA check trips between 0.34 and
+   0.36 and the veil ceiling not until about 0.42, so AA is the binding one
+   and 0.22 sits at roughly 60% of it. Anything that wants more speckle
+   belongs in this number, not in the tile's mean. */
 body::before {
   content: '';
   position: fixed;

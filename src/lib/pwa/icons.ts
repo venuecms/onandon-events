@@ -16,7 +16,7 @@
 /** The app surface the icon is a tile of; `--background` in styles.css. */
 export const ICON_BACKGROUND = '#fafafa'
 
-/** The ink the rings are drawn in; `--foreground` in styles.css. */
+/** The ink the rings are drawn in; `--ink-default` in styles.css. */
 export const ICON_FOREGROUND = '#1c1c17'
 
 /**

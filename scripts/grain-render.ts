@@ -92,15 +92,25 @@ export function grainTile(svg: string): GrainTile {
 }
 
 /**
- * The heaviest veil a stroke of text of a given width actually sits under.
+ * The heaviest veil a stroke of text of a given width actually sits under,
+ * with one entry in `opacities` per layer of grain printed over it.
  *
  * Mean alpha is the right measure for how far the grain dims a whole page and
  * the wrong one for whether a letter stays legible under it. Since VEN-1043
  * the tile is a binary dither — 75% bare paper, 5% solid ink — so the mean is
  * a number almost no pixel carries, and a per-pixel worst case is 100% ink,
  * which no reader perceives either. What a glyph is read by is the luminance
- * averaged over its stroke, so that is what this measures: every
- * `stroke`x`stroke` window of the tile, at the given quantile.
+ * averaged over its stroke, so that is what this measures: the `stroke`-wide
+ * window average of the stacked veil, at the given quantile.
+ *
+ * The stacking is per pixel and *then* averaged, which is the order that
+ * matters once there is more than one layer. Compositing two layers' p95s
+ * would be a worst case neither of them meets at the same place, and comes
+ * out around a fifth of a contrast point pessimistic here. Each layer reads
+ * the same tile at a different offset, because that is what it is on the
+ * page: one layer is fixed to the viewport and the other to a panel, so they
+ * land on unrelated parts of the same repeat. The offsets are fixed rather
+ * than random so the measurement is reproducible.
  *
  * Wraps at both edges, because the tile repeats. `stroke` is in tile pixels,
  * which are CSS pixels while mask-size matches the tile's own dimensions —
@@ -108,19 +118,37 @@ export function grainTile(svg: string): GrainTile {
  */
 export function grainStrokeVeil(
   { pixels, width, height }: GrainTile,
+  opacities: number[],
   stroke: number,
   quantile: number,
 ): number {
   const alpha = (x: number, y: number): number =>
-    pixels[(((y + height) % height) * width + ((x + width) % width)) * 4 + 3] /
-    255
+    pixels[
+      (((y % height) + height) % height) * width * 4 +
+        (((x % width) + width) % width) * 4 +
+        3
+    ] / 255
+
+  // Per pixel: the ink left after every layer has printed over the last.
+  const stacked = new Float64Array(width * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let clear = 1
+      opacities.forEach((opacity, layer) => {
+        clear *= 1 - alpha(x + layer * 61, y + layer * 37) * opacity
+      })
+      stacked[y * width + x] = 1 - clear
+    }
+  }
 
   const windows = new Float64Array(width * height)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       let total = 0
       for (let j = 0; j < stroke; j++) {
-        for (let i = 0; i < stroke; i++) total += alpha(x + i, y + j)
+        for (let i = 0; i < stroke; i++) {
+          total += stacked[((y + j) % height) * width + ((x + i) % width)]
+        }
       }
       windows[y * width + x] = total / (stroke * stroke)
     }

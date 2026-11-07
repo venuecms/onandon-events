@@ -287,13 +287,15 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // way addressLines trims the names it returns, so a whitespace-only sidecar
 // value cannot print as a blank place.
 //
-// The fallback borrows the map off a *sole* unnamed line — a record whose
-// one location is a street with no venue name on it, where the sidecar
-// supplies the name that address belongs to. That is the same inference
-// addressLines makes when it lends a loose coordinate to the only line
-// there is, and it refuses on the same ground: with two unnamed lines
-// nothing says which of them the sidecar's venue is, and a confident link
-// to the wrong building is worse than a name with none.
+// The fallback never carries a map, not even when the record has exactly one
+// unnamed address line to lend one. addressLines makes that sole-line
+// inference for a loose *coordinate*, which is a second half of the same
+// entry; this name is not. It is the publisher's venue — the site that
+// listed the event, which is a promoter as often as a building, and which
+// this whole issue exists to stop presenting as the place. Linking "FRIM" to
+// a street the record names would claim FRIM is that address, from a page
+// that has nothing saying so, and would put the organiser back on the
+// heading line as a location.
 export function headingPlace(
   lines: AddressLine[],
   fallbackName: string | null | undefined,
@@ -302,8 +304,7 @@ export function headingPlace(
     if (line.name) return { name: line.name, map: line.map }
   }
   const fallback = fallbackName?.trim()
-  if (!fallback) return null
-  return { name: fallback, map: lines.length === 1 ? lines[0].map : null }
+  return fallback ? { name: fallback, map: null } : null
 }
 
 // Step 1: the entries that have something to show, and the coordinates that

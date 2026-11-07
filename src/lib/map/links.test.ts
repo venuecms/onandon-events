@@ -596,31 +596,25 @@ describe('the heading line’s place', () => {
     })
   })
 
-  // One location, a street with no venue name on it, and a sidecar that
-  // supplies the name that address belongs to — so the heading can link it.
-  // The same inference addressLines makes lending a loose coordinate to the
-  // only line there is.
-  it('lends the fallback the map of a record’s one unnamed place', () => {
-    const lines = addressLines([
-      { street: 'Rungestrasse 20', locality: 'Berlin' },
-    ])
-    expect(headingPlace(lines, 'c-base')).toEqual({
-      name: 'c-base',
-      map: { label: 'Rungestrasse 20, Berlin' },
-    })
-  })
-
-  // Two unnamed places: nothing says which of them the sidecar's venue is,
-  // and a confident link to the wrong building is worse than no link.
-  it('refuses to guess which of two unnamed places the venue is', () => {
-    const lines = addressLines([
-      { street: 'Rungestrasse 20', locality: 'Berlin' },
-      { street: 'Torkel Knutssonsgatan 2', locality: 'Stockholm' },
-    ])
-    expect(headingPlace(lines, 'c-base')).toEqual({
-      name: 'c-base',
-      map: null,
-    })
+  // Not even when the record has exactly one unnamed address to lend one.
+  // The fallback is the *publisher's* venue — the site that listed the
+  // event, a promoter as often as a building — so linking it to a street
+  // the record names would claim it is that address, and would put the
+  // organiser back on the heading line as a location, which is the whole
+  // thing this issue removes.
+  it('never links the fallback, even to a record’s one unnamed place', () => {
+    for (const locations of [
+      [{ street: 'Rungestrasse 20', locality: 'Berlin' }],
+      [
+        { street: 'Rungestrasse 20', locality: 'Berlin' },
+        { street: 'Torkel Knutssonsgatan 2', locality: 'Stockholm' },
+      ],
+    ]) {
+      expect(headingPlace(addressLines(locations), 'FRIM')).toEqual({
+        name: 'FRIM',
+        map: null,
+      })
+    }
   })
 
   // Record order, not map-first: the block below leads with the place the

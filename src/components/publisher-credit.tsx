@@ -1,6 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
-import { MUTED_LINK_CLASS, NAME_LINK_CLASS } from '#/lib/display'
+import {
+  EXTERNAL_LINK_GLYPH_CLASS,
+  MUTED_LINK_CLASS,
+  NAME_LINK_CLASS,
+} from '#/lib/display'
 import { isDid } from '#/lib/url'
 import { cn } from '#/lib/utils'
 import type { EventVenueLine } from '#/lib/venues/profile'
@@ -13,10 +17,12 @@ import type { EventVenueLine } from '#/lib/venues/profile'
 // atproto account of its own publishes through the shared venuecms.com
 // identity, so this read "Event listed by VenueCMS" and the site that
 // actually listed the event was named nowhere on the page. Both names now,
-// in the app's site-via-account phrasing — and this is the one place the
-// publisher's venue is named at all, now that the heading line answers
-// "where" instead (see headingPlace), so the sentence renders on *either*
-// name rather than only on a resolved account.
+// in the app's site-via-account phrasing — and with the heading line now
+// answering "where" instead (see headingPlace), this is where the publisher
+// is named for any record that locates itself, which is nearly all of them.
+// So the sentence renders on *either* name rather than only on a resolved
+// account: gated on the account alone, a repo the appview cannot label would
+// leave "FRIM" off the page entirely.
 //
 // Only the account is a link, and that is the VEN-844 rule rather than a
 // layout choice: /venues/$did is the *publishing repo's* page, titled after
@@ -65,7 +71,10 @@ export function PublisherCredit({
         // outbound arrows get (VEN-1044). Nudged off the baseline so it sits
         // with the x-height of the words beside it instead of on their feet.
         <ExternalLink
-          className="mr-1.5 inline size-4 align-[-0.1875em]"
+          className={cn(
+            EXTERNAL_LINK_GLYPH_CLASS,
+            'mr-1.5 inline align-[-0.1875em]',
+          )}
           aria-hidden
         />
       ) : null}

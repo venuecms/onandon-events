@@ -491,6 +491,15 @@ export type EventCover = {
   height?: number
 }
 
+// The flattest cover worth capping a description to, as height ÷ width.
+// A 6:1 letterbox is already only ~110px of prose in the narrow column at
+// the breakpoint itself — about four lines. Anything flatter is a strip,
+// and a record's aspectRatio is unbounded input (toDimension takes it at
+// its word), so this is also what keeps a declared 2000×10 from capping
+// the description to nothing at all. The old measured clamp had the same
+// floor in the other units: never fewer than one line.
+const FLATTEST_CAPPING_COVER = 1 / 6
+
 /**
  * Whether a cover can carry the event description's cap (VEN-1046).
  *
@@ -506,10 +515,12 @@ export type EventCover = {
  * image carries dimensions only when it declared an aspectRatio (toImage),
  * and the artist-image fallbacks behind it never do. Uncapped, the prose
  * runs the full height it needs — this page's behaviour before VEN-1037,
- * not a broken one.
+ * not a broken one, which is why a cover this refuses costs the reader
+ * nothing.
  */
 export function coverCanCap(cover: EventCover | undefined): boolean {
-  return Boolean(cover && cover.width && cover.height)
+  if (!cover?.width || !cover.height) return false
+  return cover.height / cover.width >= FLATTEST_CAPPING_COVER
 }
 
 // venuecms extras sidecars store artist images as site-relative media paths

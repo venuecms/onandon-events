@@ -702,6 +702,18 @@ describe('coverCanCap', () => {
     expect(coverCanCap({ url, alt: '', width: 0, height: 800 })).toBe(false)
   })
 
+  it('refuses a letterbox too flat to leave the prose any room', () => {
+    // A record's aspectRatio is unbounded input, and the cap is the row's
+    // height: a declared 2000x10 would cap the description to a strip of
+    // nothing. 3:1 and 6:1 are covers; flatter than that is not.
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 400 })).toBe(true)
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 200 })).toBe(true)
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 150 })).toBe(false)
+    expect(coverCanCap({ url, alt: '', width: 2000, height: 10 })).toBe(false)
+    // Taller than wide is never in question.
+    expect(coverCanCap({ url, alt: '', width: 800, height: 1200 })).toBe(true)
+  })
+
   it('refuses the absence of a cover, which is how the chain runs out', () => {
     // eventCoverCandidates returns [] for an event with no image and no
     // artist art, and `covers.at(i)` runs off the end once every candidate

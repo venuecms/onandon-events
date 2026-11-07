@@ -303,67 +303,53 @@ describe('the landing feed grid', () => {
 })
 
 describe('eventDetailCells', () => {
-  // The body grid's placement rule (VEN-1046). While the cap is on, the
-  // cover and the description share the first row — the cover alone in
-  // flow there, which is the whole of the cap — and the facts drop to the
-  // second. The cases below are about what happens when the cap comes off.
-  const full = { capped: true, cover: true, description: true, facts: true }
+  // The body grid has two shapes (VEN-1046): the plain two-column body,
+  // and the capped split where each column opens out onto two rows.
 
-  it('splits the cover from the facts while the cap is on', () => {
-    const cells = eventDetailCells(full)
-    // `contents`, so the two become grid items of their own.
+  it('opens both columns onto rows while the cap is on', () => {
+    const cells = eventDetailCells(true)
+    // `contents`, so the blocks inside become grid items of their own.
     expect(cells.media).toBe('contents')
+    expect(cells.narrow).toBe('contents')
+    // The cover and the description share the first row — the cover alone
+    // in flow there, which is the whole of the cap — and the facts and the
+    // lineup take the second.
     expect(cells.cover).toBe('lg:col-start-2 lg:row-start-1')
-    expect(cells.facts).toBe('lg:col-start-2 lg:row-start-2')
-    // Opposite the cover on the first row, stretched to it and positioned:
-    // the cell has to fill the row the cover sized, and the prose inside is
-    // laid out against it (EventDescription).
     expect(cells.prose).toContain('lg:col-start-1')
     expect(cells.prose).toContain('lg:row-start-1')
+    expect(cells.facts).toBe('lg:col-start-2 lg:row-start-2')
+    expect(cells.aside).toBe('lg:col-start-1 lg:row-start-2')
+    // Stretched to the row the cover sized, and positioned, so the prose
+    // inside can be laid out against it (EventDescription).
     expect(cells.prose).toContain('lg:self-stretch')
     expect(cells.prose).toContain('lg:relative')
     expect(EVENT_DETAIL_COLUMNS).toContain('items-start')
   })
 
-  it('folds the cover and the facts back into one cell when the cap comes off', () => {
-    // Expanded, or a cover that reserves no height: the description now
-    // runs its full height and grows the first row, so facts pinned to the
-    // second would be pushed to the foot of a column left blank from the
-    // image's bottom edge down.
-    for (const body of [
-      { ...full, capped: false },
-      { ...full, capped: false, cover: false },
-    ]) {
-      const cells = eventDetailCells(body)
-      expect(cells.media).toBe(
-        'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
-      )
-      // Nothing of their own to place — the cell above holds them.
-      expect(cells.cover).toBe('')
-      expect(cells.facts).toBe('')
-      // And the prose takes the narrow half of that same first row, in
-      // flow, so it is free to grow it.
-      expect(cells.prose).toBe('lg:col-start-1 lg:row-start-1')
-    }
-  })
-
-  it('keeps the lineup under the description', () => {
-    expect(eventDetailCells(full).aside).toBe('lg:col-start-1 lg:row-start-2')
-    expect(eventDetailCells({ ...full, capped: false }).aside).toBe(
-      'lg:col-start-1 lg:row-start-2',
+  it('folds each column back into one stacked cell when the cap is off', () => {
+    // Expanded, no description, or a cover that reserves no height: the
+    // prose now runs its full height and grows the first row, so anything
+    // still pinned to the second would be pushed down the page to clear
+    // it — the facts stranded below a blank column, the lineup below a
+    // short description. Every block sits directly under its own
+    // predecessor instead.
+    const cells = eventDetailCells(false)
+    expect(cells.media).toBe(
+      'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
     )
+    expect(cells.narrow).toBe(
+      'flex flex-col gap-6 lg:col-start-1 lg:row-start-1',
+    )
+    // Nothing of their own to place — the two cells above hold them.
+    for (const cell of [cells.cover, cells.facts, cells.prose, cells.aside]) {
+      expect(cell).toBe('')
+    }
   })
 
-  it('starts the lineup at the top when there is no description above it', () => {
-    // The cover and the facts are the wide column's business, so with no
-    // prose the narrow column's first row is empty — left on the second
-    // row the lineup would begin at the cover's bottom edge under half a
-    // page of nothing, where auto-placement used to put it at the top.
-    for (const body of [
-      { capped: false, cover: true, description: false, facts: true },
-      { capped: false, cover: false, description: false, facts: false },
-    ]) {
-      expect(eventDetailCells(body).aside).toBe('lg:col-start-1 lg:row-start-1')
-    }
+  it('never leaves a block on a row its column has folded away', () => {
+    // The failure both shapes exist to avoid: a cell addressing the second
+    // row while its column is a single stacked cell on the first.
+    const cells = eventDetailCells(false)
+    expect(Object.values(cells).join(' ')).not.toContain('lg:row-start-2')
   })
 })

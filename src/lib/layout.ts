@@ -141,72 +141,64 @@ export const EVENT_DETAIL_COLUMNS =
 export const EVENT_DETAIL_PROSE_CELL =
   'lg:relative lg:col-start-1 lg:row-start-1 lg:self-stretch'
 
-/** What an event's body has to place, and whether the cap is on. */
-export type EventDetailBody = {
-  // The cap is live: there is prose to cap, a cover that reserves its own
-  // height to cap it to (coverCanCap), and a reader who has not pressed
-  // Read more. Implies `cover` and `description`.
-  capped: boolean
-  cover: boolean
-  // Prose that will actually render — whitespace-only descriptions draw no
-  // container, and a cell held open for one is the empty track this rule
-  // exists to avoid.
-  description: boolean
-  facts: boolean
-}
-
-/** Where each block sits on EVENT_DETAIL_COLUMNS, from lg up. */
+/**
+ * Where each block of the body sits on EVENT_DETAIL_COLUMNS, from lg up:
+ * a wrapper per column and a cell per block inside it.
+ */
 export type EventDetailCells = {
-  // The cover and the facts under it. `contents` while the cap is on, so
-  // the two become grid items in their own right; a cell of their own
-  // otherwise.
+  /** The wide column: the cover with the facts under it. */
   media: string
   cover: string
   facts: string
+  /** The narrow column: the description with the lineup under it. */
+  narrow: string
   prose: string
   aside: string
 }
 
 /**
- * The body grid's placement rule in one place (VEN-1046), because it is a
- * rule rather than five constants: where a block goes depends on whether
- * the description is being capped.
+ * The body grid has two shapes, and this is which one (VEN-1046).
  *
- * While it is, the cover and the description share the first row and the
- * facts drop to the second. That split is the cap: the cover is the only
- * block in flow on the first row, so it alone sizes it, and the prose cell
- * stretches to whatever it came to.
+ * Uncapped it is the plain two-column body this page has always had: each
+ * column one cell, stacking its own blocks, every block directly under the
+ * one above it.
  *
- * The moment the cap comes off — no cover, a cover that reserves no height,
- * or a reader who pressed Read more — the split has to go with it. The
- * description then runs its full height and grows that first row, and the
- * facts, pinned to the second, would be pushed to the foot of a column
- * that is otherwise blank from the image's bottom edge down. So the two
- * fold back into the single stacked cell they were before this grid had
- * rows at all, which keeps the facts under the cover at any length of
- * prose. `contents` rather than two structures, so toggling the cap never
- * unmounts the hero and re-fetches it.
+ * Capped, both columns open out — `contents`, so their blocks become grid
+ * items in their own right — and the four land on two rows: the cover and
+ * the description on the first, the facts and the lineup on the second.
+ * That split *is* the cap. The cover is the only block in flow on the first
+ * row, so it alone sizes it, and the prose cell stretches to whatever it
+ * came to (EVENT_DETAIL_PROSE_CELL).
  *
- * The lineup trails the description down the narrow column — but only
- * where there is a description above it to trail. The cover and the facts
- * are the wide column's business, so with no prose the narrow column's
- * first row is empty and the lineup starts at the cover's bottom edge
- * under a blank half-page; it belongs at the top of that column, which is
- * where auto-placement put it before this grid had rows.
+ * It has to be the whole body that changes shape, not the prose alone. With
+ * the cap off the description runs its full height and grows that first
+ * row; anything still pinned to the second — the facts, the lineup — would
+ * be pushed down the page to clear it, stranded below a column that is
+ * blank from the image's bottom edge down. Folding the columns back up
+ * keeps every block under its own predecessor at any length of prose.
+ *
+ * `contents` on a wrapper that is always rendered, rather than two
+ * structures chosen between, so that pressing Read more re-shapes the body
+ * without unmounting the hero and re-fetching it.
  */
-export function eventDetailCells(body: EventDetailBody): EventDetailCells {
+export function eventDetailCells(capped: boolean): EventDetailCells {
+  if (!capped) {
+    return {
+      media: 'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
+      cover: '',
+      facts: '',
+      narrow: 'flex flex-col gap-6 lg:col-start-1 lg:row-start-1',
+      prose: '',
+      aside: '',
+    }
+  }
   return {
-    media: body.capped
-      ? 'contents'
-      : 'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
-    cover: body.capped ? 'lg:col-start-2 lg:row-start-1' : '',
-    facts: body.capped ? 'lg:col-start-2 lg:row-start-2' : '',
-    prose: body.capped
-      ? EVENT_DETAIL_PROSE_CELL
-      : 'lg:col-start-1 lg:row-start-1',
-    aside: body.description
-      ? 'lg:col-start-1 lg:row-start-2'
-      : 'lg:col-start-1 lg:row-start-1',
+    media: 'contents',
+    cover: 'lg:col-start-2 lg:row-start-1',
+    facts: 'lg:col-start-2 lg:row-start-2',
+    narrow: 'contents',
+    prose: EVENT_DETAIL_PROSE_CELL,
+    aside: 'lg:col-start-1 lg:row-start-2',
   }
 }
 

@@ -159,14 +159,8 @@ function EventDetail() {
   // lineup at the cover's bottom edge.
   const capped = description !== null && coverCanCap(cover) && !body.expanded
   const hasFacts = Boolean(lines.length || startClock || endTime)
-  // Where each block lands — a rule rather than five constants, because
-  // what goes where depends on whether that cap is on (eventDetailCells).
-  const cells = eventDetailCells({
-    capped,
-    cover: Boolean(cover),
-    description: description !== null,
-    facts: hasFacts,
-  })
+  // Which of the body's two shapes to lay out in — see eventDetailCells.
+  const cells = eventDetailCells(capped)
 
   return (
     <article className="flex w-full flex-col gap-10 py-4">
@@ -396,32 +390,36 @@ function EventDetail() {
           ) : null}
         </div>
 
-        {/* Capped to the cover beside it, with a Read more on the image's
+        {/* The narrow column: the description, then the lineup. `contents`
+            under the cap, so the two take rows of their own opposite the
+            cover and the facts. */}
+        <div className={cells.narrow}>
+          {/* Capped to the cover beside it, with a Read more on the image's
             bottom edge that expands it (VEN-1037, VEN-1046). The cell and
             the component share that mechanism between them — the cell
             stretches to the row the cover sizes, the prose inside it is
             what gets clipped; see EVENT_DETAIL_PROSE_CELL. The expanded
             state is the route's (see `body` above), because taking the cap
             off relays the whole body out. */}
-        {description !== null ? (
-          <div className={cells.prose}>
-            <EventDescription
-              key={event.uri}
-              source={description}
-              facets={event.descriptionFacets}
-              clipped={capped}
-              onExpand={() => setBody((b) => ({ ...b, expanded: true }))}
-            />
-          </div>
-        ) : null}
+          {description !== null ? (
+            <div className={cells.prose}>
+              <EventDescription
+                key={event.uri}
+                source={description}
+                facets={event.descriptionFacets}
+                clipped={capped}
+                onExpand={() => setBody((b) => ({ ...b, expanded: true }))}
+              />
+            </div>
+          ) : null}
 
-        {/* The lineup, the tags and the record's own links — the second
-            row's narrow cell. Dropped entirely when the record carries none
-            of the three, so an empty cell cannot open a second row with the
-            grid's row gap above it. */}
-        {artists.length || event.tags.length || event.uris.length ? (
-          <div className={cn('flex flex-col gap-6', cells.aside)}>
-            {/* The lineup as links, not chips, per the frame — and the tags
+          {/* The lineup, the tags and the record's own links. Dropped
+            entirely when the record carries none of the three, so under the
+            cap an empty cell cannot open the second row with the grid's row
+            gap above it. */}
+          {artists.length || event.tags.length || event.uris.length ? (
+            <div className={cn('flex flex-col gap-6', cells.aside)}>
+              {/* The lineup as links, not chips, per the frame — and the tags
               right below the artists (VEN-1037). Artist names are free-form
               and these are flex items, so they wrap.
 
@@ -429,76 +427,77 @@ function EventDetail() {
               (VEN-1044): the first pass coloured both with venueAccentClass,
               and a name that hashed to the teal accent read as a stray
               colour where the frame shows an ink name with a red arrow. */}
-            {artists.length ? (
-              <section
-                aria-label="Lineup"
-                className="flex flex-wrap gap-x-4 gap-y-1.5"
-              >
-                {artists.map((a) => {
-                  const href = safeHref(a.url)
-                  const chip =
-                    'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
-                  return href ? (
-                    <a
-                      key={`${a.name}-${a.order}`}
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={cn(
-                        chip,
-                        'underline-offset-4 transition hover:underline',
-                      )}
-                    >
-                      <AnnotationArrow />
-                      {a.name}
-                    </a>
-                  ) : (
-                    <span key={`${a.name}-${a.order}`} className={chip}>
-                      <AnnotationArrow />
-                      {a.name}
-                    </span>
-                  )
-                })}
-              </section>
-            ) : null}
-            {event.tags.length ? (
-              <div className="flex flex-wrap gap-1">
-                {event.tags.map((t) => (
-                  <TagChipLink key={t} tag={t} />
-                ))}
-              </div>
-            ) : null}
-            {event.uris.length ? (
-              <div className="flex flex-col gap-1.5">
-                {event.uris.map((u) => {
-                  const href = safeHref(u.uri)
-                  return href ? (
-                    <a
-                      key={u.uri}
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={EXTERNAL_LINK_CLASS}
-                    >
-                      <ExternalLink
-                        className={EXTERNAL_LINK_ICON_CLASS}
-                        aria-hidden
-                      />
-                      {u.name ?? u.uri}
-                    </a>
-                  ) : (
-                    <span
-                      key={u.uri}
-                      className="inline-flex items-center gap-2 wrap-anywhere text-sm text-muted-foreground"
-                    >
-                      {u.name ?? u.uri}
-                    </span>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+              {artists.length ? (
+                <section
+                  aria-label="Lineup"
+                  className="flex flex-wrap gap-x-4 gap-y-1.5"
+                >
+                  {artists.map((a) => {
+                    const href = safeHref(a.url)
+                    const chip =
+                      'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
+                    return href ? (
+                      <a
+                        key={`${a.name}-${a.order}`}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={cn(
+                          chip,
+                          'underline-offset-4 transition hover:underline',
+                        )}
+                      >
+                        <AnnotationArrow />
+                        {a.name}
+                      </a>
+                    ) : (
+                      <span key={`${a.name}-${a.order}`} className={chip}>
+                        <AnnotationArrow />
+                        {a.name}
+                      </span>
+                    )
+                  })}
+                </section>
+              ) : null}
+              {event.tags.length ? (
+                <div className="flex flex-wrap gap-1">
+                  {event.tags.map((t) => (
+                    <TagChipLink key={t} tag={t} />
+                  ))}
+                </div>
+              ) : null}
+              {event.uris.length ? (
+                <div className="flex flex-col gap-1.5">
+                  {event.uris.map((u) => {
+                    const href = safeHref(u.uri)
+                    return href ? (
+                      <a
+                        key={u.uri}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={EXTERNAL_LINK_CLASS}
+                      >
+                        <ExternalLink
+                          className={EXTERNAL_LINK_ICON_CLASS}
+                          aria-hidden
+                        />
+                        {u.name ?? u.uri}
+                      </a>
+                    ) : (
+                      <span
+                        key={u.uri}
+                        className="inline-flex items-center gap-2 wrap-anywhere text-sm text-muted-foreground"
+                      >
+                        {u.name ?? u.uri}
+                      </span>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* The landing page's three columns, scoped to this event's account

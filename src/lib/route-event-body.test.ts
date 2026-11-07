@@ -77,14 +77,14 @@ describe("the event page's body grid", () => {
     expect(written.some((c) => c.includes('EVENT_DETAIL_COLUMNS'))).toBe(true)
   })
 
-  it('takes every cell from the one placement rule, not from four constants', () => {
-    // Which row a block sits on depends on what else the record gave us —
-    // a coverless event has nothing holding the first row open, so the
-    // facts move up into it. That rule is eventDetailCells, tested over
-    // its own cases in layout.test.ts; what this guard holds is that the
-    // route asks it, rather than writing a row into the JSX where no
-    // condition can reach it.
-    expect(written.filter((c) => c.includes('cells.'))).toHaveLength(5)
+  it('takes every cell from the one placement rule, not from six constants', () => {
+    // Where a block goes depends on whether the description is capped —
+    // the whole body changes shape, not the prose alone. That rule is
+    // eventDetailCells, tested over both shapes in layout.test.ts; what
+    // this guard holds is that the route asks it for all six, rather than
+    // writing a column or a row into the JSX where no condition can reach
+    // it.
+    expect(written.filter((c) => c.includes('cells.'))).toHaveLength(6)
     for (const classes of written) {
       if (classes.includes('cells.')) continue
       expect(classes).not.toContain('lg:row-start-')
@@ -114,5 +114,9 @@ describe("the event page's body grid", () => {
     expect(source.getText()).toContain(
       'description !== null && coverCanCap(cover) && !body.expanded',
     )
+    // And the same verdict shapes the grid, so the two can never disagree.
+    expect(
+      written.filter((c) => c === 'cells.narrow' || c === 'cells.media'),
+    ).toHaveLength(2)
   })
 })

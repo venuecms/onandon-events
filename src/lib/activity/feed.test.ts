@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   ACTIVITY_LIMIT,
-  accountActivity,
   activityActorDids,
   activityPostUris,
   activitySubject,
@@ -887,47 +886,5 @@ describe('scopeActivity', () => {
     }
     const strangerPost: ActivityEntry = { ...post, actor: stranger }
     expect(scopeActivity([post, strangerPost], scope)).toEqual([post])
-  })
-})
-
-describe('accountActivity (VEN-1037)', () => {
-  // The event page's activity column: the same joined cards the landing
-  // page shows, narrowed to the one account whose page this is.
-  function eventAt(did: string, rkey: string): VenueEvent {
-    return {
-      ...makeEvent(rkey),
-      uri: `at://${did}/community.lexicon.calendar.event/${rkey}`,
-      did,
-    }
-  }
-
-  function itemsFor(events: VenueEvent[]) {
-    const entries = events.map((e) => ({
-      kind: 'going' as const,
-      uri: e.uri,
-      at: '2026-10-01T00:00:00.000Z',
-      actor: OTHER,
-    }))
-    return joinActivity(entries, events, {
-      savedUris: new Set(),
-      priority: {},
-      actorProfiles: new Map(),
-    })
-  }
-
-  it('keeps only cards whose event the account published', () => {
-    const fylkingen = 'did:plc:fylkingen'
-    const items = itemsFor([
-      eventAt(fylkingen, 'a'),
-      eventAt('did:plc:elsewhere', 'b'),
-      eventAt(fylkingen, 'c'),
-    ])
-    const scoped = accountActivity(items, fylkingen)
-    expect(scoped.map((i) => i.event.rkey)).toEqual(['a', 'c'])
-  })
-
-  it('returns nothing when the account has no activity', () => {
-    const items = itemsFor([eventAt('did:plc:elsewhere', 'b')])
-    expect(accountActivity(items, 'did:plc:fylkingen')).toEqual([])
   })
 })

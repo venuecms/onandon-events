@@ -14,6 +14,7 @@ import {
 import {
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
+  EVENT_DETAIL_COLUMNS,
   EVENT_GRID,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
@@ -102,6 +103,16 @@ describe('page skeletons', () => {
     expect(
       (html.match(/data-slot="event-card-skeleton"/g) ?? []).length,
     ).toBeGreaterThanOrEqual(8)
+  })
+
+  it('the event page skeleton keeps the two-column body grid', () => {
+    // The cover sits in the wide track and the description in the narrow
+    // one, from the same constant the route lays them on — a stand-in on
+    // its own copy drifts silently, and the cover jumps tracks on the swap
+    // (VEN-1037).
+    expect(renderToStaticMarkup(<EventDetailSkeleton />)).toContain(
+      EVENT_DETAIL_COLUMNS,
+    )
   })
 
   it('the map skeleton reserves the map frame', () => {

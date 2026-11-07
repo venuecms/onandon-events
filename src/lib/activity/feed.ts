@@ -69,18 +69,6 @@ const ACTIVITY_FAMILY: Record<ActivityKind, 'rsvp' | 'post'> = {
 // to show that event twice. An unparseable uri keeps itself as its own key,
 // which costs nothing: joinActivity drops it anyway, since no stored event
 // answers to it.
-// The event page's activity column (VEN-1037): the same joined cards the
-// landing page shows, narrowed to one account — every card whose event that
-// account published. By the event's own DID rather than the entry's actor,
-// because "related to this account" means what is happening at its events,
-// not what the account itself did.
-export function accountActivity(
-  items: ActivityItem[],
-  did: string,
-): ActivityItem[] {
-  return items.filter((item) => item.event.did === did)
-}
-
 export function activitySubject(entry: ActivityEntry): string {
   const ref = parseAtUri(entry.uri)
   const event = ref ? refKey(ref.did, ref.rkey) : entry.uri

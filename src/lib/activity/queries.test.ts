@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
-import { activityQuery } from './queries'
+import { accountActivityQuery, activityQuery } from './queries'
 import type { ActivityPayload } from './types'
 
 const payload: ActivityPayload = { signedIn: true, items: [], degraded: false }
@@ -99,5 +99,49 @@ describe('activityQuery', () => {
     await client.fetchQuery(options)
     expect(calls).toBe(1)
     expect(client.getQueryData(options.queryKey)).toEqual(payload)
+  })
+})
+
+describe('accountActivityQuery (VEN-1037)', () => {
+  const DID = 'did:plc:fylkingen'
+
+  it('keys the entry by account and viewer', () => {
+    // The payload is the same for every viewer, but it carries the viewer's
+    // save stars and signed-in-ness — an entry that outlived a logout would
+    // render the next person the previous one's stars.
+    expect(accountActivityQuery(DID, 'did:plc:alice').queryKey).toEqual([
+      'activity',
+      'account',
+      DID,
+      'did:plc:alice',
+    ])
+    expect(accountActivityQuery(DID, null).queryKey).toEqual([
+      'activity',
+      'account',
+      DID,
+      '',
+    ])
+  })
+
+  it('refuses to keep the answers activityQuery refuses', () => {
+    const { staleTime } = accountActivityQuery(DID, 'did:plc:alice')
+    if (typeof staleTime !== 'function') {
+      throw new Error('expected a per-entry resolver')
+    }
+    type AccountStaleTimeFn = Extract<
+      ReturnType<typeof accountActivityQuery>['staleTime'],
+      (...args: never) => unknown
+    >
+    const resolve = (data: ActivityPayload | undefined) =>
+      staleTime({ state: { data } } as Parameters<AccountStaleTimeFn>[0])
+    expect(resolve(payload)).toBeGreaterThan(0)
+    expect(resolve({ ...payload, degraded: true })).toBe(0)
+    // A payload that disagrees about who is looking.
+    expect(resolve({ ...payload, signedIn: false })).toBe(0)
+    expect(resolve(undefined)).toBe(0)
+  })
+
+  it('never refetches on focus, same as the viewer-scoped feed', () => {
+    expect(accountActivityQuery(DID, null).refetchOnWindowFocus).toBe(false)
   })
 })

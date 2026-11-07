@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { XIcon } from 'lucide-react'
@@ -21,6 +21,7 @@ import {
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
+import { useOnceOnScreen } from '#/lib/use-once-on-screen'
 import type { ReactNode } from 'react'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
@@ -41,6 +42,7 @@ import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 // couldn't be loaded" is an apology for something nobody asked for.
 
 const NO_DIDS: ReadonlySet<string> = new Set()
+const NO_FOLLOWS: readonly string[] = []
 
 // The cloud as the personal feed drives it: that feed's own tags, selecting
 // filters on the page the rail is beside.
@@ -63,14 +65,17 @@ export function DiscoveryRail({
   // a card's pill is not offered here a moment later. The payload carries
   // its own copy too, and the two are unioned rather than one chosen: that
   // one is the account's state at fetch time, this one is the tab's state
-  // now, and neither is a superset of the other.
-  followedDids,
+  // now, and neither is a superset of the other. Optional, with a hoisted
+  // empty default, because pages without a feed payload (the signed-out
+  // landing, the event page) have nothing to pass — and an inline `[]`
+  // there would be a new array every render under the suggestion memo.
+  followedDids = NO_FOLLOWS,
   // Absent signed out, where there is no feed to take tags from or to filter:
   // the cloud is then the index's top tags, linking on to All Events.
   topics,
 }: {
   viewerDid: string | null
-  followedDids: readonly string[]
+  followedDids?: readonly string[]
   topics?: RailTopics
 }) {
   const queryClient = useQueryClient()
@@ -84,13 +89,10 @@ export function DiscoveryRail({
   // failing, and this is a third column of suggestions nobody asked for.
   const onScreen = useMediaQuery(DISCOVERY_RAIL_MEDIA, false)
   // Latched, for the same reason the activity column's gate is (VEN-978):
-  // `enabled` going false→true refetches a stale entry, and the answers
-  // this query refuses to keep are stale on arrival — so without the latch,
-  // dragging a window back and forth across 1280px re-pays a 1000-event
-  // scan and an appview label fan-out on every crossing, uncapped.
-  const everOnScreen = useRef(false)
-  if (onScreen === true) everOnScreen.current = true
-  const enabled = onScreen !== null && (onScreen || everOnScreen.current)
+  // without the latch, dragging a window back and forth across 1280px
+  // re-pays a 1000-event scan and an appview label fan-out on every
+  // crossing, uncapped. See useOnceOnScreen.
+  const enabled = useOnceOnScreen(onScreen) === true
   const { data } = useQuery({ ...discoveryQuery(viewerDid), enabled })
   // The region this device picked. Read once per mount, since it is part of the
   // query key below and the rows must not change under the viewer. Picking a

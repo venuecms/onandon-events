@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Link,
   createFileRoute,
@@ -6,13 +6,9 @@ import {
   rootRouteId,
   useLoaderData,
 } from '@tanstack/react-router'
-import {
-  useInfiniteQuery,
-  useQuery,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
-import { ActivityFeed } from '#/components/activity-feed'
+import { ActivityAside } from '#/components/activity-column'
 import { DiscoveryRail } from '#/components/discovery-rail'
 import { EventCard } from '#/components/event-card'
 import { TagChipLink } from '#/components/event-chrome'
@@ -24,13 +20,18 @@ import {
   eventStatusNote,
   formatClock,
   formatDateTitle,
+  formatEndTime,
   formatTimeRange,
-  groupByWhen,
+  upcomingEvents,
   venueAccentClass,
 } from '#/lib/display'
-import { COLUMN_TITLE, LANDING_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
+import {
+  COLUMN_TITLE,
+  EVENT_DETAIL_COLUMNS,
+  LANDING_COLUMNS,
+  LANDING_FEED_GRID,
+} from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
-import { useMediaQuery } from '#/lib/use-media-query'
 import { cn } from '#/lib/utils'
 import { RsvpButtons } from '#/components/rsvp-buttons'
 import { CurationButtons } from '#/components/curation-buttons'
@@ -40,12 +41,10 @@ import { isDid, safeHref } from '#/lib/url'
 import { eventVenueLine } from '#/lib/venues/profile'
 import { addressLines } from '#/lib/map/links'
 import { locatorTargets } from '#/lib/map/locator'
-import { accountActivity } from '#/lib/activity/feed'
-import { activityQuery } from '#/lib/activity/queries'
-import { ACTIVITY_COLUMN_MEDIA } from '#/lib/activity/column'
-import { dedupeByUri } from '#/lib/events/page'
+import { accountActivityQuery } from '#/lib/activity/queries'
+import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
-import { venueEventsInfiniteQuery } from '#/lib/venues/queries'
+import { venueEventsPreviewQuery } from '#/lib/venues/queries'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
@@ -87,12 +86,6 @@ export const Route = createFileRoute('/events/$did/$rkey')({
   pendingComponent: EventDetailSkeleton,
 })
 
-// Hoisted for the same reason the landing page hoists its copy: the rail's
-// suggestion memo depends on this prop, and an inline `[]` would be a new
-// array on every render. The event page has no feed payload to take a follow
-// list from; the rail's own payload still carries the account's follows.
-const EMPTY_DIDS: readonly string[] = []
-
 function EventDetail() {
   const { did, rkey } = Route.useParams()
   // Who is looking, from the session the root loader already resolved for
@@ -110,11 +103,6 @@ function EventDetail() {
   // Which venue put this on, and which account published it — one line each
   // only when they are really two things (VEN-1027).
   const venue = eventVenueLine(event.venueName, venueLabel)
-  // The account that published the record, credited as "Event listed by …"
-  // per the Event Page frame (VEN-1037). The phrasing already says
-  // "publisher, not necessarily this venue", so the old "via" demotion
-  // (VEN-1027) collapses into one treatment for both cases.
-  const accountLine = venue.account
   const statusNote = eventStatusNote(event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead
   // blob falls back to an artist image instead of a broken hero.
@@ -133,10 +121,16 @@ function EventDetail() {
   const dateTitle = formatDateTitle(event.startsAt, timeZone)
   const timeRange = formatTimeRange(event.startsAt, event.endsAt, timeZone)
   const startClock = formatClock(event.startsAt, timeZone)
-  const endClock = formatClock(event.endsAt, timeZone)
-  // What the bottom-left column calls the account. Free-form whichever arm
-  // answers, so everything that prints it wraps.
-  const accountTitle = venue.account ?? venue.name ?? locationName
+  // Not a bare clock: a multi-day event's end line spells its date out, the
+  // same safeguard the heading's range applies (see formatEndTime).
+  const endTime = formatEndTime(event.startsAt, event.endsAt, timeZone)
+  // The place on the heading line: the venue the sidecar names when the
+  // publishing account is not that venue (VEN-1027), else the location's
+  // own name — put through the same collapse, so an account whose name IS
+  // the location's never reads twice against the "Event listed by" credit
+  // in the control row below.
+  const headingPlace =
+    venue.name ?? eventVenueLine(locationName, venueLabel).name
 
   return (
     <article className="flex w-full flex-col gap-10 py-4">
@@ -166,19 +160,18 @@ function EventDetail() {
           </p>
         ) : null}
         {/* When and where, on one bold line under the title per the frame.
-            The venue that put the event on when the publishing account is
-            not that venue (VEN-1027), else the location's own name — the
-            account itself is credited on the "Event listed by" link below,
-            so it never repeats here. */}
-        {dateTitle || venue.name || locationName ? (
+            timeRange shares dateTitle's gate because the two are null on
+            exactly the same records — both read startsAt through one
+            parse. */}
+        {dateTitle || headingPlace ? (
           <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 font-display text-lg font-bold wrap-anywhere">
-            {dateTitle}
-            {timeRange ? <span>{timeRange}</span> : null}
-            {venue.name ? (
-              <span>{venue.name}</span>
-            ) : locationName ? (
-              <span>{locationName}</span>
+            {dateTitle ? (
+              <>
+                <span>{dateTitle}</span>
+                <span>{timeRange}</span>
+              </>
             ) : null}
+            {headingPlace ? <span>{headingPlace}</span> : null}
           </p>
         ) : null}
         {/* The frame's control row: RSVP, who listed the event, follow/save.
@@ -194,18 +187,20 @@ function EventDetail() {
           {/* Linked: the label is the publishing repo's resolved identity, so
               it names whatever /venues/$did is titled after — never this
               event's own location, which may be one of many venues an
-              aggregator repo publishes (VEN-844). Unlinked DIDs that fail the
-              shared isDid charset gate get nothing: the venue route 404s
-              them, and with no link there is no destination to disagree
-              with. */}
+              aggregator repo publishes (VEN-844). "Event listed by" says
+              "publisher, not necessarily this venue" outright, which is what
+              the old "via" demotion (VEN-1027) existed to hedge. Unlinked
+              DIDs that fail the shared isDid charset gate get nothing: the
+              venue route 404s them, and with no link there is no destination
+              to disagree with. */}
           {isDid(event.did) ? (
-            accountLine ? (
+            venue.account ? (
               <Link
                 to="/venues/$did"
                 params={{ did: event.did }}
                 className="text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
               >
-                Event listed by {accountLine}
+                Event listed by {venue.account}
               </Link>
             ) : (
               <Link
@@ -232,7 +227,7 @@ function EventDetail() {
           cover → facts → description, which is the single-column flow the
           mobile design wants; `order` swaps them only once the grid has two
           tracks. */}
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-10">
+      <div className={EVENT_DETAIL_COLUMNS}>
         <div className="flex flex-col gap-6 lg:order-2">
           {cover ? (
             // The photograph, in colour, unprinted. The first pass carried the
@@ -261,16 +256,14 @@ function EventDetail() {
           ) : null}
           {/* The facts row under the cover: where, then when, as the frame's
               annotated columns. Accessibility info has no record field yet,
-              so its column is left off. */}
-          {locationName || lines.length || startClock ? (
+              so its column is left off. No separate bold place name above
+              the address: addressLines already leads each line with the
+              location's own name, and printing it twice stacked was the
+              first draft's mistake. */}
+          {lines.length || startClock || endTime ? (
             <div className="grid gap-6 sm:grid-cols-2">
-              {locationName || lines.length ? (
+              {lines.length ? (
                 <div className="flex flex-col gap-1">
-                  {locationName ? (
-                    <p className="text-sm font-bold lowercase wrap-anywhere">
-                      {locationName}
-                    </p>
-                  ) : null}
                   {/* Linked, not plain text (VEN-1005): the address is the
                       one thing on this page a viewer has to act on away from
                       it. MapLink decides the destination — the device's own
@@ -295,19 +288,21 @@ function EventDetail() {
                   )}
                 </div>
               ) : null}
-              {startClock ? (
+              {startClock || endTime ? (
                 <div className="flex flex-col gap-1">
-                  <p className="text-sm text-muted-foreground">
-                    start time:{' '}
-                    <span className="font-bold text-foreground">
-                      {startClock}
-                    </span>
-                  </p>
-                  {endClock ? (
+                  {startClock ? (
+                    <p className="text-sm text-muted-foreground">
+                      start time:{' '}
+                      <span className="font-bold text-foreground">
+                        {startClock}
+                      </span>
+                    </p>
+                  ) : null}
+                  {endTime ? (
                     <p className="text-sm text-muted-foreground">
                       end time:{' '}
                       <span className="font-bold text-foreground">
-                        {endClock}
+                        {endTime}
                       </span>
                     </p>
                   ) : null}
@@ -318,8 +313,15 @@ function EventDetail() {
           {/* Where, as a map (VEN-1012), directly under the address it
               draws. Only for the places the record gave a coordinate; the
               rest keep the address link above, which opens a text search in
-              the viewer's map program. */}
-          {locators.length ? <EventLocationMaps targets={locators} /> : null}
+              the viewer's map program. Still a named section: the heading is
+              for a reader navigating by structure, even though the frame
+              draws none. */}
+          {locators.length ? (
+            <section className="flex flex-col gap-3">
+              <h2 className="sr-only">Where</h2>
+              <EventLocationMaps targets={locators} />
+            </section>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-6 lg:order-1">
@@ -413,7 +415,11 @@ function EventDetail() {
         {isDid(event.did) ? (
           <MoreEventsFromAccount
             did={event.did}
-            title={accountTitle}
+            // The account's resolved label only, never the venue the sidecar
+            // names: this column lists the whole publishing repo, and titling
+            // it after one of the many venues an aggregator carries is the
+            // VEN-844 mismatch. The fallback is deliberately generic.
+            title={venue.account ?? undefined}
             excludeUri={event.uri}
             timeZone={timeZone}
           />
@@ -425,7 +431,10 @@ function EventDetail() {
           viewerDid={viewerDid}
           timeZone={timeZone}
         />
-        <DiscoveryRail viewerDid={viewerDid} followedDids={EMPTY_DIDS} />
+        {/* No feed payload on this page, so the rail's follow-list prop
+            falls back to its own hoisted empty default; its payload still
+            carries the account's follows. */}
+        <DiscoveryRail viewerDid={viewerDid} />
       </div>
     </article>
   )
@@ -434,10 +443,13 @@ function EventDetail() {
 // The frames draw two cards; four keeps the column the same height as the
 // activity feed beside it without turning this into the venue page.
 const MORE_EVENTS_LIMIT = 4
+// One bounded page to find them in. The page is upcoming-first (bucket 0 in
+// the by-time order), so a small page covers everything the column can
+// show; 12 leaves room for the event above and a few just-past stragglers.
+const MORE_EVENTS_PAGE = 12
 
-// The account's other events, bottom-left per the frame. The same read the
-// venue page makes, through the same cache entry, so opening "All events"
-// after this paints from it.
+// The account's other upcoming events, bottom-left per the frame — a
+// teaser, not the archive, which stays on the venue page behind the link.
 function MoreEventsFromAccount({
   did,
   title,
@@ -449,30 +461,29 @@ function MoreEventsFromAccount({
   excludeUri: string
   timeZone: string
 }) {
-  const { data } = useInfiniteQuery(venueEventsInfiniteQuery(did))
-  const events = useMemo(() => {
-    const all = dedupeByUri((data?.pages ?? []).flatMap((p) => p.events))
-    // Upcoming only: this column is an invitation, not the archive — the
-    // venue page behind the link keeps the archive. The event on the page
-    // above is excluded even when it is upcoming itself.
-    const groups = groupByWhen(
-      all.filter((e) => e.uri !== excludeUri),
-      new Date(),
-      timeZone,
-    )
-    return [...groups.today, ...groups.thisWeek, ...groups.later].slice(
-      0,
-      MORE_EVENTS_LIMIT,
-    )
-  }, [data, excludeUri, timeZone])
+  const { data, isError } = useQuery(
+    venueEventsPreviewQuery(did, MORE_EVENTS_PAGE),
+  )
+  const events = useMemo(
+    () =>
+      upcomingEvents(
+        (data?.events ?? []).filter((e) => e.uri !== excludeUri),
+        new Date(),
+        timeZone,
+      ).slice(0, MORE_EVENTS_LIMIT),
+    [data, excludeUri, timeZone],
+  )
+  const name = title ?? 'this account'
   return (
     <section className="flex flex-col gap-4">
       <h2 className={cn(COLUMN_TITLE, 'wrap-anywhere')}>
-        More events from {title ?? 'this account'}
+        More events from {name}
       </h2>
       {/* Nothing under the title while the read is in flight — the note is
           an answer, and painting it before one exists would flash "no other
-          events" at every account that has plenty. */}
+          events" at every account that has plenty. A failed round trip says
+          so instead of leaving the column indistinguishable from loading
+          forever. */}
       {data ? (
         events.length ? (
           <div className={LANDING_FEED_GRID}>
@@ -485,22 +496,29 @@ function MoreEventsFromAccount({
             No other upcoming events from this account.
           </p>
         )
+      ) : isError ? (
+        <p className="text-sm text-muted-foreground">
+          Events couldn’t be loaded right now.
+        </p>
       ) : null}
       <Link
         to="/venues/$did"
         params={{ did }}
         className="self-start text-sm font-semibold wrap-anywhere hover:underline"
       >
-        All events from {title ?? 'this account'}
+        All events from {name}
       </Link>
     </section>
   )
 }
 
-// The activity feed, narrowed to this event's account (VEN-1037): the same
-// payload the landing page's column reads, filtered to cards whose event the
-// account published, so "what is happening around this venue" and the
-// landing feed can never disagree about what an item looks like.
+// The activity feed, narrowed to this event's account (VEN-1037): the
+// account's own activity for every viewer alike, through the server-scoped
+// read (see fetchAccountActivity — a viewer-scoped payload filtered down to
+// one venue would show a signed-in viewer less than a signed-out one). The
+// gates, the latch, the closed preference and the degrade fold are the
+// landing page's, through useActivityColumn, so a viewer who dismissed the
+// column there does not get it back here.
 function AccountActivityColumn({
   accountDid,
   viewerDid,
@@ -510,43 +528,15 @@ function AccountActivityColumn({
   viewerDid: string | null
   timeZone: string
 }) {
-  // Painted only at lg and up, like the landing page's column, and the fetch
-  // is gated the same way so a phone never pays the heaviest read in the app
-  // for a column CSS hides (see activity/column.ts). `true` when the
-  // breakpoint can't be observed, accepting one read for a column the viewer
-  // may not see rather than a column that sits empty forever.
-  const onScreen = useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)
-  // Latched, like the landing page's useOnceOnScreen: `enabled` going
-  // false→true refetches a stale entry, and the answers activityQuery
-  // refuses to keep are stale on arrival — so without this, dragging a
-  // window across the breakpoint re-pays the read on every crossing.
-  const everOnScreen = useRef(false)
-  if (onScreen === true) everOnScreen.current = true
-  const enabled = onScreen !== null && (onScreen || everOnScreen.current)
-  const { data, isError, fetchStatus } = useQuery({
-    ...activityQuery(viewerDid),
-    enabled,
-  })
-  const items = useMemo(
-    () => (data ? accountActivity(data.items, accountDid) : []),
-    [data, accountDid],
-  )
-  // Nothing to show and nothing on its way to change that — see the landing
-  // page's PublicActivityColumn for why this reads fetchStatus rather than
-  // isFetching. The round trip itself failing degrades in place; the
-  // payload's own failures arrive as `degraded` already.
-  const settledEmpty = enabled && data === undefined && fetchStatus === 'idle'
-  const pending = enabled && data === undefined && !settledEmpty
-  const degraded = (data?.degraded ?? false) || (settledEmpty && isError)
+  const column = useActivityColumn(accountActivityQuery(accountDid, viewerDid))
   return (
-    <aside className="hidden lg:block">
-      <ActivityFeed
-        items={items}
-        signedIn={data?.signedIn ?? viewerDid !== null}
-        timeZone={timeZone}
-        degraded={degraded}
-        pending={pending}
-      />
-    </aside>
+    <ActivityAside
+      payload={column.payload}
+      pending={column.pending}
+      status={column.status}
+      timeZone={timeZone}
+      closed={column.closed}
+      onClosedChange={column.setClosed}
+    />
   )
 }

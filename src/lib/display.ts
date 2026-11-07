@@ -32,25 +32,19 @@ function parseDate(iso: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+// The cards' uppercase editorial line, as the mixed-case title below with
+// the register applied — one source of truth for the date format, so the
+// event page's heading and the card grid cannot drift (VEN-1037).
 export function formatDateLine(
   iso: string | undefined,
   timeZone?: string,
 ): string | null {
-  const d = parseDate(iso)
-  if (!d) return null
-  return cachedFormatter(
-    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
-    timeZone,
-    'dateline',
-  )
-    .format(d)
-    .replaceAll(',', '')
-    .toUpperCase()
+  return formatDateTitle(iso, timeZone)?.toUpperCase() ?? null
 }
 
-// The event page's heading sets the same editorial date in mixed case —
-// "Saturday 4 July 2026" — per the Event Page frame (VEN-1037), where the
-// card grid keeps the uppercase line above.
+// The event page's heading sets the editorial date in mixed case —
+// "Saturday 4 July 2026" — per the Event Page frame (VEN-1037); the card
+// grid's formatDateLine above is this, uppercased.
 export function formatDateTitle(
   iso: string | undefined,
   timeZone?: string,
@@ -74,15 +68,14 @@ function formatTime(d: Date, timeZone?: string): string {
   ).format(d)
 }
 
-// One time on its own, for the event page's start/end lines — the range
-// formatter above answers the card grid, where the two ends share a line.
+// One time on its own, for the event page's start line. A wrapper over the
+// range formatter rather than a second parse-and-format path, so the two
+// can't diverge; a range with no end is exactly the bare start label.
 export function formatClock(
   iso: string | undefined,
   timeZone?: string,
 ): string | null {
-  const d = parseDate(iso)
-  if (!d) return null
-  return formatTime(d, timeZone)
+  return formatTimeRange(iso, undefined, timeZone)
 }
 
 function formatShortDate(d: Date, timeZone?: string): string {
@@ -111,6 +104,26 @@ export function formatTimeRange(
     return `${startLabel} – ${formatShortDate(end, timeZone)} ${formatTime(end, timeZone)}`
   }
   return `${startLabel}–${formatTime(end, timeZone)}`
+}
+
+// The event page's end line: a clock when the event ends the night it
+// starts, the date spelled out when it doesn't — the same multi-day
+// safeguard formatTimeRange applies to the heading's range, so the facts
+// row can't present a three-day festival as a same-night show (VEN-1037).
+// An end with no parseable start keeps the bare clock: with no start there
+// is no range to misread.
+export function formatEndTime(
+  startIso: string | undefined,
+  endIso: string | undefined,
+  timeZone?: string,
+): string | null {
+  const end = parseDate(endIso)
+  if (!end) return null
+  const start = parseDate(startIso)
+  if (start && dayKey(start, timeZone) !== dayKey(end, timeZone)) {
+    return `${formatShortDate(end, timeZone)} ${formatTime(end, timeZone)}`
+  }
+  return formatTime(end, timeZone)
 }
 
 // ISO-style YYYY-MM-DD keys compare lexicographically.
@@ -150,6 +163,20 @@ export function whenSections(
     { title: 'Upcoming', items: groups.later },
     { title: 'Earlier', items: groups.past },
   ].filter((s) => s.items.length > 0)
+}
+
+// The buckets that are not the past, flattened in whenSections' order —
+// what the event page's "More events" teaser shows (VEN-1037). Beside
+// groupByWhen rather than hand-flattened at a call site, so a new or
+// renamed bucket updates every consumer of "upcoming" in this one file
+// (agendaUpcomingFirst is the other reader of this shape).
+export function upcomingEvents(
+  events: CardEvent[],
+  now: Date,
+  timeZone?: string,
+): CardEvent[] {
+  const groups = groupByWhen(events, now, timeZone)
+  return [...groups.today, ...groups.thisWeek, ...groups.later]
 }
 
 // One day of an agenda list: the gutter label, and the events on that day in

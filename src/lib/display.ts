@@ -571,13 +571,14 @@ export function clipVerdictIsFinal(
  * Pull a clipped description back to its top, answering whether it had been
  * scrolled away from it (VEN-1046).
  *
- * `overflow: hidden` is still a scrollport to the UA: tab to a markdown link
- * below the cut and the box scrolls down to it, and because a reader cannot
- * scroll a hidden box back by hand, the top of the description is then gone
- * for good — with "Read more" still sitting there offering to reveal it. A
- * non-zero scrollTop is the whole signal, since focus on anything still
- * visible scrolls nothing, and the answer is the caller's cue to expand:
- * fully open is where the focused link wanted to be.
+ * `overflow: hidden` takes the scrollbar away but not the scrollport: tab to
+ * a markdown link below the cut, or find-in-page a word that was clipped,
+ * and the UA scrolls the box to it — and because a reader cannot scroll a
+ * hidden box back by hand, the top of the description is then gone for good,
+ * with "Read more" still sitting there offering to reveal it. A non-zero
+ * scrollTop is the whole signal, since nothing a reader can do scrolls this
+ * box, and the answer is the caller's cue to expand: fully open is where
+ * whatever was scrolled to wanted to be.
  */
 export function recoverClippedScroll(box: { scrollTop: number }): boolean {
   if (box.scrollTop === 0) return false

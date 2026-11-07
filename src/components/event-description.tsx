@@ -121,12 +121,18 @@ export function EventDescription({
     }
   }, [clipped, onMeasured])
 
-  // Focus reaching a link below the cut scrolls the clipped box away from
-  // its own top, which a reader cannot undo — recoverClippedScroll puts it
-  // back, and expanding is what makes the focused link visible. Bound on the
-  // box itself rather than on the links inside it, which are Markdown's to
-  // render.
-  const onFocusInside = () => {
+  // Anything that scrolls the clipped box away from its own top — tabbing to
+  // a markdown link below the cut, find-in-page landing on hidden text — is
+  // a scroll a reader cannot undo, because `overflow: hidden` takes the
+  // scrollbar away but not the scrollport. recoverClippedScroll puts it
+  // back, and expanding is what puts whatever was scrolled to on screen.
+  //
+  // On the scroll event rather than on focus, which is only one of the
+  // triggers: find-in-page scrolls the same box and dispatches no focus at
+  // all. No loop — the recovery scrolls the box to a top it is already at
+  // the second time round, and the helper answers false there. Nor can it
+  // fire on a reader's own scrolling, which a hidden box does not allow.
+  const onClipScrolled = () => {
     const prose = proseRef.current
     if (prose && recoverClippedScroll(prose)) onExpand()
   }
@@ -142,7 +148,7 @@ export function EventDescription({
     >
       <div
         ref={proseRef}
-        onFocus={clipped ? onFocusInside : undefined}
+        onScroll={clipped ? onClipScrolled : undefined}
         className={cn(
           // `min-h-0` because a flex item's floor is its content, which for
           // a long description is the whole of it — without this the box

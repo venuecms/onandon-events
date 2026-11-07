@@ -790,22 +790,23 @@ describe('clipVerdictIsFinal', () => {
 })
 
 describe('recoverClippedScroll', () => {
-  // A clipped description is `overflow: hidden`, which to the UA is still a
-  // scrollport (VEN-1046): tabbing to a markdown link below the cut scrolls
-  // the box down to it, and a reader has no way to scroll a hidden box back.
+  // A clipped description is `overflow: hidden`, which takes the scrollbar
+  // away but not the scrollport (VEN-1046): tabbing to a markdown link below
+  // the cut, or find-in-page matching clipped text, scrolls the box down to
+  // it — and a reader has no way to scroll a hidden box back.
 
   it('pulls a scrolled-away box back to its top and says so', () => {
     // Said so, because the caller's answer to it is to expand: the top of
-    // the prose is restored, and the link focus went to is on screen.
+    // the prose comes back and what was scrolled to is on screen.
     const box = { scrollTop: 120 }
     expect(recoverClippedScroll(box)).toBe(true)
     expect(box.scrollTop).toBe(0)
   })
 
   it('leaves a box that never moved alone', () => {
-    // Focus on a link in the visible part of the description scrolls
-    // nothing, and expanding on it would be opening prose the reader has
-    // not asked to see in full.
+    // Which is also what ends the recovery: it is bound to the box's scroll
+    // event, so putting the box back fires it again — and a second pass
+    // over a box already at its top answers false and expands nothing.
     const box = { scrollTop: 0 }
     expect(recoverClippedScroll(box)).toBe(false)
     expect(box.scrollTop).toBe(0)

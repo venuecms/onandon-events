@@ -68,6 +68,29 @@ const COVER_PRINT = cn(
   'group-hover:opacity-0 group-active:opacity-0 group-has-focus-visible:opacity-0',
 )
 
+// The ink half of the duotone, and the reason the at-rest cover is not a
+// black-and-white photo (VEN-1038). `grayscale` on its own is neutral, and a
+// neutral photograph is the one thing on the card that ignores the theme's
+// ink entirely — pick a blue ink and every surface turns faintly blue around
+// a grey rectangle.
+//
+// Under the <img> rather than over it, at -z-20: the photo sits at
+// `opacity-55`, so whatever is behind it is half of what you see, and an ink
+// wash there tints the print without a blend mode. (`isolate` on the card
+// means a negative z-index still paints above the card's own background, so
+// this lands between the two.) Nothing over the photo can do this job — a
+// wash on top tints the revealed colour photograph too, and the grain is
+// speckle rather than tone.
+//
+// 12% and not more because the wash also darkens: the at-rest header prints
+// in dark ink straight onto the cover below its gradient, and every level
+// taken off the photo comes off that contrast. At 12% a mid-grey lands 11
+// levels darker than it did; at 25% it was 24, which is enough to matter.
+//
+// No reveal states: the photograph goes opaque on hover and covers this by
+// itself, so a transition here would only cost a second animated layer.
+const COVER_DUOTONE = 'absolute inset-0 -z-20 bg-foreground/12'
+
 const HEADER_BLOCK = 'flex flex-col gap-1.5 p-4'
 
 // The header's ink inverts as the photograph comes in, on the same two states
@@ -78,7 +101,7 @@ const HEADER_BLOCK = 'flex flex-col gap-1.5 p-4'
 // surface, where white text would disappear.
 const HEADER_INK = cn(
   'transition-colors duration-75',
-  'group-hover:text-white group-active:text-white group-has-focus-visible:text-white',
+  'group-hover:text-print-paper group-active:text-print-paper group-has-focus-visible:text-print-paper',
 )
 
 // The outline of a FOLLOW pill on that same photograph. A filled "following"
@@ -86,8 +109,8 @@ const HEADER_INK = cn(
 // as it is. `hover:` is here too, or hovering the pill itself would put the
 // dark outline back.
 const FOLLOW_PILL_INK = cn(
-  'hover:border-white',
-  'group-hover:border-white group-active:border-white group-has-focus-visible:border-white',
+  'hover:border-print-paper',
+  'group-hover:border-print-paper group-active:border-print-paper group-has-focus-visible:border-print-paper',
 )
 
 // Card anatomy per App View v0: uppercase date/time line, bold display
@@ -149,6 +172,9 @@ export const EventCard = memo(function EventCard({
     <article data-slot="event-card" className={CARD_BOX}>
       {cover ? (
         <>
+          {/* The ink the print is pulled in — see COVER_DUOTONE. Behind the
+              photo, so it has to be written before it is read. */}
+          <div aria-hidden className={COVER_DUOTONE} />
           {/* The print at rest, the photograph on hover — see COVER_PHOTO. */}
           <img
             src={cover.url}
@@ -158,9 +184,13 @@ export const EventCard = memo(function EventCard({
             onError={() => setCoverIndex((i) => i + 1)}
             className={COVER_PHOTO}
           />
+          {/* 30 and not the 40 this carried: the grain tile behind
+              `riso-grain` is about four times stronger per unit of opacity
+              since VEN-1038, and body::before now lays a second pass of the
+              same tile over every card. */}
           <div
             aria-hidden
-            className={cn(COVER_PRINT, 'riso-grain opacity-40')}
+            className={cn(COVER_PRINT, 'riso-grain opacity-30')}
           />
           {/* Legibility wash under the header block only — the frames keep the
               middle of the photo clear and let the chips carry their own
@@ -174,9 +204,12 @@ export const EventCard = memo(function EventCard({
           />
         </>
       ) : (
+        // Lower than the cover's pass: there is no photograph here for the
+        // grain to print onto, just the card's own fill, and the page's
+        // overlay is already grainy over it.
         <div
           aria-hidden
-          className="riso-grain absolute inset-0 -z-10 opacity-40"
+          className="riso-grain absolute inset-0 -z-10 opacity-20"
         />
       )}
 

@@ -67,28 +67,93 @@
  * memory for the capture recipe.
  */
 :root {
-  --surface: #fff;
-  --background: #fafafa;
+  /*
+   * The two sources. Every grey below is a mix of these, and nothing else in
+   * the stylesheet states one — so moving --foreground moves the whole scale
+   * with it, which is what lets :root[data-ink] be a single declaration and
+   * what VEN-1038 was about. A theme needs both: a grey is ink diluted by
+   * paper, and neither one on its own says how far.
+   *
+   * The percentages are not round numbers chosen for tidiness. Each one
+   * reproduces the value the Figma frames sample, to within a level or two
+   * per channel — the mixes are a restatement of the sampled palette, not a
+   * new one. The sampled literal is named in a comment beside each.
+   *
+   * No hand-written fallback for browsers without `color-mix()`, which is a
+   * deliberate call and not an oversight. Lightning CSS compiles each of
+   * these into the plain declaration plus an `@supports (color: color-mix(in
+   * lab, red, red))` override, and the plain value it synthesises is the
+   * mix's *first argument* — so without color-mix, `--card` reads as
+   * `var(--foreground)`. That looks alarming until you grep the built CSS:
+   * Tailwind v4 emits the identical shape for every `/opacity` utility, 108
+   * times, so `bg-foreground/5` on the activity panel already falls back to
+   * *solid* ink and `from-background/85` to a solid wash. A page missing
+   * color-mix is already unreadable for reasons that have nothing to do with
+   * this block, and Tailwind v4's supported range (Chrome 111+, Safari 16.4+,
+   * Firefox 128+) is wholly above color-mix in any case. Declaring literals
+   * here would fix 7 of 115 cases while restoring exactly the duplicated grey
+   * scale this change exists to remove.
+   */
+  --paper: #fafafa;
+  /* The raised paper, and the second of the two the ink is diluted by. A
+     panel that sits *above* the page cannot be a mix of ink into --paper —
+     ink only ever darkens — so the lift needs a stock of its own to come
+     out of. Only --surface draws on it. */
+  --paper-raised: #fff;
   --foreground: #1c1c17;
-  --card: #ededed;
-  --card-foreground: #1c1c17;
-  --popover: #f4f4f3;
-  --popover-foreground: #1c1c17;
-  --primary: #1c1c17;
-  --primary-foreground: #fafafa;
-  --secondary: #e4e4e1;
-  --secondary-foreground: #1c1c17;
-  --muted: #ededed;
+
+  /* The ink printed *over* a photograph — the inverted header on a revealed
+     cover, the outline of a FOLLOW pill on one. Its own token rather than
+     `white` so it carries the paper's warmth instead of a clinical #fff, and
+     so the two call sites in event-card.tsx name a theme colour. Unlike every
+     other paper token this one does not invert; see .dark. */
+  --print-paper: var(--paper);
+
+  --background: var(--paper);
+  /* The raised panel: the neutral tag chip (display.ts) and the face pile's
+     avatar outlines, both of which sit on an ink-tinted card. Mixed off
+     --paper-raised rather than --paper, because its job is to read lighter
+     than the card under it, not lighter than the page.
+     Only 2%, so it still reads as white — but 2% of the ink and not none,
+     which is the difference between a chip that follows a chosen ink and a
+     pure-neutral white one stranded on a faintly coloured card. Nothing in a
+     riso print is paper-white anyway. Dark mode has nowhere brighter to go
+     and lifts toward the ink instead; see .dark. */
+  --surface: color-mix(in srgb, var(--foreground) 2%, var(--paper-raised));
+
+  --card: color-mix(in srgb, var(--foreground) 6%, var(--paper)); /* #ededed */
+  --muted: var(--card);
+  /* #f4f4f3 */
+  --popover: color-mix(in srgb, var(--foreground) 3%, var(--paper));
+  /* #e4e4e1 */
+  --secondary: color-mix(in srgb, var(--foreground) 10%, var(--paper));
+  --accent: var(--secondary);
+
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --primary: var(--foreground);
+  --primary-foreground: var(--paper);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+
   /* The frames sample at #7b7b7b, which is 4.06:1 on this paper — under AA
      for the body text it is actually used for (venue lines, date lines, the
-     activity feed's secondary row). Darkened until it clears 4.5:1 against
-     --card as well as --background, because most of its uses are inside a
-     panel: 5.11:1 on the paper, 4.55:1 on the card. Against the paper alone
-     #717171 would have done, and would have been under AA everywhere the
-     text actually lives. */
-  --muted-foreground: #6b6b6b;
-  --accent: #e4e4e1;
-  --accent-foreground: #1c1c17;
+     activity feed's secondary row). Diluted only as far as it still clears
+     4.5:1 against --card as well as --background, because most of its uses
+     are inside a panel. Against the paper alone a thinner mix would have
+     done, and would have been under AA everywhere the text actually lives.
+
+     67%, and the number is set by the grain rather than by the bare pair.
+     body::before lays ~3% ink over the text *and* the panel under it, which
+     costs this pair more than it costs the paper: at 65% it reads a healthy
+     4.64:1 measured on the tokens and 4.52:1 as actually rendered, so the
+     real margin over AA was 0.02 and an opacity nudge would have spent it
+     with the suite still green. 67% reads 4.87:1 through the veil. The same
+     percentage serves dark mode (6.2:1 veiled on the card) — one number for
+     both, since a mix toward a dark paper darkens by itself.
+
+     theme.test.ts asserts the composited figure, not the token pair. */
+  --muted-foreground: color-mix(in srgb, var(--foreground) 67%, var(--paper));
   /* The verified tick beside a venue name (VEN-1032) — the one blue in an
      otherwise inkless theme, and the only token here that is not the colour
      the frames draw. They sample at #3fadd8, which is 2.46:1 on the paper
@@ -106,60 +171,54 @@
   --verified: #1f8fbb;
   --destructive: #9e1b1b;
   --destructive-foreground: #fdeaea;
-  --border: rgba(28, 28, 23, 0.18);
-  --input: rgba(28, 28, 23, 0.3);
-  --ring: rgba(28, 28, 23, 0.45);
+  /* Thinned ink rather than a grey, so an edge over a photograph stays an
+     edge — these mix into `transparent` and not into the paper, which is the
+     difference between a line that darkens what is under it and one that
+     paints a pale grey over it. Previously spelled rgba(28, 28, 23, …), the
+     same colours. */
+  --border: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --input: color-mix(in srgb, var(--foreground) 30%, transparent);
+  --ring: color-mix(in srgb, var(--foreground) 45%, transparent);
   --chart-1: #064bac;
   --chart-2: #005a61;
   --chart-3: #a72d78;
   --chart-4: #615700;
   --chart-5: #004d33;
-  --sidebar: #ededed;
-  --sidebar-foreground: #1c1c17;
-  --sidebar-primary: #1c1c17;
-  --sidebar-primary-foreground: #fafafa;
-  --sidebar-accent: #e4e4e1;
-  --sidebar-accent-foreground: #1c1c17;
-  --sidebar-border: rgba(28, 28, 23, 0.18);
-  --sidebar-ring: rgba(28, 28, 23, 0.45);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--foreground);
+  --sidebar-primary-foreground: var(--paper);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 .dark {
-  /* Dark mode, toggled from the account menu (src/lib/theme/theme.ts). */
+  /* Dark mode, toggled from the account menu (src/lib/theme/theme.ts).
+     Only the two sources and the three colours that are not greys are
+     restated: every mix in :root is written against var(--foreground) and
+     var(--paper), so swapping those two inverts the whole scale here. The
+     mixes used to be spelled out a second time in this block, which is how
+     the light and dark greys drifted apart in the first place. */
   color-scheme: dark;
-  --surface: #1f1f1c;
-  --background: #141412;
+  --paper: #141412;
   --foreground: #ecece6;
-  --card: #1f1f1c;
-  --card-foreground: #ecece6;
-  --popover: #1a1a18;
-  --popover-foreground: #ecece6;
-  --primary: #ecece6;
-  --primary-foreground: #141412;
-  --secondary: #2a2a26;
-  --secondary-foreground: #ecece6;
-  --muted: #1f1f1c;
-  --muted-foreground: #a3a39c;
-  --accent: #2a2a26;
-  --accent-foreground: #ecece6;
+  /* The one paper that does not invert. A cover revealed in full colour is a
+     photograph in both modes, and ink printed over it has to stay light — the
+     dark paper here would put near-black text on a photograph. */
+  --print-paper: #fafafa;
+  /* The one token that cannot be shared. Light mode raises a panel by taking
+     the ink out of the paper; here there is no lighter paper, so a raised
+     panel is the card — ink mixed in rather than out. */
+  --surface: var(--card);
   --verified: #5ab8de;
   --destructive: #e8706a;
-  --border: rgba(236, 236, 230, 0.18);
-  --input: rgba(236, 236, 230, 0.3);
-  --ring: rgba(236, 236, 230, 0.45);
   --chart-1: #7fb0f5;
   --chart-2: #5cc4cc;
   --chart-3: #e68fc4;
   --chart-4: #cfc05a;
   --chart-5: #66c9a3;
-  --sidebar: #1f1f1c;
-  --sidebar-foreground: #ecece6;
-  --sidebar-primary: #ecece6;
-  --sidebar-primary-foreground: #141412;
-  --sidebar-accent: #2a2a26;
-  --sidebar-accent-foreground: #ecece6;
-  --sidebar-border: rgba(236, 236, 230, 0.18);
-  --sidebar-ring: rgba(236, 236, 230, 0.45);
 }
 
 /* The basemap tiles only come light. */
@@ -168,25 +227,22 @@
 }
 
 :root[data-ink] {
-  /* A viewer's chosen ink colour (src/lib/theme/ink.ts). The site is black on
-     white, so everything printed in black follows --ink and the paper and panel
-     greys stay, in either mode. Only present once a colour is picked, so the sampled values
-     above stay exact for everyone else. The mixes reproduce them from #1c1c17. */
+  /*
+   * A viewer's chosen ink colour (src/lib/theme/theme.ts), in either mode.
+   *
+   * One declaration, because the ink is the source: --card, --popover,
+   * --secondary, --muted-foreground, --border, --input, --ring and the
+   * sidebar's copies of them are all written as mixes of --foreground, and a
+   * custom property that references another resolves against whatever the
+   * element it is read on declares. So this re-derives the entire scale.
+   *
+   * This block used to restate fourteen of those tokens by hand and left the
+   * panel greys neutral, which meant a viewer who chose a blue ink got blue
+   * text on grey panels — the panels were the one thing that did not follow.
+   * They follow now: a 6% mix of a blue ink is a faintly blue panel, which is
+   * what a second run through the press actually looks like.
+   */
   --foreground: var(--ink);
-  --card-foreground: var(--ink);
-  --popover-foreground: var(--ink);
-  --primary: var(--ink);
-  --secondary-foreground: var(--ink);
-  --accent-foreground: var(--ink);
-  --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--ink);
-  --sidebar-accent-foreground: var(--ink);
-  --muted-foreground: color-mix(in srgb, var(--ink) 64%, var(--background));
-  --border: color-mix(in srgb, var(--ink) 18%, transparent);
-  --input: color-mix(in srgb, var(--ink) 30%, transparent);
-  --ring: color-mix(in srgb, var(--ink) 45%, transparent);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
 }
 
 @theme inline {
@@ -224,6 +280,7 @@
   --color-surface: var(--surface);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-print-paper: var(--print-paper);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -282,14 +339,58 @@
 }
 
 /*
- * The printed grain. One fractal-noise tile reused for the page and for the
- * photo treatment on cards, so the page and the covers share a single grain
- * rather than each inventing one. Monochrome and low-alpha: it should read as
- * paper under the ink, not as a texture of its own.
+ * The printed grain. One tile for the page and for the photo treatment on
+ * cards, so the page and the covers share a single grain rather than each
+ * inventing one.
+ *
+ * A mask and not an image. The tile decides *where* ink lands;
+ * `background-color` decides *which* ink, so the speckle follows --foreground
+ * and a viewer's chosen ink rather than being a fixed grey. An image cannot
+ * do that — a data URI cannot read a custom property — and a neutral grey
+ * speckle over a coloured ink reads as dirt rather than as print.
+ *
+ * `turbulence` with gamma 2 on the alpha, not `fractalNoise`: fractal noise
+ * is a cloud centred on half opacity, so every bit of visible speckle costs
+ * twice as much muddying of the paper. Measured as alpha over the tile, this
+ * one carries mean 0.10 against a deviation of 0.10 — a sparse spatter,
+ * which is what a riso print is — where the fractal tile it replaces carried
+ * mean 0.50 against 0.12.
+ *
+ * That ratio is the whole bug this fixes (VEN-1038). The grain shipped in
+ * VEN-1030 was in the stylesheet, compiled correctly, and invisible: cheap
+ * enough in deviation that composited over the paper it moved pixels by
+ * 1.3/255, against the 6.5/255 this does. scripts/grain-render.ts measures
+ * the tile and theme.test.ts holds it to a floor, because neither a unit test
+ * nor a screenshot review caught a grain that was simply too faint to see.
  */
 @utility riso-grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
+  /*
+   * Worth knowing before editing this: the ink below is a sheet of solid
+   * --foreground, and only the mask makes it a speckle. If the mask ever
+   * goes away this does not fade — it paints the whole viewport under 30%
+   * ink at z-index 2147483647, and every card under 20-30%. The
+   * `background-image` form it replaces could only fail to nothing.
+   *
+   * There is deliberately no `@supports (mask-image: …)` guard, because it
+   * does not survive the build: Lightning CSS resolves feature queries
+   * against the target browsers and strips this one as always-true, so the
+   * declaration ships unconditional either way. That it can strip it is also
+   * the answer — every browser in range masks, so the unsupported case is
+   * not reachable, the same argument as the color-mix fallback in :root.
+   *
+   * What no feature query could have covered is a mask that is supported but
+   * never fetched — a CSP whose img-src omits data:, images turned off in
+   * Firefox, a content blocker stripping data: URLs — which leaves the used
+   * value `none` and the sheet opaque. There is no CSP in this repo today;
+   * if one is added, this layer is the first thing to check. The honest
+   * trade is that a tint has to come from a property that paints on its own,
+   * so no arrangement of these two declarations both follows --foreground
+   * and fails to nothing.
+   */
+  background-color: var(--foreground);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='gamma' amplitude='1' exponent='2' offset='0'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+  mask-size: 180px 180px;
+  mask-repeat: repeat;
 }
 
 html,
@@ -327,14 +428,21 @@ body {
    photographs included. A fixed pseudo-element rather than a background on
    `body` so it does not scroll against the content or repaint on every scroll
    frame. On top of every layer, popovers and dialogs too, and out of the way of
-   every click. No blend mode, which would repaint the page beneath it. */
+   every click. No blend mode, which would repaint the page beneath it.
+
+   0.3 and not the 0.25 this carried: with the tile above that lands the
+   speckle at a deviation of 6.5/255 on the paper and costs the paper 7 levels
+   of brightness, measured in Chrome. It is the one number here that trades
+   against legibility — the veil thins the paper under every line of text, and
+   --muted-foreground on a card is the tightest pair in the theme at 4.63:1, so
+   there is not much room above this before body text stops clearing AA. */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
   z-index: 2147483647;
   pointer-events: none;
-  opacity: 0.25;
+  opacity: 0.3;
   @apply riso-grain;
 }
 

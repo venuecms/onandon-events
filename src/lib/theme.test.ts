@@ -1,9 +1,20 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { grainAmplitude } from '../../scripts/grain-render.ts'
 import { TAG_CHIP_CLASSES, VENUE_ACCENT_CLASSES } from '#/lib/display'
 import { COLUMN_TITLE, EVENT_CARD_SURFACE } from '#/lib/layout'
-import { contrast, cssToken, luminance, stylesSource } from '#/test/theme'
+import {
+  composite,
+  contrast,
+  cssToken,
+  cssTokenNames,
+  cssTokenSource,
+  grainMask,
+  luminance,
+  ruleOpacity,
+  stylesSource,
+} from '#/test/theme'
 
 // VEN-1030 turned the app over from the near-black App View v0 theme to the
 // Riso-Style one: paper, ink, and a palette of deep riso inks for the chips.
@@ -146,6 +157,266 @@ describe('the Riso-Style theme', () => {
     // silently swallow it. 4px exactly: the chip node reads `rounded-[4px]`
     // off the Figma MCP server, where sampling the render had said ~3px.
     expect(css.match(/--radius-chip:\s*([^;]+);/)?.[1]?.trim()).toBe('4px')
+  })
+})
+
+// VEN-1038. Two halves of one complaint: there was no grain anywhere on the
+// site, and the greys did not follow the ink.
+describe('the riso grain', () => {
+  const tile = grainAmplitude(grainMask())
+  const PAGE = ruleOpacity('body::before')
+
+  // How far one layer of grain moves a pixel of paper, in 0-255 levels. The
+  // paper and the ink are the two ends the speckle swings between, so the
+  // spread it can produce is the distance between them times the share of
+  // the ink the layer actually lays down.
+  //
+  // Read off the tokens rather than written down: the levels these resolve
+  // to today are 250 and 27, and hardcoding that pair would quietly rescale
+  // both the floor below and the ceiling under it the moment the ink or the
+  // paper moves — which is exactly the drift this file exists to stop.
+  const level = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+    return 0.299 * r + 0.587 * g + 0.114 * b
+  }
+  const INK_RANGE = level(cssToken('paper')) - level(cssToken('foreground'))
+
+  it('lays down a speckle anyone can actually see', () => {
+    // The assertion this file was missing. The grain shipped in VEN-1030 was
+    // in the stylesheet, compiled correctly into body::before, and invisible:
+    // a fractal-noise tile at a deviation of 0.119 behind an opacity of 0.25,
+    // which composites to 1.3 levels of movement out of 255. It read as a
+    // flat page, which is what the issue reported.
+    //
+    // 4 levels is the floor rather than a target — far enough above the 1.3
+    // that failed that no retune can drift back there by accident, and far
+    // enough below the 6.5 this sets that tuning the look does not fight the
+    // test.
+    const spread = INK_RANGE * PAGE * tile.deviation
+    expect(spread, 'levels of grain on the paper').toBeGreaterThan(4)
+  })
+
+  it('spends its opacity on speckle rather than on dimming the paper', () => {
+    // The trap the old tile fell into, and the reason it could not simply be
+    // turned up: fractal noise is a cloud centred on half opacity, so most of
+    // what it paints is a flat veil and only the variation around it reads as
+    // grain. Turning that up far enough to see costs the paper more than the
+    // grain is worth — at this deviation the old tile would have needed an
+    // opacity of 1.4.
+    //
+    // Deviation against mean is the thing that matters, so that is what is
+    // asserted. The old tile sat at 0.119/0.500, or 0.24.
+    expect(tile.deviation / tile.mean, 'speckle against veil').toBeGreaterThan(
+      0.6,
+    )
+    // And the veil it does leave stays a veil: a tenth of the ink at full
+    // opacity, so the page's layer costs the paper single-digit levels.
+    const veil = INK_RANGE * PAGE * tile.mean
+    expect(veil, 'levels of brightness lost to the grain').toBeLessThan(12)
+  })
+
+  it('prints the grain in the theme ink, not in a fixed grey', () => {
+    // A data URI cannot read a custom property, so a grain drawn as an image
+    // is stuck at whatever grey it was authored in — which is the third thing
+    // the issue asked about. As a mask it carries no colour of its own and
+    // takes `background-color` instead.
+    const utility = stylesSource().match(/@utility riso-grain \{([\s\S]*?)\n\}/)
+    expect(utility?.[1]).toContain('mask-image:')
+    expect(utility?.[1]).toMatch(/background-color:[^;]*var\(--foreground\)/)
+    // The tile itself has to be colourless for that to mean anything: a mask
+    // reads alpha, so any RGB in it is at best ignored and at worst a grey
+    // someone will later mistake for the grain's colour.
+    expect(grainMask()).toMatch(
+      /values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/,
+    )
+  })
+
+  it('leaves body text clearing AA through the veil it prints over', () => {
+    // The assertion the AA checks above cannot make. They measure the tokens;
+    // nobody reads the tokens. body::before lays ink over the text *and* the
+    // surface under it, and because the veil is ink it costs a dark-on-light
+    // pair more than it costs the paper alone — so the rendered ratio is
+    // always below the one a token pair reports.
+    //
+    // This is the test that makes the grain's opacity an accessibility
+    // decision rather than a visual one: turn body::before up far enough and
+    // this fails, which is the only thing standing between a nicer-looking
+    // grain and body text under the bar.
+    const veil = tile.mean * PAGE
+    const ink = (mode: 'light' | 'dark') => cssToken('foreground', mode)
+    for (const mode of ['light', 'dark'] as const) {
+      const printed = (token: string) =>
+        composite(ink(mode), veil, cssToken(token, mode))
+      for (const surface of ['background', 'card', 'muted', 'popover']) {
+        expect(
+          contrast(printed('muted-foreground'), printed(surface)),
+          `${mode} muted-foreground on --${surface}, as rendered`,
+        ).toBeGreaterThanOrEqual(4.5)
+        expect(
+          contrast(printed('foreground'), printed(surface)),
+          `${mode} foreground on --${surface}, as rendered`,
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('covers the whole page, over everything and under no clicks', () => {
+    const css = stylesSource()
+    const rule = css.match(/body::before \{([\s\S]*?)\n\}/)?.[1]
+    expect(rule, 'the site-wide grain layer').toBeDefined()
+    expect(rule).toContain('position: fixed')
+    expect(rule).toContain('pointer-events: none')
+    expect(rule).toContain('@apply riso-grain')
+    // A grain that scrolls with the content reads as a texture printed on the
+    // page rather than on the screen, and repaints every frame.
+    expect(rule).toContain('inset: 0')
+    // And it comes off a printed page, where the paper supplies its own.
+    expect(css).toMatch(/@media print \{\s*body::before \{\s*display: none;/)
+  })
+})
+
+describe('the theme greys', () => {
+  // The tokens that are allowed to state a colour outright: the two sources,
+  // and the colours that are not greys at all. Everything else has to be a
+  // mix, which is the whole of "one source colour, everything a shade of it".
+  const ANCHORS = new Set([
+    'paper',
+    'paper-raised',
+    'foreground',
+    'verified',
+    'destructive',
+    'destructive-foreground',
+    'chart-1',
+    'chart-2',
+    'chart-3',
+    'chart-4',
+    'chart-5',
+    // Dark mode's print paper is the one surface that deliberately does not
+    // invert — see the test for it below.
+    'print-paper',
+  ])
+
+  for (const mode of ['light', 'dark'] as const) {
+    it(`derives every ${mode} grey from the foreground`, () => {
+      for (const name of cssTokenNames(mode)) {
+        if (ANCHORS.has(name)) continue
+        const source = cssTokenSource(name, mode)
+        expect(
+          source,
+          `--${name} states a colour instead of deriving one`,
+        ).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(/i)
+        // Either a mix of the ink or an alias of something that is one. A
+        // token spelled `var(--paper)` is fine: the paper is a source.
+        expect(source, `--${name}`).toMatch(/^(color-mix\(|var\(--)/)
+      }
+    })
+  }
+
+  it('moves every grey when the ink moves, in one declaration', () => {
+    // The point of the restructure. The picker sets --ink and nothing else
+    // (src/lib/theme/theme.ts), so every grey has to fall out of that — the
+    // block used to restate fourteen tokens by hand and still left the panel
+    // greys neutral, so a chosen ink gave coloured text on grey panels.
+    const block = stylesSource().match(
+      /:root\[data-ink\] \{([\s\S]*?)\n\}/,
+    )?.[1]
+    expect(block, 'the chosen-ink block').toBeDefined()
+    const declared = [...(block ?? '').matchAll(/--([\w-]+):/g)].map(
+      (m) => m[1],
+    )
+    expect(declared).toEqual(['foreground'])
+
+    // And the greys that have to follow really are written against it, so
+    // the single declaration above actually reaches them.
+    for (const name of ['card', 'popover', 'secondary', 'muted-foreground']) {
+      expect(cssTokenSource(name), `--${name}`).toContain('var(--foreground)')
+    }
+  })
+
+  it('keeps dark mode readable on the same mixes', () => {
+    // Dark mode now shares every percentage with light mode rather than
+    // restating the greys, so the contrast it used to assert by having its
+    // own literals has to be asserted here instead.
+    const ink = cssToken('foreground', 'dark')
+    expect(luminance(ink), 'dark mode prints light on dark').toBeGreaterThan(
+      0.8,
+    )
+    expect(luminance(cssToken('background', 'dark'))).toBeLessThan(0.05)
+    for (const surface of ['background', 'card', 'muted', 'popover']) {
+      expect(
+        contrast(
+          cssToken('muted-foreground', 'dark'),
+          cssToken(surface, 'dark'),
+        ),
+        `dark muted-foreground on --${surface}`,
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrast(ink, cssToken(surface, 'dark')),
+        `dark foreground on --${surface}`,
+      ).toBeGreaterThanOrEqual(4.5)
+    }
+    // Panels separate from the paper without becoming a second background,
+    // the same narrow band light mode holds to.
+    expect(
+      contrast(cssToken('card', 'dark'), cssToken('background', 'dark')),
+    ).toBeLessThan(1.3)
+    expect(cssToken('card', 'dark')).not.toBe(cssToken('background', 'dark'))
+  })
+
+  it('reproduces the sampled palette the frames were read off', () => {
+    // The mixes are a restatement of VEN-1030's sampled values, not a new
+    // palette — so they are held to the hexes they replaced, to within the
+    // rounding a percentage can land on. Without this the derivation is free
+    // to quietly redesign the theme.
+    //
+    // --muted-foreground is deliberately not in here, and never could be: it
+    // is the one grey chosen by contrast rather than by sampling. The frames
+    // draw it at #7b7b7b, VEN-1030 already darkened that to clear AA on the
+    // card, and VEN-1038 darkened it again to keep clearing AA through the
+    // grain. What governs it is the veiled-contrast test above, not a hex.
+    // --verified is out for the same reason (see its note in styles.css).
+    const SAMPLED: Record<string, string> = {
+      background: '#fafafa',
+      foreground: '#1c1c17',
+      card: '#ededed',
+      popover: '#f4f4f3',
+      secondary: '#e4e4e1',
+    }
+    for (const [name, sampled] of Object.entries(SAMPLED)) {
+      const got = cssToken(name)
+      const where = `--${name} is ${got}, sampled ${sampled}`
+      // Lightness is held tight, because that is what a palette *is*: a grey
+      // one step off its neighbour changes the page, a grey a shade warmer
+      // than its neighbour does not.
+      expect(Math.abs(luminance(got) - luminance(sampled)), where).toBeLessThan(
+        0.02,
+      )
+      // Hue is held loosely, and deliberately. The frames sample these greys
+      // perfectly neutral; the ink they are now mixed from is warm (#1c1c17
+      // is five levels short of neutral on blue), so a shade of it cannot be
+      // neutral and should not be. The drift lands on blue, in proportion to
+      // how much ink the mix carries — under a level on --card at 6%, five on
+      // --muted-foreground at 65%. That warmth is the point of deriving them.
+      const channels = (hex: string) =>
+        [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+      const drift = channels(got).map((v, i) =>
+        Math.abs(v - channels(sampled)[i]),
+      )
+      expect(Math.max(...drift), where).toBeLessThanOrEqual(6)
+    }
+  })
+
+  it('keeps the ink printed over a photograph light in both modes', () => {
+    // --print-paper is the inverted header on a revealed cover and the
+    // outline of a FOLLOW pill on one. It is the single paper that must not
+    // follow dark mode: the dark paper there would print near-black text on
+    // a photograph.
+    for (const mode of ['light', 'dark'] as const) {
+      expect(
+        luminance(cssToken('print-paper', mode)),
+        `--print-paper in ${mode} mode`,
+      ).toBeGreaterThan(0.8)
+    }
   })
 })
 

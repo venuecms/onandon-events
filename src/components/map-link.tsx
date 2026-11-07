@@ -1,4 +1,4 @@
-import { MUTED_LINK_CLASS } from '#/lib/display'
+import { MUTED_LINK_CLASS, NAME_LINK_CLASS } from '#/lib/display'
 import { mapHref, opensInNewTab } from '#/lib/map/links'
 import { useMapPlatform } from '#/lib/use-map-platform'
 import { cn } from '#/lib/utils'
@@ -106,11 +106,12 @@ export function MapLink({ target }: { target: MapTarget }) {
 // search for "Jitsi" is a worse answer than no link — so the unlinked case is
 // a span rather than nothing.
 //
-// It inherits the heading's display type from the <p> around it and states
-// only what differs: the underline that makes it read as a link at all, and
-// the wrap every uncapped record value on this page carries. The name is a
-// flex item here, so an unbreakable token is also its minimum width — the
-// VEN-990 overflow, in a new place.
+// It inherits the heading's display type from the <p> around it and takes
+// only the shared name-as-a-link register on top: a resting underline, since
+// it sits on a line beside a date that is not a link and a hover is not a
+// thing a touch screen has. NAME_LINK_CLASS also carries the wrap every
+// uncapped record value on this page needs — the name is a flex item here,
+// so an unbreakable token is also its minimum width (VEN-990).
 export function MapPlaceLink({
   name,
   target,
@@ -127,7 +128,7 @@ export function MapPlaceLink({
       // contain the words on screen is one voice control cannot match. The
       // address is read out by the block below, whose own link leads with it.
       label={`${name} — open in maps`}
-      className="wrap-anywhere underline decoration-foreground/30 underline-offset-4 transition hover:decoration-foreground"
+      className={NAME_LINK_CLASS}
     >
       {name}
     </MapAnchor>

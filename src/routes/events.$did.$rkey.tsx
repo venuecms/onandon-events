@@ -20,6 +20,7 @@ import {
   EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
   MUTED_LINK_CLASS,
+  NAME_LINK_CLASS,
   coverCanCap,
   eventCoverCandidates,
   eventStatusNote,
@@ -89,15 +90,6 @@ export const Route = createFileRoute('/events/$did/$rkey')({
   pendingComponent: EventDetailSkeleton,
 })
 
-// The account at the end of the publisher credit: the emphasised half of the
-// sentence and the only part of it that is a link (see the credit itself for
-// why). Spelled out rather than composed from MUTED_LINK_CLASS: that constant
-// sets `text-muted-foreground`, and two colour utilities on one element are
-// settled by the order Tailwind emits them in, not by the order they are
-// written — so layering `text-foreground` over it would be a coin toss.
-const CREDIT_ACCOUNT_CLASS =
-  'font-semibold wrap-anywhere text-foreground underline-offset-4 transition hover:underline'
-
 function EventDetail() {
   const { did, rkey } = Route.useParams()
   // Who is looking, from the session the root loader already resolved for
@@ -163,7 +155,12 @@ function EventDetail() {
   // issue asks for the location beside the time *and* for it to open the
   // map, and collapsing would withhold both from every venue whose account
   // shares its name, which is most of the corpus.
-  const place = headingPlace(lines, venue.name)
+  //
+  // So the fallback is the sidecar's raw venue name, not `venue.name` —
+  // that one is null exactly when the account label matches it, which is the
+  // same collapse by another route and would empty this line for a venue
+  // publishing its own events.
+  const place = headingPlace(lines, event.venueName)
 
   // Trimmed, because Markdown draws no container for whitespace-only prose
   // (and `toEvent` keeps the record's string verbatim): a cell held open
@@ -336,7 +333,14 @@ function EventDetail() {
                       <Link
                         to="/venues/$did"
                         params={{ did: event.did }}
-                        className={CREDIT_ACCOUNT_CLASS}
+                        // The shared name-as-a-link register, emphasised:
+                        // it is the one clickable name in a sentence of
+                        // names, and at rest it used to be indistinguishable
+                        // from the venue credited beside it.
+                        className={cn(
+                          NAME_LINK_CLASS,
+                          'font-semibold text-foreground',
+                        )}
                       >
                         {venue.account}
                       </Link>

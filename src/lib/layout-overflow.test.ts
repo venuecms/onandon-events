@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { EXTERNAL_LINK_CLASS, TAG_CHIP_LG_CLASS } from '#/lib/display'
+import {
+  EXTERNAL_LINK_CLASS,
+  NAME_LINK_CLASS,
+  TAG_CHIP_LG_CLASS,
+} from '#/lib/display'
 import {
   SRC,
   classNameOf,
@@ -45,6 +49,7 @@ import {
 // hold the wrap for them.
 const SHARED_CLASSES = new Map([
   ['EXTERNAL_LINK_CLASS', EXTERNAL_LINK_CLASS],
+  ['NAME_LINK_CLASS', NAME_LINK_CLASS],
   ['TAG_CHIP_LG_CLASS', TAG_CHIP_LG_CLASS],
 ])
 
@@ -207,6 +212,15 @@ describe('no user text can push the page wider than the viewport', () => {
 
   it('the shared external-link class breaks long URLs', () => {
     expect(EXTERNAL_LINK_CLASS).toMatch(WRAPS)
+  })
+
+  it('the shared name-link class breaks a name written as one token', () => {
+    // Both its callers render a value straight off a record — the place on
+    // the event heading and the account ending the publisher credit — and
+    // both are flex items, where an unbreakable token is also the box's
+    // minimum width. Held here because the sites above resolve this constant
+    // through SHARED_CLASSES rather than reading its declaration.
+    expect(NAME_LINK_CLASS).toMatch(WRAPS)
   })
 
   it('both routes take the external-link class from one place', () => {

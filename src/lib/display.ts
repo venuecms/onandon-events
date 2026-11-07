@@ -434,10 +434,23 @@ export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
 // colours the *text*, which does follow the ink.
 export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
 
+// A name that is also a link, as the event page uses it twice (VEN-1055):
+// the place beside the date, which opens a map, and the account that ends
+// the "Event listed by" credit, which opens its page. Both sit in a line of
+// text beside names that are *not* links — the credited venue, the date —
+// so the underline rests rather than waiting for a hover that a touch screen
+// never sends, and it darkens on hover instead of appearing there. Shared so
+// those two cannot drift; each caller adds its own weight and colour.
+//
+// `wrap-anywhere` because both labels come straight off a record with no cap
+// (see layout-overflow.test.ts, which is lent this constant).
+export const NAME_LINK_CLASS =
+  'wrap-anywhere underline decoration-foreground/30 underline-offset-4 transition hover:decoration-foreground'
+
 // The quieter link register: the event page's [ map ] link, and the credit's
 // "Venue page" fallback — the link it shows when neither the sidecar nor the
 // appview names the publisher. (The credit's usual ending, the account name,
-// is emphasised rather than muted; see CREDIT_ACCOUNT_CLASS in the route.)
+// is emphasised rather than muted; it takes NAME_LINK_CLASS above.)
 // Shared for the reason EXTERNAL_LINK_CLASS is — two spellings of one
 // affordance drift — but deliberately not that constant: this one is muted,
 // keeps its underline for hover, and carries no icon gap.

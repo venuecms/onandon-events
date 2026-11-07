@@ -596,8 +596,20 @@ describe('the heading line’s place', () => {
     })
   })
 
+  // The caller hands over the sidecar's value verbatim, which is optional on
+  // the event and may be whitespace — the same reason addressLines trims the
+  // names it returns rather than printing an empty bold line.
+  it('prints no place for a blank or missing fallback', () => {
+    for (const fallback of [null, undefined, '', '   ']) {
+      expect(headingPlace(addressLines([]), fallback)).toBeNull()
+    }
+    expect(headingPlace(addressLines([]), '  FRIM  ')).toEqual({
+      name: 'FRIM',
+      map: null,
+    })
+  })
+
   it('has no place at all when neither names one', () => {
-    expect(headingPlace(addressLines([]), null)).toBeNull()
     expect(
       headingPlace(addressLines([{ street: 'Rungestrasse 20' }]), null),
     ).toBeNull()

@@ -272,14 +272,23 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // line used to show unconditionally: a record that locates nothing named
 // still credits its venue up here rather than leaving the line bare. It
 // carries no map, because nothing in this record locates it.
+//
+// The *raw* sidecar name, deliberately — not the one eventVenueLine has
+// already collapsed, which is null whenever the account label matches it.
+// Feeding that in would leave the line empty for a venue publishing its own
+// events under its own name, which is the commonest shape in the corpus and
+// the one case where the fallback is most obviously right. Trimmed here, the
+// way addressLines trims the names it returns, so a whitespace-only sidecar
+// value cannot print as a blank place.
 export function headingPlace(
   lines: AddressLine[],
-  fallbackName: string | null,
+  fallbackName: string | null | undefined,
 ): { name: string; map: MapTarget | null } | null {
   for (const line of lines) {
     if (line.name) return { name: line.name, map: line.map }
   }
-  return fallbackName ? { name: fallbackName, map: null } : null
+  const fallback = fallbackName?.trim()
+  return fallback ? { name: fallback, map: null } : null
 }
 
 // Step 1: the entries that have something to show, and the coordinates that

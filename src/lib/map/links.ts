@@ -276,8 +276,19 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // worse answer than a name without a link.
 //
 // `fallbackName` is the sidecar's venue, which is what this line used to
-// show unconditionally: a record that names no place at all still credits
-// its venue up here rather than leaving the line bare.
+// show unconditionally, and it now backfills one case only: a record that
+// shows no address at all. There the facts column below has no place in it
+// either, so crediting the publisher up here is the page's only answer to
+// "where" and it beats a bare date.
+//
+// Specifically `lines.length === 0`, and not "no line carries a name" —
+// which is the looser gate this shipped with first and is the bug VEN-1055
+// is about. A record locating its event by address alone (`{ street:
+// 'Rungestrasse 20', locality: 'Berlin' }`) has a place, just no name for
+// it, and the looser gate printed "FRIM" beside the time while the block
+// below printed the Berlin street: the publisher presented as the location,
+// contradicted by the same page. With no name to show, this line stands
+// aside and lets the address carry it.
 //
 // The *raw* sidecar name, deliberately — not the one eventVenueLine has
 // already collapsed, which is null whenever the account label matches it.
@@ -287,15 +298,12 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // way addressLines trims the names it returns, so a whitespace-only sidecar
 // value cannot print as a blank place.
 //
-// The fallback never carries a map, not even when the record has exactly one
-// unnamed address line to lend one. addressLines makes that sole-line
-// inference for a loose *coordinate*, which is a second half of the same
-// entry; this name is not. It is the publisher's venue — the site that
-// listed the event, which is a promoter as often as a building, and which
-// this whole issue exists to stop presenting as the place. Linking "FRIM" to
-// a street the record names would claim FRIM is that address, from a page
-// that has nothing saying so, and would put the organiser back on the
-// heading line as a location.
+// The fallback never carries a map. A record with no address lines can still
+// hold a loose coordinate — addressLines lends one to a sole line, and this
+// name is not that line. It is the publisher's venue: the site that listed
+// the event, which is a promoter as often as a building. Pinning "FRIM" to a
+// coordinate this record happens to carry would claim FRIM is that spot,
+// from a page that has nothing saying so.
 export function headingPlace(
   lines: AddressLine[],
   fallbackName: string | null | undefined,
@@ -303,6 +311,7 @@ export function headingPlace(
   for (const line of lines) {
     if (line.name) return { name: line.name, map: line.map }
   }
+  if (lines.length > 0) return null
   const fallback = fallbackName?.trim()
   return fallback ? { name: fallback, map: null } : null
 }

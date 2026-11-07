@@ -53,3 +53,20 @@ export function venueEventsInfiniteQuery(did: string) {
     staleTime: PUBLIC_READ_STALE_TIME,
   })
 }
+
+// The event page's "More events" column (VEN-1037): one bounded page,
+// deliberately NOT venueEventsInfiniteQuery. A stale infinite entry's
+// remount re-walks every page the viewer ever loaded on the venue page in
+// sequence (see the compounding note above), which the venue page accepts
+// for scroll restoration — but this column shows at most a handful of
+// cards, and inheriting a deep scroll session's N whole-index scans for a
+// teaser is the wrong trade. The cost of the separate entry is one page
+// fetched twice when the viewer goes on to the venue page; the first page
+// is upcoming-first, so a small limit covers what the column can show.
+export function venueEventsPreviewQuery(did: string, limit: number) {
+  return queryOptions({
+    queryKey: ['venue-events-preview', did, limit] as const,
+    queryFn: () => fetchVenueEvents({ data: { did, limit } }),
+    staleTime: PUBLIC_READ_STALE_TIME,
+  })
+}

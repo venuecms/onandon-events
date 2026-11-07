@@ -7,7 +7,9 @@ import {
   SRC,
   classNameOf,
   eachNode,
+  enclosingElements,
   isClassText,
+  owningElement,
   parse,
   parseText,
   resolvedClasses,
@@ -57,36 +59,6 @@ const SHARED_CLASSES = new Map([
 // Unprefixed, too: `sm:wrap-anywhere` would satisfy a `\b`-bounded pattern
 // while leaving the 390px phone this suite is about exactly as it was.
 const WRAPS = /(?:^|\s)(?:wrap-anywhere|break-all)(?:\s|$)/
-
-type Element = ts.JsxOpeningElement | ts.JsxSelfClosingElement
-
-/**
- * The elements enclosing `node`, innermost first — the one that renders it,
- * then its ancestors.
- */
-function enclosingElements(node: ts.Node): Element[] {
-  const out: Element[] = []
-  // `parent` is declared non-nullable, but the SourceFile at the top of the
-  // walk has none.
-  const parentOf = (n: ts.Node): ts.Node | undefined => n.parent
-  let current = parentOf(node)
-  while (current) {
-    const element = ts.isJsxElement(current)
-      ? current.openingElement
-      : ts.isJsxOpeningElement(current) || ts.isJsxSelfClosingElement(current)
-        ? current
-        : undefined
-    // A node inside an opening tag reaches that tag and then its JsxElement,
-    // which names the same element — count it once.
-    if (element && out.at(-1) !== element) out.push(element)
-    current = parentOf(current)
-  }
-  return out
-}
-
-function owningElement(node: ts.Node): Element | undefined {
-  return enclosingElements(node)[0]
-}
 
 /**
  * Whether the text at `node` can break.
@@ -163,12 +135,12 @@ describe('no user text can push the page wider than the viewport', () => {
       ['routes/events.$did.$rkey.tsx', 'event.name'],
       ['routes/venues.$did.tsx', 'title'],
       ['routes/venues.$did.tsx', 'profile.handle'],
-      // The publisher line: the venue the sidecar names (VEN-1027), the
-      // account credit under it — which falls back through handle to the bare
-      // DID — and the location name the unlinkable-DID branch shows instead.
-      ['routes/events.$did.$rkey.tsx', 'venue.name'],
-      ['routes/events.$did.$rkey.tsx', 'accountLine'],
-      ['routes/events.$did.$rkey.tsx', 'locationName'],
+      // The heading's place (the sidecar's venue or the location's own
+      // name), the "Event listed by" credit — which falls back through
+      // handle to the bare DID — and the bottom column's account title.
+      ['routes/events.$did.$rkey.tsx', 'headingPlace'],
+      ['routes/events.$did.$rkey.tsx', 'venue.account'],
+      ['routes/events.$did.$rkey.tsx', 'name'],
       // The address lines straight out of the record — which became links
       // into a map program in VEN-1005, except where the entry is not an
       // address at all and stays the paragraph it was.

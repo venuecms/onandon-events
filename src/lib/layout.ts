@@ -111,6 +111,15 @@ export const DISCOVERY_RAIL_MEDIA = '(min-width: 80rem)'
 // ladder; the landing one is checked against this constant).
 export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
 
+// The event page's two-column body (VEN-1037): description and lineup in
+// the narrow track, the cover and the facts under it in the wide one — the
+// frame's proportions. Shared with EventDetailSkeleton for the same reason
+// LANDING_COLUMNS is shared with its skeletons: the copies drift silently,
+// and a cover that jumps tracks when the content arrives is exactly the
+// regression the skeleton exists to prevent.
+export const EVENT_DETAIL_COLUMNS =
+  'grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-10'
+
 // One day of the agenda list: a fixed gutter track so every day's date
 // starts on the same left edge, which is the whole look. It collapses below
 // sm, where a gutter this wide out of a 390px screen is most of the title's

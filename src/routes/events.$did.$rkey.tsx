@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Link,
   createFileRoute,
@@ -6,20 +6,35 @@ import {
   rootRouteId,
   useLoaderData,
 } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
-import { EventWhen, TagChipLink } from '#/components/event-chrome'
+import { ActivityAside } from '#/components/activity-column'
+import { DiscoveryRail } from '#/components/discovery-rail'
+import { EventCard } from '#/components/event-card'
+import { TagChipLink } from '#/components/event-chrome'
 import { Markdown } from '#/components/markdown'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
+  EXTERNAL_LINK_GLYPH_CLASS,
+  EXTERNAL_LINK_ICON_CLASS,
   eventCoverCandidates,
   eventStatusNote,
-  venueAccentClass,
+  formatClock,
+  formatDateTitle,
+  formatEndTime,
+  formatTimeRange,
+  upcomingEvents,
 } from '#/lib/display'
+import {
+  COLUMN_TITLE,
+  EVENT_DETAIL_COLUMNS,
+  LANDING_COLUMNS,
+  LANDING_FEED_GRID,
+} from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
-import { RsvpButtons } from '#/components/rsvp-buttons'
+import { RsvpMenu } from '#/components/rsvp-menu'
 import { CurationButtons } from '#/components/curation-buttons'
 import { MapLink } from '#/components/map-link'
 import { EventLocationMaps } from '#/components/event-location-map'
@@ -27,7 +42,10 @@ import { isDid, safeHref } from '#/lib/url'
 import { eventVenueLine } from '#/lib/venues/profile'
 import { addressLines } from '#/lib/map/links'
 import { locatorTargets } from '#/lib/map/locator'
+import { accountActivityQuery } from '#/lib/activity/queries'
+import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
+import { venueEventsPreviewQuery } from '#/lib/venues/queries'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
@@ -86,27 +104,37 @@ function EventDetail() {
   // Which venue put this on, and which account published it — one line each
   // only when they are really two things (VEN-1027).
   const venue = eventVenueLine(event.venueName, venueLabel)
-  // The account reads as a credit under the venue's name and as the heading
-  // when it is the only name there is. Guarded on the account itself, not
-  // just on the venue above it, so this can never render the string "via
-  // null" if the condition the Link is gated on ever moves.
-  const accountLine =
-    venue.account && venue.name ? `via ${venue.account}` : venue.account
   const statusNote = eventStatusNote(event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead
   // blob falls back to an artist image instead of a broken hero.
   const covers = eventCoverCandidates(event, 'feed_fullsize')
   const [coverIndex, setCoverIndex] = useState(0)
   const cover = covers.at(coverIndex)
-  // Once, for both the address lines in the header and the locator maps at
-  // the foot of the page (VEN-1012). Deriving them twice would be two
-  // traversals of the same fold, and — worse — two chances for the header's
-  // lines and the maps below to disagree about which place is which.
+  // Once, for both the address lines in the facts row and the locator maps
+  // under it (VEN-1012). Deriving them twice would be two traversals of the
+  // same fold, and — worse — two chances for the lines and the maps to
+  // disagree about which place is which.
   const lines = addressLines(event.locations)
   const locators = locatorTargets(lines)
+  // The heading's when-and-where line, per the frame: "Saturday 4 July 2026
+  // 20:00–23:00 Fylkingen Black Box". Mixed case where the cards keep the
+  // uppercase editorial line.
+  const dateTitle = formatDateTitle(event.startsAt, timeZone)
+  const timeRange = formatTimeRange(event.startsAt, event.endsAt, timeZone)
+  const startClock = formatClock(event.startsAt, timeZone)
+  // Not a bare clock: a multi-day event's end line spells its date out, the
+  // same safeguard the heading's range applies (see formatEndTime).
+  const endTime = formatEndTime(event.startsAt, event.endsAt, timeZone)
+  // The place on the heading line: the venue the sidecar names when the
+  // publishing account is not that venue (VEN-1027), else the location's
+  // own name — put through the same collapse, so an account whose name IS
+  // the location's never reads twice against the "Event listed by" credit
+  // in the control row below.
+  const headingPlace =
+    venue.name ?? eventVenueLine(locationName, venueLabel).name
 
   return (
-    <article className="mx-auto flex w-full max-w-3xl flex-col gap-8 py-4">
+    <article className="flex w-full flex-col gap-10 py-4">
       <div>
         <Link
           to="/events"
@@ -117,13 +145,10 @@ function EventDetail() {
         </Link>
       </div>
 
-      <header className="flex flex-col gap-3">
-        <EventWhen
-          startsAt={event.startsAt}
-          endsAt={event.endsAt}
-          timeZone={timeZone}
-          className="text-xs"
-        />
+      {/* gap-4 and the control row's pt-3, not the first pass's gap-3/pt-1:
+          the frame puts clear air between the title block, the when-and-where
+          line and the control row (VEN-1044). */}
+      <header className="flex flex-col gap-4">
         {/* At 4xl/5xl a single long token overruns a phone fast, and <main>
             now clips rather than scrolls — without this the title would be
             cut off instead of merely ugly. */}
@@ -138,201 +163,247 @@ function EventDetail() {
             {statusNote}
           </p>
         ) : null}
-        <div className="flex flex-col gap-1">
-          {/* The venue that put the event on, when the publishing account is
-              not that venue: a VenueCMS site with no atproto account of its
-              own publishes through the shared venuecms.com identity, so the
-              account line below reads "VenueCMS" and this is the only thing
-              naming the venue (VEN-1027). Plain text, not a link — the only
-              page we could link is /venues/$did, which is the *account's*
-              page, and labelling it with one of the many venues it carries is
-              the mismatch VEN-844 was about. Absent when the account already
-              names this venue, so a venue with its own account reads exactly
-              as it did before. */}
-          {venue.name ? (
-            <p
-              className={cn(
-                'font-display text-lg font-semibold wrap-anywhere',
-                venueAccentClass(venue.name),
-              )}
-            >
-              {venue.name}
-            </p>
-          ) : null}
-          {/* Linked: the label is the publishing repo's resolved identity, so
-              it names whatever /venues/$did is titled after — never this
-              event's own location, which may be one of many venues an
-              aggregator repo publishes (VEN-844). The place this event names
-              still shows in the address lines below either way. Demoted to a
-              "via" credit when the venue above has the primary line.
-              Unlinked: the venue route 404s DIDs that fail the shared isDid
-              charset gate (e.g. percent-encoded did:web), so those render the
-              event's own venue or location name as plain text — with no link
-              there is no destination to disagree with — instead of a dead
-              link. */}
-          {isDid(event.did) ? (
-            venue.account ? (
+        {/* When and where, on one bold line under the title per the frame,
+            with gap-x-6 between the segments (VEN-1044). text-lg on
+            purpose: the theme pins it at the design's 24px (styles.css),
+            so the stock text-xl would actually render this line *smaller*.
+            timeRange shares dateTitle's gate because the two are null on
+            exactly the same records — both read startsAt through one
+            parse. */}
+        {dateTitle || headingPlace ? (
+          <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 font-display text-lg font-bold wrap-anywhere">
+            {dateTitle ? (
+              <>
+                <span>{dateTitle}</span>
+                <span>{timeRange}</span>
+              </>
+            ) : null}
+            {headingPlace ? <span>{headingPlace}</span> : null}
+          </p>
+        ) : null}
+        {/* The frame's control row: the RSVP pill, then — as one group —
+            who listed the event with the follow/save pills right beside it,
+            since what those pills act on is that publisher. gap-x-8 between
+            the two, gap-x-3 inside the group, per the frame's rhythm
+            (VEN-1044). Keyed so RSVP/curation state can't leak across
+            param-only navigations, where the router reuses the component
+            instance. */}
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pt-3">
+          <RsvpMenu
+            key={event.uri}
+            did={event.did}
+            rkey={event.rkey}
+            viewerDid={viewerDid}
+          />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {/* Linked: the label is the publishing repo's resolved identity,
+                so it names whatever /venues/$did is titled after — never this
+                event's own location, which may be one of many venues an
+                aggregator repo publishes (VEN-844). "Event listed by" says
+                "publisher, not necessarily this venue" outright, which is
+                what the old "via" demotion (VEN-1027) existed to hedge.
+                Unlinked DIDs that fail the shared isDid charset gate get
+                nothing: the venue route 404s them, and with no link there is
+                no destination to disagree with. */}
+            {isDid(event.did) ? (
               <Link
                 to="/venues/$did"
                 params={{ did: event.did }}
-                // `self-start` sizes this to its content, and venueTitle
-                // falls back through handle to the bare DID — ~500px of
-                // unbreakable string in a 358px column.
-                className={cn(
-                  'self-start wrap-anywhere underline-offset-4 transition hover:underline',
-                  venue.name
-                    ? 'text-sm text-muted-foreground hover:text-foreground'
-                    : cn(
-                        'font-display text-lg font-semibold',
-                        venueAccentClass(venue.account),
-                      ),
+                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
+              >
+                {/* The frame's credit glyph. It is the same icon the page's
+                    outbound links carry, but here it marks the publisher
+                    credit the frame draws it on — the destination is the
+                    in-app venue page. It keeps the row's muted ink: the
+                    frame draws the credit glyph grey, and only the outbound
+                    arrows in the red highlight (VEN-1044). */}
+                <ExternalLink
+                  className={EXTERNAL_LINK_GLYPH_CLASS}
+                  aria-hidden
+                />
+                {venue.account ? (
+                  <>
+                    Event listed by
+                    <span className="font-semibold text-foreground">
+                      {venue.account}
+                    </span>
+                  </>
+                ) : (
+                  'Venue page'
                 )}
-              >
-                {accountLine}
               </Link>
-            ) : (
-              <Link
-                to="/venues/$did"
-                params={{ did: event.did }}
-                className="self-start text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
-              >
-                Venue page
-              </Link>
-            )
-          ) : !venue.name && locationName ? (
-            <p
-              className={cn(
-                'font-display text-lg font-semibold wrap-anywhere',
-                venueAccentClass(locationName),
-              )}
-            >
-              {locationName}
-            </p>
-          ) : null}
-          {/* Linked, not plain text (VEN-1005): the address is the one thing
-              on this page a viewer has to act on away from it, and it used to
-              have to be copied out by hand. MapLink decides the destination —
-              the device's own map program on a phone, Google Maps on a
-              desktop. addressLines decides *which* lines there are and which
-              of them are addresses at all: a record's `locations[]` is a
-              union with the `$type` dropped, so its geo half folds into the
-              address line it belongs to, and an entry that is nothing but a
-              name stays the plain text it always was. */}
-          {lines.map((line) =>
-            line.map ? (
-              <MapLink key={line.label} target={line.map} />
-            ) : (
-              <p
-                key={line.label}
-                className="text-sm wrap-anywhere text-muted-foreground"
-              >
-                {line.label}
-              </p>
-            ),
-          )}
+            ) : null}
+            <CurationButtons
+              key={`curation-${event.uri}`}
+              did={event.did}
+              rkey={event.rkey}
+              viewerDid={viewerDid}
+            />
+          </div>
         </div>
-        {/* Keyed so RSVP/curation state can't leak across param-only
-            navigations, where the router reuses the component instance. */}
-        <RsvpButtons
-          key={event.uri}
-          did={event.did}
-          rkey={event.rkey}
-          viewerDid={viewerDid}
-        />
-        <CurationButtons
-          key={`curation-${event.uri}`}
-          did={event.did}
-          rkey={event.rkey}
-          viewerDid={viewerDid}
-        />
       </header>
 
-      {cover ? (
-        // The photograph, in colour, unprinted. The first pass carried the
-        // cards' riso register up here — monochrome and grained — on the
-        // reasoning that the largest cover in the app should match the grid
-        // it was opened from. That is backwards: the grid's grey *is* a
-        // treatment, applied because ink sits on top of a card, and this
-        // cover has nothing printed over it. The card now reveals its photo
-        // in colour on hover (see COVER_PHOTO), so the page it opens is
-        // where that photo was going anyway.
-        //
-        // Square corners still, which is the theme rather than the
-        // treatment, and no wrapper: the grain layer was the only reason
-        // this needed one.
-        <img
-          src={cover.url}
-          alt={cover.alt}
-          width={cover.width}
-          height={cover.height}
-          // The hero is the page's LCP element — load it eagerly.
-          fetchPriority="high"
-          decoding="async"
-          onError={() => setCoverIndex((i) => i + 1)}
-          className="w-full rounded-none object-cover"
-        />
-      ) : null}
+      {/* The frame's two-column body: description and lineup in a narrow
+          left column, the cover with the facts under it taking the width.
+          The cover block comes first in the DOM so a phone reads title →
+          cover → facts → description, which is the single-column flow the
+          mobile design wants; `order` swaps them only once the grid has two
+          tracks. */}
+      <div className={EVENT_DETAIL_COLUMNS}>
+        <div className="flex flex-col gap-6 lg:order-2">
+          {cover ? (
+            // The photograph, in colour, unprinted. The first pass carried the
+            // cards' riso register up here — monochrome and grained — on the
+            // reasoning that the largest cover in the app should match the grid
+            // it was opened from. That is backwards: the grid's grey *is* a
+            // treatment, applied because ink sits on top of a card, and this
+            // cover has nothing printed over it. The card now reveals its photo
+            // in colour on hover (see COVER_PHOTO), so the page it opens is
+            // where that photo was going anyway.
+            //
+            // Square corners still, which is the theme rather than the
+            // treatment, and no wrapper: the grain layer was the only reason
+            // this needed one.
+            <img
+              src={cover.url}
+              alt={cover.alt}
+              width={cover.width}
+              height={cover.height}
+              // The hero is the page's LCP element — load it eagerly.
+              fetchPriority="high"
+              decoding="async"
+              onError={() => setCoverIndex((i) => i + 1)}
+              className="w-full rounded-none object-cover"
+            />
+          ) : null}
+          {/* The facts row under the cover: where, then when, as the frame's
+              annotated columns. Accessibility info has no record field yet,
+              so its column is left off. No separate bold place name above
+              the address: addressLines already leads each line with the
+              location's own name, and printing it twice stacked was the
+              first draft's mistake. */}
+          {lines.length || startClock || endTime ? (
+            <div className="grid gap-6 sm:grid-cols-2">
+              {lines.length ? (
+                <div className="flex flex-col gap-1">
+                  {/* Linked, not plain text (VEN-1005): the address is the
+                      one thing on this page a viewer has to act on away from
+                      it. MapLink decides the destination — the device's own
+                      map program on a phone, Google Maps on a desktop.
+                      addressLines decides *which* lines there are and which
+                      of them are addresses at all: a record's `locations[]`
+                      is a union with the `$type` dropped, so its geo half
+                      folds into the address line it belongs to, and an entry
+                      that is nothing but a name stays the plain text it
+                      always was. */}
+                  {lines.map((line) =>
+                    line.map ? (
+                      <MapLink key={line.label} target={line.map} />
+                    ) : (
+                      <p
+                        key={line.label}
+                        className="text-sm wrap-anywhere text-muted-foreground"
+                      >
+                        {line.label}
+                      </p>
+                    ),
+                  )}
+                </div>
+              ) : null}
+              {startClock || endTime ? (
+                <div className="flex flex-col gap-1">
+                  {startClock ? (
+                    <p className="text-sm text-muted-foreground">
+                      start time:{' '}
+                      <span className="font-bold text-foreground">
+                        {startClock}
+                      </span>
+                    </p>
+                  ) : null}
+                  {endTime ? (
+                    <p className="text-sm text-muted-foreground">
+                      end time:{' '}
+                      <span className="font-bold text-foreground">
+                        {endTime}
+                      </span>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {/* Where, as a map (VEN-1012), directly under the address it
+              draws. Only for the places the record gave a coordinate; the
+              rest keep the address link above, which opens a text search in
+              the viewer's map program. Still a named section: the heading is
+              for a reader navigating by structure, even though the frame
+              draws none. */}
+          {locators.length ? (
+            <section className="flex flex-col gap-3">
+              <h2 className="sr-only">Where</h2>
+              <EventLocationMaps targets={locators} />
+            </section>
+          ) : null}
+        </div>
 
-      {event.description ? (
-        <Markdown source={event.description} facets={event.descriptionFacets} />
-      ) : null}
+        <div className="flex flex-col gap-6 lg:order-1">
+          {event.description ? (
+            <Markdown
+              source={event.description}
+              facets={event.descriptionFacets}
+            />
+          ) : null}
+          {/* The lineup as links, not chips, per the frame — and the tags
+              right below the artists (VEN-1037). Artist names are free-form
+              and these are flex items, so they wrap.
 
-      {artists.length ? (
-        <section className="flex flex-col gap-3 border-t border-border/60 pt-6">
-          <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            Lineup
-          </h2>
-          <div className="flex flex-wrap gap-1.5">
-            {artists.map((a) => {
-              const href = safeHref(a.url)
-              // Artist names are free-form too, and these chips are flex
-              // items — same reason TagChip wraps.
-              const chip =
-                'rounded-sm bg-secondary px-2 py-1 text-sm font-medium wrap-anywhere text-secondary-foreground'
-              return href ? (
-                <a
-                  key={`${a.name}-${a.order}`}
-                  href={href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(chip, 'transition hover:bg-accent/80')}
-                >
-                  {a.name}
-                </a>
-              ) : (
-                <span key={`${a.name}-${a.order}`} className={chip}>
-                  {a.name}
-                </span>
-              )
-            })}
-          </div>
-        </section>
-      ) : null}
-
-      {locators.length ? (
-        // Where, as a map (VEN-1012). Below the lineup rather than beside the
-        // address in the header: the header already answers "where is this"
-        // in words, and it also holds the date, the title and the RSVP
-        // controls — a map wedged in there pushes all three off a phone's
-        // first screen for a picture of a street. Here it is what a reader
-        // who has decided they are interested scrolls to, and it is the
-        // section that keeps the hero image as the page's LCP element.
-        //
-        // Only for the places the record gave a coordinate: ~75% of the
-        // address-bearing events in the corpus (139 of 185 on the mirror
-        // PDS). The rest keep the address link above, which opens a text
-        // search in the viewer's map program — a geocoder for them is
-        // tracked separately.
-        <section className="flex flex-col gap-3 border-t border-border/60 pt-6">
-          <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            Where
-          </h2>
-          <EventLocationMaps targets={locators} />
-        </section>
-      ) : null}
-
-      {event.uris.length || event.tags.length ? (
-        <section className="flex flex-col gap-4 border-t border-border/60 pt-6">
+              The name prints in the ink and the ↘ in the red highlight
+              (VEN-1044): the first pass coloured both with venueAccentClass,
+              and a name that hashed to the teal accent read as a stray
+              colour where the frame shows an ink name with a red arrow. */}
+          {artists.length ? (
+            <section
+              aria-label="Lineup"
+              className="flex flex-wrap gap-x-4 gap-y-1.5"
+            >
+              {artists.map((a) => {
+                const href = safeHref(a.url)
+                const chip =
+                  'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
+                return href ? (
+                  <a
+                    key={`${a.name}-${a.order}`}
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={cn(
+                      chip,
+                      'underline-offset-4 transition hover:underline',
+                    )}
+                  >
+                    <span aria-hidden className="text-highlight">
+                      ↘
+                    </span>
+                    {a.name}
+                  </a>
+                ) : (
+                  <span key={`${a.name}-${a.order}`} className={chip}>
+                    <span aria-hidden className="text-highlight">
+                      ↘
+                    </span>
+                    {a.name}
+                  </span>
+                )
+              })}
+            </section>
+          ) : null}
+          {event.tags.length ? (
+            <div className="flex flex-wrap gap-1">
+              {event.tags.map((t) => (
+                <TagChipLink key={t} tag={t} />
+              ))}
+            </div>
+          ) : null}
           {event.uris.length ? (
             <div className="flex flex-col gap-1.5">
               {event.uris.map((u) => {
@@ -345,7 +416,10 @@ function EventDetail() {
                     rel="noreferrer"
                     className={EXTERNAL_LINK_CLASS}
                   >
-                    <ExternalLink className="size-4 shrink-0" aria-hidden />
+                    <ExternalLink
+                      className={EXTERNAL_LINK_ICON_CLASS}
+                      aria-hidden
+                    />
                     {u.name ?? u.uri}
                   </a>
                 ) : (
@@ -359,15 +433,142 @@ function EventDetail() {
               })}
             </div>
           ) : null}
-          {event.tags.length ? (
-            <div className="flex flex-wrap gap-1">
-              {event.tags.map((t) => (
-                <TagChipLink key={t} tag={t} />
-              ))}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+        </div>
+      </div>
+
+      {/* The landing page's three columns, scoped to this event's account
+          (VEN-1037): more of its events bottom-left, the activity feed
+          narrowed to it, and the same follow suggestions as the front page —
+          same grid, so the three titles sit on one line at every width the
+          landing page draws them. Each column fetches for itself after
+          mount, like the columns it mirrors, so none of this holds up the
+          event above. */}
+      <div className={cn(LANDING_COLUMNS, 'border-t border-border/60 pt-8')}>
+        {isDid(event.did) ? (
+          <MoreEventsFromAccount
+            did={event.did}
+            // The account's resolved label only, never the venue the sidecar
+            // names: this column lists the whole publishing repo, and titling
+            // it after one of the many venues an aggregator carries is the
+            // VEN-844 mismatch. The fallback is deliberately generic.
+            title={venue.account ?? undefined}
+            excludeUri={event.uri}
+            timeZone={timeZone}
+          />
+        ) : (
+          <div aria-hidden />
+        )}
+        <AccountActivityColumn
+          accountDid={event.did}
+          viewerDid={viewerDid}
+          timeZone={timeZone}
+        />
+        {/* No feed payload on this page, so the rail's follow-list prop
+            falls back to its own hoisted empty default; its payload still
+            carries the account's follows. */}
+        <DiscoveryRail viewerDid={viewerDid} />
+      </div>
     </article>
+  )
+}
+
+// The frames draw two cards; four keeps the column the same height as the
+// activity feed beside it without turning this into the venue page.
+const MORE_EVENTS_LIMIT = 4
+// One bounded page to find them in. The page is upcoming-first (bucket 0 in
+// the by-time order), so a small page covers everything the column can
+// show; 12 leaves room for the event above and a few just-past stragglers.
+const MORE_EVENTS_PAGE = 12
+
+// The account's other upcoming events, bottom-left per the frame — a
+// teaser, not the archive, which stays on the venue page behind the link.
+function MoreEventsFromAccount({
+  did,
+  title,
+  excludeUri,
+  timeZone,
+}: {
+  did: string
+  title: string | undefined
+  excludeUri: string
+  timeZone: string
+}) {
+  const { data, isError } = useQuery(
+    venueEventsPreviewQuery(did, MORE_EVENTS_PAGE),
+  )
+  const events = useMemo(
+    () =>
+      upcomingEvents(
+        (data?.events ?? []).filter((e) => e.uri !== excludeUri),
+        new Date(),
+        timeZone,
+      ).slice(0, MORE_EVENTS_LIMIT),
+    [data, excludeUri, timeZone],
+  )
+  const name = title ?? 'this account'
+  return (
+    <section className="flex flex-col gap-4">
+      <h2 className={cn(COLUMN_TITLE, 'wrap-anywhere')}>
+        More events from {name}
+      </h2>
+      {/* Nothing under the title while the read is in flight — the note is
+          an answer, and painting it before one exists would flash "no other
+          events" at every account that has plenty. A failed round trip says
+          so instead of leaving the column indistinguishable from loading
+          forever. */}
+      {data ? (
+        events.length ? (
+          <div className={LANDING_FEED_GRID}>
+            {events.map((e) => (
+              <EventCard key={e.uri} event={e} timeZone={timeZone} />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No other upcoming events from this account.
+          </p>
+        )
+      ) : isError ? (
+        <p className="text-sm text-muted-foreground">
+          Events couldn’t be loaded right now.
+        </p>
+      ) : null}
+      <Link
+        to="/venues/$did"
+        params={{ did }}
+        className="self-start text-sm font-semibold wrap-anywhere hover:underline"
+      >
+        All events from {name}
+      </Link>
+    </section>
+  )
+}
+
+// The activity feed, narrowed to this event's account (VEN-1037): the
+// account's own activity for every viewer alike, through the server-scoped
+// read (see fetchAccountActivity — a viewer-scoped payload filtered down to
+// one venue would show a signed-in viewer less than a signed-out one). The
+// gates, the latch, the closed preference and the degrade fold are the
+// landing page's, through useActivityColumn, so a viewer who dismissed the
+// column there does not get it back here.
+function AccountActivityColumn({
+  accountDid,
+  viewerDid,
+  timeZone,
+}: {
+  accountDid: string
+  viewerDid: string | null
+  timeZone: string
+}) {
+  const column = useActivityColumn(accountActivityQuery(accountDid, viewerDid))
+  return (
+    <ActivityAside
+      payload={column.payload}
+      pending={column.pending}
+      status={column.status}
+      timeZone={timeZone}
+      closed={column.closed}
+      onClosedChange={column.setClosed}
+    />
   )
 }

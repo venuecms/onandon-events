@@ -11,7 +11,7 @@ import { invalidateCuratedFeeds } from './queries'
 // page's per-viewer query cache (VEN-861).
 //
 // Deliberately not optimistic: the flag flips only after the server
-// confirms, same as RsvpButtons, so a failed PDS write can't leave phantom
+// confirms, same as RsvpMenu, so a failed PDS write can't leave phantom
 // curation state anywhere a save control renders.
 export function useSaveToggle(
   did: string,

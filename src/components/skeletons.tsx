@@ -2,6 +2,7 @@ import {
   AGENDA_COLUMNS,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
+  EVENT_DETAIL_COLUMNS,
   EVENT_GRID,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
@@ -290,26 +291,34 @@ export function MapSkeleton() {
   )
 }
 
-// A single event's page: cover well, title, the when/where lines and the
-// action row.
+// A single event's page: the back link, the title over the when/where line
+// and the action row, then the frame's two columns — description narrow,
+// cover wide — on EVENT_DETAIL_COLUMNS, the same grid and the same outer
+// gap the page lays them on, so nothing jumps tracks or re-spaces when the
+// content arrives (VEN-1037).
 export function EventDetailSkeleton() {
   return (
-    <Placeholder
-      label="event"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6"
-    >
-      <Bar className="aspect-[16/9] w-full" />
-      <Bar className="h-3 w-32" />
-      <Bar className="h-10 w-4/5" />
-      <Bar className="h-4 w-1/2" />
-      <div className="flex gap-2">
-        <Bar className="h-9 w-28" />
-        <Bar className="h-9 w-28" />
+    <Placeholder label="event" className="flex w-full flex-col gap-10 py-4">
+      <Bar className="h-4 w-24" />
+      {/* Same rhythm as the real header (VEN-1044): gap-4, a 24px
+          when-and-where line (text-lg is pinned at 24px), and the pill
+          control row on pt-3 — so nothing re-spaces when the content
+          arrives. */}
+      <div className="flex flex-col gap-4">
+        <Bar className="h-10 w-4/5" />
+        <Bar className="h-6 w-1/2" />
+        <div className="flex gap-x-8 pt-3">
+          <Bar className="h-9 w-32 rounded-full" />
+          <Bar className="h-9 w-40 rounded-full" />
+        </div>
       </div>
-      <div className="flex flex-col gap-2">
-        <Bar className="h-4 w-full" />
-        <Bar className="h-4 w-full" />
-        <Bar className="h-4 w-2/3" />
+      <div className={EVENT_DETAIL_COLUMNS}>
+        <Bar className="aspect-[16/9] w-full lg:order-2" />
+        <div className="flex flex-col gap-2 lg:order-1">
+          <Bar className="h-4 w-full" />
+          <Bar className="h-4 w-full" />
+          <Bar className="h-4 w-2/3" />
+        </div>
       </div>
     </Placeholder>
   )

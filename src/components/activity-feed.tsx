@@ -2,7 +2,6 @@ import { Link } from '@tanstack/react-router'
 import { EllipsisIcon, XIcon } from 'lucide-react'
 import { EventWhen } from '#/components/event-chrome'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
-import { SocialActions } from '#/components/social-actions'
 import { cardFaces, cardPhrase } from '#/lib/activity/display'
 import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
@@ -12,8 +11,11 @@ import type { ActivityItem } from '#/lib/activity/types'
 
 // Activity Feed (desktop For You side column + mobile Activity tab): what
 // people are doing — RSVP going/interested, and posts (invites) quoting an
-// event — as cards with the event, a face pile and "44 going…", and a social
-// action row. One card per event since VEN-1017: everyone going to or
+// event — as cards carrying the event's date, title and account, then a face
+// pile and "44 going…". Nothing on a card is interactive but the event link:
+// the like/save/share row this had went out in VEN-1046, so the column reads
+// as a list of what's happening rather than a second place to act on it.
+// One card per event since VEN-1017: everyone going to or
 // interested in it is named on that one card, where a card each repeated the
 // same event down the column. Event-record news (added/updated/cancelled)
 // never reaches this component since VEN-869; the loaders scope items to the
@@ -78,7 +80,6 @@ export function ActivityFeed({
             <ActivityFeedItem
               key={activitySubject(item.entry)}
               item={item}
-              signedIn={signedIn}
               timeZone={timeZone}
             />
           ))}
@@ -100,11 +101,9 @@ function PendingBody() {
 
 function ActivityFeedItem({
   item,
-  signedIn,
   timeZone,
 }: {
   item: ActivityItem
-  signedIn: boolean
   timeZone: string
 }) {
   return (
@@ -125,7 +124,7 @@ function ActivityFeedItem({
         <FacePile lines={item.lines} />
         {/* Carries a display name or handle on a one-person card, so it is
             user text too. */}
-        <p className="min-w-0 flex-1 font-display font-bold wrap-anywhere">
+        <p className="min-w-0 flex-1 font-display text-lg font-bold wrap-anywhere">
           {cardPhrase(item.lines)}
         </p>
       </div>
@@ -137,13 +136,6 @@ function ActivityFeedItem({
           {item.entry.text}
         </p>
       ) : null}
-      <SocialActions
-        did={item.event.did}
-        rkey={item.event.rkey}
-        signedIn={signedIn}
-        initialSaved={item.saved}
-        post={item.post}
-      />
     </li>
   )
 }
@@ -159,12 +151,21 @@ function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
   return (
     <div className="isolate flex shrink-0 items-center *:not-first:-ml-2">
       {faces.map((face, i) => (
+        // A layer per face, descending, so every face overlaps the one to its
+        // right and the pile reads as one stack — where a single class for
+        // "not the first" let the third paint over the second, flipping the
+        // overlap mid-pile once MAX_NAMES went past two. Inline because the
+        // depth is the pile's length, which is data: Tailwind only emits the
+        // `z-*` classes it can read in this file, so a computed one is a
+        // class that doesn't exist. `isolate` above keeps all of it off the
+        // card's own layers.
         <Avatar
           key={face.did}
           role="img"
           aria-label={face.name}
           title={face.name}
-          className={cn(FACE_OUTLINE, i === 0 ? 'z-3' : 'z-2')}
+          style={{ zIndex: faces.length - i }}
+          className={FACE_OUTLINE}
         >
           <AvatarImage
             src={face.url}
@@ -178,18 +179,41 @@ function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
         </Avatar>
       ))}
       {more ? (
+        // The same FACE_OUTLINE ring as a face, so the pile ends on a circle
+        // cut from the card the way the others are rather than on one that
+        // bleeds into it — the ring is what makes five overlapping discs read
+        // as a stack, and the one disc missing it read as a hole. Its fill is
+        // a flat tint of the card's own ink, where a gradient to transparent
+        // put the ring around nothing on its right-hand side.
         <div
           aria-hidden
-          className="relative z-1 flex size-8 shrink-0 items-center justify-center rounded-full border border-card bg-linear-to-r from-surface to-[rgba(153,153,153,0)]"
+          style={{ zIndex: 0 }}
+          className={cn(
+            FACE_OUTLINE,
+            'relative flex items-center justify-center rounded-full bg-foreground/5',
+          )}
         >
-          <EllipsisIcon className="size-4" />
+          <EllipsisIcon className="size-4 text-muted-foreground" />
         </div>
       ) : null}
     </div>
   )
 }
 
-// The event a card is about: date caps line, bold title, venue line.
+// The event a card is about: date caps line, bold title, account line — the
+// three lines of the VEN-1046 frame, in its proportions.
+//
+// The frame is this column at 1.65x: its panel measures 560px against the
+// 340px lg track, and at that scale its faces land on size-8 and its padding
+// on p-4, which is what the card already set. Reading the type off it at the
+// same scale puts the title, the account and the count on 24px — text-lg,
+// where this card had been setting all three at text-base — and the caps line
+// on 12px rather than the 10px step the event cards use.
+//
+// text-lg's line-height is 1 (the design's own value, see styles.css), so
+// two 24px lines a gap-1 apart sit 28px baseline to baseline, which is the
+// frame's rhythm exactly; the same gap under the caps line's shorter box
+// comes out at 27 against its 28. gap-2, which this was, overshoots both.
 function ActivityEventRef({
   item,
   timeZone,
@@ -210,13 +234,13 @@ function ActivityEventRef({
       // would fire them all while its own feed read is still streaming. The
       // rows stay on the router's intent preload, which lands well before
       // the click on a one-line target.
-      className="group flex flex-col gap-2 font-display font-bold"
+      className="group flex flex-col gap-1 font-display text-lg font-bold"
     >
       <EventWhen
         startsAt={event.startsAt}
         endsAt={event.endsAt}
         timeZone={timeZone}
-        className="text-[10px] text-foreground/80"
+        className="text-xs text-foreground/80"
       />
       {/* Unlike the event cards, these two are not line-clamped — nothing
           else bounds them, so they wrap. */}

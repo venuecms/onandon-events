@@ -67,7 +67,10 @@ export function useActivityColumn<TKey extends readonly unknown[]>(
   // viewer can't see.
   const onScreen = useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)
   const wanted = shouldFetchActivityColumn(closed, useOnceOnScreen(onScreen))
-  const { data, isError, fetchStatus } = useQuery({ ...options, enabled: wanted })
+  const { data, isError, fetchStatus } = useQuery({
+    ...options,
+    enabled: wanted,
+  })
   // Nothing to show and nothing on its way to change that. `fetchStatus`
   // rather than `isFetching`, because query-core also parks a read at
   // 'paused' — offline, or a retry whose backoff elapsed while the tab was
@@ -86,8 +89,7 @@ export function useActivityColumn<TKey extends readonly unknown[]>(
   // re-read — refetchOnReconnect is on — would replace a column the viewer
   // is reading with "couldn't be loaded". With data in hand the stale answer
   // is the better one, and the next successful read repairs it silently.
-  const payload =
-    settledEmpty && isError ? degradedActivity(false) : data
+  const payload = settledEmpty && isError ? degradedActivity(false) : data
   // Only a column that was actually waited on has something to announce: a
   // return visit inside the query's window paints from cache with `pending`
   // never true, and reporting an item count nobody waited for is idle-page

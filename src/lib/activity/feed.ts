@@ -1,7 +1,5 @@
-import { atUri, parseAtUri, refKey, refKeysOf } from '#/lib/events/parse'
-import { POST_COLLECTION } from '#/lib/posts/types'
+import { parseAtUri, refKey } from '#/lib/events/parse'
 import { MAX_NAMES } from './display'
-import type { PostStats } from '#/lib/posts/appview'
 import type {
   ActivityActor,
   ActivityActorProfile,
@@ -307,12 +305,11 @@ function shareSlots(
 // from loadSocialActivity, so a card lands at the position of its newest
 // entry, and within a card an actor is listed once under the newest kind
 // they hold — a going→interested flip is one name on one line, never two
-// rows with two independent save stars. Posted entries additionally pick up
-// their quoting post's appview stats when the caller resolved them.
+// rows with two separate entries for one person.
 export function joinActivity(
   entries: ActivityEntry[],
   events: CardEvent[],
-  { savedUris, priority, actorProfiles, postStats }: JoinActivityParts,
+  { priority, actorProfiles }: JoinActivityParts,
 ): ActivityItem[] {
   // Events by (did, rkey), the identity the card is keyed on — not by uri.
   // A card groups entries naming either collection variant of one record, so
@@ -326,12 +323,6 @@ export function joinActivity(
     const ref = refKey(event.did, event.rkey)
     if (!byRef.has(ref)) byRef.set(ref, event)
   }
-  // The save star matches by (did, rkey), like the card identity above and
-  // like composeFeed: a bookmark written against one collection variant of a
-  // record still addresses the event the card is about, and comparing uris
-  // would render an empty star over a saved event — whose next click would
-  // then un-save it.
-  const savedKeys = refKeysOf(savedUris)
   const items: ActivityItem[] = []
   for (const card of planActivityCards(entries, priority)) {
     const uriRef = parseAtUri(card.entry.uri)
@@ -339,11 +330,9 @@ export function joinActivity(
       ? byRef.get(refKey(uriRef.did, uriRef.rkey))
       : undefined
     if (!event) continue
-    const ref = entryPostRef(card.entry)
     items.push({
       entry: card.entry,
       event,
-      saved: savedKeys.has(refKey(event.did, event.rkey)),
       lines: card.lines.map((line) => ({
         kind: line.kind,
         total: line.total,
@@ -362,25 +351,21 @@ export function joinActivity(
           .filter((actor): actor is ActivityActor => actor.profile !== null)
           .slice(0, MAX_NAMES),
       })),
-      ...(ref ? { post: { ...ref, ...(postStats?.get(ref.uri) ?? {}) } } : {}),
     })
   }
   return items
 }
 
 // Everything the join needs besides the entries and the events it hydrates
-// them against. An object because there are four of them and three are
-// optional — `friendDids` in particular is easy to drop silently in a
-// positional list, and dropping it demotes the viewer's friends out of the
-// names their cards print.
+// them against. An object rather than a positional list because `priority` is
+// easy to drop silently in one, and dropping it demotes the viewer's friends
+// out of the names their cards print.
 export type JoinActivityParts = {
-  savedUris: ReadonlySet<string>
   // Whose names a crowded card spends its slots on. Must match what
   // activityActorDids was given, or a card attaches an actor nobody fetched a
   // name for — one value passed to both, never two.
   priority?: ActivityNamePriority
   actorProfiles?: ReadonlyMap<string, ActorProfile>
-  postStats?: ReadonlyMap<string, PostStats>
 }
 
 // The fields a card prints off a resolved profile, dropping the description
@@ -433,7 +418,7 @@ export function friendActivityUris(
 // of each card, which is everything joinActivity will attach and everything a
 // phrase can print. Since VEN-1017 a card holds all its RSVPs — that is what
 // makes its count exact — so asking about all of them would let one popular
-// event spend the page's entire appview budget to show two faces.
+// event spend the page's entire appview budget to show a handful of faces.
 //
 // `max` is a hard ceiling behind that, and it is deliberately the product of
 // the two caps — a full page of full cards — so it cannot bind: a page that
@@ -442,9 +427,10 @@ export function friendActivityUris(
 // case explicitly, and to keep bounding it if one of those two constants is
 // ever raised without the other.
 //
-// So the real worst case is a page of 80 four-actor cards: 320 profiles, 13
-// getProfiles requests — which is the number fetchActorProfiles' pool width
-// is sized against, two rounds rather than thirteen simultaneous sockets.
+// So the real worst case is a page of 80 cards each spending every slot: 400
+// profiles, 16 getProfiles requests — which is the number fetchActorProfiles'
+// pool width is sized against, a couple of rounds rather than sixteen
+// simultaneous sockets.
 // Typical is far below it, because a typical card has one or two people; the
 // ceiling is the shape of the bound, not the usual bill.
 //
@@ -468,40 +454,4 @@ export function activityActorDids(
     }
   }
   return [...out]
-}
-
-// The single site deciding "this entry has a quoting post": the join and
-// the getPosts batch must agree, or an item's stats would be fetched but
-// never attached (or vice versa).
-function entryPostRef(
-  entry: ActivityEntry,
-): { uri: string; did: string; rkey: string } | null {
-  if (entry.kind !== 'posted' || !entry.rkey) return null
-  return {
-    uri: atUri(entry.actor, POST_COLLECTION, entry.rkey),
-    did: entry.actor,
-    rkey: entry.rkey,
-  }
-}
-
-// The post uris a page of entries needs counted, batched into getPosts round
-// trips alongside the profile resolution.
-//
-// One per post card, not one per posted entry: a card is an actor's newest
-// post about an event, and since cutActivityPage stopped cutting by entry a
-// page can hold their superseded ones too — asking about those would spend
-// appview requests on stats no card renders. The newest wins, as it does in
-// joinActivity, because entries arrive newest-first.
-export function activityPostUris(entries: ActivityEntry[]): string[] {
-  const uris = new Set<string>()
-  const cards = new Set<string>()
-  for (const e of entries) {
-    const ref = entryPostRef(e)
-    if (!ref) continue
-    const subject = activitySubject(e)
-    if (cards.has(subject)) continue
-    cards.add(subject)
-    uris.add(ref.uri)
-  }
-  return [...uris]
 }

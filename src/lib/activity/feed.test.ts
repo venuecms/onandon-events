@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   ACTIVITY_LIMIT,
   activityActorDids,
-  activityPostUris,
   activitySubject,
   CARD_NAME_SLOTS,
   cutActivityPage,
@@ -56,17 +55,16 @@ describe('joinActivity', () => {
     const items = joinActivity(
       [entryFor('b'), entryFor('a')],
       [makeEvent('a'), makeEvent('b')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items.map((i) => i.event.rkey)).toEqual(['b', 'a'])
-    expect(items.every((i) => !i.saved)).toBe(true)
   })
 
   it('drops entries whose event is gone', () => {
     const items = joinActivity(
       [entryFor('a'), entryFor('gone')],
       [makeEvent('a')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items).toHaveLength(1)
     expect(items[0].event.rkey).toBe('a')
@@ -85,7 +83,7 @@ describe('joinActivity', () => {
     const items = joinActivity(
       [flipped, entryFor('a'), entryFor('b')],
       [makeEvent('a'), makeEvent('b')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items.map((i) => i.entry.kind)).toEqual(['interested', 'going'])
     expect(items.map((i) => i.event.rkey)).toEqual(['a', 'b'])
@@ -93,28 +91,6 @@ describe('joinActivity', () => {
     expect(items[0].lines).toEqual([
       { kind: 'interested', actors: [], total: 1 },
     ])
-  })
-
-  it('marks saved events from the viewer set', () => {
-    const items = joinActivity(
-      [entryFor('a'), entryFor('b')],
-      [makeEvent('a'), makeEvent('b')],
-      { savedUris: new Set([makeEvent('b').uri]) },
-    )
-    expect(items.map((i) => i.saved)).toEqual([false, true])
-  })
-
-  it('stars a saved event bookmarked under another collection variant', () => {
-    // The card's identity is (did, rkey), so its star has to be too: a
-    // bookmark naming the smokesignal variant addresses this very event, and
-    // a uri comparison would show it unstarred — and the next click on that
-    // empty star would un-save it.
-    const items = joinActivity([entryFor('a')], [makeEvent('a')], {
-      savedUris: new Set([
-        'at://did:plc:test/events.smokesignal.calendar.event/a',
-      ]),
-    })
-    expect(items.map((i) => i.saved)).toEqual([true])
   })
 
   it('resolves an entry naming the other collection variant of its event', () => {
@@ -129,7 +105,6 @@ describe('joinActivity', () => {
     }
     const entries = [entryFor('a'), variant]
     const items = joinActivity(entries, [makeEvent('a')], {
-      savedUris: new Set(),
       actorProfiles: resolved(entries),
     })
     expect(items).toHaveLength(1)
@@ -145,7 +120,6 @@ describe('joinActivity', () => {
     // prints a name and face from them; shipping the bio would be bytes the
     // landing page downloads and never shows.
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
-      savedUris: new Set(),
       actorProfiles: new Map([
         [
           OTHER,
@@ -170,19 +144,11 @@ describe('joinActivity', () => {
     // the same thing as not resolving — null, so nothing downstream can read
     // the field's truthiness as "this actor has a name".
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
-      savedUris: new Set(),
       actorProfiles: new Map([[OTHER, { avatar: 'https://cdn.test/a.jpg' }]]),
     })
     // No row at all, which is what "unresolved" means to a card: the phrase
     // reads "Someone is going to:" off the line's count either way.
     expect(items[0].lines[0]).toEqual({ kind: 'going', actors: [], total: 1 })
-  })
-
-  it('ignores bookmark subjects that are not record references', () => {
-    const items = joinActivity([entryFor('a')], [makeEvent('a')], {
-      savedUris: new Set(['https://example.test/a']),
-    })
-    expect(items.map((i) => i.saved)).toEqual([false])
   })
 })
 
@@ -205,7 +171,7 @@ describe('joinActivity social entries', () => {
     const items = joinActivity(
       [socialEntry('a'), entryFor('a')],
       [makeEvent('a')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items).toHaveLength(1)
     expect(items[0].lines).toEqual([{ kind: 'going', actors: [], total: 2 }])
@@ -224,7 +190,7 @@ describe('joinActivity social entries', () => {
     const items = joinActivity(
       [interested, socialEntry('a')],
       [makeEvent('a')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items).toHaveLength(1)
     expect(items[0].lines.map((l) => [l.kind, l.total])).toEqual([
@@ -246,7 +212,6 @@ describe('joinActivity social entries', () => {
       { ...socialEntry('a'), actor: OTHER },
     ]
     const items = joinActivity(entries, [makeEvent('a'), makeEvent('b')], {
-      savedUris: new Set(),
       actorProfiles: resolved(entries),
     })
     // Event a leads because its newest entry is newest overall; the second
@@ -262,7 +227,7 @@ describe('joinActivity social entries', () => {
         socialEntry('a', '2026-10-02T00:00:00.000Z'),
       ],
       [makeEvent('a')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items[0].lines).toEqual([
       { kind: 'interested', actors: [], total: 1 },
@@ -276,7 +241,7 @@ describe('joinActivity social entries', () => {
         socialEntry('a', '2026-10-02T00:00:00.000Z'),
       ],
       [makeEvent('a')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items).toHaveLength(1)
     expect(items[0].entry.at).toBe('2026-10-03T00:00:00.000Z')
@@ -284,7 +249,6 @@ describe('joinActivity social entries', () => {
 
   it('attaches a resolved actor, and nothing for an unresolved one', () => {
     const items = joinActivity([socialEntry('a')], [makeEvent('a')], {
-      savedUris: new Set(),
       actorProfiles: new Map([[actor, { handle: 'alice.test' }]]),
     })
     expect(items[0].lines[0].actors).toEqual([
@@ -293,9 +257,7 @@ describe('joinActivity social entries', () => {
     // Unresolved: no name to print, so the card carries no row for them and
     // the line's count speaks for them instead — the phrase reads the same
     // "Someone is going to:" either way.
-    const bare = joinActivity([socialEntry('a')], [makeEvent('a')], {
-      savedUris: new Set(),
-    })
+    const bare = joinActivity([socialEntry('a')], [makeEvent('a')], {})
     expect(bare[0].lines[0]).toEqual({ kind: 'going', actors: [], total: 1 })
   })
 
@@ -327,7 +289,6 @@ describe('joinActivity name slots (VEN-1017)', () => {
     return {
       asked,
       items: joinActivity(entries, [makeEvent('a')], {
-        savedUris: new Set(),
         priority,
         actorProfiles: new Map(
           asked.map((did) => [did, { handle: `${did}.test` }]),
@@ -339,7 +300,7 @@ describe('joinActivity name slots (VEN-1017)', () => {
   it('counts every person on a card but names only a few', () => {
     // The whole point of separating total from actors: an event 12 people are
     // going to reports 12 while carrying a handful of identities, so the page
-    // neither fetches nor serializes 12 ActorProfiles to show two faces.
+    // neither fetches nor serializes 12 ActorProfiles to fill a pile of four.
     const hot = Array.from({ length: 12 }, (_, i) =>
       going(`did:plc:a${i}`, 'a'),
     )
@@ -350,7 +311,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
     // Asked about one more than it can print, so an unresolvable DID costs
     // the card nothing; attaches only the names it will actually render.
     expect(asked).toHaveLength(CARD_NAME_SLOTS)
-    expect(line.actors.map((a) => a.did)).toEqual(['did:plc:a0', 'did:plc:a1'])
+    expect(line.actors.map((a) => a.did)).toEqual(
+      Array.from({ length: MAX_NAMES }, (_, i) => `did:plc:a${i}`),
+    )
   })
 
   it('spends one card’s slots across its lines, not per line', () => {
@@ -386,7 +349,6 @@ describe('joinActivity name slots (VEN-1017)', () => {
       entries,
       [makeEvent('a'), makeEvent('b'), makeEvent('c')],
       {
-        savedUris: new Set(),
         actorProfiles: new Map(
           [...asked].map((did) => [did, { handle: `${did}.test` }]),
         ),
@@ -446,13 +408,12 @@ describe('joinActivity name slots (VEN-1017)', () => {
     ]
     const { items } = join(entries, { friendDids })
     const [goingLine, interestedLine] = items[0].lines
-    // One name on the going line, so it isn't nameless; the other three slots
-    // went to the friends.
-    expect(goingLine.actors).toHaveLength(1)
+    // Every friend named before the going line gets a second stranger: one
+    // guaranteed slot each, then the remainder to the friends until they run
+    // out, and only what's left over back to the strangers.
+    expect(interestedLine.actors.map((a) => a.did)).toEqual([...friendDids])
+    expect(goingLine.actors).toHaveLength(CARD_NAME_SLOTS - friendDids.size)
     expect(goingLine.total).toBe(4)
-    expect(interestedLine.actors.map((a) => a.did)).toEqual(
-      [...friendDids].slice(0, 2),
-    )
   })
 
   it('does not yet rank a friend kept only by a followed venue', () => {
@@ -481,6 +442,7 @@ describe('joinActivity name slots (VEN-1017)', () => {
     expect(items[0].lines[0].actors.map((a) => a.did)).toEqual([
       'did:plc:s0',
       'did:plc:s1',
+      'did:plc:s2',
     ])
   })
 
@@ -507,7 +469,6 @@ describe('joinActivity name slots (VEN-1017)', () => {
     )
     const asked = activityActorDids(entries)
     const items = joinActivity(entries, [makeEvent('a')], {
-      savedUris: new Set(),
       // The first of the four resolves to nothing printable.
       actorProfiles: new Map(
         asked.slice(1).map((did) => [did, { handle: `${did}.test` }]),
@@ -544,7 +505,6 @@ describe('joinActivity name slots (VEN-1017)', () => {
       entries,
       Array.from({ length: ACTIVITY_LIMIT }, (_, i) => makeEvent(`e${i}`)),
       {
-        savedUris: new Set(),
         actorProfiles: new Map(
           asked.map((did) => [did, { handle: `${did}.test` }]),
         ),
@@ -562,7 +522,6 @@ describe('joinActivity name slots (VEN-1017)', () => {
 
 describe('joinActivity posted entries (VEN-867)', () => {
   const actor = 'did:plc:actor'
-  const postUri = `at://${actor}/app.bsky.feed.post/p1`
 
   function postedEntry(
     rkey: string,
@@ -586,27 +545,24 @@ describe('joinActivity posted entries (VEN-867)', () => {
       at: '2026-10-02T00:00:00.000Z',
       actor,
     }
-    const items = joinActivity([postedEntry('a'), rsvp], [makeEvent('a')], {
-      savedUris: new Set(),
-    })
+    const items = joinActivity([postedEntry('a'), rsvp], [makeEvent('a')], {})
     expect(items.map((i) => i.entry.kind)).toEqual(['posted', 'going'])
   })
 
   it('keeps two actors’ posts about one event as their own cards', () => {
     // Posts do not group the way RSVPs do (VEN-1017): each carries its own
-    // words and its own like/repost row, which one shared card could only
-    // render by nesting a card inside a card.
+    // words, which one shared card could only render by nesting a card
+    // inside a card.
     const entries = [
       postedEntry('a'),
       { ...postedEntry('a'), actor: OTHER, rkey: 'p9' },
     ]
     const items = joinActivity(entries, [makeEvent('a')], {
-      savedUris: new Set(),
       actorProfiles: resolved(entries),
     })
     expect(items).toHaveLength(2)
     expect(items.map((i) => i.lines[0].actors[0].did)).toEqual([actor, OTHER])
-    expect(items.map((i) => i.post?.rkey)).toEqual(['p1', 'p9'])
+    expect(items.map((i) => i.entry.rkey)).toEqual(['p1', 'p9'])
   })
 
   it('keeps a grouped RSVP card and the post cards for one event apart', () => {
@@ -617,10 +573,10 @@ describe('joinActivity posted entries (VEN-867)', () => {
         { kind: 'interested', uri: makeEvent('a').uri, at: '', actor: 'did:x' },
       ],
       [makeEvent('a')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items).toHaveLength(2)
-    expect(items[0].post?.rkey).toBe('p1')
+    expect(items[0].entry.rkey).toBe('p1')
     expect(items[1].lines.map((l) => l.kind)).toEqual(['going', 'interested'])
   })
 
@@ -645,67 +601,10 @@ describe('joinActivity posted entries (VEN-867)', () => {
         postedEntry('a', 'p1', '2026-10-02T00:00:00.000Z'),
       ],
       [makeEvent('a')],
-      { savedUris: new Set() },
+      {},
     )
     expect(items).toHaveLength(1)
     expect(items[0].entry.rkey).toBe('p2')
-  })
-
-  it('attaches the quoting post with its appview stats', () => {
-    const items = joinActivity([postedEntry('a')], [makeEvent('a')], {
-      savedUris: new Set(),
-      postStats: new Map([
-        [postUri, { cid: 'c1', likeCount: 2, replyCount: 1 }],
-      ]),
-    })
-    expect(items[0].post).toEqual({
-      uri: postUri,
-      did: actor,
-      rkey: 'p1',
-      cid: 'c1',
-      likeCount: 2,
-      replyCount: 1,
-    })
-  })
-
-  it('attaches the post without stats when the appview had none', () => {
-    const items = joinActivity([postedEntry('a')], [makeEvent('a')], {
-      savedUris: new Set(),
-    })
-    expect(items[0].post).toEqual({ uri: postUri, did: actor, rkey: 'p1' })
-  })
-
-  it('collects unique post uris for the getPosts batch', () => {
-    expect(
-      activityPostUris([
-        postedEntry('a'),
-        postedEntry('b'),
-        { kind: 'going', uri: makeEvent('a').uri, at: '', actor },
-        entryFor('a'),
-      ]),
-    ).toEqual([postUri])
-  })
-
-  it('asks about one post per card, not an actor’s superseded ones', () => {
-    // cutActivityPage stopped cutting by entry, so a page can hold an actor's
-    // older posts about the same event. joinActivity renders only the newest,
-    // so counting the rest would spend appview requests on stats no card
-    // shows. Newest-first, so the newest leads.
-    expect(
-      activityPostUris([
-        postedEntry('a', 'p2', '2026-10-03T00:00:00.000Z'),
-        postedEntry('a', 'p1', '2026-10-02T00:00:00.000Z'),
-      ]),
-    ).toEqual([`at://${actor}/app.bsky.feed.post/p2`])
-  })
-
-  it('still asks about two actors’ posts on one event', () => {
-    const mine = postedEntry('a')
-    const theirs: ActivityEntry = { ...mine, actor: OTHER, rkey: 'p9' }
-    expect(activityPostUris([mine, theirs])).toEqual([
-      postUri,
-      `at://${OTHER}/app.bsky.feed.post/p9`,
-    ])
   })
 })
 

@@ -252,8 +252,7 @@ describe('invalidateCuratedFeeds', () => {
   it('reaches both feeds, since both are composed of the viewer saves and follows', () => {
     // Read-your-writes across a navigation. The activity feed is included
     // because resolveScopedActivity scopes it by the viewer's followed venue
-    // DIDs and decorates it with their saves — and because SocialActions seeds
-    // its star from the payload at mount, so a stale entry can't self-correct.
+    // DIDs, so a follow written here changes what that feed contains.
     const client = new QueryClient()
     const forYou = forYouQuery(VIEWER).queryKey
     const activity = activityQuery(VIEWER).queryKey

@@ -43,6 +43,22 @@ function classesOf(element: Element): string {
   return classNameOf(element)?.getText() ?? ''
 }
 
+/**
+ * The literal text an element wraps, with the whitespace between its child
+ * nodes collapsed away. Only the JsxText children, so an icon beside the
+ * words and a braced JSX comment among them are both left out — the words
+ * are what a reader sees.
+ */
+function labelOf(element: Element): string {
+  const wrapper = element.parent
+  if (!ts.isJsxElement(wrapper)) return ''
+  return wrapper.children
+    .filter(ts.isJsxText)
+    .map((child) => child.getText().trim())
+    .filter(Boolean)
+    .join(' ')
+}
+
 describe('the link at the top of an event page', () => {
   const source = parse(ROUTE)
   // The one <Link> carrying the back arrow. Found by that icon rather than by
@@ -61,10 +77,15 @@ describe('the link at the top of an event page', () => {
   it('goes to For You, not to the All Events listing', () => {
     // It used to go to /events — the search surface, with its own filter
     // params — while every way into an event page comes off the landing
-    // page. The label stays "All events", which is what is on the other
-    // side of the link either way (VEN-1046).
+    // page (VEN-1046).
     expect(attributeText(back[0], 'to')).toBe('"/"')
-    expect(back[0].parent.getText()).toContain('All events')
+  })
+
+  it('is labelled for the events on the other side, not for one feed', () => {
+    // Plain "Events": the link lands on For You, so "All events" named a
+    // listing it does not reach, and "For You" would name a feed a
+    // signed-out visitor's first page has not got yet (VEN-1046).
+    expect(labelOf(back[0])).toBe('Events')
   })
 })
 

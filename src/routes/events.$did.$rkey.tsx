@@ -182,20 +182,21 @@ function EventDetail() {
   return (
     <article className="flex w-full flex-col gap-10 py-4">
       <div>
-        {/* For You, not the All Events listing the label names (VEN-1046):
-            the landing page is where an event is opened from — the feed, the
-            activity column, the follow suggestions all live there — so it is
-            the page a reader going "back" wants, and /events is the search
-            surface with its own filter params. The label stays as it is: it
-            describes what is on the other side of the link either way, and
-            "For You" on a signed-out visitor's first page would name a feed
-            they have not got yet. */}
+        {/* For You, not the All Events listing (VEN-1046): the landing page
+            is where an event is opened from — the feed, the activity column,
+            the follow suggestions all live there — so it is the page a
+            reader going "back" wants, and /events is the search surface with
+            its own filter params. Labelled plainly "Events", for what is on
+            the other side rather than for the feed that serves it: "All
+            events" named the listing this no longer reaches, and "For You"
+            on a signed-out visitor's first page names a feed they have not
+            got yet. */}
         <Link
           to="/"
           className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" aria-hidden />
-          All events
+          Events
         </Link>
       </div>
 

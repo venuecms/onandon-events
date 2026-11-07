@@ -43,11 +43,18 @@ settings** (Settings → Web analytics). The SDK sends
 drops every event.
 
 No cookies, no localStorage, no person profiles, no `identify()` — visitor
-identity is a hash PostHog computes server-side. Autocapture, heatmaps,
-session replay and surveys are all off, so nothing is loaded from PostHog's
-CDN; the SDK itself is a dynamic import, so it costs nothing until after
-hydration. Pageviews come from the SDK watching `history.pushState`;
-everything else is a named event sent through `track()`.
+identity is a hash PostHog computes server-side. Everything that works
+without one is on: pageviews and pageleaves (the SDK watches
+`history.pushState`), autocapture of clicks, submits and changes (element
+text and attributes, never input values), rage and dead clicks, heatmaps,
+unhandled exceptions and Core Web Vitals, plus the named events sent through
+`track()`. Session replay and surveys are off because cookieless mode cannot
+run them; feature flags are off because nothing uses them. Dead clicks,
+exceptions and web vitals are lazy-loaded from PostHog's CDN on first use;
+the SDK itself is a dynamic import, so it costs nothing until after
+hydration. Typed text never leaves the browser: `?q=` and `?returnTo=` are
+masked in every URL, and the referrer and autocaptured link hrefs are cut at
+their query string in `before_send`.
 
 ## Ingestion
 

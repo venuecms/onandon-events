@@ -6,11 +6,13 @@ import {
 } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
+import { useEffect } from 'react'
 
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { Analytics } from '../components/analytics'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
+import { captureException } from '../lib/analytics/client'
 import { getCurrentUser } from '../lib/auth/functions'
 import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
 import { PWA_LINKS, PWA_META } from '../lib/pwa/manifest'
@@ -18,6 +20,7 @@ import { PWA_LINKS, PWA_META } from '../lib/pwa/manifest'
 import appCss from '../styles.css?url'
 
 import type { QueryClient } from '@tanstack/react-query'
+import type { ErrorComponentProps } from '@tanstack/react-router'
 import { THEME_INIT_SCRIPT } from '#/lib/theme/theme'
 
 interface MyRouterContext {
@@ -27,11 +30,11 @@ interface MyRouterContext {
 export const Route = createRootRouteWithContext<MyRouterContext>()({
   // The signed-in user for the header. The session only changes through
   // login/logout, which invalidate the router explicitly — don't refetch
-  // on every navigation. The catch matters: there is no root error
-  // boundary, so a failed serverFn round trip (e.g. a network blip during
-  // the post-logout invalidate) must degrade to signed-out, not unmount
-  // the whole app.
+  // on every navigation. The catch keeps a failed serverFn round trip (e.g.,
+  // a network blip during the post-logout invalidate) from replacing the
+  // whole app with the root error boundary.
   loader: () => getCurrentUser().catch(() => null),
+  errorComponent: RootError,
   staleTime: Infinity,
   shouldReload: false,
   head: () => ({
@@ -75,6 +78,30 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   component: RootLayout,
   shellComponent: RootDocument,
 })
+
+function RootError({ error, reset }: ErrorComponentProps) {
+  useEffect(() => {
+    // TanStack owns route/render errors before the browser's global handlers
+    // can see them, so report them once from the framework boundary.
+    captureException(error)
+  }, [error])
+
+  return (
+    <main className="mx-auto w-full max-w-2xl px-4 py-16 text-center sm:px-6">
+      <h1 className="text-2xl font-semibold">Something went wrong</h1>
+      <p className="mt-3 text-muted-foreground">
+        This page could not be loaded. Please try again.
+      </p>
+      <button
+        type="button"
+        className="mt-6 rounded-md bg-primary px-4 py-2 text-primary-foreground"
+        onClick={reset}
+      >
+        Try again
+      </button>
+    </main>
+  )
+}
 
 function RootLayout() {
   const user = Route.useLoaderData()

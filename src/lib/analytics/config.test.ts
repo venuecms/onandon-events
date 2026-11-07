@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   POSTHOG_DEFAULT_HOST,
   analyticsSettings,
+  scrubAutocaptureHrefs,
+  scrubEvent,
   scrubReferrerQuery,
 } from './config'
 import type { AnalyticsEnv } from './config'
@@ -96,8 +98,8 @@ describe('analyticsSettings', () => {
       )
     })
 
-    it('scrubs the referrer, which the URL masking does not reach', () => {
-      expect(configured().config.before_send).toBe(scrubReferrerQuery)
+    it('scrubs the referrer and autocaptured hrefs, which the URL masking does not reach', () => {
+      expect(configured().config.before_send).toBe(scrubEvent)
     })
 
     it('denies ph_keyword, the one referrer leak the scrub cannot name', () => {
@@ -116,33 +118,38 @@ describe('analyticsSettings', () => {
     })
   })
 
-  describe('what it deliberately does not collect', () => {
-    it('leaves autocapture, heatmaps, replay and surveys off', () => {
-      // Pageviews plus the named events in events.ts are the whole of what
-      // this integration sends. Autocapture and heatmaps would ship the DOM
-      // text of every click and session replay would ship the session
-      // itself — all of it weight on a page whose load time is tracked work
-      // (VEN-860), for signal nobody asked for.
+  describe('what it collects beyond pageviews and named events', () => {
+    it('turns on autocapture, heatmaps, dead clicks, exceptions and web vitals', () => {
+      // Everything PostHog can collect without a visitor identity. Each is
+      // set explicitly (not left undefined) because the flags request that
+      // would otherwise decide them is disabled below.
       const { config } = configured()
-      expect(config.autocapture).toBe(false)
-      expect(config.capture_heatmaps).toBe(false)
-      expect(config.disable_session_recording).toBe(true)
-      expect(config.disable_surveys).toBe(true)
+      expect(config.autocapture).toBe(true)
+      expect(config.capture_heatmaps).toBe(true)
+      expect(config.capture_dead_clicks).toBe(true)
+      expect(config.capture_exceptions).toBe(true)
+      expect(config.capture_performance).toEqual({ web_vitals: true })
     })
 
-    it('loads no third-party script and makes no feature-flag request', () => {
-      // Everything above is off, so there is nothing left for PostHog to
-      // fetch from its CDN — and the app uses no feature flags, so the
-      // /flags round trip on every page load buys nothing.
-      //
-      // These two are also why web vitals are NOT enabled here: in the
-      // default posthog-js entry point the web-vitals extension is one of
-      // the runtime-loaded dependencies, so `capture_performance.web_vitals`
-      // alongside `disable_external_dependency_loading` is a config that
-      // silently collects nothing. Enabling vitals means allowing the fetch.
+    it('allows the CDN fetch those extensions need, but still no flags request', () => {
+      // Dead clicks, exceptions and web vitals are runtime-loaded in the
+      // default posthog-js entry point; blocking external dependencies
+      // would make the three options above silently collect nothing. The
+      // app uses no feature flags and every option is configured here, so
+      // the /flags round trip on every page load still buys nothing.
       const { config } = configured()
-      expect(config.disable_external_dependency_loading).toBe(true)
+      expect(config.disable_external_dependency_loading).toBe(false)
       expect(config.advanced_disable_flags).toBe(true)
+    })
+  })
+
+  describe('what it deliberately does not collect', () => {
+    it('leaves replay and surveys off, which cookieless mode cannot run anyway', () => {
+      // Both need a persisted distinct_id; PostHog refuses them in cookieless
+      // mode. Saying so here keeps a server-side toggle from trying.
+      const { config } = configured()
+      expect(config.disable_session_recording).toBe(true)
+      expect(config.disable_surveys).toBe(true)
     })
   })
 
@@ -225,6 +232,78 @@ describe('analyticsSettings', () => {
         // that does not trust it.
         scrubReferrerQuery({ event: '$pageview' } as unknown as CaptureResult),
       ).not.toThrow()
+    })
+  })
+
+  describe('scrubAutocaptureHrefs', () => {
+    // The leak autocapture opens: the Sign in link's href is
+    // `/login?returnTo=<current href>`, and from a filtered feed that
+    // encodes `?q=<typed text>`. Both serialisations of the clicked element
+    // carry it.
+    const signIn = '/login?returnTo=%2Fevents%3Fq%3Dsecret'
+
+    it('cuts the query from attr__href in $elements', () => {
+      const event = scrubAutocaptureHrefs(
+        captured({
+          $event_type: 'click',
+          $elements: [
+            { tag_name: 'a', attr__href: signIn, $el_text: 'Sign in' },
+            { tag_name: 'nav' },
+          ],
+        }),
+      )
+      expect(event.properties.$elements[0].attr__href).toBe('/login')
+      expect(event.properties.$elements[0].$el_text).toBe('Sign in')
+    })
+
+    it('cuts the query from href and attr__href in $elements_chain', () => {
+      // posthog's own format: attributes sorted, double-quoted, `;` between
+      // elements, with `href` and `attr__href` both present for a link.
+      const chain =
+        `a.link:attr__href="${signIn}"href="${signIn}"nth-child="2"nth-of-type="1"text="Sign in";` +
+        'nav:nth-child="1"nth-of-type="1"'
+      const event = scrubAutocaptureHrefs(captured({ $elements_chain: chain }))
+      expect(event.properties.$elements_chain).toBe(
+        'a.link:attr__href="/login"href="/login"nth-child="2"nth-of-type="1"text="Sign in";' +
+          'nav:nth-child="1"nth-of-type="1"',
+      )
+    })
+
+    it('leaves hrefs without a query, and non-link elements, alone', () => {
+      const chain = 'a:href="/events/abc"nth-child="1"nth-of-type="1";button:text="Save"nth-child="1"nth-of-type="1"'
+      const event = scrubAutocaptureHrefs(
+        captured({
+          $elements_chain: chain,
+          $elements: [{ tag_name: 'a', attr__href: '/events/abc' }],
+        }),
+      )
+      expect(event.properties.$elements_chain).toBe(chain)
+      expect(event.properties.$elements[0].attr__href).toBe('/events/abc')
+    })
+
+    it('never throws on the shapes a naive version would trip on', () => {
+      expect(() => scrubAutocaptureHrefs(captured({}))).not.toThrow()
+      expect(() =>
+        scrubAutocaptureHrefs(
+          captured({ $elements: [null, 3, { attr__href: 7 }], $elements_chain: 9 }),
+        ),
+      ).not.toThrow()
+      expect(() =>
+        scrubAutocaptureHrefs({ event: '$autocapture' } as unknown as CaptureResult),
+      ).not.toThrow()
+    })
+  })
+
+  describe('scrubEvent', () => {
+    it('applies both scrubs to one event', () => {
+      const event = scrubEvent(
+        captured({
+          $referrer: 'https://atoll.events/events?q=secret',
+          $elements: [{ attr__href: '/login?returnTo=%2Fevents%3Fq%3Dsecret' }],
+          $elements_chain: 'a:href="/login?returnTo=%2Fevents%3Fq%3Dsecret"nth-child="1"nth-of-type="1"',
+        }),
+      )
+      expect(JSON.stringify(event.properties)).not.toContain('secret')
     })
   })
 

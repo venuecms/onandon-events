@@ -75,6 +75,21 @@ export function EventDescription({
       return
     }
     const measure = () => {
+      // Is the clip in effect at this width? Every class that applies it is
+      // `lg:`-prefixed, and in the stacked flow below that the box is not
+      // clipping anything — so `scrollHeight === clientHeight` there means
+      // "no clip", not "the prose fits". Reported as a verdict it would
+      // latch the route's one-way `fits` and switch the cap off for the
+      // rest of the page: load a phone-width window, widen it past lg, and
+      // the description would never be capped again.
+      //
+      // Asked of the box itself rather than through a matchMedia on the
+      // breakpoint, so there is no second copy of `lg` here to fall out of
+      // step with the classes that are the actual condition.
+      if (getComputedStyle(prose).overflowY !== 'hidden') {
+        setOverflowing(null)
+        return
+      }
       const over = prose.scrollHeight > prose.clientHeight + 1
       setOverflowing(over)
       onMeasured(over)

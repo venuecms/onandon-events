@@ -338,7 +338,14 @@ function EventDetail() {
               fetchPriority="high"
               decoding="async"
               onError={() =>
-                setBody((b) => ({ ...b, coverIndex: b.coverIndex + 1 }))
+                // `fits` goes with it: that verdict was measured against the
+                // cover this one is replacing, and the next candidate is a
+                // different height (or no cover at all).
+                setBody((b) => ({
+                  ...b,
+                  coverIndex: b.coverIndex + 1,
+                  fits: false,
+                }))
               }
               className={cn('w-full rounded-none object-cover', cells.cover)}
             />

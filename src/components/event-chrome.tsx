@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { ArrowDownRight } from 'lucide-react'
 import {
   TAG_CHIP_LG_CLASS,
   formatDateLine,
@@ -11,18 +12,24 @@ import { cn } from '#/lib/utils'
 // Small shared pieces of the App View v0 event anatomy, used by both the
 // card and the detail page so the chip and date-line styling cannot drift.
 
-// The frames' red annotation arrow — the ↘ that leads the lineup's links
-// and the facts row's columns on the event page (VEN-1044). One element for
-// the one glyph: its colour is the fixed --highlight red, never the
-// viewer's ink (a drift the first pass already had to fix once), and it is
-// decoration a screen reader must not announce. theme.test.ts walks every
-// bare ↘ span for the text-highlight class; keeping the span here means
-// there is exactly one spelling for it to hold.
-export function AnnotationArrow({ className }: { className?: string }) {
+// The frames' red annotation arrow leading the lineup's links and the facts
+// row's columns on the event page (VEN-1044) — Lucide's ArrowDownRight, which
+// is the stroke the frames draw, where the first pass used the ↘ text glyph.
+// One element for the one mark: its colour is the fixed --highlight red,
+// never the viewer's ink (a drift the first pass already had to fix once),
+// and it is decoration a screen reader must not announce. theme.test.ts walks
+// every ArrowDownRight for the text-highlight class; no className prop on
+// purpose — a caller's class could silently merge text-highlight away where
+// that walk cannot see it. size-[1em] so the mark tracks the type size
+// beside it, the way the glyph did; the translate drops it toward the
+// x-height band the glyph held, since a baseline-aligned SVG sits with its
+// whole box above the baseline.
+export function AnnotationArrow() {
   return (
-    <span aria-hidden className={cn('text-highlight', className)}>
-      ↘
-    </span>
+    <ArrowDownRight
+      aria-hidden
+      className="size-[1em] shrink-0 translate-y-[0.125em] text-highlight"
+    />
   )
 }
 

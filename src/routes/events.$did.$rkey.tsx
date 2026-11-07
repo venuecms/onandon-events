@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Link,
@@ -13,7 +13,7 @@ import { ActivityAside } from '#/components/activity-column'
 import { DiscoveryRail } from '#/components/discovery-rail'
 import { EventCard } from '#/components/event-card'
 import { AnnotationArrow, TagChipLink } from '#/components/event-chrome'
-import { Markdown } from '#/components/markdown'
+import { EventDescription } from '#/components/event-description'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
@@ -108,8 +108,20 @@ function EventDetail() {
   // Same candidate chain as EventCard; step down on load errors so a dead
   // blob falls back to an artist image instead of a broken hero.
   const covers = eventCoverCandidates(event, 'feed_fullsize')
-  const [coverIndex, setCoverIndex] = useState(0)
-  const cover = covers.at(coverIndex)
+  // The candidate step is tagged with the event it stepped through: this
+  // component instance survives param-only navigations, and event B must
+  // not start at the index event A's dead blob pushed it to — with the
+  // description now capped to the cover (VEN-1037), that stale index would
+  // also decide whether B's text is clamped at all.
+  const [coverState, setCoverState] = useState({ uri: event.uri, index: 0 })
+  if (coverState.uri !== event.uri) {
+    setCoverState({ uri: event.uri, index: 0 })
+  }
+  const cover = covers.at(coverState.index)
+  // The rendered cover element, for the description's cap: a ref, not
+  // element state, so handing the node to that one child does not re-render
+  // the whole route when the hero mounts.
+  const coverRef = useRef<HTMLImageElement | null>(null)
   // One traversal of the fold for the facts row. The locator maps that used
   // to share it are gone: the frame draws no map on this page, just the
   // [ map ] link out of it (VEN-1044).
@@ -266,6 +278,7 @@ function EventDetail() {
             // treatment, and no wrapper: the grain layer was the only reason
             // this needed one.
             <img
+              ref={coverRef}
               src={cover.url}
               alt={cover.alt}
               width={cover.width}
@@ -273,7 +286,9 @@ function EventDetail() {
               // The hero is the page's LCP element — load it eagerly.
               fetchPriority="high"
               decoding="async"
-              onError={() => setCoverIndex((i) => i + 1)}
+              onError={() =>
+                setCoverState((s) => ({ uri: s.uri, index: s.index + 1 }))
+              }
               className="w-full rounded-none object-cover"
             />
           ) : null}
@@ -342,10 +357,18 @@ function EventDetail() {
         </div>
 
         <div className="flex flex-col gap-6 lg:order-1">
+          {/* Capped to the cover's height, with an ellipsis and a Read more
+              that expands it (VEN-1037) — see EventDescription. Keyed like
+              the RSVP controls: a param-only navigation reuses this
+              component instance, and event B must not inherit A's expanded
+              state or measured clamp. */}
           {event.description ? (
-            <Markdown
+            <EventDescription
+              key={event.uri}
               source={event.description}
               facets={event.descriptionFacets}
+              hasCover={Boolean(cover)}
+              coverRef={coverRef}
             />
           ) : null}
           {/* The lineup as links, not chips, per the frame — and the tags
@@ -470,8 +493,10 @@ function EventDetail() {
 // info has no record field yet) starts from the same one.
 function FactsColumn({ children }: { children: ReactNode }) {
   return (
-    <div className="flex gap-2 text-sm">
-      <AnnotationArrow className="font-semibold" />
+    // items-baseline: the arrow is an icon now, and baseline alignment is
+    // what seats its box on the first text line the way the glyph sat.
+    <div className="flex items-baseline gap-2 text-sm">
+      <AnnotationArrow />
       <div className="flex flex-col gap-1">{children}</div>
     </div>
   )

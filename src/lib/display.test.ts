@@ -4,6 +4,7 @@ import {
   agendaDays,
   agendaUpcomingFirst,
   dayKey,
+  descriptionClampLines,
   eventCoverCandidates,
   eventImageUrl,
   eventStatusNote,
@@ -675,5 +676,31 @@ describe('upcomingEvents', () => {
     expect(upcomingEvents([undated], now, 'UTC').map((e) => e.rkey)).toEqual([
       'u',
     ])
+  })
+})
+
+describe('descriptionClampLines', () => {
+  it('converts the cover height to whole lines, floored', () => {
+    // 520px of cover over 26px lines is exactly 20; 519 must not round up
+    // to a 20th line the cap cannot hold.
+    expect(descriptionClampLines(520, 26)).toBe(20)
+    expect(descriptionClampLines(519, 26)).toBe(19)
+  })
+
+  it('never clamps below one line', () => {
+    // A sliver of a cover dims the description, it does not erase it.
+    expect(descriptionClampLines(10, 26)).toBe(1)
+    expect(descriptionClampLines(0, 26)).toBe(1)
+  })
+
+  it('falls back to the prose line-height when the measured one is unreadable', () => {
+    // A computed line-height of "normal" parses to NaN, an unstyled node to
+    // 0 — both mean "use PROSE_LINE_HEIGHT", never a one-line description.
+    expect(descriptionClampLines(520, 0)).toBe(20)
+    expect(descriptionClampLines(520, Number.NaN)).toBe(20)
+  })
+
+  it('treats an unmeasurable cover as the minimum, not as infinity', () => {
+    expect(descriptionClampLines(Number.NaN, 26)).toBe(1)
   })
 })

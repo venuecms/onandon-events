@@ -8,8 +8,12 @@ import {
   eventImageUrl,
   eventStatusNote,
   formatAgendaDay,
+  formatClock,
   formatDateLine,
+  formatDateTitle,
+  formatEndTime,
   formatTimeRange,
+  upcomingEvents,
   groupByWhen,
   whenSections,
   locationLabel,
@@ -571,5 +575,105 @@ describe('the agenda gutter and the year', () => {
       label: 'Wed 10.9.25',
     })
     expect(agendaDays(events, 'UTC')[0].key).toBe('2025-09-10')
+  })
+})
+
+describe('formatDateTitle', () => {
+  it('returns null for missing or invalid input', () => {
+    expect(formatDateTitle(undefined, 'UTC')).toBeNull()
+    expect(formatDateTitle('not-a-date', 'UTC')).toBeNull()
+  })
+
+  it('formats the date line in mixed case for the event page heading', () => {
+    expect(formatDateTitle('2026-07-04T20:00:00.000Z', 'UTC')).toBe(
+      'Saturday 4 July 2026',
+    )
+  })
+
+  it('respects the time zone', () => {
+    expect(
+      formatDateTitle('2026-07-04T23:30:00.000Z', 'Europe/Stockholm'),
+    ).toBe('Sunday 5 July 2026')
+  })
+})
+
+describe('formatClock', () => {
+  it('returns null for missing or invalid input', () => {
+    expect(formatClock(undefined, 'UTC')).toBeNull()
+    expect(formatClock('not-a-time', 'UTC')).toBeNull()
+  })
+
+  it('formats a single 24h time in the viewer zone', () => {
+    expect(formatClock('2026-07-04T18:00:00.000Z', 'UTC')).toBe('18:00')
+    expect(formatClock('2026-07-04T18:00:00.000Z', 'Europe/Stockholm')).toBe(
+      '20:00',
+    )
+  })
+})
+
+describe('formatEndTime', () => {
+  it('returns null for missing or invalid input', () => {
+    expect(
+      formatEndTime('2026-07-04T20:00:00.000Z', undefined, 'UTC'),
+    ).toBeNull()
+    expect(formatEndTime('2026-07-04T20:00:00.000Z', 'nope', 'UTC')).toBeNull()
+  })
+
+  it('is a bare clock when the event ends the night it starts', () => {
+    expect(
+      formatEndTime(
+        '2026-07-04T20:00:00.000Z',
+        '2026-07-04T23:00:00.000Z',
+        'UTC',
+      ),
+    ).toBe('23:00')
+  })
+
+  it('spells the date out for a multi-day end, like the heading range', () => {
+    expect(
+      formatEndTime(
+        '2026-07-04T20:00:00.000Z',
+        '2026-07-06T02:00:00.000Z',
+        'UTC',
+      ),
+    ).toBe('6 JULY 02:00')
+  })
+
+  it('keeps the clock when there is no start to make a range of', () => {
+    expect(formatEndTime(undefined, '2026-07-06T02:00:00.000Z', 'UTC')).toBe(
+      '02:00',
+    )
+  })
+
+  it('compares days in the viewer zone, not UTC', () => {
+    // 22:00Z–23:30Z is one UTC day but crosses midnight in Stockholm.
+    expect(
+      formatEndTime(
+        '2026-07-04T21:00:00.000Z',
+        '2026-07-04T23:30:00.000Z',
+        'Europe/Stockholm',
+      ),
+    ).toBe('5 JULY 01:30')
+  })
+})
+
+describe('upcomingEvents', () => {
+  const now = new Date('2026-07-04T12:00:00.000Z')
+
+  it("flattens the non-past buckets in whenSections' order", () => {
+    const today = event({ rkey: 't', startsAt: '2026-07-04T20:00:00.000Z' })
+    const week = event({ rkey: 'w', startsAt: '2026-07-06T20:00:00.000Z' })
+    const later = event({ rkey: 'l', startsAt: '2026-09-01T20:00:00.000Z' })
+    const past = event({ rkey: 'p', startsAt: '2026-01-01T20:00:00.000Z' })
+    expect(
+      upcomingEvents([past, later, week, today], now, 'UTC').map((e) => e.rkey),
+    ).toEqual(['t', 'w', 'l'])
+  })
+
+  it('keeps undated events, which the grid folds into Upcoming', () => {
+    const undated = event({ rkey: 'u' })
+    expect(upcomingEvents([undated], now, 'UTC').map((e) => e.rkey)).toEqual([
+      'u',
+    ])
   })
 })

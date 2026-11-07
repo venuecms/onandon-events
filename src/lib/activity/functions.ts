@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { isDid } from '#/lib/url'
 import { getSession } from '#/lib/auth/session'
 import { listSavedUris } from '#/lib/curation/curation'
 import { ensureFresh } from '#/lib/events/jetstream'
@@ -9,7 +10,9 @@ import {
   ACTIVITY_LIMIT,
   activityActorDids,
   activityPostUris,
+  cutActivityPage,
   joinActivity,
+  scopeActivity,
 } from './feed'
 import { resolveScopedActivity } from './scope'
 import { degradedActivity } from './types'
@@ -78,3 +81,67 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
     }
   },
 )
+
+// Junk params must throw here, not surface downstream: the DID is fed into
+// store lookups, and the event page gates its column on the same isDid
+// charset check the venue route 404s on.
+function toAccountRef(data: unknown): { did: string } {
+  const did =
+    typeof data === 'object' && data !== null && 'did' in data ? data.did : null
+  if (typeof did !== 'string' || !isDid(did)) {
+    throw new Error('invalid account ref')
+  }
+  return { did }
+}
+
+// The event page's activity column (VEN-1037): one account's activity, the
+// same for every viewer. Scoped by publisher DID rather than by the
+// viewer's graph — the page is about this account, and a viewer-scoped
+// payload filtered down to it would show a signed-in viewer *less* venue
+// activity than a signed-out one (nothing at all unless they already
+// follow the venue or someone attending). Skipping resolveScopedActivity
+// also skips the Bluesky follow walk entirely, so this read is cheaper
+// than the personal feed's and has no "friends unknown" degrade of its own.
+export const fetchAccountActivity = createServerFn({ method: 'GET' })
+  .validator(toAccountRef)
+  .handler(async ({ data }): Promise<ActivityPayload> => {
+    const sessionPromise = getSession().catch(() => null)
+    try {
+      await ensureFresh()
+      const candidates = await loadSocialActivity()
+      // Cut only after scoping, like resolveScopedActivity: the candidate
+      // set is the whole capacity-bounded social log, so a network-wide
+      // RSVP burst can't push this account's items out of a page sized
+      // before filtering.
+      const entries = cutActivityPage(
+        scopeActivity(candidates, {
+          venueDids: new Set([data.did]),
+          actorDids: new Set<string>(),
+        }),
+        ACTIVITY_LIMIT,
+      )
+      const session = await sessionPromise
+      // The viewer still leads a card's name slots; friends go unresolved
+      // here by construction rather than by failure, so their absence never
+      // renders the column degraded.
+      const priority = session ? { viewerDid: session.did } : {}
+      const [savedList, events, actorProfiles, postStats] = await Promise.all([
+        session ? listSavedUris(session).catch(() => []) : [],
+        loadCardEventsByUris(entries.map((e) => e.uri)),
+        fetchActorProfiles(activityActorDids(entries, priority)),
+        fetchPostStats(activityPostUris(entries)),
+      ])
+      return {
+        signedIn: session !== null,
+        items: joinActivity(entries, events, {
+          savedUris: new Set(savedList),
+          priority,
+          actorProfiles,
+          postStats,
+        }),
+        degraded: false,
+      }
+    } catch {
+      return degradedActivity((await sessionPromise) !== null)
+    }
+  })

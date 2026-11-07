@@ -109,8 +109,13 @@ function ActivityFeedItem({
 }) {
   return (
     <li className="relative isolate flex flex-col gap-4 rounded-[2px] bg-foreground/5 p-4">
-      {/* 18 and not 30: the tile is far stronger per unit of opacity since
-          VEN-1038, and the page's own overlay prints over this panel too. */}
+      {/* 18, matching the App View frame: it prints 1.81x as much ink on a
+          panel as on the page around it, and this is the pass that makes up
+          the difference over body::before's 22. Still held by the
+          veiled-contrast test as much as by the look — this layer veils the
+          panel without veiling the text on it, so every unit of it spends AA
+          margin. See the longer note on the matching layer in
+          event-card.tsx. */}
       <div
         aria-hidden
         className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-18"

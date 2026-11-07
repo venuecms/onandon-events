@@ -218,7 +218,10 @@ describe('the installed icon set', () => {
 
   it('takes its colours from the one theme the app has', () => {
     expect(ICON_BACKGROUND).toBe(cssToken('background'))
-    expect(ICON_FOREGROUND).toBe(cssToken('foreground'))
+    // --ink-default and not --foreground, which resolves to the same colour
+    // today. A baked PNG cannot follow a viewer's chosen ink, so what it is a
+    // copy of is the default — the same distinction defaultInk() draws.
+    expect(ICON_FOREGROUND).toBe(cssToken('ink-default'))
   })
 })
 

@@ -288,7 +288,15 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
         gives a radius nothing to size. */}
       {geoActive ? (
         <Select
-          value={String(radiusKm)}
+          // Controlled by the *explicit* radius, empty when only the default
+          // is in force: Radix fires onValueChange only when the value
+          // differs, so controlling with effectiveRadiusKm made "pick the
+          // default on purpose" a silent no-op — the one choice that must be
+          // written so it survives the default later changing. Empty also
+          // keeps the item checkmarks honest: nothing is ticked until the
+          // viewer has actually chosen. The trigger renders its own label, so
+          // the displayed radius is still the effective one either way.
+          value={String(explicitRadiusKm(search) ?? '')}
           onValueChange={(radius) => {
             const km = Number(radius)
             // Persisted first, applied second — same order as a city pick, so

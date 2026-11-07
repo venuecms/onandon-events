@@ -17,7 +17,7 @@ import type { VenuePresence } from '#/lib/venues/types'
 
 // The one follow toggle, used by the venue page (through FollowVenueButton
 // below) and composed into CurationButtons on the event page. Like
-// RsvpButtons, state flips only after the server confirms, so a failed PDS
+// RsvpMenu, state flips only after the server confirms, so a failed PDS
 // write can't leave phantom follow state.
 //
 // Controlled, because the two callers learn `following` at different times:
@@ -26,6 +26,8 @@ import type { VenuePresence } from '#/lib/venues/types'
 // covers that gap, since a toggle that doesn't know the current value would
 // re-follow a venue the viewer already follows. `hint` is the signed-out
 // helper text; pass null when the surrounding component renders its own.
+// `pill` renders the event page's frame shape (the buttonVariants pill
+// size, VEN-1044) without the venue page inheriting it.
 export function FollowVenueControl({
   did,
   signedIn,
@@ -33,6 +35,7 @@ export function FollowVenueControl({
   onFollowingChange,
   unresolved = false,
   hint = 'Sign in to follow this venue',
+  pill = false,
 }: {
   did: string
   signedIn: boolean
@@ -40,6 +43,7 @@ export function FollowVenueControl({
   onFollowingChange: (next: boolean) => void
   unresolved?: boolean
   hint?: string | null
+  pill?: boolean
 }) {
   const queryClient = useQueryClient()
   const [pending, setPending] = useState(false)
@@ -74,7 +78,7 @@ export function FollowVenueControl({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          size="sm"
+          size={pill ? 'pill' : 'sm'}
           variant={following ? 'default' : 'outline'}
           disabled={!signedIn || unresolved || pending}
           aria-pressed={following}

@@ -8,6 +8,7 @@ import {
   parseStoredLocation,
   readCookieValue,
   readLocationSelection,
+  saveLocationRadius,
   saveLocationSelection,
   storedLocationPatch,
 } from './location-selection'
@@ -88,8 +89,14 @@ describe('location selection (VEN-1047)', () => {
       { kind: 'city', lat: 59.3293, lng: 18.0686, city: 'Stockholm' },
       jar,
     )
-    saveLocationSelection({ kind: 'city', lat: 0, lng: 0, city: 'Null I.' }, jar)
-    saveLocationSelection({ kind: 'city', lat: 52.52, lng: 13.405, city: ' ' }, jar)
+    saveLocationSelection(
+      { kind: 'city', lat: 0, lng: 0, city: 'Null I.' },
+      jar,
+    )
+    saveLocationSelection(
+      { kind: 'city', lat: 52.52, lng: 13.405, city: ' ' },
+      jar,
+    )
     expect(readLocationSelection(jar)).toEqual({
       kind: 'city',
       lat: 59.3293,
@@ -124,6 +131,174 @@ describe('location selection (VEN-1047)', () => {
       }),
     ).toEqual({ kind: 'near-me', lat: 55.6, lng: 13 })
   })
+
+  // The radius persists with the location (VEN-1047 follow-up): a viewer who
+  // widened Stockholm to 100 km gets Stockholm at 100 km back, not Stockholm
+  // at the default.
+  describe('the radius riding with a selection', () => {
+    it('round-trips with a city pick', () => {
+      const jar = memoryJar()
+      saveLocationSelection(
+        {
+          kind: 'city',
+          lat: 59.3293,
+          lng: 18.0686,
+          city: 'Stockholm',
+          radiusKm: 100,
+        },
+        jar,
+      )
+      expect(readLocationSelection(jar)).toEqual({
+        kind: 'city',
+        lat: 59.3293,
+        lng: 18.0686,
+        city: 'Stockholm',
+        radiusKm: 100,
+      })
+    })
+
+    it('round-trips with a near-me grant', () => {
+      const jar = memoryJar()
+      saveLocationSelection(
+        { kind: 'near-me', lat: 55.6, lng: 13, radiusKm: 25 },
+        jar,
+      )
+      expect(readLocationSelection(jar)).toEqual({
+        kind: 'near-me',
+        lat: 55.6,
+        lng: 13,
+        radiusKm: 25,
+      })
+    })
+
+    // A pick that doesn't name a radius keeps the stored one: the carry is
+    // the store's own property, so the map's prompt and the welcome flow
+    // can't wipe a widened circle just because they never heard of it. A
+    // cleared location drops it, so the next pick starts at the default.
+    it('survives a new pick that names none, and an explicit one wins', () => {
+      const jar = memoryJar()
+      saveLocationSelection(
+        {
+          kind: 'city',
+          lat: 59.3293,
+          lng: 18.0686,
+          city: 'Stockholm',
+          radiusKm: 100,
+        },
+        jar,
+      )
+      saveLocationSelection({ kind: 'near-me', lat: 55.6, lng: 13 }, jar)
+      expect(readLocationSelection(jar)).toEqual({
+        kind: 'near-me',
+        lat: 55.6,
+        lng: 13,
+        radiusKm: 100,
+      })
+      saveLocationSelection(
+        { kind: 'near-me', lat: 55.6, lng: 13, radiusKm: 25 },
+        jar,
+      )
+      expect(readLocationSelection(jar)).toEqual({
+        kind: 'near-me',
+        lat: 55.6,
+        lng: 13,
+        radiusKm: 25,
+      })
+    })
+
+    it('does not outlive a cleared location', () => {
+      const jar = memoryJar()
+      saveLocationSelection(
+        { kind: 'near-me', lat: 55.6, lng: 13, radiusKm: 100 },
+        jar,
+      )
+      saveLocationSelection({ kind: 'anywhere' }, jar)
+      saveLocationSelection(
+        { kind: 'city', lat: 52.52, lng: 13.405, city: 'Berlin' },
+        jar,
+      )
+      expect(readLocationSelection(jar)).toEqual({
+        kind: 'city',
+        lat: 52.52,
+        lng: 13.405,
+        city: 'Berlin',
+      })
+    })
+
+    // The payload is untrusted; a radius that cannot size a circle must not
+    // take the whole selection down with it — the location is still good.
+    it.each([
+      ['zero', 0],
+      ['negative', -10],
+      ['not finite', Number.POSITIVE_INFINITY],
+      ['not a number', '100'],
+    ])('drops a %s radius but keeps the selection', (_name, radiusKm) => {
+      expect(
+        parseLocationSelection({
+          kind: 'near-me',
+          lat: 55.6,
+          lng: 13,
+          radiusKm,
+        }),
+      ).toEqual({ kind: 'near-me', lat: 55.6, lng: 13 })
+    })
+  })
+})
+
+describe('saveLocationRadius', () => {
+  it('writes the radius into the stored selection', () => {
+    const jar = memoryJar()
+    saveLocationSelection(
+      { kind: 'city', lat: 59.3293, lng: 18.0686, city: 'Stockholm' },
+      jar,
+    )
+    saveLocationRadius(250, { lat: 59.3293, lng: 18.0686 }, jar)
+    expect(readLocationSelection(jar)).toEqual({
+      kind: 'city',
+      lat: 59.3293,
+      lng: 18.0686,
+      city: 'Stockholm',
+      radiusKm: 250,
+    })
+  })
+
+  // A radius modifies a location; with none stored there is nothing for it to
+  // persist against — an Anywhere or absent selection stays exactly as it was.
+  it('leaves Anywhere and "never chose" alone', () => {
+    const anywhere = memoryJar()
+    saveLocationSelection({ kind: 'anywhere' }, anywhere)
+    saveLocationRadius(100, { lat: 55.6, lng: 13 }, anywhere)
+    expect(readLocationSelection(anywhere)).toEqual({ kind: 'anywhere' })
+
+    const empty = memoryJar()
+    saveLocationRadius(100, { lat: 55.6, lng: 13 }, empty)
+    expect(readLocationSelection(empty)).toBeNull()
+  })
+
+  // A shared link's location never writes the store, so a radius widened for
+  // it must not be grafted onto whatever different city the store holds — the
+  // next restore would come back with a circle the viewer never chose there.
+  it('refuses a radius sized for a location that is not the stored one', () => {
+    const jar = memoryJar()
+    saveLocationSelection(
+      {
+        kind: 'city',
+        lat: 59.3293,
+        lng: 18.0686,
+        city: 'Stockholm',
+        radiusKm: 100,
+      },
+      jar,
+    )
+    saveLocationRadius(250, { lat: 52.52, lng: 13.405 }, jar)
+    expect(readLocationSelection(jar)).toEqual({
+      kind: 'city',
+      lat: 59.3293,
+      lng: 18.0686,
+      city: 'Stockholm',
+      radiusKm: 100,
+    })
+  })
 })
 
 describe('readCookieValue', () => {
@@ -134,7 +309,9 @@ describe('readCookieValue', () => {
 
   it('answers null for an absent cookie or a broken encoding', () => {
     expect(readCookieValue('a=1; b=2', LOCATION_COOKIE)).toBeNull()
-    expect(readCookieValue(`${LOCATION_COOKIE}=%E0%A4%A`, LOCATION_COOKIE)).toBeNull()
+    expect(
+      readCookieValue(`${LOCATION_COOKIE}=%E0%A4%A`, LOCATION_COOKIE),
+    ).toBeNull()
   })
 })
 
@@ -151,21 +328,47 @@ describe('storedLocationPatch', () => {
   })
 
   it('is geoFilterPatch without a label for stored near-me coordinates', () => {
-    expect(storedLocationPatch({ kind: 'near-me', lat: 55.6, lng: 13 })).toEqual(
-      geoFilterPatch(55.6, 13),
-    )
+    expect(
+      storedLocationPatch({ kind: 'near-me', lat: 55.6, lng: 13 }),
+    ).toEqual(geoFilterPatch(55.6, 13))
   })
 
   it('applies nothing for Anywhere or an absent selection', () => {
     expect(storedLocationPatch({ kind: 'anywhere' })).toBeNull()
     expect(storedLocationPatch(null)).toBeNull()
   })
+
+  it('carries a stored radius back onto the URL with the coordinates', () => {
+    expect(
+      storedLocationPatch({
+        kind: 'city',
+        lat: 59.3293,
+        lng: 18.0686,
+        city: 'Stockholm',
+        radiusKm: 100,
+      }),
+    ).toEqual({ ...geoFilterPatch(59.3293, 18.0686, 'Stockholm'), radius: 100 })
+  })
+
+  // `radius: undefined` is in the patch on purpose: merged over the current
+  // search it clears an orphaned ?radius= left by an earlier location, which
+  // would otherwise silently resize the restored one.
+  it('explicitly clears the radius when none is stored', () => {
+    const patch = storedLocationPatch({ kind: 'near-me', lat: 55.6, lng: 13 })
+    expect(patch).not.toBeNull()
+    expect('radius' in patch!).toBe(true)
+    expect(patch!.radius).toBeUndefined()
+  })
 })
 
 describe('locationSelectionOfRegion', () => {
   it('reads a named region as a city pick and a nameless one as near-me', () => {
     expect(
-      locationSelectionOfRegion({ lat: 59.3293, lng: 18.0686, city: 'Stockholm' }),
+      locationSelectionOfRegion({
+        lat: 59.3293,
+        lng: 18.0686,
+        city: 'Stockholm',
+      }),
     ).toEqual({ kind: 'city', lat: 59.3293, lng: 18.0686, city: 'Stockholm' })
     expect(locationSelectionOfRegion({ lat: 55.6, lng: 13 })).toEqual({
       kind: 'near-me',

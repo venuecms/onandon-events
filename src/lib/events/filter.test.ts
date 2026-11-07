@@ -7,6 +7,7 @@ import {
   cityFilterRoute,
   collectFacetOptions,
   effectiveRadiusKm,
+  explicitRadiusKm,
   facetsState,
   hasActiveFilters,
   hasFilterParams,
@@ -79,6 +80,18 @@ describe('effectiveRadiusKm', () => {
     expect(effectiveRadiusKm({ radius: 0 })).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: -10 })).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: 25 })).toBe(25)
+  })
+})
+
+describe('explicitRadiusKm', () => {
+  it('is the radius the viewer set, and nothing when they never touched it', () => {
+    // What a location pick persists (VEN-1047 follow-up): only a radius the
+    // viewer chose. Storing the default would freeze today's 50 into cookies
+    // that outlive any change to it.
+    expect(explicitRadiusKm({ radius: 100 })).toBe(100)
+    expect(explicitRadiusKm({})).toBeUndefined()
+    expect(explicitRadiusKm({ radius: 0 })).toBeUndefined()
+    expect(explicitRadiusKm({ radius: -10 })).toBeUndefined()
   })
 })
 

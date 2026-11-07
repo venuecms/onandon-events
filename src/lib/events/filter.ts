@@ -114,8 +114,33 @@ export function carriesFilterParams(search: unknown): boolean {
 // the radius the filter bar displays is the radius the feed used — reading
 // `f.radius` directly for display labelled `?radius=0` as "within 0 km".
 export function effectiveRadiusKm(f: EventFilters): number {
-  return f.radius && f.radius > 0 ? f.radius : DEFAULT_RADIUS_KM
+  return explicitRadiusKm(f) ?? DEFAULT_RADIUS_KM
 }
+
+// The radius the viewer actually set, or nothing — effectiveRadiusKm's
+// question is "what size is the circle", this one's is "did they choose it",
+// and the one predicate above answers both so the circle searched and the
+// radius persisted can never disagree. What a location pick stores
+// (location-selection.ts): persisting the default would freeze today's
+// DEFAULT_RADIUS_KM into cookies that outlive any change to it.
+export function explicitRadiusKm(f: EventFilters): number | undefined {
+  return f.radius !== undefined && f.radius > 0 ? f.radius : undefined
+}
+
+// Whether the filters hold a full coordinate pair — the gate for everything
+// that needs a circle to exist (the radius picker, the "within N km"
+// summary, the SQL geo clause), narrower than hasLocationParams, which also
+// counts a bare city label. One home so those surfaces can't drift on what
+// "located" means; a type predicate, so the sites that go on to read the
+// pair keep their narrowing from the same gate.
+export function hasGeoCoords(
+  f: EventFilters,
+): f is EventFilters & { lat: number; lng: number } {
+  return f.lat !== undefined && f.lng !== undefined
+}
+
+// What the radius picker offers, beside the location it sizes in the top bar.
+export const RADIUS_OPTIONS = [10, 25, 50, 100, 250]
 
 export function haversineKm(
   lat1: number,
@@ -253,7 +278,7 @@ export const NEAR_ME_LABEL = 'Near Me'
 // geolocation: geoFilterPatch only names a city that was picked.
 export function cityFilterLabel(f: EventFilters): string {
   if (f.city) return f.city
-  return f.lat !== undefined && f.lng !== undefined ? NEAR_ME_LABEL : 'Anywhere'
+  return hasGeoCoords(f) ? NEAR_ME_LABEL : 'Anywhere'
 }
 
 // Where a location picked in the top bar is searched: the feed being looked at

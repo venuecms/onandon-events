@@ -23,6 +23,7 @@ import {
   EARTH_RADIUS_KM,
   FINITE_NUMBER_RE,
   effectiveRadiusKm,
+  hasGeoCoords,
 } from '#/lib/events/filter'
 import { geoCoveringCells } from '#/lib/events/geo'
 import {
@@ -322,7 +323,7 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
        )`,
     )
   }
-  if (f.lat !== undefined && f.lng !== undefined) {
+  if (hasGeoCoords(f)) {
     const radiusKm = effectiveRadiusKm(f)
     // Candidate narrowing through the GIN'd grid cells when the radius is
     // narrow enough for the grid to help (the cells cover a superset of the

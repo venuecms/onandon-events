@@ -40,12 +40,15 @@ export const Route = createFileRoute('/saved')({
   // Skipped outright with no viewer, like `/` (VEN-978): the signed-out page is
   // a sign-in prompt that needs no payload, and the component below branches
   // before anything suspends so this stays true in render as well as here.
-  loader: ({ context, parentMatchPromise }) => {
-    void parentMatchPromise.then((parent) => {
-      const viewerDid = parent.loaderData?.did ?? null
-      if (viewerDid === null) return
-      return context.queryClient.prefetchQuery(savedQuery(viewerDid))
-    })
+  // Awaited here rather than in root beforeLoad, so only the routes that
+  // need the viewer wait for the read (VEN-1047 follow-up). This page is
+  // nothing but the viewer's, so there is no earlier moment its walk could
+  // have started.
+  beforeLoad: async ({ context }) => ({ user: await context.userPromise }),
+  loader: ({ context }) => {
+    const viewerDid = context.user?.did ?? null
+    if (viewerDid === null) return
+    void context.queryClient.prefetchQuery(savedQuery(viewerDid))
   },
   component: SavedPage,
   pendingComponent: SavedPending,

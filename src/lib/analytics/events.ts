@@ -1,4 +1,4 @@
-import { effectiveRadiusKm } from '#/lib/events/filter'
+import { effectiveRadiusKm, hasGeoCoords } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 
@@ -89,7 +89,7 @@ export function filterProperties(search: EventFilters): FilterProperties {
   // Both coordinates or nothing — a half-specified `?lat=` narrows nothing,
   // and `city` alone is only the label the coordinates were chosen from, so
   // neither may count as a geo filter on its own.
-  const geo = search.lat !== undefined && search.lng !== undefined
+  const geo = hasGeoCoords(search)
 
   const props: FilterProperties = {
     filter_count: 0,

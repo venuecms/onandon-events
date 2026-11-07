@@ -1,7 +1,6 @@
 import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArtistChip, EventWhen, TagChipLink } from '#/components/event-chrome'
-import { FollowPill } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
 import { eventCoverCandidates, venueLine } from '#/lib/display'
 import { EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
@@ -48,10 +47,11 @@ const CARD_BOX = cn(
 //
 // For a keyboard the state is `has-focus-visible`.
 // Specifically not `focus-within`, which shipped first and was wrong:
-// focus-within also matches a *tapped* FOLLOW pill, so it reintroduced the
-// stuck card on exactly the devices the media query rules out.
-// `:focus-visible` is the browser's own answer to "did they get here by
-// keyboard", and neither a tap nor a click on a button matches it.
+// focus-within also matches a *tapped* control — it was the FOLLOW pill at
+// the time, and the tag chips still do it — so it reintroduced the stuck card
+// on exactly the devices the media query rules out. `:focus-visible` is the
+// browser's own answer to "did they get here by keyboard", and neither a tap
+// nor a click matches it.
 const COVER_PHOTO = cn(
   'absolute inset-0 -z-10 size-full object-cover transition duration-75',
   'grayscale contrast-125 opacity-55',
@@ -104,26 +104,19 @@ const HEADER_INK = cn(
   'group-hover:text-print-paper group-active:text-print-paper group-has-focus-visible:text-print-paper',
 )
 
-// The outline of a FOLLOW pill on that same photograph. A filled "following"
-// pill does not take this: it carries its own background, so it is readable
-// as it is. `hover:` is here too, or hovering the pill itself would put the
-// dark outline back.
-const FOLLOW_PILL_INK = cn(
-  'hover:border-print-paper',
-  'group-hover:border-print-paper group-active:border-print-paper group-has-focus-visible:border-print-paper',
-)
-
 // Card anatomy per App View v0: uppercase date/time line, bold display
 // title, venue line, then artist chips and colored tag chips pinned to the
 // bottom. The photo treatment steps through eventCoverCandidates() — the
 // record's media[] cover first, then artist images — advancing on load
 // errors so a dead blob never leaves an empty photo well.
 //
-// The venue line is a row rather than a caption since VEN-1032: the frames
-// put a verified tick and a FOLLOW pill on it. Both are opt-in, and both
-// are passed as primitives rather than as one `venue` object — this
-// component is memoised, and an object literal built per card per render is
-// exactly what would stop that working.
+// The venue line is a row rather than a caption since VEN-1032, when the
+// frames put a verified tick and a FOLLOW pill on it. The pill is gone
+// again (VEN-1055): a card is overwhelmingly seen inside For You, which is
+// composed *out of* the viewer's follows, so the control was offering to do
+// a thing that was already done. Following is now the event page's job, one
+// click further in, where there is room to say whose repo is being followed
+// — which is the thing the pill could never say (see CurationButtons).
 export const EventCard = memo(function EventCard({
   event,
   timeZone,
@@ -131,14 +124,6 @@ export const EventCard = memo(function EventCard({
   // it has not claimed a venue page, `null` when it claimed one under no
   // name. venueLine turns the three cases into a label and a tick.
   claimedName,
-  // Whether the viewer follows the publisher — and `undefined` for "this
-  // surface doesn't know", which is every surface except For You: signed
-  // out, and on pages whose payload carries no follow list, there is no
-  // pill rather than a pill that cannot say which way round it is.
-  venueFollowing,
-  // Stable across renders, for the memo's sake; the DID comes back as an
-  // argument so one callback serves a whole feed.
-  onVenueFollowingChange,
   // Which feed a tag chip filters: For You passes its own path, so a chip
   // narrows the feed it was clicked in.
   tagFeed,
@@ -146,8 +131,6 @@ export const EventCard = memo(function EventCard({
   event: CardEvent
   timeZone: string
   claimedName?: string | null
-  venueFollowing?: boolean
-  onVenueFollowingChange?: (did: string, following: boolean) => void
   tagFeed?: '/' | '/events'
 }) {
   const venue = venueLine(event, claimedName)
@@ -158,12 +141,12 @@ export const EventCard = memo(function EventCard({
 
   return (
     // An <article> with a stretched link inside it, not a <Link> around
-    // everything (VEN-1032). The frames put a FOLLOW button on the card, and
-    // a <button> inside an <a> is interactive content inside a link — which
-    // the HTML content model forbids and browsers resolve inconsistently.
-    // The title's anchor spans the card through an `::after` instead, so the
-    // whole box is still one click target while the pill is a sibling that
-    // can take its own.
+    // everything (VEN-1032). The card carries controls of its own — the
+    // FOLLOW pill at the time, the tag chips since — and interactive content
+    // inside a link is something the HTML content model forbids and browsers
+    // resolve inconsistently. The title's anchor spans the card through an
+    // `::after` instead, so the whole box is still one click target while a
+    // chip is a sibling that can take its own.
     //
     // Two things come with that and are worth naming. The card's accessible
     // name is now the title alone rather than every word on it, which is the
@@ -284,28 +267,6 @@ export const EventCard = memo(function EventCard({
               {venue.label}
             </p>
             {venue.verified ? <VerifiedTick name={venue.label} /> : null}
-            {venueFollowing !== undefined && onVenueFollowingChange ? (
-              <FollowPill
-                did={event.did}
-                // The line beside it, only when that line *is* the
-                // publisher's own claimed name — the same gate the tick
-                // uses, and for the same reason: this follows `event.did`,
-                // and on an aggregator-published event the line names one
-                // of its venues rather than the repo. Naming the event
-                // instead is true in every case and still tells one row
-                // from another.
-                subject={
-                  venue.verified
-                    ? venue.label
-                    : `the publisher of “${event.name}”`
-                }
-                following={venueFollowing}
-                onFollowingChange={onVenueFollowingChange}
-                className={
-                  cover && !venueFollowing ? FOLLOW_PILL_INK : undefined
-                }
-              />
-            ) : null}
           </div>
         ) : null}
       </div>

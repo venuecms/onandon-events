@@ -120,6 +120,12 @@ export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
 export const EVENT_DETAIL_COLUMNS =
   'grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-10'
 
+// The width where EVENT_DETAIL_COLUMNS above becomes two tracks — lg, 64rem
+// — as a media query, for the description clamp that only exists while the
+// cover is actually beside the text (EventDescription). Below it the page
+// is the stacked mobile flow and the prose runs free.
+export const EVENT_DETAIL_SPLIT_MEDIA = '(min-width: 64rem)'
+
 // One day of the agenda list: a fixed gutter track so every day's date
 // starts on the same left edge, which is the whole look. It collapses below
 // sm, where a gutter this wide out of a 390px screen is most of the title's

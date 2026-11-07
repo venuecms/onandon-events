@@ -24,7 +24,10 @@ describe('EventDescription', () => {
         onMeasured={() => {}}
       />,
     )
-    expect(html).toContain('lg:mask-b-from-[calc(100%-4rem)]')
+    // The `min` is the cue's floor against a short box, not decoration: a
+    // bare 4rem over the shortest prose coverCanCap admits fades all but one
+    // of its four lines.
+    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
     expect(
       renderToStaticMarkup(
         <EventDescription

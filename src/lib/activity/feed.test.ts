@@ -166,8 +166,7 @@ describe('joinActivity social entries', () => {
 
   it('groups both actors onto one card for one event (VEN-1017)', () => {
     // One card per event, listing everyone — not a card each, which made a
-    // popular event repeat down the column with the same quoted event and
-    // the same save star N times.
+    // popular event repeat down the column, quoting the same event N times.
     const items = joinActivity(
       [socialEntry('a'), entryFor('a')],
       [makeEvent('a')],

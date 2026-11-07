@@ -57,9 +57,9 @@ const ACTIVITY_FAMILY: Record<ActivityKind, 'rsvp' | 'post'> = {
 //
 // RSVPs collapse per event however many people are in them (VEN-1017): one
 // card lists everyone going or interested, where a card each repeated the
-// same quoted event and the same save star down the column. Posts stay per
-// (event, actor) — each post carries its own words and its own like/repost
-// row — and an actor's second post about one event replaces their first.
+// same quoted event down the column. Posts stay per (event, actor) — each
+// post carries its own words — and an actor's second post about one event
+// replaces their first.
 //
 // Keyed by the event's (did, rkey), not its uri: the store can hold one
 // record under two collection variants, so two entries naming the same event

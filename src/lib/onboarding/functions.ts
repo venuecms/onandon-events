@@ -64,7 +64,7 @@ export type OnboardingPayload = OnboardingStoreFields & {
   // DIDs the signed-in viewer already follows, so pack cards can show
   // "Following" instead of re-offering a no-op. A flaky viewer PDS degrades
   // this to [] without flagging the payload, the same trade fetchActivity
-  // makes for saved stars: it is decoration on a public page.
+  // makes for the names on a card: it is decoration on a public page.
   followedDids: string[]
   // Discovery prefs saved to the account, so a signed-in viewer on a new
   // device starts from their saved picks instead of a blank screen. null

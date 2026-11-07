@@ -35,9 +35,9 @@ const ACTIVITY_STALE_TIME = 30_000
 //    "couldn't be loaded", and nothing in the page retries it.
 //  - A payload that disagrees with the header about who is looking. Session
 //    restore degrades to null on any transient failure, which turns this read
-//    into the *unscoped*, network-wide feed with every star empty — and
-//    `degraded: false`, because network-wide is the honest answer for a
-//    signed-out viewer. Cached under a signed-in viewer's key it would be
+//    into the *unscoped*, network-wide feed — and `degraded: false`,
+//    because network-wide is the honest answer for a signed-out viewer.
+//    Cached under a signed-in viewer's key it would be
 //    strangers' activity, and the root loader (staleTime Infinity,
 //    shouldReload: false) never changes the key to get out of it.
 //
@@ -81,9 +81,9 @@ export function activityQuery(viewerDid: string | null) {
 // The event page's account-scoped column (VEN-1037). The payload is the
 // same for every viewer — fetchAccountActivity scopes by publisher, not by
 // the viewer's graph — but the entry is still keyed by viewer, because the
-// payload carries the viewer's save stars and signed-in-ness, and an entry
-// that outlived a logout would render the next person the previous one's
-// stars. worthKeeping applies unchanged: a degraded payload and one that
+// payload carries signed-in-ness, and an entry that outlived a logout would
+// tell the next person they are still the previous one. worthKeeping
+// applies unchanged: a degraded payload and one that
 // disagrees about who is looking are both answers the page has already
 // called wrong.
 export function accountActivityQuery(did: string, viewerDid: string | null) {

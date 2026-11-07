@@ -136,14 +136,23 @@ export function EventDescription({
           // would otherwise have its last line or two faded out with no
           // Read more to bring them back, which is worse than no cue.
           //
-          // A length, not a percentage: this box is as tall as the cover,
-          // so a tenth of it is two lines under a 16:9 photo and five
-          // under a portrait poster — the cue would eat more prose the
-          // taller the image happened to be. ~4rem is the last line and a
-          // half at the prose's leading, whatever the cover.
+          // A length and not a percentage: this box is as tall as the cover,
+          // so a tenth of it is two lines under a 16:9 photo and five under
+          // a portrait poster — the cue would eat more prose the taller the
+          // image happened to be. 4rem is the last two lines and a half at
+          // the prose's leading, whatever the cover.
+          //
+          // Floored by a share of the box all the same, because a length
+          // alone runs the other way at the bottom of the range: the
+          // flattest cover coverCanCap admits leaves about four lines here,
+          // and a fixed 4rem of that is all but one of them — a cue over
+          // nearly the whole passage, which reads as "this text is fading
+          // out" rather than "it carries on". Under a third of the box, the
+          // cue shrinks with it instead; past 12rem of prose the length is
+          // the smaller of the two and nothing below changes.
           clipped &&
             overflowing !== false &&
-            'lg:mask-b-from-[calc(100%-4rem)]',
+            'lg:mask-b-from-[calc(100%-min(4rem,33%))]',
         )}
       >
         <Markdown source={source} facets={facets} />

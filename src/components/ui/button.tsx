@@ -30,7 +30,12 @@ const buttonVariants = cva(
         // styles.css), with its own has-[>svg] padding — a plain px-4
         // override from a caller would lose to sm's has-[>svg]:px-2.5 on
         // specificity.
-        pill: 'h-9 rounded-full px-4 has-[>svg]:px-4',
+        //
+        // 2rem, not the 2.25rem this shipped with (VEN-1046). The height
+        // lives on the size and not on the RSVP trigger that prompted the
+        // change, because follow, save and RSVP are one row in the frame:
+        // shortening the dropdown alone would step the row.
+        pill: 'h-8 rounded-full px-4 has-[>svg]:px-4',
         icon: 'size-9',
         'icon-xs': "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
         'icon-sm': 'size-8',

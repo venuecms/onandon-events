@@ -5,11 +5,12 @@ import { submitSave } from './functions'
 import { hopefulWrite } from './optimistic'
 import { invalidateCuratedFeeds } from './queries'
 
-// Shared save-this-event state machine (CurationButtons, SocialActions).
-// Controlled: the hook owns only the in-flight bits and reports each
-// confirmed value back, because its two callers keep the saved flag in
-// different places — the activity feed's own payload state, versus the event
-// page's per-viewer query cache (VEN-861).
+// The save-this-event state machine, behind the event page's CurationButtons.
+// Controlled: the hook owns only the in-flight bits and reports each confirmed
+// value back, rather than holding the flag itself — it lives in the page's
+// per-viewer query cache (VEN-861), which outlives this hook and is what the
+// rest of the page reads. It had a second caller until VEN-1046, the activity
+// card's star, which kept the same flag in its own payload state.
 //
 // Optimistic through a component-local hope (VEN-1047): `saved` below is
 // what the control renders, and it flips on the click — but `onSaved` (and

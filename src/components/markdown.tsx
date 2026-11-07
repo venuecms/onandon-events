@@ -27,16 +27,9 @@ const TEXT_BLOCK = 'whitespace-pre-wrap wrap-anywhere'
 
 // Type size and colour live on the root so a block that sets its own — the
 // blockquote's dimmed text — actually wins. Set per-paragraph they tied with
-// the quote's class and the quote lost. PROSE_LINE_HEIGHT (display.ts)
-// restates text-base leading-relaxed in pixels — keep the two in step.
+// the quote's class and the quote lost.
 const ROOT_TEXT = 'text-base leading-relaxed text-foreground/90'
 const ROOT = `flex flex-col gap-4 ${ROOT_TEXT}`
-// The clamped root (see clampLines below): -webkit-box is a display of its
-// own, so the flex gap is swapped for the same rhythm in margins — built as
-// its own string rather than merged over ROOT, where flex-col and gap-4
-// would survive tailwind-merge and Firefox honours gap inside -webkit-box,
-// doubling the block spacing.
-const CLAMPED_ROOT = `block space-y-4 ${ROOT_TEXT}`
 
 // A description's own headings start at h3: the page owns h1 (the event or
 // venue name) and h2 (its sections), and a record must not be able to
@@ -69,43 +62,24 @@ export const Markdown = memo(function Markdown({
   source,
   facets,
   className,
-  clampLines,
 }: {
   source: string
   // The links the text does not spell out (VEN-1004); see lib/markdown.ts.
   facets?: Array<MdLinkFacet>
   className?: string
-  // Truncate to this many lines, with -webkit-line-clamp's own ellipsis —
-  // the event page caps its description to the cover's measured height
-  // (see EventDescription), so the count arrives at runtime and the
-  // declarations land as inline style. A primitive on purpose: a style
-  // object here would defeat the memo below from outside. The count is in
-  // lines of the body prose, so a clamped box with headings or several
-  // blocks runs a little past count × line-height — the cap is a fit to
-  // the eye, not an equation.
-  clampLines?: number
 }) {
-  // Cached per (source, facets): the clamp count changes with every cover
-  // measurement, and a re-render over that primitive must not re-parse the
-  // longest string on the page.
+  // Cached per (source, facets) — a re-render over an unchanged description
+  // must not re-parse the longest string on the page.
   const blocks = useMemo(() => parseMarkdown(source, facets), [source, facets])
   // A description of nothing but whitespace renders no container either, so a
   // caller can lay this out with a gap and not get an empty row.
   if (!blocks.length) return null
   return (
-    <div
-      className={cn(clampLines !== undefined ? CLAMPED_ROOT : ROOT, className)}
-      style={
-        clampLines !== undefined
-          ? {
-              display: '-webkit-box',
-              WebkitBoxOrient: 'vertical',
-              WebkitLineClamp: clampLines,
-              overflow: 'hidden',
-            }
-          : undefined
-      }
-    >
+    // No truncation of its own: the event page caps its description by
+    // clipping the box this renders into (EventDescription), where the cap
+    // is the cover's height rather than a line count this would have to be
+    // told (VEN-1046).
+    <div className={cn(ROOT, className)}>
       {blocks.map((block, i) => (
         <Block key={i} block={block} />
       ))}

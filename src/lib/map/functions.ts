@@ -2,7 +2,11 @@ import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
 import { cache } from '#/lib/cache'
 import { listFollowedDids } from '#/lib/curation/curation'
-import { hasActiveFilters, toEventFilters } from '#/lib/events/filter'
+import {
+  hasActiveFilters,
+  hasGeoCoords,
+  toEventFilters,
+} from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
 import {
   countEvents,
@@ -22,7 +26,7 @@ import type { MapEventsData, MapEventsPayload } from './points'
 // An active geo filter also decides which coordinate of a multi-location event
 // gets pinned: the one that put it in range.
 function nearPoint(filters: EventFilters) {
-  return filters.lat !== undefined && filters.lng !== undefined
+  return hasGeoCoords(filters)
     ? { lat: filters.lat, lng: filters.lng }
     : undefined
 }

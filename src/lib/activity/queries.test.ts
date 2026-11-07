@@ -55,8 +55,8 @@ describe('activityQuery', () => {
 
   it('never holds on to an answer that disagrees about who is looking', () => {
     // Session restore degrades to null on any transient failure, and this read
-    // answers that with the honest signed-out feed: network-wide, every star
-    // empty, `degraded: false`. Cached under a signed-in viewer's key that
+    // answers that with the honest signed-out feed: network-wide, with
+    // `degraded: false`. Cached under a signed-in viewer's key that
     // would be strangers' activity, and the root loader (staleTime Infinity)
     // never changes the key to escape it — the loader used to re-read on every
     // navigation and recover by itself.
@@ -106,9 +106,9 @@ describe('accountActivityQuery (VEN-1037)', () => {
   const DID = 'did:plc:fylkingen'
 
   it('keys the entry by account and viewer', () => {
-    // The payload is the same for every viewer, but it carries the viewer's
-    // save stars and signed-in-ness — an entry that outlived a logout would
-    // render the next person the previous one's stars.
+    // The payload is the same for every viewer, but it carries signed-in-ness
+    // — an entry that outlived a logout would tell the next person they are
+    // still the previous one.
     expect(accountActivityQuery(DID, 'did:plc:alice').queryKey).toEqual([
       'activity',
       'account',

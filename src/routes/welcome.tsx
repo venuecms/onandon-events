@@ -96,10 +96,10 @@ export const Route = createFileRoute('/welcome')({
   // than returned as TRANSPORT_FAILED: this is still awaited, so a failure
   // must not reject the loader — the route has no errorComponent, and the
   // degraded shell is a better answer than the router's error box.
-  loader: async ({ context, parentMatchPromise }) => {
-    const parent = await parentMatchPromise
+  loader: async ({ context }) => {
+    const user = await context.userPromise
     await context.queryClient
-      .fetchQuery(discoveryQuery(parent.loaderData?.did ?? null))
+      .fetchQuery(discoveryQuery(user?.did ?? null))
       .catch(() => {})
   },
   // The feed's nudge links here, so with the router's default

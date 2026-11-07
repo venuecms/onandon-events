@@ -3,13 +3,14 @@ import type { AnalyticsSettings } from './config'
 import type { AnalyticsEventMap, AnalyticsEventName } from './events'
 import type { PostHogConfig } from 'posthog-js'
 
-// Just the two methods this app uses from the posthog-js singleton. Narrow on
+// Just the methods this app uses from the posthog-js singleton. Narrow on
 // purpose: it is what makes the client testable without a browser (the suite
 // has no DOM environment) and it documents that nothing here touches
 // identify/alias/group — the calls cookieless tracking rules out.
 export interface AnalyticsSink {
   init: (token: string, config: Partial<PostHogConfig>) => unknown
   capture: (name: string, properties?: Record<string, unknown>) => unknown
+  captureException?: (error: unknown) => unknown
 }
 
 // A page that mounts the provider starts analytics immediately, so this only
@@ -27,6 +28,7 @@ export interface Analytics {
     name: TName,
     properties: AnalyticsEventMap[TName],
   ) => void
+  captureException: (error: unknown) => void
   // Events held pending the SDK's arrival. Exposed so the bounded-queue and
   // failed-load behaviour is assertable rather than taken on trust.
   pendingCount: () => number
@@ -38,7 +40,9 @@ export interface AnalyticsDeps {
   onError?: (error: unknown) => void
 }
 
-type QueuedEvent = [string, Record<string, unknown>]
+type QueuedItem =
+  | { type: 'event'; name: string; properties: Record<string, unknown> }
+  | { type: 'exception'; error: unknown }
 
 // Analytics must never be the reason a page breaks, so every failure path
 // here ends in a swallowed error. In dev that would hide a real
@@ -64,7 +68,7 @@ export function createAnalytics(deps: AnalyticsDeps = {}): Analytics {
   const onError = deps.onError ?? defaultOnError
 
   let sink: AnalyticsSink | null = null
-  let queue: QueuedEvent[] = []
+  let queue: QueuedItem[] = []
   // Settled as "there will never be a sink" — no project key, or the load
   // failed. Distinct from `sink === null`, which is also the state while the
   // SDK is still arriving and events should be held.
@@ -84,11 +88,23 @@ export function createAnalytics(deps: AnalyticsDeps = {}): Analytics {
     }
   }
 
+  function sendException(error: unknown): void {
+    try {
+      sink?.captureException?.(error)
+    } catch (captureError) {
+      onError(captureError)
+    }
+  }
+
   function flush(): void {
     const pending = queue
     queue = []
-    // `send` swallows per-event, so one bad payload cannot discard the rest.
-    for (const [name, properties] of pending) send(name, properties)
+    // The send helpers swallow per-item, so one bad payload cannot discard
+    // the rest.
+    for (const item of pending) {
+      if (item.type === 'event') send(item.name, item.properties)
+      else sendException(item.error)
+    }
   }
 
   function start(): Promise<void> {
@@ -130,7 +146,15 @@ export function createAnalytics(deps: AnalyticsDeps = {}): Analytics {
       // the cap rather than the oldest keeps the events nearest page load,
       // which are the ones this window is actually about.
       if (queue.length >= MAX_QUEUED_EVENTS) return
-      queue.push([name, properties])
+      queue.push({ type: 'event', name, properties })
+    },
+    captureException(error) {
+      if (sink) {
+        sendException(error)
+        return
+      }
+      if (disabled || queue.length >= MAX_QUEUED_EVENTS) return
+      queue.push({ type: 'exception', error })
     },
     pendingCount: () => queue.length,
   }
@@ -141,6 +165,12 @@ const analytics = createAnalytics({ settings: envAnalyticsSettings() })
 
 export function startAnalytics(): Promise<void> {
   return analytics.start()
+}
+
+// Captures errors owned by framework boundaries, which do not reach the
+// browser's global error listeners. Safe before the lazy SDK has loaded.
+export function captureException(error: unknown): void {
+  analytics.captureException(error)
 }
 
 // The one call site for every event in the taxonomy. Safe to call from

@@ -4,15 +4,9 @@ import { FacetCombobox } from '#/components/facet-combobox'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '#/components/ui/select'
-import {
   effectiveRadiusKm,
   geoClearPatch,
+  hasGeoCoords,
   hasFilterParams,
   hasLocationParams,
   toggleTag,
@@ -21,8 +15,6 @@ import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
 import type { FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
-
-const RADIUS_OPTIONS = [10, 25, 50, 100, 250]
 
 // The pickers' silhouette, at their own width (FacetCombobox's trigger is
 // `w-full sm:w-44`) so the row wraps exactly as it will once they are real. Decoration: the page's own skeleton does the
@@ -70,8 +62,9 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 // never drift in what they offer or how they normalize it. The component owns
 // only the search box's transient state; the filters themselves live in the
 // URL, and the route hands down `onApply`/`onClear` bound to its own navigate.
-// Where to search is the header's CityFilter; this bar only narrows the radius
-// around what that picked.
+// Where to search — the location and the radius that sizes it — is the
+// header's CityFilter; this bar only names what that picked in its summary
+// line and offers the way out of it.
 export function EventFilters({
   search,
   facets,
@@ -96,7 +89,7 @@ export function EventFilters({
 }) {
   const [query, setQuery] = useState(search.q ?? '')
 
-  const geoActive = search.lat !== undefined && search.lng !== undefined
+  const geoActive = hasGeoCoords(search)
   // The radius the feed actually applied, not the raw param — see
   // effectiveRadiusKm.
   const radiusKm = effectiveRadiusKm(search)
@@ -147,9 +140,8 @@ export function EventFilters({
 
   function clearGeo() {
     // An explicit location clear is a selection of its own (VEN-1047):
-    // stored as Anywhere, or the restore (the routes' beforeLoad, the
-    // header's landing effect) would bounce the persisted city straight
-    // back onto the URL this just cleaned.
+    // stored as Anywhere, or the routes' beforeLoad restore would bounce
+    // the persisted city straight back onto the URL this just cleaned.
     saveLocationSelection({ kind: 'anywhere' })
     onApply(geoClearPatch())
   }
@@ -200,25 +192,6 @@ export function EventFilters({
         {facets === 'pending' ? <PendingFacets /> : null}
         {facets === 'ready' ? (
           <>
-            {geoActive ? (
-              <Select
-                value={String(radiusKm)}
-                onValueChange={(radius) => onApply({ radius: Number(radius) })}
-              >
-                <SelectTrigger className="w-full sm:w-36">
-                  <SelectValue placeholder="Radius">
-                    Within {radiusKm} km
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {RADIUS_OPTIONS.map((r) => (
-                    <SelectItem key={r} value={String(r)}>
-                      Within {r} km
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
             <FacetCombobox
               facet="tag"
               placeholder="Tag"

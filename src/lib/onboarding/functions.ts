@@ -6,6 +6,7 @@ import { followVenues, listFollowedDids } from '#/lib/curation/curation'
 import { collectFacetOptions } from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
 import {
+  didsWithExtras,
   facetCandidateEvents,
   loadFollowCandidateRows,
 } from '#/lib/events/store'
@@ -15,7 +16,12 @@ import { claimedVenueNames, knownVenueDids } from '#/lib/venues/presence'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import { loadVenueLabels } from '#/lib/venues/label'
 import { parseRegion } from './first-run'
-import { MAX_PACK_VENUES, resolvePacks } from './packs'
+import {
+  MAX_PACK_VENUES,
+  publisherDids,
+  resolvePacks,
+  sidecarVenueEvents,
+} from './packs'
 import {
   readDiscoveryPrefs,
   toDiscoveryPrefs,
@@ -58,7 +64,7 @@ export type OnboardingPayload = OnboardingStoreFields & {
   // DIDs the signed-in viewer already follows, so pack cards can show
   // "Following" instead of re-offering a no-op. A flaky viewer PDS degrades
   // this to [] without flagging the payload, the same trade fetchActivity
-  // makes for saved stars: it is decoration on a public page.
+  // makes for the names on a card: it is decoration on a public page.
   followedDids: string[]
   // Discovery prefs saved to the account, so a signed-in viewer on a new
   // device starts from their saved picks instead of a blank screen. null
@@ -98,9 +104,12 @@ async function storeFields(): Promise<OnboardingStoreFields> {
     console.error('onboarding store read failed', error)
     return { packs: [], interestOptions: [], cityOptions: [], degraded: true }
   }
-  // The facet pickers need only the events already in hand; the pack labels
-  // additionally touch presence and the appview. Caught separately so a
-  // label-layer fault empties the packs, not steps 1 and 2 with them.
+  // The facet pickers need only the events already in hand; the packs
+  // additionally touch the sidecar gate, presence and the appview. Caught
+  // separately so a fault in any of those three empties the packs rather
+  // than taking steps 1 and 2 down with them — and an empty-handed gate
+  // empties them honestly, since a pack of accounts we cannot confirm hold a
+  // sidecar is the thing this leg exists to stop offering.
   let packs: ResolvedStarterPack[] = []
   let degraded = false
   try {
@@ -125,7 +134,24 @@ async function storeFields(): Promise<OnboardingStoreFields> {
 async function resolvePacksWithLabels(
   events: LeanEvent[],
 ): Promise<ResolvedStarterPack[]> {
-  const resolved = resolvePacks(events)
+  // Only accounts holding a venue sidecar are offerable, which is the gate
+  // the signed-in Follow Suggestions apply (VEN-1046). Asked about this
+  // slice's own publishers — a few hundred DIDs at ONBOARDING_SCAN_CAP — in
+  // one query, and asked here rather than in storeFields because the facet
+  // pickers above it are about the whole index's tags and cities, which no
+  // sidecar gate belongs in front of.
+  //
+  // Eligibility now matches the rail's; the ranking still does not, and
+  // cannot. A pack is "busiest right now", resolved inside this window of
+  // the index, while the rail reads event_extras whole-table and orders by
+  // distance — so a sidecar venue with nothing in the next
+  // ONBOARDING_SCAN_CAP events can be offered there and absent here, and
+  // on an index whose near-term calendar is all scraped repos these packs
+  // can come back empty while the rail is full. Widening that would take a
+  // second, sidecar-filtered scan on the /welcome critical path, which is
+  // the cost this one read was shaped to avoid.
+  const sidecar = await didsWithExtras(publisherDids(events))
+  const resolved = resolvePacks(sidecarVenueEvents(events, sidecar))
   const dids = resolved.flatMap((p) => p.refs.map((r) => r.did))
   // Packs overlap (the most-active publishers also dominate the themed
   // packs); loadVenueLabels dedupes the DIDs, serves memo hits, and batches
@@ -243,7 +269,24 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
       cache({
         type: 'onboarding',
         fetch: storeFields,
-        keep: ({ degraded, packs }) => !degraded && packs.length > 0,
+        // Anything at all, where this demanded packs specifically
+        // (VEN-1046). No pack is an answer now rather than evidence of a
+        // bad read: the sidecar gate can empty them on an index whose
+        // publishers hold no sidecar, and the selector-less "most active"
+        // pack no longer keeps the list populated by construction. Left on
+        // packs alone, that legitimate answer would never be cached and
+        // every /welcome visit and rail mount would re-run ensureFresh plus
+        // the 1000-event scan behind it.
+        //
+        // Still not a payload with nothing in it, which is what a cold or
+        // backfilling index answers — no error, so `degraded` is false, and
+        // caching it would blank the region and interest steps for the
+        // whole window as well.
+        keep: ({ degraded, packs, interestOptions, cityOptions }) =>
+          !degraded &&
+          (packs.length > 0 ||
+            interestOptions.length > 0 ||
+            cityOptions.length > 0),
       }),
       sessionPromise,
       followedPromise,

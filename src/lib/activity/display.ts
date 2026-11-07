@@ -5,7 +5,7 @@ import type { ActivityActor, ActivityLine } from './types'
 // Exported because it is also what a card needs identities for:
 // CARD_NAME_SLOTS is derived from it, so raising one raises the other and a
 // page never resolves a profile it can't show.
-export const MAX_NAMES = 2
+export const MAX_NAMES = 4
 
 // An actor's name for prose: display name first, then @handle. Null rather
 // than a fallback string, so callers decide what an unnamed actor becomes.

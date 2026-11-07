@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PACK_VENUES, STARTER_PACKS, resolvePacks } from './packs'
+import {
+  MAX_PACK_VENUES,
+  STARTER_PACKS,
+  publisherDids,
+  resolvePacks,
+  sidecarVenueEvents,
+} from './packs'
 import type { StarterPackDef } from './packs'
 import type { VenueEvent } from '#/lib/events/types'
 
@@ -174,5 +180,65 @@ describe('STARTER_PACKS', () => {
     // At least one pack must carry no selector, so a sparse index still
     // offers something to follow.
     expect(STARTER_PACKS.some((p) => !p.tags && !p.city)).toBe(true)
+  })
+})
+
+describe('the sidecar gate in front of the packs (VEN-1046)', () => {
+  it('keeps only events published by accounts holding a sidecar', () => {
+    const slice = [
+      event('did:plc:venue', { tags: ['music'] }),
+      event('did:plc:scraped', { tags: ['music'] }),
+    ]
+    expect(
+      sidecarVenueEvents(slice, new Set(['did:plc:venue'])).map((e) => e.did),
+    ).toEqual(['did:plc:venue'])
+    // No sidecar anywhere in the slice is an empty slice, not an unfiltered
+    // one: the onboarding screen would rather offer nothing than offer the
+    // accounts the signed-in rail refuses.
+    expect(sidecarVenueEvents(slice, new Set())).toEqual([])
+  })
+
+  it('asks the gate about each publisher once', () => {
+    const slice = [...events('did:plc:a', 3), ...events('did:plc:b', 2)]
+    expect(publisherDids(slice)).toEqual(['did:plc:a', 'did:plc:b'])
+    expect(publisherDids([])).toEqual([])
+  })
+
+  it('takes the top venues from the gated slice, not from the raw one', () => {
+    // The regression this ordering exists to prevent: filtering after
+    // resolvePacks would cut this pack to the one sidecar venue that
+    // happened to land in the top MAX_PACK_VENUES, where filtering first
+    // fills every row from the venues that are actually offerable.
+    const busiest = Array.from({ length: MAX_PACK_VENUES }, (_, i) =>
+      events(`did:plc:scraped${i}`, 10),
+    ).flat()
+    const sidecarDids = new Set(
+      Array.from({ length: MAX_PACK_VENUES }, (_, i) => `did:plc:venue${i}`),
+    )
+    const venues = [...sidecarDids].map((did) => events(did, 1)).flat()
+    const [pack] = resolvePacks(
+      sidecarVenueEvents([...busiest, ...venues], sidecarDids),
+      [MOST_ACTIVE],
+    )
+    expect(pack.refs).toHaveLength(MAX_PACK_VENUES)
+    expect(pack.refs.every((r) => sidecarDids.has(r.did))).toBe(true)
+  })
+
+  it('drops a pack whose only venues have no sidecar, rather than showing it empty', () => {
+    const music: StarterPackDef = {
+      slug: 'music',
+      title: 'Music',
+      description: '',
+      tags: ['music'],
+    }
+    const slice = [
+      event('did:plc:venue', { tags: ['art'] }),
+      event('did:plc:scraped', { tags: ['music'] }),
+    ]
+    const resolved = resolvePacks(
+      sidecarVenueEvents(slice, new Set(['did:plc:venue'])),
+      [music],
+    )
+    expect(resolved).toEqual([])
   })
 })

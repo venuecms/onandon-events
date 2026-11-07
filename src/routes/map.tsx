@@ -31,7 +31,7 @@ import {
   hasActiveFilters,
   toEventFilters,
 } from '#/lib/events/filter'
-import { locationRestoreBeforeLoad } from '#/lib/events/location-restore'
+import { restoreStoredLocation } from '#/lib/events/location-restore'
 import {
   locationSelectionOfRegion,
   readLocationSelection,
@@ -64,7 +64,13 @@ const COUNT_LINES = ['w-64', 'w-80']
 export const Route = createFileRoute('/map')({
   validateSearch: toEventFilters,
   // Same persisted-location restore as /events (see there, VEN-1047).
-  beforeLoad: locationRestoreBeforeLoad('/map'),
+  // The restore first, so a redirecting document never waits on the session
+  // read it would throw away; the await after it costs nothing extra — the
+  // pin read below is keyed by the viewer and could not start sooner.
+  beforeLoad: async ({ context, search, location }) => {
+    await restoreStoredLocation('/map', search, location.search)
+    return { user: await context.userPromise }
+  },
   loaderDeps: ({ search }) => search,
   // Not awaited, since VEN-996: this was the slowest first byte in the app at
   // 2.2–2.5s in production, and every byte of it was a document waiting for
@@ -78,11 +84,11 @@ export const Route = createFileRoute('/map')({
   // belongs to MapCounts' own mount where useSuspenseQuery performs it.
   // Fire-and-forget is safe because the read that renders is MapCounts', and
   // a rejection surfaces there, to MapError.
-  loader: ({ deps, context, parentMatchPromise }) => {
-    void parentMatchPromise.then((parent) =>
-      context.queryClient.ensureQueryData(
-        mapEventsQuery(parent.loaderData?.did ?? null, deps),
-      ),
+  // The viewer reads straight off context since the session moved into root
+  // beforeLoad (VEN-1047 follow-up); the chain on the parent match is gone.
+  loader: ({ deps, context }) => {
+    void context.queryClient.ensureQueryData(
+      mapEventsQuery(context.user?.did ?? null, deps),
     )
   },
   component: MapPage,

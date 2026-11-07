@@ -10,8 +10,8 @@ import {
 import { withFollowing, withSaved } from '#/lib/viewer/state'
 
 // Save-this-event toggle plus the shared follow-this-venue toggle for the
-// event detail page. The save state machine is shared with the activity
-// feed's star (useSaveToggle).
+// event detail page. The save write and its cache invalidation live in
+// useSaveToggle.
 export function CurationButtons({
   did,
   rkey,

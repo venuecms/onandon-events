@@ -78,6 +78,36 @@ export const STARTER_PACKS: readonly StarterPackDef[] = [
 
 export type PackVenueRef = { did: string; eventCount: number }
 
+/**
+ * The slice the packs may be resolved from: events published by accounts
+ * holding a venue sidecar (com.venuecms.event.extras).
+ *
+ * The one rule the signed-in Follow Suggestions have always applied, now
+ * also in front of onboarding (VEN-1046). The rail's "see all suggestions"
+ * sends a viewer to /welcome for the same venues grouped by theme — and the
+ * packs were resolved against the raw index, so the two disagreed: the panel
+ * offered sidecar venues while the screen behind it offered whichever
+ * publishers the firehose had been busiest with, most of them repos this app
+ * found rather than venues that turned up.
+ *
+ * Filtered before ranking, not after: `rank` takes the top MAX_PACK_VENUES
+ * of whatever it is given, so dropping non-sidecar venues from the result
+ * would leave a pack with two rows where five offerable venues sat just
+ * under the cut. A pack left with no venue at all is dropped by resolvePacks
+ * as it always was, rather than shown empty.
+ */
+export function sidecarVenueEvents(
+  events: readonly LeanEvent[],
+  sidecarDids: ReadonlySet<string>,
+): LeanEvent[] {
+  return events.filter((event) => sidecarDids.has(event.did))
+}
+
+/** The distinct publishers in a slice — who to ask the gate above about. */
+export function publisherDids(events: readonly LeanEvent[]): string[] {
+  return [...new Set(events.map((event) => event.did))]
+}
+
 // Selectors lowercased once up front — matching runs per event, and
 // re-lowercasing a static tag list inside that loop is pure waste.
 type PackSelector = { tags: readonly string[] | null; city: string | null }

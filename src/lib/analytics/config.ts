@@ -39,6 +39,11 @@ function isPropertyBag(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function stripQuery(url: string): string {
+  const cut = url.search(/[?#]/)
+  return cut === -1 ? url : url.slice(0, cut)
+}
+
 // PostHog's URL masking covers the `$current_url` family only. The referrer
 // is registered raw from `document.referrer` (`save_referrer` defaults to
 // true), so opening an event card in a new tab from `/events?q=<typed text>`
@@ -65,10 +70,54 @@ export function scrubReferrerQuery(event: CaptureResult): CaptureResult {
     if (!/referrer/i.test(key)) continue
     const value: unknown = bag[key]
     if (typeof value !== 'string') continue
-    const cut = value.search(/[?#]/)
-    if (cut !== -1) bag[key] = value.slice(0, cut)
+    bag[key] = stripQuery(value)
   }
   return event
+}
+
+// Autocapture (and dead clicks, which reuse its element serializer) describe
+// the clicked element and its ancestors twice: as `$elements`, a list of
+// objects with every `attr__*` attribute, and as `$elements_chain`, the same
+// list flattened to `tag.class:attr="value"...;tag...`. A link's `href` is
+// in both — and the Sign in link's href is `/login?returnTo=<current href>`,
+// which from a filtered feed carries `?q=<typed text>` url-encoded, outside
+// the reach of the URL masking (that covers `$current_url` only).
+//
+// Every href is cut at its query, not just that one: the paths here are
+// public routes, and the query is the only part that can hold typed text.
+// Element text is left alone — it is link labels and button captions, and
+// posthog never captures the value of an input.
+export function scrubAutocaptureHrefs(event: CaptureResult): CaptureResult {
+  const properties: unknown = event.properties
+  if (!isPropertyBag(properties)) return event
+  const bag = properties
+
+  const elements: unknown = bag.$elements
+  if (Array.isArray(elements)) {
+    for (const element of elements as unknown[]) {
+      if (!isPropertyBag(element)) continue
+      const href: unknown = element.attr__href
+      if (typeof href === 'string') element.attr__href = stripQuery(href)
+    }
+  }
+
+  const chain: unknown = bag.$elements_chain
+  if (typeof chain === 'string') {
+    // Both `href="…"` and `attr__href="…"` appear in the chain, and the
+    // pattern matches either since one ends in the other. Values are
+    // double-quoted with inner quotes escaped, so `[^"]*` ends the value.
+    bag.$elements_chain = chain.replace(
+      /(href=")([^"?#]*)[?#][^"]*(")/g,
+      '$1$2$3',
+    )
+  }
+  return event
+}
+
+// The one before_send: posthog-js takes a single function (or a list), and
+// keeping the composition here means the config below names one thing.
+export function scrubEvent(event: CaptureResult): CaptureResult {
+  return scrubAutocaptureHrefs(scrubReferrerQuery(event))
 }
 
 // The whole of the PostHog configuration, derived from env rather than
@@ -111,16 +160,18 @@ export function analyticsSettings(env: AnalyticsEnv): AnalyticsSettings | null {
       // in `?q=`, so without this the search box would be sent verbatim on
       // every pageview and `events filtered` event no matter how carefully
       // the payload in events.ts avoids it. Masking rewrites the value to
-      // `?q=<masked>` before the event leaves the browser.
+      // `?q=<masked>` before the event leaves the browser. Heatmap and web
+      // vitals URLs go through the same masker.
       //
       // Anything added later that a person types into a URL belongs in
       // MASKED_URL_PARAMS. The rest of the filters are facet values from the
       // store's own index and ride along deliberately.
       mask_personal_data_properties: true,
       custom_personal_data_properties: MASKED_URL_PARAMS,
-      // The masking above reaches `$current_url` but not `$referrer`, which
-      // is the other place the same text arrives — see scrubReferrerQuery.
-      before_send: scrubReferrerQuery,
+      // The masking above reaches `$current_url` but not `$referrer` or the
+      // hrefs autocapture records — see scrubReferrerQuery and
+      // scrubAutocaptureHrefs.
+      before_send: scrubEvent,
       // `ph_keyword` is the one referrer-derived property the scrubber
       // cannot reach by name: posthog re-derives it from `document.referrer`
       // on every capture, and when someone arrives from Google or Bing it is
@@ -142,27 +193,44 @@ export function analyticsSettings(env: AnalyticsEnv): AnalyticsSettings | null {
       // pageview/pageleave pair.
       capture_pageleave: true,
 
-      // Pageviews and the named events in events.ts are the whole of what
-      // this sends. Autocapture and heatmaps would ship the text of every
-      // element clicked, and replay the session itself — bytes on a page
-      // whose load time is tracked work (VEN-860), for signal nobody asked
-      // for.
-      autocapture: false,
-      capture_heatmaps: false,
+      // Everything PostHog can collect without a visitor identity, on. The
+      // named events in events.ts stay the structured record; these fill in
+      // what happens between them.
+      //
+      // Clicks, form submits and input changes on every element, with the
+      // element's tag, classes, text and attributes (the SDK never records
+      // what was typed into an input). Rage clicks ride along. Link hrefs
+      // are scrubbed in before_send.
+      autocapture: true,
+      // Click and scroll-depth coordinates, batched and keyed by masked URL,
+      // for the heatmap overlay in the toolbar.
+      capture_heatmaps: true,
+      // A click that visibly did nothing — no navigation, no DOM change — is
+      // the cheapest signal of a broken or confusing control.
+      capture_dead_clicks: true,
+      // Unhandled errors and promise rejections, with stack traces, for
+      // error tracking. Console errors are left out: they are noisy and the
+      // app's own logs are the better record.
+      capture_exceptions: true,
+      // Core Web Vitals (LCP, CLS, FCP, INP) per masked URL — the page load
+      // time VEN-860 tracks, measured on real visits.
+      capture_performance: { web_vitals: true },
+
+      // Not available cookieless: PostHog ties replay and surveys to a
+      // persisted distinct_id and refuses both in cookieless mode, so these
+      // only make that explicit rather than leaving it to a server flag.
       disable_session_recording: true,
       disable_surveys: true,
-      // With all of the above off there is nothing left to fetch from
-      // PostHog's CDN, so no third-party script is injected at all.
-      //
-      // NOTE for anyone adding `capture_performance: { web_vitals: true }`:
-      // in the default posthog-js entry point web vitals is one of those
-      // runtime-loaded extensions, so enabling it under this flag collects
-      // nothing at all. It needs this flag relaxed (or the posthog-js/full
-      // entry point) to work.
-      disable_external_dependency_loading: true,
+      // Dead clicks, exceptions and web vitals are runtime-loaded extensions
+      // in the default posthog-js entry point, fetched from PostHog's CDN on
+      // first need (the CDN host follows api_host); autocapture and heatmaps
+      // are in the core bundle. Blocking those loads would make the three
+      // options above silently collect nothing.
+      disable_external_dependency_loading: false,
       // No feature flags are used, and the flags call also carries remote
       // config — which is why every feature above is configured explicitly
-      // here rather than left to the project's remote defaults.
+      // here rather than left to the project's remote defaults. Each
+      // extension honours an explicit client setting without it.
       advanced_disable_flags: true,
 
       // posthog-js versions its own defaults by date; pinning means an SDK

@@ -142,12 +142,60 @@ describe('the landing page', () => {
   it('forwards a filtered "/" to All Events only for a signed-out viewer', () => {
     const source = read('routes', 'index.tsx')
     expect(source).toContain('carriesFilterParams(')
-    // After the viewer is known, which beforeLoad can't tell: a signed-in viewer
-    // keeps the URL and gets their own feed filtered.
+    // In beforeLoad, where the viewer is known since the session moved into
+    // the root route's context (VEN-1047 follow-up): a signed-in viewer keeps
+    // the URL and gets their own feed filtered.
     expect(source).toMatch(
-      /if \(viewerDid === null\) \{\s+throw redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
+      /if \(user === null\) \{[\s\S]*?throw redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
     )
-    expect(source).not.toMatch(/^\s*beforeLoad:/m)
+  })
+
+  it('restores the persisted location before the loader runs, like /events and /map', () => {
+    // The whole point of knowing the viewer in beforeLoad (VEN-1047
+    // follow-up): the first and only fetch is the located one, SSR document
+    // and client navigation alike. The header effect this replaces restored
+    // *after* hydration, so every return visit paid the feed read twice and
+    // swapped the list under the viewer.
+    const source = read('routes', 'index.tsx')
+    expect(source).toMatch(/^\s*beforeLoad:/m)
+    // Through the shared core, not a hand-rolled copy of its body — the
+    // helper's whole point is that the restore paths cannot drift.
+    expect(source).toContain(
+      "restoreStoredLocation('/', search, location.search)",
+    )
+    // And the effect is gone from the header control — one restore path, not
+    // two racing.
+    expect(read('components', 'city-filter.tsx')).not.toContain(
+      'storedLocationPatch',
+    )
+  })
+
+  it('resolves the session once, in root context, for every route to read', () => {
+    // The loaders that need the viewer used to chain on parentMatchPromise —
+    // session restore serialized in front of every feed read. The root
+    // beforeLoad resolves it through the query cache (staleTime Infinity, so
+    // one read per document and none per client navigation) and the loaders
+    // read context.user synchronously.
+    const root = read('routes', '__root.tsx')
+    expect(root).toMatch(/^\s*beforeLoad:/m)
+    expect(root).toContain('sessionQuery')
+    for (const name of ['index.tsx', 'map.tsx', 'saved.tsx', 'activity.tsx']) {
+      const source = read('routes', name)
+      expect(
+        source,
+        `${name} still chains on parentMatchPromise`,
+      ).not.toContain('parentMatchPromise')
+      // Awaited in the route's own beforeLoad, not in root's: a parent
+      // beforeLoad completes before every child loader, so an await there
+      // would serialize the session read in front of routes (/events, the
+      // event page) that never ask for the viewer.
+      expect(source).toContain('context.userPromise')
+    }
+    // The exact unawaited shape, not a prose-sensitive not-match: the read is
+    // handed out as a promise, never awaited where it would hold every loader.
+    expect(read('routes', '__root.tsx')).toContain(
+      'userPromise: context.queryClient.ensureQueryData(sessionQuery())',
+    )
   })
 
   it("keeps the For You filter bar outside the feed's suspense boundary", () => {

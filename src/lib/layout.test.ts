@@ -5,9 +5,11 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import {
   DISCOVERY_RAIL_MEDIA,
+  EVENT_DETAIL_COLUMNS,
   EVENT_GRID,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
+  eventDetailCells,
 } from './layout'
 import {
   SRC,
@@ -297,5 +299,57 @@ describe('the landing feed grid', () => {
     // And it is a real ladder — `grid gap-5` alone would pass the line above
     // with a one-column feed nobody asked for.
     expect(landing).toBeGreaterThan(1)
+  })
+})
+
+describe('eventDetailCells', () => {
+  // The body grid has two shapes (VEN-1046): the plain two-column body,
+  // and the capped split where each column opens out onto two rows.
+
+  it('opens both columns onto rows while the cap is on', () => {
+    const cells = eventDetailCells(true)
+    // `contents`, so the blocks inside become grid items of their own.
+    expect(cells.media).toBe('contents')
+    expect(cells.narrow).toBe('contents')
+    // The cover and the description share the first row — the cover alone
+    // in flow there, which is the whole of the cap — and the facts and the
+    // lineup take the second.
+    expect(cells.cover).toBe('lg:col-start-2 lg:row-start-1')
+    expect(cells.prose).toContain('lg:col-start-1')
+    expect(cells.prose).toContain('lg:row-start-1')
+    expect(cells.facts).toBe('lg:col-start-2 lg:row-start-2')
+    expect(cells.aside).toBe('lg:col-start-1 lg:row-start-2')
+    // Stretched to the row the cover sized, and positioned, so the prose
+    // inside can be laid out against it (EventDescription).
+    expect(cells.prose).toContain('lg:self-stretch')
+    expect(cells.prose).toContain('lg:relative')
+    expect(EVENT_DETAIL_COLUMNS).toContain('items-start')
+  })
+
+  it('folds each column back into one stacked cell when the cap is off', () => {
+    // Expanded, no description, or a cover that reserves no height: the
+    // prose now runs its full height and grows the first row, so anything
+    // still pinned to the second would be pushed down the page to clear
+    // it — the facts stranded below a blank column, the lineup below a
+    // short description. Every block sits directly under its own
+    // predecessor instead.
+    const cells = eventDetailCells(false)
+    expect(cells.media).toBe(
+      'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
+    )
+    expect(cells.narrow).toBe(
+      'flex flex-col gap-6 lg:col-start-1 lg:row-start-1',
+    )
+    // Nothing of their own to place — the two cells above hold them.
+    for (const cell of [cells.cover, cells.facts, cells.prose, cells.aside]) {
+      expect(cell).toBe('')
+    }
+  })
+
+  it('never leaves a block on a row its column has folded away', () => {
+    // The failure both shapes exist to avoid: a cell addressing the second
+    // row while its column is a single stacked cell on the first.
+    const cells = eventDetailCells(false)
+    expect(Object.values(cells).join(' ')).not.toContain('lg:row-start-2')
   })
 })

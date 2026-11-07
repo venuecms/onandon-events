@@ -67,4 +67,24 @@ describe('the filter bar once its pickers are ready', () => {
     expect(html).not.toContain('Near Me')
     expect(html).not.toContain('Mode')
   })
+
+  it('leaves the radius to the top bar, beside the location it sizes', () => {
+    // The radius picker lives next to the header's CityFilter now (VEN-1047
+    // follow-up): it persists with the location selection, so it belongs to
+    // the control that owns that selection — not to this bar, where it only
+    // appeared once the page's first read had settled the facets.
+    const located = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <EventFilters
+          search={{ lat: 59.3293, lng: 18.0686, city: 'Stockholm' }}
+          facets="ready"
+          onApply={() => {}}
+          onClear={() => {}}
+        />
+      </QueryClientProvider>,
+    )
+    expect(located).not.toContain('Within')
+    // The summary line still names the radius in force; that stays.
+    expect(located).toContain('within 50 km of')
+  })
 })

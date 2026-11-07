@@ -440,28 +440,6 @@ export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highl
 export const MUTED_LINK_CLASS =
   'text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline'
 
-// One line of Markdown's prose, in pixels: its root sets text-base
-// leading-relaxed (markdown.tsx ROOT_TEXT), 16 × 1.625. The fallback when a
-// measured line-height cannot be read — a node not yet styled, or a
-// computed value of "normal".
-export const PROSE_LINE_HEIGHT = 26
-
-// How many lines of description fit beside the cover (VEN-1037): the capped
-// container matches the image's rendered height, so the clamp is that height
-// in whole lines of the prose — floored, because a half-cut line is the one
-// thing a line clamp exists to avoid. Never below one: a sliver of a cover
-// (or a bogus measurement) must dim the description, not erase it. The
-// unreadable-line-height fallback lives here, not at the call site, so the
-// helper's answer and the caller's can never disagree.
-export function descriptionClampLines(
-  capHeight: number,
-  lineHeight: number,
-): number {
-  const line = lineHeight > 0 ? lineHeight : PROSE_LINE_HEIGHT
-  if (!Number.isFinite(capHeight)) return 1
-  return Math.max(1, Math.floor(capHeight / line))
-}
-
 function hashString(value: string): number {
   let hash = 5381
   for (let i = 0; i < value.length; i++) {
@@ -511,6 +489,101 @@ export type EventCover = {
   alt: string
   width?: number
   height?: number
+}
+
+// The flattest cover worth capping a description to, as height ÷ width.
+// A 6:1 letterbox is already only ~110px of prose in the narrow column at
+// the breakpoint itself — about four lines. Anything flatter is a strip,
+// and a record's aspectRatio is unbounded input (toDimension takes it at
+// its word), so this is also what keeps a declared 2000×10 from capping
+// the description to nothing at all. The old measured clamp had the same
+// floor in the other units: never fewer than one line.
+const FLATTEST_CAPPING_COVER = 1 / 6
+
+/**
+ * Whether a cover can carry the event description's cap (VEN-1046).
+ *
+ * The cap is the height of the grid row this cover sits in, so it only
+ * works while the cover *reserves* that height before its bytes arrive —
+ * which is the intrinsic aspect ratio the width and height attributes give
+ * it. A cover without them is 0px tall until it loads, and a description
+ * capped to one would be clipped to nothing for the length of the load —
+ * permanently if the request hangs rather than errors, since only an error
+ * steps on to the next candidate.
+ *
+ * Both kinds in eventCoverCandidates can be that cover: the record's own
+ * image carries dimensions only when it declared an aspectRatio (toImage),
+ * and the artist-image fallbacks behind it never do. Uncapped, the prose
+ * runs the full height it needs — this page's behaviour before VEN-1037,
+ * not a broken one, which is why a cover this refuses costs the reader
+ * nothing.
+ */
+export function coverCanCap(cover: EventCover | undefined): boolean {
+  if (!cover?.width || !cover.height) return false
+  return cover.height / cover.width >= FLATTEST_CAPPING_COVER
+}
+
+/**
+ * What a capped description's own geometry says about the clip: whether it
+ * is hiding anything, or null where there is no clip in effect to have a
+ * verdict about (VEN-1046).
+ *
+ * That null is the whole reason this is a decision and not a comparison.
+ * Every class applying the cap is `lg:`-prefixed, so below that breakpoint
+ * the box clips nothing and `scrollHeight === clientHeight` means "no clip",
+ * not "the prose fits" — reported as a verdict it would latch the route's
+ * one-way `fits` and switch the cap off for the rest of the page: load a
+ * phone-width window, widen it past lg, and the description would never be
+ * capped again. Asked of the box's own computed overflow rather than through
+ * a matchMedia, so there is no second copy of `lg` to fall out of step with
+ * the classes that are the actual condition.
+ */
+export function clipVerdict(box: {
+  overflowY: string
+  scrollHeight: number
+  clientHeight: number
+}): boolean | null {
+  if (box.overflowY !== 'hidden') return null
+  // A pixel of slack, because a fractional line height rounds the scroll
+  // height up past the client height in a box that is hiding nothing.
+  return box.scrollHeight > box.clientHeight + 1
+}
+
+/**
+ * Whether a clip verdict can be the cap's last word (VEN-1046).
+ *
+ * The route's `fits` is one-way per event, so "the prose fits" is final by
+ * construction: measure it against a fallback face and switch the cap off,
+ * and the webfont swapping in under `font-display: swap` can only make the
+ * prose taller — with the cap off there is nothing left observing it to
+ * notice. So that direction waits for the real face. "It overflows" costs
+ * nothing to report early: it leaves `fits` exactly where it already was,
+ * and a swap can only be re-measured while the cap is still on.
+ */
+export function clipVerdictIsFinal(
+  verdict: boolean,
+  fontsReady: boolean,
+): boolean {
+  return verdict || fontsReady
+}
+
+/**
+ * Pull a clipped description back to its top, answering whether it had been
+ * scrolled away from it (VEN-1046).
+ *
+ * `overflow: hidden` takes the scrollbar away but not the scrollport: tab to
+ * a markdown link below the cut, or find-in-page a word that was clipped,
+ * and the UA scrolls the box to it — and because a reader cannot scroll a
+ * hidden box back by hand, the top of the description is then gone for good,
+ * with "Read more" still sitting there offering to reveal it. A non-zero
+ * scrollTop is the whole signal, since nothing a reader can do scrolls this
+ * box, and the answer is the caller's cue to expand: fully open is where
+ * whatever was scrolled to wanted to be.
+ */
+export function recoverClippedScroll(box: { scrollTop: number }): boolean {
+  if (box.scrollTop === 0) return false
+  box.scrollTop = 0
+  return true
 }
 
 // venuecms extras sidecars store artist images as site-relative media paths

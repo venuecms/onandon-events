@@ -655,6 +655,26 @@ describe('the heading line’s place', () => {
       headingPlace(addressLines([{ street: 'Rungestrasse 20' }]), null),
     ).toBeNull()
   })
+
+  // The gate above counts lines, so an entry that produces a line while
+  // locating nothing would take the heading's place away and put nothing in
+  // it. A whitespace-only field is that entry: addressText joins its fields
+  // verbatim and hands back a truthy string, while addressRows trims and
+  // hands back nothing. It is not a line, so the publisher still answers
+  // "where" — and the page is spared an empty address block whose `[ map ]`
+  // link searches a space.
+  it('still credits the publisher where the record’s address is blank', () => {
+    for (const locations of [
+      [{ street: '   ' }],
+      [{ locality: ' ', postalCode: '  ' }],
+    ]) {
+      expect(addressLines(locations)).toEqual([])
+      expect(headingPlace(addressLines(locations), 'FRIM')).toEqual({
+        name: 'FRIM',
+        map: null,
+      })
+    }
+  })
 })
 
 // The display split (VEN-1044): the frame stacks each place as a bold name

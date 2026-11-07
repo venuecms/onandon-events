@@ -338,14 +338,40 @@ function toDrafts(locations: EventLocation[]): {
   for (const l of locations) {
     const coords = sendableCoords(l)
     const label = addressText(l)
-    if (!label) {
+    const rows = addressRows(l)
+
+    // Emptiness asked of what the line would *print*, not of the joined
+    // label. addressText joins its fields verbatim and with ", ", so an entry
+    // holding nothing but whitespace still comes back truthy — `{street: ' '}`
+    // as `" "`, and `{locality: ' ', postalCode: ' '}` as `" ,  "`, which
+    // survives even a trim because the separator is not whitespace. Neither
+    // locates anything: addressRows trims every field before its own
+    // emptiness check, so the line would render with no name and no rows — a
+    // visibly empty block whose `[ map ]` link searches a space.
+    //
+    // Counting it as a line also costs the heading, which stands aside for
+    // any line at all on the reading that a line means the address is
+    // carrying the place. Here there is no address to carry it, and the
+    // publisher fallback is the page's only answer to "where".
+    //
+    // `l.name` is the other field addressText reads, so it is checked beside
+    // the rows — a name-only entry is a line (`{name: 'Jitsi'}` has no rows
+    // and still names somewhere). Trimmed for the test only; the draft keeps
+    // the name verbatim, which is what foldNamedGeo compares against the
+    // labels the record wrote.
+    //
+    // The coordinate still goes to the loose pool, exactly as it does for an
+    // entry with no address text whatsoever. A record can write a blank
+    // address beside a real geo entry, and that coordinate belongs to
+    // whatever line the record does name.
+    if (!l.name?.trim() && rows.length === 0) {
       if (coords) loose.push(coords)
       continue
     }
     drafts.push({
       label,
       name: l.name,
-      rows: addressRows(l),
+      rows,
       postal: isPostal(l),
       spots: coords ? [coords] : [],
     })

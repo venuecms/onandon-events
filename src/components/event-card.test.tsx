@@ -142,8 +142,9 @@ describe('an event card is the same box with or without a photo', () => {
 })
 
 // VEN-1032 put a verified tick and a FOLLOW pill on the card's venue line.
-// The tick is still there and still opt-in, so a surface that doesn't pass a
-// claimed name renders the card it rendered before.
+// VEN-1055 took the pill off again; the tick stayed, and is still opt-in, so
+// a surface that doesn't pass a claimed name renders the card it rendered
+// before.
 describe('the card venue row', () => {
   it('is the venue name alone when the surface says nothing', () => {
     const html = render(BASE)

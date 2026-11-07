@@ -17,8 +17,8 @@
 // `confirm` runs exactly once, after the server answered, which is also why
 // callers hang their invalidations and analytics off the `ok` result rather
 // than the paint: counting or refetching on hope would count failed writes
-// and race a feed recompose against the write it is about (the in-feed
-// follow pill's callers invalidate For You inside their change callback).
+// and race a feed recompose against the write it is about (a confirmed
+// follow or save invalidates For You from inside its change callback).
 // H is the hope's own shape, defaulting to the confirmed value's: a control
 // whose confirmed state carries more than the label (the RSVP selection's
 // rkey) hopes only the part it renders, so nothing fabricated ever exists to

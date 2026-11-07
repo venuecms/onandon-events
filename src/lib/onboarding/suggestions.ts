@@ -7,8 +7,8 @@
 export const MAX_SUGGESTIONS = 6
 
 // How many rows a read sends. More than the rail shows, so that a follow the read
-// didn't know of (a card's pill in this tab) brings in the next row instead of
-// shortening the list.
+// didn't know of — the feed payload's copy running ahead of it, an onboarding pass
+// on /welcome — brings in the next row instead of shortening the list.
 export const SUGGESTION_POOL = 24
 
 // Upper bound on the ranked list one read holds. Far above the rows shown, because

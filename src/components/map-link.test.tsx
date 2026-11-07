@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { MapLink } from './map-link'
+import { MapLink, MapPlaceLink } from './map-link'
 
 // VEN-1005. Two things about the link are only checkable by rendering it.
 //
@@ -50,6 +50,70 @@ describe('MapLink in a server render', () => {
     // `>` then the brackets then `<`: the anchor's text is the frame's
     // [ map ], with nothing appended.
     expect(html).toContain('>[ map ]</a>')
+  })
+})
+
+// VEN-1055: the place on the heading line, beside the date and the time. The
+// same destination as the [ map ] link above — the issue asks for the name to
+// open the map — in the heading's own register, and the same SSR contract,
+// which is why it is rendered here rather than asserted about the source.
+describe('MapPlaceLink in a server render', () => {
+  const target = { label: 'Fylkingen, Stockholm', lat: 59.3157, lng: 18.0598 }
+
+  it('opens the place’s map from the name itself', () => {
+    const html = renderToStaticMarkup(
+      <MapPlaceLink name="Fylkingen" target={target} />,
+    )
+    expect(html).toContain(
+      'href="https://www.google.com/maps/search/?api=1&amp;query=59.3157%2C18.0598"',
+    )
+    expect(html).toContain('>Fylkingen</a>')
+  })
+
+  // The same reasoning as MapLink's: one document is served to every device,
+  // so the markup carries the platform-neutral href and no new tab.
+  it('bakes in no device scheme and no new tab', () => {
+    const html = renderToStaticMarkup(
+      <MapPlaceLink name="Fylkingen" target={target} />,
+    )
+    expect(html).not.toContain('maps.apple.com')
+    expect(html).not.toContain('target=')
+    expect(html).not.toContain('rel=')
+  })
+
+  // Named from the visible text, not from `target.label`: the label is the
+  // whole joined address, and an accessible name that does not contain the
+  // words on screen is one voice control cannot match (WCAG 2.5.3).
+  it('names the link with the place a reader can see', () => {
+    const html = renderToStaticMarkup(
+      <MapPlaceLink name="Fylkingen" target={target} />,
+    )
+    expect(html).toContain('aria-label="Fylkingen — open in maps"')
+  })
+
+  // A record can name a place it cannot send anyone to — a virtual event's
+  // `#uri` entry, or the publisher's venue standing in where the record
+  // locates nothing. The heading still names it; a link to a map search for
+  // "Jitsi" would be worse than no link.
+  it('prints a place it cannot locate as plain text', () => {
+    const html = renderToStaticMarkup(
+      <MapPlaceLink name="Jitsi" target={null} />,
+    )
+    expect(html).toContain('Jitsi')
+    expect(html).not.toContain('<a')
+    expect(html).not.toContain('href')
+  })
+
+  // The name comes straight off a record, and this is a flex item on the
+  // heading line — an unbreakable token is also its minimum width, which is
+  // the VEN-990 overflow in a different place.
+  it('can break a name written without spaces', () => {
+    for (const target_ of [target, null]) {
+      const html = renderToStaticMarkup(
+        <MapPlaceLink name="Fylkingen" target={target_} />,
+      )
+      expect(html).toContain('wrap-anywhere')
+    }
   })
 })
 

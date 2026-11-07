@@ -89,6 +89,44 @@ describe('the link at the top of an event page', () => {
   })
 })
 
+// VEN-1055, the two claims about the event page's header that are about
+// which value reaches which element rather than about what a function
+// returns. headingPlace's own answers are held by links.test.ts and
+// MapPlaceLink's markup by map-link.test.tsx; what is only stateable here is
+// that the route wires them to each other.
+describe("the event page's heading place", () => {
+  const source = parse(ROUTE)
+  const place = elements(source).filter(
+    (element) => element.tagName.getText() === 'MapPlaceLink',
+  )
+
+  it('is the one place on the heading line', () => {
+    expect(place).toHaveLength(1)
+  })
+
+  it('names the location the record gives, not the publisher’s venue', () => {
+    // The line used to read `venue.name ?? …`, which put "FRIM" — the site
+    // that listed the event — where the room belongs. The sidecar's venue
+    // is now only the fallback, which is headingPlace's second argument.
+    const text = source.getText()
+    // The *raw* sidecar name as the fallback, not eventVenueLine's `name`:
+    // that one is null whenever the account label matches the venue, so a
+    // venue publishing its own events under its own name would leave this
+    // line empty where the record locates nothing named (VEN-1055).
+    expect(text).toContain('headingPlace(lines, event.venueName)')
+    expect(text).not.toContain('headingPlace(lines, venue.name)')
+    expect(attributeText(place[0], 'name')).toBe('{place.name}')
+  })
+
+  it('opens the same map the address block links to', () => {
+    // `place.map` comes off the same addressLines fold the block below
+    // renders, so the heading and the [ map ] link under the address can
+    // never send a viewer to two different places.
+    expect(attributeText(place[0], 'target')).toBe('{place.map}')
+    expect(source.getText()).toContain('addressLines(event.locations)')
+  })
+})
+
 describe("the event page's body grid", () => {
   const source = parse(ROUTE)
   const all = elements(source)

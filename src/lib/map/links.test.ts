@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addressLines,
   detectMapPlatform,
+  headingPlace,
   mapHref,
   opensInNewTab,
 } from './links'
@@ -516,6 +517,131 @@ describe('addressLines', () => {
     expect(addressLines([FYLKINGEN, { ...FYLKINGEN, ...GEO }])).toEqual([
       pin(FULL, STOCKHOLM),
     ])
+  })
+})
+
+// VEN-1055: the event page's heading line used to name the *publisher's*
+// venue beside the date and the time — "FRIM" on an event in
+// Timmermansgården — while the room the viewer is walking into appeared only
+// in the address block further down. The heading now names the place the
+// record locates, and opens the same map the block's [ map ] link does.
+describe('the heading line’s place', () => {
+  it('names the record’s own location, with the map it opens', () => {
+    expect(headingPlace(addressLines([FYLKINGEN]), 'FRIM')).toEqual({
+      name: 'Fylkingen',
+      map: { label: addressText(FYLKINGEN) },
+    })
+  })
+
+  it('takes the coordinate the line carries, so the heading pins', () => {
+    const lines = addressLines([
+      FYLKINGEN,
+      { name: 'Fylkingen', latitude: '59.3157', longitude: '18.0598' },
+    ])
+    expect(headingPlace(lines, null)?.map).toEqual({
+      label: addressText(FYLKINGEN),
+      lat: 59.3157,
+      lng: 18.0598,
+    })
+  })
+
+  // A place the record names but cannot send anyone to — a virtual event's
+  // `#uri` entry arrives as a bare name, and a map search for "Jitsi" is a
+  // worse answer than no link. The name still heads the line.
+  it('names a place with no map, rather than linking nowhere', () => {
+    expect(headingPlace(addressLines([{ name: 'Jitsi' }]), null)).toEqual({
+      name: 'Jitsi',
+      map: null,
+    })
+  })
+
+  // An unnamed entry has rows but no heading, and the joined label is a
+  // whole address — far too long for a line that sits beside the date.
+  it('skips a line the record left unnamed', () => {
+    const lines = addressLines([
+      { street: 'Rungestrasse 20', locality: 'Berlin' },
+      { name: 'c-base', street: 'Rungestrasse 20' },
+    ])
+    expect(headingPlace(lines, null)?.name).toBe('c-base')
+  })
+
+  // Deliberately NOT collapsed against the publisher the credit row names,
+  // which is what this line used to do (the VEN-1027 sameVenue check). A
+  // venue hosting its own events now reads "Fylkingen" here and "Event
+  // listed by Fylkingen" below — one name twice, and that is the point: the
+  // two lines answer different questions and open different pages, and
+  // collapsing would withhold the heading's map link from every venue whose
+  // account shares its name.
+  it('names the place even when the publisher shares its name', () => {
+    expect(headingPlace(addressLines([FYLKINGEN]), null)).toEqual({
+      name: 'Fylkingen',
+      map: { label: addressText(FYLKINGEN) },
+    })
+  })
+
+  // An aggregator repo can publish a record naming two venues. Record order
+  // decides, the same way the address block and the map targets order them.
+  it('keeps the first place a record names', () => {
+    const lines = addressLines([FYLKINGEN, { name: 'c-base' }])
+    expect(headingPlace(lines, null)?.name).toBe('Fylkingen')
+  })
+
+  // The fallback: the sidecar's venue name, which is what the line used to
+  // show unconditionally. Unlinked where the record locates nothing — the
+  // name came off the publisher, not off this record's `locations[]`.
+  it('falls back to the publisher’s venue, with no map', () => {
+    expect(headingPlace(addressLines([]), 'FRIM')).toEqual({
+      name: 'FRIM',
+      map: null,
+    })
+  })
+
+  // Not even when the record has exactly one unnamed address to lend one.
+  // The fallback is the *publisher's* venue — the site that listed the
+  // event, a promoter as often as a building — so linking it to a street
+  // the record names would claim it is that address, and would put the
+  // organiser back on the heading line as a location, which is the whole
+  // thing this issue removes.
+  it('never links the fallback, even to a record’s one unnamed place', () => {
+    for (const locations of [
+      [{ street: 'Rungestrasse 20', locality: 'Berlin' }],
+      [
+        { street: 'Rungestrasse 20', locality: 'Berlin' },
+        { street: 'Torkel Knutssonsgatan 2', locality: 'Stockholm' },
+      ],
+    ]) {
+      expect(headingPlace(addressLines(locations), 'FRIM')).toEqual({
+        name: 'FRIM',
+        map: null,
+      })
+    }
+  })
+
+  // Record order, not map-first: the block below leads with the place the
+  // record names first, and naming the second one up here — because it
+  // happens to be the mappable one — would put the two out of step.
+  it('keeps the first named place even when a later one has the map', () => {
+    const lines = addressLines([{ name: 'Jitsi' }, FYLKINGEN])
+    expect(headingPlace(lines, null)).toEqual({ name: 'Jitsi', map: null })
+  })
+
+  // The caller hands over the sidecar's value verbatim, which is optional on
+  // the event and may be whitespace — the same reason addressLines trims the
+  // names it returns rather than printing an empty bold line.
+  it('prints no place for a blank or missing fallback', () => {
+    for (const fallback of [null, undefined, '', '   ']) {
+      expect(headingPlace(addressLines([]), fallback)).toBeNull()
+    }
+    expect(headingPlace(addressLines([]), '  FRIM  ')).toEqual({
+      name: 'FRIM',
+      map: null,
+    })
+  })
+
+  it('has no place at all when neither names one', () => {
+    expect(
+      headingPlace(addressLines([{ street: 'Rungestrasse 20' }]), null),
+    ).toBeNull()
   })
 })
 

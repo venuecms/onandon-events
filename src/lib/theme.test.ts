@@ -183,7 +183,11 @@ describe('the riso grain', () => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
     return 0.299 * r + 0.587 * g + 0.114 * b
   }
-  const INK_RANGE = level(cssToken('paper')) - level(cssToken('foreground'))
+  // --ink-default and not --foreground: the grain paints the former, and the
+  // two are only equal until someone derives --foreground from something
+  // else — at which point this would quietly rescale both the floor below
+  // and the ceiling under it against a colour the grain never uses.
+  const INK_RANGE = level(cssToken('paper')) - level(cssToken('ink-default'))
 
   it('lays down a speckle anyone can actually see', () => {
     // The assertion this file was missing. The grain shipped in VEN-1030 was
@@ -297,6 +301,29 @@ describe('the riso grain', () => {
     ).toBeLessThan(0.25)
   })
 
+  it('paints the tile at the size it was rasterised for', () => {
+    // The hole the assertion above leaves open on its own. It pins the noise
+    // against the tile's *own* pixel grid, and `mask-size` is what maps that
+    // grid onto the page — so `mask-size: 540px` prints the same measurements
+    // at three times the scale, which is blotches, with every other grain
+    // assertion in this file still green.
+    const utility = stylesSource().match(
+      /@utility riso-grain \{([\s\S]*?)\n\}/,
+    )?.[1]
+    const painted = utility?.match(/mask-size:\s*([\d.]+)px\s+([\d.]+)px;/)
+    expect(painted, 'riso-grain paints its tile at a pixel size').toBeTruthy()
+
+    // Against the tile's own attributes rather than a literal, so the pair
+    // can be retuned together but not apart.
+    const svg = grainMask()
+    const declared = (axis: string): string =>
+      svg.match(new RegExp(`<svg[^>]*\\b${axis}='(\\d+)'`))?.[1] ?? ''
+    expect(painted?.[1], 'mask width against the tile').toBe(declared('width'))
+    expect(painted?.[2], 'mask height against the tile').toBe(
+      declared('height'),
+    )
+  })
+
   it('leaves body text clearing AA through the veil it prints over', () => {
     // The assertion the AA checks above cannot make. They measure the tokens;
     // nobody reads the tokens. body::before lays ink over the text *and* the
@@ -309,7 +336,12 @@ describe('the riso grain', () => {
     // this fails, which is the only thing standing between a nicer-looking
     // grain and body text under the bar.
     const veil = tile.mean * PAGE
-    const ink = (mode: 'light' | 'dark') => cssToken('foreground', mode)
+    // The colour the veil is actually printed in, which since VEN-1043 is
+    // --ink-default and not whatever the viewer picked. That makes this the
+    // worst case rather than an approximation of it: a chosen ink is held to
+    // contrast with the paper (theme/theme.ts), so no ink a viewer can pick
+    // lays down a heavier veil than the default one does.
+    const ink = (mode: 'light' | 'dark') => cssToken('ink-default', mode)
     for (const mode of ['light', 'dark'] as const) {
       const printed = (token: string) =>
         composite(ink(mode), veil, cssToken(token, mode))

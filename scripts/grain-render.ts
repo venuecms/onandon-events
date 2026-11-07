@@ -29,8 +29,10 @@ export type GrainAmplitude = {
  * are nearly equal, so this runs to ~1 for them; for grain at about one noise
  * cell per pixel it stays low.
  *
- * Measured along rows only, and wrapping at the right edge, because the tile
- * repeats — the column after the last is the first.
+ * The worse of the two axes, not an average over both: `baseFrequency` takes
+ * an x/y pair, so `0.9 0.05` is a legal tile of 20px vertical streaks whose
+ * rows alone measure as clean as grain. Wrapping at both far edges, because
+ * the tile repeats — the column after the last is the first.
  */
 export function grainNeighbourCorrelation({
   pixels,
@@ -45,17 +47,19 @@ export function grainNeighbourCorrelation({
   for (let i = 0; i < count; i++) total += pixels[i * 4 + 3] / 255
   const mean = total / count
 
-  let covariance = 0
+  let acrossRows = 0
+  let downColumns = 0
   let variance = 0
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const here = alpha(x, y) - mean
-      covariance += here * (alpha((x + 1) % width, y) - mean)
+      acrossRows += here * (alpha((x + 1) % width, y) - mean)
+      downColumns += here * (alpha(x, (y + 1) % height) - mean)
       variance += here * here
     }
   }
   if (variance === 0) throw new Error('grainNeighbourCorrelation: a flat tile')
-  return covariance / variance
+  return Math.max(acrossRows, downColumns) / variance
 }
 
 /** One rasterised grain tile, as straight RGBA. */

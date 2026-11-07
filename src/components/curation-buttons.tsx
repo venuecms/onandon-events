@@ -22,7 +22,7 @@ export function CurationButtons({
   viewerDid: string | null
 }) {
   const queryClient = useQueryClient()
-  // Same entry RsvpButtons reads, so the pair costs one request — and one
+  // Same entry RsvpMenu reads, so the pair costs one request — and one
   // the page no longer waits on before painting (VEN-861).
   const options = viewerEventStateQuery(viewerDid, { did, rkey })
   const { data, isError } = useQuery(options)
@@ -39,7 +39,7 @@ export function CurationButtons({
   )
 
   // The server's answer wins over the root loader's, for the same reason as
-  // in RsvpButtons: getCurrentUser can report a session whose OAuth grant is
+  // in RsvpMenu: getCurrentUser can report a session whose OAuth grant is
   // already gone, and these buttons write to the viewer's repo.
   const signedIn = data?.signedIn ?? viewerDid !== null
   // Both toggles flip the state they read, so neither can act while these
@@ -59,22 +59,11 @@ export function CurationButtons({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          variant={curation?.saved ? 'default' : 'outline'}
-          disabled={!signedIn || unresolved || pending}
-          aria-pressed={curation?.saved ?? false}
-          onClick={toggleSave}
-        >
-          <Bookmark
-            className={curation?.saved ? 'size-4 fill-current' : 'size-4'}
-            aria-hidden
-          />
-          {curation?.saved ? 'Saved' : 'Save'}
-        </Button>
-        {/* The follow subject is the publishing repo's DID, which since
-            network discovery may be an aggregator rather than the venue
-            itself — so the label never claims a specific venue name. */}
+        {/* Follow first: in the frame's control row this pill sits directly
+            after the "Event listed by" credit it acts on (VEN-1044). The
+            follow subject is the publishing repo's DID, which since network
+            discovery may be an aggregator rather than the venue itself — so
+            the label never claims a specific venue name. */}
         <FollowVenueControl
           did={did}
           signedIn={signedIn}
@@ -86,7 +75,21 @@ export function CurationButtons({
             )
           }
           hint={null}
+          pill
         />
+        <Button
+          size="pill"
+          variant={curation?.saved ? 'default' : 'outline'}
+          disabled={!signedIn || unresolved || pending}
+          aria-pressed={curation?.saved ?? false}
+          onClick={toggleSave}
+        >
+          <Bookmark
+            className={curation?.saved ? 'size-4 fill-current' : 'size-4'}
+            aria-hidden
+          />
+          {curation?.saved ? 'Saved' : 'Save'}
+        </Button>
         {!signedIn ? (
           <span className="text-sm text-muted-foreground">
             Sign in to curate your feed

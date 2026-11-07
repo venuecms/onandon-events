@@ -7,7 +7,11 @@ import { InfinitePager } from '#/components/infinite-pager'
 import { Markdown } from '#/components/markdown'
 import { VenueSkeleton } from '#/components/skeletons'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
-import { EXTERNAL_LINK_CLASS, whenSections } from '#/lib/display'
+import {
+  EXTERNAL_LINK_CLASS,
+  EXTERNAL_LINK_ICON_CLASS,
+  whenSections,
+} from '#/lib/display'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -165,7 +169,7 @@ function VenuePage() {
             rel="noreferrer"
             className={EXTERNAL_LINK_CLASS}
           >
-            <ExternalLink className="size-4 shrink-0" aria-hidden />
+            <ExternalLink className={EXTERNAL_LINK_ICON_CLASS} aria-hidden />
             {link}
           </a>
         ) : null}

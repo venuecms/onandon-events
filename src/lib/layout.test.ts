@@ -303,54 +303,70 @@ describe('the landing feed grid', () => {
 })
 
 describe('eventDetailCells', () => {
-  // The body grid's placement rule (VEN-1046). The first row is the
-  // cover's — it is the only block in flow there, which is the whole of the
-  // description's cap — so what these cases are about is what happens to
-  // the rows when a record gives us less than the full set.
-  const full = { cover: true, description: true, facts: true }
+  // The body grid's placement rule (VEN-1046). While the cap is on, the
+  // cover and the description share the first row — the cover alone in
+  // flow there, which is the whole of the cap — and the facts drop to the
+  // second. The cases below are about what happens when the cap comes off.
+  const full = { capped: true, cover: true, description: true, facts: true }
 
-  it('puts the cover and the description on the first row, opposite each other', () => {
+  it('splits the cover from the facts while the cap is on', () => {
     const cells = eventDetailCells(full)
-    expect(cells.cover).toContain('lg:row-start-1')
-    expect(cells.cover).toContain('lg:col-start-2')
-    expect(cells.prose).toContain('lg:row-start-1')
-    expect(cells.prose).toContain('lg:col-start-1')
-    // Stretched against the grid's own items-start, and positioned: the
-    // cell has to fill the row the cover sized, and the prose inside is
+    // `contents`, so the two become grid items of their own.
+    expect(cells.media).toBe('contents')
+    expect(cells.cover).toBe('lg:col-start-2 lg:row-start-1')
+    expect(cells.facts).toBe('lg:col-start-2 lg:row-start-2')
+    // Opposite the cover on the first row, stretched to it and positioned:
+    // the cell has to fill the row the cover sized, and the prose inside is
     // laid out against it (EventDescription).
+    expect(cells.prose).toContain('lg:col-start-1')
+    expect(cells.prose).toContain('lg:row-start-1')
     expect(cells.prose).toContain('lg:self-stretch')
     expect(cells.prose).toContain('lg:relative')
     expect(EVENT_DETAIL_COLUMNS).toContain('items-start')
   })
 
-  it('keeps the facts and the lineup on the second row under a cover', () => {
-    const cells = eventDetailCells(full)
-    expect(cells.facts).toBe('lg:col-start-2 lg:row-start-2')
-    expect(cells.aside).toBe('lg:col-start-1 lg:row-start-2')
+  it('folds the cover and the facts back into one cell when the cap comes off', () => {
+    // Expanded, or a cover that reserves no height: the description now
+    // runs its full height and grows the first row, so facts pinned to the
+    // second would be pushed to the foot of a column left blank from the
+    // image's bottom edge down.
+    for (const body of [
+      { ...full, capped: false },
+      { ...full, capped: false, cover: false },
+    ]) {
+      const cells = eventDetailCells(body)
+      expect(cells.media).toBe(
+        'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
+      )
+      // Nothing of their own to place — the cell above holds them.
+      expect(cells.cover).toBe('')
+      expect(cells.facts).toBe('')
+      // And the prose takes the narrow half of that same first row, in
+      // flow, so it is free to grow it.
+      expect(cells.prose).toBe('lg:col-start-1 lg:row-start-1')
+    }
   })
 
-  it('moves the facts up when there is no cover to hold the first row open', () => {
-    // Pinned to the second row they would sit under a description that now
-    // runs its full height, with the top of the wide column left blank —
-    // not the two-column body this page had before the grid grew rows.
-    const cells = eventDetailCells({ ...full, cover: false })
-    expect(cells.facts).toBe('lg:col-start-2 lg:row-start-1')
-    // The lineup still follows the description down.
-    expect(cells.aside).toBe('lg:col-start-1 lg:row-start-2')
+  it('keeps the lineup under the description', () => {
+    expect(eventDetailCells(full).aside).toBe('lg:col-start-1 lg:row-start-2')
   })
 
   it('moves the lineup up only when the first row would be created empty', () => {
-    // A record with nothing but a lineup: leaving it on the second row
-    // opens the first as a bare track with the grid's row gap above it.
+    // A record with nothing but a lineup: left on the second row it opens
+    // the first as a bare track with the grid's row gap above it.
     expect(
-      eventDetailCells({ cover: false, description: false, facts: false })
-        .aside,
+      eventDetailCells({
+        capped: false,
+        cover: false,
+        description: false,
+        facts: false,
+      }).aside,
     ).toBe('lg:col-start-1 lg:row-start-1')
     // Anything at all on the first row and it stays put.
     for (const body of [
-      { cover: true, description: false, facts: false },
-      { cover: false, description: true, facts: false },
-      { cover: false, description: false, facts: true },
+      { capped: true, cover: true, description: false, facts: false },
+      { capped: false, cover: false, description: true, facts: false },
+      { capped: false, cover: false, description: false, facts: true },
     ]) {
       expect(eventDetailCells(body).aside).toBe('lg:col-start-1 lg:row-start-2')
     }

@@ -141,15 +141,26 @@ export const EVENT_DETAIL_COLUMNS =
 export const EVENT_DETAIL_PROSE_CELL =
   'lg:relative lg:col-start-1 lg:row-start-1 lg:self-stretch'
 
-/** Which blocks an event's body actually has to place. */
+/** What an event's body has to place, and whether the cap is on. */
 export type EventDetailBody = {
+  // The cap is live: there is a cover that reserves its own height
+  // (coverCanCap) and the reader has not expanded the description. Implies
+  // `cover`.
+  capped: boolean
   cover: boolean
+  // Prose that will actually render — whitespace-only descriptions draw no
+  // container, and a cell held open for one is the empty track this rule
+  // exists to avoid.
   description: boolean
   facts: boolean
 }
 
-/** Where each of them sits on EVENT_DETAIL_COLUMNS, from lg up. */
+/** Where each block sits on EVENT_DETAIL_COLUMNS, from lg up. */
 export type EventDetailCells = {
+  // The cover and the facts under it. `contents` while the cap is on, so
+  // the two become grid items in their own right; a cell of their own
+  // otherwise.
+  media: string
   cover: string
   facts: string
   prose: string
@@ -158,32 +169,40 @@ export type EventDetailCells = {
 
 /**
  * The body grid's placement rule in one place (VEN-1046), because it is a
- * rule rather than four constants: which row a block sits on depends on
- * what else the record gave us.
+ * rule rather than five constants: where a block goes depends on whether
+ * the description is being capped.
  *
- * The first row is the cover's. It is the only block in flow there, which
- * is the whole of the cap — the cover alone sizes that row and the prose
- * cell stretches to whatever it came to.
+ * While it is, the cover and the description share the first row and the
+ * facts drop to the second. That split is the cap: the cover is the only
+ * block in flow on the first row, so it alone sizes it, and the prose cell
+ * stretches to whatever it came to.
  *
- * With no cover there is nothing to cap against and nothing holding that
- * row open, so the blocks below move up into it rather than stacking under
- * a description that now runs its full height: pinned down, the facts would
- * sit beneath the prose with the top of the wide column left blank, which
- * is not the two-column body this page had before the grid grew a second
- * row. The lineup follows the same rule one step later — it moves up only
- * when the first row would otherwise be created empty, as a bare track with
+ * The moment the cap comes off — no cover, a cover that reserves no height,
+ * or a reader who pressed Read more — the split has to go with it. The
+ * description then runs its full height and grows that first row, and the
+ * facts, pinned to the second, would be pushed to the foot of a column
+ * that is otherwise blank from the image's bottom edge down. So the two
+ * fold back into the single stacked cell they were before this grid had
+ * rows at all, which keeps the facts under the cover at any length of
+ * prose. `contents` rather than two structures, so toggling the cap never
+ * unmounts the hero and re-fetches it.
+ *
+ * The lineup trails the description down the narrow column, moving up only
+ * when the first row would otherwise be created empty — a bare track with
  * the grid's row gap above the one that has anything in it.
  */
 export function eventDetailCells(body: EventDetailBody): EventDetailCells {
-  const secondRow = body.cover
-  const asideSecondRow = body.cover || body.description || body.facts
+  const firstRowFilled = body.cover || body.description || body.facts
   return {
-    cover: 'lg:col-start-2 lg:row-start-1',
-    facts: secondRow
-      ? 'lg:col-start-2 lg:row-start-2'
-      : 'lg:col-start-2 lg:row-start-1',
-    prose: EVENT_DETAIL_PROSE_CELL,
-    aside: asideSecondRow
+    media: body.capped
+      ? 'contents'
+      : 'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
+    cover: body.capped ? 'lg:col-start-2 lg:row-start-1' : '',
+    facts: body.capped ? 'lg:col-start-2 lg:row-start-2' : '',
+    prose: body.capped
+      ? EVENT_DETAIL_PROSE_CELL
+      : 'lg:col-start-1 lg:row-start-1',
+    aside: firstRowFilled
       ? 'lg:col-start-1 lg:row-start-2'
       : 'lg:col-start-1 lg:row-start-1',
   }

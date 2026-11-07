@@ -110,16 +110,21 @@ function EventDetail() {
   // Same candidate chain as EventCard; step down on load errors so a dead
   // blob falls back to an artist image instead of a broken hero.
   const covers = eventCoverCandidates(event, 'feed_fullsize')
-  // The candidate step is tagged with the event it stepped through: this
-  // component instance survives param-only navigations, and event B must
-  // not start at the index event A's dead blob pushed it to — with the
-  // description now capped to the cover (VEN-1037), that stale index would
-  // also decide whether B's text is clamped at all.
-  const [coverState, setCoverState] = useState({ uri: event.uri, index: 0 })
-  if (coverState.uri !== event.uri) {
-    setCoverState({ uri: event.uri, index: 0 })
+  // The two pieces of body state, tagged with the event they belong to:
+  // this component instance survives param-only navigations, so event B
+  // must neither start at the index event A's dead blob pushed it to nor
+  // open already expanded because A's description was. Both decide layout
+  // — the candidate decides whether there is a cover to cap against at all
+  // (VEN-1037), and expanding takes the cap off — so they are one update.
+  const [body, setBody] = useState({
+    uri: event.uri,
+    coverIndex: 0,
+    expanded: false,
+  })
+  if (body.uri !== event.uri) {
+    setBody({ uri: event.uri, coverIndex: 0, expanded: false })
   }
-  const cover = covers.at(coverState.index)
+  const cover = covers.at(body.coverIndex)
   // One traversal of the fold for the facts row. The locator maps that used
   // to share it are gone: the frame draws no map on this page, just the
   // [ map ] link out of it (VEN-1044).
@@ -141,13 +146,22 @@ function EventDetail() {
   const headingPlace =
     venue.name ?? eventVenueLine(locationName, venueLabel).name
 
-  // Where each block of the body lands on the grid — a rule rather than
-  // four constants, because the row a block sits on depends on what else
-  // the record gave us (see eventDetailCells).
+  // Whether the description is being capped to the cover right now — the
+  // one thing the body's layout turns on, so it is decided here and not
+  // inside the component that draws the prose.
+  const capped = coverCanCap(cover) && !body.expanded
+  // Trimmed, because Markdown draws no container for whitespace-only prose
+  // (and `toEvent` keeps the record's string verbatim): a cell held open
+  // for a description that renders nothing is an empty grid track with the
+  // body's row gap above it.
+  const description = event.description?.trim() ? event.description : null
   const hasFacts = Boolean(lines.length || startClock || endTime)
+  // Where each block lands — a rule rather than five constants, because
+  // what goes where depends on whether that cap is on (eventDetailCells).
   const cells = eventDetailCells({
+    capped,
     cover: Boolean(cover),
-    description: Boolean(event.description),
+    description: description !== null,
     facts: hasFacts,
   })
 
@@ -272,45 +286,50 @@ function EventDetail() {
         </div>
       </header>
 
-      {/* The frame's two-column body, as four cells over two rows: the
-          cover and the description share the first row — which is what caps
-          the prose to the image, with nothing measured (see
-          EVENT_DETAIL_COLUMNS and EventDescription) — and the facts and the
-          lineup the second. The DOM order is the stacked mobile reading
-          order a phone gets, title → cover → facts → description → lineup;
-          each cell names its own column and row for the swap from lg up,
-          where `order` could no longer place them. */}
+      {/* The frame's two-column body. While the description is capped the
+          cover and the prose share the grid's first row — which is what
+          caps one to the other, with nothing measured (see
+          EVENT_DETAIL_COLUMNS and EventDescription) — and the facts drop to
+          the second; with the cap off the cover and the facts stack in one
+          cell again. eventDetailCells decides which, so the DOM below can
+          stay in the stacked mobile reading order a phone gets, title →
+          cover → facts → description → lineup, at every width. */}
       <div className={EVENT_DETAIL_COLUMNS}>
-        {cover ? (
-          // The photograph, in colour, unprinted. The first pass carried the
-          // cards' riso register up here — monochrome and grained — on the
-          // reasoning that the largest cover in the app should match the grid
-          // it was opened from. That is backwards: the grid's grey *is* a
-          // treatment, applied because ink sits on top of a card, and this
-          // cover has nothing printed over it. The card now reveals its photo
-          // in colour on hover (see COVER_PHOTO), so the page it opens is
-          // where that photo was going anyway.
-          //
-          // Square corners still, which is the theme rather than the
-          // treatment, and no wrapper: the grain layer was the only reason
-          // this needed one — and it is now the one thing in flow in the
-          // grid's first row, which is how it comes to size the description
-          // beside it.
-          <img
-            src={cover.url}
-            alt={cover.alt}
-            width={cover.width}
-            height={cover.height}
-            // The hero is the page's LCP element — load it eagerly.
-            fetchPriority="high"
-            decoding="async"
-            onError={() =>
-              setCoverState((s) => ({ uri: s.uri, index: s.index + 1 }))
-            }
-            className={cn('w-full rounded-none object-cover', cells.cover)}
-          />
-        ) : null}
-        {/* The facts row under the cover: where, then when, as the frame's
+        {/* `contents` under the cap, so these two take cells of their own;
+            a stacked cell otherwise. One element either way: switching
+            structures here would unmount the hero and re-fetch it on the
+            press of Read more. */}
+        <div className={cells.media}>
+          {cover ? (
+            // The photograph, in colour, unprinted. The first pass carried the
+            // cards' riso register up here — monochrome and grained — on the
+            // reasoning that the largest cover in the app should match the grid
+            // it was opened from. That is backwards: the grid's grey *is* a
+            // treatment, applied because ink sits on top of a card, and this
+            // cover has nothing printed over it. The card now reveals its photo
+            // in colour on hover (see COVER_PHOTO), so the page it opens is
+            // where that photo was going anyway.
+            //
+            // Square corners still, which is the theme rather than the
+            // treatment, and no wrapper: the grain layer was the only reason
+            // this needed one — and it is now the one thing in flow in the
+            // grid's first row, which is how it comes to size the description
+            // beside it.
+            <img
+              src={cover.url}
+              alt={cover.alt}
+              width={cover.width}
+              height={cover.height}
+              // The hero is the page's LCP element — load it eagerly.
+              fetchPriority="high"
+              decoding="async"
+              onError={() =>
+                setBody((b) => ({ ...b, coverIndex: b.coverIndex + 1 }))
+              }
+              className={cn('w-full rounded-none object-cover', cells.cover)}
+            />
+          ) : null}
+          {/* The facts row under the cover: where, then when, as the frame's
             annotated columns, each led by the same red ↘ the lineup's
             links carry (VEN-1044). Accessibility info has no record field
             yet, so its column is left off.
@@ -325,66 +344,70 @@ function EventDetail() {
             `$type` dropped, so its geo half folds into the address it
             belongs to, and an entry that is nothing but a name renders as
             the bold name alone. */}
-        {hasFacts ? (
-          <div className={cn('grid gap-6 sm:grid-cols-2', cells.facts)}>
-            {lines.length ? (
-              <div className="flex flex-col gap-4">
-                {lines.map((line) => (
-                  <FactsColumn key={line.label}>
-                    {line.name ? (
-                      <p className="font-bold wrap-anywhere">{line.name}</p>
-                    ) : null}
-                    {/* Indexed keys: rows is a static projection of one
+          {hasFacts ? (
+            <div className={cn('grid gap-6 sm:grid-cols-2', cells.facts)}>
+              {lines.length ? (
+                <div className="flex flex-col gap-4">
+                  {lines.map((line) => (
+                    <FactsColumn key={line.label}>
+                      {line.name ? (
+                        <p className="font-bold wrap-anywhere">{line.name}</p>
+                      ) : null}
+                      {/* Indexed keys: rows is a static projection of one
                           record, and two rows can legitimately read the
                           same — street and locality both "Berlin". */}
-                    {line.rows.map((row, i) => (
-                      <p
-                        key={i}
-                        className="wrap-anywhere text-muted-foreground"
-                      >
-                        {row}
-                      </p>
-                    ))}
-                    {line.map ? <MapLink target={line.map} /> : null}
-                  </FactsColumn>
-                ))}
-              </div>
-            ) : null}
-            {startClock || endTime ? (
-              <FactsColumn>
-                {startClock ? (
-                  <p className="text-muted-foreground">
-                    start time:{' '}
-                    <span className="font-bold text-foreground">
-                      {startClock}
-                    </span>
-                  </p>
-                ) : null}
-                {endTime ? (
-                  <p className="text-muted-foreground">
-                    end time:{' '}
-                    <span className="font-bold text-foreground">{endTime}</span>
-                  </p>
-                ) : null}
-              </FactsColumn>
-            ) : null}
-          </div>
-        ) : null}
+                      {line.rows.map((row, i) => (
+                        <p
+                          key={i}
+                          className="wrap-anywhere text-muted-foreground"
+                        >
+                          {row}
+                        </p>
+                      ))}
+                      {line.map ? <MapLink target={line.map} /> : null}
+                    </FactsColumn>
+                  ))}
+                </div>
+              ) : null}
+              {startClock || endTime ? (
+                <FactsColumn>
+                  {startClock ? (
+                    <p className="text-muted-foreground">
+                      start time:{' '}
+                      <span className="font-bold text-foreground">
+                        {startClock}
+                      </span>
+                    </p>
+                  ) : null}
+                  {endTime ? (
+                    <p className="text-muted-foreground">
+                      end time:{' '}
+                      <span className="font-bold text-foreground">
+                        {endTime}
+                      </span>
+                    </p>
+                  ) : null}
+                </FactsColumn>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {/* Capped to the cover beside it, with a Read more on the image's
             bottom edge that expands it (VEN-1037, VEN-1046). The cell and
             the component share that mechanism between them — the cell
             stretches to the row the cover sizes, the prose inside it is
-            what gets clipped; see EVENT_DETAIL_PROSE_CELL. Keyed like the
-            RSVP controls: a param-only navigation reuses this component
-            instance, and event B must not inherit A's expanded state. */}
-        {event.description ? (
+            what gets clipped; see EVENT_DETAIL_PROSE_CELL. The expanded
+            state is the route's (see `body` above), because taking the cap
+            off relays the whole body out. */}
+        {description !== null ? (
           <div className={cells.prose}>
             <EventDescription
               key={event.uri}
-              source={event.description}
+              source={description}
               facets={event.descriptionFacets}
-              capped={coverCanCap(cover)}
+              clipped={capped}
+              onExpand={() => setBody((b) => ({ ...b, expanded: true }))}
             />
           </div>
         ) : null}

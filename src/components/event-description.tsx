@@ -29,22 +29,23 @@ import type { MdLinkFacet } from '#/lib/markdown'
 export function EventDescription({
   source,
   facets,
-  capped,
+  clipped,
+  onExpand,
 }: {
   source: string
   facets?: Array<MdLinkFacet>
-  // Whether there is a cover for this prose to be capped to — knowable
-  // during server render, which is why the cap now costs no client
-  // measurement at all. False for an event with no cover *and* for one
-  // whose cover declares no dimensions, since the cap is the grid row's
-  // height and a cover that reserves none is 0px tall until it loads: see
-  // coverCanCap, which is the rule the route passes through here.
-  capped: boolean
+  // Whether the cap is on right now — knowable during server render, which
+  // is why it costs no client measurement at all. The route owns it rather
+  // than this component, because the rest of the body is laid out around
+  // the same answer: the facts sit under the cover or beside the prose
+  // depending on it (eventDetailCells), and it folds together "is there a
+  // cover that reserves its height" (coverCanCap) with "has the reader
+  // pressed Read more".
+  clipped: boolean
+  onExpand: () => void
 }) {
-  const [expanded, setExpanded] = useState(false)
   const [overflowing, setOverflowing] = useState(false)
   const proseRef = useRef<HTMLDivElement | null>(null)
-  const clipped = capped && !expanded
 
   // Whether the clip actually hides anything, which is all that decides
   // whether there is a "Read more" to offer. The one thing still read from
@@ -113,7 +114,7 @@ export function EventDescription({
       {clipped && overflowing ? (
         <button
           type="button"
-          onClick={() => setExpanded(true)}
+          onClick={onExpand}
           className={cn(MUTED_LINK_CLASS, 'cursor-pointer self-start')}
         >
           Read more

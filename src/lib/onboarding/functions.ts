@@ -259,7 +259,16 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
       cache({
         type: 'onboarding',
         fetch: storeFields,
-        keep: ({ degraded, packs }) => !degraded && packs.length > 0,
+        // `degraded` alone, where this also demanded a non-empty `packs`
+        // (VEN-1046). No pack is an answer now rather than evidence of a
+        // bad read: the sidecar gate can empty them on an index whose
+        // publishers hold no sidecar, and the selector-less "most active"
+        // pack no longer keeps the list populated by construction. Left as
+        // it was, that legitimate answer would never be cached, and every
+        // /welcome visit and rail mount would re-run ensureFresh plus the
+        // 1000-event scan behind it. Both ways this read can actually fail
+        // — the store read and the pack resolution — set `degraded`.
+        keep: ({ degraded }) => !degraded,
       }),
       sessionPromise,
       followedPromise,

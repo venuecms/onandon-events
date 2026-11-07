@@ -17,19 +17,31 @@ describe('EventDescription', () => {
     // nothing on prose that fits: the box is the cover's full height, so
     // short text ends well above the gradient.
     const html = renderToStaticMarkup(
-      <EventDescription source="Some prose." capped={true} />,
+      <EventDescription
+        source="Some prose."
+        clipped={true}
+        onExpand={() => {}}
+      />,
     )
     expect(html).toContain('lg:mask-b-from-90%')
     expect(
       renderToStaticMarkup(
-        <EventDescription source="Some prose." capped={false} />,
+        <EventDescription
+          source="Some prose."
+          clipped={false}
+          onExpand={() => {}}
+        />,
       ),
     ).not.toContain('mask-b-from')
   })
 
   it('clips to the cover from lg up, where the cover is beside the prose', () => {
     const html = renderToStaticMarkup(
-      <EventDescription source="Some prose." capped={true} />,
+      <EventDescription
+        source="Some prose."
+        clipped={true}
+        onExpand={() => {}}
+      />,
     )
     // Out of flow against the stretched cell, so the prose cannot grow the
     // grid row the cover sizes — the cap itself (EVENT_DETAIL_PROSE_CELL).
@@ -53,7 +65,11 @@ describe('EventDescription', () => {
     // the measured count on hydration. The cover's height is the cap now, so
     // there is no count for the server to be wrong about.
     const html = renderToStaticMarkup(
-      <EventDescription source="Some prose." capped={true} />,
+      <EventDescription
+        source="Some prose."
+        clipped={true}
+        onExpand={() => {}}
+      />,
     )
     expect(html).not.toContain('-webkit-line-clamp')
     expect(html).not.toContain('style=')
@@ -63,7 +79,11 @@ describe('EventDescription', () => {
     // No cover at all, or one that declares no dimensions and so reserves
     // no row height — capping to either would clip the prose to nothing.
     const html = renderToStaticMarkup(
-      <EventDescription source="Some prose." capped={false} />,
+      <EventDescription
+        source="Some prose."
+        clipped={false}
+        onExpand={() => {}}
+      />,
     )
     expect(html).toContain('Some prose.')
     expect(html).not.toContain('lg:absolute')
@@ -76,7 +96,11 @@ describe('EventDescription', () => {
     // expands nothing is worse than none.
     for (const capped of [true, false]) {
       const html = renderToStaticMarkup(
-        <EventDescription source="Some prose." capped={capped} />,
+        <EventDescription
+          source="Some prose."
+          clipped={capped}
+          onExpand={() => {}}
+        />,
       )
       expect(html).not.toContain('Read more')
     }
@@ -86,7 +110,11 @@ describe('EventDescription', () => {
     // Markdown's own no-container contract, upheld through the wrappers:
     // the route's guard is only truthiness, and "   \n  " is truthy.
     const html = renderToStaticMarkup(
-      <EventDescription source={'   \n  '} capped={true} />,
+      <EventDescription
+        source={'   \n  '}
+        clipped={true}
+        onExpand={() => {}}
+      />,
     )
     expect(html).toBe('')
   })

@@ -84,7 +84,7 @@ describe("the event page's body grid", () => {
     // its own cases in layout.test.ts; what this guard holds is that the
     // route asks it, rather than writing a row into the JSX where no
     // condition can reach it.
-    expect(written.filter((c) => c.includes('cells.'))).toHaveLength(4)
+    expect(written.filter((c) => c.includes('cells.'))).toHaveLength(5)
     for (const classes of written) {
       if (classes.includes('cells.')) continue
       expect(classes).not.toContain('lg:row-start-')
@@ -103,13 +103,14 @@ describe("the event page's body grid", () => {
   it('caps the description only to a cover that can reserve its height', () => {
     // coverCanCap, not `cover`: a cover carrying no width/height reserves
     // no row height until its bytes arrive, and the cap is that row's
-    // height (see its own tests in display.test.ts).
+    // height (see its own tests in display.test.ts). Folded together with
+    // the expanded flag, because the body is laid out around the same
+    // answer — so the component is told the verdict, not the inputs.
     const prose = all.find(
       (element) => element.tagName.getText() === 'EventDescription',
     )
     expect(prose).toBeDefined()
-    expect(attributeText(prose as Element, 'capped')).toBe(
-      '{coverCanCap(cover)}',
-    )
+    expect(attributeText(prose as Element, 'clipped')).toBe('{capped}')
+    expect(source.getText()).toContain('coverCanCap(cover) && !body.expanded')
   })
 })

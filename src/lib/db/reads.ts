@@ -1059,6 +1059,39 @@ export async function pgLoadArtistsInScope(
     .map((artist) => artist.name)
 }
 
+/**
+ * Which of these repos hold a venue sidecar (com.venuecms.event.extras) —
+ * the gate the signed-in Follow Suggestions apply, asked about a set rather
+ * than over the whole table (VEN-1046).
+ *
+ * The same `event_extras` membership pgLoadFollowCandidates groups by, so
+ * onboarding cannot offer a venue the rail would refuse. Narrowed to the
+ * asked DIDs instead of reusing that read, because the caller already knows
+ * which publishers it is choosing between — the whole-table version is
+ * capped (FOLLOW_CANDIDATE_CAP) and ordered by DID, which over a growing
+ * sidecar population would silently answer "no sidecar" for every account
+ * past the cap.
+ *
+ * No serving horizon, matching pgLoadFollowCandidates: the question is
+ * whether the account wrote a sidecar at all, not when the events carrying
+ * one happen to start.
+ */
+export async function pgDidsWithExtras(
+  db: DbConn,
+  dids: string[],
+): Promise<Set<string>> {
+  const wanted = cleanDids(dids)
+  if (!wanted.length) return new Set()
+  const sql: SqlParams = { params: [] }
+  const didsParam = push(sql, wanted)
+  const { rows } = await db.query<{ did: string }>(
+    `select distinct did from event_extras
+     where did = any(${didsParam}::text[])`,
+    sql.params,
+  )
+  return new Set(rows.map((r) => r.did))
+}
+
 export async function pgDidsWithEvents(
   db: DbConn,
   dids: string[],

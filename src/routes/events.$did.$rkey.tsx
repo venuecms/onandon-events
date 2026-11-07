@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Link,
@@ -20,6 +20,7 @@ import {
   EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
   MUTED_LINK_CLASS,
+  coverCanCap,
   eventCoverCandidates,
   eventStatusNote,
   formatClock,
@@ -33,6 +34,7 @@ import {
   EVENT_DETAIL_COLUMNS,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
+  eventDetailCells,
 } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { cn } from '#/lib/utils'
@@ -108,20 +110,22 @@ function EventDetail() {
   // Same candidate chain as EventCard; step down on load errors so a dead
   // blob falls back to an artist image instead of a broken hero.
   const covers = eventCoverCandidates(event, 'feed_fullsize')
-  // The candidate step is tagged with the event it stepped through: this
-  // component instance survives param-only navigations, and event B must
-  // not start at the index event A's dead blob pushed it to — with the
-  // description now capped to the cover (VEN-1037), that stale index would
-  // also decide whether B's text is clamped at all.
-  const [coverState, setCoverState] = useState({ uri: event.uri, index: 0 })
-  if (coverState.uri !== event.uri) {
-    setCoverState({ uri: event.uri, index: 0 })
+  // The two pieces of body state, tagged with the event they belong to:
+  // this component instance survives param-only navigations, so event B
+  // must neither start at the index event A's dead blob pushed it to nor
+  // open already expanded because A's description was. Both decide layout
+  // — the candidate decides whether there is a cover to cap against at all
+  // (VEN-1037), and expanding takes the cap off — so they are one update.
+  const [body, setBody] = useState({
+    uri: event.uri,
+    coverIndex: 0,
+    expanded: false,
+    fits: false,
+  })
+  if (body.uri !== event.uri) {
+    setBody({ uri: event.uri, coverIndex: 0, expanded: false, fits: false })
   }
-  const cover = covers.at(coverState.index)
-  // The rendered cover element, for the description's cap: a ref, not
-  // element state, so handing the node to that one child does not re-render
-  // the whole route when the hero mounts.
-  const coverRef = useRef<HTMLImageElement | null>(null)
+  const cover = covers.at(body.coverIndex)
   // One traversal of the fold for the facts row. The locator maps that used
   // to share it are gone: the frame draws no map on this page, just the
   // [ map ] link out of it (VEN-1044).
@@ -143,15 +147,56 @@ function EventDetail() {
   const headingPlace =
     venue.name ?? eventVenueLine(locationName, venueLabel).name
 
+  // Trimmed, because Markdown draws no container for whitespace-only prose
+  // (and `toEvent` keeps the record's string verbatim): a cell held open
+  // for a description that renders nothing is an empty grid track with the
+  // body's row gap above it.
+  const description = event.description?.trim() ? event.description : null
+  // Whether the description is being capped to the cover right now — the
+  // one thing the body's layout turns on, so it is decided here and not
+  // inside the component that draws the prose. Prose to cap as well as a
+  // cover to cap it to: splitting the rows for a description that isn't
+  // there would leave the narrow column's first row empty and start the
+  // lineup at the cover's bottom edge.
+  //
+  // And a cap that is actually holding something back. A portrait poster
+  // makes that first row most of a screen tall, so a description short
+  // enough to fit inside it would leave the lineup stranded at the image's
+  // bottom edge under a column of nothing — for a clip hiding not one
+  // word. `fits` is one-way per event (EventDescription only measures
+  // while the clip is on, so the answer cannot flap), which also means a
+  // description found to fit stays uncapped if the window is later
+  // narrowed: it runs its full height there instead, which is what it was
+  // already doing.
+  const capped =
+    description !== null && coverCanCap(cover) && !body.expanded && !body.fits
+  const hasFacts = Boolean(lines.length || startClock || endTime)
+  // Which of the body's two shapes to lay out in — see eventDetailCells.
+  const cells = eventDetailCells(capped)
+  // Stable, so it is not a fresh dependency on every render of this route —
+  // the effect that calls it re-runs on identity.
+  const onMeasured = useCallback((overflowing: boolean) => {
+    setBody((b) => (b.fits === !overflowing ? b : { ...b, fits: !overflowing }))
+  }, [])
+
   return (
     <article className="flex w-full flex-col gap-10 py-4">
       <div>
+        {/* For You, not the All Events listing (VEN-1046): the landing page
+            is where an event is opened from — the feed, the activity column,
+            the follow suggestions all live there — so it is the page a
+            reader going "back" wants, and /events is the search surface with
+            its own filter params. Labelled plainly "Events", for what is on
+            the other side rather than for the feed that serves it: "All
+            events" named the listing this no longer reaches, and "For You"
+            on a signed-out visitor's first page names a feed they have not
+            got yet. */}
         <Link
-          to="/events"
+          to="/"
           className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" aria-hidden />
-          All events
+          Events
         </Link>
       </div>
 
@@ -256,14 +301,20 @@ function EventDetail() {
         </div>
       </header>
 
-      {/* The frame's two-column body: description and lineup in a narrow
-          left column, the cover with the facts under it taking the width.
-          The cover block comes first in the DOM so a phone reads title →
-          cover → facts → description, which is the single-column flow the
-          mobile design wants; `order` swaps them only once the grid has two
-          tracks. */}
+      {/* The frame's two-column body. While the description is capped the
+          cover and the prose share the grid's first row — which is what
+          caps one to the other, with nothing measured (see
+          EVENT_DETAIL_COLUMNS and EventDescription) — and the facts drop to
+          the second; with the cap off the cover and the facts stack in one
+          cell again. eventDetailCells decides which, so the DOM below can
+          stay in the stacked mobile reading order a phone gets, title →
+          cover → facts → description → lineup, at every width. */}
       <div className={EVENT_DETAIL_COLUMNS}>
-        <div className="flex flex-col gap-6 lg:order-2">
+        {/* `contents` under the cap, so these two take cells of their own;
+            a stacked cell otherwise. One element either way: switching
+            structures here would unmount the hero and re-fetch it on the
+            press of Read more. */}
+        <div className={cells.media}>
           {cover ? (
             // The photograph, in colour, unprinted. The first pass carried the
             // cards' riso register up here — monochrome and grained — on the
@@ -276,9 +327,10 @@ function EventDetail() {
             //
             // Square corners still, which is the theme rather than the
             // treatment, and no wrapper: the grain layer was the only reason
-            // this needed one.
+            // this needed one — and it is now the one thing in flow in the
+            // grid's first row, which is how it comes to size the description
+            // beside it.
             <img
-              ref={coverRef}
               src={cover.url}
               alt={cover.alt}
               width={cover.width}
@@ -287,28 +339,35 @@ function EventDetail() {
               fetchPriority="high"
               decoding="async"
               onError={() =>
-                setCoverState((s) => ({ uri: s.uri, index: s.index + 1 }))
+                // `fits` goes with it: that verdict was measured against the
+                // cover this one is replacing, and the next candidate is a
+                // different height (or no cover at all).
+                setBody((b) => ({
+                  ...b,
+                  coverIndex: b.coverIndex + 1,
+                  fits: false,
+                }))
               }
-              className="w-full rounded-none object-cover"
+              className={cn('w-full rounded-none object-cover', cells.cover)}
             />
           ) : null}
           {/* The facts row under the cover: where, then when, as the frame's
-              annotated columns, each led by the same red ↘ the lineup's
-              links carry (VEN-1044). Accessibility info has no record field
-              yet, so its column is left off.
+            annotated columns, each led by the same red ↘ the lineup's
+            links carry (VEN-1044). Accessibility info has no record field
+            yet, so its column is left off.
 
-              The where column is the frame's stacked block: the place name
-              in bold, the address rows plain under it, and a small [ map ]
-              link out at the bottom — which is also where the VEN-1012
-              locator tiles went, since the frame draws no map on this page.
-              The link keeps the address actionable (VEN-1005); MapLink
-              decides the destination. addressLines still decides *which*
-              places there are: a record's `locations[]` is a union with the
-              `$type` dropped, so its geo half folds into the address it
-              belongs to, and an entry that is nothing but a name renders as
-              the bold name alone. */}
-          {lines.length || startClock || endTime ? (
-            <div className="grid gap-6 sm:grid-cols-2">
+            The where column is the frame's stacked block: the place name
+            in bold, the address rows plain under it, and a small [ map ]
+            link out at the bottom — which is also where the VEN-1012
+            locator tiles went, since the frame draws no map on this page.
+            The link keeps the address actionable (VEN-1005); MapLink
+            decides the destination. addressLines still decides *which*
+            places there are: a record's `locations[]` is a union with the
+            `$type` dropped, so its geo half folds into the address it
+            belongs to, and an entry that is nothing but a name renders as
+            the bold name alone. */}
+          {hasFacts ? (
+            <div className={cn('grid gap-6 sm:grid-cols-2', cells.facts)}>
               {lines.length ? (
                 <div className="flex flex-col gap-4">
                   {lines.map((line) => (
@@ -356,22 +415,37 @@ function EventDetail() {
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-6 lg:order-1">
-          {/* Capped to the cover's height, with an ellipsis and a Read more
-              that expands it (VEN-1037) — see EventDescription. Keyed like
-              the RSVP controls: a param-only navigation reuses this
-              component instance, and event B must not inherit A's expanded
-              state or measured clamp. */}
-          {event.description ? (
-            <EventDescription
-              key={event.uri}
-              source={event.description}
-              facets={event.descriptionFacets}
-              hasCover={Boolean(cover)}
-              coverRef={coverRef}
-            />
+        {/* The narrow column: the description, then the lineup. `contents`
+            under the cap, so the two take rows of their own opposite the
+            cover and the facts. */}
+        <div className={cells.narrow}>
+          {/* Capped to the cover beside it, with a Read more on the image's
+            bottom edge that expands it (VEN-1037, VEN-1046). The cell and
+            the component share that mechanism between them — the cell
+            stretches to the row the cover sizes, the prose inside it is
+            what gets clipped; see EVENT_DETAIL_PROSE_CELL. The expanded
+            state is the route's (see `body` above), because taking the cap
+            off relays the whole body out. */}
+          {description !== null ? (
+            <div className={cells.prose}>
+              <EventDescription
+                key={event.uri}
+                source={description}
+                facets={event.descriptionFacets}
+                clipped={capped}
+                onExpand={() => setBody((b) => ({ ...b, expanded: true }))}
+                onMeasured={onMeasured}
+              />
+            </div>
           ) : null}
-          {/* The lineup as links, not chips, per the frame — and the tags
+
+          {/* The lineup, the tags and the record's own links. Dropped
+            entirely when the record carries none of the three, so under the
+            cap an empty cell cannot open the second row with the grid's row
+            gap above it. */}
+          {artists.length || event.tags.length || event.uris.length ? (
+            <div className={cn('flex flex-col gap-6', cells.aside)}>
+              {/* The lineup as links, not chips, per the frame — and the tags
               right below the artists (VEN-1037). Artist names are free-form
               and these are flex items, so they wrap.
 
@@ -379,72 +453,74 @@ function EventDetail() {
               (VEN-1044): the first pass coloured both with venueAccentClass,
               and a name that hashed to the teal accent read as a stray
               colour where the frame shows an ink name with a red arrow. */}
-          {artists.length ? (
-            <section
-              aria-label="Lineup"
-              className="flex flex-wrap gap-x-4 gap-y-1.5"
-            >
-              {artists.map((a) => {
-                const href = safeHref(a.url)
-                const chip =
-                  'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
-                return href ? (
-                  <a
-                    key={`${a.name}-${a.order}`}
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={cn(
-                      chip,
-                      'underline-offset-4 transition hover:underline',
-                    )}
-                  >
-                    <AnnotationArrow />
-                    {a.name}
-                  </a>
-                ) : (
-                  <span key={`${a.name}-${a.order}`} className={chip}>
-                    <AnnotationArrow />
-                    {a.name}
-                  </span>
-                )
-              })}
-            </section>
-          ) : null}
-          {event.tags.length ? (
-            <div className="flex flex-wrap gap-1">
-              {event.tags.map((t) => (
-                <TagChipLink key={t} tag={t} />
-              ))}
-            </div>
-          ) : null}
-          {event.uris.length ? (
-            <div className="flex flex-col gap-1.5">
-              {event.uris.map((u) => {
-                const href = safeHref(u.uri)
-                return href ? (
-                  <a
-                    key={u.uri}
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={EXTERNAL_LINK_CLASS}
-                  >
-                    <ExternalLink
-                      className={EXTERNAL_LINK_ICON_CLASS}
-                      aria-hidden
-                    />
-                    {u.name ?? u.uri}
-                  </a>
-                ) : (
-                  <span
-                    key={u.uri}
-                    className="inline-flex items-center gap-2 wrap-anywhere text-sm text-muted-foreground"
-                  >
-                    {u.name ?? u.uri}
-                  </span>
-                )
-              })}
+              {artists.length ? (
+                <section
+                  aria-label="Lineup"
+                  className="flex flex-wrap gap-x-4 gap-y-1.5"
+                >
+                  {artists.map((a) => {
+                    const href = safeHref(a.url)
+                    const chip =
+                      'inline-flex items-baseline gap-1 text-sm font-semibold lowercase wrap-anywhere'
+                    return href ? (
+                      <a
+                        key={`${a.name}-${a.order}`}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={cn(
+                          chip,
+                          'underline-offset-4 transition hover:underline',
+                        )}
+                      >
+                        <AnnotationArrow />
+                        {a.name}
+                      </a>
+                    ) : (
+                      <span key={`${a.name}-${a.order}`} className={chip}>
+                        <AnnotationArrow />
+                        {a.name}
+                      </span>
+                    )
+                  })}
+                </section>
+              ) : null}
+              {event.tags.length ? (
+                <div className="flex flex-wrap gap-1">
+                  {event.tags.map((t) => (
+                    <TagChipLink key={t} tag={t} />
+                  ))}
+                </div>
+              ) : null}
+              {event.uris.length ? (
+                <div className="flex flex-col gap-1.5">
+                  {event.uris.map((u) => {
+                    const href = safeHref(u.uri)
+                    return href ? (
+                      <a
+                        key={u.uri}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={EXTERNAL_LINK_CLASS}
+                      >
+                        <ExternalLink
+                          className={EXTERNAL_LINK_ICON_CLASS}
+                          aria-hidden
+                        />
+                        {u.name ?? u.uri}
+                      </a>
+                    ) : (
+                      <span
+                        key={u.uri}
+                        className="inline-flex items-center gap-2 wrap-anywhere text-sm text-muted-foreground"
+                      >
+                        {u.name ?? u.uri}
+                      </span>
+                    )
+                  })}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

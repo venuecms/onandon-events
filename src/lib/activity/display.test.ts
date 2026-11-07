@@ -47,15 +47,17 @@ describe('cardFaces', () => {
     })
   })
 
-  it('shows two faces and no ellipsis for exactly two people', () => {
-    const { faces, more } = cardFaces([line('going', [face, BOB])])
-    expect(faces.map((f) => f.name)).toEqual(['Elsa', 'Bob'])
+  it('shows four faces and no ellipsis for exactly four people', () => {
+    const { faces, more } = cardFaces([line('going', [ALICE, BOB, CARA, DIRK])])
+    expect(faces.map((f) => f.name)).toEqual(['Alice', 'Bob', 'Cara', 'Dirk'])
     expect(more).toBe(false)
   })
 
-  it('caps at two faces and adds the ellipsis for a third person', () => {
-    const { faces, more } = cardFaces([line('going', [ALICE, BOB, CARA])])
-    expect(faces.map((f) => f.name)).toEqual(['Alice', 'Bob'])
+  it('caps at four faces and adds the ellipsis for a fifth person', () => {
+    const { faces, more } = cardFaces([
+      line('going', [ALICE, BOB, CARA, DIRK, face]),
+    ])
+    expect(faces.map((f) => f.name)).toEqual(['Alice', 'Bob', 'Cara', 'Dirk'])
     expect(more).toBe(true)
   })
 
@@ -70,7 +72,16 @@ describe('cardFaces', () => {
       line('going', [ALICE]),
       line('interested', [BOB, DIRK]),
     ])
-    expect(faces.map((f) => f.name)).toEqual(['Alice', 'Bob'])
+    expect(faces.map((f) => f.name)).toEqual(['Alice', 'Bob', 'Dirk'])
+    expect(more).toBe(false)
+  })
+
+  it('stops at the cap mid-line and counts the rest', () => {
+    const { faces, more } = cardFaces([
+      line('going', [ALICE, BOB, CARA]),
+      line('interested', [DIRK, face]),
+    ])
+    expect(faces.map((f) => f.name)).toEqual(['Alice', 'Bob', 'Cara', 'Dirk'])
     expect(more).toBe(true)
   })
 

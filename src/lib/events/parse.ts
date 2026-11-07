@@ -161,8 +161,8 @@ export function refKey(did: string, rkey: string): string {
 }
 
 // The (did, rkey) identities a set of at-uris refers to, for matching a
-// batch of record references against stored events — bookmark subjects,
-// friend-activity uris, an activity page's saved stars. Uris that are not
+// batch of record references against stored events — bookmark subjects and
+// friend-activity uris. Uris that are not
 // record references (another bookmark client's records, which share the
 // collection) refer to no event and contribute nothing.
 export function refKeysOf(uris: Iterable<string>): Set<string> {

@@ -24,7 +24,7 @@ export type RsvpActivityKind = (typeof RSVP_ACTIVITY_KINDS)[number]
 // createdAt (so a backfilled historical repo lands in the past, not at the
 // top). `actor` is the DID behind the entry — who RSVPed or posted. `rkey`
 // and `text` exist only on posted entries: the rkey identifies the quoting
-// post record (the subject of the social action row), the text is its
+// post record, which is the entry's identity in the log, and the text is its
 // snippet.
 export type ActivityEntry = {
   kind: ActivityKind
@@ -33,21 +33,6 @@ export type ActivityEntry = {
   actor: string
   rkey?: string
   text?: string
-}
-
-// The quoting post behind a 'posted' item, resolved for the social action
-// row. Counts and cid come from the appview's getPosts; all of them are
-// absent when that lookup failed or the post has since been deleted — the
-// item still renders, but like/repost (which need the cid for a strongRef)
-// stay inert.
-export type ActivityPost = {
-  uri: string
-  did: string
-  rkey: string
-  cid?: string
-  likeCount?: number
-  repostCount?: number
-  replyCount?: number
 }
 
 // The only part of a resolved identity a card can use: a name and an avatar.
@@ -86,10 +71,9 @@ export type ActivityLine = {
 // One card in the feed. Since VEN-1017 a card is an event, not an entry: all
 // the RSVPs for one event collapse into a single card whose `lines` list
 // everyone, so a popular event appears once instead of repeating the same
-// quoted event and save star down the column. Posts are the exception and
-// stay one card per actor — each carries its own words and its own
-// like/repost row, which one shared card could only render by nesting a card
-// inside a card.
+// quoted event down the column. Posts are the exception and stay one card per
+// actor — each carries its own words, which one shared card could only render
+// by nesting a card inside a card.
 //
 // `entry` is the card's newest entry: it orders the card in the feed, and on
 // a post card it is also the post's own text and rkey. Read `lines` for who
@@ -97,9 +81,7 @@ export type ActivityLine = {
 export type ActivityItem = {
   entry: ActivityEntry
   event: CardEvent
-  saved: boolean
   lines: ActivityLine[]
-  post?: ActivityPost
 }
 
 export type ActivityPayload = {

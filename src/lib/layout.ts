@@ -117,14 +117,90 @@ export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
 // LANDING_COLUMNS is shared with its skeletons: the copies drift silently,
 // and a cover that jumps tracks when the content arrives is exactly the
 // regression the skeleton exists to prevent.
+//
+// Two rows as well as two columns (VEN-1046), because the cap on the
+// description is the first row's height: the cover is the only thing in
+// flow there, so it alone sizes that row, and the prose cell stretches to
+// it — see EVENT_DETAIL_PROSE_CELL. The rows are implicit rather than a
+// `grid-rows` template, so a body that fills only the first one (the
+// skeleton) grows no empty second track with a gap above it.
+//
+// Each cell places itself with `lg:col-start-*`/`lg:row-start-*` rather
+// than `order`, which is what lets the DOM stay in the stacked mobile
+// reading order — cover, facts, description, lineup — and still swap sides
+// from lg up.
 export const EVENT_DETAIL_COLUMNS =
-  'grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-10'
+  'grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] lg:gap-x-10 lg:gap-y-6'
 
-// The width where EVENT_DETAIL_COLUMNS above becomes two tracks — lg, 64rem
-// — as a media query, for the description clamp that only exists while the
-// cover is actually beside the text (EventDescription). Below it the page
-// is the stacked mobile flow and the prose runs free.
-export const EVENT_DETAIL_SPLIT_MEDIA = '(min-width: 64rem)'
+// The description's cell in the grid above — the other half of the cap
+// (VEN-1046). `self-stretch` against the grid's own `items-start`, so the
+// cell fills the first row however tall the cover made it, and `relative`
+// so the prose inside can be laid out against exactly that box without
+// contributing its own height to it (EventDescription). Below lg the grid
+// is a single column and both drop away with the clip.
+export const EVENT_DETAIL_PROSE_CELL =
+  'lg:relative lg:col-start-1 lg:row-start-1 lg:self-stretch'
+
+/**
+ * Where each block of the body sits on EVENT_DETAIL_COLUMNS, from lg up:
+ * a wrapper per column and a cell per block inside it.
+ */
+export type EventDetailCells = {
+  /** The wide column: the cover with the facts under it. */
+  media: string
+  cover: string
+  facts: string
+  /** The narrow column: the description with the lineup under it. */
+  narrow: string
+  prose: string
+  aside: string
+}
+
+/**
+ * The body grid has two shapes, and this is which one (VEN-1046).
+ *
+ * Uncapped it is the plain two-column body this page has always had: each
+ * column one cell, stacking its own blocks, every block directly under the
+ * one above it.
+ *
+ * Capped, both columns open out — `contents`, so their blocks become grid
+ * items in their own right — and the four land on two rows: the cover and
+ * the description on the first, the facts and the lineup on the second.
+ * That split *is* the cap. The cover is the only block in flow on the first
+ * row, so it alone sizes it, and the prose cell stretches to whatever it
+ * came to (EVENT_DETAIL_PROSE_CELL).
+ *
+ * It has to be the whole body that changes shape, not the prose alone. With
+ * the cap off the description runs its full height and grows that first
+ * row; anything still pinned to the second — the facts, the lineup — would
+ * be pushed down the page to clear it, stranded below a column that is
+ * blank from the image's bottom edge down. Folding the columns back up
+ * keeps every block under its own predecessor at any length of prose.
+ *
+ * `contents` on a wrapper that is always rendered, rather than two
+ * structures chosen between, so that pressing Read more re-shapes the body
+ * without unmounting the hero and re-fetching it.
+ */
+export function eventDetailCells(capped: boolean): EventDetailCells {
+  if (!capped) {
+    return {
+      media: 'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
+      cover: '',
+      facts: '',
+      narrow: 'flex flex-col gap-6 lg:col-start-1 lg:row-start-1',
+      prose: '',
+      aside: '',
+    }
+  }
+  return {
+    media: 'contents',
+    cover: 'lg:col-start-2 lg:row-start-1',
+    facts: 'lg:col-start-2 lg:row-start-2',
+    narrow: 'contents',
+    prose: EVENT_DETAIL_PROSE_CELL,
+    aside: 'lg:col-start-1 lg:row-start-2',
+  }
+}
 
 // One day of the agenda list: a fixed gutter track so every day's date
 // starts on the same left edge, which is the whole look. It collapses below

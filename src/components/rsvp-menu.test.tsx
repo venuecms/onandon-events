@@ -69,6 +69,17 @@ describe('RsvpMenu', () => {
     expect(html).not.toContain('Can&#x27;t go')
   })
 
+  // VEN-1046: 2rem, not the 2.25rem the `pill` size shipped with — the
+  // rounded controls read a touch tall against the type beside them. The
+  // whole row takes its height from this one size token, so asserting it
+  // here covers the follow and save pills that sit next to this trigger.
+  it('stands the dropdown pill 2rem tall', () => {
+    viewer.data = signedIn(NO_RSVP)
+    const html = render()
+    expect(html).toContain('h-8')
+    expect(html).not.toContain('h-9')
+  })
+
   it('labels the pill RSVP while the viewer has none', () => {
     viewer.data = signedIn(NO_RSVP)
     const html = render()

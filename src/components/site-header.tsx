@@ -166,10 +166,16 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             ellipse before the words gave up a pixel. The words stay
             breakable — "Venue Events" has a space to wrap at, and the fixed
             bottom bar below lg is measured against whatever the widest
-            unbreakable run on the page is (VEN-990). */}
+            unbreakable run on the page is (VEN-990).
+
+            `text-base` is the scale's `text-md` step — 16px; this theme
+            spells it Tailwind's way rather than declaring a second name for
+            a size Tailwind already has (see the scale in styles.css). The
+            bar used to set the wordmark on `text-lg`, which here is the
+            design's 24px and read louder than the nav beside it (VEN-1046). */}
         <Link
           to="/"
-          className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-foreground"
+          className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-foreground"
         >
           <VenueMark className="size-6 shrink-0" />
           {BRAND_NAME}

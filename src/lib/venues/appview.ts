@@ -45,13 +45,13 @@ const PROFILES_BATCH_MAX = 25
 // hanging appview cost one timeout, not four. What it could do is open a
 // socket per chunk simultaneously, and this input stopped being small when
 // grouping made the page's actor count a per-card budget rather than a
-// per-entry one (activityActorDids): up to 320 DIDs, 13 requests, where the
-// pre-grouping page could only ever want 80 and four. Thirteen at once
+// per-entry one (activityActorDids): up to 400 DIDs, 16 requests, where the
+// pre-grouping page could only ever want 80 and four. Sixteen at once
 // against the public appview is the rate-limit self-outage VEN-869 avoided
 // for the graph walk.
 //
 // Eight, not the graph walk's four, and chosen against the ceiling above
-// rather than by symmetry: 13 chunks is two rounds at this width, so the
+// rather than by symmetry: 16 chunks is two rounds at this width, so the
 // worst input the code can actually produce finishes well inside the budget
 // below and drops nothing. At four it would have been four rounds, and a
 // merely slow appview would have hit that budget and lost chunks the

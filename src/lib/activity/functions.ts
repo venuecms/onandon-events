@@ -1,16 +1,14 @@
 import { createServerFn } from '@tanstack/react-start'
 import { isDid } from '#/lib/url'
 import { getSession } from '#/lib/auth/session'
-import { listFollowedDids, listSavedUris } from '#/lib/curation/curation'
+import { listFollowedDids } from '#/lib/curation/curation'
 import { freshSocialActivity } from '#/lib/events/jetstream'
 import { loadCardEventsByUris } from '#/lib/events/store'
 import { detach } from '#/lib/utils'
 import { fetchActorProfiles } from '#/lib/venues/appview'
-import { fetchPostStats } from '#/lib/posts/appview'
 import {
   ACTIVITY_LIMIT,
   activityActorDids,
-  activityPostUris,
   cutActivityPage,
   joinActivity,
   scopeActivity,
@@ -36,32 +34,27 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       // and serializing them put both round trips on the TTFB. Point lookups
       // after, never the whole index, to hydrate ≤ACTIVITY_LIMIT entries.
       const candidatesPromise = freshSocialActivity()
-      // Both viewer walks need only the session, so they start the moment it
+      // The follow walk needs only the session, so it starts the moment that
       // resolves instead of waiting out the activity read too — the same
       // overlap startForYouReads spells out, through the same deps seam.
-      // Saved stars are decoration; a failing bookmark walk must not take
-      // the activity feed down with it, so that one swallows its own errors.
-      const savedPromise = sessionPromise.then((s) =>
-        s ? listSavedUris(s).catch(() => []) : [],
-      )
       const followedPromise = detach(
         sessionPromise.then((s) => (s ? listFollowedDids(s) : [])),
       )
-      // The chain is awaited first: sessionPromise (and with it savedPromise)
-      // can never reject, so those can sit unawaited, where an unawaited
-      // rejection of this chain would escape as an unhandled one.
+      // The chain is awaited first: sessionPromise can never reject, so it
+      // can sit unawaited, where an unawaited rejection of this chain would
+      // escape as an unhandled one.
       const candidates = await candidatesPromise
       const session = await sessionPromise
       // Scope resolution is shared with fetchForYou (VEN-869): what people
       // the viewer cares about are doing, network-wide only when signed
       // out. Its venue-follow walk decides what the feed contains, so its
       // failure throws through to the whole-payload degrade below.
-      const [savedList, scoped] = await Promise.all([
-        savedPromise,
-        resolveScopedActivity(session, candidates, ACTIVITY_LIMIT, {
-          listFollowedDids: () => followedPromise,
-        }),
-      ])
+      const scoped = await resolveScopedActivity(
+        session,
+        candidates,
+        ACTIVITY_LIMIT,
+        { listFollowedDids: () => followedPromise },
+      )
       // A failed Bluesky follow walk means "friends unknown", and a page
       // missing friend items must say so rather than render as healthy —
       // nothing left to hydrate.
@@ -69,29 +62,22 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
         return degradedActivity(session !== null)
       }
       const { entries } = scoped
-      // Actor identity and post counts are decoration with their own
-      // degradation (both appview fetches resolve what they can); they ride
-      // alongside the event hydration instead of serializing after it.
-      // Friends get a card's name slots ahead of strangers (VEN-1017), so
-      // the walk's result is read twice here: once to choose whose profile to
-      // resolve, once to attach them.
+      // Actor identity is decoration with its own degradation (the appview
+      // fetch resolves what it can); it rides alongside the event hydration
+      // instead of serializing after it. Friends get a card's name slots
+      // ahead of strangers (VEN-1017), so the walk's result is read twice
+      // here: once to choose whose profile to resolve, once to attach them.
       const priority = {
         ...(session ? { viewerDid: session.did } : {}),
         friendDids: new Set(scoped.friendDids),
       }
-      const [events, actorProfiles, postStats] = await Promise.all([
+      const [events, actorProfiles] = await Promise.all([
         loadCardEventsByUris(entries.map((e) => e.uri)),
         fetchActorProfiles(activityActorDids(entries, priority)),
-        fetchPostStats(activityPostUris(entries)),
       ])
       return {
         signedIn: session !== null,
-        items: joinActivity(entries, events, {
-          savedUris: new Set(savedList),
-          priority,
-          actorProfiles,
-          postStats,
-        }),
+        items: joinActivity(entries, events, { priority, actorProfiles }),
         degraded: false,
       }
     } catch {
@@ -146,20 +132,13 @@ export const fetchAccountActivity = createServerFn({ method: 'GET' })
       // here by construction rather than by failure, so their absence never
       // renders the column degraded.
       const priority = session ? { viewerDid: session.did } : {}
-      const [savedList, events, actorProfiles, postStats] = await Promise.all([
-        session ? listSavedUris(session).catch(() => []) : [],
+      const [events, actorProfiles] = await Promise.all([
         loadCardEventsByUris(entries.map((e) => e.uri)),
         fetchActorProfiles(activityActorDids(entries, priority)),
-        fetchPostStats(activityPostUris(entries)),
       ])
       return {
         signedIn: session !== null,
-        items: joinActivity(entries, events, {
-          savedUris: new Set(savedList),
-          priority,
-          actorProfiles,
-          postStats,
-        }),
+        items: joinActivity(entries, events, { priority, actorProfiles }),
         degraded: false,
       }
     } catch {

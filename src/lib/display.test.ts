@@ -3,8 +3,10 @@ import {
   AGENDA_UNDATED,
   agendaDays,
   agendaUpcomingFirst,
+  clipVerdict,
+  clipVerdictIsFinal,
+  coverCanCap,
   dayKey,
-  descriptionClampLines,
   eventCoverCandidates,
   eventImageUrl,
   eventStatusNote,
@@ -18,6 +20,7 @@ import {
   groupByWhen,
   whenSections,
   locationLabel,
+  recoverClippedScroll,
   tagChipClass,
   venueAccentClass,
   venueLine,
@@ -679,28 +682,133 @@ describe('upcomingEvents', () => {
   })
 })
 
-describe('descriptionClampLines', () => {
-  it('converts the cover height to whole lines, floored', () => {
-    // 520px of cover over 26px lines is exactly 20; 519 must not round up
-    // to a 20th line the cap cannot hold.
-    expect(descriptionClampLines(520, 26)).toBe(20)
-    expect(descriptionClampLines(519, 26)).toBe(19)
+describe('coverCanCap', () => {
+  // Whether a cover can carry the description's cap (VEN-1046). The cap is
+  // the height of the grid row the cover sits in, which only exists before
+  // the image loads if the element reserves it — and only declared
+  // dimensions do that.
+  const url = 'https://cdn.example/cover.jpg'
+
+  it('accepts a cover that declares both dimensions', () => {
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 800 })).toBe(true)
   })
 
-  it('never clamps below one line', () => {
-    // A sliver of a cover dims the description, it does not erase it.
-    expect(descriptionClampLines(10, 26)).toBe(1)
-    expect(descriptionClampLines(0, 26)).toBe(1)
+  it('refuses one that reserves no height', () => {
+    // The artist-image fallbacks never carry dimensions, and the record's
+    // own image carries them only when it declared an aspectRatio — such a
+    // cover is 0px tall until its bytes arrive, so a description capped to
+    // it would be clipped to nothing for the length of the load.
+    expect(coverCanCap({ url, alt: '' })).toBe(false)
+    expect(coverCanCap({ url, alt: '', width: 1200 })).toBe(false)
+    expect(coverCanCap({ url, alt: '', height: 800 })).toBe(false)
+    // A zero is not a reservation either — it yields no aspect ratio.
+    expect(coverCanCap({ url, alt: '', width: 0, height: 800 })).toBe(false)
   })
 
-  it('falls back to the prose line-height when the measured one is unreadable', () => {
-    // A computed line-height of "normal" parses to NaN, an unstyled node to
-    // 0 — both mean "use PROSE_LINE_HEIGHT", never a one-line description.
-    expect(descriptionClampLines(520, 0)).toBe(20)
-    expect(descriptionClampLines(520, Number.NaN)).toBe(20)
+  it('refuses a letterbox too flat to leave the prose any room', () => {
+    // A record's aspectRatio is unbounded input, and the cap is the row's
+    // height: a declared 2000x10 would cap the description to a strip of
+    // nothing. 3:1 and 6:1 are covers; flatter than that is not.
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 400 })).toBe(true)
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 200 })).toBe(true)
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 150 })).toBe(false)
+    expect(coverCanCap({ url, alt: '', width: 2000, height: 10 })).toBe(false)
+    // Taller than wide is never in question.
+    expect(coverCanCap({ url, alt: '', width: 800, height: 1200 })).toBe(true)
   })
 
-  it('treats an unmeasurable cover as the minimum, not as infinity', () => {
-    expect(descriptionClampLines(Number.NaN, 26)).toBe(1)
+  it('refuses the absence of a cover, which is how the chain runs out', () => {
+    // eventCoverCandidates returns [] for an event with no image and no
+    // artist art, and `covers.at(i)` runs off the end once every candidate
+    // has failed to load.
+    expect(coverCanCap(undefined)).toBe(false)
+  })
+})
+
+describe('clipVerdict', () => {
+  // What the capped prose box's geometry says about its own clip
+  // (VEN-1046) — the one thing on this page still read from the DOM, and
+  // what decides whether there is a "Read more" to offer.
+  const clipping = { overflowY: 'hidden' }
+
+  it('reads an overflow off the box it is given', () => {
+    expect(
+      clipVerdict({ ...clipping, scrollHeight: 900, clientHeight: 400 }),
+    ).toBe(true)
+  })
+
+  it('allows a pixel of slack before calling it an overflow', () => {
+    // A fractional line height rounds the scroll height up past the client
+    // height in a box that is hiding nothing, which would put a Read more
+    // on prose with nothing more to read.
+    expect(
+      clipVerdict({ ...clipping, scrollHeight: 401, clientHeight: 400 }),
+    ).toBe(false)
+    expect(
+      clipVerdict({ ...clipping, scrollHeight: 402, clientHeight: 400 }),
+    ).toBe(true)
+  })
+
+  it('declines to answer where no clip is in effect', () => {
+    // Below lg the cover is above the prose and every capping class opts
+    // out, so the heights match because nothing is clipping — not because
+    // the prose fits. Answered `false` it would latch the route's one-way
+    // `fits`: load a phone-width window, widen it past lg, and the
+    // description would never be capped again.
+    expect(
+      clipVerdict({
+        overflowY: 'visible',
+        scrollHeight: 900,
+        clientHeight: 900,
+      }),
+    ).toBe(null)
+    expect(
+      clipVerdict({ overflowY: 'auto', scrollHeight: 900, clientHeight: 400 }),
+    ).toBe(null)
+  })
+})
+
+describe('clipVerdictIsFinal', () => {
+  // Which verdicts may latch the cap off (VEN-1046). `fits` is one-way per
+  // event, so the direction that switches the cap off has to be measured
+  // against the face the reader will actually get.
+  it('holds back a "it fits" measured against a fallback face', () => {
+    // Cold cache, a description just inside the cover's height: measured in
+    // the fallback it fits, the cap comes off, the webfont swaps in under
+    // `font-display: swap` and the prose outgrows the cover — with nothing
+    // still observing it to cap it again.
+    expect(clipVerdictIsFinal(false, false)).toBe(false)
+    expect(clipVerdictIsFinal(false, true)).toBe(true)
+  })
+
+  it('reports an overflow straight away, fonts or no fonts', () => {
+    // It latches nothing — `fits` stays where it already was — and the cap
+    // staying on is what keeps the box under observation for the swap.
+    expect(clipVerdictIsFinal(true, false)).toBe(true)
+    expect(clipVerdictIsFinal(true, true)).toBe(true)
+  })
+})
+
+describe('recoverClippedScroll', () => {
+  // A clipped description is `overflow: hidden`, which takes the scrollbar
+  // away but not the scrollport (VEN-1046): tabbing to a markdown link below
+  // the cut, or find-in-page matching clipped text, scrolls the box down to
+  // it — and a reader has no way to scroll a hidden box back.
+
+  it('pulls a scrolled-away box back to its top and says so', () => {
+    // Said so, because the caller's answer to it is to expand: the top of
+    // the prose comes back and what was scrolled to is on screen.
+    const box = { scrollTop: 120 }
+    expect(recoverClippedScroll(box)).toBe(true)
+    expect(box.scrollTop).toBe(0)
+  })
+
+  it('leaves a box that never moved alone', () => {
+    // Which is also what ends the recovery: it is bound to the box's scroll
+    // event, so putting the box back fires it again — and a second pass
+    // over a box already at its top answers false and expands nothing.
+    const box = { scrollTop: 0 }
+    expect(recoverClippedScroll(box)).toBe(false)
+    expect(box.scrollTop).toBe(0)
   })
 })

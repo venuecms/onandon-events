@@ -141,7 +141,12 @@ export function TagChipButton({
       onClick={onClick}
       className={cn(
         TAG_CHIP_LG_CLASS,
-        'transition',
+        // `cursor-pointer` because this chip is the same affordance as
+        // TagChipLink and has to feel like it (VEN-1046): the linked chip is
+        // an anchor and gets the finger for free, where Tailwind v4's
+        // Preflight hands a `button` the plain arrow. The disabled rule below
+        // is in this same `cn` call, so it wins the cascade over this one.
+        'cursor-pointer transition',
         tagChipClass(tag),
         active
           ? 'ring-2 ring-ring ring-offset-2 ring-offset-background'

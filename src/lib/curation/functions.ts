@@ -2,13 +2,11 @@ import { createServerFn } from '@tanstack/react-start'
 import {
   ACTIVITY_LIMIT,
   activityActorDids,
-  activityPostUris,
   friendActivityUris,
   joinActivity,
 } from '#/lib/activity/feed'
 import { resolveScopedActivity } from '#/lib/activity/scope'
 import { fetchActorProfiles } from '#/lib/venues/appview'
-import { fetchPostStats } from '#/lib/posts/appview'
 import { getSession } from '#/lib/auth/session'
 import { cache } from '#/lib/cache'
 import { detach, isObject } from '#/lib/utils'
@@ -345,7 +343,6 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       session = resolvedSession
       const { followedDids, friendDids, entries } = scoped
       const signedIn = session !== null
-      const saved = new Set(savedUris)
       // The events this page's friend activity is about (VEN-1017), so the
       // feed carries what friends are going to alongside saved events and
       // followed venues. Read off the already-scoped entries: no extra walk,
@@ -372,7 +369,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         dids: followedDids,
         uris: [...savedCandidateUris(savedUris), ...friendUris],
       }
-      const [byUri, byRepo, actorProfiles, postStats, modes, topics, artists] =
+      const [byUri, byRepo, actorProfiles, modes, topics, artists] =
         await Promise.all([
           loadCardEventsByUris([
             ...entries.map((e) => e.uri),
@@ -383,10 +380,9 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
             FOLLOWED_VENUE_EVENT_CAP,
             Date.now(),
           ),
-          // Actor identity and post counts for social entries; both resolve
-          // what they can and never throw, so they ride the same gather.
+          // Actor identity for social entries; it resolves what it can and
+          // never throws, so it rides the same gather.
           fetchActorProfiles(activityActorDids(entries, priority)),
-          fetchPostStats(activityPostUris(entries)),
           // Nothing renders the bar signed out, where this page is a hero.
           session
             ? cache({
@@ -447,12 +443,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
             degradedActivity(signedIn)
           : {
               signedIn,
-              items: joinActivity(entries, events, {
-                savedUris: saved,
-                priority,
-                actorProfiles,
-                postStats,
-              }),
+              items: joinActivity(entries, events, { priority, actorProfiles }),
               degraded: false,
             },
       }

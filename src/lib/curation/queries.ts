@@ -146,10 +146,9 @@ export function savedQuery(viewerDid: string | null) {
 // What a confirmed save or follow has to reach. Both cached feeds are composed
 // out of exactly what these writes change: For You is "events you saved and
 // venues you follow", and the activity feed is scoped by the viewer's followed
-// venues (resolveScopedActivity's venueDids) with their saves as its stars.
-// Without this, saving an event and then opening either tab shows a feed that
-// doesn't know about it for the rest of the window — and the star can't
-// self-correct, because SocialActions seeds it from the payload at mount.
+// venues (resolveScopedActivity's venueDids). Without this, following a venue
+// and then opening either tab shows a feed that doesn't know about it for the
+// rest of the window.
 //
 // `refetchType: 'none'`, which is not the default: an active entry would
 // otherwise re-read immediately, so starring three items in the activity

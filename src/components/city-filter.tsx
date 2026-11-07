@@ -9,6 +9,7 @@ import {
   LocateFixedIcon,
   XIcon,
 } from 'lucide-react'
+import { RadiusSelect } from '#/components/radius-select'
 import {
   Command,
   CommandEmpty,
@@ -21,24 +22,15 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '#/components/ui/popover'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '#/components/ui/select'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import {
   NEAR_ME_LABEL,
-  RADIUS_OPTIONS,
   cityFilterLabel,
   cityFilterRoute,
-  effectiveRadiusKm,
   explicitRadiusKm,
   geoClearPatch,
   geoFilterPatch,
-  hasGeoCoords,
   toEventFilters,
 } from '#/lib/events/filter'
 import {
@@ -174,11 +166,6 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const label = cityFilterLabel(search)
   const nearMe = label === NEAR_ME_LABEL
   const Icon = locating ? LoaderCircleIcon : GlobeIcon
-  const geoActive = hasGeoCoords(search)
-
-  // The display value goes through effectiveRadiusKm so a missing or
-  // nonsensical ?radius= labels the circle actually searched.
-  const radiusKm = effectiveRadiusKm(search)
 
   return (
     // Its own tight row: the header lays its children out at lg:gap-12, and
@@ -283,48 +270,18 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
       </Popover>
       {/* The radius beside the location it sizes (VEN-1047 follow-up) — here
         because the two are one selection: this writes the store the location
-        pick writes, so a return visit restores both together. Only while
-        coordinates are in force; a bare city label or no location at all
-        gives a radius nothing to size. */}
-      {geoActive ? (
-        <Select
-          // Controlled by the *explicit* radius, empty when only the default
-          // is in force: Radix fires onValueChange only when the value
-          // differs, so controlling with effectiveRadiusKm made "pick the
-          // default on purpose" a silent no-op — the one choice that must be
-          // written so it survives the default later changing. Empty also
-          // keeps the item checkmarks honest: nothing is ticked until the
-          // viewer has actually chosen. The trigger renders its own label, so
-          // the displayed radius is still the effective one either way.
-          value={String(explicitRadiusKm(search) ?? '')}
-          onValueChange={(radius) => {
-            const km = Number(radius)
-            // Persisted first, applied second — same order as a city pick, so
-            // the navigation can't outrun the write. The URL's coordinates go
-            // along: a radius sized for a shared link's location must not be
-            // grafted onto whatever different city the store holds.
-            saveLocationRadius(km, { lat: search.lat, lng: search.lng })
-            apply({ radius: km })
-          }}
-        >
-          <SelectTrigger
-            aria-label={`Search radius: ${radiusKm} km`}
-            size="sm"
-            // Restyled to sit in the header row like the location trigger
-            // beside it: borderless, the row's own type size, no field chrome.
-            className="h-auto gap-1 rounded-lg border-none bg-transparent p-1 text-sm font-medium shadow-none dark:bg-transparent dark:hover:bg-transparent"
-          >
-            {radiusKm} km
-          </SelectTrigger>
-          <SelectContent align="end">
-            {RADIUS_OPTIONS.map((r) => (
-              <SelectItem key={r} value={String(r)}>
-                Within {r} km
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
+        pick writes, so a return visit restores both together. */}
+      <RadiusSelect
+        search={search}
+        onChange={(km) => {
+          // Persisted first, applied second — same order as a city pick, so
+          // the navigation can't outrun the write. The URL's coordinates go
+          // along: a radius sized for a shared link's location must not be
+          // grafted onto whatever different city the store holds.
+          saveLocationRadius(km, { lat: search.lat, lng: search.lng })
+          apply({ radius: km })
+        }}
+      />
     </div>
   )
 }

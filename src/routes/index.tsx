@@ -271,9 +271,7 @@ function SignedInColumns({
   if (signedOut) {
     feedColumn = <PublicFeedColumn timeZone={timeZone} />
   } else if (feed && !stale) {
-    feedColumn = (
-      <YourFeed payload={feed} search={search} />
-    )
+    feedColumn = <YourFeed payload={feed} search={search} />
   }
   return (
     <div className="flex flex-col gap-8">

@@ -587,8 +587,9 @@ describe('the heading line’s place', () => {
   })
 
   // The fallback: the sidecar's venue name, which is what the line used to
-  // show unconditionally. Unlinked where the record locates nothing — the
-  // name came off the publisher, not off this record's `locations[]`.
+  // show unconditionally. Unlinked, and only where the record shows no
+  // address at all — the name came off the publisher, not off this record's
+  // `locations[]`.
   it('falls back to the publisher’s venue, with no map', () => {
     expect(headingPlace(addressLines([]), 'FRIM')).toEqual({
       name: 'FRIM',
@@ -596,13 +597,13 @@ describe('the heading line’s place', () => {
     })
   })
 
-  // Not even when the record has exactly one unnamed address to lend one.
-  // The fallback is the *publisher's* venue — the site that listed the
-  // event, a promoter as often as a building — so linking it to a street
-  // the record names would claim it is that address, and would put the
-  // organiser back on the heading line as a location, which is the whole
-  // thing this issue removes.
-  it('never links the fallback, even to a record’s one unnamed place', () => {
+  // The gate on the fallback, and the whole point of the issue. A record
+  // that locates its event by address alone has a place — it just has no
+  // name for it — so there is nothing here for the publisher's venue to
+  // stand in for. Printing "FRIM" beside the time while the block below
+  // printed "Rungestrasse 20, Berlin" is the organiser-as-location reading
+  // VEN-1055 removes, stated by the page against itself.
+  it('stands aside where the record locates the event but names no place', () => {
     for (const locations of [
       [{ street: 'Rungestrasse 20', locality: 'Berlin' }],
       [
@@ -610,11 +611,22 @@ describe('the heading line’s place', () => {
         { street: 'Torkel Knutssonsgatan 2', locality: 'Stockholm' },
       ],
     ]) {
-      expect(headingPlace(addressLines(locations), 'FRIM')).toEqual({
-        name: 'FRIM',
-        map: null,
-      })
+      // The fixture has to actually produce lines, or this passes on the
+      // empty-record path instead of the one it is about.
+      expect(addressLines(locations).length).toBeGreaterThan(0)
+      expect(headingPlace(addressLines(locations), 'FRIM')).toBeNull()
     }
+  })
+
+  // The fallback is the *publisher's* venue — the site that listed the
+  // event, a promoter as often as a building — so a coordinate this record
+  // carries is not its coordinate. addressLines lends a loose pair to a sole
+  // address line; there is no line here to lend it to, and pinning the
+  // organiser to it would put them back on the heading as a location.
+  it('never links the fallback, not even to a record’s loose coordinate', () => {
+    const lines = addressLines([{ latitude: '59.3157', longitude: '18.0598' }])
+    expect(lines).toEqual([])
+    expect(headingPlace(lines, 'FRIM')).toEqual({ name: 'FRIM', map: null })
   })
 
   // Record order, not map-first: the block below leads with the place the

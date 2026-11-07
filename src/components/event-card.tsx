@@ -213,12 +213,12 @@ export const EventCard = memo(function EventCard({
         // veiling the text on it — it sits behind the content, where the
         // page's layer sits over everything — so every unit of it costs
         // --muted-foreground on --card and buys no grain the page has not
-        // already laid down. 10 rather than 15 is most of that pair's AA
+        // already laid down. 6 rather than 15 is most of that pair’s AA
         // margin back for a second pass nobody can pick out; the number that
         // governs it is the veiled-contrast test in theme.test.ts.
         <div
           aria-hidden
-          className="riso-grain absolute inset-0 -z-10 opacity-10"
+          className="riso-grain absolute inset-0 -z-10 opacity-6"
         />
       )}
 

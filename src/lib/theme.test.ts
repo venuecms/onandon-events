@@ -437,12 +437,17 @@ describe('the riso grain', () => {
     //
     // This is the test that makes the grain's opacity an accessibility
     // decision rather than a visual one: turn body::before up far enough and
-    // this fails, where the veil ceiling in the test above does not trip
-    // until about 0.42 — so this is by far the binding constraint, and the
-    // shipped 0.22 is close enough under it that the panel layers were
-    // trimmed to 0.10 to keep a margin. The pair that binds is light
-    // --muted-foreground on --card: 4.57 here against the 4.5 floor, 4.77 at
-    // the median stroke, and 4.26 in the single worst 3px window on the tile.
+    // this fails, between 0.30 and 0.32, where the veil ceiling in the test
+    // above does not trip until about 0.42 — so this is the binding
+    // constraint. The pair that binds is light --muted-foreground on --card:
+    // 4.60 here against the 4.5 floor, 4.81 at the median stroke, and 4.18
+    // in the single worst 3px window at the worst alignment.
+    //
+    // The panel layers were cut to 0.06 to get that. They veil the surface
+    // without veiling the text, so they were spending this pair's margin on
+    // a second pass the page has mostly already laid down: at 0.10 the
+    // figure here was 4.51, which is a hundredth clear of the floor and not
+    // a margin at all.
     //
     // Measured over a stroke and not over the page, which matters now that
     // the tile is a binary dither rather than a near-uniform wash (VEN-1043).
@@ -477,15 +482,35 @@ describe('the riso grain', () => {
     // them and not all — they are alternatives, one per kind of panel, not a
     // stack.
     const tilePixels = grainTile(grainMask())
-    const pageField = grainStrokeField(tilePixels, [PAGE], 3)
-    const panelField = grainStrokeField(
-      tilePixels,
-      [PAGE, Math.max(...PANEL_GRAIN)],
-      3,
+    const page = { opacity: PAGE, offset: [0, 0] as [number, number] }
+    const pageField = grainStrokeField(tilePixels, [page], 3)
+
+    // The panel's layer against the page's at a spread of relative
+    // alignments, worst one wins. The page's layer is fixed to the viewport
+    // and a panel's is anchored to the panel, so the offset between them is
+    // whatever the layout produces and every one of these is reachable. Near
+    // register is the bad case — the two speckles correlate and the darkest
+    // windows get darker — which is why (0,0), (1,0) and (2,2) are in here
+    // and not just a scatter of coprime-looking numbers.
+    const panelFields = (
+      [
+        [0, 0],
+        [1, 0],
+        [2, 2],
+        [19, 41],
+        [61, 37],
+        [131, 59],
+      ] as [number, number][]
+    ).map((offset) =>
+      grainStrokeField(
+        tilePixels,
+        [page, { opacity: Math.max(...PANEL_GRAIN), offset }],
+        3,
+      ),
     )
 
     /** The 5th percentile of a pair's contrast over every stroke position. */
-    const rendered = (
+    const atAlignment = (
       ink: string,
       text: string,
       surface: string,
@@ -502,6 +527,15 @@ describe('the riso grain', () => {
       return ratios[Math.floor(0.05 * (ratios.length - 1))]
     }
 
+    /** The same, at whichever alignment of the two layers reads worst. */
+    const rendered = (
+      ink: string,
+      text: string,
+      surface: string,
+      fields: Float64Array[],
+    ): number =>
+      Math.min(...fields.map((f) => atAlignment(ink, text, surface, f)))
+
     // The colour the veil is actually printed in, which since VEN-1043 is
     // --ink-default and not whatever the viewer picked. That makes this the
     // worst case rather than an approximation of it: a chosen ink is held to
@@ -510,13 +544,15 @@ describe('the riso grain', () => {
     for (const mode of ['light', 'dark'] as const) {
       const ink = cssToken('ink-default', mode)
       for (const surface of ['background', 'card', 'muted', 'popover']) {
-        const field = surface === 'background' ? pageField : panelField
+        // --background is the page itself: one layer on each side, so there
+        // is no second alignment to sweep.
+        const fields = surface === 'background' ? [pageField] : panelFields
         expect(
           rendered(
             ink,
             cssToken('muted-foreground', mode),
             cssToken(surface, mode),
-            field,
+            fields,
           ),
           `${mode} muted-foreground on --${surface}, as rendered`,
         ).toBeGreaterThanOrEqual(4.5)
@@ -525,7 +561,7 @@ describe('the riso grain', () => {
             ink,
             cssToken('foreground', mode),
             cssToken(surface, mode),
-            field,
+            fields,
           ),
           `${mode} foreground on --${surface}, as rendered`,
         ).toBeGreaterThanOrEqual(4.5)

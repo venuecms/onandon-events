@@ -160,11 +160,11 @@
      0.02 of margin over AA, which an opacity nudge would have spent with the
      suite still green.
 
-     At 67%, measured as rendered since VEN-1043 retuned the tile: 4.57:1 on
-     --card at the 5th percentile of stroke positions, 4.77:1 at the median,
-     and 4.26:1 in the single worst 3px window on the tile. The same
-     percentage serves dark mode (5.53:1 on the card at p05) — one number for
-     both, since a mix toward a dark paper darkens by itself.
+     At 67%, measured as rendered since VEN-1043 retuned the tile: 4.60:1 on
+     --card at the 5th percentile of stroke positions, 4.81:1 at the median,
+     and 4.18:1 in the single worst 3px window. The same percentage serves
+     dark mode (5.59:1 on the card at p05) — one number for both, since a mix
+     toward a dark paper darkens by itself.
 
      theme.test.ts asserts the composited figure at p05, not the token pair,
      and that assertion is what pins body::before's opacity. */
@@ -416,7 +416,7 @@
    * Worth knowing before editing this: the ink below is a sheet of solid
    * --ink-default, and only the mask makes it a speckle. If the mask ever
    * goes away this does not fade — it paints the whole viewport under 22%
-   * ink at z-index 2147483647, and every card under 10-22%. The
+   * ink at z-index 2147483647, and every card under 6-22%. The
    * `background-image` form it replaces could only fail to nothing.
    *
    * There is deliberately no `@supports (mask-image: …)` guard, because it
@@ -492,12 +492,12 @@ body {
    is the tightest pair in the theme — a card prints this layer *and* its own,
    so the card is veiled twice where the text on it is veiled once. Measured
    by raising this against the assertions in theme.test.ts, the veiled-AA
-   check trips between 0.24 and 0.26 and the veil ceiling not until about
-   0.42, so AA is the binding one by a wide margin and this sits just under
-   it. That is also why the panel layers in event-card.tsx and
-   activity-feed.tsx came down to 0.10: they spend that pair's margin without
-   adding grain this layer has not already laid down. Anything that wants
-   more speckle belongs in this number, and there is not much room in it. */
+   check trips between 0.30 and 0.32 and the veil ceiling not until about
+   0.42, so AA is the binding one. That is also why the panel layers in
+   event-card.tsx and activity-feed.tsx came down to 0.06: they spend that
+   pair's margin without adding grain this layer has not already laid down,
+   and at 0.10 they left it a hundredth clear of AA. Anything that wants more
+   speckle belongs in this number. */
 body::before {
   content: '';
   position: fixed;

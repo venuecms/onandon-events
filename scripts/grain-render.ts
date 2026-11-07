@@ -91,6 +91,13 @@ export function grainTile(svg: string): GrainTile {
   }
 }
 
+/** One layer of grain: how opaque it is, and where it reads the tile from. */
+export type GrainLayerPlacement = {
+  opacity: number
+  /** The layer's `[x, y]` offset into the tile, in tile pixels. */
+  offset: [number, number]
+}
+
 /**
  * The veil at every position on the tile, averaged over a `stroke`-wide
  * window, with one entry in `opacities` per layer of grain stacked there.
@@ -110,12 +117,16 @@ export function grainTile(svg: string): GrainTile {
  * The stacking is per pixel and *then* averaged, which is the order that
  * matters once there is more than one layer. Compositing two layers' p95s
  * would be a worst case neither of them meets at the same place, and comes
- * out around a fifth of a contrast point pessimistic here. Each layer reads
- * the same tile at a different offset, because that is what it is on the
- * page: one layer is fixed to the viewport and the other to a panel, so they
- * land on unrelated parts of the same repeat. The offsets are fixed rather
- * than random so the measurement is reproducible, and layer 0 is unshifted
- * so the page layer lines up across calls.
+ * out around a fifth of a contrast point pessimistic here.
+ *
+ * Each layer carries its own offset into the tile, and the caller supplies
+ * them because the answer moves with them: the page's layer is fixed to the
+ * viewport and a panel's is anchored to the panel, so their relative
+ * alignment is whatever the layout happens to produce. Near register the two
+ * speckles correlate and the worst windows get darker — enough to move the
+ * veiled-AA figure by about 0.06 of contrast — so an arbitrary fixed pair
+ * would be reporting one reachable alignment out of many. theme.test.ts
+ * sweeps them and takes the worst.
  *
  * Wraps at both edges, because the tile repeats. `stroke` is in tile pixels,
  * which are CSS pixels while mask-size matches the tile's own dimensions —
@@ -123,7 +134,7 @@ export function grainTile(svg: string): GrainTile {
  */
 export function grainStrokeField(
   { pixels, width, height }: GrainTile,
-  opacities: number[],
+  layers: GrainLayerPlacement[],
   stroke: number,
 ): Float64Array {
   const alpha = (x: number, y: number): number =>
@@ -138,9 +149,9 @@ export function grainStrokeField(
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       let clear = 1
-      opacities.forEach((opacity, layer) => {
-        clear *= 1 - alpha(x + layer * 61, y + layer * 37) * opacity
-      })
+      for (const { opacity, offset } of layers) {
+        clear *= 1 - alpha(x + offset[0], y + offset[1]) * opacity
+      }
       stacked[y * width + x] = 1 - clear
     }
   }

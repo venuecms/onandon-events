@@ -163,12 +163,12 @@ describe('no user text can push the page wider than the viewport', () => {
       ['routes/events.$did.$rkey.tsx', 'event.name'],
       ['routes/venues.$did.tsx', 'title'],
       ['routes/venues.$did.tsx', 'profile.handle'],
-      // The publisher line: the venue the sidecar names (VEN-1027), the
-      // account credit under it — which falls back through handle to the bare
-      // DID — and the location name the unlinkable-DID branch shows instead.
-      ['routes/events.$did.$rkey.tsx', 'venue.name'],
-      ['routes/events.$did.$rkey.tsx', 'accountLine'],
-      ['routes/events.$did.$rkey.tsx', 'locationName'],
+      // The heading's place (the sidecar's venue or the location's own
+      // name), the "Event listed by" credit — which falls back through
+      // handle to the bare DID — and the bottom column's account title.
+      ['routes/events.$did.$rkey.tsx', 'headingPlace'],
+      ['routes/events.$did.$rkey.tsx', 'venue.account'],
+      ['routes/events.$did.$rkey.tsx', 'name'],
       // The address lines straight out of the record — which became links
       // into a map program in VEN-1005, except where the entry is not an
       // address at all and stays the paragraph it was.

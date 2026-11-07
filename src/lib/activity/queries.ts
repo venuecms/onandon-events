@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { fetchActivity } from './functions'
+import { fetchAccountActivity, fetchActivity } from './functions'
 import type { ActivityPayload } from './types'
 
 // The standalone Activity tab's payload (/activity, the mobile bottom nav).
@@ -74,6 +74,30 @@ export function activityQuery(viewerDid: string | null) {
     // would re-pay this forever and never agree. Their staleTime of 0 already
     // re-reads on the next mount, which is what the degraded panel's "refresh
     // to try again" asks for, and the page stays readable in the meantime.
+    refetchOnWindowFocus: false,
+  })
+}
+
+// The event page's account-scoped column (VEN-1037). The payload is the
+// same for every viewer — fetchAccountActivity scopes by publisher, not by
+// the viewer's graph — but the entry is still keyed by viewer, because the
+// payload carries the viewer's save stars and signed-in-ness, and an entry
+// that outlived a logout would render the next person the previous one's
+// stars. worthKeeping applies unchanged: a degraded payload and one that
+// disagrees about who is looking are both answers the page has already
+// called wrong.
+export function accountActivityQuery(did: string, viewerDid: string | null) {
+  return queryOptions({
+    queryKey: [
+      ...ACTIVITY_QUERY_PREFIX,
+      'account',
+      did,
+      viewerDid ?? '',
+    ] as const,
+    queryFn: () => fetchAccountActivity({ data: { did } }),
+    staleTime: (query) =>
+      worthKeeping(query.state.data, viewerDid) ? ACTIVITY_STALE_TIME : 0,
+    // Same reasoning as activityQuery's: a refocus is not a new visit.
     refetchOnWindowFocus: false,
   })
 }

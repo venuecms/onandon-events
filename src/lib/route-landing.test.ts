@@ -49,6 +49,26 @@ function component(source: string, name: string): string {
   return body
 }
 
+// The exported variant, for the modules the shared activity-column
+// machinery moved into (VEN-1037): same slicing, anchored on
+// `export function` instead.
+function exported(source: string, name: string): string {
+  // `[(<]`, not `(`: the shared hook is generic, so its parameter list
+  // opens with a type parameter bracket.
+  const start = source.search(new RegExp(`\\nexport function ${name}[(<]`))
+  expect(start, `no exported function ${name} in the module`).toBeGreaterThan(
+    -1,
+  )
+  const next = TOP_LEVEL.exec(source.slice(start + 1))
+  const lines = source
+    .slice(start, next ? start + 1 + next.index : undefined)
+    .split('\n')
+  while (lines.length > 1 && !isCode(lines[lines.length - 1])) lines.pop()
+  const body = lines.join('\n')
+  expect(body.length).toBeGreaterThan(name.length + 20)
+  return body
+}
+
 function isCode(line: string): boolean {
   const trimmed = line.trimStart()
   return (
@@ -237,21 +257,31 @@ describe('the landing page', () => {
         'PublicActivityColumn',
       )
       expect(column).toContain('activityQuery(null)')
+      // The gates moved into the shared hook with the event page's account
+      // column (VEN-1037); asserted there, so both consumers keep them.
+      expect(column).toContain('useActivityColumn(')
+      const hook = exported(
+        read('lib', 'activity', 'use-activity-column.ts'),
+        'useActivityColumn',
+      )
       // Gated, not merely deferred: an ungated client fetch would re-pay the
       // SSR waste on a phone, where CSS never paints the column.
-      expect(column).toContain('shouldFetchActivityColumn(')
-      expect(column).toContain('enabled: wanted')
+      expect(hook).toContain('shouldFetchActivityColumn(')
+      expect(hook).toContain('enabled: wanted')
       // Where the breakpoint can't be observed, assume it matches: the gate
       // treats a null viewport as "not yet", so a column CSS is painting
       // would otherwise sit empty for the whole visit.
-      expect(column).toContain('useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)')
+      expect(hook).toContain('useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)')
       // Latched, so the gate arms at most once on the viewport: `enabled`
       // going false→true refetches a stale entry, a degraded payload is stale
       // on arrival, and dragging a window across the breakpoint flips it on
       // every crossing — which would re-pay the heaviest read in the app,
       // uncapped.
-      expect(column).toContain('useOnceOnScreen(onScreen)')
-      const latch = component(read('routes', 'index.tsx'), 'useOnceOnScreen')
+      expect(hook).toContain('useOnceOnScreen(onScreen)')
+      const latch = exported(
+        read('lib', 'use-once-on-screen.ts'),
+        'useOnceOnScreen',
+      )
       expect(latch).toContain('everOnScreen')
       // Null still has to survive it, or the gate reads "not yet" as "no".
       expect(latch).toContain('onScreen === null ? null :')
@@ -261,7 +291,10 @@ describe('the landing page', () => {
       // A live region inserted together with its own content announces
       // nothing, and everything inside the aside is mounted or unmounted by
       // the states it would be reporting on — so it has to sit above them.
-      const aside = component(read('routes', 'index.tsx'), 'ActivityAside')
+      const aside = exported(
+        read('components', 'activity-column.tsx'),
+        'ActivityAside',
+      )
       const region = aside.slice(aside.indexOf('role="status"'))
       expect(region).toContain('aria-live="polite"')
       expect(region).toContain('className="sr-only"')
@@ -269,26 +302,27 @@ describe('the landing page', () => {
       // announces nothing, so "Loading activity…" → '' would leave a reader
       // never told how it went. activityColumnStatus owns the wording.
       expect(region).toContain('{status}')
-      // Supplied by the self-fetching column only. The signed-in one arrives
-      // with its payload already awaited, so there is no wait to report, and
-      // announcing the item count on every landing-page load would be noise.
-      const column = component(
-        read('routes', 'index.tsx'),
-        'PublicActivityColumn',
-      )
+      // Supplied by the self-fetching columns only, through the shared hook.
+      // The signed-in one arrives with its payload already awaited, so there
+      // is no wait to report, and announcing the item count on every
+      // landing-page load would be noise.
       expect(
         component(read('routes', 'index.tsx'), 'ActivityColumn'),
       ).not.toContain('status=')
-      // Off the resolved payload, not the raw `data`: the degrade this column
+      // Off the resolved payload, not the raw `data`: the degrade the hook
       // builds for a failed round trip is the only place that failure *is* a
       // payload, so announcing from `data` would go "Loading activity…" → ''
       // — which announces nothing — while the visible panel swapped silently.
-      expect(column).toContain(
-        "status={waited ? activityColumnStatus(closed, pending, payload) : ''}",
+      const hook = exported(
+        read('lib', 'activity', 'use-activity-column.ts'),
+        'useActivityColumn',
+      )
+      expect(hook).toContain(
+        "const status = waited ? activityColumnStatus(closed, pending, payload) : ''",
       )
       // And only after a wait, so a return visit inside the 30s staleTime
       // paints from cache without narrating an item count nobody waited for.
-      expect(column).toContain('const waited = useEverTrue(pending)')
+      expect(hook).toContain('const waited = useEverTrue(pending)')
       // Above the swapping content, not inside it.
       expect(aside.indexOf('role="status"')).toBeLessThan(
         aside.indexOf('{content}'),
@@ -299,38 +333,43 @@ describe('the landing page', () => {
       // Signed in a rejected round trip rejects the loader and ForYouError
       // owns it. Here there is no loader to reject, and refetchOnWindowFocus
       // is off — so without this the column is silently blank for the visit.
-      const column = component(
-        read('routes', 'index.tsx'),
-        'PublicActivityColumn',
+      const hook = exported(
+        read('lib', 'activity', 'use-activity-column.ts'),
+        'useActivityColumn',
       )
-      expect(column).toContain('degradedActivity(')
+      expect(hook).toContain('degradedActivity(')
       // Only with nothing to show: query-core keeps the last data through an
       // error and still reports status 'error', so on isError alone a failed
       // *background* re-read would replace a column the viewer is reading.
-      expect(column).toContain('settledEmpty && isError')
+      expect(hook).toContain('settledEmpty && isError')
       // 'idle' rather than !isFetching, which is false for a read query-core
       // has parked at 'paused' — offline, or a retry whose backoff elapsed
       // unfocused — where something is still owed.
-      expect(column).toMatch(
-        /const settledEmpty =[\s\S]*?fetchStatus === 'idle'/,
-      )
+      expect(hook).toMatch(/const settledEmpty =[\s\S]*?fetchStatus === 'idle'/)
     })
 
     it('keeps the column answering while it waits on its own read', () => {
       // "Show activity" used to be instant off the primed payload and is now
       // the heaviest read in the app, so the button must not vanish into a
       // blank aside with no way back.
-      const source = read('routes', 'index.tsx')
       // "Meant to have a payload, hasn't got one, hasn't finished trying" —
       // not `isFetching`, which is false for a read query-core has parked at
       // 'paused', and would fall straight through to painting nothing at all.
-      expect(component(source, 'PublicActivityColumn')).toContain(
+      expect(
+        exported(
+          read('lib', 'activity', 'use-activity-column.ts'),
+          'useActivityColumn',
+        ),
+      ).toContain(
         'const pending = wanted && data === undefined && !settledEmpty',
       )
       // Rendered by ActivityFeed, not re-built in the column: the header and
       // its ✕ have to be the same markup in every state or the reveal
       // reflows.
-      const aside = component(source, 'ActivityAside')
+      const aside = exported(
+        read('components', 'activity-column.tsx'),
+        'ActivityAside',
+      )
       expect(aside).toContain('pending={payload === undefined}')
       expect(aside).not.toContain('<h2')
       expect(read('components', 'activity-feed.tsx')).toContain(

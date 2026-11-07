@@ -153,15 +153,21 @@
      done, and would have been under AA everywhere the text actually lives.
 
      67%, and the number is set by the grain rather than by the bare pair.
-     body::before lays ~3% ink over the text *and* the panel under it, which
-     costs this pair more than it costs the paper: at 65% it reads a healthy
-     4.64:1 measured on the tokens and 4.52:1 as actually rendered, so the
-     real margin over AA was 0.02 and an opacity nudge would have spent it
-     with the suite still green. 67% reads 4.87:1 through the veil. The same
-     percentage serves dark mode (6.2:1 veiled on the card) — one number for
+     The grain lays ink over the text *and* the panel under it, which costs
+     this pair more than it costs the paper, and on a panel it lands twice:
+     body::before over everything, and the panel's own pass over the fill
+     alone. At 65% this was already the tightest pair in the theme with about
+     0.02 of margin over AA, which an opacity nudge would have spent with the
+     suite still green.
+
+     At 67%, measured as rendered since VEN-1043 retuned the tile: 4.57:1 on
+     --card at the 5th percentile of stroke positions, 4.77:1 at the median,
+     and 4.26:1 in the single worst 3px window on the tile. The same
+     percentage serves dark mode (5.53:1 on the card at p05) — one number for
      both, since a mix toward a dark paper darkens by itself.
 
-     theme.test.ts asserts the composited figure, not the token pair. */
+     theme.test.ts asserts the composited figure at p05, not the token pair,
+     and that assertion is what pins body::before's opacity. */
   --muted-foreground: color-mix(in srgb, var(--foreground) 67%, var(--paper));
   /* The verified tick beside a venue name (VEN-1032) — the one blue in an
      otherwise inkless theme, and the only token here that is not the colour

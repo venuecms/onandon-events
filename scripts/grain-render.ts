@@ -92,16 +92,20 @@ export function grainTile(svg: string): GrainTile {
 }
 
 /**
- * The heaviest veil a stroke of text of a given width actually sits under,
- * with one entry in `opacities` per layer of grain printed over it.
+ * The veil at every position on the tile, averaged over a `stroke`-wide
+ * window, with one entry in `opacities` per layer of grain stacked there.
+ *
+ * A field and not a single number, because the caller needs two of these at
+ * the *same* positions: text and the surface under it see the same page
+ * grain, so a worst case assembled from each one's own quantile is a pairing
+ * that never occurs. Index i of two fields is one place on the page.
  *
  * Mean alpha is the right measure for how far the grain dims a whole page and
  * the wrong one for whether a letter stays legible under it. Since VEN-1043
  * the tile is a binary dither — 75% bare paper, 5% solid ink — so the mean is
  * a number almost no pixel carries, and a per-pixel worst case is 100% ink,
  * which no reader perceives either. What a glyph is read by is the luminance
- * averaged over its stroke, so that is what this measures: the `stroke`-wide
- * window average of the stacked veil, at the given quantile.
+ * averaged over its stroke, so that is the window.
  *
  * The stacking is per pixel and *then* averaged, which is the order that
  * matters once there is more than one layer. Compositing two layers' p95s
@@ -110,18 +114,18 @@ export function grainTile(svg: string): GrainTile {
  * the same tile at a different offset, because that is what it is on the
  * page: one layer is fixed to the viewport and the other to a panel, so they
  * land on unrelated parts of the same repeat. The offsets are fixed rather
- * than random so the measurement is reproducible.
+ * than random so the measurement is reproducible, and layer 0 is unshifted
+ * so the page layer lines up across calls.
  *
  * Wraps at both edges, because the tile repeats. `stroke` is in tile pixels,
  * which are CSS pixels while mask-size matches the tile's own dimensions —
  * which theme.test.ts asserts.
  */
-export function grainStrokeVeil(
+export function grainStrokeField(
   { pixels, width, height }: GrainTile,
   opacities: number[],
   stroke: number,
-  quantile: number,
-): number {
+): Float64Array {
   const alpha = (x: number, y: number): number =>
     pixels[
       (((y % height) + height) % height) * width * 4 +
@@ -153,8 +157,7 @@ export function grainStrokeVeil(
       windows[y * width + x] = total / (stroke * stroke)
     }
   }
-  windows.sort()
-  return windows[Math.floor(quantile * (windows.length - 1))]
+  return windows
 }
 
 /**

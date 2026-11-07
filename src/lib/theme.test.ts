@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   grainAmplitude,
   grainNeighbourCorrelation,
-  grainStrokeVeil,
+  grainStrokeField,
   grainTile,
 } from '../../scripts/grain-render.ts'
 import { TAG_CHIP_CLASSES, VENUE_ACCENT_CLASSES } from '#/lib/display'
@@ -179,17 +179,41 @@ type GrainLayer = { classes: string; opacity: number; overPhoto: boolean }
  * nothing would be red. Matching `className="…"` and `className={cn(…)}`
  * both, since the cover pass is written in the second form.
  */
-const GRAIN_LAYERS: GrainLayer[] = readdirSync(resolve(__dirname, '..'), {
+/** Every non-test component source in the app, comments stripped. */
+const COMPONENT_SOURCES: string[] = readdirSync(resolve(__dirname, '..'), {
   recursive: true,
   encoding: 'utf8',
 })
   .filter((entry) => entry.endsWith('.tsx') && !entry.endsWith('.test.tsx'))
-  .flatMap((entry) => {
-    const source = readFileSync(resolve(__dirname, '..', entry), 'utf8')
-    return [
-      ...source.matchAll(/className=(?:"([^"]*)"|\{cn\(([\s\S]*?)\)\})/g),
-    ].map((match) => match[1] ?? match[2])
-  })
+  .map((entry) =>
+    readFileSync(resolve(__dirname, '..', entry), 'utf8')
+      // Comments go first so the count below cannot be fooled by prose. The
+      // notes on these layers name the utility, several times each. Line
+      // comments only when they start a line, so a `https://` in a string
+      // does not take the rest of it with them.
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, ''),
+  )
+
+/**
+ * The two shapes a className is written in here, one capture group each.
+ *
+ * Two patterns rather than one alternation, because an alternation leaves
+ * whichever group did not match undefined while TypeScript types every group
+ * as a string — so the `??` that picks between them is a lie the compiler
+ * cannot see and the linter rejects. A pattern with a single group is
+ * honestly typed.
+ */
+const CLASS_ATTRIBUTE = [
+  /className="([^"]*)"/g,
+  /className=\{cn\(([\s\S]*?)\)\}/g,
+]
+
+const GRAIN_LAYERS: GrainLayer[] = COMPONENT_SOURCES.flatMap((source) =>
+  CLASS_ATTRIBUTE.flatMap((pattern) =>
+    [...source.matchAll(pattern)].map((match) => match[1]),
+  ),
+)
   .filter((classes) => /\briso-grain\b/.test(classes))
   .map((classes) => {
     const opacity = classes.match(/\bopacity-(\d+)\b/)?.[1]
@@ -223,16 +247,25 @@ describe('the riso grain', () => {
   const PAGE = ruleOpacity('body::before')
 
   it('accounts for every grain layer the app mounts', () => {
-    // GRAIN_LAYERS is built by matching source text, so it fails open: a
-    // refactor that writes a layer's classes in some third form would
-    // silently shorten it and quietly loosen the AA guard that consumes it,
-    // with nothing red. Pinned to what the app has today — three layers, one
-    // of them the cover pass — so adding a panel is a deliberate edit here
-    // rather than a silent gap.
-    expect(
-      GRAIN_LAYERS.map((l) => l.classes),
-      'riso-grain layers',
-    ).toHaveLength(3)
+    // GRAIN_LAYERS is built by matching `className=` in two shapes, so on its
+    // own it fails open: a layer written in some third form — a template
+    // literal, a class string hoisted into a .ts constant — is simply not
+    // seen, and the AA guard below then models a page that has more grain on
+    // it than the guard knows about. Counting the parsed list against itself
+    // cannot catch that, so the count comes from the raw source instead.
+    //
+    // Comments are stripped from COMPONENT_SOURCES before this, which is what
+    // makes a bare occurrence count mean something: every `riso-grain` left
+    // in the text is one in a class string.
+    const mentions = COMPONENT_SOURCES.reduce(
+      (total, source) => total + (source.match(/\briso-grain\b/g)?.length ?? 0),
+      0,
+    )
+    expect(GRAIN_LAYERS, 'riso-grain layers parsed').toHaveLength(mentions)
+
+    // And pinned to what the app has today, so adding a panel is a deliberate
+    // edit here rather than a silent widening of what the guard covers.
+    expect(mentions, 'riso-grain layers in src/').toBe(3)
     expect(GRAIN_LAYERS.filter((l) => l.overPhoto)).toHaveLength(1)
     expect(PANEL_GRAIN, 'panel riso-grain layers').toHaveLength(2)
     for (const opacity of PANEL_GRAIN) {
@@ -404,12 +437,12 @@ describe('the riso grain', () => {
     //
     // This is the test that makes the grain's opacity an accessibility
     // decision rather than a visual one: turn body::before up far enough and
-    // this fails. Measured by doing exactly that, it trips between 0.24 and
-    // 0.26, where the veil ceiling in the test above does not trip until
-    // about 0.42 — so this is by far the binding constraint, and the shipped
-    // 0.22 is close enough under it that the panel layers were trimmed to
-    // 0.10 to keep a margin. The pair that binds is light
-    // --muted-foreground on --card, at 4.62 against the 4.5 floor.
+    // this fails, where the veil ceiling in the test above does not trip
+    // until about 0.42 — so this is by far the binding constraint, and the
+    // shipped 0.22 is close enough under it that the panel layers were
+    // trimmed to 0.10 to keep a margin. The pair that binds is light
+    // --muted-foreground on --card: 4.57 here against the 4.5 floor, 4.77 at
+    // the median stroke, and 4.26 in the single worst 3px window on the tile.
     //
     // Measured over a stroke and not over the page, which matters now that
     // the tile is a binary dither rather than a near-uniform wash (VEN-1043).
@@ -417,60 +450,83 @@ describe('the riso grain', () => {
     // bare and 5% is solid ink — so compositing the mean models a veil that
     // is nowhere, and compositing the per-pixel maximum models one no reader
     // perceives, since a single speck inside a letter is not what the letter
-    // is read by. The 95th percentile of a 3px window is: a stroke of body
-    // text at this type size is about that wide, and 3px windows run from
-    // 0.12 at the median to 0.29 here against the tile's 0.13 mean, so this
-    // is roughly 0.12 of contrast stricter than the mean would report.
+    // is read by. A 3px window is about a stroke of body text at this size.
+    //
+    // And measured as a distribution of *ratios* rather than at some quantile
+    // of the veil, which is the only way to get the pairing right. More ink
+    // over dark text darkens the text and so *raises* its contrast against a
+    // lighter surface — so the heaviest veil is the text's best case and the
+    // surface's worst, and taking one quantile for both silently picks the
+    // favourable tail on one side. Worse, text and the surface under it are
+    // in the same place and see the same page grain, so a worst case built
+    // from each one's own quantile is a pairing that never occurs. Both come
+    // off the same position on the tile instead, and the assertion is on the
+    // 5th percentile of what that produces: 95% of stroke positions clear AA.
     //
     // A panel takes two passes and the page one. The coverless card and the
-    // activity panel each print their own `riso-grain` under their text, so
-    // text there reads through both that layer and body::before — which the
-    // page's opacity alone understates by about 0.19 of contrast.
+    // activity panel each print their own `riso-grain`, so a panel is veiled
+    // twice — but only on the surface: that layer sits at `-z-10`, behind the
+    // content, and never prints over a glyph, where body::before is fixed
+    // above every layer and prints over both. --background is the page
+    // itself and takes one pass on each side.
     //
     // The panel opacities are read off the components rather than restated
     // here, because the whole failure mode is the two drifting: they were
     // retuned in the same commit that retuned body::before, and a guard
-    // holding a copy of the old pair would not have noticed.
-    // The heaviest of the panel layers and not all of them: they are
-    // alternatives, one per kind of panel, not a stack.
+    // holding a copy of the old pair would not have noticed. The heaviest of
+    // them and not all — they are alternatives, one per kind of panel, not a
+    // stack.
     const tilePixels = grainTile(grainMask())
-    const page = grainStrokeVeil(tilePixels, [PAGE], 3, 0.95)
-    const panel = grainStrokeVeil(
+    const pageField = grainStrokeField(tilePixels, [PAGE], 3)
+    const panelField = grainStrokeField(
       tilePixels,
       [PAGE, Math.max(...PANEL_GRAIN)],
       3,
-      0.95,
     )
+
+    /** The 5th percentile of a pair's contrast over every stroke position. */
+    const rendered = (
+      ink: string,
+      text: string,
+      surface: string,
+      surfaceField: Float64Array,
+    ): number => {
+      const ratios = new Float64Array(pageField.length)
+      for (let i = 0; i < pageField.length; i++) {
+        ratios[i] = contrast(
+          composite(ink, pageField[i], text),
+          composite(ink, surfaceField[i], surface),
+        )
+      }
+      ratios.sort()
+      return ratios[Math.floor(0.05 * (ratios.length - 1))]
+    }
 
     // The colour the veil is actually printed in, which since VEN-1043 is
     // --ink-default and not whatever the viewer picked. That makes this the
     // worst case rather than an approximation of it: a chosen ink is held to
     // contrast with the paper (theme/theme.ts), so no ink a viewer can pick
     // lays down a heavier veil than the default one does.
-    const ink = (mode: 'light' | 'dark') => cssToken('ink-default', mode)
     for (const mode of ['light', 'dark'] as const) {
+      const ink = cssToken('ink-default', mode)
       for (const surface of ['background', 'card', 'muted', 'popover']) {
-        // The two layers do not reach the same things, and giving the text
-        // the heavier veil would report a ratio better than the rendered one:
-        // ink over dark text darkens the text, which *raises* contrast
-        // against a lighter surface. So the panel's own pass veils only the
-        // surface — it sits at `-z-10`, behind the content, and never prints
-        // over a glyph — while body::before veils both, being fixed above
-        // every layer on the page. --background is the page itself and takes
-        // one pass on each side.
-        const printedText = (token: string) =>
-          composite(ink(mode), page, cssToken(token, mode))
-        const printedSurface = composite(
-          ink(mode),
-          surface === 'background' ? page : panel,
-          cssToken(surface, mode),
-        )
+        const field = surface === 'background' ? pageField : panelField
         expect(
-          contrast(printedText('muted-foreground'), printedSurface),
+          rendered(
+            ink,
+            cssToken('muted-foreground', mode),
+            cssToken(surface, mode),
+            field,
+          ),
           `${mode} muted-foreground on --${surface}, as rendered`,
         ).toBeGreaterThanOrEqual(4.5)
         expect(
-          contrast(printedText('foreground'), printedSurface),
+          rendered(
+            ink,
+            cssToken('foreground', mode),
+            cssToken(surface, mode),
+            field,
+          ),
           `${mode} foreground on --${surface}, as rendered`,
         ).toBeGreaterThanOrEqual(4.5)
       }

@@ -309,19 +309,31 @@ describe('the riso grain', () => {
   // and the ceiling under it against a colour the grain never uses.
   const INK_RANGE = level(cssToken('paper')) - level(cssToken('ink-default'))
 
-  it('lays down a speckle anyone can actually see', () => {
-    // The assertion this file was missing. The grain shipped in VEN-1030 was
-    // in the stylesheet, compiled correctly into body::before, and invisible:
-    // a fractal-noise tile at a deviation of 0.119 behind an opacity of 0.25,
-    // which composites to 1.3 levels of movement out of 255. It read as a
-    // flat page, which is what the issue reported.
+  it('lays down the speckle the design prints, and no more', () => {
+    // The assertion this file was missing, now bounded on both sides,
+    // because the grain has been wrong in both directions.
     //
-    // 4 levels is the floor rather than a target — far enough above the 1.3
-    // that failed that no retune can drift back there by accident, and far
-    // enough below the 6.5 this sets that tuning the look does not fight the
-    // test.
+    // Too faint: the tile shipped in VEN-1030 was in the stylesheet,
+    // compiled correctly into body::before, and invisible — fractal noise at
+    // a deviation of 0.119 behind an opacity of 0.25, which composites to
+    // 1.3 levels of movement out of 255. It read as a flat page, which is
+    // what the issue reported.
+    //
+    // Too strong: VEN-1038's answer composited to 13.8 levels, and passed
+    // the one-sided floor that replaced it by a factor of three. Nothing
+    // here could tell that from a hit, because there was no number to miss.
+    //
+    // There is one now. The App View frame at node 282-4983 exports at 1:1,
+    // so its page background is a direct sample of the grain the design
+    // prints: measured over the 18k clean 16px patches in it, the deviation
+    // is 3.71 levels. That is the target, and this tile lands on it.
+    //
+    // 3 and 6 are the bounds rather than a tolerance — clear of the 1.3 that
+    // was reported as invisible, clear of the 13.8 that overshot, and loose
+    // enough either way that tuning the look does not fight the test.
     const spread = INK_RANGE * PAGE * tile.deviation
-    expect(spread, 'levels of grain on the paper').toBeGreaterThan(4)
+    expect(spread, 'levels of grain on the paper').toBeGreaterThan(3)
+    expect(spread, 'levels of grain on the paper').toBeLessThan(6)
   })
 
   it('spends its opacity on speckle rather than on dimming the paper', () => {
@@ -333,11 +345,21 @@ describe('the riso grain', () => {
     // opacity of 1.4.
     //
     // The tile here is fractal noise too; what keeps it out of that trap is
-    // the steep linear transfer clipping the cloud into specks, not the noise
-    // function. Deviation against mean is the thing that measures it, so that
-    // is what is asserted. The VEN-1030 tile sat at 0.119/0.500, or 0.24.
+    // the linear transfer pulling the cloud down until the clamp at zero
+    // starts to bite, not the noise function. Deviation against mean is the
+    // thing that measures it, so that is what is asserted. The VEN-1030 tile
+    // sat at 0.119/0.500, or 0.24.
+    //
+    // 0.5 and not higher, even though this tile reads 0.605, because the
+    // design is the ceiling here as much as the floor: the same frame that
+    // sets the deviation above puts the grain's own ratio at 0.606, and
+    // VEN-1038's clipped tile sat at 2.15 — a sparse spatter of hard specks,
+    // which is a different material from the one the design prints and not
+    // a better-tuned version of it. A floor this file can pass with 2.15 is
+    // the price of not asserting a shape the next retune has to argue with;
+    // what pins the shape instead is the assertion below.
     expect(tile.deviation / tile.mean, 'speckle against veil').toBeGreaterThan(
-      0.6,
+      0.5,
     )
     // And the veil it does leave stays a veil: a tenth of the ink at full
     // opacity, so the page's layer costs the paper single-digit levels.
@@ -382,39 +404,64 @@ describe('the riso grain', () => {
     )
   })
 
-  it('lays down discrete specks rather than inking every pixel', () => {
-    // VEN-1043's other half, and the one a mean/deviation pair cannot see:
-    // the tile VEN-1038 shipped put *some* ink on all but 18% of its pixels,
-    // so magnified it was a field of mid-greys with no speck anywhere in it.
-    // That is a dirty sheet of paper rather than a printed one, and it is why
-    // turning the opacity up only dimmed the page.
+  it('prints a continuous tooth rather than a dither of hard specks', () => {
+    // The shape of the noise, which a mean/deviation pair cannot see: two
+    // tiles can carry the same pair and print entirely different materials.
     //
-    // Measured as the share of the tile that is neither clear paper nor solid
-    // ink. The old tile sat at 0.82 here and passed every other assertion in
-    // this file.
+    // This assertion ran the other way round until VEN-1043 could open the
+    // Figma. VEN-1038 read the first tile's invisibility as a cloud that
+    // needed clipping into discrete grains, and clipped hard — slope 8 on
+    // the transfer, leaving 75% of the tile bare paper and 5% solid ink,
+    // with the rest only the edges of 1px dots. The test it wrote held the
+    // tile to *under* 25% partial pixels.
+    //
+    // The design does the opposite. On the page background of node
+    // 282-4983, ink lands on all but about 1.4% of the pixels, and the
+    // distribution of it is unimodal — a peak at 4 levels of ink tailing off
+    // to 23, with nothing like the bare-paper spike a dither leaves. It is a
+    // fine continuous tooth, not a spatter, and the first tile's mistake was
+    // being six times too weak at roughly the right shape.
+    //
+    // So the bound is inverted, and kept loose on the bare side: the clamp
+    // at zero that gives the composited grain its one-sided tail does leave
+    // some share of the tile bare, and that share is a tuning knob rather
+    // than a defect. 25% is where it stops being a tooth. The clipped tile
+    // measured 74% bare and 11% partial, so it fails both of these.
     const { pixels, width, height } = grainTile(grainMask())
     let partial = 0
+    let bare = 0
     for (let i = 0; i < width * height; i++) {
       const alpha = pixels[i * 4 + 3] / 255
-      if (alpha > 0.02 && alpha < 0.98) partial++
+      if (alpha <= 0.02) bare++
+      else if (alpha < 0.98) partial++
     }
     expect(
       partial / (width * height),
-      'pixels that are neither paper nor ink',
-    ).toBeLessThan(0.25)
+      'pixels carrying some ink but not solid ink',
+    ).toBeGreaterThan(0.75)
+    expect(bare / (width * height), 'pixels left as bare paper').toBeLessThan(
+      0.25,
+    )
   })
 
   it('keeps the specks the size of a speck', () => {
     // The assertion that pins `baseFrequency`, which every number above is
-    // blind to. Clipping a cloud into hard edges says nothing about how big
-    // the resulting shapes are: at baseFrequency 0.05 this same tile measures
-    // mean 0.13, deviation 0.27 and 21% partial pixels — passing all four
-    // assertions above — while printing 20px blotches across the page.
+    // blind to. An amplitude and a shape say nothing about how big the
+    // resulting marks are: at baseFrequency 0.05 this same tile measures the
+    // same mean, the same deviation and the same share of partial pixels —
+    // passing every assertion above — while printing 20px clouds across the
+    // page.
     //
-    // What separates them is whether a pixel predicts its neighbour. Grain at
-    // about one noise cell per pixel does not: the tile measures -0.04 here.
-    // The blotches do, at 0.96, and 0.4 is still 0.29. So the threshold is
-    // nowhere near either side of what it has to tell apart.
+    // What separates them is whether a pixel predicts its neighbour. This
+    // tile reads 0.158, and 20px clouds read 0.96.
+    //
+    // 0.25 is a looser threshold against that than it looks, and VEN-1043
+    // moved the tile toward it: the design's own grain is a weave rather
+    // than anything isotropic — 0.042 across and 0.217 down on node
+    // 282-4983 — and baseFrequency 0.55 splits that pair where the 0.9 this
+    // replaces sat at -0.10, finer than the design. So the headroom here is
+    // deliberately spent, and a tile that wanted more would be claiming the
+    // design is blotchier than it measures.
     expect(
       grainNeighbourCorrelation(grainTile(grainMask())),
       'how much one pixel of grain predicts the next',
@@ -452,39 +499,39 @@ describe('the riso grain', () => {
     // always below the one a token pair reports.
     //
     // This is the test that makes the grain's opacity an accessibility
-    // decision rather than a visual one: turn body::before up far enough and
-    // this fails, between 0.30 and 0.32, where the veil ceiling in the test
-    // above does not trip until about 0.42 — so this is the binding
-    // constraint. The pair that binds is light --muted-foreground on --card:
-    // 4.60 here against the 4.5 floor, 4.81 at the median stroke, and 4.18
-    // in the single worst 3px window at the worst alignment.
+    // decision rather than a visual one. The pair that binds is light
+    // --muted-foreground on --card: 4.59 here against the 4.5 floor, 4.69 at
+    // the median stroke, and 4.42 in the single worst 3px window at the
+    // worst alignment.
     //
-    // The panel layers were cut to 0.06 to get that. They veil the surface
-    // without veiling the text, so they were spending this pair's margin on
-    // a second pass the page has mostly already laid down: at 0.10 the
-    // figure here was 4.51, which is a hundredth clear of the floor and not
-    // a margin at all.
+    // Which layer is the binding one changed in VEN-1043. Holding the other
+    // where it ships, body::before fails this at 0.34 and the panel layers
+    // fail it at 0.24 — so the panels, at 0.18, are now the tight ones and
+    // the page's 0.22 has half as much again in hand. That is the opposite
+    // of the arrangement VEN-1038 left, where the panels had been cut to
+    // 0.06 to buy the page's layer room, and it is the retuned tile that
+    // paid for it: matching the design's deviation took the tile from 0.28
+    // to 0.076, a quarter of the speckle on the same veil, and the panels
+    // went up to 0.18 because the design puts 1.81x as much ink on a panel
+    // as on the page around it. Panels still cost this pair more per unit
+    // than the page does — they veil the surface without veiling the text
+    // on it — which is why they bind first at a smaller number.
     //
-    // Measured over a stroke and not over the page, which matters now that
-    // the tile is a binary dither rather than a near-uniform wash (VEN-1043).
-    // Its mean is a value almost no pixel of it carries — 75% of the tile is
-    // bare and 5% is solid ink — so compositing the mean models a veil that
-    // is nowhere, and compositing the per-pixel maximum models one no reader
-    // perceives, since a single speck inside a letter is not what the letter
-    // is read by. A 3px window is about a stroke of body text at this size.
+    // Measured over a stroke and not over the page, because the mean of a
+    // textured layer is not what a letter is read through: compositing the
+    // mean models a veil that is nowhere in particular, and compositing the
+    // per-pixel maximum models one no reader perceives, since a single dark
+    // pixel inside a letter is not what the letter is read by. A 3px window
+    // is about a stroke of body text at this size.
     //
     // 3px is the assumption worth knowing about, because the answer moves
     // with it and the window is body text's: at 2px this pair reads p05 4.50
-    // and at 1px 4.06, with 17.6% of positions under the floor. So what is
-    // asserted here covers the 14-16px text the pair is tuned for and not
-    // --text-meta at 10px, whose strokes are nearer a pixel. That is a real
-    // limit rather than a hidden one — but it is also not a bar a dithered
-    // texture can be held to per pixel: WCAG defines contrast on a colour
-    // pair, a 10px stroke is already drawn at partial coverage by
-    // antialiasing before any grain reaches it, and the tile this replaces
-    // measured 3.14 at 1px against this one's 3.64. Every number here is
-    // better than what shipped; none of them is a licence to raise the
-    // opacity until the 3px figure alone complains.
+    // and at 1px 4.36. So what is asserted here covers the 14-16px text the
+    // pair is tuned for and not --text-meta at 10px, whose strokes are
+    // nearer a pixel. That is a real limit rather than a hidden one, and a
+    // milder one than it was — the tile this replaces measured 3.14 at 1px
+    // against this one's 4.36 — but it is still not a licence to raise
+    // either opacity until the 3px figure alone complains.
     //
     // And measured as a distribution of *ratios* rather than at some quantile
     // of the veil, which is the only way to get the pairing right. More ink

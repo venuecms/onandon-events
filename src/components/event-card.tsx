@@ -184,10 +184,13 @@ export const EventCard = memo(function EventCard({
             onError={() => setCoverIndex((i) => i + 1)}
             className={COVER_PHOTO}
           />
-          {/* 22, down from 30 in VEN-1038 and 40 before that, tracking the
-              tile: `riso-grain` gained another 2.9x of speckle per unit of
-              opacity in VEN-1043, and body::before lays a second pass of the
-              same tile over every card. */}
+          {/* 22, matching body::before. A cover is a photograph, and the
+              design prints the same grain over its photographs as over the
+              paper — so this pass and the page's land roughly twice the page
+              grain on a cover, which is what the frames show. Unlike the
+              coverless panel below, nothing here is held down by AA: the
+              text over a cover sits on HEADER_INK and its own wash, not on
+              --muted-foreground. */}
           <div
             aria-hidden
             className={cn(COVER_PRINT, 'riso-grain opacity-22')}
@@ -208,18 +211,28 @@ export const EventCard = memo(function EventCard({
         // grain to print onto, just the card's own fill, and the page's
         // overlay is already grainy over it.
         //
-        // And lower than it would otherwise be, because this is the layer
-        // that squeezes the theme's tightest pair. It veils the card without
-        // veiling the text on it — it sits behind the content, where the
-        // page's layer sits over everything — so every unit of it costs
-        // --muted-foreground on --card and buys no grain the page has not
-        // already laid down. 6 rather than the 20 it carried (and the 40
-        // before VEN-1038) is most of that pair's AA margin back for a second
-        // pass nobody can pick out; the number that governs it is the
-        // veiled-contrast test in theme.test.ts.
+        // 18, and fitted to the design rather than argued down from the look
+        // (VEN-1043). A panel in the App View frame carries visibly more
+        // grain than the page around it, and the frame exports at 1:1, so
+        // the gap is measurable: on its 237 panels the grain lays 10.41
+        // levels of ink against the 6.13 it lays on the 251 page, which is
+        // 1.81x the veil once the smaller paper-to-ink range is taken out.
+        // The page's pass alone gives a panel 1.00x, and 18 against
+        // body::before's 22 gives 1.80x.
+        //
+        // That is a rise from the 6 VEN-1038 left, and it is the retuned tile
+        // that pays for it: this is the layer that squeezes the theme's
+        // tightest pair, because it veils the card without veiling the text
+        // on it — it sits behind the content, where the page's layer sits
+        // over everything — so every unit of it costs --muted-foreground on
+        // --card. The tile now spends a quarter of the deviation it did on
+        // the same veil, which is where the margin came from. The number
+        // that governs it is still the veiled-contrast test in
+        // theme.test.ts, and that test, not this comment, is what will stop
+        // the next rise.
         <div
           aria-hidden
-          className="riso-grain absolute inset-0 -z-10 opacity-6"
+          className="riso-grain absolute inset-0 -z-10 opacity-18"
         />
       )}
 

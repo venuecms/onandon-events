@@ -74,10 +74,11 @@ export type GrainTile = {
  * A grain tile rasterised at 1:1.
  *
  * Separate from the measurement below because the *shape* of the noise is
- * worth asserting on and not just its amplitude: VEN-1043's tile replaced one
- * that carried an acceptable mean and deviation while inking all but 18% of
- * its pixels to some mid-grey, which no summary statistic distinguishes from
- * a sparse spatter of discrete specks.
+ * worth asserting on and not just its amplitude: a fine continuous tooth and
+ * a sparse spatter of hard specks are different materials on the page, and
+ * can be given the same mean and the same deviation. Both have shipped here
+ * — the spatter in VEN-1038, the tooth the design actually prints in
+ * VEN-1043 — and no summary statistic told them apart.
  */
 export function grainTile(svg: string): GrainTile {
   const rendered = new Resvg(svg, { background: 'transparent' }).render()
@@ -108,11 +109,11 @@ export type GrainLayerPlacement = {
  * that never occurs. Index i of two fields is one place on the page.
  *
  * Mean alpha is the right measure for how far the grain dims a whole page and
- * the wrong one for whether a letter stays legible under it. Since VEN-1043
- * the tile is a binary dither — 75% bare paper, 5% solid ink — so the mean is
- * a number almost no pixel carries, and a per-pixel worst case is 100% ink,
- * which no reader perceives either. What a glyph is read by is the luminance
- * averaged over its stroke, so that is the window.
+ * the wrong one for whether a letter stays legible under it: the mean is a
+ * veil that sits nowhere in particular, and a per-pixel worst case is the
+ * darkest single pixel in the tile, which no reader perceives either. What a
+ * glyph is read by is the luminance averaged over its stroke, so that is the
+ * window.
  *
  * The stacking is per pixel and *then* averaged, which is the order that
  * matters once there is more than one layer. Compositing two layers' p95s

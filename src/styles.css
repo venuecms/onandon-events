@@ -160,14 +160,16 @@
      0.02 of margin over AA, which an opacity nudge would have spent with the
      suite still green.
 
-     At 67%, measured as rendered since VEN-1043 retuned the tile: 4.60:1 on
-     --card at the 5th percentile of stroke positions, 4.81:1 at the median,
-     and 4.18:1 in the single worst 3px window. The same percentage serves
-     dark mode (5.59:1 on the card at p05) — one number for both, since a mix
-     toward a dark paper darkens by itself.
+     At 67%, measured as rendered against the tile and the layer opacities
+     VEN-1043 fitted to the design: 4.59:1 on --card at the 5th percentile of
+     stroke positions, 4.69:1 at the median, and 4.42:1 in the single worst
+     3px window. The same percentage serves dark mode (5.64:1 on the card at
+     p05) — one number for both, since a mix toward a dark paper darkens by
+     itself.
 
      theme.test.ts asserts the composited figure at p05, not the token pair,
-     and that assertion is what pins body::before's opacity. */
+     and that assertion is what pins the grain's opacities — the panel layers
+     first, which trip it at 0.24 against body::before's 0.34. */
   --muted-foreground: color-mix(in srgb, var(--foreground) 67%, var(--paper));
   /* The verified tick beside a venue name (VEN-1032) — the one blue in an
      otherwise inkless theme, and the only token here that is not the colour
@@ -379,37 +381,55 @@
  * --ink-default and deliberately not --foreground, so the ink picker does
  * not tint it; the note on that token says why.
  *
- * Hard specks, not a cloud (VEN-1043). The shape of the noise matters more
- * here than its strength, and it is the half VEN-1038 did not fix: a
- * `turbulence` tile under a gamma curve puts *some* ink on every single
- * pixel, so magnified it is a field of mid-greys with no speck in it
- * anywhere. Composited, that is a dirty sheet of paper rather than a printed
- * one, and turning it up — which is what VEN-1038 did — only dims the page.
+ * Every number below is fitted to the design rather than argued for
+ * (VEN-1043). The App View frame the grain was asked to match — node
+ * 282-4983 — exports at 1:1, so its flat page background is a direct sample
+ * of the grain the design actually prints. Over the 18k clean 16px patches
+ * in it, on bare paper of 251, it measures mean 244.87 and a standard
+ * deviation of 3.71, running down to 228 and never above the bare paper. The
+ * ink it lays is neutral to three decimal places — R, G and B correlate at
+ * 1.000 — and at 8x it reads as a dense, fine, slightly woven texture.
  *
- * So: `fractalNoise`, two octaves, through a linear transfer steep enough to
- * clip both ends (slope 8, intercept -4.6, so alpha is 8n - 4.6 clamped).
- * Everything below 0.575 of the noise goes to clear paper and everything
- * above 0.700 to solid ink, which leaves 75% of the tile bare, 5% solid, and
- * the 20% between them as the edges of discrete 1px specks. Two octaves
- * rather than one so the specks vary in weight the way ink off a drum does,
- * instead of reading as a uniform screen.
+ * Two things follow, and the second is the one that cost VEN-1038 a round.
  *
- * `baseFrequency` is the other half of the look and not a free parameter:
- * 0.9 puts roughly one noise cell per pixel, which is what makes the clipped
- * output specks rather than blotches. Dropping it an order of magnitude
- * leaves every amplitude number below unchanged while printing 20px clouds,
- * so theme.test.ts asserts the scale separately.
+ * The strength: 3.71 levels of deviation. What shipped before this measured
+ * 13.8, which is not a near miss but a different material — a coarse spatter
+ * where the design has a fine tooth. So this is a retune *down*, and the
+ * floor in theme.test.ts came down with it. It is still three times the
+ * VEN-1030 tile that was reported as invisible, which measured 1.3.
  *
- * Measured over the tile: mean 0.13 against a deviation of 0.28, where the
- * tile it replaces carried 0.10 against 0.10 and the one before that 0.50
- * against 0.12. Deviation is the speckle and mean is the veil, so this is
- * 2.9x the grain of VEN-1038's tile per unit of opacity at 1.3x the cost —
- * which is why body::before could come *down* from 0.3 to 0.22 and still
- * land twice the visible grain on slightly less veil than it did before.
+ * The shape: not specks. VEN-1038 read the first tile's failure as a cloud
+ * that needed clipping into discrete grains, and the tile it produced was
+ * 75% bare paper with hard 1px dots on it. The design is the opposite — ink
+ * on all but ~1.4% of its pixels, a unimodal distribution peaking at 4
+ * levels of ink and tailing off to 23. Deviation against mean is what
+ * separates the two readings, and the design sits at 0.61 where the clipped
+ * tile sat at 2.15. The first tile was not wrong in kind; it was six times
+ * too weak in a kind that was roughly right.
  *
- * scripts/grain-render.ts measures the tile and theme.test.ts holds it to a
- * floor on both numbers, because neither a unit test nor a screenshot review
- * caught a grain that was simply too faint to see.
+ * So: `fractalNoise`, three octaves, through a shallow linear transfer
+ * (slope 0.669, intercept -0.209, alpha clamped at 0). That lands mean
+ * 0.1254 against a deviation of 0.0759 — a ratio of 0.605 against the
+ * design's 0.606 — and leaves 6.9% of the tile bare, which is where the
+ * clamp bites and is what gives the composited distribution the same
+ * one-sided tail the design has. At the page's 0.22 it composites to mean
+ * 243.87 and deviation 3.71 on our #fafafa, against the design's 244.87 and
+ * 3.71 on its 251.
+ *
+ * `baseFrequency` is the other half of the look and not a free parameter;
+ * 0.55 is fitted too. It is set by how far one pixel of the design's grain
+ * predicts the next: 0.042 across and 0.217 down, a weave rather than
+ * anything isotropic, which no `feTurbulence` reproduces either way. 0.55
+ * over three octaves splits them at 0.158 and 0.149. 0.9 — what shipped —
+ * comes out *anti*-correlated at -0.10, finer than the design and harsher
+ * for it, and dropping an order of magnitude to 0.05 leaves every amplitude
+ * number here unchanged while printing 20px clouds. theme.test.ts asserts
+ * the scale separately for that reason.
+ *
+ * scripts/grain-render.ts measures the tile and theme.test.ts holds it to
+ * both a floor and a ceiling, because neither a unit test nor a screenshot
+ * review caught a grain that was too faint to see, and the round after that
+ * overshot it by 3.7x with every assertion green.
  */
 @utility riso-grain {
   /*
@@ -436,7 +456,7 @@
    * declarations both reads --ink-default and fails to nothing.
    */
   background-color: var(--ink-default);
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='8' intercept='-4.6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.669' intercept='-0.209'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
   mask-size: 180px 180px;
   mask-repeat: repeat;
 }
@@ -478,26 +498,26 @@ body {
    frame. On top of every layer, popovers and dialogs too, and out of the way of
    every click. No blend mode, which would repaint the page beneath it.
 
-   0.22 and not the 0.3 this carried, which is a reduction that makes the
-   grain *stronger*: the tile above is 2.9x the speckle per unit of opacity
-   and only 1.3x the veil, so 0.22 lands 14 levels of speckle on the paper
-   against the 6.5 that 0.3 managed before, and costs the paper 6.5 levels of
-   brightness against 6.9. Both numbers move the right way at once, which is
-   the only reason this could be retuned without an argument about which to
-   spend.
+   0.22, which is where VEN-1038 left it and is now the number the tile was
+   fitted around rather than the other way up. The App View frame prints 6.13
+   levels of ink on its page and swings 3.71 about that; at this opacity the
+   tile above composites to 6.13 and 3.71 on our paper. Either number could
+   have been reached by moving this instead, and the tile is the better knob:
+   a panel and a cover each run their own layer off the same tile, so a
+   change here moves only the page while a change there moves all three
+   together.
 
-   It is still the one number here that trades against legibility, and it is
-   the tile that bought the room rather than the trade going away: the veil
-   thins the paper under every line of text, and --muted-foreground on a card
-   is the tightest pair in the theme — a card prints this layer *and* its own,
-   so the card is veiled twice where the text on it is veiled once. Measured
-   by raising this against the assertions in theme.test.ts, the veiled-AA
-   check trips between 0.30 and 0.32 and the veil ceiling not until about
-   0.42, so AA is the binding one. That is also why the panel layers in
-   event-card.tsx and activity-feed.tsx came down to 0.06: they spend that
-   pair's margin without adding grain this layer has not already laid down,
-   and at 0.10 they left it a hundredth clear of AA. Anything that wants more
-   speckle belongs in this number. */
+   It is still the one number here that trades against legibility, but it is
+   no longer the tight one. The veil thins the paper under every line of
+   text, and --muted-foreground on a card is the tightest pair in the theme —
+   a card prints this layer *and* its own, so the card is veiled twice where
+   the text on it is veiled once. Measured by raising each against the
+   assertions in theme.test.ts, the veiled-AA check trips at 0.34 for this
+   layer and at 0.24 for the panels, and the veil ceiling not until about
+   0.42. So AA still binds, but it binds on the panel layers in
+   event-card.tsx and activity-feed.tsx, which went *up* to 0.18 in VEN-1043
+   to match the extra ink the design puts on a panel. Anything that wants
+   more speckle across the whole page still belongs in this number. */
 body::before {
   content: '';
   position: fixed;

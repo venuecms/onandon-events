@@ -109,16 +109,16 @@ function ActivityFeedItem({
 }) {
   return (
     <li className="relative isolate flex flex-col gap-4 rounded-[2px] bg-foreground/5 p-4">
-      {/* 6, down from 18 in VEN-1038 and 30 before that: the tile gets
-          stronger per unit of opacity each time it is retuned, and the page's
-          own overlay prints over this panel too. Held down as much by the
-          veiled-contrast test as by the look — this layer veils the panel
-          without veiling the text on it, so it spends AA margin on a second
-          pass the page has mostly already made. See the longer note on the
-          matching layer in event-card.tsx. */}
+      {/* 18, matching the App View frame: it prints 1.81x as much ink on a
+          panel as on the page around it, and this is the pass that makes up
+          the difference over body::before's 22. Still held by the
+          veiled-contrast test as much as by the look — this layer veils the
+          panel without veiling the text on it, so every unit of it spends AA
+          margin. See the longer note on the matching layer in
+          event-card.tsx. */}
       <div
         aria-hidden
-        className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-6"
+        className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-18"
       />
       <ActivityEventRef item={item} timeZone={timeZone} />
       <div className="flex items-center gap-3">

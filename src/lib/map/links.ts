@@ -267,11 +267,17 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // the heading and the block's [ map ] link cannot send a viewer to two
 // different places.
 //
-// The first named line, which is record order — the same order the block
-// prints them in. `fallbackName` is the sidecar's venue, which is what this
-// line used to show unconditionally: a record that locates nothing named
-// still credits its venue up here rather than leaving the line bare. It
-// carries no map, because nothing in this record locates it.
+// The first named line, which is record order — the same order the address
+// block prints them in, so the heading names the place a reader meets first
+// rather than the one that happens to have a coordinate. A named line with
+// no map (a virtual event's `#uri` entry, which reduces to a bare name)
+// therefore prints unlinked even when a later line is mappable: naming the
+// second place up here while the block leads with the first would be a
+// worse answer than a name without a link.
+//
+// `fallbackName` is the sidecar's venue, which is what this line used to
+// show unconditionally: a record that names no place at all still credits
+// its venue up here rather than leaving the line bare.
 //
 // The *raw* sidecar name, deliberately — not the one eventVenueLine has
 // already collapsed, which is null whenever the account label matches it.
@@ -280,6 +286,14 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // the one case where the fallback is most obviously right. Trimmed here, the
 // way addressLines trims the names it returns, so a whitespace-only sidecar
 // value cannot print as a blank place.
+//
+// The fallback borrows the map off a *sole* unnamed line — a record whose
+// one location is a street with no venue name on it, where the sidecar
+// supplies the name that address belongs to. That is the same inference
+// addressLines makes when it lends a loose coordinate to the only line
+// there is, and it refuses on the same ground: with two unnamed lines
+// nothing says which of them the sidecar's venue is, and a confident link
+// to the wrong building is worse than a name with none.
 export function headingPlace(
   lines: AddressLine[],
   fallbackName: string | null | undefined,
@@ -288,7 +302,8 @@ export function headingPlace(
     if (line.name) return { name: line.name, map: line.map }
   }
   const fallback = fallbackName?.trim()
-  return fallback ? { name: fallback, map: null } : null
+  if (!fallback) return null
+  return { name: fallback, map: lines.length === 1 ? lines[0].map : null }
 }
 
 // Step 1: the entries that have something to show, and the coordinates that

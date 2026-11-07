@@ -311,11 +311,20 @@ function EventDetail() {
                     credit the frame draws it on rather than one link. It
                     keeps the row's muted ink: the frame draws the credit
                     glyph grey, and only the outbound arrows in the red
-                    highlight (VEN-1044). */}
-                <ExternalLink
-                  className={EXTERNAL_LINK_GLYPH_CLASS}
-                  aria-hidden
-                />
+                    highlight (VEN-1044).
+
+                    Only when the sentence really leads somewhere, which is
+                    everything except a credited venue whose account the
+                    appview could not resolve ("Event listed by FRIM", with
+                    no link in it). A glyph that says "this goes somewhere"
+                    in front of inert text promises a destination the row
+                    has not got. */}
+                {venue.account || !venue.name ? (
+                  <ExternalLink
+                    className={EXTERNAL_LINK_GLYPH_CLASS}
+                    aria-hidden
+                  />
+                ) : null}
                 {venue.name || venue.account ? (
                   <>
                     Event listed by

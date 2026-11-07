@@ -219,6 +219,26 @@ describe("the event page's publisher credit", () => {
     expect(linked[1]).toBe('Venue page')
   })
 
+  it('shows the credit glyph only when the sentence leads somewhere', () => {
+    // Narrowing the anchor to the account leaves one reachable state with
+    // no link in the row at all — a venue credited from the sidecar whose
+    // account the appview could not resolve. The glyph says "this goes
+    // somewhere", so it is gated on the same condition the links are.
+    const glyphs: string[] = []
+    eachNode(credit[0].parent, (node) => {
+      if (
+        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+        node.tagName.getText() === 'ExternalLink'
+      ) {
+        const branch = node.parent.parent
+        glyphs.push(
+          ts.isConditionalExpression(branch) ? branch.condition.getText() : '',
+        )
+      }
+    })
+    expect(glyphs).toEqual(['venue.account || !venue.name'])
+  })
+
   it('can wrap a sentence holding two uncapped names', () => {
     // `wrap-anywhere` breaks only *within* a flex item; without a wrap on
     // the row itself the four items are one unbreakable line (VEN-990).

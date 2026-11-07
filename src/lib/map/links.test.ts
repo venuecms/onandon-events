@@ -587,13 +587,48 @@ describe('the heading line’s place', () => {
   })
 
   // The fallback: the sidecar's venue name, which is what the line used to
-  // show unconditionally. Unlinked, because nothing here locates it — the
+  // show unconditionally. Unlinked where the record locates nothing — the
   // name came off the publisher, not off this record's `locations[]`.
   it('falls back to the publisher’s venue, with no map', () => {
     expect(headingPlace(addressLines([]), 'FRIM')).toEqual({
       name: 'FRIM',
       map: null,
     })
+  })
+
+  // One location, a street with no venue name on it, and a sidecar that
+  // supplies the name that address belongs to — so the heading can link it.
+  // The same inference addressLines makes lending a loose coordinate to the
+  // only line there is.
+  it('lends the fallback the map of a record’s one unnamed place', () => {
+    const lines = addressLines([
+      { street: 'Rungestrasse 20', locality: 'Berlin' },
+    ])
+    expect(headingPlace(lines, 'c-base')).toEqual({
+      name: 'c-base',
+      map: { label: 'Rungestrasse 20, Berlin' },
+    })
+  })
+
+  // Two unnamed places: nothing says which of them the sidecar's venue is,
+  // and a confident link to the wrong building is worse than no link.
+  it('refuses to guess which of two unnamed places the venue is', () => {
+    const lines = addressLines([
+      { street: 'Rungestrasse 20', locality: 'Berlin' },
+      { street: 'Torkel Knutssonsgatan 2', locality: 'Stockholm' },
+    ])
+    expect(headingPlace(lines, 'c-base')).toEqual({
+      name: 'c-base',
+      map: null,
+    })
+  })
+
+  // Record order, not map-first: the block below leads with the place the
+  // record names first, and naming the second one up here — because it
+  // happens to be the mappable one — would put the two out of step.
+  it('keeps the first named place even when a later one has the map', () => {
+    const lines = addressLines([{ name: 'Jitsi' }, FYLKINGEN])
+    expect(headingPlace(lines, null)).toEqual({ name: 'Jitsi', map: null })
   })
 
   // The caller hands over the sidecar's value verbatim, which is optional on

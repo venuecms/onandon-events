@@ -39,21 +39,23 @@ describe('MapLink in a server render', () => {
     expect(html).not.toContain('rel=')
   })
 
-  // The address alone says where, not that following it opens a map — and
-  // the hint has to stay out of the DOM text, because selecting the address
-  // and copying it is exactly what this issue exists to replace.
-  it('says what the link does without adding copyable text', () => {
+  // The visible text is the frame's bracket link, which says nothing about
+  // *whose* map — the place has to reach assistive tech through the label.
+  // And it has to stay out of the DOM text: selecting an address and copying
+  // it by hand is what VEN-1005 exists to replace, so the anchor offers no
+  // address text to select.
+  it('reads as the frame’s bracket link, named for its place', () => {
     const html = renderToStaticMarkup(<MapLink target={target} />)
     expect(html).toContain('aria-label="Fylkingen, Stockholm — open in maps"')
-    // `>` then the label then `<`: the anchor's text is the address and the
-    // icon, with nothing appended.
-    expect(html).toContain('>Fylkingen, Stockholm</a>')
+    // `>` then the brackets then `<`: the anchor's text is the frame's
+    // [ map ], with nothing appended.
+    expect(html).toContain('>[ map ]</a>')
   })
 })
 
-// The regression the issue is about: the address lines were `<p>` text. A
-// refactor that renders them as text again would pass every unit test in
-// links.test.ts, because none of it is reached.
+// The regression the issue is about: the address block once rendered with no
+// way to a map at all. A refactor that drops the link would pass every unit
+// test in links.test.ts, because none of it is reached.
 describe('the event page links its address lines', () => {
   const source = readFileSync(
     join(resolve(__dirname, '..'), 'routes', 'events.$did.$rkey.tsx'),

@@ -4,7 +4,7 @@ import {
   locationCoords,
   usableCoords,
 } from '#/lib/events/filter'
-import { addressText } from '#/lib/display'
+import { addressRows, addressText } from '#/lib/display'
 import type { EventLocation } from '#/lib/events/types'
 
 // Where a tap on an address goes (VEN-1005). An address line used to be inert
@@ -28,13 +28,20 @@ export type MapTarget = {
   lng?: number
 }
 
-// One line under the event title, and where it opens. `map` is null for a
+// One place under the event cover, and where it opens. `map` is null for a
 // line that is not an address at all: `locations[]` is a union and
 // toLocations() drops the `$type`, so a virtual event's `#uri` entry arrives
 // here as nothing but a name. Those stay the plain text they have always
 // been — a map search for "Jitsi" is a worse answer than no link.
+//
+// `label` is still the whole address joined on one line, because it is what
+// a map provider is sent and what the fold and the dedup key on. The page no
+// longer prints it: the frame stacks each place as a bold `name` over the
+// address `rows`, with a small map link out underneath (VEN-1044).
 export type AddressLine = {
   label: string
+  name: string | undefined
+  rows: string[]
   map: MapTarget | null
 }
 
@@ -76,10 +83,7 @@ function sendableCoords(l: EventLocation): Coords | null {
 // coordinate but not always from the same geocoder — c-base in Berlin
 // publishes two spellings metres apart — and that is agreement, not a
 // contradiction.
-// Exported because the locator map asks the same question of the same
-// records (VEN-1012): two address lines a few metres apart are one place,
-// and drawing a map of each is the same picture twice.
-export const SPOT_TOLERANCE_KM = 0.01
+const SPOT_TOLERANCE_KM = 0.01
 
 // How many *distinct* spellings of one place this will consider.
 // `locations[]` comes off a record published by any repo on the network and
@@ -159,6 +163,7 @@ function soleSpot(spots: Coords[]): Coords | null {
 type Draft = {
   label: string
   name?: string
+  rows: string[]
   postal: boolean
   spots: Coords[]
 }
@@ -229,11 +234,17 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
   // them.
   if (loose.length > 0 && lines.length === 1) lines[0].spots.push(...loose)
 
-  // The one vote, over each line's whole pool.
-  return lines.map(({ label, postal, spots }) => {
+  // The one vote, over each line's whole pool. The heading is trimmed-or-
+  // absent where the fold's `name` is verbatim: the fold compares it against
+  // labels the record wrote, but a whitespace-only name would print as an
+  // empty bold line.
+  return lines.map(({ label, name, rows, postal, spots }) => {
     const spot = soleSpot(spots)
-    if (spot) return { label, map: { label, lat: spot.lat, lng: spot.lng } }
-    return { label, map: postal ? { label } : null }
+    const line = { label, name: name?.trim() || undefined, rows }
+    if (spot) {
+      return { ...line, map: { label, lat: spot.lat, lng: spot.lng } }
+    }
+    return { ...line, map: postal ? { label } : null }
   })
 }
 
@@ -256,6 +267,7 @@ function toDrafts(locations: EventLocation[]): {
     drafts.push({
       label,
       name: l.name,
+      rows: addressRows(l),
       postal: isPostal(l),
       spots: coords ? [coords] : [],
     })
@@ -319,6 +331,12 @@ function foldNamedGeo(drafts: Draft[]): Draft[] {
 // keys in the list this returns. The surviving line pools their coordinates
 // and their address-ness — whether this text is an address belongs to the
 // place, not to whichever copy the record happened to write first.
+//
+// The display split too, since VEN-1044: a label can be written two ways —
+// everything crammed into `name`, or a name with the address in its own
+// fields — and only the second yields rows for the stacked block. Both
+// fields move together, never grafted: a later copy's rows under an earlier
+// copy's heading would print a mixture no single entry wrote.
 function dedupeByLabel(drafts: Draft[]): Draft[] {
   const lines: Draft[] = []
   const byLabel = new Map<string, Draft>()
@@ -327,6 +345,10 @@ function dedupeByLabel(drafts: Draft[]): Draft[] {
     if (seen) {
       seen.spots.push(...draft.spots)
       seen.postal ||= draft.postal
+      if (seen.rows.length === 0 && draft.rows.length > 0) {
+        seen.name = draft.name
+        seen.rows = draft.rows
+      }
       continue
     }
     byLabel.set(draft.label, draft)

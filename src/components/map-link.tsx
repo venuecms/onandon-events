@@ -1,37 +1,19 @@
-import { MapPinIcon } from 'lucide-react'
-import { EXTERNAL_LINK_CLASS } from '#/lib/display'
+import { MUTED_LINK_CLASS } from '#/lib/display'
 import { mapHref, opensInNewTab } from '#/lib/map/links'
 import { useMapPlatform } from '#/lib/use-map-platform'
 import { cn } from '#/lib/utils'
 import type { MapTarget } from '#/lib/map/links'
 
-// One address line, as a link into the viewer's map program (VEN-1005).
+// The small map link under an address block, as the frame writes it:
+// `[ map ]`, with the brackets as the affordance (VEN-1044). The address
+// above it went back to being plain text — the frame prints it plain — so
+// this link is the one way off the page to a map, which is still the
+// VEN-1005 point: getting directions must not mean copying the address out
+// by hand.
 //
-// Built on EXTERNAL_LINK_CLASS rather than re-spelled. That constant is the
-// one way this app shows an outbound link, and it exists because two copies
-// of it had already drifted — most of all in `wrap-anywhere`, which is not
-// optional here: the label is an address straight out of a record and a flex
-// item in this row, and `overflow-wrap: anywhere` is the one that also
-// shrinks min-content, so a long unbroken token wraps inside the row instead
-// of widening the page (see layout-overflow.test.ts).
-//
-// Three overrides on top, each a real difference from a ticket link:
-//   - muted, like the plain text this replaces — the address is secondary to
-//     the venue name above it and should not read as loudly as the links
-//     further down;
-//   - `items-start` plus the pin's own `mt-0.5`, so the icon sits with the
-//     first line of a wrapped address rather than centred on the block;
-//   - `self-start`, which sizes the hit area to the address the way the venue
-//     link beside it does. Without it a flex column stretches the anchor
-//     across the whole page width, so the blank space to the right of a short
-//     address opens Maps with no sign that it is a link.
-// Written at the usage site, not hoisted to a constant: layout-overflow's
-// guard resolves EXTERNAL_LINK_CLASS by name where it appears in the
-// `className` expression, and a hoisted `cn()` would hide it one level
-// deeper — leaving the wrap check passing on nothing.
-const MAP_LINK_OVERRIDES =
-  'self-start items-start text-muted-foreground decoration-muted-foreground/30'
-
+// It links *out*; the page embeds no map of its own (VEN-1044 removed the
+// locator tiles). The destination is the device's own map program on a
+// phone, Google Maps on a desktop — see lib/map/links.ts.
 export function MapLink({ target }: { target: MapTarget }) {
   // Null until hydration, and the two readings of that differ — which is why
   // the hook reports it rather than defaulting.
@@ -56,20 +38,19 @@ export function MapLink({ target }: { target: MapTarget }) {
       href={mapHref(target, platform ?? 'web')}
       target={newTab ? '_blank' : undefined}
       rel={newTab ? 'noreferrer' : undefined}
-      className={cn(EXTERNAL_LINK_CLASS, MAP_LINK_OVERRIDES)}
-      // The address alone says where, not that following it opens a map. An
-      // aria-label rather than an `sr-only` span, which would be real
-      // selectable text inside the anchor: copying the address would come
-      // back with " — open in maps" stuck on the end, and copying the address
-      // by hand is the thing this issue exists to replace. The label leads
-      // with the visible text so voice control still matches what is on
-      // screen.
+      // The muted register it shares with the page's credit link, plus
+      // `self-start` so a flex column does not stretch the anchor across
+      // the page width and make the blank space beside the brackets a map
+      // link.
+      className={cn(MUTED_LINK_CLASS, 'self-start')}
+      // "[ map ]" alone does not say whose map. The label leads with the
+      // place so a screen reader and voice control hear where the link goes,
+      // while the visible text stays the frame's bracket link — and nothing
+      // in it is selectable address text, whose copying-by-hand is what
+      // VEN-1005 exists to replace.
       aria-label={`${target.label} — open in maps`}
     >
-      {/* `mt-0.5` against `items-start`: the pin sits with the first line of
-          a wrapped address rather than centred on the whole block. */}
-      <MapPinIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      {target.label}
+      [ map ]
     </a>
   )
 }

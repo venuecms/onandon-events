@@ -237,9 +237,10 @@ describe('the Riso-Style theme', () => {
     }
     expect(offenders).toEqual([])
     // If the arrows moved into a shape this walk cannot see, the guard has
-    // stopped checking anything — the event page alone draws two ↗s and the
-    // lineup's two ↘ spans.
-    expect(arrows).toBeGreaterThanOrEqual(4)
+    // stopped checking anything — the two routes draw an ↗ each through the
+    // shared link class, and every ↘ in the app is AnnotationArrow's one
+    // span (event-chrome.tsx), which is why the floor sits at three.
+    expect(arrows).toBeGreaterThanOrEqual(3)
   })
 
   it('prints every tag chip legibly, in both directions', () => {

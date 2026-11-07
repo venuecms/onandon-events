@@ -141,11 +141,11 @@ describe('no user text can push the page wider than the viewport', () => {
       ['routes/events.$did.$rkey.tsx', 'headingPlace'],
       ['routes/events.$did.$rkey.tsx', 'venue.account'],
       ['routes/events.$did.$rkey.tsx', 'name'],
-      // The address lines straight out of the record — which became links
-      // into a map program in VEN-1005, except where the entry is not an
-      // address at all and stays the paragraph it was.
-      ['components/map-link.tsx', 'target.label'],
-      ['routes/events.$did.$rkey.tsx', 'line.label'],
+      // The address block straight out of the record (VEN-1044): the place
+      // name in bold and the rows under it. The map link beside them prints
+      // fixed text now — "[ map ]" — so it is no longer a site.
+      ['routes/events.$did.$rkey.tsx', 'line.name'],
+      ['routes/events.$did.$rkey.tsx', 'row'],
       // The status note, which is the record's status verbatim when it is
       // written without a `#` — no allowlist, no cap.
       ['routes/events.$did.$rkey.tsx', 'statusNote'],

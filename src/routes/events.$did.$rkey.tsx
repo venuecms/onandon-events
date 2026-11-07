@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   Link,
   createFileRoute,
@@ -11,13 +12,14 @@ import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { ActivityAside } from '#/components/activity-column'
 import { DiscoveryRail } from '#/components/discovery-rail'
 import { EventCard } from '#/components/event-card'
-import { TagChipLink } from '#/components/event-chrome'
+import { AnnotationArrow, TagChipLink } from '#/components/event-chrome'
 import { Markdown } from '#/components/markdown'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
+  MUTED_LINK_CLASS,
   eventCoverCandidates,
   eventStatusNote,
   formatClock,
@@ -37,11 +39,9 @@ import { cn } from '#/lib/utils'
 import { RsvpMenu } from '#/components/rsvp-menu'
 import { CurationButtons } from '#/components/curation-buttons'
 import { MapLink } from '#/components/map-link'
-import { EventLocationMaps } from '#/components/event-location-map'
 import { isDid, safeHref } from '#/lib/url'
 import { eventVenueLine } from '#/lib/venues/profile'
 import { addressLines } from '#/lib/map/links'
-import { locatorTargets } from '#/lib/map/locator'
 import { accountActivityQuery } from '#/lib/activity/queries'
 import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
@@ -110,12 +110,10 @@ function EventDetail() {
   const covers = eventCoverCandidates(event, 'feed_fullsize')
   const [coverIndex, setCoverIndex] = useState(0)
   const cover = covers.at(coverIndex)
-  // Once, for both the address lines in the facts row and the locator maps
-  // under it (VEN-1012). Deriving them twice would be two traversals of the
-  // same fold, and — worse — two chances for the lines and the maps to
-  // disagree about which place is which.
+  // One traversal of the fold for the facts row. The locator maps that used
+  // to share it are gone: the frame draws no map on this page, just the
+  // [ map ] link out of it (VEN-1044).
   const lines = addressLines(event.locations)
-  const locators = locatorTargets(lines)
   // The heading's when-and-where line, per the frame: "Saturday 4 July 2026
   // 20:00–23:00 Fylkingen Black Box". Mixed case where the cards keep the
   // uppercase editorial line.
@@ -209,7 +207,10 @@ function EventDetail() {
               <Link
                 to="/venues/$did"
                 params={{ did: event.did }}
-                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
+                className={cn(
+                  MUTED_LINK_CLASS,
+                  'inline-flex items-center gap-1.5 wrap-anywhere',
+                )}
               >
                 {/* The frame's credit glyph. It is the same icon the page's
                     outbound links carry, but here it marks the publisher
@@ -277,43 +278,49 @@ function EventDetail() {
             />
           ) : null}
           {/* The facts row under the cover: where, then when, as the frame's
-              annotated columns. Accessibility info has no record field yet,
-              so its column is left off. No separate bold place name above
-              the address: addressLines already leads each line with the
-              location's own name, and printing it twice stacked was the
-              first draft's mistake. */}
+              annotated columns, each led by the same red ↘ the lineup's
+              links carry (VEN-1044). Accessibility info has no record field
+              yet, so its column is left off.
+
+              The where column is the frame's stacked block: the place name
+              in bold, the address rows plain under it, and a small [ map ]
+              link out at the bottom — which is also where the VEN-1012
+              locator tiles went, since the frame draws no map on this page.
+              The link keeps the address actionable (VEN-1005); MapLink
+              decides the destination. addressLines still decides *which*
+              places there are: a record's `locations[]` is a union with the
+              `$type` dropped, so its geo half folds into the address it
+              belongs to, and an entry that is nothing but a name renders as
+              the bold name alone. */}
           {lines.length || startClock || endTime ? (
             <div className="grid gap-6 sm:grid-cols-2">
               {lines.length ? (
-                <div className="flex flex-col gap-1">
-                  {/* Linked, not plain text (VEN-1005): the address is the
-                      one thing on this page a viewer has to act on away from
-                      it. MapLink decides the destination — the device's own
-                      map program on a phone, Google Maps on a desktop.
-                      addressLines decides *which* lines there are and which
-                      of them are addresses at all: a record's `locations[]`
-                      is a union with the `$type` dropped, so its geo half
-                      folds into the address line it belongs to, and an entry
-                      that is nothing but a name stays the plain text it
-                      always was. */}
-                  {lines.map((line) =>
-                    line.map ? (
-                      <MapLink key={line.label} target={line.map} />
-                    ) : (
-                      <p
-                        key={line.label}
-                        className="text-sm wrap-anywhere text-muted-foreground"
-                      >
-                        {line.label}
-                      </p>
-                    ),
-                  )}
+                <div className="flex flex-col gap-4">
+                  {lines.map((line) => (
+                    <FactsColumn key={line.label}>
+                      {line.name ? (
+                        <p className="font-bold wrap-anywhere">{line.name}</p>
+                      ) : null}
+                      {/* Indexed keys: rows is a static projection of one
+                          record, and two rows can legitimately read the
+                          same — street and locality both "Berlin". */}
+                      {line.rows.map((row, i) => (
+                        <p
+                          key={i}
+                          className="wrap-anywhere text-muted-foreground"
+                        >
+                          {row}
+                        </p>
+                      ))}
+                      {line.map ? <MapLink target={line.map} /> : null}
+                    </FactsColumn>
+                  ))}
                 </div>
               ) : null}
               {startClock || endTime ? (
-                <div className="flex flex-col gap-1">
+                <FactsColumn>
                   {startClock ? (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-muted-foreground">
                       start time:{' '}
                       <span className="font-bold text-foreground">
                         {startClock}
@@ -321,28 +328,16 @@ function EventDetail() {
                     </p>
                   ) : null}
                   {endTime ? (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-muted-foreground">
                       end time:{' '}
                       <span className="font-bold text-foreground">
                         {endTime}
                       </span>
                     </p>
                   ) : null}
-                </div>
+                </FactsColumn>
               ) : null}
             </div>
-          ) : null}
-          {/* Where, as a map (VEN-1012), directly under the address it
-              draws. Only for the places the record gave a coordinate; the
-              rest keep the address link above, which opens a text search in
-              the viewer's map program. Still a named section: the heading is
-              for a reader navigating by structure, even though the frame
-              draws none. */}
-          {locators.length ? (
-            <section className="flex flex-col gap-3">
-              <h2 className="sr-only">Where</h2>
-              <EventLocationMaps targets={locators} />
-            </section>
           ) : null}
         </div>
 
@@ -381,16 +376,12 @@ function EventDetail() {
                       'underline-offset-4 transition hover:underline',
                     )}
                   >
-                    <span aria-hidden className="text-highlight">
-                      ↘
-                    </span>
+                    <AnnotationArrow />
                     {a.name}
                   </a>
                 ) : (
                   <span key={`${a.name}-${a.order}`} className={chip}>
-                    <span aria-hidden className="text-highlight">
-                      ↘
-                    </span>
+                    <AnnotationArrow />
                     {a.name}
                   </span>
                 )
@@ -469,6 +460,20 @@ function EventDetail() {
         <DiscoveryRail viewerDid={viewerDid} />
       </div>
     </article>
+  )
+}
+
+// One of the frame's annotated facts columns: the red ↘ leading, the
+// content stacked beside it. The shell is one spelling so the arrow's
+// weight and the gap ladder cannot drift between the where and when
+// columns — and whichever column the frame adds next (its accessibility
+// info has no record field yet) starts from the same one.
+function FactsColumn({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex gap-2 text-sm">
+      <AnnotationArrow className="font-semibold" />
+      <div className="flex flex-col gap-1">{children}</div>
+    </div>
   )
 }
 

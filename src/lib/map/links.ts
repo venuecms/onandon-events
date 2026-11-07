@@ -248,6 +248,40 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
   })
 }
 
+// The place the event page's heading line names, beside the date and the
+// time, and the map it opens (VEN-1055).
+//
+// The record's own location, not the publisher's venue. Those are two
+// different places and the line showed the wrong one: a VenueCMS site
+// publishing through the shared venuecms.com identity put "FRIM" — the site
+// that listed the event — where a reader scanning the heading wants the room
+// they are walking into, and the room's name appeared only in the address
+// block further down. The publisher now reads as the credit below the title
+// ("Event listed by FRIM via VenueCMS"), so this line is free to answer
+// "where".
+//
+// A projection of addressLines rather than of `locations[]`, for the reason
+// locatorTargets was: the fold has already decided which lines there are and
+// which coordinate each can honestly claim, so "the first place this record
+// names" is a question with an answer here. The `map` comes with the name, so
+// the heading and the block's [ map ] link cannot send a viewer to two
+// different places.
+//
+// The first named line, which is record order — the same order the block
+// prints them in. `fallbackName` is the sidecar's venue, which is what this
+// line used to show unconditionally: a record that locates nothing named
+// still credits its venue up here rather than leaving the line bare. It
+// carries no map, because nothing in this record locates it.
+export function headingPlace(
+  lines: AddressLine[],
+  fallbackName: string | null,
+): { name: string; map: MapTarget | null } | null {
+  for (const line of lines) {
+    if (line.name) return { name: line.name, map: line.map }
+  }
+  return fallbackName ? { name: fallbackName, map: null } : null
+}
+
 // Step 1: the entries that have something to show, and the coordinates that
 // do not. A coordinate-only entry is not a line — it is a coordinate for the
 // line beside it (case 2 above).

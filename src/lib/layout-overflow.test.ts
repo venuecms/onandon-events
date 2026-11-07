@@ -135,10 +135,16 @@ describe('no user text can push the page wider than the viewport', () => {
       ['routes/events.$did.$rkey.tsx', 'event.name'],
       ['routes/venues.$did.tsx', 'title'],
       ['routes/venues.$did.tsx', 'profile.handle'],
-      // The heading's place (the sidecar's venue or the location's own
-      // name), the "Event listed by" credit — which falls back through
-      // handle to the bare DID — and the bottom column's account title.
-      ['routes/events.$did.$rkey.tsx', 'headingPlace'],
+      // The heading's place: the location the record names, or the sidecar's
+      // venue where it names none (VEN-1055). Rendered by MapPlaceLink,
+      // which is also where an event with no map for it prints the same
+      // name as plain text — so the site is the component, not the route
+      // that hands it the value.
+      ['components/map-link.tsx', 'name'],
+      // Both halves of the "Event listed by … via …" credit: the venue the
+      // sidecar names, and the account label — which falls back through
+      // handle to the bare DID. Then the bottom column's account title.
+      ['routes/events.$did.$rkey.tsx', 'venue.name'],
       ['routes/events.$did.$rkey.tsx', 'venue.account'],
       ['routes/events.$did.$rkey.tsx', 'name'],
       // The address block straight out of the record (VEN-1044): the place

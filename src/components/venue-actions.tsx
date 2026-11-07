@@ -136,7 +136,15 @@ export function FollowVenueControl({
           onClick={toggle}
         >
           <UserPlus className="size-4" aria-hidden />
-          {shown ? 'Following' : 'Follow venue'}
+          {/* "Follow", not "Follow venue" (VEN-1055). Both callers already
+              say what is being followed right beside the button — the event
+              page's credit line ("Event listed by FRIM via VenueCMS") and
+              the venue page's own title — so the noun was repeating the
+              sentence the pill sits at the end of. It pairs with "Following"
+              the way every other follow control in the app does, and
+              `aria-pressed` is what carries the state; there is one of these
+              per page, so "Follow" alone names it unambiguously. */}
+          {shown ? 'Following' : 'Follow'}
         </Button>
         {!signedIn && hint ? (
           <span className="text-sm text-muted-foreground">{hint}</span>

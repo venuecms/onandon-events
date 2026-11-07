@@ -59,6 +59,25 @@ function labelOf(element: Element): string {
     .join(' ')
 }
 
+/**
+ * Every literal word *anywhere* under an element, in source order — where
+ * labelOf reads its direct children only. The publisher credit's words are
+ * spread across the branches of a conditional ("Event listed by", then "via"
+ * only when there are two names to join), so the phrase it reads is a fact
+ * about the subtree rather than about one child list.
+ */
+function wordsIn(element: Element): string {
+  const wrapper = element.parent
+  if (!ts.isJsxElement(wrapper)) return ''
+  const words: string[] = []
+  eachNode(wrapper, (node) => {
+    if (!ts.isJsxText(node)) return
+    const text = node.getText().trim()
+    if (text) words.push(text)
+  })
+  return words.join(' ')
+}
+
 describe('the link at the top of an event page', () => {
   const source = parse(ROUTE)
   // The one <Link> carrying the back arrow. Found by that icon rather than by
@@ -86,6 +105,84 @@ describe('the link at the top of an event page', () => {
     // listing it does not reach, and "For You" would name a feed a
     // signed-out visitor's first page has not got yet (VEN-1046).
     expect(labelOf(back[0])).toBe('Events')
+  })
+})
+
+// VEN-1055, the two claims about the event page's header that are about
+// which value reaches which element rather than about what a function
+// returns. headingPlace's own answers are held by links.test.ts and
+// MapPlaceLink's markup by map-link.test.tsx; what is only stateable here is
+// that the route wires them to each other.
+describe("the event page's heading place", () => {
+  const source = parse(ROUTE)
+  const place = elements(source).filter(
+    (element) => element.tagName.getText() === 'MapPlaceLink',
+  )
+
+  it('is the one place on the heading line', () => {
+    expect(place).toHaveLength(1)
+  })
+
+  it('names the location the record gives, not the publisher’s venue', () => {
+    // The line used to read `venue.name ?? …`, which put "FRIM" — the site
+    // that listed the event — where the room belongs. The sidecar's venue
+    // is now only the fallback, which is headingPlace's second argument.
+    const text = source.getText()
+    expect(text).toContain('headingPlace(lines, venue.name)')
+    expect(attributeText(place[0], 'name')).toBe('{place.name}')
+  })
+
+  it('opens the same map the address block links to', () => {
+    // `place.map` comes off the same addressLines fold the block below
+    // renders, so the heading and the [ map ] link under the address can
+    // never send a viewer to two different places.
+    expect(attributeText(place[0], 'target')).toBe('{place.map}')
+    expect(source.getText()).toContain('addressLines(event.locations)')
+  })
+})
+
+describe("the event page's publisher credit", () => {
+  const source = parse(ROUTE)
+  const credit = elements(source).filter(
+    (element) =>
+      element.tagName.getText() === 'Link' &&
+      attributeText(element, 'to') === '"/venues/$did"' &&
+      element.parent.getText().includes('Event listed by'),
+  )
+
+  it('is the one credit in the control row', () => {
+    expect(credit).toHaveLength(1)
+  })
+
+  it('reads "listed by <venue> via <account>"', () => {
+    // A VenueCMS site with no atproto account of its own publishes through
+    // the shared venuecms.com identity, so this read "Event listed by
+    // VenueCMS" and the site that listed the event was named nowhere
+    // (VEN-1055). Both names now, in the app's site-via-account phrasing.
+    expect(wordsIn(credit[0])).toBe('Event listed by via')
+    const rendered = new Set<string>()
+    eachNode(credit[0].parent, (node) => {
+      if (ts.isJsxExpression(node) && ts.isJsxElement(node.parent)) {
+        const text = node.expression?.getText()
+        if (text) rendered.add(text)
+      }
+    })
+    expect(rendered).toContain('venue.name')
+    expect(rendered).toContain('venue.account')
+  })
+
+  it('credits on either name, not only on a resolved account', () => {
+    // The heading no longer shows the sidecar's venue, so this is the one
+    // place it is named — and a repo the appview cannot resolve has no
+    // account label at all. Gated on the account alone, such a page fell
+    // back to "Venue page" and dropped "FRIM" entirely (VEN-1055).
+    expect(credit[0].parent.getText()).toContain('venue.name || venue.account')
+  })
+
+  it('can wrap a sentence holding two uncapped names', () => {
+    // `wrap-anywhere` breaks only *within* a flex item; without a wrap on
+    // the row itself the four items are one unbreakable line (VEN-990).
+    expect(classesOf(credit[0])).toContain('flex-wrap')
   })
 })
 

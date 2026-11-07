@@ -11,6 +11,21 @@ import { cn } from '#/lib/utils'
 // Small shared pieces of the App View v0 event anatomy, used by both the
 // card and the detail page so the chip and date-line styling cannot drift.
 
+// The frames' red annotation arrow — the ↘ that leads the lineup's links
+// and the facts row's columns on the event page (VEN-1044). One element for
+// the one glyph: its colour is the fixed --highlight red, never the
+// viewer's ink (a drift the first pass already had to fix once), and it is
+// decoration a screen reader must not announce. theme.test.ts walks every
+// bare ↘ span for the text-highlight class; keeping the span here means
+// there is exactly one spelling for it to hold.
+export function AnnotationArrow({ className }: { className?: string }) {
+  return (
+    <span aria-hidden className={cn('text-highlight', className)}>
+      ↘
+    </span>
+  )
+}
+
 export function EventWhen({
   startsAt,
   endsAt,

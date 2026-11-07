@@ -575,6 +575,34 @@ describe('the stacked address block', () => {
       'SE',
     ])
   })
+
+  // One label, written two ways: everything crammed into `name`, and the
+  // same text split across the fields. Only the split copy has rows for the
+  // block, so the dedup prefers it — and takes its heading with it, never
+  // grafting one copy's rows under the other's name.
+  it('prefers the duplicate that splits the address into rows', () => {
+    const crammed = { name: 'Fylkingen, Torkel Knutssonsgatan 2' }
+    const split = { name: 'Fylkingen', street: 'Torkel Knutssonsgatan 2' }
+    for (const order of [
+      [crammed, split],
+      [split, crammed],
+    ]) {
+      const [line] = addressLines(order)
+      expect(line.name).toBe('Fylkingen')
+      expect(line.rows).toEqual(['Torkel Knutssonsgatan 2'])
+    }
+  })
+
+  // A whitespace-only field costs the joined label nothing but a stray
+  // comma; printed as a row of its own it would be a visibly blank line,
+  // and as a heading an empty bold paragraph.
+  it('prints no blank row or heading for whitespace-only fields', () => {
+    const [line] = addressLines([
+      { name: ' ', street: 'Rungestrasse 20', locality: ' ' },
+    ])
+    expect(line.name).toBeUndefined()
+    expect(line.rows).toEqual(['Rungestrasse 20'])
+  })
 })
 
 describe('mapHref', () => {

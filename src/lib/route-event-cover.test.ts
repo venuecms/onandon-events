@@ -60,8 +60,8 @@ describe("an event page's cover", () => {
   it('is the one image the page renders', () => {
     // Guards the scan below rather than the page: if the hero moved into a
     // component of its own, every assertion here would pass by finding
-    // nothing. The tile grid of the location map is in its own module and
-    // its own guard (event-location-map.test.tsx).
+    // nothing. The cover really is the page's only image since VEN-1044
+    // removed the locator map and its tile grid.
     expect(images).toHaveLength(1)
     expect(attributeText(images[0], 'src')).toBe('{cover.url}')
   })

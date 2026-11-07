@@ -1,5 +1,7 @@
+import { MUTED_LINK_CLASS } from '#/lib/display'
 import { mapHref, opensInNewTab } from '#/lib/map/links'
 import { useMapPlatform } from '#/lib/use-map-platform'
+import { cn } from '#/lib/utils'
 import type { MapTarget } from '#/lib/map/links'
 
 // The small map link under an address block, as the frame writes it:
@@ -36,10 +38,11 @@ export function MapLink({ target }: { target: MapTarget }) {
       href={mapHref(target, platform ?? 'web')}
       target={newTab ? '_blank' : undefined}
       rel={newTab ? 'noreferrer' : undefined}
-      // `self-start`, so a flex column does not stretch the anchor across
+      // The muted register it shares with the page's credit link, plus
+      // `self-start` so a flex column does not stretch the anchor across
       // the page width and make the blank space beside the brackets a map
       // link.
-      className="self-start text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
+      className={cn(MUTED_LINK_CLASS, 'self-start')}
       // "[ map ]" alone does not say whose map. The label leads with the
       // place so a screen reader and voice control hear where the link goes,
       // while the visible text stays the frame's bracket link — and nothing

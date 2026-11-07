@@ -4,7 +4,7 @@ import {
   locationCoords,
   usableCoords,
 } from '#/lib/events/filter'
-import { addressText } from '#/lib/display'
+import { addressRows, addressText } from '#/lib/display'
 import type { EventLocation } from '#/lib/events/types'
 
 // Where a tap on an address goes (VEN-1005). An address line used to be inert
@@ -168,17 +168,6 @@ type Draft = {
   spots: Coords[]
 }
 
-// The stacked block the frame draws under the bold place name: the street on
-// its own line, then the town with its code beside it ("stockholm 118 50"),
-// then whatever the record says past the town. The name is deliberately not
-// a row — it is the block's heading, and the joined single line this
-// replaces on the page repeated it there.
-function addressRows(l: EventLocation): string[] {
-  const town = [l.locality, l.postalCode].filter(Boolean).join(' ')
-  const rest = [l.region, l.country].filter(Boolean).join(', ')
-  return [l.street ?? '', town, rest].filter((row) => row !== '')
-}
-
 // The lines one event's `locations[]` renders, in record order, each with the
 // map destination it opens — or null where it is not an address.
 //
@@ -245,10 +234,13 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
   // them.
   if (loose.length > 0 && lines.length === 1) lines[0].spots.push(...loose)
 
-  // The one vote, over each line's whole pool.
+  // The one vote, over each line's whole pool. The heading is trimmed-or-
+  // absent where the fold's `name` is verbatim: the fold compares it against
+  // labels the record wrote, but a whitespace-only name would print as an
+  // empty bold line.
   return lines.map(({ label, name, rows, postal, spots }) => {
     const spot = soleSpot(spots)
-    const line = { label, name, rows }
+    const line = { label, name: name?.trim() || undefined, rows }
     if (spot) {
       return { ...line, map: { label, lat: spot.lat, lng: spot.lng } }
     }
@@ -339,6 +331,12 @@ function foldNamedGeo(drafts: Draft[]): Draft[] {
 // keys in the list this returns. The surviving line pools their coordinates
 // and their address-ness — whether this text is an address belongs to the
 // place, not to whichever copy the record happened to write first.
+//
+// The display split too, since VEN-1044: a label can be written two ways —
+// everything crammed into `name`, or a name with the address in its own
+// fields — and only the second yields rows for the stacked block. Both
+// fields move together, never grafted: a later copy's rows under an earlier
+// copy's heading would print a mixture no single entry wrote.
 function dedupeByLabel(drafts: Draft[]): Draft[] {
   const lines: Draft[] = []
   const byLabel = new Map<string, Draft>()
@@ -347,6 +345,10 @@ function dedupeByLabel(drafts: Draft[]): Draft[] {
     if (seen) {
       seen.spots.push(...draft.spots)
       seen.postal ||= draft.postal
+      if (seen.rows.length === 0 && draft.rows.length > 0) {
+        seen.name = draft.name
+        seen.rows = draft.rows
+      }
       continue
     }
     byLabel.set(draft.label, draft)

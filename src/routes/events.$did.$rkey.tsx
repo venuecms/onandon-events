@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   Link,
   createFileRoute,
@@ -11,13 +12,14 @@ import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { ActivityAside } from '#/components/activity-column'
 import { DiscoveryRail } from '#/components/discovery-rail'
 import { EventCard } from '#/components/event-card'
-import { TagChipLink } from '#/components/event-chrome'
+import { AnnotationArrow, TagChipLink } from '#/components/event-chrome'
 import { Markdown } from '#/components/markdown'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
+  MUTED_LINK_CLASS,
   eventCoverCandidates,
   eventStatusNote,
   formatClock,
@@ -205,7 +207,10 @@ function EventDetail() {
               <Link
                 to="/venues/$did"
                 params={{ did: event.did }}
-                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground wrap-anywhere underline-offset-4 transition hover:text-foreground hover:underline"
+                className={cn(
+                  MUTED_LINK_CLASS,
+                  'inline-flex items-center gap-1.5 wrap-anywhere',
+                )}
               >
                 {/* The frame's credit glyph. It is the same icon the page's
                     outbound links carry, but here it marks the publisher
@@ -292,57 +297,45 @@ function EventDetail() {
               {lines.length ? (
                 <div className="flex flex-col gap-4">
                   {lines.map((line) => (
-                    <div key={line.label} className="flex gap-2 text-sm">
-                      {/* The annotation arrow, in the frames' fixed red like
-                          the lineup's — never the viewer's ink. */}
-                      <span
-                        aria-hidden
-                        className="font-semibold text-highlight"
-                      >
-                        ↘
-                      </span>
-                      <div className="flex flex-col gap-1">
-                        {line.name ? (
-                          <p className="font-bold wrap-anywhere">{line.name}</p>
-                        ) : null}
-                        {line.rows.map((row) => (
-                          <p
-                            key={row}
-                            className="wrap-anywhere text-muted-foreground"
-                          >
-                            {row}
-                          </p>
-                        ))}
-                        {line.map ? <MapLink target={line.map} /> : null}
-                      </div>
-                    </div>
+                    <FactsColumn key={line.label}>
+                      {line.name ? (
+                        <p className="font-bold wrap-anywhere">{line.name}</p>
+                      ) : null}
+                      {/* Indexed keys: rows is a static projection of one
+                          record, and two rows can legitimately read the
+                          same — street and locality both "Berlin". */}
+                      {line.rows.map((row, i) => (
+                        <p
+                          key={i}
+                          className="wrap-anywhere text-muted-foreground"
+                        >
+                          {row}
+                        </p>
+                      ))}
+                      {line.map ? <MapLink target={line.map} /> : null}
+                    </FactsColumn>
                   ))}
                 </div>
               ) : null}
               {startClock || endTime ? (
-                <div className="flex gap-2 text-sm">
-                  <span aria-hidden className="font-semibold text-highlight">
-                    ↘
-                  </span>
-                  <div className="flex flex-col gap-1">
-                    {startClock ? (
-                      <p className="text-muted-foreground">
-                        start time:{' '}
-                        <span className="font-bold text-foreground">
-                          {startClock}
-                        </span>
-                      </p>
-                    ) : null}
-                    {endTime ? (
-                      <p className="text-muted-foreground">
-                        end time:{' '}
-                        <span className="font-bold text-foreground">
-                          {endTime}
-                        </span>
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
+                <FactsColumn>
+                  {startClock ? (
+                    <p className="text-muted-foreground">
+                      start time:{' '}
+                      <span className="font-bold text-foreground">
+                        {startClock}
+                      </span>
+                    </p>
+                  ) : null}
+                  {endTime ? (
+                    <p className="text-muted-foreground">
+                      end time:{' '}
+                      <span className="font-bold text-foreground">
+                        {endTime}
+                      </span>
+                    </p>
+                  ) : null}
+                </FactsColumn>
               ) : null}
             </div>
           ) : null}
@@ -383,16 +376,12 @@ function EventDetail() {
                       'underline-offset-4 transition hover:underline',
                     )}
                   >
-                    <span aria-hidden className="text-highlight">
-                      ↘
-                    </span>
+                    <AnnotationArrow />
                     {a.name}
                   </a>
                 ) : (
                   <span key={`${a.name}-${a.order}`} className={chip}>
-                    <span aria-hidden className="text-highlight">
-                      ↘
-                    </span>
+                    <AnnotationArrow />
                     {a.name}
                   </span>
                 )
@@ -471,6 +460,20 @@ function EventDetail() {
         <DiscoveryRail viewerDid={viewerDid} />
       </div>
     </article>
+  )
+}
+
+// One of the frame's annotated facts columns: the red ↘ leading, the
+// content stacked beside it. The shell is one spelling so the arrow's
+// weight and the gap ladder cannot drift between the where and when
+// columns — and whichever column the frame adds next (its accessibility
+// info has no record field yet) starts from the same one.
+function FactsColumn({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex gap-2 text-sm">
+      <AnnotationArrow className="font-semibold" />
+      <div className="flex flex-col gap-1">{children}</div>
+    </div>
   )
 }
 

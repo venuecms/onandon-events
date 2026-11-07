@@ -41,8 +41,10 @@ describe('the Venue mark', () => {
     // can actually see. The app's own ink on a light strip, the app's own
     // paper on a dark one — read off the theme, because the favicon is one
     // of the four places that restate a token and have to move with it.
+    // --ink-default and not --foreground, the same colour today: a committed
+    // SVG cannot follow a chosen ink, so the default is what it copies.
     expect(favicon).toMatch(
-      new RegExp(`path\\s*\\{\\s*fill:\\s*${cssToken('foreground')}\\s*\\}`),
+      new RegExp(`path\\s*\\{\\s*fill:\\s*${cssToken('ink-default')}\\s*\\}`),
     )
     expect(favicon).toMatch(
       new RegExp(

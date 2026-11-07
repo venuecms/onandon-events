@@ -1,11 +1,7 @@
-// What a pin looks like, for both maps in the app: /map's markers and the
-// event page's locator (VEN-1012). One definition, because they are the same
-// mark on the same basemap at the same dimming, and two spellings of it would
-// drift the moment either one is touched.
-//
-// Classes only — no element. /map's markers are DOM nodes maplibre owns and
-// the locator's is a React element, and the one thing they share is the way
-// they look.
+// What a pin looks like on /map. Classes only — no element: the markers are
+// DOM nodes maplibre owns, not React elements. (The event page's locator
+// map, which shared these until VEN-1044 removed it, was the reason they
+// are split from any one element in the first place.)
 //
 // On /map these live on an inner button, never on the marker element itself:
 // maplibre owns that element's `transform` to position it, so a Tailwind
@@ -20,10 +16,9 @@ export const MARKER_SELECTED =
 
 // What a marker you can click adds, and why it is not part of MARKER_BASE or
 // MARKER_IDLE: the hover fill *is* MARKER_SELECTED's fill, so a marker that
-// cannot be selected — the locator's single decorative pin — would preview a
-// state it can never enter, every time a pointer crossed it. /map's markers
-// are real buttons and want both halves; the locator's is an aria-hidden span
-// inside a link that supplies its own cursor.
+// cannot be selected would preview a state it can never enter, every time a
+// pointer crossed it. /map's markers are all real buttons today, but the
+// split keeps a future decorative pin from inheriting the lie.
 //
 // /map is visually unchanged by the split: its idle marker's class *set* is
 // identical to the one string this replaced, and its selected marker gains

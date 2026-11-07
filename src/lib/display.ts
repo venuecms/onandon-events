@@ -433,6 +433,13 @@ export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
 // colours the *text*, which does follow the ink.
 export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
 
+// The quieter link register: the event page's "Event listed by" credit and
+// its [ map ] link. Shared for the reason EXTERNAL_LINK_CLASS is — two
+// spellings of one affordance drift — but deliberately not that constant:
+// this one is muted, keeps its underline for hover, and carries no icon gap.
+export const MUTED_LINK_CLASS =
+  'text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline'
+
 function hashString(value: string): number {
   let hash = 5381
   for (let i = 0; i < value.length; i++) {
@@ -593,9 +600,11 @@ export function venueLine(
 }
 
 // An EventLocation as one full postal line, in postal order. The longest of
-// this module's three location formatters and the only per-entry one:
-// locationLabel folds the whole array down to a short card caption, and
-// events/text.ts returns the fields a search indexes.
+// this module's location formatters and one of two per-entry ones — the
+// other is addressRows, directly below, which prints the same fields as the
+// event page's stacked block: locationLabel folds the whole array down to a
+// short card caption, and events/text.ts returns the fields a search
+// indexes.
 //
 // `name` leads because for a venue it is the part a geocoder resolves best
 // ("Fylkingen, Torkel Knutssonsgatan 2"), and this string is load-bearing
@@ -606,4 +615,26 @@ export function addressText(l: EventLocation): string {
   return [l.name, l.street, l.locality, l.region, l.postalCode, l.country]
     .filter((v): v is string => Boolean(v))
     .join(', ')
+}
+
+// The same fields as the frame's stacked block (VEN-1044): the street on
+// its own line, then the town with its code beside it ("stockholm 118 50"),
+// then whatever the record says past the town. The name is deliberately not
+// a row — it is the block's bold heading, and the joined line above
+// repeats it only because a geocoder wants it first.
+//
+// Kept beside addressText so the two spellings of one entry are added to
+// together: a field that reaches the map's `?q=` but never prints — or
+// prints but never reaches the map — is the drift VEN-1005 closed.
+//
+// Trimmed before the emptiness checks, where addressText can stay verbatim:
+// a whitespace-only field costs the joined line nothing but a stray comma,
+// but up here it would print as a visibly blank row.
+export function addressRows(l: EventLocation): string[] {
+  const part = (v: string | undefined) => v?.trim() ?? ''
+  const join = (vals: string[], sep: string) =>
+    vals.filter((v) => v !== '').join(sep)
+  const town = join([part(l.locality), part(l.postalCode)], ' ')
+  const rest = join([part(l.region), part(l.country)], ', ')
+  return [part(l.street), town, rest].filter((row) => row !== '')
 }

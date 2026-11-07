@@ -279,6 +279,24 @@ describe('the riso grain', () => {
     )
     expect(GRAIN_LAYERS, 'riso-grain layers parsed').toHaveLength(mentions)
 
+    // The same hole on the other side of the wall. Both counts above read
+    // class strings in src/, and the utility can equally be reached from the
+    // stylesheet — `body::before` reaches it that way itself. That one is
+    // modelled, by name, as PAGE; a second `@apply riso-grain` anywhere in
+    // the sheet would not be, and the AA guard would then be reasoning about
+    // a page with less grain on it than it has. The margin that leaves is
+    // small enough to matter now: the binding pair clears AA by 0.09, and
+    // the panel layers trip it at 0.24 against the 0.18 they carry.
+    const applied = stylesSource().match(/@apply riso-grain\b/g) ?? []
+    expect(
+      applied,
+      'riso-grain layers applied from the stylesheet',
+    ).toHaveLength(1)
+    expect(
+      stylesSource().match(/body::before \{([\s\S]*?)\n\}/)?.[1],
+      'the one applied layer is the page layer the guard models',
+    ).toContain('@apply riso-grain')
+
     // And pinned to what the app has today, so adding a panel is a deliberate
     // edit here rather than a silent widening of what the guard covers.
     expect(mentions, 'riso-grain layers in src/').toBe(3)

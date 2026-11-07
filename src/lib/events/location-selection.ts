@@ -11,6 +11,11 @@
 // permission prompt — the coordinates are re-asked only when they pick
 // Near Me again.
 //
+// `radiusKm` rides with either located kind (VEN-1047 follow-up): the radius
+// sizes the location, so a viewer who widened Stockholm to 100 km gets
+// Stockholm at 100 km back. Only a radius the viewer set is stored — the
+// default stays the app's to change (see explicitRadiusKm).
+//
 // A cookie, not localStorage, because the restore is a redirect in the
 // routes' beforeLoad: the selection has to be readable where the redirect
 // decision runs, which is the server on the first document and the client on
@@ -19,7 +24,7 @@
 // its localStorage home — it feeds client-only surfaces.) Not HttpOnly, by
 // design: the header control writes it from click handlers.
 
-import { geoFilterPatch } from '#/lib/events/filter'
+import { explicitRadiusKm, geoFilterPatch } from '#/lib/events/filter'
 import { parseRegion } from '#/lib/onboarding/first-run'
 
 // The underscore spelling is deliberate: cookie names take no colon, and the
@@ -32,8 +37,8 @@ export const LOCATION_COOKIE = 'atoll_location'
 const LOCATION_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
 
 export type LocationSelection =
-  | { kind: 'city'; lat: number; lng: number; city: string }
-  | { kind: 'near-me'; lat: number; lng: number }
+  | { kind: 'city'; lat: number; lng: number; city: string; radiusKm?: number }
+  | { kind: 'near-me'; lat: number; lng: number; radiusKm?: number }
   | { kind: 'anywhere' }
 
 // The two write targets: the real document on the client, an injected fake
@@ -101,14 +106,32 @@ export function parseLocationSelection(
   if (kind !== 'city' && kind !== 'near-me') return null
   const region = parseRegion(value)
   if (region === null) return null
+  // A radius that cannot size a circle is dropped alone — the location is
+  // still good, and the effective-radius fallback covers its absence.
+  const radiusKm = parseRadiusKm((value as { radiusKm?: unknown }).radiusKm)
+  const base = {
+    lat: region.lat,
+    lng: region.lng,
+    ...(radiusKm !== undefined && { radiusKm }),
+  }
   if (kind === 'city') {
     // A city selection without a usable label cannot be re-applied as the
     // thing that was picked (the label is what the control shows), so it
     // does not survive the gate.
     if (!region.city) return null
-    return { kind, lat: region.lat, lng: region.lng, city: region.city }
+    return { kind, city: region.city, ...base }
   }
-  return { kind, lat: region.lat, lng: region.lng }
+  return { kind, ...base }
+}
+
+// Same posture as the coordinates: untrusted, so anything that is not a
+// positive finite number reads as "not stored" rather than throwing or
+// matching nothing. The type gate is this module's (a cookie can hold the
+// string '100', which the URL reader would accept); what counts as a *set*
+// radius past it is explicitRadiusKm's call, the same one the URL gets.
+function parseRadiusKm(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return explicitRadiusKm({ radius: value })
 }
 
 // The stored selection out of a raw cookie value (shared by the client jar
@@ -140,7 +163,43 @@ export function saveLocationSelection(
 ): void {
   const parsed = parseLocationSelection(selection)
   if (parsed === null) return
+  // The radius survives a pick that doesn't name one, here rather than at
+  // the call sites: every surface that picks a location (the header, the
+  // map's prompt, the welcome flow) would otherwise have to remember to
+  // carry it, and the one that forgot would silently shrink the viewer's
+  // stored 100 km back to the default. A pick that does name one wins, and
+  // an explicit Anywhere drops it with the location it sized.
+  if (parsed.kind !== 'anywhere' && parsed.radiusKm === undefined) {
+    const prev = readLocationSelection(jar)
+    if (
+      prev !== null &&
+      prev.kind !== 'anywhere' &&
+      prev.radiusKm !== undefined
+    ) {
+      parsed.radiusKm = prev.radiusKm
+    }
+  }
   jar?.set(LOCATION_COOKIE, JSON.stringify(parsed), LOCATION_COOKIE_MAX_AGE)
+}
+
+// The radius picker's write (VEN-1047 follow-up): the stored selection with
+// its radius replaced — but only when the stored selection is the location
+// the radius was sized for. A shared link's location never writes the store,
+// so a radius widened for it must not be grafted onto whatever different
+// city the store holds; the coordinates compare exactly, because both sides
+// pass through the same coordParam precision (see the parse gate). With
+// nothing located stored there is nothing the radius modifies, so Anywhere
+// and "never chose" stay as they are — a radius alone must never resurrect a
+// cleared location.
+export function saveLocationRadius(
+  radiusKm: number,
+  at: { lat: number | undefined; lng: number | undefined },
+  jar: CookieJar | null = documentJar(),
+): void {
+  const selection = readLocationSelection(jar)
+  if (selection === null || selection.kind === 'anywhere') return
+  if (selection.lat !== at.lat || selection.lng !== at.lng) return
+  saveLocationSelection({ ...selection, radiusKm }, jar)
 }
 
 // Back to "never chose" — sign-out hygiene, beside clearSavedPicks (see
@@ -161,7 +220,7 @@ export function locationSelectionOfRegion(region: {
   lat: number
   lng: number
   city?: string
-}): LocationSelection {
+}): Exclude<LocationSelection, { kind: 'anywhere' }> {
   // No normalization here: saveLocationSelection's parse gate already runs
   // every write through parseRegion, the one place the stored form is
   // decided.
@@ -175,13 +234,25 @@ export function locationSelectionOfRegion(region: {
 // leave the URL alone. Through geoFilterPatch, the declared single source
 // for the geo triple's shape, so the restore can never drift from what the
 // filter bar itself writes.
+// The geo triple plus the radius that sizes it, on geoFilterPatch so the
+// triple's shape keeps its one source.
+type StoredLocationPatch = ReturnType<typeof geoFilterPatch> & {
+  radius: number | undefined
+}
+
+// The radius comes along explicitly even when unset: merged over the current
+// search, `radius: undefined` clears an orphaned ?radius= left behind by an
+// earlier location, which would otherwise silently resize the restored one.
 export function storedLocationPatch(
   selection: LocationSelection | null,
-): ReturnType<typeof geoFilterPatch> | null {
+): StoredLocationPatch | null {
   if (selection === null || selection.kind === 'anywhere') return null
-  return geoFilterPatch(
-    selection.lat,
-    selection.lng,
-    selection.kind === 'city' ? selection.city : undefined,
-  )
+  return {
+    ...geoFilterPatch(
+      selection.lat,
+      selection.lng,
+      selection.kind === 'city' ? selection.city : undefined,
+    ),
+    radius: selection.radiusKm,
+  }
 }

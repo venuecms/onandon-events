@@ -51,11 +51,13 @@ export const Route = createFileRoute('/activity')({
   // good SSR render with a skeleton on every degraded first document, which
   // is both worse and far more common. Stale-while-revalidate is the honest
   // answer, and it is what the rest of the app does.
-  loader: ({ context, parentMatchPromise }) => {
-    void parentMatchPromise.then((parent) =>
-      context.queryClient.prefetchQuery(
-        activityQuery(parent.loaderData?.did ?? null),
-      ),
+  // Awaited here rather than in root beforeLoad, so only the routes that
+  // need the viewer wait for the read (VEN-1047 follow-up); the activity
+  // read is scoped by the viewer, so it could not have started sooner.
+  beforeLoad: async ({ context }) => ({ user: await context.userPromise }),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(
+      activityQuery(context.user?.did ?? null),
     )
   },
   component: ActivityPage,

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { CityFilter } from '#/components/city-filter'
@@ -16,6 +17,7 @@ import {
   accountLabel,
 } from '#/lib/auth/display'
 import { logout } from '#/lib/auth/functions'
+import { resetSessionQuery } from '#/lib/auth/session-query'
 import { BRAND_NAME } from '#/lib/brand'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { clearLocationSelection } from '#/lib/events/location-selection'
@@ -38,6 +40,7 @@ const TAB_ACTIVE_CLASS =
 // is one way out of the session to keep working.
 function AccountMenu({ user }: { user: SessionUser }) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   // Keyed by URL, not a bare boolean: a profile change swaps the avatar
   // while this stays mounted, and the new one deserves its own chance. It
   // does not retry the same URL — the header never unmounts, so a blip keeps
@@ -63,6 +66,11 @@ function AccountMenu({ user }: { user: SessionUser }) {
     } catch (error) {
       console.error('sign out failed', error)
     } finally {
+      // The session lives in the query cache now (sessionQuery, staleTime
+      // Infinity), so the invalidation below would otherwise be answered
+      // from it and the header would keep the account menu up. Reset either
+      // way: a failed logout just re-reads the still-live session.
+      resetSessionQuery(queryClient)
       // Re-run loaders either way so the header reflects the real
       // session state instead of silently doing nothing.
       await router.invalidate()

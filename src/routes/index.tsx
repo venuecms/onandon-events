@@ -41,6 +41,7 @@ import {
   forYouQuery,
   patchFollowedVenues,
 } from '#/lib/curation/queries'
+import { restoreStoredLocation } from '#/lib/events/location-restore'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
 import {
@@ -60,124 +61,84 @@ export const Route = createFileRoute('/')({
   // read decides that any more (VEN-975) — the page answers both.
   //
   // Filters are URL params here as on /events, answered from the viewer's own
-  // feed. A signed-out viewer has no feed, so the loader sends them on to /events.
+  // feed. A signed-out viewer has no feed, so a filtered URL carries on to
+  // /events.
   validateSearch: toEventFilters,
   loaderDeps: ({ search }) => search,
+  // The viewer is in context since the session moved into root beforeLoad
+  // (VEN-1047 follow-up), so both decisions that need it run before the
+  // loader:
+  //
+  //  - A filtered `/` for a signed-out viewer forwards to All Events, the only
+  //    feed that can answer it (`/` was All Events until VEN-975, and links
+  //    outlive the move). By href, so the query string goes over as the router
+  //    parsed it and anything that isn't a filter (`?utm_source=`) survives.
+  //  - A location-less `/` for a signed-in viewer restores the persisted
+  //    location selection through the same restoreStoredLocation /events and
+  //    /map wire in whole: the redirect lands before the loader runs, so
+  //    the first and only fetch is the located one — SSR document and client
+  //    navigation alike. The header effect this replaces restored after
+  //    hydration, which rendered and fetched the unlocated feed first and
+  //    then swapped it under the viewer, paying the heaviest read in the app
+  //    twice per return visit. Behind the signed-in gate because signed out
+  //    there is nothing to restore onto: the hero ignores filters, and a
+  //    stored city must not turn the front door into a redirect to All
+  //    Events.
+  beforeLoad: async ({ context, search, location }) => {
+    const user = await context.userPromise
+    if (user === null) {
+      if (carriesFilterParams(location.search)) {
+        throw redirect({ href: `/events${location.searchStr}` })
+      }
+      return { user }
+    }
+    await restoreStoredLocation('/', search, location.search)
+    return { user }
+  },
   // Primed, not returned: the component reads this out of the query cache, so
   // the hover that preloads this route and the click that follows it are one
   // fetch, and coming back to the tab paints from cache (see forYouQuery).
   // Returning it here would serialize the payload into the SSR response a
   // second time alongside the dehydrated query.
   //
-  // fetchQuery, not ensureQueryData, for the same reason /venues/$did uses it:
-  // ensureQueryData hands back whatever is in the entry without looking at its
-  // staleTime or its invalidation, which would make both of those decorative —
-  // a save would paint the pre-write feed, and the answers forYouQuery refuses
-  // to keep (a degrade, a session that came back as someone else) would be
-  // painted again anyway. fetchQuery still answers from cache inside the
-  // staleTime, and still joins a hover's fetch that is already in flight, so
-  // the preload is reused exactly as before; past it, this navigation waits for
-  // the read instead of showing a feed the viewer knows is wrong.
+  // Not awaited, since VEN-996: SignedInColumns suspends on the same entry
+  // under its own boundary, so the shell and the two-column frame flush with
+  // the skeleton in them and router-ssr-query streams the feed in behind
+  // them. Signed in that keeps the heaviest read the document is made of off
+  // first byte; signed out nothing is fetched at all (VEN-978) — the hero
+  // needs no payload, the public feed under it reads after mount, and the
+  // activity column beside it is `hidden lg:block` *and* gated on a
+  // preference read after mount, so the SSR pass emits an empty aside
+  // whatever the loader does.
   //
-  // The viewer comes from the root match, which resolves the session for the
-  // header on every document anyway, so this adds no work — but it does order
-  // this read after it, where the two used to overlap. That costs the cookie
-  // read plus one KV GET of getAppSessionUser on a signed-in document load
-  // (nothing at all signed out, where the missing cookie short-circuits), and
-  // it buys an entry that cannot survive a logout into the next viewer's
-  // session. Worth it against a whole duplicate fetchForYou per hover.
+  // prefetchQuery rather than ensureQueryData or fetchQuery: it consults the
+  // staleTime and the invalidation ensureQueryData would ignore — a save must
+  // not paint the pre-write feed, and the answers forYouQuery refuses to keep
+  // must not stick (see forYouQuery) — while still joining a hover's fetch
+  // already in flight, so the preload is one read with the click after it.
+  // The result and the rejection are dropped on purpose: the read that
+  // renders is SignedInColumns', and it surfaces to ForYouError.
   //
-  // That ordering used to sit on the landing page's critical path, with the
-  // session read and this one serial on the app's front door. Since VEN-996
-  // it no longer blocks: this read is started here and not awaited, and
-  // SignedInColumns suspends on the same entry under its own boundary, so the
-  // shell and the two-column frame flush with the skeleton in them and
-  // router-ssr-query streams the feed in behind them. Signed in that takes
-  // the heaviest read the document is made of off first byte; signed out the
-  // read is skipped outright (VEN-978), because none of it is *rendered*: the
-  // hero needs no payload, the public feed under it reads after mount, and the
-  // activity column beside it is `hidden lg:block` *and* gated on a preference
-  // read after mount, so the SSR pass emitted an empty aside however long the
-  // loader waited.
-  //
-  // prefetchQuery rather than fetchQuery, and the rest of what fetchQuery was
-  // chosen for is unaffected: prefetchQuery *is* fetchQuery with the result
-  // and the rejection dropped, so it still consults the staleTime and the
-  // invalidation that ensureQueryData would have ignored, and the hover that
-  // preloads this route is still one read with the click after it. The
-  // rejection going nowhere is safe because the read that renders is
-  // SignedInColumns', and it surfaces to ForYouError.
-  //
-  // The trade that comes with not awaiting is the one spelled out on
-  // /activity's loader: an answer forYouQuery refuses to keep is still
-  // *present* in the entry, and useSuspenseQuery suspends only on an empty
-  // one — so coming back here can paint it (here, a flash of the signed-out
-  // hero at a signed-in viewer) for the length of the read that corrects it.
-  // Gating on `isFetching` trades that for a skeleton over a good SSR render
-  // on every degraded first document, which is worse.
-  //
-  // Through `.then` on the parent promise rather than `await`, because the
-  // router holds the match until the loader's own promise settles: one
-  // `await` here and the document would be back to waiting on the session
-  // read, and a second on the payload. This returns before either.
-  //
-  // Be precise about what that costs, because it is a trade and not free.
-  // router-ssr-query dehydrates every query the loader resolved into the
-  // streamed document, so the payload did ship — as JSON the markup made no
-  // use of, which the column then painted from at hydration. Skipping the
-  // read moves that to one client round trip after mount. What it buys is
-  // the whole read off TTFB for every anonymous visitor, and off the bill
-  // entirely below lg, where the column is never painted at all; what it
-  // costs is a desktop column that fills a moment late. The hero is the
-  // landing page and the column is beside it, so that is the right way round
-  // — and it is what the issue asked for.
-  //
-  // A loader-only skip would not have been enough: the component called
-  // useSuspenseQuery unconditionally, so dropping the await here would only
-  // have moved the suspend into render and the read back onto the SSR path.
-  // The signed-out page is its own component for that reason.
-  //
-  // Not the other way out of the serial pair — overlapping this read with the
-  // session read — because the viewer is what keys the entry, and forYouQuery
-  // refuses to cache a payload that disagrees about who is looking (VEN-861).
-  // Starting the fetch before the viewer is known means either caching it
-  // under a guessed key or throwing a correct answer away. Signed out the
-  // session read short-circuits on the missing cookie anyway, so the overlap
-  // was never where the front door's time went.
-  //
-  // A filtered URL does hold the document for the session read, which it needs
-  // in order to answer with a redirect, and only then: a filtered `/` was All
-  // Events until VEN-975, and signed out that is still the only feed that can
-  // answer it. By href, so the query string goes over as the router parsed it
-  // and anything that isn't a filter (`?utm_source=`) survives. The missing
-  // cookie short-circuits that read for the only viewer who gets redirected.
-  loader: ({ context, deps, location, parentMatchPromise }) => {
-    const viewer = parentMatchPromise.then(
-      (parent) => parent.loaderData?.did ?? null,
-    )
-    void viewer.then((viewerDid) => {
-      if (viewerDid === null) return
-      return Promise.all([
-        context.queryClient.prefetchQuery(forYouQuery(viewerDid)),
-        hasActiveFilters(deps)
-          ? context.queryClient.prefetchQuery(
-              forYouFilteredQuery(viewerDid, deps),
-            )
-          : undefined,
-      ])
-    })
-    if (!carriesFilterParams(location.search)) return
-    return viewer.then((viewerDid) => {
-      if (viewerDid === null) {
-        throw redirect({ href: `/events${location.searchStr}` })
-      }
-    })
+  // The filtered entry is primed beside the unfiltered one — the bar, the
+  // topics and the columns read the whole feed while the list reads the
+  // filtered slice — and a restored location arrives here as a filtered URL,
+  // so this is what makes a return visit's first document stream the feed it
+  // will actually show.
+  loader: ({ context, deps }) => {
+    const viewerDid = context.user?.did ?? null
+    if (viewerDid === null) return
+    void context.queryClient.prefetchQuery(forYouQuery(viewerDid))
+    if (hasActiveFilters(deps)) {
+      void context.queryClient.prefetchQuery(
+        forYouFilteredQuery(viewerDid, deps),
+      )
+    }
   },
   component: ForYou,
-  // Reached while this route's own component chunk downloads — the loader no
-  // longer waits for the payload. Nothing on the signed-out half of this page
-  // holds the document, so the feed is the only thing that can be waiting and its
-  // skeleton is the right guess.
+  // Reached while this route's own component chunk downloads — the loader
+  // doesn't wait for the payload. Nothing on the signed-out half of this page
+  // holds the document, so the feed is the only thing that can be waiting and
+  // its skeleton is the right guess.
   pendingComponent: ForYouSkeleton,
   errorComponent: ForYouError,
 })

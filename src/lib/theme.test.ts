@@ -181,15 +181,23 @@ describe('the Riso-Style theme', () => {
         )
       )
     }
+    // One spelling of the JSX element probe — the walker matches marks by
+    // tag name, and a second hand-rolled copy per mark is how one rots.
+    const jsxElement = (node: ts.Node): Element | null =>
+      ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)
+        ? node
+        : null
     const inkArrows = (source: ts.SourceFile, where: string) => {
       let arrows = 0
       const offenders: string[] = []
       eachNode(source, (node) => {
+        const element = jsxElement(node)
+        const tag = element?.tagName.getText()
         if (
-          (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
-          node.tagName.getText() === 'ExternalLink' &&
-          enclosingElements(node).some((element) => {
-            const className = classNameOf(element)
+          element &&
+          tag === 'ExternalLink' &&
+          enclosingElements(element).some((enclosing) => {
+            const className = classNameOf(enclosing)
             return (
               !!className &&
               resolvedClasses(source, className, KNOWN).includes(
@@ -199,8 +207,17 @@ describe('the Riso-Style theme', () => {
           })
         ) {
           arrows++
-          if (!inHighlight(source, node)) offenders.push(`${where}: ↗`)
+          if (!inHighlight(source, element)) offenders.push(`${where}: ↗`)
         }
+        // The ↘ mark by its one icon name — deliberately not every lucide
+        // Arrow*: the back link's ArrowLeft is navigation chrome and prints
+        // muted on purpose, so a blanket rule would flag it.
+        if (element && tag === 'ArrowDownRight') {
+          arrows++
+          if (!inHighlight(source, element)) offenders.push(`${where}: ↘`)
+        }
+        // The glyph the icon replaced: a bare ↘ typed back into JSX is the
+        // same mark outside the one component, so it stays an offender.
         if (ts.isJsxText(node) && node.text.trim() === '↘') {
           arrows++
           if (!inHighlight(source, owningElement(node)))
@@ -221,6 +238,12 @@ describe('the Riso-Style theme', () => {
     ).toEqual(['fixture: ↗'])
     expect(
       inkArrows(parseText('<span aria-hidden>↘</span>'), 'fixture').offenders,
+    ).toEqual(['fixture: ↘'])
+    expect(
+      inkArrows(
+        parseText('<ArrowDownRight className="size-[1em]" />'),
+        'fixture',
+      ).offenders,
     ).toEqual(['fixture: ↘'])
     // And that the credit glyph's shape — same icon, muted row, no
     // EXTERNAL_LINK_CLASS — is not its business.
@@ -244,7 +267,8 @@ describe('the Riso-Style theme', () => {
     // If the arrows moved into a shape this walk cannot see, the guard has
     // stopped checking anything — the two routes draw an ↗ each through the
     // shared link class, and every ↘ in the app is AnnotationArrow's one
-    // span (event-chrome.tsx), which is why the floor sits at three.
+    // ArrowDownRight icon (event-chrome.tsx), which is why the floor sits
+    // at three.
     expect(arrows).toBeGreaterThanOrEqual(3)
   })
 

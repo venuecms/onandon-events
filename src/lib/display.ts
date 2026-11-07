@@ -440,6 +440,28 @@ export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highl
 export const MUTED_LINK_CLASS =
   'text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline'
 
+// One line of Markdown's prose, in pixels: its root sets text-base
+// leading-relaxed (markdown.tsx ROOT_TEXT), 16 × 1.625. The fallback when a
+// measured line-height cannot be read — a node not yet styled, or a
+// computed value of "normal".
+export const PROSE_LINE_HEIGHT = 26
+
+// How many lines of description fit beside the cover (VEN-1037): the capped
+// container matches the image's rendered height, so the clamp is that height
+// in whole lines of the prose — floored, because a half-cut line is the one
+// thing a line clamp exists to avoid. Never below one: a sliver of a cover
+// (or a bogus measurement) must dim the description, not erase it. The
+// unreadable-line-height fallback lives here, not at the call site, so the
+// helper's answer and the caller's can never disagree.
+export function descriptionClampLines(
+  capHeight: number,
+  lineHeight: number,
+): number {
+  const line = lineHeight > 0 ? lineHeight : PROSE_LINE_HEIGHT
+  if (!Number.isFinite(capHeight)) return 1
+  return Math.max(1, Math.floor(capHeight / line))
+}
+
 function hashString(value: string): number {
   let hash = 5381
   for (let i = 0; i < value.length; i++) {

@@ -16,6 +16,7 @@ import { Markdown } from '#/components/markdown'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
+  EXTERNAL_LINK_ICON_CLASS,
   eventCoverCandidates,
   eventStatusNote,
   formatClock,
@@ -213,7 +214,10 @@ function EventDetail() {
                 {/* The frame's credit glyph. It is the same icon the page's
                     outbound links carry, but here it marks the publisher
                     credit the frame draws it on — the destination is the
-                    in-app venue page. */}
+                    in-app venue page. It keeps the row's muted ink rather
+                    than EXTERNAL_LINK_ICON_CLASS's red: the frame draws the
+                    credit glyph grey, and only the outbound arrows in the
+                    highlight (VEN-1044). */}
                 <ExternalLink className="size-4 shrink-0" aria-hidden />
                 {venue.account ? (
                   <>
@@ -403,7 +407,10 @@ function EventDetail() {
                     rel="noreferrer"
                     className={EXTERNAL_LINK_CLASS}
                   >
-                    <ExternalLink className="size-4 shrink-0" aria-hidden />
+                    <ExternalLink
+                      className={EXTERNAL_LINK_ICON_CLASS}
+                      aria-hidden
+                    />
                     {u.name ?? u.uri}
                   </a>
                 ) : (

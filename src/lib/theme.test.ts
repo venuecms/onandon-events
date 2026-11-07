@@ -2,7 +2,11 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { grainAmplitude } from '../../scripts/grain-render.ts'
-import { TAG_CHIP_CLASSES, VENUE_ACCENT_CLASSES } from '#/lib/display'
+import {
+  EXTERNAL_LINK_ICON_CLASS,
+  TAG_CHIP_CLASSES,
+  VENUE_ACCENT_CLASSES,
+} from '#/lib/display'
 import { COLUMN_TITLE, EVENT_CARD_SURFACE } from '#/lib/layout'
 import {
   composite,
@@ -107,6 +111,44 @@ describe('the Riso-Style theme', () => {
       contrast(cssToken('background'), verified),
       'the check against its own disc',
     ).toBeGreaterThanOrEqual(3)
+  })
+
+  it('prints the outbound-link arrows in the second ink, visibly, in both modes', () => {
+    // The frames highlight the ↗ beside an outbound link in red — a second
+    // ink printed next to whatever ink the viewer chose, not a shade of it
+    // (VEN-1044). An absolute hex for the same reason as --verified: an
+    // accent mixed from --foreground would follow a chosen ink, and a teal
+    // arrow on a teal link was exactly the defect this token fixes. The
+    // arrow is a graphical object carrying meaning, so WCAG 1.4.11's 3:1 is
+    // the bar, on every surface the links land on.
+    for (const mode of ['light', 'dark'] as const) {
+      const highlight = cssToken('highlight', mode)
+      for (const surface of ['background', 'card', 'muted', 'popover']) {
+        expect(
+          contrast(highlight, cssToken(surface, mode)),
+          `highlight on --${surface} (${mode})`,
+        ).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
+  it('sends the outbound-link arrows through the highlight, not the ink', () => {
+    // Inside EXTERNAL_LINK_CLASS the icon inherits the link's own
+    // text-foreground/85 via currentColor, which is the viewer's ink. The
+    // colour has to be stated on the icon itself, from the one constant,
+    // or whichever copy drifts goes back to printing in the ink.
+    expect(EXTERNAL_LINK_ICON_CLASS).toContain('text-highlight')
+    // Both routes that draw the ↗ take it from that constant. The credit
+    // glyph beside "Event listed by" is deliberately not held to this: the
+    // frame draws it in the row's muted grey, and only the outbound arrows
+    // in the red.
+    for (const file of [
+      'routes/events.$did.$rkey.tsx',
+      'routes/venues.$did.tsx',
+    ]) {
+      const source = readFileSync(resolve(__dirname, '..', file), 'utf8')
+      expect(source, file).toContain('EXTERNAL_LINK_ICON_CLASS')
+    }
   })
 
   it('prints every tag chip legibly, in both directions', () => {
@@ -284,6 +326,7 @@ describe('the theme greys', () => {
     'paper-raised',
     'foreground',
     'verified',
+    'highlight',
     'destructive',
     'destructive-foreground',
     'chart-1',

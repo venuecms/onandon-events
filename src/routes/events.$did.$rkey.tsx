@@ -17,10 +17,7 @@ import { EventDescription } from '#/components/event-description'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
-  EXTERNAL_LINK_GLYPH_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
-  MUTED_LINK_CLASS,
-  NAME_LINK_CLASS,
   coverCanCap,
   eventCoverCandidates,
   eventStatusNote,
@@ -42,6 +39,7 @@ import { cn } from '#/lib/utils'
 import { RsvpMenu } from '#/components/rsvp-menu'
 import { CurationButtons } from '#/components/curation-buttons'
 import { MapLink, MapPlaceLink } from '#/components/map-link'
+import { PublisherCredit } from '#/components/publisher-credit'
 import { isDid, safeHref } from '#/lib/url'
 import { eventVenueLine } from '#/lib/venues/profile'
 import { addressLines, headingPlace } from '#/lib/map/links'
@@ -272,102 +270,14 @@ function EventDetail() {
             viewerDid={viewerDid}
           />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            {/* Who listed this event, as a sentence rather than a label:
-                "Event listed by FRIM via VenueCMS" (VEN-1055). A VenueCMS
-                site with no atproto account of its own publishes through the
-                shared venuecms.com identity, so this read "Event listed by
-                VenueCMS" and the site that actually listed the event was
-                named nowhere on the page. Both names now, in the app's
-                site-via-account phrasing — and this is the one place the
-                publisher's venue is named at all, now that the heading line
-                answers "where" instead (see headingPlace), so the sentence
-                renders on *either* name rather than only on a resolved
-                account.
-
-                Only the account is the link, and that is the VEN-844 rule
-                rather than a layout choice: /venues/$did is the *publishing
-                repo's* page, titled after whatever the repo resolves to, and
-                the repo may be an aggregator carrying many venues' events.
-                Link text naming one of those venues would point a name at a
-                page about something else — which is exactly why
-                eventVenueLine documents `name` as not-a-link. So the venue is
-                credited in plain text, the word "via" hands over, and the
-                anchor is the account alone, whose name is what the page on
-                the other side is titled with.
-
-                Nothing at all for a DID that fails the shared isDid charset
-                gate: the venue route 404s those, and the bottom column's
-                "All events from …" link is on the same page for every DID
-                that passes — so a credit without a link here strands nobody.
-
-                `flex-wrap`, now that the sentence can carry two uncapped
-                names: without it this row is a single unbreakable line of
-                flex items, and `wrap-anywhere` can only break *within* one of
-                them. */}
-            {isDid(event.did) ? (
-              <span className="inline-flex flex-wrap items-center gap-1.5 wrap-anywhere text-sm text-muted-foreground">
-                {/* The frame's credit glyph. It is the same icon the page's
-                    outbound links carry, but here it marks the publisher
-                    credit the frame draws it on rather than one link. It
-                    keeps the row's muted ink: the frame draws the credit
-                    glyph grey, and only the outbound arrows in the red
-                    highlight (VEN-1044).
-
-                    Only when the sentence really leads somewhere, which is
-                    everything except a credited venue whose account the
-                    appview could not resolve ("Event listed by FRIM", with
-                    no link in it). A glyph that says "this goes somewhere"
-                    in front of inert text promises a destination the row
-                    has not got. */}
-                {venue.account || !venue.name ? (
-                  <ExternalLink
-                    className={EXTERNAL_LINK_GLYPH_CLASS}
-                    aria-hidden
-                  />
-                ) : null}
-                {venue.name || venue.account ? (
-                  <>
-                    Event listed by
-                    {venue.name ? (
-                      <span className="font-semibold wrap-anywhere text-foreground">
-                        {venue.name}
-                      </span>
-                    ) : null}
-                    {/* Only when there really are two names to join. Either
-                        can be missing: a venue with its own account collapses
-                        to one name (VEN-1027), and a repo the appview cannot
-                        resolve has no label at all — a bare DID is not one. */}
-                    {venue.name && venue.account ? <span>via</span> : null}
-                    {venue.account ? (
-                      <Link
-                        to="/venues/$did"
-                        params={{ did: event.did }}
-                        // The shared name-as-a-link register, emphasised:
-                        // it is the one clickable name in a sentence of
-                        // names, and at rest it used to be indistinguishable
-                        // from the venue credited beside it.
-                        className={cn(
-                          NAME_LINK_CLASS,
-                          'font-semibold text-foreground',
-                        )}
-                      >
-                        {venue.account}
-                      </Link>
-                    ) : null}
-                  </>
-                ) : (
-                  // Neither name: the DID is all this page has, and a DID is
-                  // not a credit. Name the destination instead.
-                  <Link
-                    to="/venues/$did"
-                    params={{ did: event.did }}
-                    className={MUTED_LINK_CLASS}
-                  >
-                    Venue page
-                  </Link>
-                )}
-              </span>
-            ) : null}
+            {/* Who listed this event, with the follow and save pills
+                right beside it — what those act on is that publisher. The
+                sentence itself, and every decision in it, is
+                PublisherCredit: it is the part of this header worth reading
+                off real markup rather than off the source, and a route
+                behind a loader and a suspending query cannot be rendered in
+                a test (VEN-1055). */}
+            <PublisherCredit did={event.did} venue={venue} />
             <CurationButtons
               key={`curation-${event.uri}`}
               did={event.did}

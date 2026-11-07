@@ -165,7 +165,8 @@ describe('the Riso-Style theme', () => {
     // appears in import lines and comments, which a grep accepts as usage
     // (the trap #/test/source-scan exists for). The credit glyph beside
     // "Event listed by" is excluded by shape rather than by file name — it
-    // sits in a <Link> with its own muted class, not EXTERNAL_LINK_CLASS.
+    // sits inline in the credit's own muted sentence (PublisherCredit), not
+    // inside an element carrying EXTERNAL_LINK_CLASS.
     const KNOWN = new Map([
       ['EXTERNAL_LINK_CLASS', EXTERNAL_LINK_CLASS],
       ['EXTERNAL_LINK_GLYPH_CLASS', EXTERNAL_LINK_GLYPH_CLASS],

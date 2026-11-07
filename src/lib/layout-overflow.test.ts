@@ -148,9 +148,11 @@ describe('no user text can push the page wider than the viewport', () => {
       ['components/map-link.tsx', 'name'],
       // Both halves of the "Event listed by … via …" credit: the venue the
       // sidecar names, and the account label — which falls back through
-      // handle to the bare DID. Then the bottom column's account title.
-      ['routes/events.$did.$rkey.tsx', 'venue.name'],
-      ['routes/events.$did.$rkey.tsx', 'venue.account'],
+      // handle to the bare DID. The wrap is hoisted to the sentence around
+      // them, which is also what lets the line break between words.
+      ['components/publisher-credit.tsx', 'venue.name'],
+      ['components/publisher-credit.tsx', 'venue.account'],
+      // The bottom column's account title.
       ['routes/events.$did.$rkey.tsx', 'name'],
       // The address block straight out of the record (VEN-1044): the place
       // name in bold and the rows under it. The map link beside them prints

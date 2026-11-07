@@ -59,25 +59,6 @@ function labelOf(element: Element): string {
     .join(' ')
 }
 
-/**
- * Every literal word *anywhere* under an element, in source order — where
- * labelOf reads its direct children only. The publisher credit's words are
- * spread across the branches of a conditional ("Event listed by", then "via"
- * only when there are two names to join), so the phrase it reads is a fact
- * about the subtree rather than about one child list.
- */
-function wordsIn(element: Element): string {
-  const wrapper = element.parent
-  if (!ts.isJsxElement(wrapper)) return ''
-  const words: string[] = []
-  eachNode(wrapper, (node) => {
-    if (!ts.isJsxText(node)) return
-    const text = node.getText().trim()
-    if (text) words.push(text)
-  })
-  return words.join(' ')
-}
-
 describe('the link at the top of an event page', () => {
   const source = parse(ROUTE)
   // The one <Link> carrying the back arrow. Found by that icon rather than by
@@ -143,106 +124,6 @@ describe("the event page's heading place", () => {
     // never send a viewer to two different places.
     expect(attributeText(place[0], 'target')).toBe('{place.map}')
     expect(source.getText()).toContain('addressLines(event.locations)')
-  })
-})
-
-describe("the event page's publisher credit", () => {
-  const source = parse(ROUTE)
-  const all = elements(source)
-  // The sentence: the element wrapping the words, found by them rather than
-  // by tag — it stopped being the <Link> when the link narrowed to the
-  // account alone (VEN-1055).
-  const credit = all.filter(
-    (element) =>
-      element.tagName.getText() === 'span' &&
-      wordsIn(element).startsWith('Event listed by'),
-  )
-  // The anchors inside it, in source order.
-  const links = credit.flatMap((element) => {
-    const out: Element[] = []
-    eachNode(element.parent, (node) => {
-      if (
-        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
-        node.tagName.getText() === 'Link'
-      ) {
-        out.push(node)
-      }
-    })
-    return out
-  })
-
-  it('is the one credit in the control row', () => {
-    expect(credit).toHaveLength(1)
-  })
-
-  it('reads "listed by <venue> via <account>"', () => {
-    // A VenueCMS site with no atproto account of its own publishes through
-    // the shared venuecms.com identity, so this read "Event listed by
-    // VenueCMS" and the site that listed the event was named nowhere
-    // (VEN-1055). Both names now, in the app's site-via-account phrasing.
-    // Every fixed word under the credit, in source order: the two halves of
-    // the sentence, then the fallback for a page that knows neither name.
-    expect(wordsIn(credit[0])).toBe('Event listed by via Venue page')
-    const rendered = new Set<string>()
-    eachNode(credit[0].parent, (node) => {
-      if (ts.isJsxExpression(node) && ts.isJsxElement(node.parent)) {
-        const text = node.expression?.getText()
-        if (text) rendered.add(text)
-      }
-    })
-    expect(rendered).toContain('venue.name')
-    expect(rendered).toContain('venue.account')
-  })
-
-  it('credits on either name, not only on a resolved account', () => {
-    // The heading no longer shows the sidecar's venue, so this is the one
-    // place it is named — and a repo the appview cannot resolve has no
-    // account label at all. Gated on the account alone, such a page fell
-    // back to "Venue page" and dropped "FRIM" entirely (VEN-1055).
-    expect(credit[0].parent.getText()).toContain('venue.name || venue.account')
-  })
-
-  it('links the account, never the venue credited beside it', () => {
-    // The VEN-844 rule: /venues/$did is the *publishing repo's* page, and
-    // the repo may be an aggregator carrying many venues' events — so link
-    // text naming one of them points a name at a page about something else.
-    // eventVenueLine documents `name` as not-a-link for exactly this; what
-    // can go wrong here is the sentence being wrapped in one anchor, which
-    // would put the credited venue inside the account's link.
-    const linked = links.map((link) => wordsIn(link) || link.parent.getText())
-    expect(linked).toHaveLength(2)
-    // The account, as the only name in its anchor…
-    expect(linked[0]).toContain('venue.account')
-    expect(linked[0]).not.toContain('venue.name')
-    // …and the fallback for a page that knows neither name, which names its
-    // destination rather than claiming a credit it hasn't got.
-    expect(linked[1]).toBe('Venue page')
-  })
-
-  it('shows the credit glyph only when the sentence leads somewhere', () => {
-    // Narrowing the anchor to the account leaves one reachable state with
-    // no link in the row at all — a venue credited from the sidecar whose
-    // account the appview could not resolve. The glyph says "this goes
-    // somewhere", so it is gated on the same condition the links are.
-    const glyphs: string[] = []
-    eachNode(credit[0].parent, (node) => {
-      if (
-        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
-        node.tagName.getText() === 'ExternalLink'
-      ) {
-        const branch = node.parent.parent
-        glyphs.push(
-          ts.isConditionalExpression(branch) ? branch.condition.getText() : '',
-        )
-      }
-    })
-    expect(glyphs).toEqual(['venue.account || !venue.name'])
-  })
-
-  it('can wrap a sentence holding two uncapped names', () => {
-    // `wrap-anywhere` breaks only *within* a flex item; without a wrap on
-    // the row itself the four items are one unbreakable line (VEN-990).
-    expect(classesOf(credit[0])).toContain('flex-wrap')
   })
 })
 

@@ -24,6 +24,7 @@ import { Route as OauthClientMetadataDotjsonRouteImport } from './routes/oauth.c
 import { Route as VenuesDidRouteImport } from './routes/venues.$did'
 import { Route as ApiCronReplayRouteImport } from './routes/api/cron/replay'
 import { Route as EventsDidRkeyRouteImport } from './routes/events.$did.$rkey'
+import { Route as ApiV2MediaSplatRouteImport } from './routes/api/v2/media/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -101,6 +102,11 @@ const EventsDidRkeyRoute = EventsDidRkeyRouteImport.update({
   path: '/events/$did/$rkey',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV2MediaSplatRoute = ApiV2MediaSplatRouteImport.update({
+  id: '/api/v2/media/$',
+  path: '/api/v2/media/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -118,6 +124,7 @@ export interface FileRoutesByFullPath {
   '/events/': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
+  '/api/v2/media/$': typeof ApiV2MediaSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -135,6 +142,7 @@ export interface FileRoutesByTo {
   '/events': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
+  '/api/v2/media/$': typeof ApiV2MediaSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -153,6 +161,7 @@ export interface FileRoutesById {
   '/events/': typeof EventsIndexRoute
   '/api/cron/replay': typeof ApiCronReplayRoute
   '/events/$did/$rkey': typeof EventsDidRkeyRoute
+  '/api/v2/media/$': typeof ApiV2MediaSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -172,6 +181,7 @@ export interface FileRouteTypes {
     | '/events/'
     | '/api/cron/replay'
     | '/events/$did/$rkey'
+    | '/api/v2/media/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -189,6 +199,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/api/cron/replay'
     | '/events/$did/$rkey'
+    | '/api/v2/media/$'
   id:
     | '__root__'
     | '/'
@@ -206,6 +217,7 @@ export interface FileRouteTypes {
     | '/events/'
     | '/api/cron/replay'
     | '/events/$did/$rkey'
+    | '/api/v2/media/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -224,6 +236,7 @@ export interface RootRouteChildren {
   EventsIndexRoute: typeof EventsIndexRoute
   ApiCronReplayRoute: typeof ApiCronReplayRoute
   EventsDidRkeyRoute: typeof EventsDidRkeyRoute
+  ApiV2MediaSplatRoute: typeof ApiV2MediaSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -333,6 +346,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EventsDidRkeyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v2/media/$': {
+      id: '/api/v2/media/$'
+      path: '/api/v2/media/$'
+      fullPath: '/api/v2/media/$'
+      preLoaderRoute: typeof ApiV2MediaSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -352,6 +372,7 @@ const rootRouteChildren: RootRouteChildren = {
   EventsIndexRoute: EventsIndexRoute,
   ApiCronReplayRoute: ApiCronReplayRoute,
   EventsDidRkeyRoute: EventsDidRkeyRoute,
+  ApiV2MediaSplatRoute: ApiV2MediaSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

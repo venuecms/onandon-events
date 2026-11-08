@@ -283,6 +283,12 @@ export type ForYouPayload = {
   // back through /welcome. null signed out, never saved, or when the read
   // failed — the gate treats a null as "no account picks", so the failure
   // mode is one extra trip through setup, never a crashed feed.
+  //
+  // Existence only, not contents: the same prefs ride OnboardingPayload
+  // with a different cache lifetime, and nothing invalidates this copy when
+  // /welcome saves — the gate survives that staleness only because
+  // markOnboarded()'s device flag short-circuits needsWelcome first. A
+  // consumer that *renders* this copy needs the invalidation first.
   prefs: DiscoveryPrefs | null
 }
 

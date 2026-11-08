@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { InMemoryAuthKv } from '#/lib/auth/kv'
 import {
   readDiscoveryPrefs,
+  resolvePrefsWrite,
   toDiscoveryPrefs,
+  toDiscoveryPrefsPatch,
   writeDiscoveryPrefs,
 } from './prefs'
 
@@ -90,5 +92,57 @@ describe('discovery prefs storage', () => {
     await expect(readDiscoveryPrefs(kv, DID)).resolves.toBeNull()
     await kv.set(`auth:prefs:discovery:${DID}`, '{"region":null}')
     await expect(readDiscoveryPrefs(kv, DID)).resolves.toBeNull()
+  })
+})
+
+describe('toDiscoveryPrefsPatch', () => {
+  it('treats null or absent interests as "no opinion"', () => {
+    expect(toDiscoveryPrefsPatch({ region: null, interests: null })).toEqual({
+      region: null,
+      interests: null,
+    })
+    expect(toDiscoveryPrefsPatch({ region: null })).toEqual({
+      region: null,
+      interests: null,
+    })
+  })
+
+  it('still validates a provided interests array', () => {
+    expect(
+      toDiscoveryPrefsPatch({ region: null, interests: [' music '] }),
+    ).toEqual({ region: null, interests: ['music'] })
+    expect(() =>
+      toDiscoveryPrefsPatch({ region: null, interests: [1] }),
+    ).toThrow()
+  })
+})
+
+describe('resolvePrefsWrite', () => {
+  const REGION = { lat: 52.52, lng: 13.405, city: 'Berlin' }
+
+  it('preserves stored interests when the patch has no opinion — the welcome screen can no longer produce them', async () => {
+    const kv = new InMemoryAuthKv()
+    await writeDiscoveryPrefs(kv, DID, { region: null, interests: ['techno'] })
+    expect(
+      await resolvePrefsWrite(kv, DID, { region: REGION, interests: null }),
+    ).toEqual({ region: REGION, interests: ['techno'] })
+  })
+
+  it('writes a provided list through, including an explicit clear', async () => {
+    const kv = new InMemoryAuthKv()
+    await writeDiscoveryPrefs(kv, DID, { region: null, interests: ['techno'] })
+    expect(
+      await resolvePrefsWrite(kv, DID, { region: null, interests: ['jazz'] }),
+    ).toEqual({ region: null, interests: ['jazz'] })
+    expect(
+      await resolvePrefsWrite(kv, DID, { region: null, interests: [] }),
+    ).toEqual({ region: null, interests: [] })
+  })
+
+  it('resolves to no interests when nothing is stored either', async () => {
+    const kv = new InMemoryAuthKv()
+    expect(
+      await resolvePrefsWrite(kv, DID, { region: REGION, interests: null }),
+    ).toEqual({ region: REGION, interests: [] })
   })
 })

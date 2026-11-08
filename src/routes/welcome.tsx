@@ -207,9 +207,9 @@ function WelcomeBody({
     if (readInterests().length === 0 && accountInterests.length > 0) {
       saveInterests(accountInterests)
     }
-    const region = readRegion() ?? payload.prefs?.region ?? null
-    seededRegion.current = region
-    setRegion(region)
+    const seeded = readRegion() ?? payload.prefs?.region ?? null
+    seededRegion.current = seeded
+    setRegion(seeded)
     setPicksLoaded(true)
   }, [])
   useEffect(() => {
@@ -277,16 +277,17 @@ function WelcomeBody({
     if (payload.signedIn) {
       // Fire and forget: the save must not be able to trap the viewer here
       // (a hung KV would otherwise pin the button on a spinner), and the
-      // picks already live in localStorage either way. Empty picks are
-      // never written: a blank form can mean a failed prefs read or a
-      // device that was never seeded, and overwriting the account on those
-      // paths would wipe picks the viewer never saw. (The server preserves
-      // stored interests on an empty submit for the same reason — with the
-      // picker gone, empty can only ever mean "unknown".)
+      // picks already live in localStorage either way. An empty device
+      // submits interests as null — "no opinion", which the server answers
+      // by keeping the account copy — never as [], which is an explicit
+      // clear this screen can no longer mean now that the picker is gone.
       if (region !== null || interests.length > 0) {
-        void submitDiscoveryPrefs({ data: { region, interests } }).catch(
-          () => {},
-        )
+        void submitDiscoveryPrefs({
+          data: {
+            region,
+            interests: interests.length > 0 ? interests : null,
+          },
+        }).catch(() => {})
       }
       void navigate({ to: '/' })
       return

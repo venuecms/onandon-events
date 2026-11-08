@@ -29,7 +29,8 @@ import {
 } from './packs'
 import {
   readDiscoveryPrefs,
-  toDiscoveryPrefs,
+  resolvePrefsWrite,
+  toDiscoveryPrefsPatch,
   writeDiscoveryPrefs,
 } from './prefs'
 import { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } from './suggestions'
@@ -337,37 +338,20 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
 // device-local. Gated on the app session only — enough trust for app-side
 // preferences, which never touch the viewer's repo; repo writes
 // (submitFollowPack) keep paying for the full getSession.
+// The patch contract (see DiscoveryPrefsPatch): null interests preserve the
+// stored copy, [] clears it, and the region writes through.
 export const submitDiscoveryPrefs = createServerFn({ method: 'POST' })
-  .validator(toDiscoveryPrefs)
+  .validator(toDiscoveryPrefsPatch)
   .handler(async ({ data }): Promise<void> => {
     const user = await getAppSessionUser()
     if (!user) throw new Error('Sign in to save your picks')
     const kv = getAuthKv()
-    // Since the welcome screen lost its interests picker (VEN-1068), no UI
-    // can produce — or deliberately clear — interests, so an empty submit
-    // can only mean "this device held none": a fresh browser, or a prefs
-    // read that degraded to null before the seed. Writing it through would
-    // wipe picks made while the picker existed, permanently, since nothing
-    // can re-enter them; the stored copy wins instead.
     await writeDiscoveryPrefs(
       kv,
       user.did,
-      await preserveStoredInterests(data, () =>
-        readDiscoveryPrefs(kv, user.did),
-      ),
+      await resolvePrefsWrite(kv, user.did, data),
     )
   })
-
-// Exported for its test: the merge rule above, decoupled from the KV.
-export async function preserveStoredInterests(
-  incoming: DiscoveryPrefs,
-  readStored: () => Promise<DiscoveryPrefs | null>,
-): Promise<DiscoveryPrefs> {
-  if (incoming.interests.length > 0) return incoming
-  const stored = await readStored()
-  if (!stored || stored.interests.length === 0) return incoming
-  return { ...incoming, interests: stored.interests }
-}
 
 export const submitFollowPack = createServerFn({ method: 'POST' })
   .validator(toFollowPackInput)

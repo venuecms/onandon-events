@@ -1,7 +1,7 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query'
-import { cleanStr } from '#/lib/events/parse'
-import { safeHref } from '#/lib/url'
+import { isDid } from '#/lib/url'
 import { isObject } from '#/lib/utils'
+import { parseActorProfile } from '#/lib/venues/profile'
 
 // Handle autocomplete for the sign-in form (VEN-1068): as the viewer types,
 // suggest matching accounts the way atmo.rsvp does, via the public appview's
@@ -10,17 +10,17 @@ import { isObject } from '#/lib/utils'
 // trip through our own server would only add latency and load for a body we
 // would forward verbatim.
 //
-// Two costs of that choice, named rather than implied. The host is a second
-// copy of DEFAULT_APPVIEW's fallback: that constant lives in a server-only
-// module and reads ATPROTO_APPVIEW_URL, which no client bundle can, so a
-// deploy rerouted to another appview keeps its *suggestions* coming from
-// Bluesky's public index while resolution follows the override — acceptable
-// while the override is unused, and the reason this constant must not grow
-// more callers. And the viewer's typed prefix goes to Bluesky's appview with
-// their IP, before they have chosen a host — the same thing every AT Proto
-// client-side typeahead (atmo.rsvp included) sends, and strictly less than
-// the resolution that follows on submit, but a server proxy is the move if
-// that posture ever tightens.
+// Two costs of that choice, named rather than implied. The client bundle
+// cannot read ATPROTO_APPVIEW_URL, so a deploy rerouted to another appview
+// (DEFAULT_APPVIEW in backfill.ts, which imports this constant as its
+// fallback) keeps its *suggestions* coming from Bluesky's public index while
+// resolution follows the override — acceptable while the override is unused;
+// the VITE_* pattern is the mechanism if the client ever has to follow it.
+// And the viewer's typed prefix goes to Bluesky's appview with their IP,
+// before they have chosen a host — the same thing every AT Proto client-side
+// typeahead (atmo.rsvp included) sends, and strictly less than the
+// resolution that follows on submit, but a server proxy is the move if that
+// posture ever tightens.
 export const PUBLIC_APPVIEW_URL = 'https://public.api.bsky.app'
 
 export const TYPEAHEAD_LIMIT = 8
@@ -54,7 +54,7 @@ export function normalizeHandleQuery(input: string): string | null {
   return query
 }
 
-export function typeaheadUrl(query: string): string {
+function typeaheadUrl(query: string): string {
   const params = new URLSearchParams({
     q: query,
     limit: String(TYPEAHEAD_LIMIT),
@@ -64,43 +64,43 @@ export function typeaheadUrl(query: string): string {
 
 // Tolerant of the body shape rather than trusting it: this is a third-party
 // endpoint, and a malformed or empty answer must degrade to "no
-// suggestions", never to a crashed sign-in form. Field rules are the ones
-// parseActorProfile already applies to every other actor payload —
-// `handle.invalid` is the appview's marker for an account whose handle no
-// longer verifies (useless to sign in with), and the avatar goes through
-// safeHref because it is rendered as an <img src>, the same gate every other
-// untrusted URL gets.
+// suggestions", never to a crashed sign-in form. Per-actor field rules come
+// from parseActorProfile — the one owner of how an appview actor is
+// re-validated (the `handle.invalid` sentinel, blank-name trimming, the
+// safeHref gate on an avatar headed for an <img src>). Only the did and the
+// handle requirement are this module's own: a row the viewer cannot sign in
+// with is not a suggestion.
 export function parseTypeaheadBody(body: unknown): HandleSuggestion[] {
   if (!isObject(body) || !Array.isArray(body.actors)) return []
   const suggestions: HandleSuggestion[] = []
+  // The did is each row's React key, so a malformed body repeating one (or
+  // minting a non-DID) must collapse to a single row, not undefined
+  // reconciliation.
+  const seen = new Set<string>()
   for (const raw of body.actors) {
     if (suggestions.length >= TYPEAHEAD_LIMIT) break
-    if (!isObject(raw)) continue
-    if (typeof raw.did !== 'string') continue
-    const handle = cleanStr(raw.handle)
-    if (!handle || handle === 'handle.invalid') continue
+    if (!isObject(raw) || typeof raw.did !== 'string' || !isDid(raw.did)) {
+      continue
+    }
+    if (seen.has(raw.did)) continue
+    const profile = parseActorProfile(raw)
+    if (!profile?.handle) continue
+    seen.add(raw.did)
     suggestions.push({
       did: raw.did,
-      handle,
-      displayName: cleanStr(raw.displayName),
-      avatar: safeHref(cleanStr(raw.avatar)),
+      handle: profile.handle,
+      displayName: profile.displayName,
+      avatar: profile.avatar,
     })
   }
   return suggestions
 }
 
-// Required, not defaulted: the one production caller binds react-query's
-// abort signal into it, and a convenient signal-less default would hand the
-// next caller uncancellable requests.
-type TypeaheadFetch = (
-  url: string,
-) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>
-
 export async function fetchHandleSuggestions(
   query: string,
-  fetchFn: TypeaheadFetch,
+  signal?: AbortSignal,
 ): Promise<HandleSuggestion[]> {
-  const res = await fetchFn(typeaheadUrl(query))
+  const res = await fetch(typeaheadUrl(query), { signal })
   if (!res.ok) {
     throw new Error(`searchActorsTypeahead failed with status ${res.status}`)
   }
@@ -111,10 +111,7 @@ export function handleTypeaheadQuery(input: string) {
   const query = normalizeHandleQuery(input)
   return queryOptions({
     queryKey: ['handle-typeahead', query ?? ''] as const,
-    queryFn: ({ signal }) =>
-      fetchHandleSuggestions(query ?? '', (url) =>
-        globalThis.fetch(url, { signal }),
-      ),
+    queryFn: ({ signal }) => fetchHandleSuggestions(query ?? '', signal),
     enabled: query !== null,
     // Prefixes repeat as the viewer types and backspaces; within one sign-in
     // attempt the answers don't move.

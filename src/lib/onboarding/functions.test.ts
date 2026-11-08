@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { preserveStoredInterests, toFollowPackInput } from './functions'
+import { toFollowPackInput } from './functions'
 import { MAX_PACK_VENUES } from './packs'
 
 describe('toFollowPackInput', () => {
@@ -33,34 +33,5 @@ describe('toFollowPackInput', () => {
     expect(() => toFollowPackInput({ dids: 'did:plc:a' })).toThrow(
       'dids are required',
     )
-  })
-})
-
-describe('preserveStoredInterests', () => {
-  const stored = { region: null, interests: ['techno', 'ambient'] }
-
-  it('keeps incoming interests when the device supplied any', async () => {
-    const prefs = await preserveStoredInterests(
-      { region: null, interests: ['jazz'] },
-      () => Promise.resolve(stored),
-    )
-    expect(prefs.interests).toEqual(['jazz'])
-  })
-
-  it('preserves stored interests on an empty submit — the picker is gone, so empty means unknown', async () => {
-    const prefs = await preserveStoredInterests(
-      { region: { lat: 52.52, lng: 13.41, city: 'Berlin' }, interests: [] },
-      () => Promise.resolve(stored),
-    )
-    expect(prefs.interests).toEqual(['techno', 'ambient'])
-    expect(prefs.region?.city).toBe('Berlin')
-  })
-
-  it('writes through when nothing is stored either', async () => {
-    const prefs = await preserveStoredInterests(
-      { region: null, interests: [] },
-      () => Promise.resolve(null),
-    )
-    expect(prefs.interests).toEqual([])
   })
 })

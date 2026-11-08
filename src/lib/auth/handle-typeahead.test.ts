@@ -1,11 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   TYPEAHEAD_LIMIT,
   fetchHandleSuggestions,
   handleTypeaheadQuery,
   normalizeHandleQuery,
   parseTypeaheadBody,
-  typeaheadUrl,
 } from './handle-typeahead'
 
 describe('normalizeHandleQuery', () => {
@@ -30,17 +29,6 @@ describe('normalizeHandleQuery', () => {
 
   it('never searches a full DID', () => {
     expect(normalizeHandleQuery('did:plc:abc123')).toBeNull()
-  })
-})
-
-describe('typeaheadUrl', () => {
-  it('targets the public appview and encodes the term', () => {
-    const url = typeaheadUrl('café corner')
-    expect(url).toContain(
-      'https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead',
-    )
-    expect(url).toContain('q=caf%C3%A9+corner')
-    expect(url).toContain(`limit=${TYPEAHEAD_LIMIT}`)
   })
 })
 
@@ -103,6 +91,20 @@ describe('parseTypeaheadBody', () => {
     }
   })
 
+  it('requires a real DID and collapses duplicates — the did is the row key', () => {
+    const body = {
+      actors: [
+        { did: '', handle: 'nodid.example.com' },
+        { did: 'https://evil.example', handle: 'notadid.example.com' },
+        actor('alice.bsky.social'),
+        { did: 'did:plc:alice.bsky.social', handle: 'alias.example.com' },
+      ],
+    }
+    expect(parseTypeaheadBody(body)).toEqual([
+      { did: 'did:plc:alice.bsky.social', handle: 'alice.bsky.social' },
+    ])
+  })
+
   it('caps the list at the request limit', () => {
     const body = {
       actors: Array.from({ length: TYPEAHEAD_LIMIT + 5 }, (_, i) =>
@@ -114,8 +116,12 @@ describe('parseTypeaheadBody', () => {
 })
 
 describe('fetchHandleSuggestions', () => {
-  it('parses a good response', async () => {
-    const suggestions = await fetchHandleSuggestions('ali', () =>
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('asks the public appview for the encoded term and parses the body', async () => {
+    const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
       Promise.resolve({
         ok: true,
         status: 200,
@@ -125,21 +131,31 @@ describe('fetchHandleSuggestions', () => {
           }),
       }),
     )
+    vi.stubGlobal('fetch', fetchMock)
+    const suggestions = await fetchHandleSuggestions('café corner')
     expect(suggestions).toEqual([
       { did: 'did:plc:a', handle: 'alice.bsky.social' },
     ])
+    const url = fetchMock.mock.calls[0]?.[0] ?? ''
+    expect(url).toContain(
+      'https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead',
+    )
+    expect(url).toContain('q=caf%C3%A9+corner')
+    expect(url).toContain(`limit=${TYPEAHEAD_LIMIT}`)
   })
 
   it('throws on a non-2xx status', async () => {
-    await expect(
-      fetchHandleSuggestions('ali', () =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
         Promise.resolve({
           ok: false,
           status: 502,
           json: () => Promise.resolve({}),
         }),
       ),
-    ).rejects.toThrow('502')
+    )
+    await expect(fetchHandleSuggestions('ali')).rejects.toThrow('502')
   })
 })
 

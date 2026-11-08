@@ -66,6 +66,10 @@ function LoginPending() {
 
 const TYPEAHEAD_LISTBOX_ID = 'login-handle-suggestions'
 
+// Module-level so the no-data renders share one identity — a fresh [] per
+// render would re-fire the highlight-reset effect below on every keystroke.
+const NO_SUGGESTIONS: HandleSuggestion[] = []
+
 function Login() {
   const { error: searchError, returnTo } = Route.useSearch()
   const [handle, setHandle] = useState('')
@@ -88,14 +92,15 @@ function Login() {
   // over a form the viewer already dismissed.
   const [listOpen, setListOpen] = useState(false)
   const [highlighted, setHighlighted] = useState(-1)
-  // `enabled` overridden here rather than by feeding the builder a sentinel
-  // term: with the list closed (a pick, a submit, a blur) there is nothing a
-  // response could ever be shown in, so the request is not worth sending —
-  // reopening is free inside the query's own staleTime.
-  const { data: suggestions = [], isPlaceholderData } = useQuery({
-    ...handleTypeaheadQuery(debouncedHandle),
-    enabled:
-      normalizeHandleQuery(debouncedHandle) !== null && listOpen && !submitting,
+  // `enabled` narrowed from the builder's own answer rather than re-deriving
+  // the term rule here: the builder stays its single owner. With the list
+  // closed (a pick, a submit, a blur) there is nothing a response could ever
+  // be shown in, so the request is not worth sending — reopening is free
+  // inside the query's own staleTime.
+  const typeahead = handleTypeaheadQuery(debouncedHandle)
+  const { data: suggestions = NO_SUGGESTIONS, isPlaceholderData } = useQuery({
+    ...typeahead,
+    enabled: typeahead.enabled === true && listOpen && !submitting,
   })
   // The current *input*, not the debounced term: keepPreviousData holds the
   // previous term's rows while the next resolves, which is right mid-word
@@ -149,11 +154,19 @@ function Login() {
   }
 
   function onHandleKeyDown(keyEvent: React.KeyboardEvent<HTMLInputElement>) {
+    // Mid-IME-composition the same keys drive the candidate window — the
+    // appview matches display names, so composed input is a supported way to
+    // search — and hijacking them would replace half-composed text with an
+    // unrelated pick.
+    if (keyEvent.nativeEvent.isComposing) return
     if (keyEvent.key === 'Escape') {
-      if (listVisible) {
-        keyEvent.preventDefault()
-        closeList()
-      }
+      // `listOpen`, not `listVisible`: an Escape during the debounce/fetch
+      // window — list willed open but no rows yet — is still a dismissal,
+      // and dropping it would pop the list open over a field the viewer
+      // already said no to. preventDefault only when something showed, so an
+      // Escape with nothing visible keeps its usual meaning.
+      if (listVisible) keyEvent.preventDefault()
+      if (listOpen) closeList()
       return
     }
     if (keyEvent.key === 'ArrowDown' || keyEvent.key === 'ArrowUp') {

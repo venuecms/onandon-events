@@ -1,45 +1,100 @@
 import '@tanstack/react-start/server-only'
 import {
+  loadEventIdentityByUris,
   loadEventLocationsByUris,
   loadEventUrisByDids,
 } from '#/lib/events/store'
 import { fetchActorProfile, fetchActorProfiles } from './appview'
 import { loadVenuePresence } from './presence'
-import { sharedVenueName, venueTitle } from './profile'
+import {
+  sharedVenueAddress,
+  sharedVenueName,
+  sharedVenueSite,
+  venueTitle,
+} from './profile'
 import { VENUE_NAME_SCAN_CAP } from './types'
-import type { EventLocations } from '#/lib/db/reads'
+import type { EventIdentityFields, EventLocations } from '#/lib/db/reads'
+import type { EventLocation } from '#/lib/events/types'
 import type { ActorProfile, VenuePresence } from './types'
 
-// The venue name each repo's own events agree on, given the URIs each repo
-// published (the caller already holds them, so this costs no order-index
-// scan). Only the repos small enough to decide exactly have their event
-// locations read — in one batch, so a caller asking about several (the packs
-// screen) pays one round trip rather than one each.
-export async function venueEventNames(
+// Everything a repo's own events imply about the venue behind it, each field
+// under its own agreement rule (see sharedVenueName / sharedVenueSite /
+// sharedVenueAddress) and all null when the events disagree — an aggregator
+// implies nothing.
+export type EventVenueIdentity = {
+  name: string | null
+  site: string | null
+  address: EventLocation | null
+}
+
+// The batch skeleton the two derivations below share: given the URIs each
+// repo published (the caller already holds them, so this costs no
+// order-index scan), read the repos small enough to decide exactly — in one
+// batch, so a caller asking about several (the packs screen) pays one round
+// trip rather than one each — and derive per repo. Empty and over-cap repos
+// imply nothing; the cap is VENUE_NAME_SCAN_CAP's argument, shared because
+// deciding *any* of these exactly means reading every event.
+async function deriveFromEvents<Row extends { did: string }, T>(
   urisByDid: Map<string, string[]>,
-): Promise<Map<string, string | null>> {
-  const out = new Map<string, string | null>()
+  empty: () => T,
+  read: (uris: string[]) => Promise<Row[]>,
+  derive: (events: Row[]) => T,
+): Promise<Map<string, T>> {
+  const out = new Map<string, T>()
   const toRead: string[] = []
   for (const [did, uris] of urisByDid) {
     if (uris.length === 0 || uris.length > VENUE_NAME_SCAN_CAP) {
-      out.set(did, null)
+      out.set(did, empty())
     } else {
       toRead.push(...uris)
     }
   }
   if (toRead.length) {
-    const byDid = new Map<string, EventLocations[]>()
-    for (const event of await loadEventLocationsByUris(toRead)) {
+    const byDid = new Map<string, Row[]>()
+    for (const event of await read(toRead)) {
       const own = byDid.get(event.did)
       if (own) own.push(event)
       else byDid.set(event.did, [event])
     }
     for (const did of urisByDid.keys()) {
       if (out.has(did)) continue
-      out.set(did, sharedVenueName(byDid.get(did) ?? []))
+      out.set(did, derive(byDid.get(did) ?? []))
     }
   }
   return out
+}
+
+// The venue identity each repo's own events agree on — the venue page's
+// read (VEN-1075). Deliberately NOT what the label batches below use: this
+// one's store read plucks the outbound links out of the payload jsonb,
+// which costs a per-row detoast the single-DID venue page can afford and a
+// 25-DID packs batch cannot (see pgLoadEventIdentityByUris).
+export async function venueEventIdentities(
+  urisByDid: Map<string, string[]>,
+): Promise<Map<string, EventVenueIdentity>> {
+  return deriveFromEvents(
+    urisByDid,
+    (): EventVenueIdentity => ({ name: null, site: null, address: null }),
+    loadEventIdentityByUris,
+    (events: EventIdentityFields[]) => ({
+      name: sharedVenueName(events),
+      site: sharedVenueSite(events),
+      address: sharedVenueAddress(events),
+    }),
+  )
+}
+
+// The venue name alone, over the slim locations-only read — what the label
+// resolution below asks about every distinct publisher on a packs screen.
+export async function venueEventNames(
+  urisByDid: Map<string, string[]>,
+): Promise<Map<string, string | null>> {
+  return deriveFromEvents(
+    urisByDid,
+    (): string | null => null,
+    loadEventLocationsByUris,
+    (events: EventLocations[]) => sharedVenueName(events),
+  )
 }
 
 // Collaborators, injectable so the resolution order is testable without an

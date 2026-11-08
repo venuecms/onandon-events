@@ -39,6 +39,7 @@ export type CacheType =
   | 'mapEvents'
   | 'onboarding'
   | 'venueEvents'
+  | 'venueNews'
 
 // The expiry travels with the entry, so copying one from redis into memory
 // cannot restart its clock and serve it for longer than the TTL.

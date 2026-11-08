@@ -19,6 +19,8 @@ import {
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
   MAP_FRAME,
+  VENUE_COLUMNS,
+  VENUE_FEED_GRID,
 } from '#/lib/layout'
 import type { ReactElement } from 'react'
 
@@ -141,6 +143,21 @@ describe('page skeletons', () => {
     // EVENT_GRID's three, which is the full-width feed's. A placeholder on
     // the wrong one re-flows every card on the swap (VEN-1032).
     expect(html).toContain(LANDING_FEED_GRID)
+    expect(html).not.toContain(EVENT_GRID)
+  })
+
+  it('the venue skeleton keeps the venue page’s two tracks', () => {
+    // The News rail sits in the second track (VEN-1075). A fallback that
+    // laid the cards out full-width — or on EVENT_GRID's earlier third
+    // column — would re-flow the whole feed sideways when the page lands.
+    const html = renderToStaticMarkup(<VenueSkeleton />)
+    expect(html).toContain(VENUE_COLUMNS)
+    // Not the landing frame, which VENUE_COLUMNS is a literal prefix of —
+    // a `toContain` alone would stay green on a skeleton that grew the
+    // landing page's xl third track, a column the venue page has no
+    // content for.
+    expect(html).not.toContain(LANDING_COLUMNS)
+    expect(html).toContain(VENUE_FEED_GRID)
     expect(html).not.toContain(EVENT_GRID)
   })
 })

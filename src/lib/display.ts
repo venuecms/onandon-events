@@ -1,5 +1,5 @@
 import { proxiedMediaHref } from '#/lib/media/url'
-import { isDid, safeHref } from '#/lib/url'
+import { bareHost, isDid, safeHref } from '#/lib/url'
 import type { CardEvent, EventLocation } from '#/lib/events/types'
 
 // Presentation helpers for the App View v0 design language: uppercase
@@ -59,6 +59,42 @@ export function formatDateTitle(
   )
     .format(d)
     .replaceAll(',', '')
+}
+
+// How long ago a post landed, for the venue page's News rail — "12 mins
+// ago", the App View v0 frame's label (which sets it in uppercase via CSS,
+// so this returns lowercase words). Relative rather than a dateline because
+// a social feed's timestamps are about recency, not calendars, and relative
+// labels need no viewer time zone.
+//
+// A month is a twelfth of the year rather than 30 days, or the band just
+// under a year prints the unit that should have rolled over — 364 days at
+// 30-day months is "12 months ago".
+const DAY_AGO_MS = 86_400_000
+const TIME_AGO_STEPS: Array<{ ms: number; unit: string }> = [
+  { ms: 60_000, unit: 'min' },
+  { ms: 3_600_000, unit: 'hour' },
+  { ms: DAY_AGO_MS, unit: 'day' },
+  { ms: 7 * DAY_AGO_MS, unit: 'week' },
+  { ms: (365 / 12) * DAY_AGO_MS, unit: 'month' },
+  { ms: 365 * DAY_AGO_MS, unit: 'year' },
+]
+
+export function formatTimeAgo(iso: string, now: Date): string | null {
+  const then = parseDate(iso)
+  if (!then) return null
+  const diff = now.getTime() - then.getTime()
+  for (let i = TIME_AGO_STEPS.length - 1; i >= 0; i -= 1) {
+    const step = TIME_AGO_STEPS[i]
+    if (diff >= step.ms) {
+      const n = Math.floor(diff / step.ms)
+      return `${n} ${step.unit}${n === 1 ? '' : 's'} ago`
+    }
+  }
+  // Under a minute — and under zero: a poster's clock skewed ahead of this
+  // server would otherwise print a post from the future, and "just now" is
+  // the honest label for both ends of a small skew.
+  return 'just now'
 }
 
 function formatTime(d: Date, timeZone?: string): string {
@@ -433,6 +469,22 @@ export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
 // styles.css). Not part of EXTERNAL_LINK_CLASS, because that class also
 // colours the *text*, which does follow the ink.
 export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
+
+// How a *site* link is written, where a ticket link prints its raw URL: the
+// Location Page frame spells the venue's site as its bare domain
+// ("larryscorner.nu ↗"), and a path or query on that line would be the href
+// repeated, not information (VEN-1075). The href keeps the full URL; only
+// the text is folded, through the same bareHost rule the markdown
+// link-misdirection check compares with. The fallback returns the input:
+// the callers gate on safeHref, so an unparseable value here means the gate
+// changed, and printing it is the visible version of that bug.
+export function siteLabel(url: string): string {
+  try {
+    return bareHost(new URL(url).hostname)
+  } catch {
+    return url
+  }
+}
 
 // A name that is also a link, as the event page uses it twice (VEN-1055):
 // the place beside the date, which opens a map, and the account that ends

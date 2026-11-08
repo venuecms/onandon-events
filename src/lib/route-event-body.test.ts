@@ -182,6 +182,17 @@ describe("the event page's body grid", () => {
     ]) {
       expect(text).toContain(term)
     }
+    // And the cover itself, which is the input VEN-1065 is *about*: whether
+    // the row cap is available at all is a question about the candidate the
+    // chain is currently showing, so it has to be `cover` — the one the
+    // coverIndex picked, stepped down past every blob that failed to load —
+    // and not `covers[0]`, which is the dead one, nor nothing at all, which
+    // would put every event on the fixed cap. Read off the call's own
+    // argument list rather than the whole file, where `cover` appears in
+    // the hero's JSX regardless.
+    const call = /descriptionClip\(\{[^}]*\}\)/.exec(text)?.[0]
+    expect(call).toBeDefined()
+    expect(call).toMatch(/(^|[^.\w])cover,/)
     // No second opinion about the cap anywhere in the route: the gate the
     // component used to be handed piecemeal now lives behind that one call.
     expect(text).not.toContain('coverCanCap(')

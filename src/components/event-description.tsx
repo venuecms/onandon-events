@@ -50,7 +50,10 @@ import type { MdLinkFacet } from '#/lib/markdown'
 // nothing on screen explains. Capping *both* on a phone is the coherent
 // alternative, but it is a change to every event page on the viewport most
 // of the traffic uses, which is a decision about the design rather than
-// about this bug (VEN-1065 was reported against the desktop body).
+// about this bug (VEN-1065 was reported against the desktop body). Tracked
+// as VEN-1070, which is where the number for a phone belongs too: this
+// column is 375px at the breakpoint, so the same 32rem is fewer lines on a
+// wider one.
 export function EventDescription({
   source,
   facets,

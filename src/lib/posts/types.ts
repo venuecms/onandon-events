@@ -8,3 +8,21 @@
 // the appview. VEN-1046 removed that row, and with it the only caller of
 // every one of those writes and reads.
 export const POST_COLLECTION = 'app.bsky.feed.post'
+
+// One of the venue account's own posts, as the venue page's News rail shows
+// it (VEN-1075): what the card prints, plus the permalink parts. Counts and
+// embeds deliberately stay on the appview — the rail reads, it does not act
+// (see the VEN-1046 note above).
+export type VenuePost = {
+  uri: string
+  rkey: string
+  text: string
+  createdAt: string
+}
+
+// The canonical web permalink for a post. bsky.app resolves it for any DID
+// the network knows, which is the same resolvability bar the appview feed
+// the post came from already met.
+export function bskyPostUrl(did: string, rkey: string): string {
+  return `https://bsky.app/profile/${encodeURIComponent(did)}/post/${encodeURIComponent(rkey)}`
+}

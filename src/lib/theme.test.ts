@@ -458,9 +458,12 @@ describe('the riso grain', () => {
 
     // And pinned to what the app has today, so adding a panel is a deliberate
     // edit here rather than a silent widening of what the guard covers.
-    expect(mentions, 'riso-grain layers in src/').toBe(3)
+    // Four: the event card's photo pass and its header pass, the activity
+    // card, and the venue News card (VEN-1075) — all but the photo pass are
+    // panel passes the veiled-AA guard below models.
+    expect(mentions, 'riso-grain layers in src/').toBe(4)
     expect(GRAIN_LAYERS.filter((l) => l.overPhoto)).toHaveLength(1)
-    expect(PANEL_GRAIN, 'panel riso-grain layers').toHaveLength(2)
+    expect(PANEL_GRAIN, 'panel riso-grain layers').toHaveLength(3)
     for (const opacity of PANEL_GRAIN) {
       expect(opacity).toBeGreaterThan(0)
       expect(opacity).toBeLessThan(1)

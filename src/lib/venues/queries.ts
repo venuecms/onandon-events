@@ -1,6 +1,10 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
-import { fetchVenueEvents, fetchVenueProfile } from './functions'
+import {
+  fetchVenueEvents,
+  fetchVenueNews,
+  fetchVenueProfile,
+} from './functions'
 
 // Both halves of what a venue page reads publicly, in the shared query cache.
 // That is what makes `defaultPreload: 'intent'` worth anything here — the
@@ -68,5 +72,21 @@ export function venueEventsPreviewQuery(did: string, limit: number) {
     queryKey: ['venue-events-preview', did, limit] as const,
     queryFn: () => fetchVenueEvents({ data: { did, limit } }),
     staleTime: PUBLIC_READ_STALE_TIME,
+  })
+}
+
+// The venue's own Bluesky posts — the News rail (VEN-1075). Public like the
+// two halves above, so it may share cache entries across viewers. A degraded
+// answer is not worth keeping (staleTime 0): the next mount re-asks, which
+// is all the rail's failure panel promises. No focus retry for the same
+// reason as activityQuery — an appview that will not resolve this DID would
+// re-pay the read on every tab switch and never answer differently.
+export function venueNewsQuery(did: string) {
+  return queryOptions({
+    queryKey: ['venue-news', did],
+    queryFn: () => fetchVenueNews({ data: { did } }),
+    staleTime: (query) =>
+      query.state.data?.degraded ? 0 : PUBLIC_READ_STALE_TIME,
+    refetchOnWindowFocus: false,
   })
 }

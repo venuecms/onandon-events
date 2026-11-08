@@ -15,6 +15,7 @@ import {
   formatDateLine,
   formatDateTitle,
   formatEndTime,
+  formatTimeAgo,
   formatTimeRange,
   upcomingEvents,
   groupByWhen,
@@ -845,5 +846,31 @@ describe('recoverClippedScroll', () => {
     const box = { scrollTop: 0 }
     expect(recoverClippedScroll(box)).toBe(false)
     expect(box.scrollTop).toBe(0)
+  })
+})
+
+describe('formatTimeAgo', () => {
+  const now = new Date('2026-11-08T12:00:00.000Z')
+
+  it('labels recency in the News rail’s units', () => {
+    expect(formatTimeAgo('2026-11-08T11:59:30.000Z', now)).toBe('just now')
+    expect(formatTimeAgo('2026-11-08T11:59:00.000Z', now)).toBe('1 min ago')
+    expect(formatTimeAgo('2026-11-08T11:48:00.000Z', now)).toBe('12 mins ago')
+    expect(formatTimeAgo('2026-11-08T09:00:00.000Z', now)).toBe('3 hours ago')
+    expect(formatTimeAgo('2026-11-06T12:00:00.000Z', now)).toBe('2 days ago')
+    expect(formatTimeAgo('2026-10-25T12:00:00.000Z', now)).toBe('2 weeks ago')
+    expect(formatTimeAgo('2026-08-08T12:00:00.000Z', now)).toBe('3 months ago')
+    expect(formatTimeAgo('2024-11-01T12:00:00.000Z', now)).toBe('2 years ago')
+  })
+
+  it('calls a post from the future "just now" rather than counting back', () => {
+    // Clock skew between the poster's device and this server is small and
+    // common; a negative count would wear it on the card.
+    expect(formatTimeAgo('2026-11-08T12:02:00.000Z', now)).toBe('just now')
+  })
+
+  it('refuses a timestamp it cannot parse', () => {
+    expect(formatTimeAgo('soon', now)).toBeNull()
+    expect(formatTimeAgo('', now)).toBeNull()
   })
 })

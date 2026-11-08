@@ -7,6 +7,8 @@ import {
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
   MAP_FRAME,
+  VENUE_COLUMNS,
+  VENUE_FEED_GRID,
 } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { ReactNode } from 'react'
@@ -328,7 +330,10 @@ export function EventDetailSkeleton() {
   )
 }
 
-// A venue page: the profile header over its first page of events.
+// A venue page: the profile header over its two tracks — the first page of
+// events, and the News rail beside them (VEN-1075). The rail's stand-ins
+// are post-card-sized bars rather than event cards, so the swap keeps each
+// track's shape.
 export function VenueSkeleton() {
   return (
     <Placeholder label="venue" className="flex flex-col gap-8">
@@ -339,7 +344,14 @@ export function VenueSkeleton() {
           <Bar className="h-4 w-32" />
         </div>
       </div>
-      <Cards count={8} />
+      <div className={VENUE_COLUMNS}>
+        <Cards count={6} gridClassName={VENUE_FEED_GRID} />
+        <div className="flex flex-col gap-5">
+          <Bar className="h-7 w-24" />
+          <Bar className="h-28 w-full" />
+          <Bar className="h-28 w-full" />
+        </div>
+      </div>
     </Placeholder>
   )
 }

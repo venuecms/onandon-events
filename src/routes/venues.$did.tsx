@@ -2,8 +2,10 @@ import { useMemo } from 'react'
 import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
+import { VenueNews } from '#/components/venue-news'
 import { Markdown } from '#/components/markdown'
 import { VenueSkeleton } from '#/components/skeletons'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
@@ -12,6 +14,7 @@ import {
   EXTERNAL_LINK_ICON_CLASS,
   whenSections,
 } from '#/lib/display'
+import { VENUE_COLUMNS, VENUE_FEED_GRID } from '#/lib/layout'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -143,7 +146,7 @@ function VenuePage() {
               width={80}
               height={80}
               decoding="async"
-              className="size-20 rounded-lg object-cover ring-1 ring-border"
+              className="size-20 rounded-full object-cover ring-1 ring-border"
             />
           ) : null}
           <div className="flex min-w-0 flex-col gap-1">
@@ -193,29 +196,54 @@ function VenuePage() {
         ) : null}
       </header>
 
-      {/* `!hasNextPage` as well as the count: a page whose payloads all
-          vanished hydrates to zero events with more pages still to walk, and
-          "no events from this venue" is the wrong thing to say while the next
-          one is in flight. */}
-      {events.length === 0 && !hasNextPage ? (
-        <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          <p>No events from this venue right now.</p>
-        </div>
-      ) : (
-        <EventSections sections={sections} timeZone={timeZone} />
-      )}
+      {/* The Location Page frame's two tracks (VEN-1075): the event feed,
+          then the News rail of the venue account's own posts. */}
+      <div className={VENUE_COLUMNS}>
+        <div className="flex min-w-0 flex-col gap-8">
+          {/* `!hasNextPage` as well as the count: a page whose payloads all
+              vanished hydrates to zero events with more pages still to walk,
+              and "no events from this venue" is the wrong thing to say while
+              the next one is in flight. */}
+          {events.length === 0 && !hasNextPage ? (
+            <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+              <p>No events from this venue right now.</p>
+            </div>
+          ) : (
+            <EventSections
+              sections={sections}
+              timeZone={timeZone}
+              gridClassName={VENUE_FEED_GRID}
+              // The venue's claimed name on its own cards, the way the For
+              // You feed labels them — the tick it buys is the frame's.
+              renderItem={(event) => (
+                <EventCard
+                  event={event}
+                  timeZone={timeZone}
+                  claimedName={
+                    page.presence ? (page.presence.name ?? null) : undefined
+                  }
+                />
+              )}
+            />
+          )}
 
-      {/* No `events.length > 0` guard on `failed`: InfinitePager already
-          requires a next page before offering Retry, and a window whose
-          payloads all vanished renders zero events with pages still to walk —
-          exactly where a failure must leave a way forward rather than an
-          empty screen. */}
-      <InfinitePager
-        hasNextPage={hasNextPage}
-        isFetchingNextPage={isFetchingNextPage}
-        failed={Boolean(error)}
-        fetchNextPage={fetchNextPage}
-      />
+          {/* No `events.length > 0` guard on `failed`: InfinitePager already
+              requires a next page before offering Retry, and a window whose
+              payloads all vanished renders zero events with pages still to
+              walk — exactly where a failure must leave a way forward rather
+              than an empty screen. */}
+          <InfinitePager
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            failed={Boolean(error)}
+            fetchNextPage={fetchNextPage}
+          />
+        </div>
+
+        <aside className="min-w-0">
+          <VenueNews did={did} name={title} avatar={profile?.avatar} />
+        </aside>
+      </div>
     </div>
   )
 }

@@ -61,6 +61,37 @@ export function formatDateTitle(
     .replaceAll(',', '')
 }
 
+// How long ago a post landed, for the venue page's News rail — "12 mins
+// ago", the App View v0 frame's label (which sets it in uppercase via CSS,
+// so this returns lowercase words). Relative rather than a dateline because
+// a social feed's timestamps are about recency, not calendars, and relative
+// labels need no viewer time zone. Coarse floors, no "in 3 mins": a clock
+// skewed the other way would otherwise print a post from the future, and
+// "just now" is the honest label for both ends of a small skew.
+const TIME_AGO_STEPS: Array<{ ms: number; unit: string }> = [
+  { ms: 60_000, unit: 'min' },
+  { ms: 3_600_000, unit: 'hour' },
+  { ms: 86_400_000, unit: 'day' },
+  { ms: 7 * 86_400_000, unit: 'week' },
+  { ms: 30 * 86_400_000, unit: 'month' },
+  { ms: 365 * 86_400_000, unit: 'year' },
+]
+
+export function formatTimeAgo(iso: string, now: Date): string | null {
+  const then = Date.parse(iso)
+  if (Number.isNaN(then)) return null
+  const diff = now.getTime() - then
+  if (diff < TIME_AGO_STEPS[0].ms) return 'just now'
+  for (let i = TIME_AGO_STEPS.length - 1; i >= 0; i -= 1) {
+    const step = TIME_AGO_STEPS[i]
+    if (diff >= step.ms) {
+      const n = Math.floor(diff / step.ms)
+      return `${n} ${step.unit}${n === 1 ? '' : 's'} ago`
+    }
+  }
+  return 'just now'
+}
+
 function formatTime(d: Date, timeZone?: string): string {
   return cachedFormatter(
     { hour: '2-digit', minute: '2-digit', hour12: false },

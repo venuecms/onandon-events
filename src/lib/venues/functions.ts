@@ -14,6 +14,7 @@ import {
   loadEventUrisByDids,
   setVenuePresence,
 } from '#/lib/events/store'
+import { fetchVenuePosts } from '#/lib/posts/author-feed'
 import { fetchActorProfile } from './appview'
 import { claimVenue } from './claim'
 import { loadVenueLabel, venueEventNames } from './label'
@@ -23,6 +24,7 @@ import { PRESENCE_FIELD_MAX, VENUE_NAME_SCAN_CAP } from './types'
 import type {
   VenueClaimResult,
   VenueEventsPayload,
+  VenueNewsPayload,
   VenuePageViewer,
   VenuePresence,
   VenueProfilePayload,
@@ -183,6 +185,34 @@ export const fetchVenueEvents = createServerFn({ method: 'GET' })
     // fetchVenueProfile refuses to cache for the same DID.
     if (page.events.length > 0) cachePublicly()
     return page
+  })
+
+// The venue account's own Bluesky posts, for the venue page's News rail
+// (VEN-1075). Public and session-free like the profile and events halves —
+// the feed read is the appview's public author feed, so the answer is the
+// same for every viewer and can share their cache entries.
+export const fetchVenueNews = createServerFn({ method: 'GET' })
+  .validator(toVenueRef)
+  .handler(async ({ data }): Promise<VenueNewsPayload> => {
+    const posts = await cache({
+      type: 'venueNews',
+      params: [data.did],
+      remote: true,
+      // An empty feed is not worth a cache window: like the events page's
+      // "empty", no posts is a claim about one DID a first post should not
+      // have to out-wait. A failed read (null) never reaches this — the
+      // cache layer already refuses to keep a falsy answer — so the
+      // degraded panel cannot be pinned for the TTL either.
+      keep: (p) => p.length > 0,
+      fetch: () => fetchVenuePosts(data.did),
+    })
+    // Degraded, not "no posts": the rail offers a retry on a feed it could
+    // not read and an empty state on an account that posted nothing. Only a
+    // real answer reaches the edge — caching the failure would pin the whole
+    // window on one bad fetch.
+    if (posts === null) return { posts: [], degraded: true }
+    cachePublicly()
+    return { posts, degraded: false }
   })
 
 // The viewer's own half of a venue page. Session-scoped, so it must never

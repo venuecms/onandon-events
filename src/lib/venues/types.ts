@@ -1,4 +1,5 @@
 import type { CardEvent } from '#/lib/events/types'
+import type { VenuePost } from '#/lib/posts/types'
 
 // A venue is the publishing identity (DID) behind events — the venuecms
 // model, where the venue has its own atproto account and events are published
@@ -46,6 +47,15 @@ export const PRESENCE_FIELD_MAX = {
 // bounds its URI collection can reach it without importing label.ts, which
 // imports presence.ts in the other direction.
 export const VENUE_NAME_SCAN_CAP = 250
+
+// The News rail's payload (VEN-1075). Degraded is a failed appview read as
+// opposed to an account that posted nothing — the rail renders a retry hint
+// for one and an empty state for the other, so the payload has to keep them
+// apart.
+export type VenueNewsPayload = {
+  posts: VenuePost[]
+  degraded: boolean
+}
 
 export type VenuePresenceRecord = VenuePresence & {
   $type: typeof VENUE_PROFILE_COLLECTION

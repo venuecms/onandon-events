@@ -9,6 +9,7 @@ import {
   EVENT_GRID,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
+  VENUE_FEED_GRID,
   eventDetailCells,
 } from './layout'
 import {
@@ -153,6 +154,15 @@ describe('the event grid', () => {
     // exceeds three and still leaves a desktop with two. The last step of
     // the ladder is what a desktop actually gets.
     const ladder = columnLadder(EVENT_GRID)
+    expect(ladder.at(-1)?.cols).toBe(WIDEST_ROW)
+  })
+
+  it('the venue feed grid holds the same cap, three beside the News rail', () => {
+    // VENUE_FEED_GRID is EVENT_GRID's answer for the venue page's narrowed
+    // track (VEN-1075): the same three-across ceiling, reached at xl rather
+    // than lg because 340px of the row belongs to the rail.
+    const ladder = columnLadder(VENUE_FEED_GRID)
+    expect(Math.max(...ladder.map((step) => step.cols))).toBe(WIDEST_ROW)
     expect(ladder.at(-1)?.cols).toBe(WIDEST_ROW)
   })
 

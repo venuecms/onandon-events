@@ -111,6 +111,24 @@ export const DISCOVERY_RAIL_MEDIA = '(min-width: 80rem)'
 // ladder; the landing one is checked against this constant).
 export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
 
+// The venue page's two tracks (VEN-1075): the event feed, then the News
+// rail holding the venue account's own Bluesky posts. One stage rather than
+// LANDING_COLUMNS' ladder because this page only ever has the one rail; it
+// comes in at lg on the landing Activity track's 340px. Below lg the rail
+// stacks *under* the feed instead of collapsing — unlike Activity it has no
+// tab of its own, so a hidden rail would be unreachable on a phone.
+export const VENUE_COLUMNS =
+  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6'
+
+// The event grid inside the venue feed track. EVENT_GRID's three-across
+// assumes the full row; beside the 340px rail the third column waits for xl
+// — at a 1024 viewport the track is ~612px inside the root container's
+// padding, which would be three cards at ~190px, narrower than the
+// four-across VEN-1018 rejected at 323px. From xl the track runs
+// ~870–990px, so three cards sit at 276–316px — the App View v0 Location
+// Page's proportions, three across beside the News rail.
+export const VENUE_FEED_GRID = 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'
+
 // The event page's two-column body (VEN-1037): description and lineup in
 // the narrow track, the cover and the facts under it in the wide one — the
 // frame's proportions. Shared with EventDetailSkeleton for the same reason

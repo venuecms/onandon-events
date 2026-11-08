@@ -14,7 +14,6 @@ import {
   shatter,
 } from './fragments'
 import type { Shot } from './capture'
-import type { PunkBand } from './audio'
 import type { Fragment } from './fragments'
 
 const SHOT_WIDTH = 1200
@@ -85,13 +84,6 @@ vi.mock('./capture', () => ({
 }))
 
 const { SmashStage, MAX_FLYING } = await import('./stage')
-
-class FakeBand {
-  crashes = 0
-  crash() {
-    this.crashes++
-  }
-}
 
 let pending: Array<FrameRequestCallback> = []
 let clock = 0
@@ -191,15 +183,10 @@ function floorPieces(stage: Stage, x: number, y: number): number {
 }
 
 async function open() {
-  const band = new FakeBand()
-  const stage = new SmashStage(
-    document.createElement('canvas'),
-    band as unknown as PunkBand,
-  )
+  const stage = new SmashStage(document.createElement('canvas'))
   await stage.open()
   return {
     stage,
-    band,
     visible: contexts[VISIBLE],
     page: contexts[PAGE],
     debris: contexts[DEBRIS],
@@ -218,12 +205,11 @@ describe('SmashStage', () => {
   })
 
   it('cuts a disc of shards off the page on the first click', async () => {
-    const { stage, band, visible } = await open()
+    const { stage, visible } = await open()
     visible.forget()
-    stage.smash(600, 400)
+    expect(stage.smash(600, 400)).toBe(true)
     frame()
     expect(visible.shards()).toHaveLength(CUT)
-    expect(band.crashes).toBe(1)
   })
 
   // The debris is grit, not tiles (VEN-1073).
@@ -314,18 +300,17 @@ describe('SmashStage', () => {
   // here is that it takes that kind of patience, that none of the glass ever
   // goes anywhere but the spot it was broken in, and that none is ever lost.
   it('keeps the glass of a spot hammered over and over in that spot', async () => {
-    const { stage, band } = await open()
+    const { stage } = await open()
     let held = 0
     for (let hit = 1; hit <= 30; hit++) {
-      const crashes = band.crashes
-      stage.smash(600, 200)
+      const broke = stage.smash(600, 200)
       runUntilStill()
       const glass = debrisOf(stage)
       // Never less than there was: nothing fades and nothing leaves.
       expect(glass.length, `after ${hit} hits`).toBeGreaterThanOrEqual(held)
       held = glass.length
       // And the click found something to break, every time.
-      expect(band.crashes, `the ${hit}th hit was a no-op`).toBe(crashes + 1)
+      expect(broke, `the ${hit}th hit was a no-op`).toBe(true)
       for (const s of glass) {
         expect(
           Math.hypot(s.x - 600, s.y - 200),
@@ -390,16 +375,15 @@ describe('SmashStage', () => {
   })
 
   it('still cuts the part of a click that is over whole page', async () => {
-    const { stage, band, visible } = await open()
+    const { stage, visible } = await open()
     stage.smash(600, 400)
     runUntilStill()
     visible.forget()
     // Overlapping the first hole by half.
     const at = 600 + SMASH_RADIUS
     const lying = floorPieces(stage, at, 400)
-    stage.smash(at, 400)
+    expect(stage.smash(at, 400)).toBe(true)
     frame()
-    expect(band.crashes).toBe(2)
     const cut = visible.shards().length - lying
     expect(cut).toBeGreaterThan(0)
     expect(cut).toBeLessThan(CUT)
@@ -412,15 +396,14 @@ describe('SmashStage', () => {
     const low = 400
 
     it('breaks the shards that have landed into smaller ones', async () => {
-      const { stage, band, visible, debris } = await open()
+      const { stage, visible, debris } = await open()
       stage.smash(600, low)
       runUntilStill()
       const landed = debris.widths()
       expect(landed.length).toBeGreaterThan(0)
 
       visible.forget()
-      stage.smash(600, low)
-      expect(band.crashes).toBe(2)
+      expect(stage.smash(600, low)).toBe(true)
       frame()
       const pieces = visible.widths()
       expect(pieces.length).toBeGreaterThan(0)
@@ -555,7 +538,7 @@ describe('SmashStage', () => {
       canvas.width = wide * SCALE
       canvas.height = tall * SCALE
       shot = { canvas, width: wide, height: tall, scale: SCALE }
-      const { stage, band, visible, page } = await open()
+      const { stage, visible, page } = await open()
 
       // Fill the air, without letting any of it land.
       const spots: Array<[number, number]> = []
@@ -572,12 +555,10 @@ describe('SmashStage', () => {
 
       // Somewhere untouched, well clear of every burst.
       const fresh: [number, number] = [wide - 200, tall - 200]
-      const crashes = band.crashes
       const holes = page.fills
-      stage.smash(...fresh)
-      // It made a sound — there was glass there — but did not take it: no
-      // hole punched, and so nothing recorded against that page either.
-      expect(band.crashes).toBe(crashes + 1)
+      // It found the page there, and said so, but did not take it: no hole
+      // punched, and so nothing recorded against that page either.
+      expect(stage.smash(...fresh)).toBe(true)
       expect(page.fills).toBe(holes)
 
       // And once the air has cleared, the same click gets the whole cut.
@@ -654,18 +635,16 @@ describe('SmashStage', () => {
     })
   })
 
-  it('has nothing to break, and nothing to say, off the screenshot', async () => {
-    const { stage, band } = await open()
-    stage.smash(-500, -500)
-    expect(band.crashes).toBe(0)
+  it('has nothing to break off the screenshot, and says so', async () => {
+    const { stage } = await open()
+    expect(stage.smash(-500, -500)).toBe(false)
     expect(pending).toEqual([])
   })
 
   it('ignores a click after it has been closed', async () => {
-    const { stage, band } = await open()
+    const { stage } = await open()
     stage.close()
-    stage.smash(600, 400)
-    expect(band.crashes).toBe(0)
+    expect(stage.smash(600, 400)).toBe(false)
     expect(pending).toEqual([])
   })
 

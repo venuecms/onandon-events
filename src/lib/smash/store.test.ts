@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  askToSmash,
   isSmashing,
-  smashState,
   startSmashing,
   stopSmashing,
   subscribeSmash,
@@ -11,80 +9,42 @@ import {
 
 afterEach(() => stopSmashing())
 
-describe('the smash mode phase', () => {
+describe('the smash mode flag', () => {
   it('starts off', () => {
-    expect(smashState()).toEqual({ phase: 'off', muted: false })
     expect(isSmashing()).toBe(false)
   })
 
-  // The warning comes first and the mode comes second, so that no audio
-  // starts until someone has agreed to it (VEN-1073).
-  it('asks before it smashes', () => {
-    askToSmash()
-    expect(smashState().phase).toBe('confirming')
-    // Confirming is not smashing: no screenshot, no band.
-    expect(isSmashing()).toBe(false)
-  })
-
-  it('smashes once the warning has been answered', () => {
-    askToSmash()
+  it('goes on when it is started', () => {
     startSmashing()
-    expect(smashState()).toEqual({ phase: 'smashing', muted: false })
     expect(isSmashing()).toBe(true)
+  })
+
+  it('goes off again when it is stopped', () => {
+    startSmashing()
+    stopSmashing()
+    expect(isSmashing()).toBe(false)
   })
 
   // The overlay covers the account menu but leaves it tabbable, so the row
-  // can still be reached mid-session. Asking again would take the page
-  // someone has been breaking away from them to warn about music they can
-  // already hear.
-  it('refuses to ask again once it is already smashing', () => {
-    askToSmash()
-    startSmashing(true)
-    askToSmash()
-    expect(smashState()).toEqual({ phase: 'smashing', muted: true })
+  // can still be reached mid-session. Starting again would be a second
+  // SmashStageView: a new screenshot, taken of the overlay now covering the
+  // page, and the holes and glass of the running session thrown away.
+  it('is a no-op to start while it is already running', () => {
+    const seen = vi.fn()
+    startSmashing()
+    subscribeSmash(seen)
+    startSmashing()
     expect(isSmashing()).toBe(true)
-  })
-
-  // The stage rebuilds itself when `muted` changes, so the sound is not a
-  // setting a running session can be talked into changing: it would take the
-  // screenshot, the holes and the floor with it. Stopping is the way out.
-  it('will not change its mind about the sound mid-session', () => {
-    askToSmash()
-    startSmashing(false)
-    startSmashing(true)
-    expect(smashState()).toEqual({ phase: 'smashing', muted: false })
-  })
-
-  it('can smash with the sound left off', () => {
-    askToSmash()
-    startSmashing(true)
-    expect(smashState()).toEqual({ phase: 'smashing', muted: true })
-    expect(isSmashing()).toBe(true)
-  })
-
-  it('goes all the way back off when it is cancelled', () => {
-    askToSmash()
-    stopSmashing()
-    expect(smashState().phase).toBe('off')
-  })
-
-  it('forgets a muted session when it ends', () => {
-    startSmashing(true)
-    stopSmashing()
-    expect(smashState().muted).toBe(false)
-    askToSmash()
-    expect(smashState().muted).toBe(false)
+    expect(seen).not.toHaveBeenCalled()
   })
 
   it('tells its subscribers when it changes', () => {
     const seen = vi.fn()
     subscribeSmash(seen)
-    askToSmash()
-    expect(seen).toHaveBeenCalledTimes(1)
     startSmashing()
-    expect(seen).toHaveBeenCalledTimes(2)
+    expect(seen).toHaveBeenCalledTimes(1)
     stopSmashing()
-    expect(seen).toHaveBeenCalledTimes(3)
+    expect(seen).toHaveBeenCalledTimes(2)
   })
 
   // useSyncExternalStore re-reads on every notification, so a setter that
@@ -94,28 +54,12 @@ describe('the smash mode phase', () => {
     subscribeSmash(seen)
     stopSmashing()
     expect(seen).not.toHaveBeenCalled()
-    askToSmash()
-    askToSmash()
-    expect(seen).toHaveBeenCalledTimes(1)
-    startSmashing(true)
-    startSmashing(true)
-    expect(seen).toHaveBeenCalledTimes(2)
-  })
-
-  // The snapshot is compared by identity, so each state has to be the same
-  // object every time or every notification looks like a change.
-  it('hands out one object per state', () => {
-    startSmashing()
-    const loud = smashState()
-    stopSmashing()
-    startSmashing()
-    expect(smashState()).toBe(loud)
   })
 
   it('stops telling a subscriber that unsubscribed', () => {
     const seen = vi.fn()
     subscribeSmash(seen)()
-    askToSmash()
+    startSmashing()
     expect(seen).not.toHaveBeenCalled()
   })
 
@@ -125,7 +69,7 @@ describe('the smash mode phase', () => {
     const second = vi.fn()
     const off = subscribeSmash(() => off())
     subscribeSmash(second)
-    askToSmash()
+    startSmashing()
     expect(second).toHaveBeenCalledTimes(1)
   })
 })

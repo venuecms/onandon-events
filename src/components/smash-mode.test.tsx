@@ -2,7 +2,7 @@
 //
 // The overlay's lifecycle. The canvas work is mocked out — jsdom has neither
 // a 2d context nor layout — so what is asserted here is the wiring: that the
-// mode is absent until asked for, that the warning comes before the band
+// mode is absent until asked for, that it opens with nothing in front of it
 // (VEN-1073), that a click reaches the simulation with the coordinates it was
 // given, that there are two ways out, and that leaving puts the page back the
 // way it was found.
@@ -18,18 +18,11 @@ import {
   vi,
 } from 'vitest'
 import { SMASH_MARKER } from '#/lib/smash/capture'
-import {
-  askToSmash,
-  isSmashing,
-  smashState,
-  startSmashing,
-  stopSmashing,
-} from '#/lib/smash/store'
+import { isSmashing, startSmashing, stopSmashing } from '#/lib/smash/store'
 import type { ReactElement } from 'react'
 import type { Root } from 'react-dom/client'
 
 const stages: Array<FakeStage> = []
-const bands: Array<FakeBand> = []
 
 class FakeStage {
   opened = 0
@@ -39,10 +32,7 @@ class FakeStage {
   // at all.
   settle!: () => void
   reject!: (error: Error) => void
-  constructor(
-    readonly canvas: HTMLCanvasElement,
-    readonly band: unknown,
-  ) {
+  constructor(readonly canvas: HTMLCanvasElement) {
     stages.push(this)
   }
   open() {
@@ -54,29 +44,14 @@ class FakeStage {
   }
   smash(x: number, y: number) {
     this.smashes.push([x, y])
+    return true
   }
   close() {
     this.closed++
   }
 }
 
-class FakeBand {
-  started = 0
-  stopped = 0
-  constructor() {
-    bands.push(this)
-  }
-  start() {
-    this.started++
-  }
-  stop() {
-    this.stopped++
-  }
-  crash() {}
-}
-
 vi.mock('#/lib/smash/stage', () => ({ SmashStage: FakeStage }))
-vi.mock('#/lib/smash/audio', () => ({ PunkBand: FakeBand }))
 
 const { SmashMode } = await import('./smash-mode')
 
@@ -98,7 +73,6 @@ function render(ui: ReactElement) {
 
 beforeEach(() => {
   stages.length = 0
-  bands.length = 0
 })
 
 afterEach(() => {
@@ -112,25 +86,6 @@ afterEach(() => {
 
 function overlay() {
   return document.querySelector<HTMLElement>(`[${SMASH_MARKER}]`)
-}
-
-// The warning is a portalled dialog, so it is found in the document rather
-// than under the host this test rendered into.
-function warning() {
-  return document.querySelector<HTMLElement>('[data-slot="dialog-content"]')
-}
-
-function warningButton(label: string) {
-  const buttons = [...(warning()?.querySelectorAll('button') ?? [])]
-  const found = buttons.find((button) => button.textContent.includes(label))
-  if (!found) {
-    throw new Error(
-      `the warning has no "${label}" button, only: ${buttons
-        .map((b) => b.textContent)
-        .join(', ')}`,
-    )
-  }
-  return found
 }
 
 function canvasEl() {
@@ -147,14 +102,13 @@ function exitButton() {
 
 // The capture resolves a promise, so the render that reacts to it lands in a
 // microtask — an async act is what flushes it.
-async function turnOn(muted = false) {
-  act(() => startSmashing(muted))
+async function turnOn() {
+  act(() => startSmashing())
   await act(async () => stages[0].settle())
 }
 
 // On the document, not on window: a real keypress bubbles up through both,
-// and the two listeners that matter are on different targets — the overlay's
-// is on window, the dialog's is Radix's on the document.
+// and a dialog's listener would be Radix's on the document.
 function press(key: string) {
   act(
     () =>
@@ -164,100 +118,28 @@ function press(key: string) {
   )
 }
 
-// Nobody gets music they didn't ask for (VEN-1073). The warning stands
-// between the menu row and the band, and until it is answered the page has
-// not been photographed and no AudioContext exists.
-describe('the warning in front of it', () => {
-  it('shows the warning, and nothing else, when the mode is asked for', () => {
-    render(<SmashMode />)
-    act(() => askToSmash())
-    expect(warning()).not.toBeNull()
-    expect(overlay()).toBeNull()
-    expect(stages).toHaveLength(0)
-    expect(bands).toHaveLength(0)
-  })
-
-  it('says that it is the audio being warned about', () => {
-    render(<SmashMode />)
-    act(() => askToSmash())
-    expect(warning()!.textContent).toMatch(/music|audio|sound/i)
-  })
-
-  it('starts the mode and the band when the warning is accepted', async () => {
-    render(<SmashMode />)
-    act(() => askToSmash())
-    act(() => warningButton('Play and smash').click())
-    await act(async () => stages[0].settle())
-    expect(warning()).toBeNull()
-    expect(overlay()).not.toBeNull()
-    expect(bands[0].started).toBe(1)
-  })
-
-  // The other half of "give an option to cancel that": the glass without the
-  // noise, rather than only all or nothing.
-  it('starts the mode with the band left in its case when asked', async () => {
-    render(<SmashMode />)
-    act(() => askToSmash())
-    act(() => warningButton('No sound').click())
-    await act(async () => stages[0].settle())
-    expect(overlay()).not.toBeNull()
-    expect(stages[0].opened).toBe(1)
-    expect(bands[0].started).toBe(0)
-    // Still built, so the stage has something to call crash() on.
-    expect(bands).toHaveLength(1)
-  })
-
-  it('backs all the way out when the warning is cancelled', () => {
-    render(<SmashMode />)
-    act(() => askToSmash())
-    act(() => warningButton('Cancel').click())
-    expect(smashState().phase).toBe('off')
-    expect(warning()).toBeNull()
-    expect(overlay()).toBeNull()
-    // Never photographed the page, never opened an AudioContext.
-    expect(stages).toHaveLength(0)
-    expect(bands).toHaveLength(0)
-  })
-
-  it('treats Escape on the warning as cancelling it', () => {
-    render(<SmashMode />)
-    act(() => askToSmash())
-    press('Escape')
-    expect(smashState().phase).toBe('off')
-    expect(bands).toHaveLength(0)
-  })
-
-  // The muted session must not leak into the next one: someone who asked for
-  // silence once has not asked for it for ever.
-  it('offers the band again the next time it is asked for', async () => {
-    render(<SmashMode />)
-    act(() => askToSmash())
-    act(() => warningButton('No sound').click())
-    await act(async () => stages[0].settle())
-    act(() => stopSmashing())
-
-    act(() => askToSmash())
-    act(() => warningButton('Play and smash').click())
-    await act(async () => stages[1].settle())
-    expect(bands[1].started).toBe(1)
-  })
-})
-
 describe('smash mode', () => {
   it('renders nothing at all until it is asked for', () => {
     render(<SmashMode />)
     expect(overlay()).toBeNull()
-    expect(warning()).toBeNull()
     expect(stages).toHaveLength(0)
-    expect(bands).toHaveLength(0)
   })
 
-  it('takes the page apart and starts the band when it is turned on', async () => {
+  // The mode used to open a dialog about its volume first, because it played
+  // a synthesised punk band (VEN-1073). It makes no sound at all now, so the
+  // menu row goes straight in and nothing stands in front of it.
+  it('opens with nothing to agree to first', async () => {
+    render(<SmashMode />)
+    await turnOn()
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull()
+    expect(overlay()).not.toBeNull()
+  })
+
+  it('takes the page apart when it is turned on', async () => {
     render(<SmashMode />)
     await turnOn()
     expect(overlay()).not.toBeNull()
     expect(stages[0].opened).toBe(1)
-    expect(bands[0].started).toBe(1)
   })
 
   // The overlay is mounted while the screenshot is being taken, and the
@@ -330,19 +212,17 @@ describe('smash mode', () => {
     expect(isSmashing()).toBe(false)
   })
 
-  it('shuts the simulation and the band down on the way out', async () => {
+  it('shuts the simulation down on the way out', async () => {
     render(<SmashMode />)
     await turnOn()
     act(() => stopSmashing())
     expect(stages[0].closed).toBe(1)
-    expect(bands[0].stopped).toBe(1)
   })
 
-  it('stops the band when the whole document goes away', async () => {
+  it('shuts it down when the whole document goes away', async () => {
     render(<SmashMode />)
     await turnOn()
     act(() => root!.unmount())
-    expect(bands[0].stopped).toBe(1)
     expect(stages[0].closed).toBe(1)
   })
 
@@ -372,7 +252,5 @@ describe('smash mode', () => {
     act(() => startSmashing())
     expect(stages).toHaveLength(2)
     expect(stages[1].canvas).not.toBe(stages[0].canvas)
-    expect(bands).toHaveLength(2)
-    expect(bands[1].started).toBe(1)
   })
 })

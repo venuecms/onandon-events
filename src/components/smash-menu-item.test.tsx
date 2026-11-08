@@ -5,7 +5,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { SmashMenuItem } from './smash-menu-item'
-import { isSmashing, smashState, stopSmashing } from '#/lib/smash/store'
+import { isSmashing, stopSmashing } from '#/lib/smash/store'
 import type { Root } from 'react-dom/client'
 
 type ActGlobal = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -40,28 +40,28 @@ describe('the Smash mode menu item', () => {
     expect(renderItem().textContent).toContain('Smash mode')
   })
 
-  // The warning, not the mode (VEN-1073): nothing is captured and no sound
-  // is made until it has been answered.
-  it('asks before it smashes when it is clicked', () => {
+  // Straight into the mode (VEN-1073). This used to open a dialog about the
+  // volume first, which existed because the mode played a synthesised punk
+  // band; nothing makes a sound now, so there is nothing to warn about.
+  it('smashes when it is clicked', () => {
     const button = renderItem()
-    expect(smashState().phase).toBe('off')
-    act(() => button.click())
-    expect(smashState().phase).toBe('confirming')
     expect(isSmashing()).toBe(false)
+    act(() => button.click())
+    expect(isSmashing()).toBe(true)
   })
 
   // Clicking it twice is one person clicking twice, not a toggle: by the
-  // second click the warning is already over this menu. The way out is the
-  // dialog's own Cancel, or the overlay's button once the mode is on.
-  it('stays asking if it is clicked again', () => {
+  // second click the overlay is already over this menu. The way out is the
+  // overlay's own button, or Escape.
+  it('stays smashing if it is clicked again', () => {
     const button = renderItem()
     act(() => button.click())
     act(() => button.click())
-    expect(smashState().phase).toBe('confirming')
+    expect(isSmashing()).toBe(true)
   })
 
-  // The warning scrims the page, so a menu left open under it just sits
-  // there dimmed until the next click somewhere else.
+  // The overlay covers the whole page, so a menu left open under it just
+  // sits there until the next click somewhere else.
   it('tells the menu it is done, so it can close', () => {
     host = document.createElement('div')
     document.body.append(host)
@@ -71,7 +71,7 @@ describe('the Smash mode menu item', () => {
     const button = host.querySelector('button')!
     act(() => button.click())
     expect(picked).toBe(1)
-    expect(smashState().phase).toBe('confirming')
+    expect(isSmashing()).toBe(true)
   })
 
   it('matches the other rows of the account menu', () => {
@@ -94,7 +94,7 @@ describe('where it is mounted', () => {
 
   // The menu has to be controlled for the row to be able to shut it, which
   // is a thing a header could lose in a refactor without noticing.
-  it('is given a way to close the menu behind the warning', () => {
+  it('is given a way to close the menu behind the overlay', () => {
     expect(header).toMatch(/<Popover open=\{\w+\} onOpenChange=\{\w+\}>/)
     expect(header).toMatch(/<SmashMenuItem onPicked=/)
   })
@@ -107,8 +107,8 @@ describe('where the overlay is mounted', () => {
   )
 
   // In the shell for the same reason <Analytics /> is: it owns a screenshot
-  // of the page and an AudioContext, and a navigation remounting either would
-  // photograph the page again mid-smash.
+  // of the page, and a navigation remounting it would photograph the page
+  // again mid-smash.
   it('lives in the root document shell, not in the routed layout', () => {
     expect(rootRoute).toMatch(/<SmashMode\s*\/>/)
     const shell = rootRoute.slice(rootRoute.indexOf('function RootDocument'))

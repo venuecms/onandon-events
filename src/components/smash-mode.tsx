@@ -1,33 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
-import { SmashWarning } from '#/components/smash-warning'
-import { PunkBand } from '#/lib/smash/audio'
 import { SmashStage } from '#/lib/smash/stage'
-import { startSmashing, stopSmashing, useSmashState } from '#/lib/smash/store'
+import { stopSmashing, useSmashing } from '#/lib/smash/store'
 import { cn } from '#/lib/utils'
 
 // Smash mode (VEN-1067): the page as a photograph, and every click takes a
-// piece of it off and throws it, over a punk band playing in the background.
-// The pieces are small and they come to rest near where they were broken, so
-// the mess can be made anywhere on the page and the glass is as breakable as
-// the page was (VEN-1073).
+// piece of it off and throws it. The pieces are small and they come to rest
+// near where they were broken, so the mess can be made anywhere on the page
+// and the glass is as breakable as the page was (VEN-1073).
+//
+// Silent. It played a synthesised punk band until VEN-1073, which is why
+// entering it went through a dialog about the volume first; there is no
+// sound to warn anyone about now.
 //
 // Mounted in the document shell and renders nothing at all until someone
 // turns it on from the account menu — which also means it is absent from the
 // server's HTML and from the hydration pass that has to match it, since the
-// phase it reads is 'off' on the server by construction (lib/smash/store.ts).
+// flag it reads is false on the server by construction (lib/smash/store.ts).
 export function SmashMode() {
-  const { phase, muted } = useSmashState()
-  // The warning first, so the band is never the way someone finds out that
-  // this mode has one.
-  if (phase === 'confirming') {
-    return <SmashWarning onStart={startSmashing} onCancel={stopSmashing} />
-  }
   // A separate component so every effect below mounts with the mode and is
-  // torn down with it, rather than guarding each one on the phase.
-  return phase === 'smashing' ? <SmashStageView muted={muted} /> : null
+  // torn down with it, rather than guarding each one on the flag.
+  return useSmashing() ? <SmashStageView /> : null
 }
 
-function SmashStageView({ muted }: { muted: boolean }) {
+function SmashStageView() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const stageRef = useRef<SmashStage | null>(null)
   const [ready, setReady] = useState(false)
@@ -48,13 +43,7 @@ function SmashStageView({ muted }: { muted: boolean }) {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const band = new PunkBand()
-    // Still inside the click that answered the warning, which is what
-    // browsers require before they will let an AudioContext make a sound.
-    // The band is built either way: a muted session still has a stage to
-    // hand one to, and an unstarted band's crash() is silent by itself.
-    if (!muted) band.start()
-    const stage = new SmashStage(canvas, band)
+    const stage = new SmashStage(canvas)
     stageRef.current = stage
     let live = true
 
@@ -74,9 +63,8 @@ function SmashStageView({ muted }: { muted: boolean }) {
       live = false
       stageRef.current = null
       stage.close()
-      band.stop()
     }
-  }, [muted])
+  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

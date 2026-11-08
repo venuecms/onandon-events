@@ -12,7 +12,6 @@ import {
 import { MAX_STEP, SMASH_WORLD, advance } from './physics'
 import type { Shot } from './capture'
 import type { Fragment } from './fragments'
-import type { PunkBand } from './audio'
 
 // The canvas side of smash mode, kept out of the component so the React part
 // is lifecycle and markup only.
@@ -69,10 +68,7 @@ export class SmashStage {
   private lastFrameAt = 0
   private closed = false
 
-  constructor(
-    private readonly canvas: HTMLCanvasElement,
-    private readonly band: PunkBand,
-  ) {}
+  constructor(private readonly canvas: HTMLCanvasElement) {}
 
   // Takes the screenshot and puts it on screen. Rejects if the page can't be
   // rasterised at all; the caller falls back to not entering the mode.
@@ -99,9 +95,12 @@ export class SmashStage {
 
   // One click: whatever debris is lying within reach comes apart, whatever is
   // left of the page under it is cut away, and all of it is thrown.
-  smash(clientX: number, clientY: number): void {
+  //
+  // Returns whether the click found anything at all — false for a click off
+  // the screenshot, or into a hole with no glass left lying in it.
+  smash(clientX: number, clientY: number): boolean {
     const { shot, mask } = this
-    if (this.closed || !shot || !mask) return
+    if (this.closed || !shot || !mask) return false
 
     const { x, y } = pointInShot(
       this.canvas.getBoundingClientRect(),
@@ -189,12 +188,12 @@ export class SmashStage {
     }
 
     // Nothing there to break — off the screenshot, or a hole with no glass
-    // left in it. No debris, and so no sound either.
-    if (thrown.length === 0 && spared === 0) return
+    // left in it.
+    if (thrown.length === 0 && spared === 0) return false
 
-    this.band.crash()
     this.flying.push(...thrown)
     this.start()
+    return true
   }
 
   close(): void {

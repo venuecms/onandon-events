@@ -9,29 +9,22 @@ import {
 } from './column'
 
 describe('shouldFetchActivityColumn', () => {
-  it('fetches only for a column that is open and on screen', () => {
-    expect(shouldFetchActivityColumn(false, true)).toBe(true)
+  it('fetches for a column that is on screen', () => {
+    expect(shouldFetchActivityColumn(true)).toBe(true)
   })
 
   it('does not fetch below the breakpoint, where CSS hides the column', () => {
     // The landing page's dominant device. Without this the SSR waste VEN-978
     // removes just reappears as a client request competing with hydration,
     // for a column a phone never paints.
-    expect(shouldFetchActivityColumn(false, false)).toBe(false)
+    expect(shouldFetchActivityColumn(false)).toBe(false)
   })
 
-  it('does not fetch for a column the viewer closed', () => {
-    expect(shouldFetchActivityColumn(true, true)).toBe(false)
-    expect(shouldFetchActivityColumn(true, false)).toBe(false)
-  })
-
-  it('does not fetch while either answer is still unknown', () => {
-    // Both are null during SSR and on the first client render — the state the
-    // page hydrates through. Treating unknown as "go" would put the read back
-    // on the critical path from the other side.
-    expect(shouldFetchActivityColumn(null, true)).toBe(false)
-    expect(shouldFetchActivityColumn(false, null)).toBe(false)
-    expect(shouldFetchActivityColumn(null, null)).toBe(false)
+  it('does not fetch while the viewport is still unknown', () => {
+    // Null during SSR and on the first client render — the state the page
+    // hydrates through. Treating unknown as "go" would put the read back on
+    // the critical path from the other side.
+    expect(shouldFetchActivityColumn(null)).toBe(false)
   })
 })
 
@@ -40,9 +33,10 @@ describe('activityColumnStatus', () => {
     items: Array.from({ length: items }, (_, i) => i),
     degraded,
   })
-  // The column open — every case below is about an aside the viewer can see.
+  // Named for what every case below is about: an aside the viewer can see.
+  // The column is always open since VEN-1062 — there is no ✕ to close it.
   const open = (pending: boolean, p?: ReturnType<typeof payload>) =>
-    activityColumnStatus(false, pending, p)
+    activityColumnStatus(pending, p)
 
   it('announces the wait', () => {
     expect(open(true)).toBe('Loading activity…')
@@ -78,16 +72,9 @@ describe('activityColumnStatus', () => {
     expect(open(false, payload(0, true))).toBe('Activity couldn’t be loaded.')
   })
 
-  it('stays quiet about a column the viewer collapsed', () => {
-    // The signed-in column always has a payload in hand, so without this the
-    // region would count a list that is not in the document — the aside holds
-    // only the "Show activity" button.
-    expect(activityColumnStatus(true, false, payload(12))).toBe('')
-  })
-
-  it('stays quiet before the preference is known, and with nothing fetched', () => {
-    // A live region that opens by announcing an idle page is noise.
-    expect(activityColumnStatus(null, false, payload(12))).toBe('')
+  it('stays quiet with nothing fetched', () => {
+    // A live region that opens by announcing an idle page is noise, and a
+    // column below the breakpoint never fetches at all.
     expect(open(false, undefined)).toBe('')
   })
 })

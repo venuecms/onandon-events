@@ -39,10 +39,7 @@ import { forYouFilteredQuery, forYouQuery } from '#/lib/curation/queries'
 import { restoreStoredLocation } from '#/lib/events/location-restore'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
-import {
-  useActivityColumn,
-  useActivityColumnClosed,
-} from '#/lib/activity/use-activity-column'
+import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
 import { feedEmptyHint, feedScopeNote } from '#/lib/curation/feed'
@@ -436,21 +433,12 @@ function ActivityColumn({
   payload: ActivityPayload
   timeZone: string
 }) {
-  const [closed, setClosed] = useActivityColumnClosed()
-  return (
-    <ActivityAside
-      payload={payload}
-      timeZone={timeZone}
-      closed={closed}
-      onClosedChange={setClosed}
-    />
-  )
+  return <ActivityAside payload={payload} timeZone={timeZone} />
 }
 
 // Signed out: the column asks for itself, through the shared state machine
-// (see useActivityColumn — the closed/viewport gates, the latch and the
-// degrade fold live there now, shared with the event page's account
-// column).
+// (see useActivityColumn — the viewport gate, the latch and the degrade fold
+// live there now, shared with the event page's account column).
 //
 // Through activityQuery rather than forYouQuery, which answers both columns
 // elsewhere on this page: an ActivityPayload is the whole of what this column
@@ -470,8 +458,6 @@ function PublicActivityColumn({ timeZone }: { timeZone: string }) {
       pending={column.pending}
       status={column.status}
       timeZone={timeZone}
-      closed={column.closed}
-      onClosedChange={column.setClosed}
     />
   )
 }

@@ -251,15 +251,13 @@ function FeedColumnBars() {
 }
 
 // The activity column and the standalone Activity tab. ActivityFeed's own
-// header row is real markup that stays in every state, so this stands in for
-// the items under it — and reproduces the header so the two agree while the
+// heading is real markup that stays in every state, so this stands in for the
+// items under it — and reproduces the heading so the two agree while the
 // column is the whole page.
 export function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <Placeholder label="activity" className="flex flex-col gap-4">
-      <div className="flex items-center gap-4">
-        <Bar className="h-3 w-20" />
-      </div>
+      <Bar className="h-3 w-20" />
       <div className="flex flex-col gap-5">
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="flex flex-col gap-2">

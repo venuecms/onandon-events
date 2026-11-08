@@ -641,9 +641,8 @@ function MoreEventsFromAccount({
 // account's own activity for every viewer alike, through the server-scoped
 // read (see fetchAccountActivity — a viewer-scoped payload filtered down to
 // one venue would show a signed-in viewer less than a signed-out one). The
-// gates, the latch, the closed preference and the degrade fold are the
-// landing page's, through useActivityColumn, so a viewer who dismissed the
-// column there does not get it back here.
+// gate, the latch and the degrade fold are the landing page's, through
+// useActivityColumn, so the column behaves the same on both pages.
 function AccountActivityColumn({
   accountDid,
   viewerDid,
@@ -660,8 +659,6 @@ function AccountActivityColumn({
       pending={column.pending}
       status={column.status}
       timeZone={timeZone}
-      closed={column.closed}
-      onClosedChange={column.setClosed}
     />
   )
 }

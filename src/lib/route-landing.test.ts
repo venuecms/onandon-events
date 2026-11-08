@@ -366,7 +366,7 @@ describe('the landing page', () => {
         'useActivityColumn',
       )
       expect(hook).toContain(
-        "const status = waited ? activityColumnStatus(closed, pending, payload) : ''",
+        "const status = waited ? activityColumnStatus(pending, payload) : ''",
       )
       // And only after a wait, so a return visit inside the 30s staleTime
       // paints from cache without narrating an item count nobody waited for.
@@ -397,9 +397,9 @@ describe('the landing page', () => {
     })
 
     it('keeps the column answering while it waits on its own read', () => {
-      // "Show activity" used to be instant off the primed payload and is now
-      // the heaviest read in the app, so the button must not vanish into a
-      // blank aside with no way back.
+      // The payload is the heaviest read in the app and no longer on the SSR
+      // path, so the first paint of the aside is a wait — one the column has
+      // to say something about rather than sitting blank.
       // "Meant to have a payload, hasn't got one, hasn't finished trying" —
       // not `isFetching`, which is false for a read query-core has parked at
       // 'paused', and would fall straight through to painting nothing at all.
@@ -411,9 +411,8 @@ describe('the landing page', () => {
       ).toContain(
         'const pending = wanted && data === undefined && !settledEmpty',
       )
-      // Rendered by ActivityFeed, not re-built in the column: the header and
-      // its ✕ have to be the same markup in every state or the reveal
-      // reflows.
+      // Rendered by ActivityFeed, not re-built in the column: the header has
+      // to be the same markup in every state or the reveal reflows.
       const aside = exported(
         read('components', 'activity-column.tsx'),
         'ActivityAside',

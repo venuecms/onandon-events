@@ -9,6 +9,7 @@ import {
   collectFacetOptions,
   effectiveRadiusKm,
   explicitRadiusKm,
+  facetValueMatches,
   facetsState,
   hasActiveFilters,
   hasFilterParams,
@@ -468,6 +469,27 @@ describe('toggleTag', () => {
 
   it('leaves nothing selected as absent, so the URL comes clean', () => {
     expect(toggleTag(['dance'], 'dance')).toBeUndefined()
+  })
+})
+
+describe('facetValueMatches', () => {
+  it('is the same as-you-type predicate matchingFacetOptions applies', () => {
+    expect(facetValueMatches('Gothenburg', 'goth')).toBe(true)
+    expect(facetValueMatches('Bergen', 'berl')).toBe(false)
+    // Any token may carry the prefix, diacritics fold, and an empty query
+    // matches everything — so a merged list under no query keeps all of it.
+    expect(facetValueMatches('Los Angeles', 'angel')).toBe(true)
+    expect(facetValueMatches('Malmö', 'malmo')).toBe(true)
+    expect(facetValueMatches('Oslo', '')).toBe(true)
+  })
+
+  it('agrees with matchingFacetOptions value by value', () => {
+    const values = ['Gothenburg', 'Bergen', 'Berlin', 'Los Angeles']
+    for (const q of ['', 'ber', 'berl', 'g', 'angeles', 'zz']) {
+      expect(matchingFacetOptions(values, q).map((o) => o.value)).toEqual(
+        values.filter((v) => facetValueMatches(v, q)),
+      )
+    }
   })
 })
 

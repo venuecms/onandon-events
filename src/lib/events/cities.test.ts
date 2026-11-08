@@ -143,13 +143,15 @@ describe('cityOptionsForQuery', () => {
   })
 
   it('offers the store’s own cities under the curated matches', () => {
+    // 'g' prefixes no curated city — and, of the store's two, only
+    // Gothenburg's own token.
     expect(
       cityOptionsForQuery([gothenburg, bergen], 'g', 20).map((o) => o.value),
-      // 'g' prefixes no curated city, so these are the store's alone.
-    ).toEqual(['Gothenburg', 'Bergen'])
+    ).toEqual(['Gothenburg'])
+    // A curated match leads a store one that matches just as well.
     expect(
-      cityOptionsForQuery([gothenburg], 'ber', 20).map((o) => o.value),
-    ).toEqual(['Berlin', 'Gothenburg'])
+      cityOptionsForQuery([bergen], 'ber', 20).map((o) => o.value),
+    ).toEqual(['Berlin', 'Bergen'])
   })
 
   it('names a city the store also knows exactly once, on the curated point', () => {
@@ -210,6 +212,23 @@ describe('cityOptionsForQuery', () => {
 
   it('has room for the endpoint’s whole answer beside the curated list', () => {
     expect(CITY_PICKER_LIMIT).toBeGreaterThanOrEqual(DEFAULT_CITIES.length)
+  })
+
+  it('drops a store city the query has moved past', () => {
+    // The picker holds the previous keystroke's options while the next
+    // request is in flight (keepPreviousData), so the store's half has to be
+    // matched against the query being merged under, not trusted as matching
+    // it: "ber" fetched Bergen, and under "berl" it is no longer an answer.
+    expect(
+      cityOptionsForQuery([bergen], 'ber', CITY_PICKER_LIMIT).map(
+        (o) => o.value,
+      ),
+    ).toEqual(['Berlin', 'Bergen'])
+    expect(
+      cityOptionsForQuery([bergen], 'berl', CITY_PICKER_LIMIT).map(
+        (o) => o.value,
+      ),
+    ).toEqual(['Berlin'])
   })
 
   it('leaves the store’s options untouched', () => {

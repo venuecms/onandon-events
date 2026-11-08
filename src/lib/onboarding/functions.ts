@@ -292,13 +292,15 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
         //
         // Still not a payload with nothing in it, which is what a cold or
         // backfilling index answers — no error, so `degraded` is false, and
-        // caching it would blank the region and interest steps for the
+        // caching it would blank the interest step and the packs for the
         // whole window as well.
-        keep: ({ degraded, packs, interestOptions, cityOptions }) =>
-          !degraded &&
-          (packs.length > 0 ||
-            interestOptions.length > 0 ||
-            cityOptions.length > 0),
+        //
+        // Only the two store-derived fields count towards "has something in
+        // it". The cities are curated now (VEN-1061), so they are never
+        // empty, and including them would make this predicate `!degraded` —
+        // pinning exactly the cold-index payload it exists to let through.
+        keep: ({ degraded, packs, interestOptions }) =>
+          !degraded && (packs.length > 0 || interestOptions.length > 0),
       }),
       sessionPromise,
       followedPromise,

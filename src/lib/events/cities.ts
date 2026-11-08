@@ -1,4 +1,4 @@
-import { cityKey, matchingFacetOptions } from './filter'
+import { cityKey, facetValueMatches } from './filter'
 import type { FacetOption } from './filter'
 
 export type DefaultCity = { value: string; lat: number; lng: number }
@@ -80,14 +80,20 @@ export function cityOptionsForQuery(
   limit: number,
 ): FacetOption[] {
   if (limit <= 0) return []
-  const byValue = new Map(DEFAULT_CITIES.map((city) => [city.value, city]))
-  // Through matchingFacetOptions rather than its own comparison, so a default
+  // Through facetValueMatches rather than its own comparison, so a default
   // city matches exactly what a typed query matches anywhere else.
-  const curated = matchingFacetOptions([...byValue.keys()], q).flatMap((o) => {
-    const city = byValue.get(o.value)
-    return city ? [cityOption(city)] : []
-  })
+  const curated = DEFAULT_CITIES.filter((city) =>
+    facetValueMatches(city.value, q),
+  ).map(cityOption)
   const listed = new Set(curated.map((o) => cityKey(o.value)))
-  const rest = storeOptions.filter((o) => !listed.has(cityKey(o.value)))
+  // The store's half is matched again here rather than taken on trust: the
+  // picker merges against what is in the box now, while the options in hand
+  // can still be the previous keystroke's (keepPreviousData), which left the
+  // list half-narrowed — "Bergen" still offered under "berl". The predicate
+  // is the one the store already applied, so an up-to-date answer loses
+  // nothing to it.
+  const rest = storeOptions.filter(
+    (o) => facetValueMatches(o.value, q) && !listed.has(cityKey(o.value)),
+  )
   return [...curated, ...rest].slice(0, limit)
 }

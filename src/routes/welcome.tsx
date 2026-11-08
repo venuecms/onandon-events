@@ -25,6 +25,7 @@ import {
   patchFollowedVenues,
 } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
+import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
 import { geoFilterPatch } from '#/lib/events/filter'
 import {
   MAX_INTERESTS,
@@ -62,7 +63,10 @@ const TRANSPORT_FAILED: OnboardingPayload = {
   signedIn: false,
   packs: [],
   interestOptions: [],
-  cityOptions: [],
+  // Step 1 keeps its cities through this too: they are curated (VEN-1061),
+  // so they are in the bundle that is rendering the fallback — and the step's
+  // only other option, Near me, is the one that a blip like this breaks.
+  cityOptions: defaultCityOptions(DEFAULT_CITIES.length),
   followedDids: [],
   prefs: null,
   degraded: true,

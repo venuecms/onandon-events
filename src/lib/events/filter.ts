@@ -343,6 +343,14 @@ function valueMatches(value: string, qTokens: string[]): boolean {
   return tokensMatchPrefixes(tokenize(value), qTokens)
 }
 
+// One facet value against a typed query — the as-you-type predicate below,
+// and the one the store's own facet scan applies, for a caller holding a
+// single value rather than a list. Exported so a merged picker list can
+// re-apply it to options that were matched against an earlier keystroke.
+export function facetValueMatches(value: string, q: string): boolean {
+  return valueMatches(value, queryTokens(q))
+}
+
 // A picker's options when the page already holds the whole list, so typing
 // narrows it here rather than asking the server.
 export function matchingFacetOptions(

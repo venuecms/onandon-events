@@ -12,6 +12,7 @@ import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { Analytics } from '../components/analytics'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
+import { SmashMode } from '../components/smash-mode'
 import { captureException } from '../lib/analytics/client'
 import { sessionQuery } from '../lib/auth/session-query'
 import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
@@ -194,6 +195,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             (VEN-1003). In the shell rather than in RootLayout so it is
             mounted once per document and never remounted by a navigation. */}
         <Analytics />
+        {/* Renders nothing until someone turns it on from the account menu
+            (VEN-1067). In the shell for the same reason Analytics is: it
+            holds a canvas of the page and an AudioContext, and a navigation
+            remounting either of those would take the page apart again. */}
+        <SmashMode />
         <TanStackDevtools
           config={{
             position: 'bottom-right',

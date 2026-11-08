@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { CityFilter } from '#/components/city-filter'
+import { SmashMenuItem } from '#/components/smash-menu-item'
 import { ThemeMenuItem } from '#/components/theme-menu-item'
 import { Button } from '#/components/ui/button'
 import {
@@ -136,6 +137,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
           </p>
         </div>
         <ThemeMenuItem />
+        <SmashMenuItem />
         <Button
           variant="ghost"
           size="sm"

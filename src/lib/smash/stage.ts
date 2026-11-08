@@ -37,13 +37,9 @@ import type { PunkBand } from './audio'
 // page, because punchHole erases the page layer: a hole punched near old
 // debris would have taken that debris with it.
 
-// Erase slightly wider than the tiles that flew away, so no one-pixel ghost
-// of them is left around the rim of the hole.
-const HOLE_OVERSHOOT = 1.08
-const HOLE_POINTS = 15
 // Debris in the air at once, bounding the per-frame draw. A click into a deep
 // pile can throw several thousand shards, so this is reached in ordinary use,
-// and the overflow is landed where it is rather than dropped — see overflow().
+// and the overflow is landed where it is rather than dropped — see land().
 export const MAX_FLYING = 2400
 // Shards on the floor that are still tracked. Past this the oldest are
 // painted into the retired layer instead: they stay on screen — nothing that
@@ -155,8 +151,14 @@ export class SmashStage {
     if (thrown.length === 0) return
 
     this.band.crash()
+    // Only so much may be in the air at once. Anything over that is landed
+    // on the spot instead of dropped: every shard here is still sitting over
+    // the pixels it was just cut from — a floor piece under its parent, a
+    // page tile over its own hole — so putting it down is invisible, which
+    // nothing about freezing someone else's burst mid-arc would be.
+    const room = Math.max(0, MAX_FLYING - this.flying.length)
+    if (thrown.length > room) this.land(thrown.splice(room))
     this.flying.push(...thrown)
-    this.overflow()
     this.start()
   }
 
@@ -196,13 +198,9 @@ export class SmashStage {
       height: shot.height,
     })
     this.flying = moving
-    if (settled.length > 0 && this.debris) {
-      // Painted once, as it lands, instead of being drawn again on every
-      // frame for the rest of the session.
-      this.paintAll(this.debris.ctx, settled)
-      this.settled.push(...settled)
-      this.retireOldest()
-    }
+    // Painted once, as it lands, instead of being drawn again on every frame
+    // for the rest of the session.
+    this.land(settled)
     this.render()
     if (this.flying.length > 0) {
       this.frame = requestAnimationFrame((next) => this.tick(next))
@@ -254,7 +252,7 @@ export class SmashStage {
     // Erasing rather than painting over: the hole has to show the void behind
     // the canvas, not a coloured patch.
     ctx.globalCompositeOperation = 'destination-out'
-    const ring = crackPolygon(x, y, SMASH_RADIUS * HOLE_OVERSHOOT, HOLE_POINTS)
+    const ring = crackPolygon(x, y, SMASH_RADIUS)
     ctx.beginPath()
     ctx.moveTo(ring[0][0], ring[0][1])
     for (const [px, py] of ring.slice(1)) ctx.lineTo(px, py)
@@ -263,25 +261,17 @@ export class SmashStage {
     ctx.restore()
   }
 
-  // The air is bounded too, and a click into a deep pile really can throw
-  // several thousand shards at once. The excess is landed where it is rather
-  // than dropped: the oldest in the list are the pieces lifted off the floor
-  // at the start of this click, which have already been cleared from the
-  // debris layer — dropping those would take a bite out of the floor.
-  //
-  // Frozen mid-arc, which only happens when the screen is already carpeted,
-  // and is a great deal less wrong than pixels disappearing. They stay
-  // breakable.
-  private overflow(): void {
-    if (this.flying.length <= MAX_FLYING || !this.debris) return
-    const grounded = this.flying.splice(0, this.flying.length - MAX_FLYING)
-    for (const shard of grounded) {
+  // Putting shards down where they are: onto the debris layer, and onto the
+  // floor the stage is tracking, so a later click can still break them.
+  private land(shards: Array<Fragment>): void {
+    if (shards.length === 0 || !this.debris) return
+    for (const shard of shards) {
       shard.vx = 0
       shard.vy = 0
       shard.spin = 0
     }
-    this.paintAll(this.debris.ctx, grounded)
-    this.settled.push(...grounded)
+    this.paintAll(this.debris.ctx, shards)
+    this.settled.push(...shards)
     this.retireOldest()
   }
 

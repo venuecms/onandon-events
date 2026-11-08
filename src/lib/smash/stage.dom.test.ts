@@ -5,8 +5,9 @@
 // them — which is how a test counts the shards drawn in a frame and measures
 // how big they were — and the screenshot is a fake of a known size.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SMASH_GRID, SMASH_RADIUS } from './fragments'
+import { SMASH_GRID, SMASH_RADIUS, shatter } from './fragments'
 import type { Shot } from './capture'
+import type { PunkBand } from './audio'
 
 const SHOT_WIDTH = 1200
 const SHOT_HEIGHT = 800
@@ -118,17 +119,29 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => {})
   // One recording double per canvas the stage asks for a context from. The
   // cast is the only way to stand in for an interface this wide.
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
     const ctx = new FakeContext()
     contexts.push(ctx)
     return ctx as unknown as CanvasRenderingContext2D
-  }) as unknown as typeof HTMLCanvasElement.prototype.getContext)
+  })
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
+
+// What one click over whole page cuts: a disc of the grid, not all of it
+// (see fragments.ts). Asked of the real thing rather than written down, so a
+// change to the grid or the radius does not need copying in here.
+const CUT = shatter({
+  impactX: 600,
+  impactY: 400,
+  radius: SMASH_RADIUS,
+  grid: SMASH_GRID,
+  width: SHOT_WIDTH,
+  height: SHOT_HEIGHT,
+}).length
 
 // open() asks for four contexts, in this order.
 const VISIBLE = 0
@@ -140,7 +153,7 @@ async function open() {
   const band = new FakeBand()
   const stage = new SmashStage(
     document.createElement('canvas'),
-    band as unknown as import('./audio').PunkBand,
+    band as unknown as PunkBand,
   )
   await stage.open()
   return {
@@ -162,12 +175,12 @@ describe('SmashStage', () => {
     expect(visible.shards()).toEqual([])
   })
 
-  it('cuts a full grid of shards off the page on the first click', async () => {
+  it('cuts a disc of shards off the page on the first click', async () => {
     const { stage, band, visible } = await open()
     visible.forget()
     stage.smash(600, 400)
     frame()
-    expect(visible.shards()).toHaveLength(SMASH_GRID * SMASH_GRID)
+    expect(visible.shards()).toHaveLength(CUT)
     expect(band.crashes).toBe(1)
   })
 
@@ -214,7 +227,7 @@ describe('SmashStage', () => {
     const { stage, debris } = await open()
     stage.smash(600, 400)
     runUntilStill()
-    expect(debris.shards()).toHaveLength(SMASH_GRID * SMASH_GRID)
+    expect(debris.shards()).toHaveLength(CUT)
   })
 
   it('stops asking for frames once the debris has settled', async () => {
@@ -252,7 +265,7 @@ describe('SmashStage', () => {
     expect(band.crashes).toBe(2)
     const cut = visible.shards().length
     expect(cut).toBeGreaterThan(0)
-    expect(cut).toBeLessThan(SMASH_GRID * SMASH_GRID)
+    expect(cut).toBeLessThan(CUT)
   })
 
   describe('re-smashing the glass on the floor', () => {

@@ -49,7 +49,8 @@ export class DamageMask {
     // A rect entirely off the page leaves last < first and marks nothing.
     for (let row = firstRow; row <= lastRow; row++) {
       const offset = row * this.cols
-      for (let col = firstCol; col <= lastCol; col++) this.broken[offset + col] = 1
+      for (let col = firstCol; col <= lastCol; col++)
+        this.broken[offset + col] = 1
     }
   }
 }

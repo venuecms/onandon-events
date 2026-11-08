@@ -59,7 +59,10 @@ describe('the tone it ships with', () => {
     // x = +0.02, a fiftieth of full scale, comes out above nine tenths of it.
     // At the 160 this shipped with it came out around three quarters.
     const curve = makeDistortionCurve(DISTORTION, 1001)
-    expect(curve[510]).toBeCloseTo((1 + DISTORTION) * 0.02 / (1 + DISTORTION * 0.02), 6)
+    expect(curve[510]).toBeCloseTo(
+      ((1 + DISTORTION) * 0.02) / (1 + DISTORTION * 0.02),
+      6,
+    )
     expect(curve[510]).toBeGreaterThan(0.9)
     expect(makeDistortionCurve(160, 1001)[510]).toBeLessThan(0.8)
   })

@@ -122,7 +122,7 @@ function warning() {
 
 function warningButton(label: string) {
   const buttons = [...(warning()?.querySelectorAll('button') ?? [])]
-  const found = buttons.find((button) => button.textContent?.includes(label))
+  const found = buttons.find((button) => button.textContent.includes(label))
   if (!found) {
     throw new Error(
       `the warning has no "${label}" button, only: ${buttons

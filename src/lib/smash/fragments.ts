@@ -126,6 +126,11 @@ export function shatter({
       const sh = top + spanY * (row + 1) - sy
       const x = sx + sw / 2
       const y = sy + sh / 2
+      // Round, like the hole that gets erased in its place. A square's
+      // corners reach half again as far out as its sides do, and the hole
+      // never reaches them — so a corner tile's pixels used to fly away and
+      // stay on the page both, and the damage mask made that permanent.
+      if (Math.hypot(x - impactX, y - impactY) > radius) continue
       // Already broken ground. Asked per tile rather than per click, so a
       // click half over a hole still cuts the half that is whole.
       if (intact && !intact(x, y)) continue
@@ -170,8 +175,7 @@ export function splitShard(
   }: SplitOptions,
 ): Array<Fragment> {
   // Dust is thrown whole; see MIN_SHARD.
-  const cuts =
-    Math.min(shard.sw, shard.sh) / RESPLIT >= MIN_SHARD ? RESPLIT : 1
+  const cuts = Math.min(shard.sw, shard.sh) / RESPLIT >= MIN_SHARD ? RESPLIT : 1
   const sw = shard.sw / cuts
   const sh = shard.sh / cuts
   const cos = Math.cos(shard.rot)
@@ -214,8 +218,7 @@ export function shardsInRange(
   const hit: Array<Fragment> = []
   const missed: Array<Fragment> = []
   for (const shard of shards) {
-    const close =
-      Math.hypot(shard.x - impactX, shard.y - impactY) <= radius
+    const close = Math.hypot(shard.x - impactX, shard.y - impactY) <= radius
     ;(close ? hit : missed).push(shard)
   }
   return { hit, missed }
@@ -227,15 +230,25 @@ export function shardReach(shard: Fragment): number {
   return Math.hypot(shard.sw, shard.sh) / 2
 }
 
+// Sides of the hole, and how far out its corners wander as a multiple of the
+// smash radius it is given. The floor of that range is the load-bearing part:
+// nothing the hole is standing in for may fall outside it, or those pixels fly
+// away and stay on the page at the same time. HOLE_MIN covers a shard at the
+// rim of the cut — the far side of a tile whose centre sits on the radius —
+// even where the ring's straight edges cut the corner between two points.
+export const HOLE_POINTS = 15
+export const HOLE_MIN = 1.18
+export const HOLE_SPREAD = 0.24
+
 // The hole left behind, as a ring of points to erase from the visible
 // screenshot. Ragged rather than round so the damage looks broken instead of
-// hole-punched, and a touch wider than the fragments it replaces so no
-// one-pixel ghost of them is left at the rim.
+// hole-punched, and always wider than the fragments it replaces so no ghost
+// of them is left at the rim.
 export function crackPolygon(
   cx: number,
   cy: number,
   radius: number,
-  points: number,
+  points: number = HOLE_POINTS,
   random: () => number = Math.random,
 ): Array<[number, number]> {
   const step = (Math.PI * 2) / points
@@ -244,7 +257,7 @@ export function crackPolygon(
     // Centred on the -PI..PI range the renderer's atan2 reports, so the ring
     // is monotonic in angle and never crosses itself.
     const angle = -Math.PI + (i + 0.5) * step + (random() - 0.5) * step * 0.6
-    const r = radius * (0.78 + random() * 0.45)
+    const r = radius * (HOLE_MIN + random() * HOLE_SPREAD)
     ring.push([cx + Math.cos(angle) * r, cy + Math.sin(angle) * r])
   }
   return ring

@@ -4,6 +4,9 @@ import {
   RESPLIT,
   SMASH_GRID,
   SMASH_RADIUS,
+  HOLE_MIN,
+  HOLE_POINTS,
+  HOLE_SPREAD,
   crackPolygon,
   shardReach,
   shardsInRange,
@@ -54,8 +57,29 @@ function shard(over: Partial<Fragment> = {}): Fragment {
 }
 
 describe('shatter', () => {
-  it('cuts the impact region into a full grid of fragments', () => {
-    expect(shatter(options())).toHaveLength(SMASH_GRID * SMASH_GRID)
+  it('cuts a disc out of the grid it lays over the impact', () => {
+    const cut = shatter(options())
+    // A disc's share of its bounding square, give or take the tiles its rim
+    // passes through.
+    expect(cut.length).toBeGreaterThan(SMASH_GRID * SMASH_GRID * 0.7)
+    expect(cut.length).toBeLessThan(SMASH_GRID * SMASH_GRID)
+    for (const f of cut) {
+      expect(Math.hypot(f.x - 600, f.y - 400)).toBeLessThanOrEqual(SMASH_RADIUS)
+    }
+  })
+
+  // Everything cut here is erased from the page by a crackPolygon of the same
+  // radius. A tile outside that ring would fly away as debris and stay on the
+  // page at the same time — and the damage mask would then refuse to ever cut
+  // it again, leaving the duplicate there for the session.
+  it('cuts nothing the hole in its place will not reach', () => {
+    // The ring's straight edges cut the corner between two of its points, so
+    // the guaranteed reach is the inradius of the smallest ring it can make.
+    const reach = SMASH_RADIUS * HOLE_MIN * Math.cos(Math.PI / HOLE_POINTS)
+    for (const f of shatter(options())) {
+      const corner = Math.hypot(f.x - 600, f.y - 400) + shardReach(f)
+      expect(corner).toBeLessThanOrEqual(reach)
+    }
   })
 
   // The headline of VEN-1073: the debris is grit, not tiles. Pinned against
@@ -81,20 +105,28 @@ describe('shatter', () => {
   // is erased from the visible copy, so a gap between source rects would show
   // as a sliver of hole that nothing flies away from, and an overlap would
   // show the same pixels twice.
+  // The fragments come off a grid even though only a disc of it is cut, so
+  // no two of them show the same pixels and none of them straddles a cell
+  // boundary — an overlap would show the same pixels twice, in two places.
   it('tiles the region exactly — no gaps, no overlaps', () => {
     const fragments = shatter(options())
-    const area = fragments.reduce((sum, f) => sum + f.sw * f.sh, 0)
     const left = Math.min(...fragments.map((f) => f.sx))
     const right = Math.max(...fragments.map((f) => f.sx + f.sw))
-    const top = Math.min(...fragments.map((f) => f.sy))
-    const bottom = Math.max(...fragments.map((f) => f.sy + f.sh))
-    expect(area).toBeCloseTo((right - left) * (bottom - top), 6)
+    const cols = [...new Set(fragments.map((f) => f.sx))].sort((a, b) => a - b)
+    const rows = [...new Set(fragments.map((f) => f.sy))].sort((a, b) => a - b)
+    expect(cols).toHaveLength(SMASH_GRID)
+    expect(rows).toHaveLength(SMASH_GRID)
+    expect(cols[0]).toBeCloseTo(left, 6)
+    // Each column's right edge is the next column's left edge.
+    for (let i = 1; i < cols.length; i++) {
+      const edge = fragments.find((f) => f.sx === cols[i - 1])!
+      expect(cols[i]).toBeCloseTo(edge.sx + edge.sw, 6)
+    }
+    expect(cols[cols.length - 1]).toBeLessThan(right)
 
-    // Every cell boundary is shared: the set of left edges is the set of
-    // right edges, shifted by one column.
-    const edges = [...new Set(fragments.map((f) => f.sx))].sort((a, b) => a - b)
-    expect(edges).toHaveLength(SMASH_GRID)
-    expect(edges[0]).toBeCloseTo(left, 6)
+    // One fragment per cell, so the whole cut is a set of distinct cells.
+    const cells = new Set(fragments.map((f) => `${f.sx},${f.sy}`))
+    expect(cells.size).toBe(fragments.length)
   })
 
   it('covers the square around the impact', () => {
@@ -119,7 +151,7 @@ describe('shatter', () => {
       { impactX: 12, impactY: SHOT.height - 4 },
     ]) {
       const fragments = shatter(options(impact))
-      expect(fragments).toHaveLength(SMASH_GRID * SMASH_GRID)
+      expect(fragments.length).toBeGreaterThan(0)
       for (const f of fragments) {
         expect(f.sx).toBeGreaterThanOrEqual(0)
         expect(f.sy).toBeGreaterThanOrEqual(0)
@@ -215,7 +247,10 @@ describe('shatter', () => {
           },
         }),
       )
-      expect(asked).toHaveLength(SMASH_GRID * SMASH_GRID)
+      // Only the tiles inside the disc are cut, so only those are asked
+      // about — the corners of the grid are never candidates at all.
+      expect(asked.length).toBeGreaterThan(SMASH_GRID * SMASH_GRID * 0.7)
+      expect(asked.length).toBeLessThan(SMASH_GRID * SMASH_GRID)
       expect(asked).toEqual(fragments.map((f) => [f.x, f.y]))
     })
   })
@@ -370,15 +405,15 @@ describe('crackPolygon', () => {
     expect(angles[angles.length - 1] - angles[0]).toBeLessThan(2 * Math.PI)
   })
 
-  // The ring is what gets erased from the visible screenshot. Too small and
-  // the fragments leave their own pixels behind; too big and the hole eats
-  // scenery that never flew anywhere.
-  it('stays ragged but close to the nominal radius', () => {
+  // The ring is what gets erased from the visible screenshot. Inside the
+  // radius it was given and the fragments leave their own pixels behind; far
+  // outside it and the hole eats scenery that never flew anywhere.
+  it('stays ragged but always outside the radius it was given', () => {
     const radius = 50
     for (const [x, y] of crackPolygon(100, 100, radius, 16, seeded(9))) {
       const r = Math.hypot(x - 100, y - 100)
-      expect(r).toBeGreaterThan(radius * 0.6)
-      expect(r).toBeLessThanOrEqual(radius * 1.25)
+      expect(r).toBeGreaterThanOrEqual(radius * HOLE_MIN)
+      expect(r).toBeLessThanOrEqual(radius * (HOLE_MIN + HOLE_SPREAD))
     }
   })
 

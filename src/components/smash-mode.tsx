@@ -2,11 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SmashWarning } from '#/components/smash-warning'
 import { PunkBand } from '#/lib/smash/audio'
 import { SmashStage } from '#/lib/smash/stage'
-import {
-  startSmashing,
-  stopSmashing,
-  useSmashState,
-} from '#/lib/smash/store'
+import { startSmashing, stopSmashing, useSmashState } from '#/lib/smash/store'
 import { cn } from '#/lib/utils'
 
 // Smash mode (VEN-1067): the page as a photograph, and every click takes a

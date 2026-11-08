@@ -230,9 +230,7 @@ describe('the debris never leaves the picture', () => {
     )
     const { settled } = runToRest(burst)
     expect(settled).toHaveLength(burst.length)
-    const atEdges = settled.filter(
-      (f) => f.x < 120 || f.x > WIDTH - 120,
-    ).length
+    const atEdges = settled.filter((f) => f.x < 120 || f.x > WIDTH - 120).length
     expect(atEdges / settled.length).toBeLessThan(0.5)
   })
 

@@ -28,11 +28,14 @@ import type { MdLinkFacet } from '#/lib/markdown'
 //
 // Or, with no cover to take a height from, to a fixed one (VEN-1065). The
 // row cap is the better of the two and stays the default — it cuts the
-// prose on an edge the design already draws — but an event whose record
-// carries no image falls back to an artist photo for its hero, and those
-// never declare dimensions, so there is no row height to cap to (see
-// descriptionClip). What a reader sees is the same either way: the same
-// fade over the foot of the passage, the same Read more under it.
+// prose on an edge the design already draws — but it is the height of a
+// grid row the cover has to be reserving, and an event whose record carries
+// no image falls back to an artist photo whose dimensions are published
+// nowhere. Such a hero is measured on load and promoted to the row cap
+// then, so what the fixed cap really covers is the load itself, plus the
+// covers no measurement can rescue (see descriptionClip). What a reader
+// sees is the same either way: the same fade over the foot of the passage,
+// the same Read more under it.
 //
 // Only from lg up, where the grid really has two columns: in the stacked
 // mobile flow the cover is above the prose, and capping to its height there
@@ -52,8 +55,9 @@ import type { MdLinkFacet } from '#/lib/markdown'
 // of the traffic uses, which is a decision about the design rather than
 // about this bug (VEN-1065 was reported against the desktop body). Tracked
 // as VEN-1070, which is where the number for a phone belongs too: this
-// column is 375px at the breakpoint, so the same 32rem is fewer lines on a
-// wider one.
+// column is ~267px at the breakpoint and ~375px at the container's max
+// width, so the same 32rem is fewer lines the wider the window — and a
+// phone's full-bleed column is wider than either.
 export function EventDescription({
   source,
   facets,
@@ -80,7 +84,20 @@ export function EventDescription({
   // null until something has measured: the server cannot know, and the
   // difference between "does not overflow" and "not yet asked" is what the
   // fade below turns on.
-  const [overflowing, setOverflowing] = useState<boolean | null>(null)
+  //
+  // Tagged with the cap it was measured against, and reset during the
+  // render that changes caps rather than in the effect below (VEN-1065).
+  // The effect measures after the browser has already painted, so a verdict
+  // carried across a cap change is a frame of the wrong answer: a fallback
+  // promoted to a tall portrait row would paint the fade and a "Read more"
+  // over prose that the new cap does not cut. "Not yet asked" is the honest
+  // state for that frame, and it is the one the server ships in.
+  const [measured, setMeasured] = useState<{
+    clip: DescriptionClip
+    overflowing: boolean | null
+  }>({ clip, overflowing: null })
+  if (measured.clip !== clip) setMeasured({ clip, overflowing: null })
+  const overflowing = measured.clip === clip ? measured.overflowing : null
   const proseRef = useRef<HTMLDivElement | null>(null)
   const clipped = clip !== 'none'
 
@@ -111,7 +128,11 @@ export function EventDescription({
   useEffect(() => {
     const prose = proseRef.current
     if (!clipped || !prose) {
-      setOverflowing(null)
+      setMeasured((m) =>
+        m.clip === clip && m.overflowing === null
+          ? m
+          : { clip, overflowing: null },
+      )
       return
     }
     // Whether the face the reader will actually get is the one being
@@ -124,7 +145,19 @@ export function EventDescription({
         scrollHeight: prose.scrollHeight,
         clientHeight: prose.clientHeight,
       })
-      setOverflowing(verdict)
+      // Stamped with the cap it was taken against, which is this effect's
+      // own `clip`: a verdict that outlives the cap it describes is what
+      // the render-phase reset above is guarding against.
+      //
+      // Same object back where the answer has not moved, because the state
+      // is one: React's bail-out is `Object.is`, and a fresh record of an
+      // unchanged verdict would re-render on every observer callback — most
+      // of which fire for a reflow that changed nothing.
+      setMeasured((m) =>
+        m.clip === clip && m.overflowing === verdict
+          ? m
+          : { clip, overflowing: verdict },
+      )
       if (verdict !== null && clipVerdictIsFinal(verdict, fontsReady)) {
         onMeasured(verdict)
       }
@@ -208,12 +241,31 @@ export function EventDescription({
           // here in the first place.
           //
           // 32rem is about nineteen lines at the prose's leading, which
-          // sits inside the range the row cap spans in the same column: a
-          // 3:2 landscape cover caps at roughly twenty-four lines there and
-          // a portrait poster at forty-five. Enough that a short programme
-          // is never cut (those measure out as `fits` and lose the cap
-          // altogether), and little enough that the cut reads as one.
+          // sits inside the range the row cap spans in the same column: at
+          // the breakpoint a 3:2 landscape cover caps at about sixteen
+          // lines and a portrait poster at thirty-three, and both grow with
+          // the window. Enough that a short programme is never cut (those
+          // measure out as `fits` and lose the cap altogether), and little
+          // enough that the cut reads as one.
           clip === 'height' && 'lg:max-h-[32rem] lg:overflow-hidden',
+          // And no cap at all where there can be no Read more to lift it.
+          // `overflow: hidden` takes the scrollbar away without taking the
+          // scrollport, so the hidden prose is reachable only by a script
+          // that scrolls it back and expands (onClipScrolled) — with
+          // scripting off, a 5,000-character programme would simply end
+          // mid-sentence with no way past it. A truncation a reader can
+          // undo is a cap; one they cannot is lost text, so this lifts the
+          // three declarations that make it: the height, the clip, and the
+          // fade below.
+          //
+          // `(scripting: none)` is the honest half of the problem — it says
+          // nothing about a reader whose JS failed rather than being
+          // switched off, and the row cap has the same gap, which cannot be
+          // closed the same way because its prose is positioned out of flow
+          // and would need that unwound too. Both belong to VEN-1070 with
+          // the phone question.
+          clip === 'height' &&
+            'noscript:lg:max-h-none noscript:lg:overflow-visible noscript:lg:[mask-image:none]',
           // The cut is a pixel height now rather than a line count, so it
           // can land mid-line where -webkit-line-clamp's ellipsis used to
           // sit; the fade over the foot of the box is what says "this text
@@ -233,17 +285,18 @@ export function EventDescription({
           // prose the taller the image happened to be. 4rem is the last two
           // lines and a half at the prose's leading, whatever the cap.
           //
-          // Floored by a share of the box all the same, because a length
-          // alone runs the other way at the bottom of the range: the
-          // flattest cover coverCanCap admits leaves about four lines here,
-          // and a fixed 4rem of that is all but one of them — a cue over
-          // nearly the whole passage, which reads as "this text is fading
-          // out" rather than "it carries on". Under a third of the box, the
-          // cue shrinks with it instead; past 12rem of prose the length is
-          // the smaller of the two and nothing below changes.
+          // It used to be floored by a share of the box as well —
+          // `min(4rem,33%)` — because a length alone ran the other way at
+          // the bottom of the range: the flattest cover the old 1/6 floor
+          // admitted left about four lines here, and a fixed 4rem of that
+          // was all but one of them, a cue over nearly the whole passage.
+          // VEN-1065 raised that floor to 2:1 (FLATTEST_CAPPING_COVER), so
+          // the shortest row the cap can now be built on is ~335px and a
+          // third of it is 110px — never under 4rem, which made the clamp
+          // dead arithmetic claiming a bound it no longer held.
           clip === 'cover' &&
             overflowing !== false &&
-            'lg:mask-b-from-[calc(100%-min(4rem,33%))]',
+            'lg:mask-b-from-[calc(100%-4rem)]',
           // The same cue under the fixed cap, but measured from the cap
           // rather than from the box — because the two boxes are not the
           // same shape. The row cap's is exactly cap-height whatever it

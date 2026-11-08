@@ -46,10 +46,11 @@ describe('EventDescription', () => {
         onMeasured={() => {}}
       />,
     )
-    // The `min` is the cue's floor against a short box, not decoration: a
-    // bare 4rem over the shortest prose coverCanCap admits fades all but one
-    // of its four lines.
-    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
+    // A bare length, since VEN-1065 raised coverCanCap's floor to 2:1: the
+    // shortest row the cap can be built on is now ~335px, so the `min(…,
+    // 33%)` that used to floor the cue against a four-line box could never
+    // bind again.
+    expect(html).toContain('lg:mask-b-from-[calc(100%-4rem)]')
     expect(
       renderToStaticMarkup(
         <EventDescription
@@ -161,7 +162,12 @@ describe('EventDescription', () => {
     expect(Number(to) - Number(from)).toBe(4)
   })
 
-  it('keeps the row cap’s own percentage fade, which its box can carry', () => {
+  it('measures the row cap’s fade off the box, which is cap-height', () => {
+    // The two caps need different gradients for the same 4rem of ramp. The
+    // row cap's box is exactly as tall as the cover (`flex-1` inside the
+    // stretched cell), so a percentage off its foot always lands on the
+    // cut and one offset does the job. The fixed cap's is a *max*-height,
+    // which is why the test above needs two.
     const html = renderToStaticMarkup(
       <EventDescription
         source="Some prose."
@@ -170,8 +176,31 @@ describe('EventDescription', () => {
         onMeasured={() => {}}
       />,
     )
-    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
+    expect(html).toContain('lg:mask-b-from-[calc(100%-4rem)]')
     expect(html).not.toContain('mask-b-to')
+  })
+
+  it('lifts the fixed cap where there can be no Read more', () => {
+    // `overflow: hidden` takes the scrollbar away without taking the
+    // scrollport, so the hidden prose is reachable only by a script that
+    // scrolls it back and expands. With scripting off, a cap is lost text
+    // rather than a cap — so all three declarations that make it come off,
+    // the height, the clip and the fade.
+    const html = renderToStaticMarkup(
+      <EventDescription
+        source="Some prose."
+        clip="height"
+        onExpand={() => {}}
+        onMeasured={() => {}}
+      />,
+    )
+    for (const lifted of [
+      'noscript:lg:max-h-none',
+      'noscript:lg:overflow-visible',
+      'noscript:lg:[mask-image:none]',
+    ]) {
+      expect(html).toContain(lifted)
+    }
   })
 
   it('runs free with nothing left to cap', () => {

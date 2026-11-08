@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { LoadedCoverSize } from '#/lib/display'
 import {
   Link,
   createFileRoute,
@@ -18,6 +19,9 @@ import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
+  coverSizeOnLoad,
+  coverSizePromotesCap,
+  coverWithLoadedSize,
   descriptionClip,
   eventCoverCandidates,
   eventStatusNote,
@@ -106,24 +110,111 @@ function EventDetail() {
   const venue = eventVenueLine(event.venueName, venueLabel)
   const statusNote = eventStatusNote(event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead
-  // blob falls back to an artist image instead of a broken hero.
-  const covers = eventCoverCandidates(event, 'feed_fullsize')
-  // The two pieces of body state, tagged with the event they belong to:
-  // this component instance survives param-only navigations, so event B
-  // must neither start at the index event A's dead blob pushed it to nor
-  // open already expanded because A's description was. Both decide layout
-  // — the candidate decides which cap the description gets (VEN-1037,
-  // VEN-1065), and expanding takes it off — so they are one update.
-  const [body, setBody] = useState({
+  // blob falls back to an artist image instead of a broken hero. Memoized
+  // for its identity rather than for its cost — the hero's measurement
+  // reads the chain, so a fresh array every render would re-run that
+  // effect every render (VEN-1065).
+  const covers = useMemo(
+    () => eventCoverCandidates(event, 'feed_fullsize'),
+    [event],
+  )
+  // The body's state, tagged with the event it belongs to: this component
+  // instance survives param-only navigations, so event B must neither start
+  // at the index event A's dead blob pushed it to nor open already expanded
+  // because A's description was. Every field decides layout — the candidate
+  // and its size decide which cap the description gets (VEN-1037,
+  // VEN-1046, VEN-1065), and expanding takes it off — so they are one
+  // update.
+  const [body, setBody] = useState<{
+    uri: string
+    coverIndex: number
+    coverSize: LoadedCoverSize | null
+    expanded: boolean
+    fits: boolean
+  }>({
     uri: event.uri,
     coverIndex: 0,
+    coverSize: null,
     expanded: false,
     fits: false,
   })
   if (body.uri !== event.uri) {
-    setBody({ uri: event.uri, coverIndex: 0, expanded: false, fits: false })
+    setBody({
+      uri: event.uri,
+      coverIndex: 0,
+      coverSize: null,
+      expanded: false,
+      fits: false,
+    })
   }
-  const cover = covers.at(body.coverIndex)
+  // The candidate plus whatever its own load taught us about a size it
+  // never declared, which is how an artist-image fallback comes to carry
+  // the row cap at all (VEN-1065). One object for the element and for the
+  // cap, so the two cannot disagree about which image is on screen.
+  const cover = coverWithLoadedSize(
+    covers.at(body.coverIndex),
+    body.coverIndex,
+    body.coverSize,
+  )
+  const coverEl = useRef<HTMLImageElement | null>(null)
+  // Step past a candidate that cannot be drawn, so a dead blob falls back
+  // to an artist image rather than leaving a broken hero. Guarded on the
+  // index it was decided about, because two callers can report the same
+  // failure — React's onError and the mount check below — and an ungarded
+  // increment would let them skip the candidate behind it.
+  const stepDownCover = useCallback((index: number) => {
+    setBody((b) =>
+      b.coverIndex === index
+        ? // `fits` goes with it: that verdict was measured against the
+          // cover this one is replacing, and the next candidate is a
+          // different height (or no cover at all). `coverSize` needs no
+          // clearing — it carries the index it was read off, so it stops
+          // applying the moment that index moves.
+          { ...b, coverIndex: index + 1, fits: false }
+        : b,
+    )
+  }, [])
+  // The one measurement path, taken from the element itself: what a cover
+  // that declared no dimensions turns out to be, which is what promotes the
+  // description's fixed cap to the row cap (VEN-1065). coverSizeOnLoad
+  // answers null for every load there is nothing to record about, so both
+  // callers below can fire for one load without a second render.
+  const measureCover = useCallback(
+    (image: HTMLImageElement) => {
+      setBody((b) => {
+        const candidate = covers.at(b.coverIndex)
+        const size = coverSizeOnLoad({
+          cover: candidate,
+          index: b.coverIndex,
+          image,
+          loaded: b.coverSize,
+        })
+        if (!size) return b
+        // `fits` goes with it wherever the size moves the cap, which is
+        // coverSizePromotesCap's question and not this route's — the clip
+        // has one rule and the route reads it rather than restating it.
+        const promotes = coverSizePromotesCap(candidate, b.coverIndex, size)
+        return { ...b, coverSize: size, fits: promotes ? false : b.fits }
+      })
+    },
+    [covers],
+  )
+  // What the hero did before React was listening. An eager, high priority
+  // image in the server's own markup routinely settles before hydration on
+  // a fast connection, and the event it fired went into a document with no
+  // handler on it — React replays no such thing, for either outcome. So the
+  // element is asked directly on mount, and again whenever the chain steps
+  // down to a candidate the browser may already hold in cache.
+  useEffect(() => {
+    const image = coverEl.current
+    if (!image?.complete) return
+    // `complete` with no pixels to show is how a failed load reads: the
+    // same state a successful one reaches, minus the image. Missing it
+    // would leave the broken hero up for good, since the step down the
+    // chain is the error handler's job alone.
+    if (image.naturalWidth) measureCover(image)
+    else stepDownCover(body.coverIndex)
+  }, [measureCover, stepDownCover, body.coverIndex])
   // One traversal of the fold for the facts row. The locator maps that used
   // to share it are gone: the frame draws no map on this page, just the
   // [ map ] link out of it (VEN-1044).
@@ -332,16 +423,9 @@ function EventDetail() {
               // The hero is the page's LCP element — load it eagerly.
               fetchPriority="high"
               decoding="async"
-              onError={() =>
-                // `fits` goes with it: that verdict was measured against the
-                // cover this one is replacing, and the next candidate is a
-                // different height (or no cover at all).
-                setBody((b) => ({
-                  ...b,
-                  coverIndex: b.coverIndex + 1,
-                  fits: false,
-                }))
-              }
+              ref={coverEl}
+              onLoad={(e) => measureCover(e.currentTarget)}
+              onError={() => stepDownCover(body.coverIndex)}
               className={cn('w-full rounded-none object-cover', cells.cover)}
             />
           ) : null}

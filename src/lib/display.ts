@@ -509,13 +509,45 @@ export type EventCover = {
 }
 
 // The flattest cover worth capping a description to, as height ÷ width.
-// A 6:1 letterbox is already only ~110px of prose in the narrow column at
-// the breakpoint itself — about four lines. Anything flatter is a strip,
-// and a record's aspectRatio is unbounded input (toDimension takes it at
-// its word), so this is also what keeps a declared 2000×10 from capping
-// the description to nothing at all. The old measured clamp had the same
-// floor in the other units: never fewer than one line.
-const FLATTEST_CAPPING_COVER = 1 / 6
+//
+// Recalibrated by VEN-1065, because what the floor is measured against has
+// changed. VEN-1046 set it at 1/6 — a 6:1 letterbox, ~110px of prose in the
+// narrow column at the breakpoint, about four lines — on the reasoning that
+// a refusal cost the reader nothing, so the only job was to stop a declared
+// 2000×10 (a record's aspectRatio is unbounded input; toDimension takes it
+// at its word) from capping the description to nothing. In those terms the
+// honest floor was "never fewer than one line", which is what the measured
+// clamp it replaced had.
+//
+// A refusal now buys the fixed cap instead (descriptionClip), so the
+// question is no longer "is this a strip" but "is this row worth having in
+// place of 32rem". The cover column is ~670px from lg up, so 2:1 is ~334px
+// of prose — about twelve lines against the fixed cap's nineteen, which is
+// the same order; 3:1 is eight and 6:1 is four, which are not. Everything a
+// camera produces clears it (16:9 is 0.56), so what drops to the fixed cap
+// is banners and letterboxes — and they lose nothing by it, since the cut
+// carries the same fade and the same Read more either way.
+//
+// One floor for both kinds of cover, declared and measured alike. A
+// fallback promoted on load (coverWithLoadedSize) is the reason this needed
+// revisiting — press photos are far flatter than posters, so the old floor
+// let a 3:1 publicity shot take a nineteen-line cap down to eight the
+// moment it painted — but nothing about the argument above is particular to
+// a learned size, and a second constant for them would claim otherwise.
+//
+// What it does NOT buy is a promotion that can only ever lengthen the
+// prose. That would need ~0.77 (512 ÷ 670), which excludes 3:2 and 16:9 —
+// every shape a press photo actually comes in, including the 2000×1334 the
+// issue was reported against, so the fallbacks would be right back on the
+// fixed cap and VEN-1065's own event unfixed. At 2:1 the promotion can
+// still cost a few lines at the narrow end of the range (a 3:2 hero is
+// ~446px against 512 at a 1024px window, about two and a half), and it
+// stops costing anything at all past ~1180px, where the column has grown
+// enough that the row is the taller of the two. That trade is deliberate:
+// the row cap's cut lands on the cover's own bottom edge, which is the
+// whole reason it is the better cap, and two lines is the price. Eight or
+// four, which is what the old floor allowed, is not.
+const FLATTEST_CAPPING_COVER = 1 / 2
 
 /**
  * Whether a cover can carry the event description's cap (VEN-1046).
@@ -530,15 +562,133 @@ const FLATTEST_CAPPING_COVER = 1 / 6
  *
  * Both kinds in eventCoverCandidates can be that cover: the record's own
  * image carries dimensions only when it declared an aspectRatio (toImage),
- * and the artist-image fallbacks behind it never do. A refusal here is no
- * longer the end of the cap, though — it falls through to the fixed one
- * (see descriptionClip), which is what VEN-1065 was: an event with no
- * record image at all, whose hero is an artist-image fallback, ran its
- * 5,000-character programme down the page with no Read more at all.
+ * and the artist-image fallbacks behind it are published as a bare path
+ * with no dimensions at all. A refusal here is no longer the end of the
+ * cap, though — it falls through to the fixed one (see descriptionClip),
+ * which is what VEN-1065 was: an event with no record image at all, whose
+ * hero is an artist-image fallback, ran its 5,000-character programme down
+ * the page with no Read more at all.
+ *
+ * And it is no longer the last word on a fallback either. What a cover
+ * lacks is a *declaration*, not a size: the browser knows the size exactly
+ * once it holds the bytes, so a fallback joins the row cap by being
+ * measured on load rather than by declaring up front — see
+ * coverWithLoadedSize, whose output is what this is asked about. The fixed
+ * cap is then what holds for the length of the load, which is the one
+ * window in which nothing can reserve that height.
  */
 export function coverCanCap(cover: EventCover | undefined): boolean {
   if (!cover?.width || !cover.height) return false
   return cover.height / cover.width >= FLATTEST_CAPPING_COVER
+}
+
+/**
+ * The size a cover's own bytes turned out to be, tagged with the candidate
+ * it was read off (VEN-1065).
+ *
+ * Tagged because the index moves under it: a cover that fails to load steps
+ * the route down to the next candidate, and carrying the dead image's
+ * dimensions over to its replacement would cap the description to a row
+ * height no element on the page has. Tagging makes that mismatch
+ * unrepresentable rather than something each `coverIndex` write has to
+ * remember to clear.
+ */
+export type LoadedCoverSize = { index: number; width: number; height: number }
+
+/**
+ * What a loaded cover element adds to what the route already holds, or null
+ * when it adds nothing (VEN-1065).
+ *
+ * Null covers every case in which there is no state to write, because the
+ * caller asks no finer question than that:
+ *
+ *  - The cover already declares both dimensions, so it has reserved its
+ *    height all along and its natural size can only agree with the row it
+ *    is already sizing. (A *partial* declaration is worth replacing: neither
+ *    attribute alone gives the element an aspect ratio, so that cover
+ *    reserved nothing either.)
+ *  - The element reports 0 for either dimension, which is not a
+ *    measurement — `naturalWidth` is 0 on an image the browser could not
+ *    decode. A 0 would fail coverCanCap anyway, so it is dropped here
+ *    rather than stored as a size that cannot cap.
+ *  - `loaded` already says exactly this, which is the overlap between the
+ *    two ways a size arrives: the element's `load` event, and the mount
+ *    check that exists because a hero finishing before hydration fired that
+ *    event into a document with no listener on it and React replays no such
+ *    thing. Both can fire for one load, and only the first is a change.
+ */
+export function coverSizeOnLoad({
+  cover,
+  index,
+  image,
+  loaded,
+}: {
+  cover: EventCover | undefined
+  index: number
+  image: { naturalWidth: number; naturalHeight: number }
+  loaded: LoadedCoverSize | null
+}): LoadedCoverSize | null {
+  if (!cover || (cover.width && cover.height)) return null
+  const { naturalWidth: width, naturalHeight: height } = image
+  if (!width || !height) return null
+  if (
+    loaded &&
+    loaded.index === index &&
+    loaded.width === width &&
+    loaded.height === height
+  ) {
+    return null
+  }
+  return { index, width, height }
+}
+
+/**
+ * The cover as the layout now knows it: the candidate, plus whatever its
+ * load taught us about a size it never declared (VEN-1065).
+ *
+ * One object for both jobs — what gets rendered and what the cap is decided
+ * from — because eventCoverCandidates' contract is that a candidate's
+ * metadata never describes a different image than the one on screen, and a
+ * learned size is metadata like any other. Handing the width and height
+ * back to the element also keeps the reservation true for any later layout
+ * of the same hero, where "it is already loaded" is not something CSS can
+ * be told.
+ */
+export function coverWithLoadedSize(
+  cover: EventCover | undefined,
+  index: number,
+  loaded: LoadedCoverSize | null,
+): EventCover | undefined {
+  if (!cover || (cover.width && cover.height)) return cover
+  if (!loaded || loaded.index !== index) return cover
+  return { ...cover, width: loaded.width, height: loaded.height }
+}
+
+/**
+ * Whether recording that size actually moves the description's cap
+ * (VEN-1065) — which is the one further thing the route needs to know about
+ * it, and the reason it lives here rather than there.
+ *
+ * It decides whether the `fits` latch has to be released. That verdict was
+ * measured against the fixed cap, so a promotion invalidates it: without
+ * the reset, prose that fits 32rem can switch the cap off for good before
+ * the hero lands and never get the row cap it was about to be given. But
+ * only a promotion does — a press photo too flat for coverCanCap keeps the
+ * fixed cap it already had, and releasing the latch there would send the
+ * clip round `none → height → none` and flash the fade over a description
+ * nothing is cutting.
+ *
+ * Asked through coverCanCap rather than re-derived, so the route holds no
+ * second opinion about the cap: one rule decides it, here, and the route
+ * reads the answer.
+ */
+export function coverSizePromotesCap(
+  cover: EventCover | undefined,
+  index: number,
+  size: LoadedCoverSize,
+): boolean {
+  if (coverCanCap(cover)) return false
+  return coverCanCap(coverWithLoadedSize(cover, index, size))
 }
 
 /**
@@ -565,11 +715,19 @@ export type DescriptionClip = 'none' | 'cover' | 'height'
  * the foot of the image and on down the page — so "no cover to measure"
  * now picks a cap rather than abandoning one.
  *
- * Three ways in, and the fixed cap covers all of them: an event with no
- * record image (its hero is an artist-image fallback, which never carries
- * dimensions), a record image that declared no aspectRatio, and a cover
- * flatter than FLATTEST_CAPPING_COVER — where the row cap would have been
- * a four-line strip and is now a sensible height instead.
+ * Three ways in, and the fixed cap covers all of them: a cover that
+ * declares no dimensions to reserve a row height with — an artist-image
+ * fallback, or a record image published without an aspectRatio — an event
+ * with no cover at all, and a cover flatter than FLATTEST_CAPPING_COVER,
+ * where the row cap would have been a four-line strip and is now a sensible
+ * height instead.
+ *
+ * Only the middle one is permanent. Pass `cover` through
+ * coverWithLoadedSize and the first case lasts the length of the load: the
+ * fixed cap ships in the server's frame, where nothing can know a size, and
+ * the row cap takes over the moment the bytes make that height real. The
+ * reshape costs no reflow a reader would not have had anyway — a hero that
+ * reserved nothing goes 0px → full height on exactly that event.
  *
  * `fits` and `expanded` are the two ways out, and they are the route's
  * state rather than this function's: a clip measured to hide nothing should

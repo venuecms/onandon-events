@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CITY_PICKER_LIMIT,
   DEFAULT_CITIES,
   cityOptionsForQuery,
   defaultCityOptions,
@@ -194,6 +195,21 @@ describe('cityOptionsForQuery', () => {
 
   it('returns nothing for a non-positive limit', () => {
     expect(cityOptionsForQuery([gothenburg], 'g', 0)).toEqual([])
+  })
+
+  it('still answers from the curated list with no store half at all', () => {
+    // The picker's offline/failed-request path: it merges client-side, so a
+    // dead facet request costs the store's cities, not the whole list.
+    expect(
+      cityOptionsForQuery([], 'sto', CITY_PICKER_LIMIT).map((o) => o.value),
+    ).toEqual(['Stockholm'])
+    expect(cityOptionsForQuery([], '', CITY_PICKER_LIMIT)).toHaveLength(
+      DEFAULT_CITIES.length,
+    )
+  })
+
+  it('has room for the endpoint’s whole answer beside the curated list', () => {
+    expect(CITY_PICKER_LIMIT).toBeGreaterThanOrEqual(DEFAULT_CITIES.length)
   })
 
   it('leaves the store’s options untouched', () => {

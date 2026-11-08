@@ -3,7 +3,6 @@ import { getCookie } from '@tanstack/react-start/server'
 import { cache } from '#/lib/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { cleanParam, numberParam } from '#/lib/search'
-import { cityOptionsForQuery } from './cities'
 import { FACET_KINDS, collectFacetOptions, toEventFilters } from './filter'
 import { ensureFresh } from './jetstream'
 import { LOCATION_COOKIE, parseStoredLocation } from './location-selection'
@@ -170,18 +169,8 @@ export const fetchFacetOptions = createServerFn({ method: 'GET' })
     // and this endpoint cannot tell them apart — the type-ahead's candidate
     // set is capped, so an empty result is not evidence the store is empty.
     // Caching it would pin dead filter pickers at the edge, so it stays
-    // dynamic. Gated on the scanned options, not the returned ones: a city
-    // query answered only out of the curated list is exactly that
-    // can't-tell-them-apart case.
+    // dynamic.
     if (options.length > 0) cachePublicly()
-    // Cities carry the curated list alongside the store's (VEN-1061), so a
-    // default city stays offered under a query that matches it even with no
-    // event indexed there. CityFilter answers the *unqueried* list from
-    // DEFAULT_CITIES itself without asking; this keeps the endpoint's own
-    // answer the same either way.
-    if (data.facet === 'city') {
-      return cityOptionsForQuery(options, data.q, data.limit)
-    }
     return options
   })
 

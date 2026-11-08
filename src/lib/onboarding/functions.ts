@@ -3,6 +3,7 @@ import { cache } from '#/lib/cache'
 import { getAuthKv } from '#/lib/auth/oauth'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import { followVenues, listFollowedDids } from '#/lib/curation/curation'
+import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
 import { collectFacetOptions } from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
 import {
@@ -35,10 +36,10 @@ import type { SavedRegion } from './first-run'
 import type { DiscoveryPrefs } from './prefs'
 import type { FollowSuggestionsPayload } from './suggestions'
 
-// Enough options to make the pickers feel like a choice, few enough that
-// onboarding stays one screen.
+// Enough options to make the picker feel like a choice, few enough that
+// onboarding stays one screen. Cities have no limit of their own: they are
+// the curated list (see DEFAULT_CITIES), which is already that size.
 const INTEREST_OPTION_LIMIT = 12
-const CITY_OPTION_LIMIT = 8
 // The browse slice packs and pickers are computed from — the same bound the
 // facet endpoint uses (FACET_SCAN_CAP). The order index is feed-ordered, so
 // this is the current window of the network, which is also what the packs
@@ -100,9 +101,15 @@ async function storeFields(): Promise<OnboardingStoreFields> {
     events = await facetCandidateEvents('', ONBOARDING_SCAN_CAP)
   } catch (error) {
     // A flaky store degrades the page to its static shell instead of
-    // crashing the route.
+    // crashing the route. Step 1 survives it whole, though: its cities are
+    // curated, so they never needed the read that just failed.
     console.error('onboarding store read failed', error)
-    return { packs: [], interestOptions: [], cityOptions: [], degraded: true }
+    return {
+      packs: [],
+      interestOptions: [],
+      cityOptions: defaultCityOptions(DEFAULT_CITIES.length),
+      degraded: true,
+    }
   }
   // The facet pickers need only the events already in hand; the packs
   // additionally touch the sidecar gate, presence and the appview. Caught
@@ -126,7 +133,12 @@ async function storeFields(): Promise<OnboardingStoreFields> {
       '',
       INTEREST_OPTION_LIMIT,
     ),
-    cityOptions: collectFacetOptions(events, 'city', '', CITY_OPTION_LIMIT),
+    // The same curated list the header's picker opens on (VEN-1061): the
+    // store's own localities put step 1's buttons at the mercy of whoever
+    // publishes most — all-US in practice — and left them empty altogether
+    // on a cold index, which is the one index a first run is most likely to
+    // meet.
+    cityOptions: defaultCityOptions(DEFAULT_CITIES.length),
     degraded,
   }
 }

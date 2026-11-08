@@ -483,6 +483,16 @@ describe('cityKey', () => {
     expect(cityKey('Oslo')).not.toBe(cityKey('Osло'))
     expect(cityKey('New York')).not.toBe(cityKey('York'))
   })
+
+  it('keeps names with no ASCII of their own apart', () => {
+    // tokenize keeps only [a-z0-9], so these all fold to the empty string —
+    // which would make every one of them the same city, and tick them all at
+    // once in the picker.
+    expect(cityKey('Москва')).not.toBe(cityKey('東京'))
+    expect(cityKey('東京')).not.toBe('')
+    // Still case- and space-folded on that fallback.
+    expect(cityKey(' Москва ')).toBe(cityKey('москва'))
+  })
 })
 
 describe('matchingFacetOptions', () => {

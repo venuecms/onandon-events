@@ -298,7 +298,12 @@ export function cityFilterRoute(
 // a curated city and the store's ASCII spelling of it would both be listed,
 // on two different centres.
 export function cityKey(value: string): string {
-  return tokenize(value).join(' ')
+  const folded = tokenize(value).join(' ')
+  // tokenize keeps only ASCII letters and digits, so a name written entirely
+  // in another script ("Москва", "東京") folds to nothing — and every such
+  // name would then key as the same city. Those fall back to the name itself,
+  // case-folded, which at least keeps them apart.
+  return folded || value.trim().toLowerCase()
 }
 
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }

@@ -35,6 +35,12 @@ export const DEFAULT_CITIES: readonly DefaultCity[] = [
   { value: 'San Francisco', lat: 37.7749, lng: -122.4194 },
 ]
 
+// How many options the city picker lists, curated and store-derived
+// together. Sent to the facet endpoint as well as applied to the merge, so
+// the two halves are bounded by one number rather than by this and whatever
+// the endpoint defaults to.
+export const CITY_PICKER_LIMIT = 20
+
 // `count` is 0 throughout: these were never scanned off events, and no
 // surface shows the number — the same convention matchingFacetOptions and
 // withSelectedOptions already follow for an option that wasn't counted.

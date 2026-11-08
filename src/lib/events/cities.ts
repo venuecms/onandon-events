@@ -92,10 +92,11 @@ export function cityOptionsForQuery(
   // list half-narrowed — "Bergen" still offered under "berl". The predicate
   // is the one the store already applied, so an up-to-date answer loses
   // nothing to it.
-  // Deduped against the curated half and against itself, on the one folded
-  // key: collectCities groups localities by `toLowerCase()`, so a store
-  // carrying both "Göteborg" and "Goteborg" offers them as two cities on two
-  // centres. First spelling seen wins, as it does there.
+  //
+  // Then deduped against the curated half *and against itself*, on the one
+  // folded key: collectCities groups localities by `toLowerCase()`, so a
+  // store carrying both "Göteborg" and "Goteborg" offers them as two cities
+  // on two centres. First spelling seen wins, as it does there.
   const rest = storeOptions.filter((o) => {
     if (!facetValueMatches(o.value, q)) return false
     const key = cityKey(o.value)

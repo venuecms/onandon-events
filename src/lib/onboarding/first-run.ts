@@ -14,6 +14,7 @@ import type { EventFilters } from '#/lib/events/types'
 const ONBOARDED_KEY = 'atoll:onboarded'
 const INTERESTS_KEY = 'atoll:interests'
 const REGION_KEY = 'atoll:region'
+const LOCATION_PROMPT_KEY = 'atoll:location-prompt'
 
 export const MAX_INTERESTS = 8
 // Longer than any real tag; a value past this is index noise or a forged
@@ -34,6 +35,21 @@ export function isOnboarded(storage?: StorageLike | null): boolean {
 
 export function markOnboarded(storage?: StorageLike | null): void {
   writePref(ONBOARDED_KEY, '1', storage)
+}
+
+// Whether this device has been shown the location explainer (VEN-1063). Its
+// own flag rather than the onboarded one: the explainer comes from the header
+// control, which a viewer who never opens /welcome still sees, and answering
+// one of the two must not answer the other. Like the onboarded flag it marks
+// the device, so clearSavedPicks leaves it alone — and like every preference
+// here, an unreachable storage degrades to "not yet seen", which costs at
+// most one more ask per page.
+export function locationPromptSeen(storage?: StorageLike | null): boolean {
+  return readPref(LOCATION_PROMPT_KEY, storage) === '1'
+}
+
+export function markLocationPromptSeen(storage?: StorageLike | null): void {
+  writePref(LOCATION_PROMPT_KEY, '1', storage)
 }
 
 // Normalized through cleanParam (trimmed, empties and the pickers' "all"

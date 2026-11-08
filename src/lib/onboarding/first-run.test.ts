@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_INTERESTS,
   isOnboarded,
+  locationPromptSeen,
+  markLocationPromptSeen,
   markOnboarded,
   clearSavedPicks,
   needsWelcome,
@@ -137,6 +139,33 @@ describe('region', () => {
   })
 })
 
+// VEN-1063. A separate flag from the onboarded one: the explainer is shown
+// by the header control, which a viewer who never opens /welcome still sees,
+// and dismissing one must not answer for the other.
+describe('location explainer flag', () => {
+  it('round-trips through storage', () => {
+    const storage = fakeStorage()
+    expect(locationPromptSeen(storage)).toBe(false)
+    markLocationPromptSeen(storage)
+    expect(locationPromptSeen(storage)).toBe(true)
+  })
+
+  it('treats missing storage (SSR, privacy mode) as not yet seen', () => {
+    expect(locationPromptSeen(null)).toBe(false)
+    // Must not throw — there is nowhere to write, so the ask holds for this
+    // page only, which is the right way for a preference to fail.
+    markLocationPromptSeen(null)
+  })
+
+  it('is independent of the onboarded flag', () => {
+    const storage = fakeStorage()
+    markOnboarded(storage)
+    expect(locationPromptSeen(storage)).toBe(false)
+    markLocationPromptSeen(storage)
+    expect(isOnboarded(storage)).toBe(true)
+  })
+})
+
 describe('clearSavedPicks', () => {
   it('removes region and interests but keeps the onboarded flag', () => {
     const storage = fakeStorage()
@@ -147,6 +176,16 @@ describe('clearSavedPicks', () => {
     expect(readInterests(storage)).toEqual([])
     expect(readRegion(storage)).toBeNull()
     expect(isOnboarded(storage)).toBe(true)
+  })
+
+  // Both flags mark the device rather than the account: the next viewer of a
+  // shared browser has already seen the explainer, and re-asking them would
+  // be a modal over a page they did not just arrive at.
+  it('keeps the location explainer flag too', () => {
+    const storage = fakeStorage()
+    markLocationPromptSeen(storage)
+    clearSavedPicks(storage)
+    expect(locationPromptSeen(storage)).toBe(true)
   })
 })
 

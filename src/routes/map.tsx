@@ -11,15 +11,7 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router'
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { EventFilters } from '#/components/event-filters'
 import { MapPinCard } from '#/components/map-pin-card'
@@ -221,19 +213,18 @@ function MapPage() {
   })
   const needsLocation =
     hydrated && data?.scope === 'needs-location' && !isPlaceholderData
-  // Ask once per visit. Clearing the filters afterwards leaves the button in
-  // LocationPrompt rather than asking again. The timeout is what survives
-  // StrictMode's double effect: useLocateMe cancels its request on the simulated
-  // unmount, so a request made directly here would never report back.
-  const asked = useRef(false)
-  useEffect(() => {
-    if (!needsLocation || asked.current) return
-    const timer = setTimeout(() => {
-      asked.current = true
-      locateMe()
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [needsLocation, locateMe])
+  // This page used to fire the browser's permission prompt by itself on
+  // arrival, with no gesture behind it. VEN-1063 put an explainer in front of
+  // that prompt — what the coordinates are for, and that they never leave the
+  // browser — and the explainer is in the header control, which is on this
+  // page too: a silent ask here would have raced it, and the browser's own
+  // prompt would have landed on top of the sentence explaining it.
+  //
+  // So nothing on this page asks unprompted any more. A viewer with no
+  // location gets the header's dialog on a first visit and LocationPrompt's
+  // button below on every one after it, which is a press that says what it
+  // will do. (A viewer who already granted permission does not reach either:
+  // their stored selection re-applies in beforeLoad, before this renders.)
 
   const pins = data?.pins ?? []
   // Identity of the filter state, so the map refits its camera when the

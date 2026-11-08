@@ -17,7 +17,6 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
 import { LocationConsentDialog } from '#/components/location-consent-dialog'
-import { TagChipButton } from '#/components/event-chrome'
 import { PanelSkeleton } from '#/components/skeletons'
 import { track } from '#/lib/analytics/client'
 import { BRAND_NAME } from '#/lib/brand'
@@ -29,7 +28,6 @@ import { venueAccentClass } from '#/lib/display'
 import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
 import { cityKey, geoFilterPatch } from '#/lib/events/filter'
 import {
-  MAX_INTERESTS,
   markLocationPromptSeen,
   markOnboarded,
   picksSearch,
@@ -37,7 +35,6 @@ import {
   readRegion,
   saveInterests,
   saveRegion,
-  tagKey,
 } from '#/lib/onboarding/first-run'
 import {
   clearLocationSelection,
@@ -49,7 +46,6 @@ import {
   submitFollowPack,
 } from '#/lib/onboarding/functions'
 import { discoveryQuery } from '#/lib/onboarding/queries'
-import { cleanParam } from '#/lib/search'
 import { useLocateMe } from '#/lib/use-locate-me'
 import { cn } from '#/lib/utils'
 import type { OnboardingPayload } from '#/lib/onboarding/functions'
@@ -158,6 +154,10 @@ function WelcomeBody({
   // mints them, so they are already URL-rounded), held locally until
   // "Show me events" applies them.
   const [region, setRegion] = useState<SavedRegion | null>(null)
+  // Interests lost their picker here (VEN-1068) but not their plumbing: a
+  // device that saved picks before that still has them applied to the feed's
+  // quick filters, so the seed/write-through below and finish() keep carrying
+  // them unchanged rather than silently dropping or wiping saved picks.
   const [interests, setInterests] = useState<string[]>([])
   // Packs overlap, and followVenues is scan-then-create: two packs followed
   // concurrently could both miss the overlap mid-flight and write duplicate
@@ -235,31 +235,6 @@ function WelcomeBody({
     else saveLocationSelection(locationSelectionOfRegion(region))
   }, [region, picksLoaded])
 
-  // Every selected interest must be visible as a chip, or it could neither
-  // be seen nor removed: a previously saved tag that fell out of the index's
-  // current top tags would otherwise silently count against the cap. Chip
-  // identity is tagKey — the same key saveInterests dedupes by — and index
-  // values pass through cleanParam first, so a padded tag can't render as a
-  // second chip and a literal "all" (the pickers' clear sentinel, inert as
-  // a filter) is never offered.
-  const { interestChips, selectedKeys } = useMemo(() => {
-    const chipByKey = new Map<string, string>()
-    for (const raw of [
-      ...payload.interestOptions.map((o) => o.value),
-      ...interests,
-    ]) {
-      const value = cleanParam(raw)
-      if (value && !chipByKey.has(tagKey(value))) {
-        chipByKey.set(tagKey(value), value)
-      }
-    }
-    return {
-      interestChips: [...chipByKey.values()],
-      selectedKeys: new Set(interests.map(tagKey)),
-    }
-  }, [payload.interestOptions, interests])
-  const atCap = interests.length >= MAX_INTERESTS
-
   // The restored region leads the city buttons when the curated list doesn't
   // name it, for the reason interestChips merges its selection in: a viewer
   // who picked Gothenburg last visit would otherwise find step 1 with nothing
@@ -287,15 +262,6 @@ function WelcomeBody({
     () => new Set([...payload.followedDids, ...justFollowed]),
     [payload.followedDids, justFollowed],
   )
-
-  function toggleInterest(tag: string) {
-    setInterests((prev) => {
-      const key = tagKey(tag)
-      const next = prev.filter((t) => tagKey(t) !== key)
-      if (next.length !== prev.length) return next
-      return prev.length >= MAX_INTERESTS ? prev : [...prev, tag]
-    })
-  }
 
   function pickCity(option: FacetOption) {
     if (option.lat === undefined || option.lng === undefined) return
@@ -349,9 +315,9 @@ function WelcomeBody({
         </p>
       </section>
 
-      {/* A degraded payload empties the pickers but the steps stay usable:
-          geolocation needs no store, and saved interests render from
-          localStorage. */}
+      {/* A degraded payload empties the packs but the steps stay usable:
+          geolocation needs no store, and the city buttons are curated into
+          the bundle. */}
       {payload.degraded ? (
         <div className="flex items-center justify-between gap-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
           <p>Some setup options couldn’t be loaded right now.</p>
@@ -468,41 +434,6 @@ function WelcomeBody({
       <section className="flex flex-col gap-3">
         <StepHeading
           step={2}
-          title="What are you into?"
-          hint="Saved as quick filters on the feed."
-        />
-        {interestChips.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No tags in the index yet — skip this one.
-          </p>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-2">
-              {interestChips.map((tag) => {
-                const active = selectedKeys.has(tagKey(tag))
-                return (
-                  <TagChipButton
-                    key={tag}
-                    tag={tag}
-                    active={active}
-                    disabled={!active && atCap}
-                    onClick={() => toggleInterest(tag)}
-                  />
-                )
-              })}
-            </div>
-            {atCap ? (
-              <p className="text-sm text-muted-foreground">
-                Up to {MAX_INTERESTS} interests — remove one to add another.
-              </p>
-            ) : null}
-          </>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <StepHeading
-          step={3}
           title="Starter packs"
           hint="Follow a curated bundle of organizers in one tap."
         />

@@ -31,6 +31,7 @@ const payload: ForYouPayload = {
   modes: [],
   topics: [],
   artists: [],
+  prefs: null,
 }
 
 const saved: SavedPayload = {

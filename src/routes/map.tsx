@@ -26,7 +26,6 @@ import {
 import { restoreStoredLocation } from '#/lib/events/location-restore'
 import {
   locationSelectionOfRegion,
-  readLocationSelection,
   saveLocationSelection,
 } from '#/lib/events/location-selection'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
@@ -187,15 +186,15 @@ function MapPage() {
     // persists the same way (VEN-1047) — gated like the navigate below, so a
     // filter chosen while the browser prompt was open still wins. (That gate
     // reads this render's search where the navigate reads `prev`; the gap
-    // between them is one in-flight navigation wide.) One more gate, because
-    // this callback also serves the ask-once effect below, which fires with
-    // no user gesture when permission was granted before: an ambient locate
-    // must not overwrite an explicit Anywhere — "clearing sticks" is the
-    // restore's whole contract.
-    if (
-      !hasActiveFilters(search) &&
-      readLocationSelection()?.kind !== 'anywhere'
-    ) {
+    // between them is one in-flight navigation wide.)
+    //
+    // It used to carry a second gate, against overwriting an explicit
+    // Anywhere. That guarded the ambient ask-once effect VEN-1063 removed:
+    // with nothing locating unprompted any more, the only way here is a
+    // press of the button below, and a press *is* the viewer replacing their
+    // Anywhere. Keeping the gate meant that press applied to the URL and
+    // persisted nothing, so the prompt came back on the next visit.
+    if (!hasActiveFilters(search)) {
       saveLocationSelection(
         locationSelectionOfRegion({
           lat: coords.latitude,

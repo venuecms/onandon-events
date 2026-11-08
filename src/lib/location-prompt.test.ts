@@ -11,7 +11,7 @@ const NEW_ARRIVAL = {
   selection: null,
   search: {},
   seen: false,
-  hidden: false,
+  asksHere: true,
 }
 
 describe('who gets the location explainer (VEN-1063)', () => {
@@ -53,11 +53,12 @@ describe('who gets the location explainer (VEN-1063)', () => {
     },
   )
 
-  // The control that hosts the dialog renders nothing on /login and /welcome
-  // (HIDDEN_ON), and the flag is set when the dialog is shown — so without
-  // this, landing on either one would burn the one ask on a dialog no one saw.
-  it('does not ask from a route the control is hidden on', () => {
-    expect(shouldPromptForLocation({ ...NEW_ARRIVAL, hidden: true })).toBe(
+  // A location answered on an event page, /saved or /venues/<did> would
+  // navigate the viewer to /events — off the page they followed a link to
+  // read. Dismissing it there would also spend the one ask on a page where
+  // the question means nothing.
+  it('does not ask where the answer would navigate the viewer away', () => {
+    expect(shouldPromptForLocation({ ...NEW_ARRIVAL, asksHere: false })).toBe(
       false,
     )
   })

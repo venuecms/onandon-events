@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
+import { LocationConsentDialog } from '#/components/location-consent-dialog'
 import { TagChipButton } from '#/components/event-chrome'
 import { PanelSkeleton } from '#/components/skeletons'
 import { track } from '#/lib/analytics/client'
@@ -29,6 +30,7 @@ import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
 import { cityKey, geoFilterPatch } from '#/lib/events/filter'
 import {
   MAX_INTERESTS,
+  markLocationPromptSeen,
   markOnboarded,
   picksSearch,
   readInterests,
@@ -161,9 +163,27 @@ function WelcomeBody({
   // concurrently could both miss the overlap mid-flight and write duplicate
   // records, so one pack follow runs at a time.
   const [followingPack, setFollowingPack] = useState<string | null>(null)
-  const { locateMe, locating, geoError, cancelLocate } = useLocateMe((coords) =>
-    setRegion(geoFilterPatch(coords.latitude, coords.longitude)),
+  // The explainer in front of the browser's permission prompt (VEN-1063),
+  // the same one the header control shows. Local state rather than shared:
+  // the dialog is presentational, and this step's grant lands in `region`
+  // instead of the URL.
+  const [consentOpen, setConsentOpen] = useState(false)
+  const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
+    (coords) => {
+      setRegion(geoFilterPatch(coords.latitude, coords.longitude))
+      setConsentOpen(false)
+    },
   )
+
+  // Every press, as in the header: a viewer who denied the permission cannot
+  // make the browser ask again, and the dialog is where the retry lives.
+  function askForLocation() {
+    // Counts as asked for the header control too: it is the same explainer,
+    // and a viewer who read it here must not meet it again on the feed.
+    markLocationPromptSeen()
+    cancelLocate()
+    setConsentOpen(true)
+  }
 
   // Saved picks load after mount so SSR and the first client render agree
   // (same pattern as the feed's ActivityColumn preference). localStorage
@@ -375,9 +395,13 @@ function WelcomeBody({
           hint="Filters the feed to events around you."
         />
         <div className="flex flex-wrap items-center gap-2">
+          {/* Through the explainer, not straight to the browser (VEN-1063).
+              This step is excluded from the header control's arrival modal
+              because it asks for a region itself — which only holds if the
+              asking it does carries the same copy. */}
           <Button
             variant={region && !region.city ? 'default' : 'outline'}
-            onClick={locateMe}
+            onClick={askForLocation}
             disabled={locating}
           >
             {locating ? (
@@ -410,11 +434,9 @@ function WelcomeBody({
             </Button>
           ))}
         </div>
-        {geoError ? (
-          <p className="text-sm text-destructive" role="alert">
-            {geoError}
-          </p>
-        ) : null}
+        {/* No inline error here any more: a denial is reported inside the
+            explainer (VEN-1063), which is also the only place that can offer
+            the retry. */}
         {/* The twin of the geo chip on the listing — same uncapped city. */}
         {region ? (
           <p className="text-sm wrap-anywhere text-muted-foreground">
@@ -431,6 +453,16 @@ function WelcomeBody({
             </button>
           </p>
         ) : null}
+        <LocationConsentDialog
+          open={consentOpen}
+          locating={locating}
+          geoError={geoError}
+          onConfirm={locateMe}
+          onDismiss={() => {
+            cancelLocate()
+            setConsentOpen(false)
+          }}
+        />
       </section>
 
       <section className="flex flex-col gap-3">

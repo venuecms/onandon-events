@@ -31,9 +31,14 @@ function DialogContent({
         className={cn(
           // Centred by translate rather than flex, so the overlay above can
           // stay a plain fixed sheet and the content keeps its own stacking
-          // context for the focus ring. `max-h`/`overflow-y-auto` because a
-          // short phone in landscape is shorter than this copy.
-          'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto border bg-card p-6 shadow-md outline-hidden sm:max-h-[calc(100%-4rem)]',
+          // context for the focus ring.
+          //
+          // `max-h` is unbreakpointed, and has to be: the viewport this
+          // guards against is a short phone in landscape — 320px tall — which
+          // is below `sm`, so a `sm:max-h` would be absent exactly where it
+          // is needed and leave the buttons off both edges of a box nothing
+          // can scroll.
+          'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto border bg-card p-6 shadow-md outline-hidden',
           className,
         )}
         {...props}

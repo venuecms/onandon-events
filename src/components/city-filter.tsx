@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -125,7 +125,12 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     },
   )
 
-  const hiddenHere = HIDDEN_ON.includes(pathname)
+  // Where an answer to the explainer would land. Asking only where that is
+  // this very page keeps an unprompted modal off the pages a location does
+  // not filter — an event someone followed a link to read, /saved,
+  // /venues/<did> — where its primary button would navigate them away. It
+  // subsumes HIDDEN_ON: /login and /welcome both route elsewhere.
+  const asksHere = cityFilterRoute(pathname, signedIn) === pathname
 
   // Open the explainer when a viewer who has never told us where to search
   // arrives (VEN-1063). After mount, so the server render and the first
@@ -134,26 +139,33 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   //
   // Not a once-per-mount effect: this header outlives every navigation, so a
   // viewer who lands on /login (where the control is hidden) and then reaches
-  // the feed would never be asked. The flag written on open is what stops it
-  // from re-firing, which makes it safe to re-check per navigation.
+  // the feed would never be asked. What stops it re-firing is the pair below,
+  // and it is a pair on purpose — the flag alone cannot carry it where
+  // storage is denied (privacy mode, a blocked third-party context), and
+  // there the modal would reappear on every filter the viewer typed.
+  const askedThisSession = useRef(false)
   useEffect(() => {
+    if (askedThisSession.current) return
     if (
       !shouldPromptForLocation({
         selection: readLocationSelection(),
         search,
         seen: locationPromptSeen(),
-        hidden: hiddenHere,
+        asksHere,
       })
     ) {
       return
     }
     askForLocation()
-  }, [search, hiddenHere])
+  }, [search, asksHere])
 
   // Opening it is what counts as asked, on either path: a viewer who read it
   // here and picked Near Me must not meet it again as an arrival modal, and
-  // one who dismissed it is answered either way.
+  // one who dismissed it is answered either way. Set here rather than in the
+  // effect so a press of Near Me on a device that cannot store the flag
+  // still silences the arrival ask for the rest of the visit.
   function askForLocation() {
+    askedThisSession.current = true
     markLocationPromptSeen()
     // Any request still out from an earlier ask is retired, and its error
     // with it: the dialog opens on the explainer, not on the last denial.
@@ -262,7 +274,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     close()
   }
 
-  if (hiddenHere) return null
+  if (HIDDEN_ON.includes(pathname)) return null
 
   const label = cityFilterLabel(search)
   const nearMe = label === NEAR_ME_LABEL

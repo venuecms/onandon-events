@@ -20,7 +20,7 @@ export function shouldPromptForLocation({
   selection,
   search,
   seen,
-  hidden,
+  asksHere,
 }: {
   // The persisted pick, or null for "never chose" — the distinction the
   // location cookie exists to keep (an explicit Anywhere is an answer).
@@ -28,10 +28,15 @@ export function shouldPromptForLocation({
   search: EventFilters
   // Whether this device has been shown the explainer before.
   seen: boolean
-  // Whether the control hosting the dialog renders on this route.
-  hidden: boolean
+  // Whether a location answered here filters the page the viewer is on
+  // (see the call site: cityFilterRoute of this route is this route). An
+  // unprompted modal whose primary button navigates the viewer off the
+  // event they followed a link to read is not an offer, it is an
+  // interruption — and dismissing it would spend the one ask on a page
+  // where the question means nothing.
+  asksHere: boolean
 }): boolean {
-  if (hidden || seen || selection !== null) return false
+  if (!asksHere || seen || selection !== null) return false
   // Through the shared gate rather than reading the pair here: a lone `?lat=`
   // is not a location (it narrows nothing), so that viewer is looking at the
   // unfiltered feed and the ask still holds.

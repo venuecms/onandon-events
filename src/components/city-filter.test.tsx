@@ -215,6 +215,49 @@ describe('the location explainer in the header control', () => {
     expect(dialog()).toBeNull()
   })
 
+  // Where storage is denied — privacy mode, a blocked third-party context —
+  // client-prefs degrades every write to a no-op, so the once-per-device flag
+  // cannot carry this. Without the in-memory guard beside it the modal
+  // reappears on every filter the viewer types, since the effect re-checks
+  // whenever the URL's search changes.
+  it('does not reappear on the next filter when storage is denied', () => {
+    const denied = {
+      getItem: () => {
+        throw new Error('denied')
+      },
+      setItem: () => {
+        throw new Error('denied')
+      },
+      removeItem: () => {},
+      clear: () => {},
+    }
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: denied,
+    })
+    try {
+      render()
+      act(() => button(/not now/i).click())
+      expect(dialog()).toBeNull()
+      // The viewer types a tag filter: a new search object, so the arrival
+      // effect runs again.
+      act(() => {
+        mocks.location.search = { tag: ['drone'] }
+        root!.render(
+          <QueryClientProvider client={new QueryClient()}>
+            <CityFilter signedIn={false} />
+          </QueryClientProvider>,
+        )
+      })
+      expect(dialog()).toBeNull()
+    } finally {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        value: localStore,
+      })
+    }
+  })
+
   // The issue's reason for putting it behind Near Me as well: a viewer who
   // denied the browser permission has no way back to its prompt, and a
   // dismissed arrival modal must not be the end of the road either.
@@ -234,13 +277,42 @@ describe('the location explainer in the header control', () => {
     expect(dialog()).toBeNull()
   })
 
-  it('stays out of the sign-in and onboarding flows', () => {
-    mocks.location.pathname = '/welcome'
+  // An unprompted modal whose primary button navigates the viewer to /events
+  // is an interruption on a page they followed a link to read — and
+  // dismissing it would spend the one ask there. /welcome and /login are
+  // covered by the same rule, since a location answered on either routes
+  // away too.
+  it.each([
+    '/welcome',
+    '/login',
+    '/events/did:plc:abc/3kabc',
+    '/saved',
+    '/venues/did:plc:abc',
+  ])('does not interrupt %s', (pathname) => {
+    mocks.location.pathname = pathname
     render()
     expect(dialog()).toBeNull()
     // And the one ask is still owed once the viewer reaches a feed.
     act(() => root?.unmount())
     mocks.location.pathname = '/events'
+    render()
+    expect(dialog()).not.toBeNull()
+  })
+
+  // The signed-out `/` is the hero, which a location does not filter —
+  // index.tsx forwards a filtered one to /events — so the ask waits. Signed
+  // in, the same path is the For You feed and it lands in place.
+  it.each([
+    { signedIn: false, asks: false },
+    { signedIn: true, asks: true },
+  ])('on `/` asks only when it is a feed ($signedIn)', ({ signedIn, asks }) => {
+    mocks.location.pathname = '/'
+    render(<CityFilter signedIn={signedIn} />)
+    expect(dialog() !== null).toBe(asks)
+  })
+
+  it('asks on the map, where a location filters in place', () => {
+    mocks.location.pathname = '/map'
     render()
     expect(dialog()).not.toBeNull()
   })

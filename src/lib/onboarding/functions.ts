@@ -41,11 +41,14 @@ import type { DiscoveryPrefs } from './prefs'
 import type { FollowSuggestionsPayload } from './suggestions'
 
 // Enough options to make the pickers feel like a choice, few enough that
-// onboarding stays one screen. The city bound covers both halves of that
-// step's list: the curated cities and, under them, whatever of the index's
-// own localities still fits.
+// onboarding stays a couple of rows of buttons.
 const INTEREST_OPTION_LIMIT = 12
-const CITY_OPTION_LIMIT = 15
+// Both halves of step 1's list: the curated cities, and this many of the
+// index's own localities under them. Derived rather than fixed so growing
+// DEFAULT_CITIES can never squeeze the index's half out of a step that has
+// no search box to find a city with instead.
+const EXTRA_CITY_OPTIONS = 4
+const CITY_OPTION_LIMIT = DEFAULT_CITIES.length + EXTRA_CITY_OPTIONS
 // The browse slice packs and pickers are computed from — the same bound the
 // facet endpoint uses (FACET_SCAN_CAP). The order index is feed-ordered, so
 // this is the current window of the network, which is also what the packs

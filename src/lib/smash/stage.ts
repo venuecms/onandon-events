@@ -38,8 +38,9 @@ import type { Fragment } from './fragments'
 // debris would have taken that debris with it.
 
 // Debris in the air at once, bounding the per-frame draw. Clicking faster
-// than a burst settles reaches this, and so does one click into a spot that
-// has been worked over into dust; the overflow is landed where it is rather
+// than a burst settles reaches this; no single spot does, since a burst comes
+// to rest inside the radius of the click that threw it and so only so much
+// glass is ever in reach of one. The overflow is landed where it is rather
 // than dropped — see land().
 export const MAX_FLYING = 2400
 // Shards still tracked. Past this the oldest are painted into the retired

@@ -1,11 +1,13 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { activityQuery } from '#/lib/activity/queries'
+import { sessionQuery } from '#/lib/auth/session-query'
 import {
   discoveryQuery,
   followSuggestionsQuery,
 } from '#/lib/onboarding/queries'
 import {
+  FOR_YOU_REFETCH_DELAY_MS,
   forYouFilteredQuery,
   forYouQuery,
   invalidateCuratedFeeds,
@@ -13,9 +15,26 @@ import {
   savedQuery,
 } from './queries'
 import type { ActivityPayload } from '#/lib/activity/types'
+import type { SessionUser } from '#/lib/auth/app-session'
 import type { ForYouPayload, SavedPayload } from './functions'
 
 const VIEWER = 'did:plc:alice'
+
+// A cache whose session entry says VIEWER is looking, which is where
+// invalidateCuratedFeeds learns whose landing feed to warm (VEN-1069).
+function seededSession() {
+  const client = new QueryClient()
+  const user: SessionUser = { did: VIEWER, handle: 'alice.test' }
+  client.setQueryData(sessionQuery().queryKey, user)
+  return client
+}
+
+// Past the background warm-up's debounce, with margin.
+function settled(): Promise<void> {
+  return new Promise((resolve) =>
+    setTimeout(resolve, FOR_YOU_REFETCH_DELAY_MS + 150),
+  )
+}
 
 const payload: ForYouPayload = {
   feed: {
@@ -157,6 +176,19 @@ describe('forYouQuery', () => {
     // every time the viewer came back to it. See activityQuery for why that
     // holds even for the entries staleTime refuses to keep.
     expect(forYouQuery(VIEWER).refetchOnWindowFocus).toBe(false)
+  })
+
+  it('keeps the landing payload past the default five minutes (VEN-1069)', () => {
+    // For You is the first page of every visit. Under the default gcTime the
+    // entry is collected five minutes after the viewer leaves it, so coming
+    // back to the app's front door paid its heaviest read behind a suspense
+    // fallback. Held longer, a return paints the last feed at once while
+    // staleTime's background re-read corrects it. The refusals above are
+    // unaffected: an answer not worth keeping goes stale immediately, so
+    // retention never extends how long a wrong answer is trusted — only how
+    // long one can flash before the read that corrects it, which is the
+    // route loader's documented trade.
+    expect(forYouQuery(VIEWER).gcTime).toBe(30 * 60_000)
   })
 
   it('answers the navigation that follows a preload from the preload fetch', async () => {
@@ -321,12 +353,34 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('leaves the invalidated entry to be read through on the next navigation', async () => {
-    // The pairing the whole design rests on: invalidate without refetching, and
-    // the loader's fetchQuery reads through on arrival. ensureQueryData would
-    // hand back the pre-write payload instead and make the invalidation
-    // decorative.
+    // The pairing the rest of the design rests on: invalidate without
+    // refetching, and the loader's fetchQuery reads through on arrival.
+    // ensureQueryData would hand back the pre-write payload instead and make
+    // the invalidation decorative. (For You is the one exception — see the
+    // background re-read tests below.)
     let calls = 0
     const client = new QueryClient()
+    const options = {
+      ...savedQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(saved)
+      },
+    }
+    client.setQueryData(options.queryKey, saved)
+    invalidateCuratedFeeds(client)
+    expect(calls).toBe(0)
+    await client.fetchQuery(options)
+    expect(calls).toBe(1)
+  })
+
+  it('re-reads an unmounted For You entry in the background (VEN-1069)', async () => {
+    // The landing page is where every visit starts, so it alone does not get
+    // the read-on-arrival treatment: a save or follow made elsewhere re-reads
+    // its payload now, and the navigation back paints a fresh feed from cache
+    // instead of waiting out the app's heaviest read.
+    let calls = 0
+    const client = seededSession()
     const options = {
       ...forYouQuery(VIEWER),
       queryFn: () => {
@@ -334,20 +388,148 @@ describe('invalidateCuratedFeeds', () => {
         return Promise.resolve(payload)
       },
     }
-    client.setQueryData(options.queryKey, payload)
-    invalidateCuratedFeeds(client)
-    expect(calls).toBe(0)
     await client.fetchQuery(options)
+    expect(calls).toBe(1)
+    invalidateCuratedFeeds(client)
+    // Not immediate: one interaction can invalidate more than once (see the
+    // debounce), so the dispatch rides a short delay.
+    expect(calls).toBe(1)
+    await settled()
+    expect(calls).toBe(2)
+    // Fresh again: the loader's next fetchQuery answers from cache.
+    expect(client.getQueryState(options.queryKey)?.isInvalidated).toBe(false)
+    await client.fetchQuery(options)
+    expect(calls).toBe(2)
+  })
+
+  it('coalesces a burst of writes into one background read (VEN-1069)', async () => {
+    // /welcome patches the follow list and invalidates the feeds in one
+    // click; three rapid saves are the same shape. One warm-up read that
+    // knows them all, not one per write.
+    let calls = 0
+    const client = seededSession()
+    const options = {
+      ...forYouQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload)
+      },
+    }
+    await client.fetchQuery(options)
+    invalidateCuratedFeeds(client)
+    invalidateCuratedFeeds(client)
+    patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
+    await settled()
+    expect(calls).toBe(2)
+  })
+
+  it('leaves filtered For You entries to read through on return (VEN-1069)', async () => {
+    // One entry exists per filter the viewer has tried; re-reading each of
+    // them per write would fan a single save out into a dozen feed reads.
+    // Only the unfiltered landing payload is warmed.
+    let calls = 0
+    const client = seededSession()
+    const options = {
+      ...forYouFilteredQuery(VIEWER, { tag: ['jazz'] }),
+      queryFn: () => {
+        calls++
+        return Promise.resolve(payload.feed)
+      },
+    }
+    await client.fetchQuery(options)
+    invalidateCuratedFeeds(client)
+    await settled()
+    expect(calls).toBe(1)
+    expect(client.getQueryState(options.queryKey)?.isInvalidated).toBe(true)
+  })
+
+  it("leaves other viewers' entries and the signed-out one alone (VEN-1069)", async () => {
+    // Nothing clears the previous account's entry or the signed-out one on
+    // logout — the per-viewer keys exist because of that — and fetchForYou
+    // answers for whoever the cookie is now. Warming a foreign key would
+    // burn the heaviest read on an answer staleTime refuses and park this
+    // account's payload under the other key.
+    let bobCalls = 0
+    let anonCalls = 0
+    const client = seededSession()
+    const bob = {
+      ...forYouQuery('did:plc:bob'),
+      queryFn: () => {
+        bobCalls++
+        return Promise.resolve(payload)
+      },
+    }
+    const anon = {
+      ...forYouQuery(null),
+      queryFn: () => {
+        anonCalls++
+        return Promise.resolve(payload)
+      },
+    }
+    await client.fetchQuery(bob)
+    await client.fetchQuery(anon)
+    invalidateCuratedFeeds(client)
+    await settled()
+    expect(bobCalls).toBe(1)
+    expect(anonCalls).toBe(1)
+  })
+
+  it('does not restart a For You read that has nothing to repaint (VEN-1069)', async () => {
+    // An entry holding no payload has nobody to paint for — the next arrival
+    // suspends on the loader's own read either way — and it is where a read
+    // that just *failed* sits, which a per-write background retry would
+    // hammer.
+    let calls = 0
+    const client = seededSession()
+    const options = {
+      ...forYouQuery(VIEWER),
+      retry: false,
+      queryFn: () => {
+        calls++
+        return Promise.reject(new Error('store down'))
+      },
+    }
+    await client.fetchQuery(options).catch(() => undefined)
+    expect(calls).toBe(1)
+    invalidateCuratedFeeds(client)
+    await settled()
     expect(calls).toBe(1)
   })
 
-  it('does not re-read the feed the viewer is looking at', () => {
+  it('does not re-run a read whose last answer came back degraded (VEN-1069)', async () => {
+    // fetchForYou does not reject on backend failure — it resolves a
+    // degraded payload. During a store blip the PDS writes still confirm,
+    // so without this guard every save would re-run the whole read against
+    // the struggling backend to warm an entry the arrival reads through
+    // regardless.
+    let calls = 0
+    const client = seededSession()
+    const options = {
+      ...forYouQuery(VIEWER),
+      queryFn: () => {
+        calls++
+        return Promise.resolve({
+          ...payload,
+          feed: { ...payload.feed, degraded: true },
+        })
+      },
+    }
+    await client.fetchQuery(options)
+    expect(calls).toBe(1)
+    invalidateCuratedFeeds(client)
+    await settled()
+    expect(calls).toBe(1)
+  })
+
+  it('does not re-read the feed the viewer is looking at', async () => {
     // react-query's default here is refetchType 'active', which would make
     // starring three items in the activity column run three whole fetchForYou
     // reads — follow walk, appview fetches and all — while the viewer watches.
-    // The repair belongs on the next mount instead.
+    // The repair belongs on the next mount instead — and the background
+    // warm-up (VEN-1069) is for unmounted entries only, so it must not fire
+    // here either.
     let calls = 0
-    const client = new QueryClient()
+    const client = seededSession()
     const options = {
       ...forYouQuery(VIEWER),
       queryFn: () => {
@@ -361,6 +543,7 @@ describe('invalidateCuratedFeeds', () => {
     const unsubscribe = observer.subscribe(() => {})
     expect(calls).toBe(0)
     invalidateCuratedFeeds(client)
+    await settled()
     expect(calls).toBe(0)
     unsubscribe()
   })
@@ -475,9 +658,12 @@ describe('patchFollowedVenues', () => {
     unsubscribe()
   })
 
-  it('marks unmounted feeds, so opening For You next reads through', async () => {
+  it('re-reads the unmounted feed in the background (VEN-1069)', async () => {
     // The pill on /events, then the click over to For You: inside the 30s
-    // window this entry would otherwise answer from before the follow.
+    // window this entry would otherwise answer from before the follow — and
+    // waiting for the arrival to read through put the app's heaviest read on
+    // the landing page's paint. The activity entry is still only marked: its
+    // route reads through on arrival as before.
     let calls = 0
     const client = new QueryClient()
     const options = {
@@ -487,35 +673,53 @@ describe('patchFollowedVenues', () => {
         return Promise.resolve(payload)
       },
     }
-    client.setQueryData(options.queryKey, payload)
+    await client.fetchQuery(options)
     client.setQueryData(activityQuery(VIEWER).queryKey, payload.activity)
     patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
-    expect(calls).toBe(0)
     expect(
       client.getQueryState(activityQuery(VIEWER).queryKey)?.isInvalidated,
     ).toBe(true)
-    await client.fetchQuery(options)
-    expect(calls).toBe(1)
+    await settled()
+    expect(calls).toBe(2)
+    expect(client.getQueryState(options.queryKey)?.isInvalidated).toBe(false)
   })
 
-  it('does not let an unmounted read from before the follow clear the mark', async () => {
+  it('replaces an unmounted read from before the follow with a fresh one', async () => {
+    // The hazard the cancel exists for (VEN-845): a read that started before
+    // the write resolves after it, dispatches success, and restamps the entry
+    // as fresh while knowing nothing of the follow. Now that the entry is
+    // re-read rather than left marked (VEN-1069), the cancel is what keeps
+    // the stale read from outliving the debounce — the warm-up deliberately
+    // joins an in-flight read rather than restarting it, so without the
+    // cancel this pre-write read IS what it would join, and its answer
+    // would stand for the whole window.
+    let calls = 0
+    const stale: ForYouPayload = { ...payload, topics: ['pre-write'] }
     const client = new QueryClient()
     const { queryKey } = forYouQuery(VIEWER)
     client.setQueryData(queryKey, payload)
     const inFlight = client.fetchQuery({
       queryKey,
-      queryFn: () =>
-        new Promise<ForYouPayload>((resolve) =>
-          setTimeout(() => resolve(payload), 20),
-        ),
+      queryFn: () => {
+        calls++
+        // The first read is from before the follow and slow enough to
+        // outlive the warm-up's debounce; the re-read answers at once.
+        return calls === 1
+          ? new Promise<ForYouPayload>((resolve) =>
+              setTimeout(() => resolve(stale), FOR_YOU_REFETCH_DELAY_MS + 100),
+            )
+          : Promise.resolve(payload)
+      },
     })
     patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
     await inFlight.catch(() => undefined)
-    await new Promise((resolve) => setTimeout(resolve, 40))
-    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true)
-    expect(client.getQueryData(queryKey)?.feed.followedDids).toEqual([
-      'did:plc:new',
-    ])
+    await settled()
+    // The pre-write read was cancelled and a second, post-write read ran to
+    // completion: the entry is fresh and holds the re-read's answer, not the
+    // pre-write one's.
+    expect(calls).toBe(2)
+    expect(client.getQueryData(queryKey)?.topics).toEqual([])
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false)
   })
 
   it('does nothing to an entry that was never read, or for no dids', () => {

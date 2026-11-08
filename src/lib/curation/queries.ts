@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
+import { sessionQuery } from '#/lib/auth/session-query'
 import { MAP_EVENTS_QUERY_PREFIX } from '#/lib/map/queries'
 import {
   DISCOVERY_QUERY_PREFIX,
@@ -30,6 +31,18 @@ const FOR_YOU_QUERY_PREFIX = ['for-you'] as const
 // defers a re-read rather than preventing one, and the cached payload still
 // paints immediately while that re-read runs.
 const FOR_YOU_STALE_TIME = 30_000
+
+// How long the landing payload is kept once nothing is mounted on it
+// (VEN-1069). Under the default five minutes, reading another tab for a
+// while collects this entry, and the return to the app's front door pays its
+// heaviest read behind a suspense fallback. Held longer, that return paints
+// the last feed at once and staleTime's background re-read corrects it. The
+// staleness rules are untouched — an answer worthKeeping refuses goes stale
+// immediately — so longer retention never extends how long a wrong answer is
+// *trusted*. It does widen the window in which a refused answer still
+// *exists* to repaint for the length of the read that corrects it; that is
+// the route loader's documented trade, taken here at the same price.
+const FOR_YOU_GC_TIME = 30 * 60_000
 
 // The same two exclusions activityQuery documents (including what a zero window
 // costs under a fetchQuery loader), applied to both columns:
@@ -75,10 +88,92 @@ export function forYouQuery(viewerDid: string | null) {
     queryFn: () => fetchForYou(),
     staleTime: (query) =>
       worthKeeping(query.state.data, viewerDid) ? FOR_YOU_STALE_TIME : 0,
+    gcTime: FOR_YOU_GC_TIME,
     // See activityQuery: a refocus is not a new visit, and re-reading this on
     // every one would be the most expensive habit in the app.
     refetchOnWindowFocus: false,
   })
+}
+
+// How long a write holds the landing re-read before dispatching it. Long
+// enough that one interaction's writes coalesce into one read — /welcome
+// patches the follow list and invalidates the feeds in the same click, and
+// a pack follow must not pay fetchForYou twice — and far shorter than any
+// navigation back to the landing page it is warming. Deliberately not long
+// enough to coalesce writes made seconds apart: each of those re-arms a
+// warm-up on purpose, so the quick "follow, then straight to For You" hop
+// finds the feed already fresh. Exported for the tests that wait it out.
+export const FOR_YOU_REFETCH_DELAY_MS = 300
+
+// The one pending dispatch per cache, so a burst of writes costs the single
+// read that knows them all rather than one read per write.
+const pendingForYouRefetch = new WeakMap<
+  QueryClient,
+  ReturnType<typeof setTimeout>
+>()
+
+// Re-read the viewer's unmounted For You landing payload now, instead of
+// leaving it marked for the next arrival to read through (VEN-1069). For You
+// is the first page of every visit, so it alone gets this treatment: "stale
+// until the navigation reads through" meant the most prominent page in the
+// app repainted only after its heaviest read, every time a save or follow
+// was made elsewhere. Re-read in the background, the return paints a fresh
+// feed from cache.
+//
+// Exactly the viewer's unfiltered entry, never the prefix. The filtered
+// entries are one per filter state the viewer has tried, and re-reading each
+// per write would fan a single save out into a dozen feed reads — they stay
+// marked and read through on return, as before. And the prefix can also
+// hold the signed-out entry or a previous account's (nothing clears those on
+// logout; the per-viewer keys exist because of that): fetchForYou answers
+// for whoever the cookie is *now*, so refetching a foreign key would both
+// waste the app's heaviest read on an entry staleTime refuses anyway and
+// park the current account's payload under the other key.
+//
+// Only inactive entries — a mounted feed's refresh policy belongs to the
+// callers — and only one holding an answer worth keeping. worthKeeping
+// rather than a bare has-data check, because fetchForYou does not reject on
+// backend failure, it *resolves* a degraded payload: during a store blip
+// every confirmed write would otherwise re-run the whole read against the
+// struggling backend, per write, to refresh an entry the next arrival reads
+// through regardless. The status guard covers the other failure shape — a
+// transport rejection that left earlier data behind.
+//
+// What this cannot rule out is the read itself coming back refused — a
+// degrade mid-flight, or the cross-tab account switch above happening to
+// the viewer's own key. That answer is stored, exactly as an arrival's
+// read-through would have stored it; staleTime 0 marks it and the next
+// arrival corrects it after painting it for the length of the read — the
+// same documented trade as the route loader's unawaited prefetch.
+function refetchForYouFeed(
+  queryClient: QueryClient,
+  viewerDid: string | null,
+): void {
+  const prior = pendingForYouRefetch.get(queryClient)
+  if (prior !== undefined) clearTimeout(prior)
+  const timer = setTimeout(() => {
+    pendingForYouRefetch.delete(queryClient)
+    void queryClient.refetchQueries(
+      {
+        queryKey: forYouQuery(viewerDid).queryKey,
+        exact: true,
+        type: 'inactive',
+        predicate: (query) =>
+          query.state.status === 'success' &&
+          worthKeeping(
+            query.state.data as ForYouPayload | undefined,
+            viewerDid,
+          ),
+      },
+      // Join a read already in flight instead of restarting it. By this
+      // point any pre-write read on this entry was cancelled when the write
+      // invalidated it, so an in-flight fetch here started after the write
+      // — a navigation's read-through racing the timer — and already knows
+      // what this warm-up would go ask for.
+      { cancelRefetch: false },
+    )
+  }, FOR_YOU_REFETCH_DELAY_MS)
+  pendingForYouRefetch.set(queryClient, timer)
 }
 
 // For You's feed under a filter. Its own entry beside forYouQuery's, which keeps
@@ -159,6 +254,9 @@ export function savedQuery(viewerDid: string | null) {
 // is on keeps painting what it already has, with the control they clicked
 // already showing the new state locally.
 //
+// One exception: the unmounted For You landing payload is re-read now rather
+// than left for its arrival to read through — see refetchForYouFeed.
+//
 // Cancel first, the way patchViewerEventState does (VEN-845). A read that
 // started before this write resolves afterwards and dispatches success, which
 // clears the invalidation this just set and restamps the entry as fresh — so
@@ -203,6 +301,17 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
     })
     void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
   }
+  // Whose landing feed to warm: the viewer the header knows, read from the
+  // session entry the root route primes on every document. The invalidation
+  // above stays prefix-wide on purpose — a wrong guess there loses a write;
+  // here it would only misdirect a warm-up read, but the entry being warmed
+  // is personal, so it still has to be the right one. No session entry means
+  // no warm-up at all: the writes that reach this are sign-in gated, so an
+  // absent entry is a gap (logout mid-flight, an unprimed cache), and
+  // warming the signed-out key would burn the heaviest read on an entry no
+  // signed-in landing paints from.
+  const viewer = queryClient.getQueryData(sessionQuery().queryKey)
+  if (viewer) refetchForYouFeed(queryClient, viewer.did)
 }
 
 /**
@@ -262,11 +371,15 @@ export function patchFollowedVenues(
   queryClient.setQueryData(discoveryQuery(viewerDid).queryKey, (prev) =>
     prev ? { ...prev, followedDids: next(prev.followedDids) } : prev,
   )
-  // The mounted feed re-reads now, and every other entry on the next visit.
-  // invalidateQueries restarts a mounted read already in flight, so a run of
-  // follows costs one answer that knows them all; an unmounted read in flight
-  // nothing restarts, and landing later it would clear the invalidation, so it
-  // is cancelled (see invalidateCuratedFeeds for why only with data held).
+  // The mounted feed re-reads now, and every other entry on the next visit —
+  // except the unmounted landing payload, which re-reads now too (see
+  // refetchForYouFeed). invalidateQueries restarts a mounted read already in
+  // flight, so a run of follows costs one answer that knows them all; an
+  // unmounted read in flight nothing restarts, and landing later it would
+  // clear the invalidation, so it is cancelled first (see
+  // invalidateCuratedFeeds for why only with data held) — which for the
+  // landing payload is also what keeps a pre-follow read from landing after
+  // the fresh one and overwriting it.
   for (const queryKey of [FOR_YOU_QUERY_PREFIX, ACTIVITY_QUERY_PREFIX]) {
     void queryClient.cancelQueries({
       queryKey,
@@ -275,6 +388,7 @@ export function patchFollowedVenues(
     })
     void queryClient.invalidateQueries({ queryKey })
   }
+  refetchForYouFeed(queryClient, viewerDid)
   // Stale rather than patched: pins can't be derived from a follow list. The
   // map shows the new set the next time it is opened.
   void queryClient.invalidateQueries({

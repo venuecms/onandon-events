@@ -2,22 +2,30 @@ import { useMemo } from 'react'
 import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
+import { MapPlaceLink } from '#/components/map-link'
+import { VenueNews } from '#/components/venue-news'
 import { Markdown } from '#/components/markdown'
 import { VenueSkeleton } from '#/components/skeletons'
 import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
 import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
+  addressRows,
+  siteLabel,
   whenSections,
 } from '#/lib/display'
+import { addressLines } from '#/lib/map/links'
+import { VENUE_COLUMNS, VENUE_FEED_GRID } from '#/lib/layout'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { fetchVenueViewer } from '#/lib/venues/functions'
 import {
   venueEventsInfiniteQuery,
+  venueNewsQuery,
   venueProfileQuery,
 } from '#/lib/venues/queries'
 import { venueTitle } from '#/lib/venues/profile'
@@ -36,6 +44,11 @@ export const Route = createFileRoute('/venues/$did')({
     // fn validator's throw as a crash page.
     if (!isDid(params.did)) throw notFound()
     const ref = { did: params.did }
+    // The News rail's read, primed but never awaited (the activity.tsx
+    // pattern): a dropped-promise prefetch warms the hover preload and the
+    // SSR pass for free, while awaiting it would put a 4s-worst-case
+    // appview fetch between the click and the page.
+    void context.queryClient.prefetchQuery(venueNewsQuery(params.did))
     // The public halves go through the shared query cache, so the router's
     // preload-on-intent and the navigation that follows it are one fetch (see
     // venueProfileQuery). The viewer's own state deliberately does not: it is
@@ -116,7 +129,18 @@ function VenuePage() {
   const profile = page.profile ?? viewer.ownerProfile
   const title = venueTitle(did, page.presence, profile, page.eventVenueName)
   const about = page.presence?.description ?? profile?.description
-  const link = safeHref(page.presence?.url)
+  // What the venue declared about itself outranks what its events imply —
+  // the venueTitle rule, applied to the site link. The derived halves exist
+  // precisely for the venues that never claimed a page here (VEN-1075): a
+  // sidecar-backed publisher links and locates every event, so the site and
+  // the address are knowable with no claim at all. Absent data simply
+  // doesn't render.
+  const link = safeHref(page.presence?.url) ?? page.eventVenueSite
+  const address = page.eventVenueAddress
+  // Through the event page's own address machinery, so the venue header's
+  // map target (coordinate agreement included) cannot drift from what an
+  // event's address block would link.
+  const addressTarget = address ? (addressLines([address])[0]?.map ?? null) : null
   const sections = useMemo(
     () => whenSections(events, new Date(), timeZone),
     [events, timeZone],
@@ -143,7 +167,7 @@ function VenuePage() {
               width={80}
               height={80}
               decoding="async"
-              className="size-20 rounded-lg object-cover ring-1 ring-border"
+              className="size-20 rounded-full object-cover ring-1 ring-border"
             />
           ) : null}
           <div className="flex min-w-0 flex-col gap-1">
@@ -152,27 +176,44 @@ function VenuePage() {
             <h1 className="font-display text-4xl font-bold leading-tight tracking-tight wrap-anywhere sm:text-5xl">
               {title}
             </h1>
-            {/* A handle is a domain, and nothing breaks at its dots. */}
+            {/* A handle is a domain, and nothing breaks at its dots. The
+                bare DID left this header for the frame's sake (VEN-1075):
+                it is the page's own URL, not a line the design prints. */}
             {profile?.handle ? (
               <p className="text-sm wrap-anywhere text-muted-foreground">
                 @{profile.handle}
               </p>
             ) : null}
-            <p className="break-all text-xs text-muted-foreground/70">{did}</p>
+            {/* The frame's one meta line under the name: the address, then
+                the site (VEN-1075). Each renders only when known — see the
+                derivation notes above. */}
+            {address || link ? (
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                {address ? (
+                  <MapPlaceLink
+                    name={addressRows(address).join(', ')}
+                    target={addressTarget}
+                  />
+                ) : null}
+                {link ? (
+                  <a
+                    href={link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={EXTERNAL_LINK_CLASS}
+                  >
+                    <ExternalLink
+                      className={EXTERNAL_LINK_ICON_CLASS}
+                      aria-hidden
+                    />
+                    {siteLabel(link)}
+                  </a>
+                ) : null}
+              </p>
+            ) : null}
           </div>
         </div>
         {about ? <Markdown source={about} className="max-w-2xl" /> : null}
-        {link ? (
-          <a
-            href={link}
-            target="_blank"
-            rel="noreferrer"
-            className={EXTERNAL_LINK_CLASS}
-          >
-            <ExternalLink className={EXTERNAL_LINK_ICON_CLASS} aria-hidden />
-            {link}
-          </a>
-        ) : null}
         {/* submitFollow rejects DIDs with no events and no presence, so the
             owner-only pre-claim page hides the button instead of offering a
             follow that can only fail. */}
@@ -193,23 +234,56 @@ function VenuePage() {
         ) : null}
       </header>
 
-      {/* `!hasNextPage` as well as the count: a page whose payloads all
-          vanished hydrates to zero events with more pages still to walk, and
-          "no events from this venue" is the wrong thing to say while the next
-          one is in flight. */}
-      {events.length === 0 && !hasNextPage ? (
-        <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          <p>No events from this venue right now.</p>
+      {/* The Location Page frame's two tracks (VEN-1075): the event feed,
+          then the News rail of the venue account's own posts. */}
+      <div className={VENUE_COLUMNS}>
+        <div className="min-w-0">
+          {/* `!hasNextPage` as well as the count: a page whose payloads all
+              vanished hydrates to zero events with more pages still to walk,
+              and "no events from this venue" is the wrong thing to say while
+              the next one is in flight. */}
+          {events.length === 0 && !hasNextPage ? (
+            <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+              <p>No events from this venue right now.</p>
+            </div>
+          ) : (
+            <EventSections
+              sections={sections}
+              timeZone={timeZone}
+              gridClassName={VENUE_FEED_GRID}
+              // The venue's claimed name on its own cards, the way the For
+              // You feed labels them — the tick it buys is the frame's.
+              renderItem={(event) => (
+                <EventCard
+                  event={event}
+                  timeZone={timeZone}
+                  claimedName={
+                    page.presence ? (page.presence.name ?? null) : undefined
+                  }
+                />
+              )}
+            />
+          )}
         </div>
-      ) : (
-        <EventSections sections={sections} timeZone={timeZone} />
-      )}
 
-      {/* No `events.length > 0` guard on `failed`: InfinitePager already
+        <aside className="min-w-0">
+          <VenueNews did={did} name={title} avatar={profile?.avatar} />
+        </aside>
+      </div>
+
+      {/* Below the two tracks rather than inside the feed's: stacked under
+          lg the rail follows the feed, and a pager between them would keep
+          appending pages under the reader's thumb — a rail the layout
+          stacks "so it stays reachable on a phone" that sits past an
+          infinite scroll is never reached. The sentinel's 600px rootMargin
+          still fires well before the grid's bottom edge on desktop, where
+          the feed track is almost always the taller one.
+
+          No `events.length > 0` guard on `failed`: InfinitePager already
           requires a next page before offering Retry, and a window whose
-          payloads all vanished renders zero events with pages still to walk —
-          exactly where a failure must leave a way forward rather than an
-          empty screen. */}
+          payloads all vanished renders zero events with pages still to
+          walk — exactly where a failure must leave a way forward rather
+          than an empty screen. */}
       <InfinitePager
         hasNextPage={hasNextPage}
         isFetchingNextPage={isFetchingNextPage}

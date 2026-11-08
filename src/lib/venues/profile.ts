@@ -2,7 +2,7 @@ import { isObject } from '#/lib/utils'
 import { safeHref } from '#/lib/url'
 import { cleanStr } from '#/lib/events/parse'
 import { tokenize } from '#/lib/events/text'
-import type { VenueEvent } from '#/lib/events/types'
+import type { EventLocation, VenueEvent } from '#/lib/events/types'
 import { VENUE_PROFILE_COLLECTION } from './types'
 import type { ActorProfile, VenuePresence, VenuePresenceRecord } from './types'
 
@@ -56,17 +56,129 @@ export function buildVenuePresenceRecord(
 // publishing repo may be an aggregator carrying many venues' events, so a
 // name is only derived when every located event names the same place —
 // disagreement means the DID is not one venue and no name is implied.
+// The agreement rule every event-implied identity fact shares, spelled once:
+// each event nominates at most one candidate; candidates are compared by a
+// folded key; any disagreement means the repo implies nothing, and the first
+// candidate's own spelling is what agreement returns. One body so the veto
+// and the folding cannot diverge between the name and the address — case
+// folds everywhere, because "Larrys Corner" and "LARRYS CORNER" are one
+// place written two ways, and an address line that prints while the name
+// beside it vetoes would be the same rule reaching opposite conclusions.
+function agreedLocationValue<T>(
+  events: Pick<VenueEvent, 'locations'>[],
+  pick: (locations: EventLocation[]) => T | undefined,
+  keyOf: (value: T) => string,
+): T | null {
+  let agreed: T | null = null
+  let agreedKey: string | null = null
+  for (const event of events) {
+    const candidate = pick(event.locations)
+    if (candidate === undefined) continue
+    const key = keyOf(candidate)
+    if (agreedKey === null) {
+      agreed = candidate
+      agreedKey = key
+    } else if (key !== agreedKey) {
+      return null
+    }
+  }
+  return agreed
+}
+
 export function sharedVenueName(
   events: Pick<VenueEvent, 'locations'>[],
 ): string | null {
-  let name: string | null = null
+  return agreedLocationValue(
+    events,
+    (locations) => locations.find((l) => l.name)?.name,
+    (name) => name.trim().toLowerCase(),
+  )
+}
+
+// The website the DID's own events agree on, under the sharedVenueName rule.
+// A sidecar-backed publisher links each event back to its page on the venue's
+// own site (VenueCMS publishes these as the record's "Event page" uri), so
+// the origin those links share is the venue's site — knowable without the
+// venue ever claiming its page here.
+//
+// Per event, every http(s) uri is a candidate origin — the gate is safeHref,
+// the same one that decides whether a uri may render as an anchor at all.
+// Across events the candidates are intersected rather than compared whole:
+// an event that links its page *and* a ticket shop still agrees with its
+// siblings about the page. A site is implied only when exactly one origin
+// survives — an aggregator's events intersect to nothing, and a single
+// event linking two origins says which of them is "the" site of nothing.
+//
+// Not agreedLocationValue, deliberately: that rule compares one candidate
+// per event, and this one intersects candidate *sets* — forcing it into the
+// shared skeleton would cost the ticket-link tolerance above.
+export function sharedVenueSite(
+  events: Pick<VenueEvent, 'uris'>[],
+): string | null {
+  let shared: Set<string> | null = null
   for (const event of events) {
-    const candidate = event.locations.find((l) => l.name)?.name
-    if (!candidate) continue
-    if (name === null) name = candidate
-    else if (candidate !== name) return null
+    const origins = new Set<string>()
+    for (const entry of event.uris) {
+      // Belt to the SQL reader's braces: the rows come off payload jsonb,
+      // and a hand-repaired record can hold junk inside an array the store
+      // read only guarantees is an array.
+      if (!entry || typeof entry.uri !== 'string') continue
+      const href = safeHref(entry.uri)
+      if (href) origins.add(new URL(href).origin)
+    }
+    if (origins.size === 0) continue
+    if (shared === null) {
+      shared = origins
+    } else {
+      // Rebuilt rather than deleted from in place: mutating a Set mid-walk
+      // is legal but reads like a bug, and the next reader should not have
+      // to verify it.
+      const kept = new Set<string>()
+      for (const origin of origins) {
+        if (shared.has(origin)) kept.add(origin)
+      }
+      if (kept.size === 0) return null
+      shared = kept
+    }
   }
-  return name
+  if (shared?.size !== 1) return null
+  const [site] = shared
+  return site
+}
+
+// The address fields two events must agree on to be locating one place. The
+// name is deliberately not among them — it is the *room's* label, spelled by
+// whoever published the record, and "Larrys" vs "larrys corner" at one street
+// address is one venue written two ways, not two venues.
+const ADDRESS_FIELDS = [
+  'street',
+  'locality',
+  'region',
+  'postalCode',
+  'country',
+] as const
+
+function addressKey(l: EventLocation): string {
+  return ADDRESS_FIELDS.map((f) => (l[f] ?? '').trim().toLowerCase()).join('\n')
+}
+
+// The postal address the DID's own events agree on — sharedVenueName's rule
+// applied to the address fields, for the header line the Location Page frame
+// prints under the venue's name (VEN-1075). Name-only entries (a virtual
+// event's "Online") locate nothing and don't veto; events at genuinely
+// different addresses do, so an association that books a different room each
+// night implies no address rather than a wrong one. The first agreeing entry
+// is returned whole, coordinates and name included, so a map link built from
+// it is as exact as the record allows.
+export function sharedVenueAddress(
+  events: Pick<VenueEvent, 'locations'>[],
+): EventLocation | null {
+  return agreedLocationValue(
+    events,
+    (locations) =>
+      locations.find((l) => l.street || l.locality || l.postalCode),
+    addressKey,
+  )
 }
 
 // A label venueTitle fell back to a handle for: no spaces, at least one dot,

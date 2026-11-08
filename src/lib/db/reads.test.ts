@@ -18,6 +18,7 @@ import {
   pgLoadCardEventsInScope,
   pgLoadArtistsInScope,
   pgLoadTagsInScope,
+  pgLoadEventIdentityByUris,
   pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
   pgLoadEventsByUris,
@@ -455,6 +456,15 @@ describe('postgres read path', () => {
       expect(rows).toEqual([{ did: ALPHA, locations: ORGAN.locations }])
     })
 
+    it('pgLoadEventIdentityByUris adds the payload uris, array-guarded', async () => {
+      // `uris` comes out of the payload jsonb; a row that never carried the
+      // field (or carries junk — see the jsonb_typeof guard) reads as [].
+      const rows = await pgLoadEventIdentityByUris(db, [ORGAN.uri], CUTOFF)
+      expect(rows).toEqual([
+        { did: ALPHA, locations: ORGAN.locations, uris: [] },
+      ])
+    })
+
     it('card readers leave the prose and links in the database', async () => {
       const [byUri] = await pgLoadCardEventsByUris(db, [ORGAN.uri], CUTOFF)
       const page = await feedPage(db, { artist: 'Kali Malone' })
@@ -627,7 +637,7 @@ describe('serving horizon', () => {
 
     expect(await pgLoadEventByUris(db, [AGED.uri], H_CUTOFF)).toBeNull()
     expect(await pgLoadEventsByUris(db, [AGED.uri], H_CUTOFF)).toEqual([])
-    expect(await pgLoadEventLocationsByUris(db, [AGED.uri], H_CUTOFF)).toEqual(
+    expect(await pgLoadEventIdentityByUris(db, [AGED.uri], H_CUTOFF)).toEqual(
       [],
     )
 

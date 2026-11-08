@@ -1,6 +1,10 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
-import { fetchVenueEvents, fetchVenueProfile } from './functions'
+import {
+  fetchVenueEvents,
+  fetchVenueNews,
+  fetchVenueProfile,
+} from './functions'
 
 // Both halves of what a venue page reads publicly, in the shared query cache.
 // That is what makes `defaultPreload: 'intent'` worth anything here — the
@@ -68,5 +72,37 @@ export function venueEventsPreviewQuery(did: string, limit: number) {
     queryKey: ['venue-events-preview', did, limit] as const,
     queryFn: () => fetchVenueEvents({ data: { did, limit } }),
     staleTime: PUBLIC_READ_STALE_TIME,
+  })
+}
+
+// How long a degraded News answer may sit before a re-ask. Not 0: the
+// loader prefetches this query, and the router re-runs loaders on every
+// hover intent (defaultPreloadStaleTime 0) — a venue whose feed the appview
+// refuses would otherwise re-pay the 4s-worst-case getAuthorFeed read per
+// wiggle over any link to it, since neither cache layer keeps the degraded
+// answer. Short, because the panel's promise is still "the next visit
+// re-asks" — just not the next mouse movement.
+const DEGRADED_NEWS_STALE_TIME = 30_000
+
+// The venue's own Bluesky posts — the News rail (VEN-1075). Public like the
+// two halves above, so it may share cache entries across viewers. A degraded
+// answer is kept only briefly (see DEGRADED_NEWS_STALE_TIME): the next
+// mount past that re-asks, which is all the rail's failure panel promises.
+// No focus retry for the same reason as activityQuery — an appview that
+// will not resolve this DID would re-pay the read on every tab switch and
+// never answer differently.
+export function venueNewsQuery(did: string) {
+  return queryOptions({
+    queryKey: ['venue-news', did],
+    queryFn: () => fetchVenueNews({ data: { did } }),
+    staleTime: (query) =>
+      query.state.data?.degraded
+        ? DEGRADED_NEWS_STALE_TIME
+        : PUBLIC_READ_STALE_TIME,
+    refetchOnWindowFocus: false,
+    // And not on reconnect, which would reopen the same hole the focus line
+    // closes: flaky wifi parked on a degraded rail re-paying the 4s appview
+    // read on every reconnect event.
+    refetchOnReconnect: false,
   })
 }

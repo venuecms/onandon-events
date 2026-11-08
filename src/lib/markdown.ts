@@ -1,4 +1,4 @@
-import { safeDescriptionHref } from './url'
+import { bareHost, safeDescriptionHref } from './url'
 
 // A small markdown parser for the one kind of text this app displays: the
 // `description` of a `community.lexicon.calendar.event` record, and the
@@ -475,12 +475,9 @@ function uriHost(uri: string): string | undefined {
   }
 }
 
-// `www.` is not part of a site's identity for this comparison: a label of
-// `luuur.se` pointing at `http://www.luuur.se` is the same destination.
-function bareHost(host: string): string {
-  const lower = host.toLowerCase()
-  return lower.startsWith('www.') ? lower.slice(4) : lower
-}
+// bareHost moved to lib/url.ts (VEN-1075): the venue header's site label now
+// applies the same "`www.` is not identity" rule, and two spellings of it
+// would drift.
 
 // The addresses the mail scanner will claim, from the same scan it uses — so
 // a facet cannot relabel one. An anchor reading `boka@venue.se` that

@@ -840,8 +840,12 @@ export async function pgExistingEventUris(
 
 export type EventLocations = Pick<VenueEvent, 'did' | 'locations'>
 
+export type EventIdentityFields = Pick<VenueEvent, 'did' | 'locations' | 'uris'>
+
 // Just the locations of these events, from the real columns, for readers that
-// never look at the rest (the venue-name derivation).
+// never look at the rest — the name-only label batches (venueEventNames),
+// which resolve up to VENUE_NAME_SCAN_CAP events per DID for a whole packs
+// screen and must not detoast a payload per row to do it.
 export async function pgLoadEventLocationsByUris(
   db: DbConn,
   uris: string[],
@@ -853,6 +857,39 @@ export async function pgLoadEventLocationsByUris(
   const urisParam = push(sql, wanted)
   const { rows } = await db.query<EventLocations>(
     `select e.did, e.locations from events e
+     where e.uri = any(${urisParam}::text[])
+       and ${horizonClause(sql, cutoffMs)}`,
+    sql.params,
+  )
+  return rows
+}
+
+// The venue page's identity read (the event-implied name, site, and address —
+// see venueEventIdentities): the locations column plus the record's outbound
+// links, which live only in the payload jsonb. A single-DID read, so the
+// per-row payload detoast the pluck costs is bounded by one repo's cap — the
+// label batches above stay on the slim locations read.
+//
+// Guarded the way the artists pluck below is, not just coalesced: coalesce
+// covers a missing key (SQL NULL), while a stored `"uris": null` or non-array
+// — the 'older writers, manual repairs' case normalizeStoredEvent exists for
+// — is a jsonb value coalesce passes through, and downstream iterates this
+// field.
+export async function pgLoadEventIdentityByUris(
+  db: DbConn,
+  uris: string[],
+  cutoffMs: number,
+): Promise<EventIdentityFields[]> {
+  const wanted = [...new Set(uris)].filter((u) => !hasNul(u))
+  if (!wanted.length) return []
+  const sql: SqlParams = { params: [] }
+  const urisParam = push(sql, wanted)
+  const { rows } = await db.query<EventIdentityFields>(
+    `select e.did, e.locations,
+            case when jsonb_typeof(e.payload->'uris') = 'array'
+                 then e.payload->'uris'
+                 else '[]'::jsonb end as uris
+     from events e
      where e.uri = any(${urisParam}::text[])
        and ${horizonClause(sql, cutoffMs)}`,
     sql.params,

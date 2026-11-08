@@ -14,15 +14,18 @@ import {
   loadEventUrisByDids,
   setVenuePresence,
 } from '#/lib/events/store'
+import { fetchVenuePosts } from '#/lib/posts/author-feed'
 import { fetchActorProfile } from './appview'
 import { claimVenue } from './claim'
-import { loadVenueLabel, venueEventNames } from './label'
+import { loadVenueLabel, venueEventIdentities } from './label'
+import type { EventVenueIdentity } from './label'
 import { loadVenueIdentity } from './presence'
 import { presenceFromRecord } from './profile'
 import { PRESENCE_FIELD_MAX, VENUE_NAME_SCAN_CAP } from './types'
 import type {
   VenueClaimResult,
   VenueEventsPayload,
+  VenueNewsPayload,
   VenuePageViewer,
   VenuePresence,
   VenueProfilePayload,
@@ -117,6 +120,8 @@ export const fetchVenueProfile = createServerFn({ method: 'GET' })
       profile: null,
       presence: null,
       eventVenueName: null,
+      eventVenueSite: null,
+      eventVenueAddress: null,
     }
     // A venue page exists only for DIDs that published events we indexed or
     // claimed a presence here — the shared rule in presence.ts. Gating before
@@ -130,9 +135,9 @@ export const fetchVenueProfile = createServerFn({ method: 'GET' })
     const identity = await loadVenueIdentity(data.did)
     const { presence, known } = identity
     if (!known) return unknown
-    const [profile, eventVenueName] = await Promise.all([
+    const [profile, implied] = await Promise.all([
       fetchActorProfile(data.did),
-      eventVenueNameOf(data.did, identity.uris),
+      eventVenueIdentityOf(data.did, identity.uris),
     ])
     // Only once something actually identifies the venue: an appview blip on
     // an unclaimed venue would otherwise pin a page titled by bare DID at the
@@ -143,19 +148,21 @@ export const fetchVenueProfile = createServerFn({ method: 'GET' })
       known: true,
       profile,
       presence,
-      eventVenueName,
+      eventVenueName: implied.name,
+      eventVenueSite: implied.site,
+      eventVenueAddress: implied.address,
     }
   })
 
-// The name a venue's own events imply, from URIs the caller already holds.
-// Shared with submitVenueClaim so the value it hands back after a write is
-// the one this read would have produced.
-async function eventVenueNameOf(
+// The identity a venue's own events imply (name, site, address — VEN-1075),
+// from URIs the caller already holds. Shared with submitVenueClaim so the
+// name it hands back after a write is the one this read would have produced.
+async function eventVenueIdentityOf(
   did: string,
   uris: string[],
-): Promise<string | null> {
-  const names = await venueEventNames(new Map([[did, uris]]))
-  return names.get(did) ?? null
+): Promise<EventVenueIdentity> {
+  const identities = await venueEventIdentities(new Map([[did, uris]]))
+  return identities.get(did) ?? { name: null, site: null, address: null }
 }
 
 // One page of the venue's events, public and session-free like the feed's
@@ -183,6 +190,35 @@ export const fetchVenueEvents = createServerFn({ method: 'GET' })
     // fetchVenueProfile refuses to cache for the same DID.
     if (page.events.length > 0) cachePublicly()
     return page
+  })
+
+// The venue account's own Bluesky posts, for the venue page's News rail
+// (VEN-1075). Public and session-free like the profile and events halves —
+// the feed read is the appview's public author feed, so the answer is the
+// same for every viewer and can share their cache entries.
+export const fetchVenueNews = createServerFn({ method: 'GET' })
+  .validator(toVenueRef)
+  .handler(async ({ data }): Promise<VenueNewsPayload> => {
+    const posts = await cache({
+      type: 'venueNews',
+      params: [data.did],
+      // An empty feed is not worth a cache window: like the events page's
+      // "empty", no posts is a claim about one DID a first post should not
+      // have to out-wait. A failed read (null) never reaches this — the
+      // cache layer already refuses to keep a falsy answer — so the
+      // degraded panel cannot be pinned for the TTL either.
+      keep: (p) => p.length > 0,
+      fetch: () => fetchVenuePosts(data.did),
+    })
+    // Degraded, not "no posts": the rail offers a retry on a feed it could
+    // not read and an empty state on an account that posted nothing.
+    if (posts === null) return { posts: [], degraded: true }
+    // Gated on the same predicate as `keep`, like every sibling above: an
+    // edge window around the empty answer would pin "No posts yet." for
+    // longer than the server window the keep refuses, right across a
+    // venue's first post.
+    if (posts.length > 0) cachePublicly()
+    return { posts, degraded: false }
   })
 
 // The viewer's own half of a venue page. Session-scoped, so it must never
@@ -311,7 +347,7 @@ async function claimedEventName(did: string): Promise<string | null> {
     const byDid = await loadEventUrisByDids([did], {
       perDidLimit: VENUE_NAME_SCAN_CAP,
     })
-    return await eventVenueNameOf(did, byDid.get(did) ?? [])
+    return (await eventVenueIdentityOf(did, byDid.get(did) ?? [])).name
   } catch {
     return null
   }

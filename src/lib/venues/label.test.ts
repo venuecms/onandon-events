@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getDb } from '#/lib/db/client'
 import {
   loadEventUrisByDids,
   setVenuePresence,
   upsertEvents,
 } from '#/lib/events/store'
 import { usePgStore } from '#/test/store-fixture'
-import { loadVenueLabel, loadVenueLabels, venueEventNames } from './label'
+import {
+  loadVenueLabel,
+  loadVenueLabels,
+  venueEventIdentities,
+  venueEventNames,
+} from './label'
 import { VENUE_NAME_SCAN_CAP, VENUE_PROFILE_COLLECTION } from './types'
 import type { ActorProfile } from './types'
 import type { VenueEvent } from '#/lib/events/types'
@@ -306,5 +312,68 @@ describe('venueEventNames', () => {
         [other, null],
       ]),
     )
+  })
+})
+
+describe('venueEventIdentities', () => {
+  // The venue page's whole event-implied identity — name, site, address —
+  // from one store read. Through the real store deliberately: the site is
+  // derived from the record's `uris`, which live only in the payload jsonb,
+  // so this is the test that the field survives the write/read round trip.
+  it('derives name, site, and address a repo agrees on', async () => {
+    const corner = {
+      name: 'larrys corner',
+      street: '35 Grindsgatan',
+      locality: 'Stockholm',
+      postalCode: '118 57',
+      country: 'SE',
+    }
+    await upsertEvents(
+      (['a', 'b'] as const).map((rkey) => ({
+        ...makeEvent('larrys corner'),
+        rkey,
+        uri: `at://${DID}/community.lexicon.calendar.event/${rkey}`,
+        locations: [corner],
+        uris: [
+          { uri: `https://larryscorner.nu/events/${rkey}`, name: 'Event page' },
+          // An outside link narrows nothing as long as the page links agree.
+          ...(rkey === 'b'
+            ? [{ uri: 'https://billetto.se/e/1', name: 'Tickets' }]
+            : []),
+        ],
+      })),
+    )
+    expect(
+      (await venueEventIdentities(await loadEventUrisByDids([DID]))).get(DID),
+    ).toEqual({
+      name: 'larrys corner',
+      site: 'https://larryscorner.nu',
+      address: corner,
+    })
+  })
+
+  it('implies nothing for a repo with no events', async () => {
+    expect(
+      (
+        await venueEventIdentities(new Map([['did:plc:nobody', []]]))
+      ).get('did:plc:nobody'),
+    ).toEqual({ name: null, site: null, address: null })
+  })
+
+  it('tolerates a legacy payload whose uris is not an array', async () => {
+    // The 'older writers, manual repairs' case normalizeStoredEvent exists
+    // for: a stored `"uris": null` is a jsonb value a bare coalesce passes
+    // through, and this derivation iterates the field. The read's
+    // jsonb_typeof guard must fold it to [] — site null, page intact —
+    // rather than let the venue page 500 over one poisoned row.
+    await upsertEvents([makeEvent('OHM')])
+    const db = await getDb()
+    if (!db) throw new Error('store fixture provided no db')
+    await db.query(
+      `update events set payload = jsonb_set(payload, '{uris}', 'null'::jsonb)`,
+    )
+    expect(
+      (await venueEventIdentities(await loadEventUrisByDids([DID]))).get(DID),
+    ).toEqual({ name: 'OHM', site: null, address: null })
   })
 })

@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { LoadedCoverSize } from '#/lib/display'
 import {
   Link,
   createFileRoute,
@@ -18,7 +19,9 @@ import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
-  coverCanCap,
+  coverSizeOnLoad,
+  coverWithLoadedSize,
+  descriptionClip,
   eventCoverCandidates,
   eventStatusNote,
   formatClock,
@@ -106,24 +109,157 @@ function EventDetail() {
   const venue = eventVenueLine(event.venueName, venueLabel)
   const statusNote = eventStatusNote(event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead
-  // blob falls back to an artist image instead of a broken hero.
-  const covers = eventCoverCandidates(event, 'feed_fullsize')
-  // The two pieces of body state, tagged with the event they belong to:
-  // this component instance survives param-only navigations, so event B
-  // must neither start at the index event A's dead blob pushed it to nor
-  // open already expanded because A's description was. Both decide layout
-  // — the candidate decides whether there is a cover to cap against at all
-  // (VEN-1037), and expanding takes the cap off — so they are one update.
-  const [body, setBody] = useState({
+  // blob falls back to an artist image instead of a broken hero. Memoized
+  // for its identity rather than for its cost — the hero's measurement
+  // reads the chain, so a fresh array every render would re-run that
+  // effect every render (VEN-1065).
+  const covers = useMemo(
+    () => eventCoverCandidates(event, 'feed_fullsize'),
+    [event],
+  )
+  // The body's state, tagged with the event it belongs to: this component
+  // instance survives param-only navigations, so event B must neither start
+  // at the index event A's dead blob pushed it to nor open already expanded
+  // because A's description was. Every field decides layout — the candidate
+  // and its size decide which cap the description gets (VEN-1037,
+  // VEN-1046, VEN-1065), and expanding takes it off — so they are one
+  // update.
+  const [body, setBody] = useState<{
+    uri: string
+    coverIndex: number
+    coverSize: LoadedCoverSize | null
+    expanded: boolean
+    fits: boolean
+  }>({
     uri: event.uri,
     coverIndex: 0,
+    coverSize: null,
     expanded: false,
     fits: false,
   })
   if (body.uri !== event.uri) {
-    setBody({ uri: event.uri, coverIndex: 0, expanded: false, fits: false })
+    setBody({
+      uri: event.uri,
+      coverIndex: 0,
+      coverSize: null,
+      expanded: false,
+      fits: false,
+    })
   }
-  const cover = covers.at(body.coverIndex)
+  // The candidate plus whatever its own load taught us about a size it
+  // never declared, which is how an artist-image fallback comes to carry
+  // the row cap at all (VEN-1065). One object for the element and for the
+  // cap, so the two cannot disagree about which image is on screen.
+  const cover = coverWithLoadedSize(
+    covers.at(body.coverIndex),
+    body.coverIndex,
+    body.coverSize,
+  )
+  const coverEl = useRef<HTMLImageElement | null>(null)
+  // Step past a candidate that cannot be drawn, so a dead blob falls back
+  // to an artist image rather than leaving a broken hero. Guarded on the
+  // index it was decided about, because two callers can report the same
+  // failure — React's onError and the mount check below — and an ungarded
+  // increment would let them skip the candidate behind it.
+  const stepDownCover = useCallback((index: number) => {
+    setBody((b) =>
+      b.coverIndex === index
+        ? // `fits` goes with it: that verdict was measured against the
+          // cover this one is replacing, and the next candidate is a
+          // different height (or no cover at all). `coverSize` needs no
+          // clearing — it carries the index it was read off, so it stops
+          // applying the moment that index moves.
+          { ...b, coverIndex: index + 1, fits: false }
+        : b,
+    )
+  }, [])
+  // The one measurement path, taken from the element itself: what a cover
+  // that declared no dimensions turns out to be, which is what promotes the
+  // description's fixed cap to the row cap (VEN-1065). coverSizeOnLoad
+  // answers null for every load there is nothing to record about, so both
+  // callers can fire for one load without a second render.
+  //
+  // `fits` is deliberately left alone, unlike on a step down the chain. A
+  // verdict taken against the fixed cap does not carry over to the row one
+  // — the row can be the shorter of the two at a narrow window — so there
+  // is an argument for releasing it, and it costs more than it buys: prose
+  // that fits *both* caps would reshape the whole body into its split form,
+  // re-measure, find it still fits and reshape back, which is two layout
+  // jumps and a fade flash at LCP for a description nothing cuts. That is
+  // the common case on a cover-less event, where most descriptions are
+  // short. The case it would buy is the narrow band that fits 32rem but
+  // overruns the row, which ends as a few lines of prose past the image's
+  // bottom edge — static, mild, and exactly how the page read before
+  // VEN-1046. Neither is VEN-1065's complaint: a 5,000-character programme
+  // never measures out as fitting, so the promotion reaches it either way.
+  const measureCover = useCallback(
+    (image: HTMLImageElement, index: number) => {
+      setBody((b) => {
+        // The index the load was answering, not whichever one the state has
+        // reached since — `stepDownCover` guards the same way. This
+        // component instance survives param-only navigations and keeps the
+        // one <img>, so without the guard a load queued for event A could
+        // record A's pixels against B's first candidate.
+        if (b.coverIndex !== index) return b
+        const size = coverSizeOnLoad({
+          cover: covers.at(index),
+          index,
+          image,
+          loaded: b.coverSize,
+        })
+        return size ? { ...b, coverSize: size } : b
+      })
+    },
+    [covers],
+  )
+  // What a settled hero means for the chain, asked in one place so that a
+  // load reaching the element before React was listening and one reaching
+  // it after cannot be read two different ways.
+  const onCoverSettled = useCallback(
+    (image: HTMLImageElement, index: number) => {
+      // Settled for the image it is showing *now*. `complete` goes false
+      // the moment `src` changes, so this is what stops a load event queued
+      // against the previous candidate — or the previous event's hero, on a
+      // param-only navigation that reuses this element — from being read as
+      // a verdict about the current one.
+      if (!image.complete) return
+      // No pixels is no hero, and the chain steps past it exactly as it
+      // does on an error. Usually that is a request that failed: the
+      // element reached a settled state with no image in it, and `w-full`
+      // over that paints a strip of nothing.
+      //
+      // Not only that, though, and the difference is not worth a branch. A
+      // vector with no intrinsic size — percentage dimensions and no
+      // viewBox — is spec'd to report 0 here, where Blink instead reports
+      // the 300×150 default sizing, so UAs disagree about whether such an
+      // artist image is a measurement or a blank. Both answers are fine
+      // because neither is a cover: the 0 steps on to the next artist photo
+      // and the 300×150 caps the description to a default box nothing chose.
+      // What matters is that one rule produces whichever, rather than the
+      // page behaving differently by which side of hydration the load fell.
+      //
+      // coverSizeOnLoad reads the same 0 as "no measurement to record",
+      // which is this judgement from the other side: no size here to cap to.
+      if (!image.naturalWidth || !image.naturalHeight) {
+        stepDownCover(index)
+        return
+      }
+      measureCover(image, index)
+    },
+    [measureCover, stepDownCover],
+  )
+  // And what it did before React was listening. An eager, high priority
+  // image in the server's own markup routinely settles before hydration on
+  // a fast connection, and the event it fired went into a document with no
+  // handler on it — React replays no such thing, for either outcome, so
+  // without this a hero that won that race is never read at all: its size
+  // never promotes the cap, and its failure never steps down the chain.
+  // Asked again whenever the chain moves to a candidate the browser may
+  // already hold in cache.
+  useEffect(() => {
+    const image = coverEl.current
+    if (image?.complete) onCoverSettled(image, body.coverIndex)
+  }, [onCoverSettled, body.coverIndex])
   // One traversal of the fold for the facts row. The locator maps that used
   // to share it are gone: the frame draws no map on this page, just the
   // [ map ] link out of it (VEN-1044).
@@ -165,27 +301,40 @@ function EventDetail() {
   // for a description that renders nothing is an empty grid track with the
   // body's row gap above it.
   const description = event.description?.trim() ? event.description : null
-  // Whether the description is being capped to the cover right now — the
-  // one thing the body's layout turns on, so it is decided here and not
-  // inside the component that draws the prose. Prose to cap as well as a
-  // cover to cap it to: splitting the rows for a description that isn't
-  // there would leave the narrow column's first row empty and start the
-  // lineup at the cover's bottom edge.
+  // Which cap is holding the description back right now — decided here and
+  // not inside the component that draws the prose, because the body's
+  // layout turns on the answer too. Prose to cap as well as a cover to cap
+  // it to: splitting the rows for a description that isn't there would
+  // leave the narrow column's first row empty and start the lineup at the
+  // cover's bottom edge.
   //
   // And a cap that is actually holding something back. A portrait poster
   // makes that first row most of a screen tall, so a description short
   // enough to fit inside it would leave the lineup stranded at the image's
   // bottom edge under a column of nothing — for a clip hiding not one
-  // word. `fits` is one-way per event (EventDescription only measures
-  // while the clip is on, so the answer cannot flap), which also means a
-  // description found to fit stays uncapped if the window is later
+  // word. No measurement can set `fits` back (EventDescription only
+  // measures while the clip is on, so the answer cannot flap), which also
+  // means a description found to fit stays uncapped if the window is later
   // narrowed: it runs its full height there instead, which is what it was
   // already doing.
-  const capped =
-    description !== null && coverCanCap(cover) && !body.expanded && !body.fits
+  //
+  // One thing releases it, and it is not a measurement: a step down the
+  // candidate chain, which invalidates the verdict rather than
+  // contradicting it — it was taken against a cover this page no longer
+  // shows. A promotion to the row cap deliberately does not; see
+  // measureCover.
+  const clip = descriptionClip({
+    hasDescription: description !== null,
+    cover,
+    expanded: body.expanded,
+    fits: body.fits,
+  })
   const hasFacts = Boolean(lines.length || startClock || endTime)
   // Which of the body's two shapes to lay out in — see eventDetailCells.
-  const cells = eventDetailCells(capped)
+  // The row cap alone, not any cap: it is the one that takes the prose out
+  // of flow, so it is the one the rest of the body has to make room for
+  // (VEN-1065). The fixed cap keeps its own height and the plain shape.
+  const cells = eventDetailCells(clip === 'cover')
   // Stable, so it is not a fresh dependency on every render of this route —
   // the effect that calls it re-runs on identity.
   const onMeasured = useCallback((overflowing: boolean) => {
@@ -288,9 +437,9 @@ function EventDetail() {
         </div>
       </header>
 
-      {/* The frame's two-column body. While the description is capped the
-          cover and the prose share the grid's first row — which is what
-          caps one to the other, with nothing measured (see
+      {/* The frame's two-column body. While the description is capped to
+          the cover, the cover and the prose share the grid's first row —
+          which is what caps one to the other, with nothing measured (see
           EVENT_DETAIL_COLUMNS and EventDescription) — and the facts drop to
           the second; with the cap off the cover and the facts stack in one
           cell again. eventDetailCells decides which, so the DOM below can
@@ -325,16 +474,9 @@ function EventDetail() {
               // The hero is the page's LCP element — load it eagerly.
               fetchPriority="high"
               decoding="async"
-              onError={() =>
-                // `fits` goes with it: that verdict was measured against the
-                // cover this one is replacing, and the next candidate is a
-                // different height (or no cover at all).
-                setBody((b) => ({
-                  ...b,
-                  coverIndex: b.coverIndex + 1,
-                  fits: false,
-                }))
-              }
+              ref={coverEl}
+              onLoad={(e) => onCoverSettled(e.currentTarget, body.coverIndex)}
+              onError={() => stepDownCover(body.coverIndex)}
               className={cn('w-full rounded-none object-cover', cells.cover)}
             />
           ) : null}
@@ -410,16 +552,18 @@ function EventDetail() {
             bottom edge that expands it (VEN-1037, VEN-1046). The cell and
             the component share that mechanism between them — the cell
             stretches to the row the cover sizes, the prose inside it is
-            what gets clipped; see EVENT_DETAIL_PROSE_CELL. The expanded
-            state is the route's (see `body` above), because taking the cap
-            off relays the whole body out. */}
+            what gets clipped; see EVENT_DETAIL_PROSE_CELL. Where the cover
+            cannot carry that (VEN-1065) the component caps to a fixed
+            height instead and this cell is a plain stacked one. The
+            expanded state is the route's (see `body` above), because taking
+            the cap off relays the whole body out. */}
           {description !== null ? (
             <div className={cells.prose}>
               <EventDescription
                 key={event.uri}
                 source={description}
                 facets={event.descriptionFacets}
-                clipped={capped}
+                clip={clip}
                 onExpand={() => setBody((b) => ({ ...b, expanded: true }))}
                 onMeasured={onMeasured}
               />

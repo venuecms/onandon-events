@@ -7,6 +7,8 @@ import {
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
   MAP_FRAME,
+  VENUE_COLUMNS,
+  VENUE_FEED_GRID,
 } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { ReactNode } from 'react'
@@ -328,18 +330,31 @@ export function EventDetailSkeleton() {
   )
 }
 
-// A venue page: the profile header over its first page of events.
+// A venue page: the profile header over its two tracks — the first page of
+// events (Section, so the day heading doesn't appear from nowhere on the
+// swap) and the News rail beside them (VEN-1075). The avatar bar is the
+// page's own size-20 circle. The rail's stand-in is a heading over one
+// text line, because that *is* the rail's first real paint — the news read
+// is primed but not awaited, so the page lands as "Loading news…" and the
+// post cards grow in after; card-shaped bars here would collapse on the
+// swap and grow back, two jumps where the track promises none.
 export function VenueSkeleton() {
   return (
     <Placeholder label="venue" className="flex flex-col gap-8">
       <div className="flex items-center gap-4">
-        <Bar className="size-16 rounded-full" />
+        <Bar className="size-20 rounded-full" />
         <div className="flex flex-col gap-2">
           <Bar className="h-7 w-48" />
           <Bar className="h-4 w-32" />
         </div>
       </div>
-      <Cards count={8} />
+      <div className={VENUE_COLUMNS}>
+        <Section count={6} gridClassName={VENUE_FEED_GRID} />
+        <div className="flex flex-col gap-4">
+          <Bar className="h-7 w-24" />
+          <Bar className="h-4 w-32" />
+        </div>
+      </div>
     </Placeholder>
   )
 }

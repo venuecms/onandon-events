@@ -530,14 +530,62 @@ const FLATTEST_CAPPING_COVER = 1 / 6
  *
  * Both kinds in eventCoverCandidates can be that cover: the record's own
  * image carries dimensions only when it declared an aspectRatio (toImage),
- * and the artist-image fallbacks behind it never do. Uncapped, the prose
- * runs the full height it needs — this page's behaviour before VEN-1037,
- * not a broken one, which is why a cover this refuses costs the reader
- * nothing.
+ * and the artist-image fallbacks behind it never do. A refusal here is no
+ * longer the end of the cap, though — it falls through to the fixed one
+ * (see descriptionClip), which is what VEN-1065 was: an event with no
+ * record image at all, whose hero is an artist-image fallback, ran its
+ * 5,000-character programme down the page with no Read more at all.
  */
 export function coverCanCap(cover: EventCover | undefined): boolean {
   if (!cover?.width || !cover.height) return false
   return cover.height / cover.width >= FLATTEST_CAPPING_COVER
+}
+
+/**
+ * Which cap, if any, is holding the event description back right now
+ * (VEN-1065).
+ *
+ *  - `'cover'` — the row-height cap of VEN-1046: the description stops on
+ *    the cover's bottom edge. The better of the two whenever it is
+ *    available, because the cut lands on a line the design already draws.
+ *  - `'height'` — a fixed height instead, for prose with no cover to take
+ *    one from. Everything a reader sees is the same: the same fade over the
+ *    foot of the passage, the same Read more under it.
+ *  - `'none'` — no clip at all.
+ *
+ * The fallback exists because the alternative turned out not to be free.
+ * VEN-1046 reasoned that a cover `coverCanCap` refuses "costs the reader
+ * nothing", the prose simply running its full height as it had before
+ * VEN-1037. For the Fylkingen festival listing that was a wall of text past
+ * the foot of the image and on down the page — so "no cover to measure"
+ * now picks a cap rather than abandoning one.
+ *
+ * Three ways in, and the fixed cap covers all of them: an event with no
+ * record image (its hero is an artist-image fallback, which never carries
+ * dimensions), a record image that declared no aspectRatio, and a cover
+ * flatter than FLATTEST_CAPPING_COVER — where the row cap would have been
+ * a four-line strip and is now a sensible height instead.
+ *
+ * `fits` and `expanded` are the two ways out, and they are the route's
+ * state rather than this function's: a clip measured to hide nothing should
+ * not be shaping the body (see `fits` there), and a reader who pressed Read
+ * more has said so.
+ */
+export type DescriptionClip = 'none' | 'cover' | 'height'
+
+export function descriptionClip({
+  hasDescription,
+  cover,
+  expanded,
+  fits,
+}: {
+  hasDescription: boolean
+  cover: EventCover | undefined
+  expanded: boolean
+  fits: boolean
+}): DescriptionClip {
+  if (!hasDescription || expanded || fits) return 'none'
+  return coverCanCap(cover) ? 'cover' : 'height'
 }
 
 /**

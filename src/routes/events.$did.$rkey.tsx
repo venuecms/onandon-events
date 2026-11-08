@@ -18,7 +18,7 @@ import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
-  coverCanCap,
+  descriptionClip,
   eventCoverCandidates,
   eventStatusNote,
   formatClock,
@@ -112,8 +112,8 @@ function EventDetail() {
   // this component instance survives param-only navigations, so event B
   // must neither start at the index event A's dead blob pushed it to nor
   // open already expanded because A's description was. Both decide layout
-  // — the candidate decides whether there is a cover to cap against at all
-  // (VEN-1037), and expanding takes the cap off — so they are one update.
+  // — the candidate decides which cap the description gets (VEN-1037,
+  // VEN-1065), and expanding takes it off — so they are one update.
   const [body, setBody] = useState({
     uri: event.uri,
     coverIndex: 0,
@@ -165,12 +165,12 @@ function EventDetail() {
   // for a description that renders nothing is an empty grid track with the
   // body's row gap above it.
   const description = event.description?.trim() ? event.description : null
-  // Whether the description is being capped to the cover right now — the
-  // one thing the body's layout turns on, so it is decided here and not
-  // inside the component that draws the prose. Prose to cap as well as a
-  // cover to cap it to: splitting the rows for a description that isn't
-  // there would leave the narrow column's first row empty and start the
-  // lineup at the cover's bottom edge.
+  // Which cap is holding the description back right now — decided here and
+  // not inside the component that draws the prose, because the body's
+  // layout turns on the answer too. Prose to cap as well as a cover to cap
+  // it to: splitting the rows for a description that isn't there would
+  // leave the narrow column's first row empty and start the lineup at the
+  // cover's bottom edge.
   //
   // And a cap that is actually holding something back. A portrait poster
   // makes that first row most of a screen tall, so a description short
@@ -181,11 +181,18 @@ function EventDetail() {
   // description found to fit stays uncapped if the window is later
   // narrowed: it runs its full height there instead, which is what it was
   // already doing.
-  const capped =
-    description !== null && coverCanCap(cover) && !body.expanded && !body.fits
+  const clip = descriptionClip({
+    hasDescription: description !== null,
+    cover,
+    expanded: body.expanded,
+    fits: body.fits,
+  })
   const hasFacts = Boolean(lines.length || startClock || endTime)
   // Which of the body's two shapes to lay out in — see eventDetailCells.
-  const cells = eventDetailCells(capped)
+  // The row cap alone, not any cap: it is the one that takes the prose out
+  // of flow, so it is the one the rest of the body has to make room for
+  // (VEN-1065). The fixed cap keeps its own height and the plain shape.
+  const cells = eventDetailCells(clip === 'cover')
   // Stable, so it is not a fresh dependency on every render of this route —
   // the effect that calls it re-runs on identity.
   const onMeasured = useCallback((overflowing: boolean) => {
@@ -288,9 +295,9 @@ function EventDetail() {
         </div>
       </header>
 
-      {/* The frame's two-column body. While the description is capped the
-          cover and the prose share the grid's first row — which is what
-          caps one to the other, with nothing measured (see
+      {/* The frame's two-column body. While the description is capped to
+          the cover, the cover and the prose share the grid's first row —
+          which is what caps one to the other, with nothing measured (see
           EVENT_DETAIL_COLUMNS and EventDescription) — and the facts drop to
           the second; with the cap off the cover and the facts stack in one
           cell again. eventDetailCells decides which, so the DOM below can
@@ -410,16 +417,18 @@ function EventDetail() {
             bottom edge that expands it (VEN-1037, VEN-1046). The cell and
             the component share that mechanism between them — the cell
             stretches to the row the cover sizes, the prose inside it is
-            what gets clipped; see EVENT_DETAIL_PROSE_CELL. The expanded
-            state is the route's (see `body` above), because taking the cap
-            off relays the whole body out. */}
+            what gets clipped; see EVENT_DETAIL_PROSE_CELL. Where the cover
+            cannot carry that (VEN-1065) the component caps to a fixed
+            height instead and this cell is a plain stacked one. The
+            expanded state is the route's (see `body` above), because taking
+            the cap off relays the whole body out. */}
           {description !== null ? (
             <div className={cells.prose}>
               <EventDescription
                 key={event.uri}
                 source={description}
                 facets={event.descriptionFacets}
-                clipped={capped}
+                clip={clip}
                 onExpand={() => setBody((b) => ({ ...b, expanded: true }))}
                 onMeasured={onMeasured}
               />

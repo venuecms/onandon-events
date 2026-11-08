@@ -41,7 +41,7 @@ describe('EventDescription', () => {
     const html = renderToStaticMarkup(
       <EventDescription
         source="Some prose."
-        clipped={true}
+        clip="cover"
         onExpand={() => {}}
         onMeasured={() => {}}
       />,
@@ -54,7 +54,7 @@ describe('EventDescription', () => {
       renderToStaticMarkup(
         <EventDescription
           source="Some prose."
-          clipped={false}
+          clip="none"
           onExpand={() => {}}
           onMeasured={() => {}}
         />,
@@ -66,7 +66,7 @@ describe('EventDescription', () => {
     const html = renderToStaticMarkup(
       <EventDescription
         source="Some prose."
-        clipped={true}
+        clip="cover"
         onExpand={() => {}}
         onMeasured={() => {}}
       />,
@@ -95,7 +95,7 @@ describe('EventDescription', () => {
     const html = renderToStaticMarkup(
       <EventDescription
         source="Some prose."
-        clipped={true}
+        clip="cover"
         onExpand={() => {}}
         onMeasured={() => {}}
       />,
@@ -104,13 +104,41 @@ describe('EventDescription', () => {
     expect(html).not.toContain('style=')
   })
 
-  it('runs free with nothing to cap against', () => {
-    // No cover at all, or one that declares no dimensions and so reserves
-    // no row height — capping to either would clip the prose to nothing.
+  it('caps to a fixed height where no cover can carry the row cap', () => {
+    // VEN-1065: an event with no image on its record falls back to an
+    // artist photo for its hero, which declares no dimensions and so
+    // reserves no row height. That used to mean no clip at all over a
+    // 5,000-character programme; it now gets a height of its own.
     const html = renderToStaticMarkup(
       <EventDescription
         source="Some prose."
-        clipped={false}
+        clip="height"
+        onExpand={() => {}}
+        onMeasured={() => {}}
+      />,
+    )
+    expect(html).toContain('lg:max-h-[32rem]')
+    expect(html).toContain('lg:overflow-hidden')
+    // The same cue as the row cap's, so the two caps read identically —
+    // there is one truncated description on this page, not two kinds.
+    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
+    // And in flow, unlike the row cap: its height is its own, so nothing
+    // has to be taken out of flow to stop it growing a row, and the lineup
+    // stays directly under it in the same stacked cell.
+    expect(html).not.toContain('lg:absolute')
+    expect(html).not.toContain('lg:inset-0')
+    // Still only from lg up, so a phone keeps the one flow it had.
+    expect(html).not.toMatch(/class="[^"]*(?<![:\w-])max-h-/)
+    expect(html).not.toMatch(/class="[^"]*(?<![:\w-])overflow-hidden/)
+  })
+
+  it('runs free with nothing left to cap', () => {
+    // Expanded, or measured to hide nothing — the two ways out of either
+    // cap (descriptionClip).
+    const html = renderToStaticMarkup(
+      <EventDescription
+        source="Some prose."
+        clip="none"
         onExpand={() => {}}
         onMeasured={() => {}}
       />,
@@ -118,17 +146,19 @@ describe('EventDescription', () => {
     expect(html).toContain('Some prose.')
     expect(html).not.toContain('lg:absolute')
     expect(html).not.toContain('lg:overflow-hidden')
+    expect(html).not.toContain('max-h-')
   })
 
   it('offers no Read more until something has measured an overflow', () => {
     // The button is the one part that waits for the client: a server render
     // cannot know whether the clip hides anything, and a Read more that
-    // expands nothing is worse than none.
-    for (const capped of [true, false]) {
+    // expands nothing is worse than none. True of both caps — neither can
+    // be measured server-side.
+    for (const clip of ['cover', 'height', 'none'] as const) {
       const html = renderToStaticMarkup(
         <EventDescription
           source="Some prose."
-          clipped={capped}
+          clip={clip}
           onExpand={() => {}}
           onMeasured={() => {}}
         />,
@@ -160,7 +190,7 @@ describe('EventDescription', () => {
     const html = renderToStaticMarkup(
       <EventDescription
         source={'   \n  '}
-        clipped={true}
+        clip="cover"
         onExpand={() => {}}
         onMeasured={() => {}}
       />,

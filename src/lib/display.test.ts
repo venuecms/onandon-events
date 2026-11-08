@@ -7,6 +7,7 @@ import {
   clipVerdictIsFinal,
   coverCanCap,
   dayKey,
+  descriptionClip,
   eventCoverCandidates,
   eventImageUrl,
   eventStatusNote,
@@ -757,6 +758,84 @@ describe('coverCanCap', () => {
     // artist art, and `covers.at(i)` runs off the end once every candidate
     // has failed to load.
     expect(coverCanCap(undefined)).toBe(false)
+  })
+})
+
+describe('descriptionClip', () => {
+  // Which cap holds the description back (VEN-1065). coverCanCap above
+  // decides only whether the *row-height* one is available; what this adds
+  // is that its refusal falls through to a fixed cap rather than to no cap
+  // at all.
+  const url = 'https://cdn.example/cover.jpg'
+  const measured = { url, alt: '', width: 1200, height: 800 }
+  const base = { hasDescription: true, expanded: false, fits: false }
+
+  it('caps to the cover whenever the cover can carry it', () => {
+    // The better of the two: the cut lands on the image's bottom edge,
+    // which is an edge the design already draws.
+    expect(descriptionClip({ ...base, cover: measured })).toBe('cover')
+  })
+
+  it('caps to a fixed height when the cover declares no dimensions', () => {
+    // VEN-1065 itself: the Fylkingen festival listing carries no image on
+    // its record, so its hero is an artist-image fallback out of the extras
+    // sidecar and eventCoverCandidates attaches no dimensions to those.
+    // That used to mean no clip and no Read more over 5,000 characters of
+    // programme.
+    expect(descriptionClip({ ...base, cover: { url, alt: '' } })).toBe('height')
+  })
+
+  it('caps to a fixed height with no cover at all', () => {
+    // Nothing to measure rather than something unmeasurable, but the
+    // reader's problem is the same one — so it gets the same answer instead
+    // of a third branch.
+    expect(descriptionClip({ ...base, cover: undefined })).toBe('height')
+  })
+
+  it('caps a letterbox to a height rather than to a four-line strip', () => {
+    // coverCanCap refuses anything flatter than 6:1 because the row cap
+    // there is barely a line (FLATTEST_CAPPING_COVER). The refusal used to
+    // leave the prose uncapped; it now gets the fixed cap, which is the
+    // reason that floor can stay as conservative as it is.
+    expect(
+      descriptionClip({
+        ...base,
+        cover: { url, alt: '', width: 2000, height: 10 },
+      }),
+    ).toBe('height')
+  })
+
+  it('lifts every cap once the reader has expanded', () => {
+    expect(descriptionClip({ ...base, cover: measured, expanded: true })).toBe(
+      'none',
+    )
+    expect(descriptionClip({ ...base, cover: undefined, expanded: true })).toBe(
+      'none',
+    )
+  })
+
+  it('lifts every cap once a measurement says the prose fits', () => {
+    // `fits` is one-way per event, so this is final: holding the body in
+    // its split shape for a clip that hides not one word strands the lineup
+    // at the image's bottom edge under a column of nothing.
+    expect(descriptionClip({ ...base, cover: measured, fits: true })).toBe(
+      'none',
+    )
+    expect(descriptionClip({ ...base, cover: undefined, fits: true })).toBe(
+      'none',
+    )
+  })
+
+  it('caps nothing when there is no description to cap', () => {
+    // Markdown draws no container for whitespace-only prose, so splitting
+    // the body's rows for one would leave the narrow column's first row
+    // empty and start the lineup at the cover's bottom edge.
+    expect(
+      descriptionClip({ ...base, hasDescription: false, cover: measured }),
+    ).toBe('none')
+    expect(
+      descriptionClip({ ...base, hasDescription: false, cover: undefined }),
+    ).toBe('none')
   })
 })
 

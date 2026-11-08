@@ -7,6 +7,7 @@ import {
   recoverClippedScroll,
 } from '#/lib/display'
 import { cn } from '#/lib/utils'
+import type { DescriptionClip } from '#/lib/display'
 import type { MdLinkFacet } from '#/lib/markdown'
 
 // The event page's description, capped to the cover beside it (VEN-1037):
@@ -25,29 +26,38 @@ import type { MdLinkFacet } from '#/lib/markdown'
 // hydration), and every resize re-derived it from a line-height read back
 // out of the stylesheet.
 //
+// Or, with no cover to take a height from, to a fixed one (VEN-1065). The
+// row cap is the better of the two and stays the default — it cuts the
+// prose on an edge the design already draws — but an event whose record
+// carries no image falls back to an artist photo for its hero, and those
+// never declare dimensions, so there is no row height to cap to (see
+// descriptionClip). What a reader sees is the same either way: the same
+// fade over the foot of the passage, the same Read more under it.
+//
 // Only from lg up, where the grid really has two columns: in the stacked
 // mobile flow the cover is above the prose, and capping to its height there
 // would cut the text to whatever the photo's aspect ratio happens to be —
-// three lines under a panorama, twenty under a portrait. Every class below
-// is `lg:`-prefixed, so the stacked flow opts out of the lot without a
-// media query to keep in step with the breakpoint.
+// three lines under a panorama, twenty under a portrait. The fixed cap
+// keeps that breakpoint rather than claiming the phone too, so there is one
+// width at which a description is capped and not two rules about it. Every
+// class below is `lg:`-prefixed, so the stacked flow opts out of the lot
+// without a media query to keep in step with the breakpoint.
 export function EventDescription({
   source,
   facets,
-  clipped,
+  clip,
   onExpand,
   onMeasured,
 }: {
   source: string
   facets?: Array<MdLinkFacet>
-  // Whether the cap is on right now — knowable during server render, which
-  // is why it costs no client measurement at all. The route owns it rather
-  // than this component, because the rest of the body is laid out around
-  // the same answer: the facts sit under the cover or beside the prose
-  // depending on it (eventDetailCells), and it folds together "is there a
-  // cover that reserves its height" (coverCanCap) with "has the reader
-  // pressed Read more".
-  clipped: boolean
+  // Which cap is on right now — knowable during server render, which is why
+  // it costs no client measurement at all. The route owns it rather than
+  // this component, because the rest of the body is laid out around the
+  // same answer: the facts sit under the cover or beside the prose
+  // depending on it (eventDetailCells), and it folds together which cap the
+  // cover can carry with whether the reader has pressed Read more.
+  clip: DescriptionClip
   onExpand: () => void
   // What the clip turned out to be hiding, reported the moment it is
   // known. The route needs it as much as this component does: a cap that
@@ -60,6 +70,7 @@ export function EventDescription({
   // fade below turns on.
   const [overflowing, setOverflowing] = useState<boolean | null>(null)
   const proseRef = useRef<HTMLDivElement | null>(null)
+  const clipped = clip !== 'none'
 
   // Whether the clip actually hides anything, which is all that decides
   // whether there is a "Read more" to offer. The one thing still read from
@@ -68,13 +79,18 @@ export function EventDescription({
   //
   // Two elements observed and a font promise awaited, because the answer
   // moves for unrelated reasons. The box itself changes with the column's
-  // width and with the cover's height sizing the row. Its content changes
-  // height without the box moving at all, because the prose is pinned by the
-  // absolute parent. And the webfont swapping in under `font-display: swap`
-  // reflows that content inside a box of exactly the same size, which a
-  // resize observer on either element can miss entirely — so that one is
-  // waited on by name, and until it lands no measurement may switch the cap
-  // off (clipVerdictIsFinal).
+  // width and, under the row cap, with the cover's height sizing the row.
+  // Its content changes height without the box moving at all, because the
+  // prose is pinned by the absolute parent. And the webfont swapping in
+  // under `font-display: swap` reflows that content inside a box of exactly
+  // the same size, which a resize observer on either element can miss
+  // entirely — so that one is waited on by name, and until it lands no
+  // measurement may switch the cap off (clipVerdictIsFinal).
+  //
+  // Keyed on `clip` and not merely on whether there is one, because the two
+  // caps are different heights: a measured cover that fails to load steps
+  // down to an artist image, which takes the row cap away and puts the
+  // fixed one in its place without ever passing through "uncapped".
   useEffect(() => {
     const prose = proseRef.current
     if (!clipped || !prose) {
@@ -119,7 +135,7 @@ export function EventDescription({
       live = false
       observer.disconnect()
     }
-  }, [clipped, onMeasured])
+  }, [clip, clipped, onMeasured])
 
   // Anything that scrolls the clipped box away from its own top — tabbing to
   // a markdown link below the cut, find-in-page landing on hidden text — is
@@ -144,7 +160,16 @@ export function EventDescription({
 
   return (
     <div
-      className={cn('flex flex-col gap-2', clipped && 'lg:absolute lg:inset-0')}
+      className={cn(
+        'flex flex-col gap-2',
+        // Out of flow only under the row cap, where the point is that the
+        // prose must not grow the row the cover sized. The fixed cap needs
+        // none of that: its height is its own, so it can stay in the
+        // column's flow with the lineup under it, and the body keeps its
+        // plain two-column shape (eventDetailCells is passed the row cap
+        // alone for the same reason).
+        clip === 'cover' && 'lg:absolute lg:inset-0',
+      )}
     >
       <div
         ref={proseRef}
@@ -154,7 +179,21 @@ export function EventDescription({
           // a long description is the whole of it — without this the box
           // would overrun the cover instead of taking what is left of it.
           //
-          clipped && 'lg:min-h-0 lg:flex-1 lg:overflow-hidden',
+          clip === 'cover' && 'lg:min-h-0 lg:flex-1 lg:overflow-hidden',
+          // The fixed cap, for prose with no cover to take a height from
+          // (VEN-1065). A max-height and not a `-webkit-line-clamp`: the
+          // cut is the same kind of cut as the row cap's, so it carries the
+          // same fade below and there is no second truncation mechanism on
+          // the page — which is what put the clamp's hardcoded 18 lines
+          // here in the first place.
+          //
+          // 32rem is about nineteen lines at the prose's leading, which
+          // sits inside the range the row cap spans in the same column: a
+          // 3:2 landscape cover caps at roughly twenty-four lines there and
+          // a portrait poster at forty-five. Enough that a short programme
+          // is never cut (those measure out as `fits` and lose the cap
+          // altogether), and little enough that the cut reads as one.
+          clip === 'height' && 'lg:max-h-[32rem] lg:overflow-hidden',
           // The cut is a pixel height now rather than a line count, so it
           // can land mid-line where -webkit-line-clamp's ellipsis used to
           // sit; the fade over the foot of the box is what says "this text
@@ -168,11 +207,11 @@ export function EventDescription({
           // would otherwise have its last line or two faded out with no
           // Read more to bring them back, which is worse than no cue.
           //
-          // A length and not a percentage: this box is as tall as the cover,
-          // so a tenth of it is two lines under a 16:9 photo and five under
-          // a portrait poster — the cue would eat more prose the taller the
-          // image happened to be. 4rem is the last two lines and a half at
-          // the prose's leading, whatever the cover.
+          // A length and not a percentage: under the row cap this box is as
+          // tall as the cover, so a tenth of it is two lines under a 16:9
+          // photo and five under a portrait poster — the cue would eat more
+          // prose the taller the image happened to be. 4rem is the last two
+          // lines and a half at the prose's leading, whatever the cap.
           //
           // Floored by a share of the box all the same, because a length
           // alone runs the other way at the bottom of the range: the

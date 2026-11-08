@@ -197,8 +197,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <Analytics />
         {/* Renders nothing until someone turns it on from the account menu
             (VEN-1067). In the shell for the same reason Analytics is: it
-            holds a canvas of the page and an AudioContext, and a navigation
-            remounting either of those would take the page apart again. */}
+            holds a canvas of the page, and a navigation remounting it would
+            take the page apart again. */}
         <SmashMode />
         <TanStackDevtools
           config={{

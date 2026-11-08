@@ -129,7 +129,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   }, [geoError])
 
   const {
-    data: options = [],
+    data: fetched = [],
     isFetching,
     isError,
   } = useQuery({
@@ -139,6 +139,23 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     placeholderData: keepPreviousData,
     staleTime: PUBLIC_READ_STALE_TIME,
   })
+
+  // The city in force leads the unsearched list when it isn't already in it,
+  // the same way FacetCombobox carries its selection — otherwise a city the
+  // opening list doesn't name (typed, or arrived on a shared link) shows no
+  // tick anywhere, and the control reads as though nothing is picked. Its
+  // coordinates come from the URL, where this control put them, so the
+  // option is a real re-pick rather than a dead label.
+  const options = useMemo(() => {
+    const { city, lat, lng } = search
+    if (q !== '' || !city || lat === undefined || lng === undefined) {
+      return fetched
+    }
+    if (fetched.some((o) => o.value.toLowerCase() === city.toLowerCase())) {
+      return fetched
+    }
+    return [{ value: city, count: 0, lat, lng }, ...fetched]
+  }, [fetched, q, search])
 
   function close() {
     setOpen(false)

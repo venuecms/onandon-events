@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CITIES, defaultCityOptions } from './cities'
+import {
+  DEFAULT_CITIES,
+  cityOptionsForQuery,
+  defaultCityOptions,
+} from './cities'
 import { coordParam, geoFilterPatch, usableCoords } from './filter'
 import {
   locationSelectionOfRegion,
@@ -105,6 +109,81 @@ describe('defaultCityOptions', () => {
     const [first] = defaultCityOptions(1)
     first.value = 'Mutated'
     expect(DEFAULT_CITIES[0].value).toBe('Los Angeles')
+  })
+})
+
+describe('cityOptionsForQuery', () => {
+  const gothenburg = {
+    value: 'Gothenburg',
+    count: 7,
+    lat: 57.7089,
+    lng: 11.9746,
+  }
+  const bergen = { value: 'Bergen', count: 2, lat: 60.3913, lng: 5.3221 }
+
+  it('keeps a curated city the store has never heard of', () => {
+    // The regression this exists for: Copenhagen is offered, the viewer types
+    // towards it, and an empty store used to answer "No matches."
+    expect(cityOptionsForQuery([], 'cop', 20).map((o) => o.value)).toEqual([
+      'Copenhagen',
+    ])
+  })
+
+  it('matches without the diacritic, as the tokenizer folds it', () => {
+    expect(cityOptionsForQuery([], 'malmo', 20).map((o) => o.value)).toEqual([
+      'Malmö',
+    ])
+  })
+
+  it('matches on a later word of a two-word city', () => {
+    expect(cityOptionsForQuery([], 'angeles', 20).map((o) => o.value)).toEqual([
+      'Los Angeles',
+    ])
+  })
+
+  it('offers the store’s own cities under the curated matches', () => {
+    expect(
+      cityOptionsForQuery([gothenburg, bergen], 'g', 20).map((o) => o.value),
+      // 'g' prefixes no curated city, so these are the store's alone.
+    ).toEqual(['Gothenburg', 'Bergen'])
+    expect(
+      cityOptionsForQuery([gothenburg], 'ber', 20).map((o) => o.value),
+    ).toEqual(['Berlin', 'Gothenburg'])
+  })
+
+  it('names a city the store also knows exactly once, on the curated point', () => {
+    const drifted = { value: 'berlin', count: 40, lat: 52.4, lng: 13.6 }
+    const options = cityOptionsForQuery([drifted], 'berlin', 20)
+    expect(options).toHaveLength(1)
+    // The curated spelling and centre win, so narrowing towards a default
+    // city lands on the same point the opening list would have applied.
+    expect(options[0]).toEqual({
+      value: 'Berlin',
+      count: 0,
+      lat: 52.52,
+      lng: 13.405,
+    })
+  })
+
+  it('returns the whole curated list for an empty query, like the opening list', () => {
+    expect(cityOptionsForQuery([], '', 20)).toEqual(defaultCityOptions(20))
+  })
+
+  it('honours the limit across both halves', () => {
+    const options = cityOptionsForQuery([gothenburg, bergen], '', 12)
+    expect(options).toHaveLength(12)
+    expect(options.slice(0, 11)).toEqual(defaultCityOptions(11))
+    expect(options[11].value).toBe('Gothenburg')
+  })
+
+  it('returns nothing for a non-positive limit', () => {
+    expect(cityOptionsForQuery([gothenburg], 'g', 0)).toEqual([])
+  })
+
+  it('leaves the store’s options untouched', () => {
+    const store = [gothenburg]
+    cityOptionsForQuery(store, 'ber', 20)
+    expect(store).toEqual([gothenburg])
   })
 })
 

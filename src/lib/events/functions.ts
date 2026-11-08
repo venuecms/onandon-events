@@ -3,7 +3,7 @@ import { getCookie } from '@tanstack/react-start/server'
 import { cache } from '#/lib/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { cleanParam, numberParam } from '#/lib/search'
-import { defaultCityOptions } from './cities'
+import { cityOptionsForQuery, defaultCityOptions } from './cities'
 import { FACET_KINDS, collectFacetOptions, toEventFilters } from './filter'
 import { ensureFresh } from './jetstream'
 import { LOCATION_COOKIE, parseStoredLocation } from './location-selection'
@@ -157,8 +157,8 @@ export const fetchFacetOptions = createServerFn({ method: 'GET' })
     // The city picker's opening list is curated rather than scanned
     // (VEN-1061): see DEFAULT_CITIES. Nothing here touches the store, so it
     // needs neither the read-through cache nor the scan — and unlike the
-    // derived lists below it is never empty, so it is safely cacheable at
-    // the edge. Typing falls through to the store as before.
+    // derived lists below it is static, so it is safely cacheable at the edge
+    // whatever the store holds.
     if (data.facet === 'city' && data.q === '') {
       cachePublicly()
       return defaultCityOptions(data.limit)
@@ -179,8 +179,16 @@ export const fetchFacetOptions = createServerFn({ method: 'GET' })
     // and this endpoint cannot tell them apart — the type-ahead's candidate
     // set is capped, so an empty result is not evidence the store is empty.
     // Caching it would pin dead filter pickers at the edge, so it stays
-    // dynamic.
+    // dynamic. Gated on the scanned options, not the returned ones: a city
+    // query answered only out of the curated list is exactly that
+    // can't-tell-them-apart case.
     if (options.length > 0) cachePublicly()
+    // A typed city query keeps the curated cities in the running, or the
+    // opening list would vanish on the first keystroke (see
+    // cityOptionsForQuery).
+    if (data.facet === 'city') {
+      return cityOptionsForQuery(options, data.q, data.limit)
+    }
     return options
   })
 

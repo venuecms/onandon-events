@@ -23,11 +23,13 @@ import {
   PopoverTrigger,
 } from '#/components/ui/popover'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
+import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import {
   NEAR_ME_LABEL,
   cityFilterLabel,
   cityFilterRoute,
+  cityKey,
   explicitRadiusKm,
   geoClearPatch,
   geoFilterPatch,
@@ -128,6 +130,11 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     if (geoError) setOpen(true)
   }, [geoError])
 
+  // Only a typed query needs the server. The opening list is DEFAULT_CITIES,
+  // a constant this bundle already holds (VEN-1061), so asking for it would
+  // buy a round-trip on every open and an empty picker reading "Couldn't load
+  // cities" whenever that request fails.
+  const typing = q !== ''
   const {
     data: fetched = [],
     isFetching,
@@ -135,7 +142,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   } = useQuery({
     queryKey: ['facet-options', 'city', q],
     queryFn: () => fetchFacetOptions({ data: { facet: 'city', q } }),
-    enabled: open,
+    enabled: open && typing,
     placeholderData: keepPreviousData,
     staleTime: PUBLIC_READ_STALE_TIME,
   })
@@ -147,15 +154,13 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   // coordinates come from the URL, where this control put them, so the
   // option is a real re-pick rather than a dead label.
   const options = useMemo(() => {
+    if (typing) return fetched
+    const listed = defaultCityOptions(DEFAULT_CITIES.length)
     const { city, lat, lng } = search
-    if (q !== '' || !city || lat === undefined || lng === undefined) {
-      return fetched
-    }
-    if (fetched.some((o) => o.value.toLowerCase() === city.toLowerCase())) {
-      return fetched
-    }
-    return [{ value: city, count: 0, lat, lng }, ...fetched]
-  }, [fetched, q, search])
+    if (!city || lat === undefined || lng === undefined) return listed
+    if (listed.some((o) => cityKey(o.value) === cityKey(city))) return listed
+    return [{ value: city, count: 0, lat, lng }, ...listed]
+  }, [fetched, typing, search])
 
   function close() {
     setOpen(false)
@@ -246,7 +251,11 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                   <span className="flex-1 truncate">{option.value}</span>
                   <CheckIcon
                     className={cn(
-                      search.city?.toLowerCase() === option.value.toLowerCase()
+                      // On cityKey, not a lowercase compare: the stored label
+                      // and the curated one can differ by a diacritic alone
+                      // ("Malmo" vs "Malmö") and are still the same pick.
+                      search.city &&
+                        cityKey(search.city) === cityKey(option.value)
                         ? 'opacity-100'
                         : 'opacity-0',
                     )}

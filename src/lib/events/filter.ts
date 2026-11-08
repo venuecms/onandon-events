@@ -292,6 +292,15 @@ export function cityFilterRoute(
   return pathname === '/' && signedIn ? '/' : '/events'
 }
 
+// The identity of a city name, for deciding whether two options are the same
+// city. Folded through tokenize, because that is what decided they both match
+// the query: lowercasing alone calls "Malmö" and "Malmo" different cities, so
+// a curated city and the store's ASCII spelling of it would both be listed,
+// on two different centres.
+export function cityKey(value: string): string {
+  return tokenize(value).join(' ')
+}
+
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 
 // Cities with coordinates, aggregated across events: an event's locality and

@@ -165,6 +165,22 @@ describe('cityOptionsForQuery', () => {
     })
   })
 
+  it('does not list a city twice over a diacritic', () => {
+    // The store carries localities verbatim, so the ASCII spelling of a
+    // curated city is the common case, not a corner one. Matched on folded
+    // tokens, it has to dedupe on them too — otherwise "malmo" offered
+    // "Malmö" and "Malmo" as two cities on two different centres.
+    const stored = { value: 'Malmo', count: 9, lat: 55.58, lng: 13.05 }
+    const options = cityOptionsForQuery([stored], 'malmo', 20)
+    expect(options).toHaveLength(1)
+    expect(options[0]).toEqual({
+      value: 'Malmö',
+      count: 0,
+      lat: 55.605,
+      lng: 13.0038,
+    })
+  })
+
   it('returns the whole curated list for an empty query, like the opening list', () => {
     expect(cityOptionsForQuery([], '', 20)).toEqual(defaultCityOptions(20))
   })

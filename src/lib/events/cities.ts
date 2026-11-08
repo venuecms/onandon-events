@@ -1,4 +1,4 @@
-import { matchingFacetOptions } from './filter'
+import { cityKey, matchingFacetOptions } from './filter'
 import type { FacetOption } from './filter'
 
 export type DefaultCity = { value: string; lat: number; lng: number }
@@ -10,9 +10,9 @@ export type DefaultCity = { value: string; lat: number; lng: number }
 // picker opened on whichever cities the busiest publishers happened to post in
 // — in practice all US ones, in a product that is not US-focused — and opened
 // on nothing at all from a cold or thin store. So it is curated (VEN-1061).
-// Nothing here narrows what is reachable: the store's cities still come back
-// for a typed query, so a city that is not on this list is only un-defaulted,
-// never unavailable.
+// The store's cities still come back for a typed query, so a city that is not
+// on this list is only un-defaulted, not unavailable — with the one exception
+// cityOptionsForQuery documents, a store city that shares a curated name.
 //
 // Coordinates are city centres at the precision coordParam keeps, which is
 // what the geo filter centres its radius on. They are deliberately fixed
@@ -50,15 +50,24 @@ export function defaultCityOptions(limit: number): FacetOption[] {
 }
 
 // The city picker's options for a typed query: the curated cities the query
-// matches, then whatever the store adds under it.
+// matches, then whatever the store adds under them.
 //
 // The curated cities have to survive typing, or the opening list would be a
 // trap — a viewer who sees Copenhagen and types "cop" to narrow to it would
 // get "No matches" for as long as no Copenhagen event is indexed, since the
 // picker asks the server per keystroke and does no filtering of its own
-// (`shouldFilter={false}`). They lead, and win the spelling and coordinates
-// of a city the store also knows, so narrowing towards a default city keeps
-// landing on the entry it was offered as.
+// (`shouldFilter={false}`). So they lead, and a curated name is listed once,
+// on its curated centre, even when the store carries that name too.
+//
+// That last part is a deliberate call, not an oversight: a curated name
+// resolves to the city this list means by it. "Austin" is Austin TX, and a
+// store that only knows an Austin elsewhere no longer reaches it from here.
+// The store cannot express the difference anyway — collectCities keys
+// localities by name and averages their coordinates, so same-named cities
+// were already one option on a meaningless midpoint — and two options reading
+// "London" would be indistinguishable in the list (and collide on CityFilter's
+// `key={option.value}`). Disambiguating them needs a region in the label,
+// which the city facet does not carry.
 export function cityOptionsForQuery(
   storeOptions: FacetOption[],
   q: string,
@@ -72,7 +81,7 @@ export function cityOptionsForQuery(
     const city = byValue.get(o.value)
     return city ? [cityOption(city)] : []
   })
-  const listed = new Set(curated.map((o) => o.value.toLowerCase()))
-  const rest = storeOptions.filter((o) => !listed.has(o.value.toLowerCase()))
+  const listed = new Set(curated.map((o) => cityKey(o.value)))
+  const rest = storeOptions.filter((o) => !listed.has(cityKey(o.value)))
   return [...curated, ...rest].slice(0, limit)
 }

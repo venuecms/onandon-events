@@ -5,6 +5,7 @@ import {
   carriesFilterParams,
   cityFilterLabel,
   cityFilterRoute,
+  cityKey,
   collectFacetOptions,
   effectiveRadiusKm,
   explicitRadiusKm,
@@ -467,6 +468,20 @@ describe('toggleTag', () => {
 
   it('leaves nothing selected as absent, so the URL comes clean', () => {
     expect(toggleTag(['dance'], 'dance')).toBeUndefined()
+  })
+})
+
+describe('cityKey', () => {
+  it('calls the same city by one name whatever the spelling', () => {
+    expect(cityKey('Malmö')).toBe(cityKey('Malmo'))
+    expect(cityKey('Malmö')).toBe(cityKey('malmö'))
+    expect(cityKey('New York')).toBe(cityKey('new  york'))
+    expect(cityKey('St. Louis')).toBe(cityKey('St Louis'))
+  })
+
+  it('keeps different cities apart', () => {
+    expect(cityKey('Oslo')).not.toBe(cityKey('Osло'))
+    expect(cityKey('New York')).not.toBe(cityKey('York'))
   })
 })
 

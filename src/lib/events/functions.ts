@@ -3,7 +3,7 @@ import { getCookie } from '@tanstack/react-start/server'
 import { cache } from '#/lib/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { cleanParam, numberParam } from '#/lib/search'
-import { cityOptionsForQuery, defaultCityOptions } from './cities'
+import { cityOptionsForQuery } from './cities'
 import { FACET_KINDS, collectFacetOptions, toEventFilters } from './filter'
 import { ensureFresh } from './jetstream'
 import { LOCATION_COOKIE, parseStoredLocation } from './location-selection'
@@ -154,15 +154,6 @@ function toFacetRequest(data: Record<string, unknown>): FacetRequest {
 export const fetchFacetOptions = createServerFn({ method: 'GET' })
   .validator(toFacetRequest)
   .handler(async ({ data }): Promise<FacetOption[]> => {
-    // The city picker's opening list is curated rather than scanned
-    // (VEN-1061): see DEFAULT_CITIES. Nothing here touches the store, so it
-    // needs neither the read-through cache nor the scan — and unlike the
-    // derived lists below it is static, so it is safely cacheable at the edge
-    // whatever the store holds.
-    if (data.facet === 'city' && data.q === '') {
-      cachePublicly()
-      return defaultCityOptions(data.limit)
-    }
     const options = await cache({
       type: 'facetOptions',
       params: [data.facet, data.q, data.limit],
@@ -183,9 +174,11 @@ export const fetchFacetOptions = createServerFn({ method: 'GET' })
     // query answered only out of the curated list is exactly that
     // can't-tell-them-apart case.
     if (options.length > 0) cachePublicly()
-    // A typed city query keeps the curated cities in the running, or the
-    // opening list would vanish on the first keystroke (see
-    // cityOptionsForQuery).
+    // Cities carry the curated list alongside the store's (VEN-1061), so a
+    // default city stays offered under a query that matches it even with no
+    // event indexed there. CityFilter answers the *unqueried* list from
+    // DEFAULT_CITIES itself without asking; this keeps the endpoint's own
+    // answer the same either way.
     if (data.facet === 'city') {
       return cityOptionsForQuery(options, data.q, data.limit)
     }

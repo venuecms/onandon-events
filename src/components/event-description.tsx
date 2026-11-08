@@ -285,18 +285,26 @@ export function EventDescription({
           // prose the taller the image happened to be. 4rem is the last two
           // lines and a half at the prose's leading, whatever the cap.
           //
-          // It used to be floored by a share of the box as well —
-          // `min(4rem,33%)` — because a length alone ran the other way at
-          // the bottom of the range: the flattest cover the old 1/6 floor
-          // admitted left about four lines here, and a fixed 4rem of that
-          // was all but one of them, a cue over nearly the whole passage.
-          // VEN-1065 raised that floor to 2:1 (FLATTEST_CAPPING_COVER), so
-          // the shortest row the cap can now be built on is ~335px and a
-          // third of it is 110px — never under 4rem, which made the clamp
-          // dead arithmetic claiming a bound it no longer held.
+          // Floored by a share of the box all the same, because a length
+          // alone runs the other way over a short row: 4rem of a box that
+          // is barely more than that fades nearly the whole passage, which
+          // reads as "this text is fading out" rather than "it carries on".
+          // Under a third of the box, the cue shrinks with it instead; past
+          // 12rem of prose the length is the smaller of the two and nothing
+          // above changes.
+          //
+          // VEN-1065 raising FLATTEST_CAPPING_COVER to 2:1 does *not* retire
+          // this, though it bounds the honest case to ~335px where 4rem is
+          // an eighth. The cap is decided from the record's declared
+          // aspectRatio, which toDimension takes at its word, while the row
+          // is sized by the blob: the UA's rule for `img[width][height]` is
+          // `aspect-ratio: auto <w>/<h>`, and `auto` means the natural ratio
+          // wins once the bytes arrive. So a record declaring 1200×600 over
+          // a 1200×60 strip passes the floor and then renders a ~33px row —
+          // a box the length alone would fade whole.
           clip === 'cover' &&
             overflowing !== false &&
-            'lg:mask-b-from-[calc(100%-4rem)]',
+            'lg:mask-b-from-[calc(100%-min(4rem,33%))]',
           // The same cue under the fixed cap, but measured from the cap
           // rather than from the box — because the two boxes are not the
           // same shape. The row cap's is exactly cap-height whatever it

@@ -46,11 +46,12 @@ describe('EventDescription', () => {
         onMeasured={() => {}}
       />,
     )
-    // A bare length, since VEN-1065 raised coverCanCap's floor to 2:1: the
-    // shortest row the cap can be built on is now ~335px, so the `min(…,
-    // 33%)` that used to floor the cue against a four-line box could never
-    // bind again.
-    expect(html).toContain('lg:mask-b-from-[calc(100%-4rem)]')
+    // The `min` is the cue's floor against a short box, not decoration. It
+    // survives VEN-1065's higher coverCanCap floor because the cap is
+    // decided from a *declared* aspectRatio while the row is sized by the
+    // blob, so a record that declares 1200x600 over a 1200x60 strip still
+    // renders a box a bare 4rem would fade whole.
+    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
     expect(
       renderToStaticMarkup(
         <EventDescription
@@ -176,7 +177,7 @@ describe('EventDescription', () => {
         onMeasured={() => {}}
       />,
     )
-    expect(html).toContain('lg:mask-b-from-[calc(100%-4rem)]')
+    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
     expect(html).not.toContain('mask-b-to')
   })
 

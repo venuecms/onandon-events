@@ -7,7 +7,6 @@ import {
   clipVerdictIsFinal,
   coverCanCap,
   coverSizeOnLoad,
-  coverSizePromotesCap,
   coverWithLoadedSize,
   dayKey,
   descriptionClip,
@@ -911,65 +910,6 @@ describe('coverWithLoadedSize', () => {
 
   it('passes through the absence of a cover', () => {
     expect(coverWithLoadedSize(undefined, 0, loaded)).toBeUndefined()
-  })
-})
-
-describe('coverSizePromotesCap', () => {
-  // Whether a learned size moves the cap, which is what decides if the
-  // route's one-way `fits` latch has to be released (VEN-1065).
-  const url = 'https://img.example/artist.jpg'
-  const fallback = { url, alt: '' }
-
-  it('is true where the size hands a fallback the row cap', () => {
-    // Which is when the latch must go: the verdict it holds was measured
-    // against the fixed cap, so prose that fits 32rem would otherwise
-    // switch the clip off for good before the hero lands and never get the
-    // row cap it was about to be given.
-    expect(
-      coverSizePromotesCap(fallback, 0, {
-        index: 0,
-        width: 2000,
-        height: 1334,
-      }),
-    ).toBe(true)
-  })
-
-  it('is false where the cap is the fixed one either way', () => {
-    // A press photo too flat for coverCanCap keeps the cap it already had,
-    // and releasing the latch there sends the clip round none → height →
-    // none, flashing the fade over a description nothing is cutting.
-    expect(
-      coverSizePromotesCap(fallback, 0, { index: 0, width: 2100, height: 700 }),
-    ).toBe(false)
-  })
-
-  it('is false for a cover that could already carry the cap', () => {
-    // Its row was reserved from a declared aspectRatio, and nothing a load
-    // reports can change what coverWithLoadedSize hands back.
-    expect(
-      coverSizePromotesCap({ url, alt: '', width: 1200, height: 800 }, 0, {
-        index: 0,
-        width: 2000,
-        height: 1334,
-      }),
-    ).toBe(false)
-  })
-
-  it('is false for a size read off another candidate, or with none', () => {
-    expect(
-      coverSizePromotesCap(fallback, 1, {
-        index: 0,
-        width: 2000,
-        height: 1334,
-      }),
-    ).toBe(false)
-    expect(
-      coverSizePromotesCap(undefined, 0, {
-        index: 0,
-        width: 2000,
-        height: 1334,
-      }),
-    ).toBe(false)
   })
 })
 

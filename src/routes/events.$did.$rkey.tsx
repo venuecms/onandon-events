@@ -20,7 +20,6 @@ import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
   coverSizeOnLoad,
-  coverSizePromotesCap,
   coverWithLoadedSize,
   descriptionClip,
   eventCoverCandidates,
@@ -178,23 +177,37 @@ function EventDetail() {
   // that declared no dimensions turns out to be, which is what promotes the
   // description's fixed cap to the row cap (VEN-1065). coverSizeOnLoad
   // answers null for every load there is nothing to record about, so both
-  // callers below can fire for one load without a second render.
+  // callers can fire for one load without a second render.
+  //
+  // `fits` is deliberately left alone, unlike on a step down the chain. A
+  // verdict taken against the fixed cap does not carry over to the row one
+  // — the row can be the shorter of the two at a narrow window — so there
+  // is an argument for releasing it, and it costs more than it buys: prose
+  // that fits *both* caps would reshape the whole body into its split form,
+  // re-measure, find it still fits and reshape back, which is two layout
+  // jumps and a fade flash at LCP for a description nothing cuts. That is
+  // the common case on a cover-less event, where most descriptions are
+  // short. The case it would buy is the narrow band that fits 32rem but
+  // overruns the row, which ends as a few lines of prose past the image's
+  // bottom edge — static, mild, and exactly how the page read before
+  // VEN-1046. Neither is VEN-1065's complaint: a 5,000-character programme
+  // never measures out as fitting, so the promotion reaches it either way.
   const measureCover = useCallback(
-    (image: HTMLImageElement) => {
+    (image: HTMLImageElement, index: number) => {
       setBody((b) => {
-        const candidate = covers.at(b.coverIndex)
+        // The index the load was answering, not whichever one the state has
+        // reached since — `stepDownCover` guards the same way. This
+        // component instance survives param-only navigations and keeps the
+        // one <img>, so without the guard a load queued for event A could
+        // record A's pixels against B's first candidate.
+        if (b.coverIndex !== index) return b
         const size = coverSizeOnLoad({
-          cover: candidate,
-          index: b.coverIndex,
+          cover: covers.at(index),
+          index,
           image,
           loaded: b.coverSize,
         })
-        if (!size) return b
-        // `fits` goes with it wherever the size moves the cap, which is
-        // coverSizePromotesCap's question and not this route's — the clip
-        // has one rule and the route reads it rather than restating it.
-        const promotes = coverSizePromotesCap(candidate, b.coverIndex, size)
-        return { ...b, coverSize: size, fits: promotes ? false : b.fits }
+        return size ? { ...b, coverSize: size } : b
       })
     },
     [covers],
@@ -204,19 +217,26 @@ function EventDetail() {
   // it after cannot be read two different ways.
   const onCoverSettled = useCallback(
     (image: HTMLImageElement, index: number) => {
-      // No intrinsic size is no hero, whatever put it in that state. A
-      // failed request and an SVG that declares only a viewBox reach the
-      // identical DOM state — `complete`, 0×0 — and the DOM offers nothing
-      // to tell them apart; `w-full` over either paints a strip of nothing.
-      // So both step down the chain rather than one of them being kept as a
-      // cover that shows a reader no image. (coverSizeOnLoad reads the same
-      // 0 as "no measurement to record", which is the same judgement from
-      // the other side: there is no size here to cap anything to.)
+      // Settled for the image it is showing *now*. `complete` goes false
+      // the moment `src` changes, so this is what stops a load event queued
+      // against the previous candidate — or the previous event's hero, on a
+      // param-only navigation that reuses this element — from being read as
+      // a verdict about the current one.
+      if (!image.complete) return
+      // No pixels is no hero. The honest reading of `complete` with a 0
+      // dimension is a request that failed: the element reached a settled
+      // state with no image in it, and `w-full` over that is a strip of
+      // nothing, so the chain steps past it exactly as it does on an error.
+      // (It is not how a dimensionless SVG reads — the UA gives one its
+      // default 300×150 concrete size, so a viewBox-only artist image is
+      // measured and kept like any other.) coverSizeOnLoad reads the same 0
+      // as "no measurement to record", which is this judgement from the
+      // other side: there is no size here to cap anything to.
       if (!image.naturalWidth || !image.naturalHeight) {
         stepDownCover(index)
         return
       }
-      measureCover(image)
+      measureCover(image, index)
     },
     [measureCover, stepDownCover],
   )
@@ -290,10 +310,11 @@ function EventDetail() {
   // narrowed: it runs its full height there instead, which is what it was
   // already doing.
   //
-  // Only a change of cap releases it, and never a measurement — a step down
-  // the candidate chain, or a load that promotes the fixed cap to the row
-  // (VEN-1065). Both invalidate the verdict rather than contradicting it:
-  // it was taken against a cap this event no longer has.
+  // One thing releases it, and it is not a measurement: a step down the
+  // candidate chain, which invalidates the verdict rather than
+  // contradicting it — it was taken against a cover this page no longer
+  // shows. A promotion to the row cap deliberately does not; see
+  // measureCover.
   const clip = descriptionClip({
     hasDescription: description !== null,
     cover,

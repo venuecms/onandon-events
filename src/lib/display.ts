@@ -665,33 +665,6 @@ export function coverWithLoadedSize(
 }
 
 /**
- * Whether recording that size actually moves the description's cap
- * (VEN-1065) — which is the one further thing the route needs to know about
- * it, and the reason it lives here rather than there.
- *
- * It decides whether the `fits` latch has to be released. That verdict was
- * measured against the fixed cap, so a promotion invalidates it: without
- * the reset, prose that fits 32rem can switch the cap off for good before
- * the hero lands and never get the row cap it was about to be given. But
- * only a promotion does — a press photo too flat for coverCanCap keeps the
- * fixed cap it already had, and releasing the latch there would send the
- * clip round `none → height → none` and flash the fade over a description
- * nothing is cutting.
- *
- * Asked through coverCanCap rather than re-derived, so the route holds no
- * second opinion about the cap: one rule decides it, here, and the route
- * reads the answer.
- */
-export function coverSizePromotesCap(
-  cover: EventCover | undefined,
-  index: number,
-  size: LoadedCoverSize,
-): boolean {
-  if (coverCanCap(cover)) return false
-  return coverCanCap(coverWithLoadedSize(cover, index, size))
-}
-
-/**
  * Which cap is holding an event description back (VEN-1065).
  *
  *  - `'cover'` — the row-height cap of VEN-1046: the description stops on
@@ -719,8 +692,8 @@ export type DescriptionClip = 'none' | 'cover' | 'height'
  * declares no dimensions to reserve a row height with — an artist-image
  * fallback, or a record image published without an aspectRatio — an event
  * with no cover at all, and a cover flatter than FLATTEST_CAPPING_COVER,
- * where the row cap would have been a four-line strip and is now a sensible
- * height instead.
+ * where the row cap would have been worth less than the fixed one and is
+ * now the fixed one.
  *
  * Only the middle one is permanent. Pass `cover` through
  * coverWithLoadedSize and the first case lasts the length of the load: the
@@ -786,11 +759,10 @@ export function clipVerdict(box: {
  * costs nothing to report early: it leaves `fits` exactly where it already
  * was, and a swap can only be re-measured while the cap is still on.
  *
- * What does release it is a change of cap — a step down the candidate
- * chain, or a load that promotes the fixed cap to the row one (VEN-1065) —
- * which is not a contradiction of the verdict but the retirement of the cap
- * it was about. The new cap is then measured from scratch, by this same
- * rule.
+ * One thing does release it, and it is not a measurement: a step down the
+ * candidate chain, which retires the cover the verdict was about rather
+ * than contradicting the verdict. The new candidate's cap is then measured
+ * from scratch, by this same rule.
  */
 export function clipVerdictIsFinal(
   verdict: boolean,

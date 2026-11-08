@@ -12,7 +12,7 @@ import type { Element } from '#/test/source-scan'
 // component sits behind a loader, a server fn and a suspending query, and
 // both claims are about attributes on elements rather than about anything a
 // pure function returns — what those functions answer is held by their own
-// tests (eventDetailCells in layout.test.ts, coverCanCap in
+// tests (eventDetailCells in layout.test.ts, descriptionClip in
 // display.test.ts). Read through the TypeScript parser rather than over the
 // text, because the comments above these elements explain the decisions and
 // quote the values they are not — a text scan finds "/events" in the prose
@@ -159,31 +159,53 @@ describe("the event page's body grid", () => {
     expect(written.join(' ')).not.toContain('lg:order-')
   })
 
-  it('caps the description only to a cover that can reserve its height', () => {
-    // coverCanCap, not `cover`: a cover carrying no width/height reserves
-    // no row height until its bytes arrive, and the cap is that row's
-    // height (see its own tests in display.test.ts). Folded together with
-    // the expanded flag, because the body is laid out around the same
-    // answer — so the component is told the verdict, not the inputs.
+  it('takes the description’s cap from the one rule that decides it', () => {
+    // descriptionClip, which folds "which cap can this cover carry" in
+    // with the reader's own expansion and the measured verdict — so the
+    // component is told which cap is on, not the inputs it would have to
+    // re-derive it from (its own tests are in display.test.ts).
     const prose = all.find(
       (element) => element.tagName.getText() === 'EventDescription',
     )
     expect(prose).toBeDefined()
-    expect(attributeText(prose as Element, 'clipped')).toBe('{capped}')
-    // Prose to cap, a cover that can hold the cap, a reader who has not
-    // expanded — and a clip that is actually hiding something. A portrait
-    // poster makes the capped row most of a screen tall, and holding the
-    // body in that shape for a description short enough to fit inside it
-    // strands the lineup at the image's bottom edge.
+    expect(attributeText(prose as Element, 'clip')).toBe('{clip}')
+    // Prose to cap, the cover the chain is currently on, a reader who has
+    // not expanded — and a clip that is actually hiding something. A
+    // portrait poster makes the capped row most of a screen tall, and
+    // holding the body in that shape for a description short enough to fit
+    // inside it strands the lineup at the image's bottom edge.
     const text = source.getText()
     for (const term of [
-      'description !== null',
-      'coverCanCap(cover)',
-      '!body.expanded',
-      '!body.fits',
+      'hasDescription: description !== null',
+      'expanded: body.expanded',
+      'fits: body.fits',
     ]) {
       expect(text).toContain(term)
     }
+    // And the cover itself, which is the input VEN-1065 is *about*: whether
+    // the row cap is available at all is a question about the candidate the
+    // chain is currently showing, so it has to be `cover` — the one the
+    // coverIndex picked, stepped down past every blob that failed to load —
+    // and not `covers[0]`, which is the dead one, nor nothing at all, which
+    // would put every event on the fixed cap. Read off the call's own
+    // argument list rather than the whole file, where `cover` appears in
+    // the hero's JSX regardless.
+    const call = /descriptionClip\(\{[^}]*\}\)/.exec(text)?.[0]
+    expect(call).toBeDefined()
+    expect(call).toMatch(/(^|[^.\w])cover,/)
+    // No second opinion about the cap anywhere in the route: the gate the
+    // component used to be handed piecemeal now lives behind that one call.
+    expect(text).not.toContain('coverCanCap(')
+  })
+
+  it('reshapes the body for the cover cap alone, not for any cap', () => {
+    // Only the row cap takes the prose out of flow, so only it needs the
+    // split rows the facts and the lineup drop to (VEN-1065). Handing
+    // eventDetailCells a plain "is there a cap" would put the body in its
+    // split shape for a fixed-height clip, stranding the facts below a
+    // column that ends at the image.
+    const text = source.getText()
+    expect(text).toContain("eventDetailCells(clip === 'cover')")
     // And the same verdict shapes the grid, so the two can never disagree.
     expect(
       written.filter((c) => c === 'cells.narrow' || c === 'cells.media'),

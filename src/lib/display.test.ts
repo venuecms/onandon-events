@@ -6,7 +6,10 @@ import {
   clipVerdict,
   clipVerdictIsFinal,
   coverCanCap,
+  coverSizeOnLoad,
+  coverWithLoadedSize,
   dayKey,
+  descriptionClip,
   eventCoverCandidates,
   eventImageUrl,
   eventStatusNote,
@@ -730,10 +733,12 @@ describe('coverCanCap', () => {
   })
 
   it('refuses one that reserves no height', () => {
-    // The artist-image fallbacks never carry dimensions, and the record's
-    // own image carries them only when it declared an aspectRatio — such a
-    // cover is 0px tall until its bytes arrive, so a description capped to
-    // it would be clipped to nothing for the length of the load.
+    // An artist-image fallback is published as a bare path, and the
+    // record's own image carries dimensions only when it declared an
+    // aspectRatio — such a cover is 0px tall until its bytes arrive, so a
+    // description capped to it would be clipped to nothing for the length
+    // of the load. Only for that length, though: coverWithLoadedSize hands
+    // it the size its load measured, and this then accepts it.
     expect(coverCanCap({ url, alt: '' })).toBe(false)
     expect(coverCanCap({ url, alt: '', width: 1200 })).toBe(false)
     expect(coverCanCap({ url, alt: '', height: 800 })).toBe(false)
@@ -741,14 +746,21 @@ describe('coverCanCap', () => {
     expect(coverCanCap({ url, alt: '', width: 0, height: 800 })).toBe(false)
   })
 
-  it('refuses a letterbox too flat to leave the prose any room', () => {
-    // A record's aspectRatio is unbounded input, and the cap is the row's
-    // height: a declared 2000x10 would cap the description to a strip of
-    // nothing. 3:1 and 6:1 are covers; flatter than that is not.
-    expect(coverCanCap({ url, alt: '', width: 1200, height: 400 })).toBe(true)
-    expect(coverCanCap({ url, alt: '', width: 1200, height: 200 })).toBe(true)
-    expect(coverCanCap({ url, alt: '', width: 1200, height: 150 })).toBe(false)
+  it('refuses a cover whose row is not worth having instead of 32rem', () => {
+    // The floor is 2:1, recalibrated by VEN-1065 now that a refusal buys
+    // the fixed cap rather than no cap at all: ~334px of prose in the
+    // narrow column against the fixed cap's 512, where 3:1 is ~223 and 6:1
+    // ~110 (FLATTEST_CAPPING_COVER). It also still does the job it was
+    // introduced for — a record's aspectRatio is unbounded input, so a
+    // declared 2000x10 must not cap the description to nothing.
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 600 })).toBe(true)
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 599 })).toBe(false)
+    expect(coverCanCap({ url, alt: '', width: 1200, height: 400 })).toBe(false)
     expect(coverCanCap({ url, alt: '', width: 2000, height: 10 })).toBe(false)
+    // Everything a camera actually produces clears it, which is the point:
+    // 16:9 and 3:2 are the shapes real covers and press photos come in.
+    expect(coverCanCap({ url, alt: '', width: 1920, height: 1080 })).toBe(true)
+    expect(coverCanCap({ url, alt: '', width: 2000, height: 1334 })).toBe(true)
     // Taller than wide is never in question.
     expect(coverCanCap({ url, alt: '', width: 800, height: 1200 })).toBe(true)
   })
@@ -758,6 +770,266 @@ describe('coverCanCap', () => {
     // artist art, and `covers.at(i)` runs off the end once every candidate
     // has failed to load.
     expect(coverCanCap(undefined)).toBe(false)
+  })
+})
+
+describe('coverSizeOnLoad', () => {
+  // What a loaded hero adds to the route's state, which is how a cover that
+  // declares no dimensions comes to carry the row cap at all (VEN-1065).
+  // The sidecar publishes an artist image as a bare path, so the size can
+  // only be learned from the bytes.
+  const url = 'https://img.example/artist.jpg'
+  const fallback = { url, alt: '' }
+  const image = { naturalWidth: 1500, naturalHeight: 1000 }
+
+  it('reads the size a fallback never declared', () => {
+    expect(
+      coverSizeOnLoad({ cover: fallback, index: 1, image, loaded: null }),
+    ).toEqual({ index: 1, width: 1500, height: 1000 })
+  })
+
+  it('tags the size with the candidate it came off', () => {
+    // The index is what makes the size unusable once the chain has stepped
+    // past it — see coverWithLoadedSize.
+    expect(
+      coverSizeOnLoad({ cover: fallback, index: 3, image, loaded: null }),
+    ).toMatchObject({ index: 3 })
+  })
+
+  it('adds nothing for a cover that already declared both dimensions', () => {
+    // It has reserved its height since the server's frame, so its natural
+    // size can only agree with the row it is already sizing.
+    expect(
+      coverSizeOnLoad({
+        cover: { url, alt: '', width: 1200, height: 800 },
+        index: 0,
+        image,
+        loaded: null,
+      }),
+    ).toBeNull()
+  })
+
+  it('replaces a half-declared size, which reserved nothing either', () => {
+    // Neither attribute alone gives the element an aspect ratio.
+    expect(
+      coverSizeOnLoad({
+        cover: { url, alt: '', width: 1200 },
+        index: 0,
+        image,
+        loaded: null,
+      }),
+    ).toEqual({ index: 0, width: 1500, height: 1000 })
+  })
+
+  it('refuses a 0, which is a failed decode rather than a measurement', () => {
+    for (const broken of [
+      { naturalWidth: 0, naturalHeight: 1000 },
+      { naturalWidth: 1500, naturalHeight: 0 },
+      { naturalWidth: 0, naturalHeight: 0 },
+    ]) {
+      expect(
+        coverSizeOnLoad({
+          cover: fallback,
+          index: 0,
+          image: broken,
+          loaded: null,
+        }),
+      ).toBeNull()
+    }
+  })
+
+  it('adds nothing when the size it read is the one already held', () => {
+    // Two callers for one load — the element's `load` event and the mount
+    // check for a hero that loaded before hydration — and only the first of
+    // them is a change.
+    expect(
+      coverSizeOnLoad({
+        cover: fallback,
+        index: 1,
+        image,
+        loaded: { index: 1, width: 1500, height: 1000 },
+      }),
+    ).toBeNull()
+    // The same pixels off a different candidate still are: the row the cap
+    // reads is the one this index's element sizes.
+    expect(
+      coverSizeOnLoad({
+        cover: fallback,
+        index: 2,
+        image,
+        loaded: { index: 1, width: 1500, height: 1000 },
+      }),
+    ).toEqual({ index: 2, width: 1500, height: 1000 })
+  })
+
+  it('adds nothing where the chain has run out of candidates', () => {
+    expect(
+      coverSizeOnLoad({ cover: undefined, index: 9, image, loaded: null }),
+    ).toBeNull()
+  })
+})
+
+describe('coverWithLoadedSize', () => {
+  // The cover as the layout knows it: the candidate plus whatever its load
+  // measured (VEN-1065). One object for the element and for the cap, so the
+  // two cannot disagree about which image is on screen.
+  const url = 'https://img.example/artist.jpg'
+  const fallback = { url, alt: '' }
+  const loaded = { index: 0, width: 1500, height: 1000 }
+
+  it('gives a fallback the dimensions its load measured', () => {
+    expect(coverWithLoadedSize(fallback, 0, loaded)).toEqual({
+      url,
+      alt: '',
+      width: 1500,
+      height: 1000,
+    })
+    // Which is the whole point: it can now carry the row cap.
+    expect(coverCanCap(coverWithLoadedSize(fallback, 0, loaded))).toBe(true)
+  })
+
+  it('leaves the cover alone until something has measured', () => {
+    expect(coverWithLoadedSize(fallback, 0, null)).toEqual(fallback)
+    expect(coverCanCap(coverWithLoadedSize(fallback, 0, null))).toBe(false)
+  })
+
+  it('refuses a size read off a candidate the chain has stepped past', () => {
+    // A dead blob steps the route down to an artist image, and carrying the
+    // blob's dimensions over would cap the description to a row height no
+    // element on the page has. The tag is what makes that unrepresentable
+    // rather than something every coverIndex write must remember to clear.
+    expect(coverWithLoadedSize(fallback, 1, loaded)).toEqual(fallback)
+  })
+
+  it("never overwrites a cover's own declared dimensions", () => {
+    // The record's aspectRatio is what the row was reserved from before the
+    // bytes arrived; a load must not move the cap out from under prose
+    // already capped to it.
+    const declared = { url, alt: '', width: 1200, height: 800 }
+    expect(coverWithLoadedSize(declared, 0, loaded)).toEqual(declared)
+  })
+
+  it('passes through the absence of a cover', () => {
+    expect(coverWithLoadedSize(undefined, 0, loaded)).toBeUndefined()
+  })
+})
+
+describe('descriptionClip', () => {
+  // Which cap holds the description back (VEN-1065). coverCanCap above
+  // decides only whether the *row-height* one is available; what this adds
+  // is that its refusal falls through to a fixed cap rather than to no cap
+  // at all.
+  const url = 'https://cdn.example/cover.jpg'
+  const measured = { url, alt: '', width: 1200, height: 800 }
+  const base = { hasDescription: true, expanded: false, fits: false }
+
+  it('caps to the cover whenever the cover can carry it', () => {
+    // The better of the two: the cut lands on the image's bottom edge,
+    // which is an edge the design already draws.
+    expect(descriptionClip({ ...base, cover: measured })).toBe('cover')
+  })
+
+  it('caps to a fixed height when the cover declares no dimensions', () => {
+    // VEN-1065 itself: the Fylkingen festival listing carries no image on
+    // its record, so its hero is an artist-image fallback out of the extras
+    // sidecar and eventCoverCandidates attaches no dimensions to those.
+    // That used to mean no clip and no Read more over 5,000 characters of
+    // programme.
+    expect(descriptionClip({ ...base, cover: { url, alt: '' } })).toBe('height')
+  })
+
+  it('hands the fallback back to the cover once its load has measured', () => {
+    // The fixed cap covers the load and no more. What the fallback lacked
+    // was a *declaration*, not a size, so the route passes its cover
+    // through coverWithLoadedSize and the row cap — the better cut — takes
+    // over the moment the bytes make that row height real.
+    //
+    // 2000x1334 because that is the actual hero VEN-1065 was reported
+    // against: the Paul Purgas photo out of Fylkingen's sidecar, a 3:2
+    // press shot standing in for an event that published no cover.
+    const fallback = { url, alt: '' }
+    const measuredOnLoad = { index: 0, width: 2000, height: 1334 }
+    expect(descriptionClip({ ...base, cover: fallback })).toBe('height')
+    expect(
+      descriptionClip({
+        ...base,
+        cover: coverWithLoadedSize(fallback, 0, measuredOnLoad),
+      }),
+    ).toBe('cover')
+  })
+
+  it('keeps the fixed cap for a fallback that loads as a banner', () => {
+    // A measurement is not an argument for the row cap, only an input to
+    // one, and coverCanCap's floor reads a learned size exactly as it reads
+    // a declared one. The floor is what bounds what a promotion can cost
+    // the reader: a 3:1 publicity shot would take a nineteen-line cap down
+    // to eight at the moment it painted, where 3:2 costs about two and a
+    // half lines for a cut on the cover's own edge.
+    expect(
+      descriptionClip({
+        ...base,
+        cover: coverWithLoadedSize({ url, alt: '' }, 0, {
+          index: 0,
+          width: 2100,
+          height: 700,
+        }),
+      }),
+    ).toBe('height')
+  })
+
+  it('caps to a fixed height with no cover at all', () => {
+    // Nothing to measure rather than something unmeasurable, but the
+    // reader's problem is the same one — so it gets the same answer instead
+    // of a third branch.
+    expect(descriptionClip({ ...base, cover: undefined })).toBe('height')
+  })
+
+  it('caps a letterbox to a height rather than to a few-line strip', () => {
+    // coverCanCap's floor, and the reason it could be raised to 2:1: the
+    // refusal used to leave the prose uncapped, so the floor had to be as
+    // conservative as "never fewer than one line". It now buys the fixed
+    // cap, so a banner's eight-line row loses to 32rem instead.
+    for (const flat of [
+      { width: 2000, height: 10 },
+      { width: 1200, height: 400 },
+    ]) {
+      expect(
+        descriptionClip({ ...base, cover: { url, alt: '', ...flat } }),
+      ).toBe('height')
+    }
+  })
+
+  it('lifts every cap once the reader has expanded', () => {
+    expect(descriptionClip({ ...base, cover: measured, expanded: true })).toBe(
+      'none',
+    )
+    expect(descriptionClip({ ...base, cover: undefined, expanded: true })).toBe(
+      'none',
+    )
+  })
+
+  it('lifts every cap once a measurement says the prose fits', () => {
+    // `fits` is one-way per event, so this is final: holding the body in
+    // its split shape for a clip that hides not one word strands the lineup
+    // at the image's bottom edge under a column of nothing.
+    expect(descriptionClip({ ...base, cover: measured, fits: true })).toBe(
+      'none',
+    )
+    expect(descriptionClip({ ...base, cover: undefined, fits: true })).toBe(
+      'none',
+    )
+  })
+
+  it('caps nothing when there is no description to cap', () => {
+    // Markdown draws no container for whitespace-only prose, so splitting
+    // the body's rows for one would leave the narrow column's first row
+    // empty and start the lineup at the cover's bottom edge.
+    expect(
+      descriptionClip({ ...base, hasDescription: false, cover: measured }),
+    ).toBe('none')
+    expect(
+      descriptionClip({ ...base, hasDescription: false, cover: undefined }),
+    ).toBe('none')
   })
 })
 

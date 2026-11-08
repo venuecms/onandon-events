@@ -3,6 +3,7 @@ import { getCookie } from '@tanstack/react-start/server'
 import { cache } from '#/lib/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { cleanParam, numberParam } from '#/lib/search'
+import { defaultCityOptions } from './cities'
 import { FACET_KINDS, collectFacetOptions, toEventFilters } from './filter'
 import { ensureFresh } from './jetstream'
 import { LOCATION_COOKIE, parseStoredLocation } from './location-selection'
@@ -153,6 +154,15 @@ function toFacetRequest(data: Record<string, unknown>): FacetRequest {
 export const fetchFacetOptions = createServerFn({ method: 'GET' })
   .validator(toFacetRequest)
   .handler(async ({ data }): Promise<FacetOption[]> => {
+    // The city picker's opening list is curated rather than scanned
+    // (VEN-1061): see DEFAULT_CITIES. Nothing here touches the store, so it
+    // needs neither the read-through cache nor the scan — and unlike the
+    // derived lists below it is never empty, so it is safely cacheable at
+    // the edge. Typing falls through to the store as before.
+    if (data.facet === 'city' && data.q === '') {
+      cachePublicly()
+      return defaultCityOptions(data.limit)
+    }
     const options = await cache({
       type: 'facetOptions',
       params: [data.facet, data.q, data.limit],

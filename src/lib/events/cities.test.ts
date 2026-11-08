@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_CITIES, defaultCityOptions } from './cities'
+import { coordParam, geoFilterPatch, usableCoords } from './filter'
+import {
+  locationSelectionOfRegion,
+  parseLocationSelection,
+  storedLocationPatch,
+} from './location-selection'
+
+describe('DEFAULT_CITIES', () => {
+  it('is the curated list, in the order it is offered', () => {
+    expect(DEFAULT_CITIES.map((c) => c.value)).toEqual([
+      'Los Angeles',
+      'New York',
+      'Chicago',
+      'Austin',
+      'Stockholm',
+      'Oslo',
+      'Copenhagen',
+      'Malmö',
+      'Berlin',
+      'London',
+      'San Francisco',
+    ])
+  })
+
+  it('names each city once', () => {
+    const keys = DEFAULT_CITIES.map((c) => c.value.toLowerCase())
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('carries coordinates the geo filter can use', () => {
+    for (const city of DEFAULT_CITIES) {
+      expect(usableCoords(city.lat, city.lng)).toBe(true)
+      // Already at the precision the URL keeps, so picking a default city
+      // and reading the params back recognizes the same point.
+      expect(coordParam(city.lat)).toBe(city.lat)
+      expect(coordParam(city.lng)).toBe(city.lng)
+    }
+  })
+
+  it('places each city at its real centre', () => {
+    // A transposed or mistyped pair is silent — it just searches the wrong
+    // place — so the two hemispheres are pinned per city.
+    const expected: Record<string, { ns: 'N'; ew: 'E' | 'W' }> = {
+      'Los Angeles': { ns: 'N', ew: 'W' },
+      'New York': { ns: 'N', ew: 'W' },
+      Chicago: { ns: 'N', ew: 'W' },
+      Austin: { ns: 'N', ew: 'W' },
+      Stockholm: { ns: 'N', ew: 'E' },
+      Oslo: { ns: 'N', ew: 'E' },
+      Copenhagen: { ns: 'N', ew: 'E' },
+      Malmö: { ns: 'N', ew: 'E' },
+      Berlin: { ns: 'N', ew: 'E' },
+      London: { ns: 'N', ew: 'W' },
+      'San Francisco': { ns: 'N', ew: 'W' },
+    }
+    for (const city of DEFAULT_CITIES) {
+      const want = expected[city.value]
+      expect(want, `no hemisphere expectation for ${city.value}`).toBeDefined()
+      expect(city.lat > 0 ? 'N' : 'S').toBe(want.ns)
+      expect(city.lng > 0 ? 'E' : 'W').toBe(want.ew)
+    }
+  })
+})
+
+describe('defaultCityOptions', () => {
+  it('offers the whole curated list as pickable options', () => {
+    const options = defaultCityOptions(DEFAULT_CITIES.length)
+    expect(options).toHaveLength(DEFAULT_CITIES.length)
+    expect(options.map((o) => o.value)).toEqual(
+      DEFAULT_CITIES.map((c) => c.value),
+    )
+    // CityFilter.pickCity drops an option with no coordinates on the floor.
+    for (const option of options) {
+      expect(option.lat).toEqual(expect.any(Number))
+      expect(option.lng).toEqual(expect.any(Number))
+    }
+  })
+
+  it('keeps the leading cities when the limit is shorter than the list', () => {
+    expect(defaultCityOptions(3).map((o) => o.value)).toEqual([
+      'Los Angeles',
+      'New York',
+      'Chicago',
+    ])
+  })
+
+  it('does not pad past the curated list when the limit is longer', () => {
+    expect(defaultCityOptions(100)).toHaveLength(DEFAULT_CITIES.length)
+  })
+
+  it('returns nothing for a non-positive limit', () => {
+    expect(defaultCityOptions(0)).toEqual([])
+    expect(defaultCityOptions(-1)).toEqual([])
+  })
+
+  it('counts nothing: the list is curated, not scanned from events', () => {
+    for (const option of defaultCityOptions(DEFAULT_CITIES.length)) {
+      expect(option.count).toBe(0)
+    }
+  })
+
+  it('hands out copies, so a caller cannot mutate the curated list', () => {
+    const [first] = defaultCityOptions(1)
+    first.value = 'Mutated'
+    expect(DEFAULT_CITIES[0].value).toBe('Los Angeles')
+  })
+})
+
+// What CityFilter.pickCity does with an option, end to end: the geo params go
+// into the URL and the same pick is persisted for the next visit. The parse
+// gate drops a selection whose coordinates or label don't round-trip, and it
+// drops it *silently* — so a sloppy curated entry would filter the feed once
+// and then be forgotten. Every default city has to clear that gate.
+describe('picking a default city', () => {
+  for (const city of DEFAULT_CITIES) {
+    it(`keeps ${city.value} through the URL and the stored selection`, () => {
+      const patch = geoFilterPatch(city.lat, city.lng, city.value)
+      expect(patch).toEqual({
+        lat: city.lat,
+        lng: city.lng,
+        city: city.value,
+      })
+
+      const stored = parseLocationSelection(
+        locationSelectionOfRegion({
+          lat: patch.lat,
+          lng: patch.lng,
+          city: patch.city,
+        }),
+      )
+      expect(stored).toEqual({
+        kind: 'city',
+        lat: city.lat,
+        lng: city.lng,
+        city: city.value,
+      })
+
+      // And restores to the params it was picked with, so the control shows
+      // the same city it showed when it was chosen.
+      expect(storedLocationPatch(stored)).toEqual({
+        ...patch,
+        radius: undefined,
+      })
+    })
+  }
+})

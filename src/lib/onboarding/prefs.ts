@@ -7,6 +7,9 @@
 // follows.
 
 import { createJsonStore } from '#/lib/auth/kv'
+import { getAuthKv } from '#/lib/auth/oauth'
+import { getAppSessionUser } from '#/lib/auth/session'
+import { environmentKey } from '#/lib/redis'
 import { parseInterests, parseRegion } from '#/lib/onboarding/first-run'
 import { isObject } from '#/lib/utils'
 import type { SavedRegion } from '#/lib/onboarding/first-run'
@@ -27,11 +30,14 @@ const PREFS_TTL_SECONDS = 60 * 60 * 24 * 365
 const MAX_INTERESTS_INPUT = 100
 
 // The auth:* namespace is the one this KV documents and operators scan;
-// same key-record shape as app-session.ts and the oauth stores.
+// same key-record shape as app-session.ts and the oauth stores — including
+// environmentKey, which they all wrap with and this one originally missed:
+// a preview deployment on the shared Redis must not read or clobber
+// production viewers' picks. (Bare in production, so no stored key moves.)
 const prefsStore = (kv: AuthKv) =>
   createJsonStore<DiscoveryPrefs>(
     kv,
-    (did) => `auth:prefs:discovery:${did}`,
+    (did) => environmentKey(`auth:prefs:discovery:${did}`),
     PREFS_TTL_SECONDS,
   )
 
@@ -115,4 +121,20 @@ export async function writeDiscoveryPrefs(
   prefs: DiscoveryPrefs,
 ): Promise<void> {
   await prefsStore(kv).set(did, prefs)
+}
+
+// The signed-in viewer's own picks, for the server fns that carry them in a
+// payload (fetchOnboarding, fetchFollowSuggestions, fetchForYou). One owner
+// for three decisions the call sites used to each restate: identity comes
+// from the app session — only the DID is needed, which getAppSessionUser
+// already holds, keeping this KV GET off the full session restore's critical
+// path (lock, possible PDS token refresh) and in parallel with it; signed
+// out there is nothing to read; and any failure collapses to null, because
+// prefs are guidance and a blipped KV read must not degrade the page
+// carrying them. Never rejects, so it can ride a gather unawaited.
+export function readViewerDiscoveryPrefs(): Promise<DiscoveryPrefs | null> {
+  return (async () => {
+    const user = await getAppSessionUser()
+    return user ? readDiscoveryPrefs(getAuthKv(), user.did) : null
+  })().catch(() => null)
 }

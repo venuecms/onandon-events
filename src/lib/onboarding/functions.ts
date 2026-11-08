@@ -28,7 +28,7 @@ import {
   sidecarVenueEvents,
 } from './packs'
 import {
-  readDiscoveryPrefs,
+  readViewerDiscoveryPrefs,
   resolvePrefsWrite,
   toDiscoveryPrefsPatch,
   writeDiscoveryPrefs,
@@ -234,10 +234,7 @@ export const fetchFollowSuggestions = createServerFn({ method: 'GET' })
     const followedPromise = sessionPromise.then((session) =>
       session ? listFollowedDids(session).catch(() => []) : [],
     )
-    const prefsPromise = (async () => {
-      const user = await getAppSessionUser()
-      return user ? readDiscoveryPrefs(getAuthKv(), user.did) : null
-    })().catch(() => null)
+    const prefsPromise = readViewerDiscoveryPrefs()
     try {
       const [session, followedDids, prefs] = await Promise.all([
         sessionPromise,
@@ -291,14 +288,7 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
     const followedPromise = sessionPromise.then((session) =>
       session ? listFollowedDids(session).catch(() => []) : [],
     )
-    // Prefs only need the viewer DID, which the app session already holds —
-    // reading it through getAppSessionUser keeps the prefs GET off the full
-    // session restore's critical path (lock, possible PDS token refresh)
-    // and in parallel with it.
-    const prefsPromise = (async () => {
-      const user = await getAppSessionUser()
-      return user ? readDiscoveryPrefs(getAuthKv(), user.did) : null
-    })().catch(() => null)
+    const prefsPromise = readViewerDiscoveryPrefs()
     const [fields, session, followedDids, prefs] = await Promise.all([
       // Public, so shared across viewers; the viewer's own fields stay outside.
       cache({

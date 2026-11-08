@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { VenueEvent } from '#/lib/events/types'
 import { eventCollections } from '#/lib/events/parse'
 import {
+  claimCandidateDids,
+  claimedForItems,
   composeFeed,
   feedEmptyHint,
   feedScopeNote,
@@ -410,5 +412,99 @@ describe('savedCandidateUris', () => {
 
   it('is empty for an empty bookmark list, so nothing is read', () => {
     expect(savedCandidateUris([])).toEqual([])
+  })
+})
+
+describe('claimCandidateDids (VEN-1069)', () => {
+  it('names every publisher the scope can put on the feed', () => {
+    const scope = {
+      dids: [VENUE_A],
+      uris: [
+        `at://${VENUE_B}/community.lexicon.calendar.event/saved1`,
+        'at://did:plc:friend-venue/community.lexicon.calendar.event/going',
+      ],
+    }
+    expect(claimCandidateDids(scope).sort()).toEqual(
+      ['did:plc:friend-venue', VENUE_A, VENUE_B].sort(),
+    )
+  })
+
+  it('dedupes, and drops subjects that are not record references', () => {
+    expect(
+      claimCandidateDids({
+        dids: [VENUE_A],
+        uris: [
+          `at://${VENUE_A}/community.lexicon.calendar.event/e1`,
+          'https://example.com/not-an-event',
+        ],
+      }),
+    ).toEqual([VENUE_A])
+  })
+
+  it('covers every publisher composeFeed can pick, so the presence read can start before the events load', () => {
+    // The whole point of the helper: the verified-tick read used to wait for
+    // the composed feed to know whose claims to look up, and this derives the
+    // same publishers from the scope alone. If composeFeed can ever pick an
+    // event whose publisher is not named here, its card loses the tick.
+    const savedEvent = event('saved1', VENUE_B, '2026-10-05T20:00:00Z')
+    const followedEvent = event('fromA', VENUE_A, '2026-10-06T20:00:00Z')
+    const friendEvent = event(
+      'going',
+      'did:plc:friend-venue',
+      '2026-10-07T20:00:00Z',
+    )
+    const savedUris = [savedEvent.uri]
+    const followedDids = [VENUE_A]
+    const friendUris = [friendEvent.uri]
+    const scope = {
+      dids: followedDids,
+      uris: [...savedCandidateUris(savedUris), ...friendUris],
+    }
+    const candidates = new Set(claimCandidateDids(scope))
+    const feed = composeFeed(
+      [savedEvent, followedEvent, friendEvent],
+      savedUris,
+      followedDids,
+      friendUris,
+      Date.parse('2026-10-01T00:00:00Z'),
+    )
+    // All three legs must actually be exercised for the coverage claim to
+    // mean anything.
+    expect(feed).toHaveLength(3)
+    for (const item of feed) {
+      expect(candidates.has(item.event.did)).toBe(true)
+    }
+  })
+})
+
+describe('claimedForItems (VEN-1069)', () => {
+  it('cuts the superset read back to the publishers actually on the feed', () => {
+    const onFeed = event('e1', VENUE_A, '2026-10-05T20:00:00Z')
+    const claimed = new Map<string, string | null>([
+      [VENUE_A, 'Venue A'],
+      [VENUE_B, 'Venue B'],
+    ])
+    expect(
+      claimedForItems(claimed, [{ event: onFeed, reasons: ['following'] }]),
+    ).toEqual(new Map([[VENUE_A, 'Venue A']]))
+  })
+
+  it('keeps a claim whose record carries no name', () => {
+    // A url or a description alone is a valid claim; `null` is what tells
+    // venueLine "no line of its own, so no tick" — dropping the entry would
+    // instead say "never claimed".
+    const onFeed = event('e1', VENUE_A, '2026-10-05T20:00:00Z')
+    expect(
+      claimedForItems(new Map([[VENUE_A, null]]), [
+        { event: onFeed, reasons: ['saved'] },
+      ]),
+    ).toEqual(new Map([[VENUE_A, null]]))
+  })
+
+  it('leaves out publishers with no claim, whatever their reasons', () => {
+    const onFeed = event('e1', VENUE_A, '2026-10-05T20:00:00Z')
+    expect(
+      claimedForItems(new Map(), [{ event: onFeed, reasons: ['following'] }]),
+    ).toEqual(new Map())
   })
 })

@@ -120,8 +120,10 @@ function spelling(pattern: RegExp): string[] {
 //    it from the other side),
 //  - two lexicon NSIDs, which name records already written to viewers' own
 //    repos,
-//  - two sets of localStorage keys, holding onboarding state and interests
-//    on devices we will never see again.
+//  - one set of localStorage keys, holding onboarding state and interests
+//    on devices we will never see again. (The activity column's closed
+//    preference was a second set until VEN-1062 removed the ✕ that wrote
+//    it; the key left on those devices is read by nothing.)
 //
 // Deliberately a whole-word scan rather than `atoll.events`: the review that
 // followed this rename found `atoll-saved.ics` in a Content-Disposition
@@ -129,7 +131,6 @@ function spelling(pattern: RegExp): string[] {
 // `atoll_sid` and `__atoll_venue_label_memo__`, where the underscore is a
 // word character — both are internal keys with no viewer-readable surface.
 const IDENTIFIERS_ONLY = [
-  'lib/activity/use-activity-column.ts',
   'lib/calendar/ics.ts',
   'lib/curation/types.ts',
   'lib/onboarding/first-run.ts',

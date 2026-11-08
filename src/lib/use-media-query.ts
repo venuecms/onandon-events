@@ -83,7 +83,7 @@ export function observeMedia(
 }
 
 // `null` until the first client render has run, like useViewerTimeZone's UTC
-// and the activity column's closed preference: SSR and the first client
+// and the onboarding region read from localStorage: SSR and the first client
 // render must agree, so "unknown" is a state callers have to handle rather
 // than a guess that would hydrate into a mismatch.
 //

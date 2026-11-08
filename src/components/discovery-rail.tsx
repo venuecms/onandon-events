@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { XIcon } from 'lucide-react'
 import { TagChipButton, TagChipLink } from '#/components/event-chrome'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { Button } from '#/components/ui/button'
@@ -204,12 +203,11 @@ function FeedTopics({ topics }: { topics: RailTopics }) {
   )
 }
 
-// Closable per the frames' ✕, but only for this visit — unlike the activity
-// column, whose closed state is written to the device. The difference is what
-// closing means: that column is a feed the viewer may not want, where this is
-// a list of suggestions that changes with where the viewer is, and a dismissal
-// persisted to localStorage would quietly retire the app's only discovery
-// surface on the strength of one "not these".
+// Not closable, where the frames drew a ✕ on it (VEN-1062). Nothing brought
+// the panel back: the rail is `hidden xl:flex` and fetches its own rows, so a
+// dismissal lasted until the next mount of a column the viewer has no way to
+// remount on purpose — the app's only discovery surface retired on the
+// strength of one "not these", with no control left saying so.
 function FollowSuggestions({
   suggestions,
   following,
@@ -221,22 +219,9 @@ function FollowSuggestions({
   following: ReadonlySet<string> | null
   onFollowingChange: (did: string, following: boolean) => void
 }) {
-  const [closed, setClosed] = useState(false)
-  if (closed) return null
   return (
     <section aria-label="Follow suggestions" className="flex flex-col gap-3">
-      <div className="flex items-center gap-4">
-        <h2 className={COLUMN_TITLE}>Follow Suggestions</h2>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() => setClosed(true)}
-          className="ml-auto text-muted-foreground"
-          aria-label="Hide follow suggestions"
-        >
-          <XIcon aria-hidden />
-        </Button>
-      </div>
+      <h2 className={COLUMN_TITLE}>Follow Suggestions</h2>
       <Card className={RAIL_PANEL}>
         <CardContent>
           <ul className="flex flex-col gap-6">

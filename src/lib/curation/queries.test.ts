@@ -7,6 +7,7 @@ import {
   followSuggestionsQuery,
 } from '#/lib/onboarding/queries'
 import {
+  FOR_YOU_REFETCH_DELAY_MS,
   forYouFilteredQuery,
   forYouQuery,
   invalidateCuratedFeeds,
@@ -30,7 +31,9 @@ function seededSession() {
 
 // Past the background warm-up's debounce, with margin.
 function settled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 450))
+  return new Promise((resolve) =>
+    setTimeout(resolve, FOR_YOU_REFETCH_DELAY_MS + 150),
+  )
 }
 
 const payload: ForYouPayload = {
@@ -686,8 +689,12 @@ describe('patchFollowedVenues', () => {
     // the write resolves after it, dispatches success, and restamps the entry
     // as fresh while knowing nothing of the follow. Now that the entry is
     // re-read rather than left marked (VEN-1069), the cancel is what keeps
-    // the stale read from landing *after* the fresh one and overwriting it.
+    // the stale read from outliving the debounce — the warm-up deliberately
+    // joins an in-flight read rather than restarting it, so without the
+    // cancel this pre-write read IS what it would join, and its answer
+    // would stand for the whole window.
     let calls = 0
+    const stale: ForYouPayload = { ...payload, topics: ['pre-write'] }
     const client = new QueryClient()
     const { queryKey } = forYouQuery(VIEWER)
     client.setQueryData(queryKey, payload)
@@ -695,17 +702,23 @@ describe('patchFollowedVenues', () => {
       queryKey,
       queryFn: () => {
         calls++
-        return new Promise<ForYouPayload>((resolve) =>
-          setTimeout(() => resolve(payload), 20),
-        )
+        // The first read is from before the follow and slow enough to
+        // outlive the warm-up's debounce; the re-read answers at once.
+        return calls === 1
+          ? new Promise<ForYouPayload>((resolve) =>
+              setTimeout(() => resolve(stale), FOR_YOU_REFETCH_DELAY_MS + 100),
+            )
+          : Promise.resolve(payload)
       },
     })
     patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
     await inFlight.catch(() => undefined)
     await settled()
     // The pre-write read was cancelled and a second, post-write read ran to
-    // completion, leaving the entry fresh.
+    // completion: the entry is fresh and holds the re-read's answer, not the
+    // pre-write one's.
     expect(calls).toBe(2)
+    expect(client.getQueryData(queryKey)?.topics).toEqual([])
     expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false)
   })
 

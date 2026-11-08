@@ -462,6 +462,23 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         ? composeFeed(events, savedUris, followedDids, friendUris, Date.now())
         : []
       const claimed = claimedForItems(claimable, items)
+      // The superset invariant's backstop: if composeFeed ever grows a leg
+      // whose publishers the scope does not name, their claims were never in
+      // the gather's read, and nothing above fails — the cards would just
+      // quietly lose their ticks. Never taken today (feed.test.ts pins the
+      // three current legs as covered); one serial point read on the day it
+      // is, which is also the loudest available prompt to extend
+      // claimCandidateDids.
+      const named = new Set(claimCandidates)
+      const unnamed = [...new Set(items.map((i) => i.event.did))].filter(
+        (did) => !named.has(did),
+      )
+      if (unnamed.length > 0) {
+        const topUp = await claimedVenueNames(unnamed).catch(
+          () => new Map<string, string | null>(),
+        )
+        for (const [did, name] of topUp) claimed.set(did, name)
+      }
       return {
         modes,
         topics,

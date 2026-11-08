@@ -33,7 +33,10 @@ const MAX_INTERESTS_INPUT = 100
 // same key-record shape as app-session.ts and the oauth stores — including
 // environmentKey, which they all wrap with and this one originally missed:
 // a preview deployment on the shared Redis must not read or clobber
-// production viewers' picks. (Bare in production, so no stored key moves.)
+// production viewers' picks. Production keys were always bare, so nothing
+// moves there; picks stored by non-production deployments before the fix
+// sit under the bare key and read back as null once, which is one re-run
+// of the first-run gate on preview — the price of closing the leak.
 const prefsStore = (kv: AuthKv) =>
   createJsonStore<DiscoveryPrefs>(
     kv,
@@ -124,14 +127,17 @@ export async function writeDiscoveryPrefs(
 }
 
 // The signed-in viewer's own picks, for the server fns that carry them in a
-// payload (fetchOnboarding, fetchFollowSuggestions, fetchForYou). One owner
-// for three decisions the call sites used to each restate: identity comes
-// from the app session — only the DID is needed, which getAppSessionUser
-// already holds, keeping this KV GET off the full session restore's critical
-// path (lock, possible PDS token refresh) and in parallel with it; signed
-// out there is nothing to read; and any failure collapses to null, because
-// prefs are guidance and a blipped KV read must not degrade the page
-// carrying them. Never rejects, so it can ride a gather unawaited.
+// payload (fetchOnboarding, fetchFollowSuggestions). One owner for three
+// decisions the call sites used to each restate: identity comes from the app
+// session — only the DID is needed, which getAppSessionUser already holds,
+// keeping this KV GET off the full session restore's critical path (lock,
+// possible PDS token refresh) and in parallel with it; signed out there is
+// nothing to read; and any failure collapses to null, because prefs are
+// guidance and a blipped KV read must not degrade the page carrying them.
+// Never rejects, so it can ride a gather unawaited. (fetchForYou reads the
+// same picks but gates them on the *restored* session instead: its payload
+// documents prefs as null signed out, and the two session sources can
+// disagree when the OAuth restore blips.)
 export function readViewerDiscoveryPrefs(): Promise<DiscoveryPrefs | null> {
   return (async () => {
     const user = await getAppSessionUser()

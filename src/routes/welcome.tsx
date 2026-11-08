@@ -17,7 +17,6 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
 import { LocationConsentDialog } from '#/components/location-consent-dialog'
-import { TagChipButton } from '#/components/event-chrome'
 import { PanelSkeleton } from '#/components/skeletons'
 import { track } from '#/lib/analytics/client'
 import { BRAND_NAME } from '#/lib/brand'
@@ -29,7 +28,6 @@ import { venueAccentClass } from '#/lib/display'
 import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
 import { cityKey, geoFilterPatch } from '#/lib/events/filter'
 import {
-  MAX_INTERESTS,
   markLocationPromptSeen,
   markOnboarded,
   picksSearch,
@@ -37,7 +35,6 @@ import {
   readRegion,
   saveInterests,
   saveRegion,
-  tagKey,
 } from '#/lib/onboarding/first-run'
 import {
   clearLocationSelection,
@@ -49,7 +46,6 @@ import {
   submitFollowPack,
 } from '#/lib/onboarding/functions'
 import { discoveryQuery } from '#/lib/onboarding/queries'
-import { cleanParam } from '#/lib/search'
 import { useLocateMe } from '#/lib/use-locate-me'
 import { cn } from '#/lib/utils'
 import type { OnboardingPayload } from '#/lib/onboarding/functions'
@@ -158,7 +154,6 @@ function WelcomeBody({
   // mints them, so they are already URL-rounded), held locally until
   // "Show me events" applies them.
   const [region, setRegion] = useState<SavedRegion | null>(null)
-  const [interests, setInterests] = useState<string[]>([])
   // Packs overlap, and followVenues is scan-then-create: two packs followed
   // concurrently could both miss the overlap mid-flight and write duplicate
   // records, so one pack follow runs at a time.
@@ -203,20 +198,20 @@ function WelcomeBody({
   // header control picked.
   const seededRegion = useRef<SavedRegion | null>(null)
   useEffect(() => {
-    const localInterests = readInterests()
-    setInterests(
-      localInterests.length > 0
-        ? localInterests
-        : (payload.prefs?.interests ?? []),
-    )
-    const region = readRegion() ?? payload.prefs?.region ?? null
-    seededRegion.current = region
-    setRegion(region)
+    // Interests lost their picker here (VEN-1068), but picks made before
+    // that still drive the feed's quick filters, which read this device's
+    // localStorage — so the account copy is mirrored onto a fresh device
+    // once, explicitly. Beyond this line the screen neither shows nor
+    // changes them; finish() reads the device copy back when it saves.
+    const accountInterests = payload.prefs?.interests ?? []
+    if (readInterests().length === 0 && accountInterests.length > 0) {
+      saveInterests(accountInterests)
+    }
+    const seeded = readRegion() ?? payload.prefs?.region ?? null
+    seededRegion.current = seeded
+    setRegion(seeded)
     setPicksLoaded(true)
   }, [])
-  useEffect(() => {
-    if (picksLoaded) saveInterests(interests)
-  }, [interests, picksLoaded])
   useEffect(() => {
     if (!picksLoaded) return
     saveRegion(region)
@@ -235,38 +230,14 @@ function WelcomeBody({
     else saveLocationSelection(locationSelectionOfRegion(region))
   }, [region, picksLoaded])
 
-  // Every selected interest must be visible as a chip, or it could neither
-  // be seen nor removed: a previously saved tag that fell out of the index's
-  // current top tags would otherwise silently count against the cap. Chip
-  // identity is tagKey — the same key saveInterests dedupes by — and index
-  // values pass through cleanParam first, so a padded tag can't render as a
-  // second chip and a literal "all" (the pickers' clear sentinel, inert as
-  // a filter) is never offered.
-  const { interestChips, selectedKeys } = useMemo(() => {
-    const chipByKey = new Map<string, string>()
-    for (const raw of [
-      ...payload.interestOptions.map((o) => o.value),
-      ...interests,
-    ]) {
-      const value = cleanParam(raw)
-      if (value && !chipByKey.has(tagKey(value))) {
-        chipByKey.set(tagKey(value), value)
-      }
-    }
-    return {
-      interestChips: [...chipByKey.values()],
-      selectedKeys: new Set(interests.map(tagKey)),
-    }
-  }, [payload.interestOptions, interests])
-  const atCap = interests.length >= MAX_INTERESTS
-
   // The restored region leads the city buttons when the curated list doesn't
-  // name it, for the reason interestChips merges its selection in: a viewer
-  // who picked Gothenburg last visit would otherwise find step 1 with nothing
-  // selected — Near me is not selected either, since the region has a city —
-  // and read it as unanswered. Identity is cityKey, so "Malmo" restored does
-  // not render a second button beside curated "Malmö". Its coordinates come
-  // from the saved region, so the button re-picks rather than sitting dead.
+  // name it: a selection the viewer cannot see can neither be recognized nor
+  // removed, so a viewer who picked Gothenburg last visit would otherwise
+  // find step 1 with nothing selected — Near me is not selected either,
+  // since the region has a city — and read it as unanswered. Identity is
+  // cityKey, so "Malmo" restored does not render a second button beside
+  // curated "Malmö". Its coordinates come from the saved region, so the
+  // button re-picks rather than sitting dead.
   const cityButtons = useMemo(() => {
     const options = payload.cityOptions
     if (!region?.city) return options
@@ -288,15 +259,6 @@ function WelcomeBody({
     [payload.followedDids, justFollowed],
   )
 
-  function toggleInterest(tag: string) {
-    setInterests((prev) => {
-      const key = tagKey(tag)
-      const next = prev.filter((t) => tagKey(t) !== key)
-      if (next.length !== prev.length) return next
-      return prev.length >= MAX_INTERESTS ? prev : [...prev, tag]
-    })
-  }
-
   function pickCity(option: FacetOption) {
     if (option.lat === undefined || option.lng === undefined) return
     cancelLocate()
@@ -306,31 +268,33 @@ function WelcomeBody({
   // Finishing lands the viewer where their picks apply. Signed in, the picks
   // are saved to the account (so they survive this device) and the
   // destination is For You, the landing page. Signed out, the chosen region
-  // goes into the All Events URL (the same params the filter bar writes);
-  // interests are already persisted by the write-through effect above and
-  // render as quick filters there.
+  // goes into the All Events URL (the same params the filter bar writes).
   function finish() {
     markOnboarded()
+    // The device's saved interests (the seed effect's mirror included) —
+    // this screen can no longer produce them, only carry them.
+    const interests = readInterests()
     if (payload.signedIn) {
       // Fire and forget: the save must not be able to trap the viewer here
       // (a hung KV would otherwise pin the button on a spinner), and the
-      // picks already live in localStorage either way. Empty picks are
-      // never written: a blank form can mean a failed prefs read or a
-      // device that was never seeded, and overwriting the account on those
-      // paths would wipe picks the viewer never saw. The cost is that
-      // deselecting everything leaves the account copy stale — recoverable;
-      // a silent wipe is not.
+      // picks already live in localStorage either way. An empty device
+      // submits interests as null — "no opinion", which the server answers
+      // by keeping the account copy — never as [], which is an explicit
+      // clear this screen can no longer mean now that the picker is gone.
       if (region !== null || interests.length > 0) {
-        void submitDiscoveryPrefs({ data: { region, interests } }).catch(
-          () => {},
-        )
+        void submitDiscoveryPrefs({
+          data: {
+            region,
+            interests: interests.length > 0 ? interests : null,
+          },
+        }).catch(() => {})
       }
       void navigate({ to: '/' })
       return
     }
-    // The feed filters by one tag at a time; starting on the first pick
-    // makes "filters applied" visible immediately, and the interest chips
-    // row offers the rest one tap away.
+    // The feed filters by one tag at a time; a previously saved first tag
+    // makes "filters applied" visible immediately, and the feed's
+    // "Your interests" row offers the rest one tap away.
     void navigate({
       to: '/events',
       search: picksSearch(region, interests.at(0)),
@@ -344,14 +308,14 @@ function WelcomeBody({
           Welcome to {BRAND_NAME}
         </h1>
         <p className="text-sm text-muted-foreground">
-          Events across the open social web. A few picks here and the feed
-          starts where you are, with what you like.
+          Events across the open social web. A couple of picks here and the feed
+          starts where you are.
         </p>
       </section>
 
-      {/* A degraded payload empties the pickers but the steps stay usable:
-          geolocation needs no store, and saved interests render from
-          localStorage. */}
+      {/* A degraded payload empties the packs but the steps stay usable:
+          geolocation needs no store, and the city buttons are curated into
+          the bundle. */}
       {payload.degraded ? (
         <div className="flex items-center justify-between gap-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
           <p>Some setup options couldn’t be loaded right now.</p>
@@ -468,41 +432,6 @@ function WelcomeBody({
       <section className="flex flex-col gap-3">
         <StepHeading
           step={2}
-          title="What are you into?"
-          hint="Saved as quick filters on the feed."
-        />
-        {interestChips.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No tags in the index yet — skip this one.
-          </p>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-2">
-              {interestChips.map((tag) => {
-                const active = selectedKeys.has(tagKey(tag))
-                return (
-                  <TagChipButton
-                    key={tag}
-                    tag={tag}
-                    active={active}
-                    disabled={!active && atCap}
-                    onClick={() => toggleInterest(tag)}
-                  />
-                )
-              })}
-            </div>
-            {atCap ? (
-              <p className="text-sm text-muted-foreground">
-                Up to {MAX_INTERESTS} interests — remove one to add another.
-              </p>
-            ) : null}
-          </>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <StepHeading
-          step={3}
           title="Starter packs"
           hint="Follow a curated bundle of organizers in one tap."
         />

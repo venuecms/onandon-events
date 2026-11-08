@@ -58,6 +58,10 @@ export type AnalyticsEventMap = {
   }
   'events filtered': FilterProperties
   'sign in started': Record<string, never>
+  // Which signup host was chosen from the sign-in screen (VEN-1068). The
+  // provider slug only — like 'sign in started', never anything identifying
+  // the viewer, and the handle doesn't exist yet anyway.
+  'sign up started': { provider: string }
 }
 
 export type AnalyticsEventName = keyof AnalyticsEventMap

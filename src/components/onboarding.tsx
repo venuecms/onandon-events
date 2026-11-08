@@ -40,8 +40,7 @@ export function WelcomeNudge() {
       <div className="min-w-0 flex-1">
         <p className="font-medium">New here?</p>
         <p className="text-sm text-muted-foreground">
-          Pick your city, your interests, and a starter pack of organizers to
-          follow.
+          Pick your city and a starter pack of organizers to follow.
         </p>
       </div>
       <Button className="shrink-0" asChild>

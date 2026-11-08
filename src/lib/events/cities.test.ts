@@ -214,6 +214,21 @@ describe('cityOptionsForQuery', () => {
     expect(CITY_PICKER_LIMIT).toBeGreaterThanOrEqual(DEFAULT_CITIES.length)
   })
 
+  it('names a store city once however the store spells it', () => {
+    // collectCities groups localities by toLowerCase, so two spellings of one
+    // city are two of its options — on two different centres, neither of them
+    // curated.
+    const options = cityOptionsForQuery(
+      [
+        { value: 'Göteborg', count: 5, lat: 57.7089, lng: 11.9746 },
+        { value: 'Goteborg', count: 2, lat: 57.72, lng: 11.98 },
+      ],
+      'goteborg',
+      CITY_PICKER_LIMIT,
+    )
+    expect(options.map((o) => o.value)).toEqual(['Göteborg'])
+  })
+
   it('drops a store city the query has moved past', () => {
     // The picker holds the previous keystroke's options while the next
     // request is in flight (keepPreviousData), so the store's half has to be

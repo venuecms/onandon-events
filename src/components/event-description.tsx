@@ -221,9 +221,30 @@ export function EventDescription({
           // out" rather than "it carries on". Under a third of the box, the
           // cue shrinks with it instead; past 12rem of prose the length is
           // the smaller of the two and nothing below changes.
-          clipped &&
+          clip === 'cover' &&
             overflowing !== false &&
             'lg:mask-b-from-[calc(100%-min(4rem,33%))]',
+          // The same cue under the fixed cap, but measured from the cap
+          // rather than from the box — because the two boxes are not the
+          // same shape. The row cap's is exactly cap-height whatever it
+          // holds (`flex-1` inside the stretched cell), so a percentage
+          // off its foot always lands on the cut. This one is a
+          // *max*-height: prose shorter than 32rem leaves the box shorter
+          // too, and `100%-4rem` would then fade the last lines of a
+          // description that is not cut at all — lines no Read more would
+          // ever bring back, since there is nothing hidden to expand.
+          //
+          // Absolute offsets make the gradient describe the cap instead.
+          // Opaque to 28rem, transparent by 32rem: a box the content keeps
+          // under 28rem never reaches the ramp and renders untouched, and
+          // one the cap has bound is exactly 32rem, where the ramp is its
+          // last 4rem — the same two and a half lines the row cap fades.
+          // So the cue is in the server's own frame wherever it belongs,
+          // and nowhere it does not, with no measurement to wait for and
+          // nothing to take back on hydration.
+          clip === 'height' &&
+            overflowing !== false &&
+            'lg:mask-b-from-[28rem] lg:mask-b-to-[32rem]',
         )}
       >
         <Markdown source={source} facets={facets} />

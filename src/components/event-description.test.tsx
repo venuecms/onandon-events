@@ -119,9 +119,6 @@ describe('EventDescription', () => {
     )
     expect(html).toContain('lg:max-h-[32rem]')
     expect(html).toContain('lg:overflow-hidden')
-    // The same cue as the row cap's, so the two caps read identically —
-    // there is one truncated description on this page, not two kinds.
-    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
     // And in flow, unlike the row cap: its height is its own, so nothing
     // has to be taken out of flow to stop it growing a row, and the lineup
     // stays directly under it in the same stacked cell.
@@ -130,6 +127,51 @@ describe('EventDescription', () => {
     // Still only from lg up, so a phone keeps the one flow it had.
     expect(html).not.toMatch(/class="[^"]*(?<![:\w-])max-h-/)
     expect(html).not.toMatch(/class="[^"]*(?<![:\w-])overflow-hidden/)
+  })
+
+  it('measures the fixed cap’s fade from the cap, not from the box', () => {
+    // The row cap's box is exactly cap-height whatever it holds, so a
+    // percentage off its foot always lands on the cut. This one is a
+    // *max*-height, so a description shorter than the cap leaves a shorter
+    // box — and `100%-4rem` would fade the last lines of prose that is not
+    // cut at all, with no Read more to bring them back.
+    //
+    // Absolute offsets describe the cap instead: content that never reaches
+    // 28rem never reaches the ramp.
+    const html = renderToStaticMarkup(
+      <EventDescription
+        source="Some prose."
+        clip="height"
+        onExpand={() => {}}
+        onMeasured={() => {}}
+      />,
+    )
+    expect(html).toContain('lg:mask-b-from-[28rem]')
+    expect(html).toContain('lg:mask-b-to-[32rem]')
+    expect(html).not.toContain('mask-b-from-[calc(')
+    // The three lengths are one decision: the ramp has to end exactly where
+    // the cap cuts, or the fade lands above the cut (or never arrives).
+    const cap = /lg:max-h-\[(\d+)rem\]/.exec(html)?.[1]
+    const to = /lg:mask-b-to-\[(\d+)rem\]/.exec(html)?.[1]
+    const from = /lg:mask-b-from-\[(\d+)rem\]/.exec(html)?.[1]
+    expect(cap).toBeDefined()
+    expect(to).toBe(cap)
+    // And it is the row cap's own 4rem of ramp — the last two and a half
+    // lines at the prose's leading, so the two caps fade identically.
+    expect(Number(to) - Number(from)).toBe(4)
+  })
+
+  it('keeps the row cap’s own percentage fade, which its box can carry', () => {
+    const html = renderToStaticMarkup(
+      <EventDescription
+        source="Some prose."
+        clip="cover"
+        onExpand={() => {}}
+        onMeasured={() => {}}
+      />,
+    )
+    expect(html).toContain('lg:mask-b-from-[calc(100%-min(4rem,33%))]')
+    expect(html).not.toContain('mask-b-to')
   })
 
   it('runs free with nothing left to cap', () => {

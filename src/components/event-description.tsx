@@ -37,11 +37,20 @@ import type { MdLinkFacet } from '#/lib/markdown'
 // Only from lg up, where the grid really has two columns: in the stacked
 // mobile flow the cover is above the prose, and capping to its height there
 // would cut the text to whatever the photo's aspect ratio happens to be —
-// three lines under a panorama, twenty under a portrait. The fixed cap
-// keeps that breakpoint rather than claiming the phone too, so there is one
-// width at which a description is capped and not two rules about it. Every
-// class below is `lg:`-prefixed, so the stacked flow opts out of the lot
-// without a media query to keep in step with the breakpoint.
+// three lines under a panorama, twenty under a portrait. Every class below
+// is `lg:`-prefixed, so the stacked flow opts out of the lot without a
+// media query to keep in step with the breakpoint.
+//
+// The fixed cap keeps that breakpoint even though, unlike the row cap, it
+// has no need of the two-column grid and would work on a phone unchanged.
+// Deliberately, and not because the gate came free with the file: taking it
+// off would cap a cover-less event's description on a phone and leave a
+// cover-bearing one beside it running full length, since the row cap can
+// never apply there — one page truncated and the next not, for a reason
+// nothing on screen explains. Capping *both* on a phone is the coherent
+// alternative, but it is a change to every event page on the viewport most
+// of the traffic uses, which is a decision about the design rather than
+// about this bug (VEN-1065 was reported against the desktop body).
 export function EventDescription({
   source,
   facets,
@@ -239,9 +248,19 @@ export function EventDescription({
           // under 28rem never reaches the ramp and renders untouched, and
           // one the cap has bound is exactly 32rem, where the ramp is its
           // last 4rem — the same two and a half lines the row cap fades.
-          // So the cue is in the server's own frame wherever it belongs,
-          // and nowhere it does not, with no measurement to wait for and
-          // nothing to take back on hydration.
+          //
+          // Not a complete answer, and it cannot be one: CSS has no way to
+          // ask whether a box is clipping, so prose that lands *inside* the
+          // ramp — between 28rem and 32rem, about two and a half lines'
+          // worth — is partly faded without being cut. It is the residue of
+          // the bug rather than the bug: the percentage ramp faded the foot
+          // of every fitting description, this one only that band, and only
+          // until a measurement says it fits (the gate below) or a reader
+          // without JS reads the last line at reduced contrast. Closing it
+          // the other way — waiting for the measurement before fading at
+          // all — would trade this for a description that is cut dead with
+          // no cue at all in the server's frame, which is the one thing the
+          // clamp's ellipsis always got right.
           clip === 'height' &&
             overflowing !== false &&
             'lg:mask-b-from-[28rem] lg:mask-b-to-[32rem]',

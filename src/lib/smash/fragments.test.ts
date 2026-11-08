@@ -7,6 +7,7 @@ import {
   HOLE_MIN,
   HOLE_POINTS,
   HOLE_SPREAD,
+  HOLE_WOBBLE,
   crackPolygon,
   shardReach,
   shardsInRange,
@@ -74,12 +75,26 @@ describe('shatter', () => {
   // it again, leaving the duplicate there for the session.
   it('cuts nothing the hole in its place will not reach', () => {
     // The ring's straight edges cut the corner between two of its points, so
-    // the guaranteed reach is the inradius of the smallest ring it can make.
-    const reach = SMASH_RADIUS * HOLE_MIN * Math.cos(Math.PI / HOLE_POINTS)
+    // its guaranteed reach is the inradius of the smallest ring it can make
+    // — and the widest the gap between two neighbours can be is their even
+    // spacing stretched by the wobble, since one may wander forward by half
+    // of it while the next wanders back.
+    const widest = ((1 + HOLE_WOBBLE) / 2) * ((Math.PI * 2) / HOLE_POINTS)
+    const reach = SMASH_RADIUS * HOLE_MIN * Math.cos(widest)
     for (const f of shatter(options())) {
       const corner = Math.hypot(f.x - 600, f.y - 400) + shardReach(f)
       expect(corner).toBeLessThanOrEqual(reach)
     }
+  })
+
+  // The hole is necessarily wider than the glass it accounts for, and the
+  // damage mask records the hole — so the wider it is, the more of the page
+  // comes off without ever becoming debris.
+  it('leaves a hole close to the size of the shards it threw', () => {
+    const cut = shatter(options())
+    const area = cut.reduce((sum, f) => sum + f.sw * f.sh, 0)
+    const mean = SMASH_RADIUS * (HOLE_MIN + HOLE_SPREAD / 2)
+    expect((Math.PI * mean * mean) / area).toBeLessThan(1.45)
   })
 
   // The headline of VEN-1073: the debris is grit, not tiles. Pinned against
@@ -417,11 +432,17 @@ describe('crackPolygon', () => {
     }
   })
 
+  // Ragged in both of the ways it can be, since a hole that varied only in
+  // radius would still read as a scalloped circle.
   it('is not a circle', () => {
-    const radii = crackPolygon(0, 0, 50, 16, seeded(5)).map(([x, y]) =>
-      Math.hypot(x, y),
+    const ring = crackPolygon(0, 0, 50, 16, seeded(5))
+    const radii = ring.map(([x, y]) => Math.hypot(x, y))
+    expect(Math.max(...radii) - Math.min(...radii)).toBeGreaterThan(
+      50 * HOLE_SPREAD * 0.5,
     )
-    expect(new Set(radii.map((r) => Math.round(r))).size).toBeGreaterThan(3)
+    const angles = ring.map(([x, y]) => Math.atan2(y, x))
+    const gaps = angles.slice(1).map((angle, i) => angle - angles[i])
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0)
   })
 
   it('is reproducible for the same random sequence', () => {

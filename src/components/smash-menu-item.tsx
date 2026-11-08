@@ -9,13 +9,20 @@ import { askToSmash } from '#/lib/smash/store'
 // Opens the warning rather than the mode (VEN-1073): a menu row that looks
 // like a preference should not be how someone discovers the page can play
 // music. The dialog behind it is SmashWarning.
-export function SmashMenuItem() {
+//
+// onPicked is how the menu holding this row gets to close itself. The
+// warning puts a scrim over the whole page, and a menu left open under it
+// sits there dimmed — the row is answered, so the menu is done.
+export function SmashMenuItem({ onPicked }: { onPicked?: () => void }) {
   return (
     <Button
       variant="ghost"
       size="sm"
       className="w-full justify-start"
-      onClick={() => askToSmash()}
+      onClick={() => {
+        askToSmash()
+        onPicked?.()
+      }}
     >
       <Hammer className="size-4" aria-hidden />
       Smash mode

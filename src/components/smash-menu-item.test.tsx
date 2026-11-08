@@ -60,6 +60,20 @@ describe('the Smash mode menu item', () => {
     expect(smashState().phase).toBe('confirming')
   })
 
+  // The warning scrims the page, so a menu left open under it just sits
+  // there dimmed until the next click somewhere else.
+  it('tells the menu it is done, so it can close', () => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    let picked = 0
+    act(() => root!.render(<SmashMenuItem onPicked={() => picked++} />))
+    const button = host.querySelector('button')!
+    act(() => button.click())
+    expect(picked).toBe(1)
+    expect(smashState().phase).toBe('confirming')
+  })
+
   it('matches the other rows of the account menu', () => {
     const button = renderItem()
     // Same ghost-button shape ThemeMenuItem and Sign out use, so the popover
@@ -75,7 +89,14 @@ describe('where it is mounted', () => {
 
   it('sits in the account menu, beside the other preferences', () => {
     const popover = header.slice(header.indexOf('<PopoverContent'))
-    expect(popover).toMatch(/<SmashMenuItem\s*\/>/)
+    expect(popover).toMatch(/<SmashMenuItem\b/)
+  })
+
+  // The menu has to be controlled for the row to be able to shut it, which
+  // is a thing a header could lose in a refactor without noticing.
+  it('is given a way to close the menu behind the warning', () => {
+    expect(header).toMatch(/<Popover open=\{\w+\} onOpenChange=\{\w+\}>/)
+    expect(header).toMatch(/<SmashMenuItem onPicked=/)
   })
 })
 

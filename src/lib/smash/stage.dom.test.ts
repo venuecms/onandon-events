@@ -339,7 +339,7 @@ describe('SmashStage', () => {
       canvas.width = wide * SCALE
       canvas.height = tall * SCALE
       shot = { canvas, width: wide, height: tall, scale: SCALE }
-      const { stage, visible, debris } = await open()
+      const { stage, visible, debris, retired } = await open()
 
       // Break the whole page, column by column, so the glass collects along
       // the bottom. One spot hammered over and over only thins out — a hit
@@ -371,6 +371,20 @@ describe('SmashStage', () => {
       expect(landedDuringClick).toBeGreaterThan(MAX_FLYING)
       // And all of it still comes to rest.
       runUntilStill()
+
+      // A floor this deep is also the only thing that reaches the limit on
+      // tracked shards, so this is where retirement gets exercised: the
+      // oldest are painted into a layer that is never cleared, so they stay
+      // on screen having only stopped being breakable.
+      expect(retired.shards().length).toBeGreaterThan(0)
+      expect(retired.cleared).toEqual([])
+      // Which is also when that layer joins the per-frame composite.
+      visible.forget()
+      stage.smash(wide / 2, tall - 60)
+      frame()
+      expect(visible.drawn.slice(0, 3).map((d) => d.source)).not.toContain(
+        shot.canvas,
+      )
     })
 
     // The one thing a full air cannot do is put a shard down where it is: a

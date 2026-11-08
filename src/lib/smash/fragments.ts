@@ -231,14 +231,30 @@ export function shardReach(shard: Fragment): number {
 }
 
 // Sides of the hole, and how far out its corners wander as a multiple of the
-// smash radius it is given. The floor of that range is the load-bearing part:
-// nothing the hole is standing in for may fall outside it, or those pixels fly
-// away and stay on the page at the same time. HOLE_MIN covers a shard at the
-// rim of the cut — the far side of a tile whose centre sits on the radius —
-// even where the ring's straight edges cut the corner between two points.
-export const HOLE_POINTS = 15
-export const HOLE_MIN = 1.18
-export const HOLE_SPREAD = 0.24
+// How far out the hole's corners wander, as a multiple of the smash radius it
+// is given, and how many of them there are.
+//
+// The floor of that range is load-bearing: nothing the hole stands in for may
+// fall outside it, or those pixels fly away and stay on the page at the same
+// time. HOLE_MIN has to cover a shard at the rim of the cut — the far side of
+// a tile whose centre sits on the radius, 1.101 × it — even where the ring's
+// straight edges cut the corner between two points, and even where the wobble
+// below has left the widest gap it can between them. See the test that pins
+// the three of them against each other.
+//
+// Which also means the hole is always bigger than the glass it accounts for,
+// and since the damage mask records the hole, the page comes off faster than
+// it turns into debris. That ratio is what the points and the narrow spread
+// are for: a hole is 1.4× the area of its own shards here, where at 15 points
+// and a spread of 0.24 it was 1.7×. Raggedness is worth something, but it is
+// not worth a third of the page going missing without becoming glass.
+export const HOLE_POINTS = 22
+export const HOLE_MIN = 1.15
+export const HOLE_SPREAD = 0.06
+// How far round each point may wander from its even spacing, as a fraction of
+// the gap between them. Widens the biggest gap two neighbours can leave to
+// (1 + HOLE_WOBBLE) of that spacing, which is what sets the inradius above.
+export const HOLE_WOBBLE = 0.4
 
 // The hole left behind, as a ring of points to erase from the visible
 // screenshot. Ragged rather than round so the damage looks broken instead of
@@ -256,7 +272,8 @@ export function crackPolygon(
   for (let i = 0; i < points; i++) {
     // Centred on the -PI..PI range the renderer's atan2 reports, so the ring
     // is monotonic in angle and never crosses itself.
-    const angle = -Math.PI + (i + 0.5) * step + (random() - 0.5) * step * 0.6
+    const angle =
+      -Math.PI + (i + 0.5) * step + (random() - 0.5) * step * HOLE_WOBBLE
     const r = radius * (HOLE_MIN + random() * HOLE_SPREAD)
     ring.push([cx + Math.cos(angle) * r, cy + Math.sin(angle) * r])
   }

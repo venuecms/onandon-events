@@ -45,6 +45,16 @@ describe('the smash mode phase', () => {
     expect(isSmashing()).toBe(true)
   })
 
+  // The stage rebuilds itself when `muted` changes, so the sound is not a
+  // setting a running session can be talked into changing: it would take the
+  // screenshot, the holes and the floor with it. Stopping is the way out.
+  it('will not change its mind about the sound mid-session', () => {
+    askToSmash()
+    startSmashing(false)
+    startSmashing(true)
+    expect(smashState()).toEqual({ phase: 'smashing', muted: false })
+  })
+
   it('can smash with the sound left off', () => {
     askToSmash()
     startSmashing(true)

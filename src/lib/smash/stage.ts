@@ -17,11 +17,12 @@ import type { PunkBand } from './audio'
 // The canvas side of smash mode, kept out of the component so the React part
 // is lifecycle and markup only.
 //
-// Four layers, drawn in this order:
+// Up to four layers, drawn in this order:
 //
 //   page     the screenshot with the holes erased from it
 //   retired  debris too old to still be tracked (see retireOldest), painted
-//            once and never erased again
+//            once and never erased again. Built on the first retirement, so
+//            most sessions never pay for it at all
 //   debris   the shards that have come to rest, painted once as they land
 //            rather than redrawn every frame — there are eventually thousands
 //            of them and not one of them is moving
@@ -65,7 +66,6 @@ export class SmashStage {
   private settled: Array<Fragment> = []
   private frame = 0
   private lastFrameAt = 0
-  private hasRetired = false
   private closed = false
 
   constructor(
@@ -90,7 +90,6 @@ export class SmashStage {
 
     this.shot = shot
     this.page = page
-    this.retired = layer(shot)
     this.debris = layer(shot)
     this.ctx = ctx
     this.mask = new DamageMask(shot.width, shot.height)
@@ -144,7 +143,16 @@ export class SmashStage {
       this.settled = floor.missed
       this.unbake(floor.hit, x, y)
     }
+    const airPieces = thrown.length
     for (const shard of floor.hit) thrown.push(...splitShard(shard, split))
+
+    // Only so much may be in the air at once. The floor pieces over that are
+    // put back down where they are: each is sitting exactly where its parent
+    // was lying, so it reads as glass that cracked without moving rather
+    // than as anything disappearing. Never the mid-flight pieces at the head
+    // of the list — those were held inside the cap as they were made.
+    const settling = Math.max(airPieces, MAX_FLYING - this.flying.length)
+    if (thrown.length > settling) this.land(thrown.splice(settling))
 
     // Then the page under it, wherever it is still whole. Ground that has
     // already come off is skipped: those pixels are debris now, and cutting
@@ -158,7 +166,13 @@ export class SmashStage {
       height: shot.height,
       intact: (px, py) => mask.isWhole(px, py),
     })
-    if (cut.length > 0) {
+    // And only if there is room to throw all of it. A hole punched with the
+    // air full would be covered by its own shards the moment it was made —
+    // nothing to see, and the mask would call that page broken for the rest
+    // of the session for nothing. Left whole instead, like a shard caught in
+    // flight: the next click, once the air has cleared, breaks it properly.
+    const room = MAX_FLYING - this.flying.length - thrown.length
+    if (cut.length > 0 && cut.length <= room) {
       // The ring is the only thing recorded, and it is enough: the cut is a
       // disc of the smash radius and the ring is guaranteed to clear that by
       // a good margin (see HOLE_MIN), so every tile centre this cut is asked
@@ -168,6 +182,8 @@ export class SmashStage {
       // of the screenshot, where tiles are half their usual size.
       this.punchHole(x, y, mask)
       thrown.push(...cut)
+    } else if (cut.length > 0) {
+      spared++
     }
 
     // Nothing there to break — off the screenshot, or a hole with no glass
@@ -175,14 +191,6 @@ export class SmashStage {
     if (thrown.length === 0 && spared === 0) return
 
     this.band.crash()
-    // Only so much may be in the air at once. Anything over that is landed
-    // on the spot instead of dropped: every shard the cap can reach here is
-    // still over the pixels it was just cut from — a floor piece under its
-    // parent, a page tile over its own hole — so putting it down is
-    // invisible. The mid-flight pieces at the head of the list were already
-    // held inside the cap above, so the tail this takes never includes one.
-    const room = Math.max(0, MAX_FLYING - this.flying.length)
-    if (thrown.length > room) this.land(thrown.splice(room))
     this.flying.push(...thrown)
     this.start()
   }
@@ -199,7 +207,6 @@ export class SmashStage {
     this.debris = null
     this.ctx = null
     this.mask = null
-    this.hasRetired = false
   }
 
   // The loop runs only while there is debris in the air. With none, the
@@ -311,28 +318,32 @@ export class SmashStage {
   // breakable. The copies they leave on the debris layer are harmless — a
   // later unbake may clear them, and the retired layer still shows them.
   private retireOldest(): void {
-    const retired = this.retired
-    if (!retired || this.settled.length <= MAX_SETTLED) return
+    const shot = this.shot
+    if (!shot || this.settled.length <= MAX_SETTLED) return
     const old = this.settled.splice(
       0,
       Math.max(RETIRE_BATCH, this.settled.length - MAX_SETTLED),
     )
-    this.paintAll(retired.ctx, old)
-    this.hasRetired = true
+    // Built on the first retirement rather than on open(). It is another
+    // screenful of pixels — a fifth of everything this stage holds — and most
+    // sessions never settle the thousands of shards it takes to need one.
+    // Its absence is also what tells render() there is nothing to composite.
+    this.retired ??= layer(shot)
+    this.paintAll(this.retired.ctx, old)
   }
 
   private render(): void {
     const { ctx, shot, page, retired, debris } = this
-    if (!ctx || !shot || !page || !retired || !debris) return
+    if (!ctx || !shot || !page || !debris) return
     const { width, height, scale } = shot
     // Draw in capture CSS pixels; the transform handles the device ratio once
     // so nothing below has to multiply by it.
     ctx.setTransform(scale, 0, 0, scale, 0, 0)
     ctx.clearRect(0, 0, width, height)
     ctx.drawImage(page.canvas, 0, 0, width, height)
-    // Empty until a session has settled thousands of shards, and blitting a
+    // Only exists once a session has settled thousands of shards; blitting a
     // blank screenful every frame to find that out is not free.
-    if (this.hasRetired) ctx.drawImage(retired.canvas, 0, 0, width, height)
+    if (retired) ctx.drawImage(retired.canvas, 0, 0, width, height)
     ctx.drawImage(debris.canvas, 0, 0, width, height)
     for (const shard of this.flying) this.paint(ctx, shard)
   }

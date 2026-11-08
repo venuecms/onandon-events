@@ -61,7 +61,13 @@ export function askToSmash(): void {
   moveTo(CONFIRMING)
 }
 
+// Answering the warning. Only from the warning: smash mode is not a setting
+// that can be changed while it runs — SmashStageView rebuilds itself when
+// `muted` changes, which would throw away the screenshot, the holes and the
+// floor. Going quiet mid-session would have to stop the band rather than the
+// stage, and nothing asks for that.
 export function startSmashing(muted = false): void {
+  if (state.phase === 'smashing') return
   moveTo(muted ? QUIET : LOUD)
 }
 

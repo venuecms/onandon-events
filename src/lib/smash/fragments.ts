@@ -230,7 +230,6 @@ export function shardReach(shard: Fragment): number {
   return Math.hypot(shard.sw, shard.sh) / 2
 }
 
-// Sides of the hole, and how far out its corners wander as a multiple of the
 // How far out the hole's corners wander, as a multiple of the smash radius it
 // is given, and how many of them there are.
 //

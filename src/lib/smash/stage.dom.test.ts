@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// What a click does to the four layers. jsdom has neither a 2d context nor
+// What a click does to the stage's layers. jsdom has neither a 2d context nor
 // layout, so both are stood in for: the contexts record the calls made on
 // them — which is how a test counts the shards drawn in a frame and measures
 // how big they were — and the screenshot is a fake of a known size.
@@ -24,6 +24,8 @@ interface Drawn {
 class FakeContext {
   drawn: Array<Drawn> = []
   cleared: Array<Array<number>> = []
+  // One per hole punched: the ring is erased by filling a path.
+  fills = 0
   globalCompositeOperation = 'source-over'
 
   drawImage(source: unknown, ...args: Array<number>) {
@@ -41,7 +43,9 @@ class FakeContext {
   moveTo() {}
   lineTo() {}
   closePath() {}
-  fill() {}
+  fill() {
+    this.fills++
+  }
 
   // Every drawImage that took its pixels from the screenshot — one per shard.
   shards(): Array<Drawn> {
@@ -144,11 +148,12 @@ const CUT = shatter({
   height: SHOT_HEIGHT,
 }).length
 
-// open() asks for four contexts, in this order.
+// open() asks for three contexts, in this order. The retired layer is built
+// on the first retirement and so has no context until then — contexts[3].
 const VISIBLE = 0
 const PAGE = 1
-const RETIRED = 2
-const DEBRIS = 3
+const DEBRIS = 2
+const RETIRED = 3
 
 async function open() {
   const band = new FakeBand()
@@ -162,8 +167,9 @@ async function open() {
     band,
     visible: contexts[VISIBLE],
     page: contexts[PAGE],
-    retired: contexts[RETIRED],
     debris: contexts[DEBRIS],
+    // Undefined until something has been retired into it.
+    retired: () => contexts[RETIRED] as FakeContext | undefined,
   }
 }
 
@@ -214,14 +220,26 @@ describe('SmashStage', () => {
   // page layer gets erased: a hole punched next to old debris would have
   // taken that debris with it, and debris is never allowed to disappear.
   it('punches its holes in the page layer and nowhere else', async () => {
-    const { stage, page, retired, debris } = await open()
+    const { stage, page, debris } = await open()
     stage.smash(600, 400)
     runUntilStill()
     // save/restore are no-ops here, so the last mode set is still readable.
     expect(page.globalCompositeOperation).toBe('destination-out')
-    expect(retired.globalCompositeOperation).toBe('source-over')
     expect(debris.globalCompositeOperation).toBe('source-over')
-    expect(retired.cleared).toEqual([])
+    // And on no other surface, whichever ones this session built.
+    const erasing = contexts.filter(
+      (ctx) => ctx.globalCompositeOperation === 'destination-out',
+    )
+    expect(erasing).toEqual([page])
+  })
+
+  // Another screenful of pixels, for something most sessions never settle
+  // enough debris to need.
+  it('does not build the retired layer until it has to', async () => {
+    const { stage, retired } = await open()
+    stage.smash(600, 400)
+    runUntilStill()
+    expect(retired()).toBeUndefined()
   })
 
   // The other half of the issue: the shards do not fade out, they land and
@@ -376,14 +394,62 @@ describe('SmashStage', () => {
       // tracked shards, so this is where retirement gets exercised: the
       // oldest are painted into a layer that is never cleared, so they stay
       // on screen having only stopped being breakable.
-      expect(retired.shards().length).toBeGreaterThan(0)
-      expect(retired.cleared).toEqual([])
+      expect(retired()?.shards().length).toBeGreaterThan(0)
+      expect(retired()?.cleared).toEqual([])
       // Which is also when that layer joins the per-frame composite.
       visible.forget()
       stage.smash(wide / 2, tall - 60)
       frame()
       expect(visible.drawn.slice(0, 3).map((d) => d.source)).not.toContain(
         shot.canvas,
+      )
+    })
+
+    // A hole punched with the air full would be covered by its own shards
+    // the moment it was made — and the mask would then call that page broken
+    // for the rest of the session, having shown nobody anything. So the page
+    // waits instead, and the click that comes after the air has cleared
+    // breaks it for real.
+    it('leaves whole page alone rather than spend it on a full air', async () => {
+      const wide = 2560
+      const tall = 1440
+      const canvas = document.createElement('canvas')
+      canvas.width = wide * SCALE
+      canvas.height = tall * SCALE
+      shot = { canvas, width: wide, height: tall, scale: SCALE }
+      const { stage, band, visible, page } = await open()
+
+      // Fill the air, without letting any of it land.
+      const spots: Array<[number, number]> = []
+      for (let x = 200; x < wide && spots.length < 16; x += 2 * SMASH_RADIUS) {
+        for (
+          let y = 200;
+          y < tall && spots.length < 16;
+          y += 2 * SMASH_RADIUS
+        ) {
+          spots.push([x, y])
+        }
+      }
+      for (const [x, y] of spots) stage.smash(x, y)
+
+      // Somewhere untouched, well clear of every burst.
+      const fresh: [number, number] = [wide - 200, tall - 200]
+      const crashes = band.crashes
+      const holes = page.fills
+      stage.smash(...fresh)
+      // It made a sound — there was glass there — but did not take it: no
+      // hole punched, and so nothing recorded against that page either.
+      expect(band.crashes).toBe(crashes + 1)
+      expect(page.fills).toBe(holes)
+
+      // And once the air has cleared, the same click gets the whole cut.
+      runUntilStill()
+      visible.forget()
+      stage.smash(...fresh)
+      frame()
+      expect(page.fills).toBe(holes + 1)
+      expect(visible.shards().length).toBeGreaterThan(
+        SMASH_GRID * SMASH_GRID * 0.7,
       )
     })
 

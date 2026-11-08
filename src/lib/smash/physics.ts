@@ -92,7 +92,10 @@ export function advance(
   // with drag the only force in here a shard's whole path is a closed form,
   // so taking it in 60 pieces or in 144 puts it in the same place — where
   // speed × step would overshoot by half a step's worth of drag each frame
-  // and leave the debris further out on a slower display.
+  // and leave the debris further out on a slower display. A shard that
+  // reaches an edge is the exception, since the clamp below fires wherever
+  // the step happened to land it; being held against an edge at all is rare
+  // enough that measuring that contact exactly is not worth the arithmetic.
   const travel = world.drag > 0 ? (1 - kept) / world.drag : step
   const moving: Array<Fragment> = []
   const settled: Array<Fragment> = []

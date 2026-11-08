@@ -2,7 +2,10 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { AtSign, ExternalLink, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { HandleSuggestionList, suggestionOptionId } from '#/components/handle-suggestions'
+import {
+  HandleSuggestionList,
+  suggestionOptionId,
+} from '#/components/handle-suggestions'
 import { PanelSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
@@ -154,12 +157,18 @@ function Login() {
       })
       return
     }
-    if (keyEvent.key === 'Enter' && listVisible && highlighted >= 0) {
+    // The upper bound is not decoration: fresh results can arrive shorter
+    // than the list the highlight was set on.
+    if (
+      keyEvent.key === 'Enter' &&
+      listVisible &&
+      highlighted >= 0 &&
+      highlighted < suggestions.length
+    ) {
       // This Enter is "take the suggestion", not "submit" — the next Enter,
       // with the list closed, submits as usual.
       keyEvent.preventDefault()
-      const suggestion = suggestions[highlighted]
-      if (suggestion) pickSuggestion(suggestion)
+      pickSuggestion(suggestions[highlighted])
     }
   }
 

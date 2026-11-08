@@ -23,15 +23,18 @@ import {
   PopoverTrigger,
 } from '#/components/ui/popover'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
+import { CITY_PICKER_LIMIT, cityOptionsForQuery } from '#/lib/events/cities'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import {
   NEAR_ME_LABEL,
   cityFilterLabel,
   cityFilterRoute,
+  cityKey,
   explicitRadiusKm,
   geoClearPatch,
   geoFilterPatch,
   toEventFilters,
+  usableCoords,
 } from '#/lib/events/filter'
 import {
   locationSelectionOfRegion,
@@ -128,17 +131,59 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     if (geoError) setOpen(true)
   }, [geoError])
 
+  // What is in the box right now, ahead of the debounce. The curated half of
+  // the list is filtered against this rather than `q`, so it narrows on the
+  // keystroke instead of 200ms later, and an emptied box drops the last
+  // query's results at once instead of leaving them under the full list.
+  const typed = query.trim()
   const {
-    data: options = [],
+    data: fetched = [],
     isFetching,
     isError,
   } = useQuery({
     queryKey: ['facet-options', 'city', q],
-    queryFn: () => fetchFacetOptions({ data: { facet: 'city', q } }),
-    enabled: open,
+    queryFn: () =>
+      fetchFacetOptions({
+        data: { facet: 'city', q, limit: CITY_PICKER_LIMIT },
+      }),
+    // Only a typed query needs the server: the unqueried list is
+    // DEFAULT_CITIES, a constant this bundle already holds (VEN-1061), so
+    // asking for it would buy a round-trip on every open and a picker with
+    // no cities in it at all whenever that request failed.
+    enabled: open && q !== '',
     placeholderData: keepPreviousData,
     staleTime: PUBLIC_READ_STALE_TIME,
   })
+  // The box holds something the server hasn't been asked about yet. Reads as
+  // loading rather than as "No matches": the curated half has already
+  // narrowed, and the store's half is a keystroke behind.
+  const pending = isFetching || typed !== q
+
+  const options = useMemo(() => {
+    // Merged here rather than taken from the server, because the curated
+    // cities are in the bundle: they stay listed through a request that is
+    // pending, failed, or offline. `fetched` is ignored while the box is
+    // empty — keepPreviousData would otherwise hold the last query's cities
+    // under the unqueried list.
+    const listed = cityOptionsForQuery(
+      typed === '' ? [] : fetched,
+      typed,
+      CITY_PICKER_LIMIT,
+    )
+    if (typed !== '') return listed
+    // The city in force leads the unqueried list when it isn't already in it,
+    // the same way FacetCombobox carries its selection — otherwise a city the
+    // curated list doesn't name (typed, or arrived on a shared link) shows no
+    // tick anywhere and the control reads as though nothing is picked. Its
+    // coordinates come from the URL, through the same usableCoords gate
+    // saveLocationSelection applies: an option minted from `?lat=0&lng=0`
+    // would tick but silently fail to persist when picked.
+    const { city, lat, lng } = search
+    if (!city || lat === undefined || lng === undefined) return listed
+    if (!usableCoords(lat, lng)) return listed
+    if (listed.some((o) => cityKey(o.value) === cityKey(city))) return listed
+    return [{ value: city, count: 0, lat, lng }, ...listed]
+  }, [fetched, typed, search])
 
   function close() {
     setOpen(false)
@@ -195,17 +240,15 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
               onValueChange={setQuery}
               placeholder="Search cities…"
             />
-            <CommandList className={cn(isFetching && 'opacity-60')}>
+            <CommandList className={cn(pending && 'opacity-60')}>
               <CommandEmpty>
-                {isError
-                  ? 'Couldn’t load cities — try again.'
-                  : isFetching
-                    ? 'Searching…'
-                    : 'No matches.'}
+                {pending ? 'Searching…' : 'No matches.'}
               </CommandEmpty>
               {/* Only over the whole list: under a typed search it would hold the
-                default Enter highlight above the city being looked for. */}
-              {query === '' ? (
+                default Enter highlight above the city being looked for. On the
+                trimmed query, like the list itself — whitespace alone is not a
+                search, and hiding this under it only took the row away. */}
+              {typed === '' ? (
                 <CommandItem value={NEAR_ME_VALUE} onSelect={locateMe}>
                   {locating ? (
                     <LoaderCircleIcon className="animate-spin" aria-hidden />
@@ -229,7 +272,11 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                   <span className="flex-1 truncate">{option.value}</span>
                   <CheckIcon
                     className={cn(
-                      search.city?.toLowerCase() === option.value.toLowerCase()
+                      // On cityKey, not a lowercase compare: the stored label
+                      // and the curated one can differ by a diacritic alone
+                      // ("Malmo" vs "Malmö") and are still the same pick.
+                      search.city &&
+                        cityKey(search.city) === cityKey(option.value)
                         ? 'opacity-100'
                         : 'opacity-0',
                     )}
@@ -238,6 +285,19 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 </CommandItem>
               ))}
             </CommandList>
+            {/* Outside CommandEmpty, which only paints when the list is: the
+                curated cities answer a typed query on their own now, so a
+                dead facet request would otherwise leave a short list looking
+                like the whole answer. The cities still listed are real, so
+                this reports the search that failed rather than the list. */}
+            {isError ? (
+              <p
+                className="border-t px-3 py-2 text-sm text-muted-foreground"
+                role="status"
+              >
+                Couldn’t search cities — try again.
+              </p>
+            ) : null}
             {geoError ? (
               <p
                 className="border-t px-3 py-2 text-sm text-destructive"

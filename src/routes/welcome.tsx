@@ -25,7 +25,8 @@ import {
   patchFollowedVenues,
 } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
-import { geoFilterPatch } from '#/lib/events/filter'
+import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
+import { cityKey, geoFilterPatch } from '#/lib/events/filter'
 import {
   MAX_INTERESTS,
   markOnboarded,
@@ -62,7 +63,10 @@ const TRANSPORT_FAILED: OnboardingPayload = {
   signedIn: false,
   packs: [],
   interestOptions: [],
-  cityOptions: [],
+  // Step 1 keeps its cities through this too: they are curated (VEN-1061),
+  // so they are in the bundle that is rendering the fallback — and the step's
+  // only other option, Near me, is the one that a blip like this breaks.
+  cityOptions: defaultCityOptions(DEFAULT_CITIES.length),
   followedDids: [],
   prefs: null,
   degraded: true,
@@ -236,6 +240,24 @@ function WelcomeBody({
   }, [payload.interestOptions, interests])
   const atCap = interests.length >= MAX_INTERESTS
 
+  // The restored region leads the city buttons when the curated list doesn't
+  // name it, for the reason interestChips merges its selection in: a viewer
+  // who picked Gothenburg last visit would otherwise find step 1 with nothing
+  // selected — Near me is not selected either, since the region has a city —
+  // and read it as unanswered. Identity is cityKey, so "Malmo" restored does
+  // not render a second button beside curated "Malmö". Its coordinates come
+  // from the saved region, so the button re-picks rather than sitting dead.
+  const cityButtons = useMemo(() => {
+    const options = payload.cityOptions
+    if (!region?.city) return options
+    const key = cityKey(region.city)
+    if (options.some((o) => cityKey(o.value) === key)) return options
+    return [
+      { value: region.city, count: 0, lat: region.lat, lng: region.lng },
+      ...options,
+    ]
+  }, [payload.cityOptions, region])
+
   // Follows confirmed this visit merge into the loader's list locally — a
   // re-fetch of the whole onboarding payload per follow would cost another
   // store scan and, on a network blip, swap the screen for the degraded
@@ -365,10 +387,14 @@ function WelcomeBody({
             )}
             Near me
           </Button>
-          {payload.cityOptions.map((option) => (
+          {cityButtons.map((option) => (
             <Button
               key={option.value}
-              variant={region?.city === option.value ? 'default' : 'outline'}
+              variant={
+                region?.city && cityKey(region.city) === cityKey(option.value)
+                  ? 'default'
+                  : 'outline'
+              }
               // A locality comes off a record verbatim, with no cap. The
               // button base is `shrink-0 whitespace-nowrap`, so a wrap alone
               // would not help — it has to be allowed to break and to shrink,

@@ -53,4 +53,54 @@ export class DamageMask {
         this.broken[offset + col] = 1
     }
   }
+
+  // Marks everything inside a ring. The hole erased from the page reaches
+  // further out than the shards it replaces do — it has to, or their own
+  // pixels are left around the rim — and that difference is page that is
+  // gone without anything having been cut from it. Recording only the cuts
+  // left it looking whole, so a later overlapping click would cut it and
+  // throw shards of pixels that are already not there.
+  //
+  // By cell centre rather than by coverage: at a cell this fine the half
+  // cell either way is under the hole's own raggedness.
+  breakRing(ring: Array<[number, number]>): void {
+    if (ring.length < 3) return
+    const xs = ring.map(([x]) => x)
+    const ys = ring.map(([, y]) => y)
+    const firstCol = Math.max(0, Math.floor(Math.min(...xs) / this.cell))
+    const lastCol = Math.min(
+      this.cols - 1,
+      Math.floor(Math.max(...xs) / this.cell),
+    )
+    const firstRow = Math.max(0, Math.floor(Math.min(...ys) / this.cell))
+    const lastRow = Math.min(
+      this.rows - 1,
+      Math.floor(Math.max(...ys) / this.cell),
+    )
+
+    for (let row = firstRow; row <= lastRow; row++) {
+      const cy = (row + 0.5) * this.cell
+      const offset = row * this.cols
+      for (let col = firstCol; col <= lastCol; col++) {
+        const cx = (col + 0.5) * this.cell
+        if (inside(ring, cx, cy)) this.broken[offset + col] = 1
+      }
+    }
+  }
+}
+
+// Even-odd ray cast: count the edges a ray to the right crosses. The ring is
+// ragged and so not always convex, which rules out the cheaper tests.
+function inside(ring: Array<[number, number]>, x: number, y: number): boolean {
+  let within = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i]
+    const [xj, yj] = ring[j]
+    // Strictly one above and one below, so a vertex exactly level with the
+    // ray is counted by one of its two edges and not by both.
+    if (yi > y !== yj > y && x < xi + ((y - yi) / (yj - yi)) * (xj - xi)) {
+      within = !within
+    }
+  }
+  return within
 }

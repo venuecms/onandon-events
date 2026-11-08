@@ -6,6 +6,10 @@
 // the screenshot was taken. The renderer multiplies the source rect by the
 // capture's device-pixel scale on its way into drawImage, and nothing else in
 // here needs to know the screenshot's real resolution.
+//
+// Nothing in here fades. Debris lands and stays (VEN-1073), and a shard
+// already lying on the page is itself breakable — splitShard below is the
+// second hit, and the one after that.
 
 export interface Fragment {
   // The piece of the screenshot this fragment shows, in capture CSS pixels.
@@ -21,8 +25,9 @@ export interface Fragment {
   rot: number
   // Radians per second.
   spin: number
-  // 1 at the moment of the smash, 0 when it has faded out. Doubles as alpha.
-  life: number
+  // Whether it has stopped moving. A resting shard is out of the simulation
+  // and painted into the debris layer, but it can still be broken again.
+  resting: boolean
 }
 
 export interface ShatterOptions {
@@ -36,16 +41,61 @@ export interface ShatterOptions {
   width: number
   height: number
   force?: number
+  // Whether the page is still whole at a point. Tiles over ground that has
+  // already come off are skipped: those pixels are debris now, and cutting
+  // them a second time would throw a copy of scenery that has already gone.
+  intact?: (x: number, y: number) => boolean
   random?: () => number
 }
 
 export const SMASH_RADIUS = 170
-export const SMASH_GRID = 6
+// Tiles per side. Grit rather than tiles (VEN-1073): at the radius above,
+// each first cut is a shard about 24px across.
+export const SMASH_GRID = 14
 export const SMASH_FORCE = 950
 // How much of the force goes straight up regardless of direction. Below the
 // radial speed of the tiles at the rim, so the burst still reads as outward.
 const LIFT = 0.42
-const MAX_SPIN = 11
+const MAX_SPIN = 16
+// Cuts per side when a shard that is already debris is hit again.
+export const RESPLIT = 2
+// A shard this small is dust. Hitting it scatters it rather than cutting it
+// into pieces too small to see, which is also what stops a shard being
+// halved forever by someone clicking the same spot.
+export const MIN_SHARD = 5
+
+// The velocity a piece leaves an impact with: outward, harder the nearer it
+// sat to the middle, with a common upward kick on top so the burst arcs
+// instead of sliding off the sides.
+function thrownFrom(
+  x: number,
+  y: number,
+  impactX: number,
+  impactY: number,
+  radius: number,
+  force: number,
+  random: () => number,
+): { vx: number; vy: number; spin: number } {
+  const dx = x - impactX
+  const dy = y - impactY
+  const dist = Math.hypot(dx, dy)
+  // Nearest the cursor is hardest hit; past the rim it tails off to a shove
+  // rather than stopping dead, so the edge of the hole still moves.
+  const falloff = Math.min(1, Math.max(0.3, 1 - dist / (radius * 1.5)))
+  const speed = force * falloff * (0.5 + random() * 0.7)
+  // A piece centred exactly on the cursor has no outward direction to take;
+  // any direction will do.
+  const angle = dist < 1e-6 ? random() * Math.PI * 2 : Math.atan2(dy, dx)
+  const ux = dist < 1e-6 ? Math.cos(angle) : dx / dist
+  const uy = dist < 1e-6 ? Math.sin(angle) : dy / dist
+  return {
+    vx: ux * speed,
+    vy: uy * speed - force * LIFT,
+    // Never zero: a shard that holds its angle reads as a sliding tile
+    // rather than a piece of debris.
+    spin: (random() - 0.5) * 2 * MAX_SPIN || MAX_SPIN,
+  }
+}
 
 export function shatter({
   impactX,
@@ -55,6 +105,7 @@ export function shatter({
   width,
   height,
   force = SMASH_FORCE,
+  intact,
   random = Math.random,
 }: ShatterOptions): Array<Fragment> {
   const left = Math.max(0, impactX - radius)
@@ -78,19 +129,9 @@ export function shatter({
       const sh = top + spanY * (row + 1) - sy
       const x = sx + sw / 2
       const y = sy + sh / 2
-
-      const dx = x - impactX
-      const dy = y - impactY
-      const dist = Math.hypot(dx, dy)
-      // Nearest the cursor is hardest hit; past the rim it tails off to a
-      // shove rather than stopping dead, so the edge of the hole still moves.
-      const falloff = Math.min(1, Math.max(0.3, 1 - dist / (radius * 1.5)))
-      const speed = force * falloff * (0.5 + random() * 0.7)
-      // A tile centred exactly on the cursor has no outward direction to
-      // take; any direction will do.
-      const angle = dist < 1e-6 ? random() * Math.PI * 2 : Math.atan2(dy, dx)
-      const ux = dist < 1e-6 ? Math.cos(angle) : dx / dist
-      const uy = dist < 1e-6 ? Math.sin(angle) : dy / dist
+      // Already broken ground. Asked per tile rather than per click, so a
+      // click half over a hole still cuts the half that is whole.
+      if (intact && !intact(x, y)) continue
 
       fragments.push({
         sx,
@@ -99,18 +140,96 @@ export function shatter({
         sh,
         x,
         y,
-        vx: ux * speed,
-        vy: uy * speed - force * LIFT,
+        ...thrownFrom(x, y, impactX, impactY, radius, force, random),
         rot: 0,
-        // Never zero: a fragment that holds its angle reads as a sliding tile
-        // rather than a piece of debris.
-        spin: (random() - 0.5) * 2 * MAX_SPIN || MAX_SPIN,
-        life: 1,
+        resting: false,
       })
     }
   }
 
   return fragments
+}
+
+export interface SplitOptions {
+  impactX: number
+  impactY: number
+  radius: number
+  force?: number
+  random?: () => number
+}
+
+// Breaking a shard that is already debris. The pieces carry the pixels their
+// parent was showing and start under them — the parent has been spinning
+// since it was cut, so its own rotation is what places them — which is what
+// makes a second hit read as the glass on the floor coming apart rather than
+// as new debris appearing over it.
+export function splitShard(
+  shard: Fragment,
+  {
+    impactX,
+    impactY,
+    radius,
+    force = SMASH_FORCE,
+    random = Math.random,
+  }: SplitOptions,
+): Array<Fragment> {
+  // Dust is thrown whole; see MIN_SHARD.
+  const cuts =
+    Math.min(shard.sw, shard.sh) / RESPLIT >= MIN_SHARD ? RESPLIT : 1
+  const sw = shard.sw / cuts
+  const sh = shard.sh / cuts
+  const cos = Math.cos(shard.rot)
+  const sin = Math.sin(shard.rot)
+  const pieces: Array<Fragment> = []
+
+  for (let col = 0; col < cuts; col++) {
+    for (let row = 0; row < cuts; row++) {
+      // This piece's centre relative to its parent's, in the parent's own
+      // frame, rotated into the page's.
+      const ox = (col + 0.5) * sw - shard.sw / 2
+      const oy = (row + 0.5) * sh - shard.sh / 2
+      const x = shard.x + ox * cos - oy * sin
+      const y = shard.y + ox * sin + oy * cos
+      pieces.push({
+        sx: shard.sx + sw * col,
+        sy: shard.sy + sh * row,
+        sw,
+        sh,
+        x,
+        y,
+        ...thrownFrom(x, y, impactX, impactY, radius, force, random),
+        rot: shard.rot,
+        resting: false,
+      })
+    }
+  }
+
+  return pieces
+}
+
+// Which shards a click reaches and which it leaves alone. Both halves are
+// returned because the caller needs both: one list is replaced by the pieces
+// it comes apart into, the other stays exactly where it was.
+export function shardsInRange(
+  shards: Array<Fragment>,
+  impactX: number,
+  impactY: number,
+  radius: number,
+): { hit: Array<Fragment>; missed: Array<Fragment> } {
+  const hit: Array<Fragment> = []
+  const missed: Array<Fragment> = []
+  for (const shard of shards) {
+    const close =
+      Math.hypot(shard.x - impactX, shard.y - impactY) <= radius
+    ;(close ? hit : missed).push(shard)
+  }
+  return { hit, missed }
+}
+
+// How far a shard's pixels can reach from its centre, whatever its rotation.
+// The renderer and the debris layer both need it to know what a shard covers.
+export function shardReach(shard: Fragment): number {
+  return Math.hypot(shard.sw, shard.sh) / 2
 }
 
 // The hole left behind, as a ring of points to erase from the visible

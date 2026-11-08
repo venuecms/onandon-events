@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { canPlayAudio, fillNoise, makeDistortionCurve } from './audio'
+import {
+  BASS_DISTORTION,
+  BASS_DRIVE,
+  CYMBAL_PARTIALS,
+  DISTORTION,
+  GUITAR_DRIVE,
+  MASTER_GAIN,
+  canPlayAudio,
+  fillNoise,
+  makeDistortionCurve,
+} from './audio'
 
 describe('makeDistortionCurve', () => {
   it('maps the whole sample range', () => {
@@ -39,6 +49,74 @@ describe('makeDistortionCurve', () => {
     const quiet = (amount: number) => makeDistortionCurve(amount, 101)[63]
     expect(quiet(40)).toBeGreaterThan(quiet(0))
     expect(quiet(160)).toBeGreaterThan(quiet(40))
+  })
+})
+
+// VEN-1073 asked for more distorted, which is two settings and not one: how
+// steep the curve is, and how hard it is hit.
+describe('the tone it ships with', () => {
+  it('ruins a quiet sample, which is what more distorted means', () => {
+    // x = +0.02, a fiftieth of full scale, comes out above nine tenths of it.
+    // At the 160 this shipped with it came out around three quarters.
+    const curve = makeDistortionCurve(DISTORTION, 1001)
+    expect(curve[510]).toBeCloseTo((1 + DISTORTION) * 0.02 / (1 + DISTORTION * 0.02), 6)
+    expect(curve[510]).toBeGreaterThan(0.9)
+    expect(makeDistortionCurve(160, 1001)[510]).toBeLessThan(0.8)
+  })
+
+  it('hits the curve harder than unity, or the steepness is wasted', () => {
+    expect(GUITAR_DRIVE).toBeGreaterThan(1)
+    expect(BASS_DRIVE).toBeGreaterThan(1)
+  })
+
+  // The bass is the only thing left holding the pitch together once the
+  // guitars are this far gone, so it gets grit and not ruin.
+  it('fuzzes the bass less than the guitar', () => {
+    expect(BASS_DISTORTION).toBeGreaterThan(0)
+    expect(BASS_DISTORTION).toBeLessThan(DISTORTION)
+    expect(BASS_DRIVE).toBeLessThan(GUITAR_DRIVE)
+  })
+
+  // A clipper holds its output near full scale instead of following the
+  // envelope down, so the same master gain that suited the old mix would
+  // leave this one on the limiter for most of every bar.
+  it('leaves headroom for a mix that is always near full scale', () => {
+    expect(MASTER_GAIN).toBeGreaterThan(0)
+    expect(MASTER_GAIN).toBeLessThan(0.22)
+  })
+})
+
+// A cymbal is a lump of metal with no fundamental: struck, it rings in
+// partials that belong to no harmonic series. Six squares at these ratios is
+// how every drum machine has faked that, and getting the ratios wrong is the
+// difference between metal and an organ chord.
+describe('the cymbal partials', () => {
+  it('rings enough partials to read as metal', () => {
+    expect(CYMBAL_PARTIALS.length).toBeGreaterThanOrEqual(6)
+    for (const partial of CYMBAL_PARTIALS) {
+      expect(partial).toBeGreaterThan(0)
+    }
+  })
+
+  it('shares no simple interval with itself, which is what inharmonic means', () => {
+    for (const low of CYMBAL_PARTIALS) {
+      for (const high of CYMBAL_PARTIALS) {
+        if (high <= low) continue
+        const ratio = high / low
+        for (let n = 2; n <= 8; n++) {
+          expect(Math.abs(ratio - n)).toBeGreaterThan(0.05)
+        }
+      }
+    }
+  })
+
+  // One near-unison pair is deliberate: two partials a few Hz apart beat
+  // against each other, and that shimmer is the tail of a real crash.
+  it('keeps one pair close enough to beat', () => {
+    const sorted = [...CYMBAL_PARTIALS].sort((a, b) => a - b)
+    const gaps = sorted.slice(1).map((partial, i) => partial / sorted[i])
+    expect(Math.min(...gaps)).toBeLessThan(1.1)
+    expect(Math.min(...gaps)).toBeGreaterThan(1)
   })
 })
 

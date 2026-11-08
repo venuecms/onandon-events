@@ -1,0 +1,314 @@
+// @vitest-environment jsdom
+//
+// What a click does to the three layers. jsdom has neither a 2d context nor
+// layout, so both are stood in for: the contexts record the calls made on
+// them — which is how a test counts the shards drawn in a frame and measures
+// how big they were — and the screenshot is a fake of a known size.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SMASH_GRID, SMASH_RADIUS } from './fragments'
+import type { Shot } from './capture'
+
+const SHOT_WIDTH = 1200
+const SHOT_HEIGHT = 800
+const SCALE = 2
+
+interface Drawn {
+  source: unknown
+  // The numeric arguments after the source, so a nine-argument drawImage
+  // reads [sx, sy, sw, sh, dx, dy, dw, dh].
+  args: Array<number>
+}
+
+class FakeContext {
+  drawn: Array<Drawn> = []
+  cleared: Array<Array<number>> = []
+  globalCompositeOperation = 'source-over'
+
+  drawImage(source: unknown, ...args: Array<number>) {
+    this.drawn.push({ source, args })
+  }
+  clearRect(...rect: Array<number>) {
+    this.cleared.push(rect)
+  }
+  save() {}
+  restore() {}
+  setTransform() {}
+  translate() {}
+  rotate() {}
+  beginPath() {}
+  moveTo() {}
+  lineTo() {}
+  closePath() {}
+  fill() {}
+
+  // Every drawImage that took its pixels from the screenshot — one per shard.
+  shards(): Array<Drawn> {
+    return this.drawn.filter((d) => d.source === shot.canvas)
+  }
+  // The destination width of each, which is the shard's own size in CSS px.
+  widths(): Array<number> {
+    return this.shards().map((d) => d.args[6])
+  }
+  forget() {
+    this.drawn = []
+    this.cleared = []
+  }
+}
+
+let shot: Shot
+let contexts: Array<FakeContext> = []
+
+vi.mock('./capture', () => ({
+  captureViewport: () => Promise.resolve(shot),
+  // The real one divides through the canvas's rendered rect, which jsdom
+  // reports as all zeroes. For a canvas stretched to the viewport it is the
+  // identity, which is what the coordinates below assume.
+  pointInShot: (
+    _rect: unknown,
+    _shot: unknown,
+    clientX: number,
+    clientY: number,
+  ) => ({ x: clientX, y: clientY }),
+}))
+
+const { SmashStage } = await import('./stage')
+
+class FakeBand {
+  crashes = 0
+  crash() {
+    this.crashes++
+  }
+}
+
+let pending: Array<FrameRequestCallback> = []
+let clock = 0
+
+function frame(ms = 1000 / 60) {
+  const due = pending
+  pending = []
+  clock += ms
+  for (const cb of due) cb(clock)
+}
+
+// Runs the loop out, the way a browser would, until the stage stops asking
+// for frames — which it does only once every shard has come to rest.
+function runUntilStill(limit = 1000): number {
+  let frames = 0
+  while (pending.length > 0 && frames < limit) {
+    frame()
+    frames++
+  }
+  if (frames >= limit) throw new Error('the debris never came to rest')
+  return frames
+}
+
+beforeEach(() => {
+  pending = []
+  clock = 0
+  contexts = []
+  const canvas = document.createElement('canvas')
+  canvas.width = SHOT_WIDTH * SCALE
+  canvas.height = SHOT_HEIGHT * SCALE
+  shot = { canvas, width: SHOT_WIDTH, height: SHOT_HEIGHT, scale: SCALE }
+
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    pending.push(cb)
+    return pending.length
+  })
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+  // One recording double per canvas the stage asks for a context from. The
+  // cast is the only way to stand in for an interface this wide.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => {
+    const ctx = new FakeContext()
+    contexts.push(ctx)
+    return ctx as unknown as CanvasRenderingContext2D
+  }) as unknown as typeof HTMLCanvasElement.prototype.getContext)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+// open() asks for three contexts, in this order.
+const VISIBLE = 0
+const PAGE = 1
+const DEBRIS = 2
+
+async function open() {
+  const band = new FakeBand()
+  const stage = new SmashStage(
+    document.createElement('canvas'),
+    band as unknown as import('./audio').PunkBand,
+  )
+  await stage.open()
+  return {
+    stage,
+    band,
+    visible: contexts[VISIBLE],
+    page: contexts[PAGE],
+    debris: contexts[DEBRIS],
+  }
+}
+
+describe('SmashStage', () => {
+  it('puts the screenshot on screen before anything is broken', async () => {
+    const { visible, page } = await open()
+    // The pristine shot into the page layer, and that layer to the screen.
+    expect(page.drawn[0].source).toBe(shot.canvas)
+    expect(visible.drawn.length).toBeGreaterThan(0)
+    expect(visible.shards()).toEqual([])
+  })
+
+  it('cuts a full grid of shards off the page on the first click', async () => {
+    const { stage, band, visible } = await open()
+    visible.forget()
+    stage.smash(600, 400)
+    frame()
+    expect(visible.shards()).toHaveLength(SMASH_GRID * SMASH_GRID)
+    expect(band.crashes).toBe(1)
+  })
+
+  // The debris is grit, not tiles (VEN-1073).
+  it('throws shards small enough to read as broken glass', async () => {
+    const { stage, visible } = await open()
+    visible.forget()
+    stage.smash(600, 400)
+    frame()
+    for (const width of visible.widths()) {
+      expect(width).toBeLessThan(30)
+      expect(width).toBeGreaterThan(0)
+    }
+  })
+
+  it('draws the debris over the page and the flying shards over both', async () => {
+    const { stage, visible } = await open()
+    visible.forget()
+    stage.smash(600, 400)
+    frame()
+    const sources = visible.drawn.map((d) => d.source)
+    // The two layers first, in order, then every shard in the air on top.
+    expect(sources.slice(0, 2)).not.toContain(shot.canvas)
+    expect(new Set(sources.slice(2))).toEqual(new Set([shot.canvas]))
+  })
+
+  // The other half of the issue: the shards do not fade out, they land and
+  // are painted into a layer that stays on screen for the session.
+  it('lands every shard and paints it into the debris layer', async () => {
+    const { stage, debris } = await open()
+    stage.smash(600, 400)
+    runUntilStill()
+    expect(debris.shards()).toHaveLength(SMASH_GRID * SMASH_GRID)
+  })
+
+  it('stops asking for frames once the debris has settled', async () => {
+    const { stage } = await open()
+    stage.smash(600, 400)
+    const frames = runUntilStill()
+    expect(frames).toBeGreaterThan(1)
+    expect(pending).toEqual([])
+  })
+
+  // The page can only come off once. A second click where there is nothing
+  // left would otherwise throw a duplicate of scenery already on the floor,
+  // and that duplicate no longer fades away.
+  it('refuses to break the same piece of page twice', async () => {
+    const { stage, band } = await open()
+    stage.smash(600, 400)
+    runUntilStill()
+    expect(band.crashes).toBe(1)
+
+    stage.smash(600, 400)
+    // Nothing there: the hole is empty and the shards that came out of it
+    // are on the floor, well out of reach.
+    expect(band.crashes).toBe(1)
+    expect(pending).toEqual([])
+  })
+
+  it('still cuts the part of a click that is over whole page', async () => {
+    const { stage, band, visible } = await open()
+    stage.smash(600, 400)
+    runUntilStill()
+    visible.forget()
+    // Overlapping the first hole by half.
+    stage.smash(600 + SMASH_RADIUS, 400)
+    frame()
+    expect(band.crashes).toBe(2)
+    const cut = visible.shards().length
+    expect(cut).toBeGreaterThan(0)
+    expect(cut).toBeLessThan(SMASH_GRID * SMASH_GRID)
+  })
+
+  describe('re-smashing the glass on the floor', () => {
+    // Smashed low enough that the shards land within reach of the same spot,
+    // over a piece of page that is a hole by then — so everything the second
+    // click throws is something that had already landed.
+    const low = SHOT_HEIGHT - 60
+
+    it('breaks the shards that have landed into smaller ones', async () => {
+      const { stage, band, visible, debris } = await open()
+      stage.smash(600, low)
+      runUntilStill()
+      const landed = debris.widths()
+      expect(landed.length).toBeGreaterThan(0)
+
+      visible.forget()
+      stage.smash(600, low)
+      expect(band.crashes).toBe(2)
+      frame()
+      const pieces = visible.widths()
+      expect(pieces.length).toBeGreaterThan(0)
+      expect(Math.max(...pieces)).toBeLessThan(Math.min(...landed))
+    })
+
+    it('lifts them back off the debris layer as it does', async () => {
+      const { stage, debris } = await open()
+      stage.smash(600, low)
+      runUntilStill()
+      debris.forget()
+      stage.smash(600, low)
+      // The layer was painted as they landed, so the only way to take them
+      // off it is to clear the area and paint back what is staying.
+      expect(debris.cleared.length).toBeGreaterThan(0)
+    })
+
+    it('lands the smaller pieces too, so they can be broken again', async () => {
+      const { stage, debris } = await open()
+      stage.smash(600, low)
+      runUntilStill()
+      const first = Math.min(...debris.widths())
+      debris.forget()
+      stage.smash(600, low)
+      runUntilStill()
+      const second = debris.widths()
+      expect(second.length).toBeGreaterThan(0)
+      expect(Math.min(...second)).toBeLessThan(first)
+    })
+  })
+
+  it('has nothing to break, and nothing to say, off the screenshot', async () => {
+    const { stage, band } = await open()
+    stage.smash(-500, -500)
+    expect(band.crashes).toBe(0)
+    expect(pending).toEqual([])
+  })
+
+  it('ignores a click after it has been closed', async () => {
+    const { stage, band } = await open()
+    stage.close()
+    stage.smash(600, 400)
+    expect(band.crashes).toBe(0)
+    expect(pending).toEqual([])
+  })
+
+  it('drops the debris it was holding when it closes', async () => {
+    const { stage, debris } = await open()
+    stage.smash(600, 400)
+    runUntilStill()
+    stage.close()
+    debris.forget()
+    // Nothing left to repaint, and no screenshot left to repaint it from.
+    stage.smash(600, SHOT_HEIGHT - 10)
+    expect(debris.cleared).toEqual([])
+  })
+})

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { SMASH_GRID, SMASH_RADIUS, crackPolygon, shatter } from './fragments'
-import type { ShatterOptions } from './fragments'
+import {
+  MIN_SHARD,
+  RESPLIT,
+  SMASH_GRID,
+  SMASH_RADIUS,
+  crackPolygon,
+  shardReach,
+  shardsInRange,
+  shatter,
+  splitShard,
+} from './fragments'
+import type { Fragment, ShatterOptions } from './fragments'
 
 // A deterministic stand-in for Math.random: the sequence matters less than
 // being able to re-run the same shatter and get the same answer.
@@ -27,9 +37,39 @@ function options(over: Partial<ShatterOptions> = {}): ShatterOptions {
   }
 }
 
+function shard(over: Partial<Fragment> = {}): Fragment {
+  return {
+    sx: 100,
+    sy: 200,
+    sw: 24,
+    sh: 24,
+    x: 112,
+    y: 212,
+    vx: 0,
+    vy: 0,
+    rot: 0,
+    spin: 0,
+    resting: true,
+    ...over,
+  }
+}
+
 describe('shatter', () => {
   it('cuts the impact region into a full grid of fragments', () => {
     expect(shatter(options())).toHaveLength(SMASH_GRID * SMASH_GRID)
+  })
+
+  // The headline of VEN-1073: the debris is grit, not tiles. Pinned against
+  // the radius rather than as a bare number, since the two together are what
+  // decide how big a piece actually is.
+  it('cuts the page into shards small enough to read as broken glass', () => {
+    const across = (2 * SMASH_RADIUS) / SMASH_GRID
+    expect(across).toBeLessThan(30)
+    expect(across).toBeGreaterThan(2 * MIN_SHARD)
+    for (const f of shatter(options())) {
+      expect(f.sw).toBeLessThan(30)
+      expect(f.sh).toBeLessThan(30)
+    }
   })
 
   it('is reproducible for the same random sequence', () => {
@@ -104,7 +144,7 @@ describe('shatter', () => {
       expect(f.x).toBeCloseTo(f.sx + f.sw / 2, 6)
       expect(f.y).toBeCloseTo(f.sy + f.sh / 2, 6)
       expect(f.rot).toBe(0)
-      expect(f.life).toBe(1)
+      expect(f.resting).toBe(false)
     }
   })
 
@@ -150,6 +190,172 @@ describe('shatter', () => {
     expect(mean(ranked.slice(0, half))).toBeGreaterThan(
       mean(ranked.slice(half)),
     )
+  })
+
+  // Debris no longer fades, so the page under it must only ever come off
+  // once: a second cut of the same pixels would throw a copy of scenery that
+  // is already lying on the floor.
+  describe('over ground that is already broken', () => {
+    it('cuts nothing where the page has already come off', () => {
+      expect(shatter(options({ intact: () => false }))).toEqual([])
+    })
+
+    it('still cuts the half of the impact that is whole', () => {
+      const fragments = shatter(options({ intact: (x) => x < 600 }))
+      expect(fragments.length).toBeGreaterThan(0)
+      expect(fragments.length).toBeLessThan(SMASH_GRID * SMASH_GRID)
+      for (const f of fragments) expect(f.x).toBeLessThan(600)
+    })
+
+    it('asks about the middle of each tile, not the click', () => {
+      const asked: Array<[number, number]> = []
+      const fragments = shatter(
+        options({
+          intact: (x, y) => {
+            asked.push([x, y])
+            return true
+          },
+        }),
+      )
+      expect(asked).toHaveLength(SMASH_GRID * SMASH_GRID)
+      expect(asked).toEqual(fragments.map((f) => [f.x, f.y]))
+    })
+  })
+})
+
+describe('splitShard', () => {
+  const impact = { impactX: 112, impactY: 212, radius: SMASH_RADIUS }
+
+  it('breaks a shard into a grid of smaller ones', () => {
+    const pieces = splitShard(shard(), { ...impact, random: seeded(3) })
+    expect(pieces).toHaveLength(RESPLIT * RESPLIT)
+    for (const piece of pieces) {
+      expect(piece.sw).toBeCloseTo(24 / RESPLIT, 6)
+      expect(piece.sh).toBeCloseTo(24 / RESPLIT, 6)
+    }
+  })
+
+  // The pieces show the parent's pixels — that is what makes the second hit
+  // look like the same glass coming apart rather than fresh debris.
+  it('splits the pixels the parent was showing, and only those', () => {
+    const parent = shard()
+    const pieces = splitShard(parent, { ...impact, random: seeded(3) })
+    const area = pieces.reduce((sum, p) => sum + p.sw * p.sh, 0)
+    expect(area).toBeCloseTo(parent.sw * parent.sh, 6)
+    for (const p of pieces) {
+      expect(p.sx).toBeGreaterThanOrEqual(parent.sx)
+      expect(p.sy).toBeGreaterThanOrEqual(parent.sy)
+      expect(p.sx + p.sw).toBeLessThanOrEqual(parent.sx + parent.sw + 1e-9)
+      expect(p.sy + p.sh).toBeLessThanOrEqual(parent.sy + parent.sh + 1e-9)
+    }
+    // Four distinct quarters, not the same one four times.
+    expect(new Set(pieces.map((p) => `${p.sx},${p.sy}`)).size).toBe(
+      pieces.length,
+    )
+  })
+
+  it('starts the pieces inside the shard they came from', () => {
+    const parent = shard()
+    for (const p of splitShard(parent, { ...impact, random: seeded(3) })) {
+      expect(Math.hypot(p.x - parent.x, p.y - parent.y)).toBeLessThanOrEqual(
+        shardReach(parent),
+      )
+    }
+  })
+
+  // A shard that has been tumbling is not axis-aligned any more, so its
+  // pieces have to be placed through its rotation or they appear beside it.
+  it('places the pieces through the parent’s own rotation', () => {
+    const parent = shard({ rot: Math.PI / 2 })
+    const pieces = splitShard(parent, { ...impact, random: () => 0.5 })
+    for (const p of pieces) {
+      expect(p.rot).toBeCloseTo(parent.rot, 10)
+      expect(Math.hypot(p.x - parent.x, p.y - parent.y)).toBeLessThanOrEqual(
+        shardReach(parent),
+      )
+    }
+    // A quarter turn clockwise — y runs down the screen — carries the
+    // top-left quarter of the source round to the top right. Placed without
+    // the parent's rotation it would still be to the left of the centre.
+    const topLeft = pieces.find((p) => p.sx === parent.sx && p.sy === parent.sy)
+    expect(topLeft).toBeDefined()
+    expect(topLeft!.x).toBeGreaterThan(parent.x)
+    expect(topLeft!.y).toBeLessThan(parent.y)
+  })
+
+  it('wakes the pieces up and throws them away from the impact', () => {
+    const parent = shard({ x: 300, y: 300, resting: true })
+    const pieces = splitShard(parent, {
+      impactX: 200,
+      impactY: 300,
+      radius: SMASH_RADIUS,
+      random: seeded(5),
+    })
+    for (const p of pieces) {
+      expect(p.resting).toBe(false)
+      // Struck from the left, so everything leaves to the right.
+      expect(p.vx).toBeGreaterThan(0)
+      expect(p.spin).not.toBe(0)
+    }
+  })
+
+  // Otherwise a shard halves forever under a cursor held in one place, down
+  // to source rects too small to sample and a fragment count that only grows.
+  it('scatters dust whole instead of cutting it smaller', () => {
+    const dust = shard({ sw: MIN_SHARD, sh: MIN_SHARD })
+    const pieces = splitShard(dust, { ...impact, random: seeded(3) })
+    expect(pieces).toHaveLength(1)
+    expect(pieces[0].sw).toBe(dust.sw)
+    expect(pieces[0].sh).toBe(dust.sh)
+    expect(pieces[0].resting).toBe(false)
+    expect(Math.hypot(pieces[0].vx, pieces[0].vy)).toBeGreaterThan(0)
+  })
+
+  it('leaves the shard it was given alone', () => {
+    const parent = shard()
+    const before = { ...parent }
+    splitShard(parent, { ...impact, random: seeded(3) })
+    expect(parent).toEqual(before)
+  })
+})
+
+describe('shardsInRange', () => {
+  it('splits the debris into what the click reached and what it did not', () => {
+    const near = shard({ x: 100, y: 100 })
+    const far = shard({ x: 900, y: 100 })
+    const { hit, missed } = shardsInRange([near, far], 110, 100, 50)
+    expect(hit).toEqual([near])
+    expect(missed).toEqual([far])
+  })
+
+  it('reaches exactly as far as the radius', () => {
+    const edge = shard({ x: 150, y: 100 })
+    expect(shardsInRange([edge], 100, 100, 50).hit).toEqual([edge])
+    expect(shardsInRange([edge], 100, 100, 49.9).missed).toEqual([edge])
+  })
+
+  it('keeps both halves in the order it found them', () => {
+    const a = shard({ x: 100, y: 100 })
+    const b = shard({ x: 900, y: 100 })
+    const c = shard({ x: 101, y: 100 })
+    const d = shard({ x: 901, y: 100 })
+    const { hit, missed } = shardsInRange([a, b, c, d], 100, 100, 50)
+    expect(hit).toEqual([a, c])
+    expect(missed).toEqual([b, d])
+  })
+
+  it('has nothing to say about an empty floor', () => {
+    expect(shardsInRange([], 10, 10, 50)).toEqual({ hit: [], missed: [] })
+  })
+})
+
+describe('shardReach', () => {
+  it('covers the corner of a shard at any rotation', () => {
+    const f = shard({ sw: 24, sh: 10 })
+    expect(shardReach(f)).toBeCloseTo(Math.hypot(24, 10) / 2, 10)
+    // Far enough out that no rotation can put a corner past it.
+    expect(shardReach(f)).toBeGreaterThanOrEqual(f.sw / 2)
+    expect(shardReach(f)).toBeGreaterThanOrEqual(f.sh / 2)
   })
 })
 

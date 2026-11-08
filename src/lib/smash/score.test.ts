@@ -5,10 +5,12 @@ import {
   CYCLE_BARS,
   PROGRESSION,
   PUNK_BPM,
+  SMASH_BASS_MIDI,
   barHits,
   barRoot,
   midiToFreq,
   powerChord,
+  smashHits,
 } from './score'
 import type { Hit, Voice } from './score'
 
@@ -32,8 +34,12 @@ function beats(hits: Array<Hit>, voice: Voice) {
 const SOME_BARS = [0, 1, 2, 3, 4, 7, 11, 12]
 
 describe('the punk score', () => {
-  it('runs at a hardcore tempo', () => {
-    expect(PUNK_BPM).toBeGreaterThanOrEqual(180)
+  // Faster than the 196 it shipped at (VEN-1073), and bounded above by the
+  // eighth-note downpicks: past about 280 the chords overlap each other and
+  // the riff turns into one sustained chord.
+  it('runs faster than hardcore and stops short of a drone', () => {
+    expect(PUNK_BPM).toBeGreaterThan(196)
+    expect(PUNK_BPM).toBeLessThanOrEqual(280)
     expect(BEAT_SECONDS).toBeCloseTo(60 / PUNK_BPM, 10)
     expect(BAR_SECONDS).toBeCloseTo(4 * BEAT_SECONDS, 10)
   })
@@ -76,9 +82,7 @@ describe('the punk score', () => {
 
   it('rides eighth-note hats, accenting the downbeats', () => {
     const hats = voices(barHits(0), 'hat')
-    expect(hats.map((hit) => hit.time / BEAT_SECONDS)).toEqual([
-      0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5,
-    ])
+    expect(beats(barHits(0), 'hat')).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5])
     // On-beat hats are louder than the ones between them.
     expect(hats[0].gain).toBeGreaterThan(hats[1].gain)
   })
@@ -152,5 +156,50 @@ describe('the punk score', () => {
       midiToFreq(47),
       midiToFreq(52),
     ])
+  })
+})
+
+// What a click plays over whatever bar is already going. VEN-1073 asked for a
+// cymbal crash with a bass sound, which is two hits and not the kick drum this
+// used to pair the crash with.
+describe('the smash hit', () => {
+  it('is a cymbal and a bass note, and nothing else', () => {
+    expect(smashHits().map((hit) => hit.voice)).toEqual(['crash', 'bass'])
+  })
+
+  it('lands both voices on the click, not after it', () => {
+    for (const hit of smashHits()) expect(hit.time).toBe(0)
+  })
+
+  it('is a pure function', () => {
+    expect(smashHits()).toEqual(smashHits())
+  })
+
+  // The cymbal has to still be ringing when the bass has gone, or the pair
+  // reads as one short thud rather than as breaking glass.
+  it('rings the cymbal on past the bass', () => {
+    const [crash, bass] = smashHits()
+    expect(crash.dur).toBeGreaterThan(2 * bass.dur)
+    expect(crash.dur).toBeGreaterThan(1)
+  })
+
+  // Octave-doubled: the lower note is the weight, the upper one is the only
+  // reason the pitch survives both the fuzz and the cymbal on top of it.
+  it('doubles the bass an octave apart on the tonic', () => {
+    const bass = smashHits()[1]
+    expect(SMASH_BASS_MIDI).toEqual([PROGRESSION[0] - 12, PROGRESSION[0]])
+    expect(bass.freqs).toEqual(SMASH_BASS_MIDI.map(midiToFreq))
+    expect(bass.freqs[1] / bass.freqs[0]).toBeCloseTo(2, 6)
+  })
+
+  // Below the riff's own bass, which already sits an octave under the bar
+  // root — a smash that shared its register would vanish into the mix.
+  it('puts the low note under 50Hz, where the riff is not', () => {
+    expect(smashHits()[1].freqs[0]).toBeLessThan(50)
+  })
+
+  it('hits harder than the scored bass it plays over', () => {
+    const scored = barHits(0).find((hit) => hit.voice === 'bass')!
+    expect(smashHits()[1].gain).toBeGreaterThan(scored.gain)
   })
 })

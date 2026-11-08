@@ -5,7 +5,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { SmashMenuItem } from './smash-menu-item'
-import { isSmashing, setSmashing } from '#/lib/smash/store'
+import { isSmashing, smashState, stopSmashing } from '#/lib/smash/store'
 import type { Root } from 'react-dom/client'
 
 type ActGlobal = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -22,7 +22,7 @@ afterEach(() => {
   host?.remove()
   root = null
   host = null
-  setSmashing(false)
+  stopSmashing()
 })
 
 function renderItem() {
@@ -40,21 +40,24 @@ describe('the Smash mode menu item', () => {
     expect(renderItem().textContent).toContain('Smash mode')
   })
 
-  it('turns smash mode on when it is clicked', () => {
+  // The warning, not the mode (VEN-1073): nothing is captured and no sound
+  // is made until it has been answered.
+  it('asks before it smashes when it is clicked', () => {
     const button = renderItem()
-    expect(isSmashing()).toBe(false)
+    expect(smashState().phase).toBe('off')
     act(() => button.click())
-    expect(isSmashing()).toBe(true)
+    expect(smashState().phase).toBe('confirming')
+    expect(isSmashing()).toBe(false)
   })
 
   // Clicking it twice is one person clicking twice, not a toggle: by the
-  // second click the overlay is already over this menu. The way out is the
-  // overlay's own button or Escape.
-  it('stays on if it is clicked again', () => {
+  // second click the warning is already over this menu. The way out is the
+  // dialog's own Cancel, or the overlay's button once the mode is on.
+  it('stays asking if it is clicked again', () => {
     const button = renderItem()
     act(() => button.click())
     act(() => button.click())
-    expect(isSmashing()).toBe(true)
+    expect(smashState().phase).toBe('confirming')
   })
 
   it('matches the other rows of the account menu', () => {

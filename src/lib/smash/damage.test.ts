@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DamageMask, MASK_CELL } from './damage'
-import { SMASH_GRID, SMASH_RADIUS } from './fragments'
+import { HOLE_MIN, HOLE_POINTS, SMASH_GRID, SMASH_RADIUS } from './fragments'
 
 describe('DamageMask', () => {
   it('starts with the whole page intact', () => {
@@ -12,49 +12,6 @@ describe('DamageMask', () => {
     ]) {
       expect(mask.isWhole(x, y)).toBe(true)
     }
-  })
-
-  it('remembers the rectangles that have been broken', () => {
-    const mask = new DamageMask(800, 600)
-    mask.breakRect(100, 100, 40, 40)
-    expect(mask.isWhole(101, 101)).toBe(false)
-    expect(mask.isWhole(120, 120)).toBe(false)
-    expect(mask.isWhole(139, 139)).toBe(false)
-    expect(mask.isWhole(300, 300)).toBe(true)
-  })
-
-  it('leaves the page beside a break alone', () => {
-    const mask = new DamageMask(800, 600)
-    mask.breakRect(200, 200, 50, 50)
-    // A clear cell away on each side, so rounding the rect out to the grid
-    // can't be mistaken for the damage spreading.
-    expect(mask.isWhole(200 - MASK_CELL * 2, 225)).toBe(true)
-    expect(mask.isWhole(250 + MASK_CELL * 2, 225)).toBe(true)
-    expect(mask.isWhole(225, 200 - MASK_CELL * 2)).toBe(true)
-    expect(mask.isWhole(225, 250 + MASK_CELL * 2)).toBe(true)
-  })
-
-  // A tile that only clipped a cell still took pixels out of it, so the cell
-  // has to count as broken — a mask that rounded inward would let the next
-  // click cut the same sliver again.
-  it('covers every cell a rect touches, however it falls on the grid', () => {
-    const mask = new DamageMask(100, 100, 10)
-    // Straddles four cells without filling any of them.
-    mask.breakRect(15, 15, 10, 10)
-    for (const [x, y] of [
-      [11, 11],
-      [21, 11],
-      [11, 21],
-      [21, 21],
-    ]) {
-      expect(mask.isWhole(x, y)).toBe(false)
-    }
-  })
-
-  it('keeps damage outside the page out of its own memory', () => {
-    const mask = new DamageMask(100, 100, 10)
-    mask.breakRect(-500, -500, 10, 10)
-    expect(mask.isWhole(5, 5)).toBe(true)
   })
 
   // Asked about per tile per click, including for points the caller worked
@@ -127,10 +84,16 @@ describe('DamageMask', () => {
     })
   })
 
-  it('resolves finer than the tiles it has to tell apart', () => {
-    // A first cut off the page is (2 * SMASH_RADIUS) / SMASH_GRID across. A
-    // mask coarser than that could not tell one tile from its neighbour, and
-    // breaking either would mark both.
-    expect(MASK_CELL).toBeLessThan((2 * SMASH_RADIUS) / SMASH_GRID)
+  // Cells answer by their own centre, so the answer for a point near the rim
+  // of a hole can be wrong by half a cell's diagonal. That has to stay well
+  // under the margin the ring is guaranteed to clear the cut by, or a tile
+  // the hole did erase could come back as whole — and well under a tile, so
+  // a hole cannot take a neighbour the cut never reached with it.
+  it('resolves finer than the margin it has to answer within', () => {
+    const slop = (MASK_CELL * Math.SQRT2) / 2
+    const margin =
+      SMASH_RADIUS * HOLE_MIN * Math.cos(Math.PI / HOLE_POINTS) - SMASH_RADIUS
+    expect(slop).toBeLessThan(margin / 4)
+    expect(slop).toBeLessThan((2 * SMASH_RADIUS) / SMASH_GRID / 4)
   })
 })

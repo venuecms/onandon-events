@@ -33,6 +33,18 @@ describe('the smash mode phase', () => {
     expect(isSmashing()).toBe(true)
   })
 
+  // The overlay covers the account menu but leaves it tabbable, so the row
+  // can still be reached mid-session. Asking again would take the page
+  // someone has been breaking away from them to warn about music they can
+  // already hear.
+  it('refuses to ask again once it is already smashing', () => {
+    askToSmash()
+    startSmashing(true)
+    askToSmash()
+    expect(smashState()).toEqual({ phase: 'smashing', muted: true })
+    expect(isSmashing()).toBe(true)
+  })
+
   it('can smash with the sound left off', () => {
     askToSmash()
     startSmashing(true)

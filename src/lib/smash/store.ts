@@ -53,6 +53,11 @@ function moveTo(next: SmashState): void {
 // Opens the warning. Nothing is captured, and no sound is made, until it is
 // answered — which is the whole point of it being a separate phase.
 export function askToSmash(): void {
+  // Never from inside a session. The overlay covers the menu but does not
+  // make it untabbable, so the row can still be reached by keyboard — and
+  // asking again would throw away the screenshot, the holes and every shard
+  // on the floor to show a dialog about music that is already playing.
+  if (state.phase === 'smashing') return
   moveTo(CONFIRMING)
 }
 

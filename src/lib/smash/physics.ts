@@ -5,6 +5,13 @@ import type { Fragment } from './fragments'
 // Nothing fades and nothing leaves the picture (VEN-1073): the walls and the
 // floor are solid, so every shard a click throws ends up lying somewhere a
 // later click can break it again.
+//
+// Bar one corner of it. See halfExtent: a shard rests on its own inradius
+// rather than its corner, so one that happens to settle at a tumbled angle
+// against the very bottom of the picture has a corner clipped by a few
+// pixels. That is the cheaper half of the trade — measuring to the corner
+// instead leaves every shard on screen hovering slightly above whatever it
+// is resting on, which is visible everywhere rather than nowhere.
 
 export interface World {
   // CSS pixels per second squared.

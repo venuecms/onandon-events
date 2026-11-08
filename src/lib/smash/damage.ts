@@ -10,9 +10,13 @@
 // getImageData would answer exactly the same question and pay for a GPU sync
 // on every click to do it.
 
-// Finer than the smallest tile the page is ever cut into, so two neighbouring
-// tiles never share a cell. See the test that pins this against SMASH_GRID.
-export const MASK_CELL = 8
+// What one flag covers. Cells are tested by their own centre, so this is
+// also how far the answer can be wrong for a point near the edge of a hole:
+// half a cell's diagonal, under 3px here. Finer than that buys resolution
+// nothing asks for — the ring itself is ragged by an order more than this —
+// and a page the size of a desktop screen is still only half a megabyte of
+// flags at 4.
+export const MASK_CELL = 4
 
 export class DamageMask {
   private readonly cols: number
@@ -37,21 +41,6 @@ export class DamageMask {
     const row = Math.floor(y / this.cell)
     if (col < 0 || row < 0 || col >= this.cols || row >= this.rows) return true
     return this.broken[row * this.cols + col] === 0
-  }
-
-  // Marks every cell the rect touches, rounded outward: a tile that only
-  // clipped a cell still took pixels out of it.
-  breakRect(x: number, y: number, w: number, h: number): void {
-    const firstCol = Math.max(0, Math.floor(x / this.cell))
-    const lastCol = Math.min(this.cols - 1, Math.ceil((x + w) / this.cell) - 1)
-    const firstRow = Math.max(0, Math.floor(y / this.cell))
-    const lastRow = Math.min(this.rows - 1, Math.ceil((y + h) / this.cell) - 1)
-    // A rect entirely off the page leaves last < first and marks nothing.
-    for (let row = firstRow; row <= lastRow; row++) {
-      const offset = row * this.cols
-      for (let col = firstCol; col <= lastCol; col++)
-        this.broken[offset + col] = 1
-    }
   }
 
   // Marks everything inside a ring. The hole erased from the page reaches

@@ -159,9 +159,13 @@ export class SmashStage {
       intact: (px, py) => mask.isWhole(px, py),
     })
     if (cut.length > 0) {
-      for (const piece of cut) {
-        mask.breakRect(piece.sx, piece.sy, piece.sw, piece.sh)
-      }
+      // The ring is the only thing recorded, and it is enough: the cut is a
+      // disc of the smash radius and the ring is guaranteed to clear that by
+      // a good margin (see HOLE_MIN), so every tile centre this cut is asked
+      // about next time falls well inside it. Marking the tiles as well only
+      // added a second, coarser answer to the same question — and one that
+      // rounded outward far enough to claim an uncut neighbour at the edge
+      // of the screenshot, where tiles are half their usual size.
       this.punchHole(x, y, mask)
       thrown.push(...cut)
     }

@@ -92,12 +92,17 @@ export function EventDescription({
   // Two elements observed and a font promise awaited, because the answer
   // moves for unrelated reasons. The box itself changes with the column's
   // width and, under the row cap, with the cover's height sizing the row.
-  // Its content changes height without the box moving at all, because the
-  // prose is pinned by the absolute parent. And the webfont swapping in
-  // under `font-display: swap` reflows that content inside a box of exactly
-  // the same size, which a resize observer on either element can miss
-  // entirely — so that one is waited on by name, and until it lands no
-  // measurement may switch the cap off (clipVerdictIsFinal).
+  // Under the row cap its content can also change height without the box
+  // moving at all, because the prose is pinned by the absolute parent —
+  // which is why the child is observed and not just the box. And the webfont
+  // swapping in under `font-display: swap` reflows that content inside a box
+  // of exactly the same size, which a resize observer on either element can
+  // miss entirely — so that one is waited on by name, and until it lands no
+  // measurement may switch the cap off (clipVerdictIsFinal). Both hazards
+  // belong to the row cap: the fixed cap's box grows with its content until
+  // the cap binds, so the box itself resizes. They are still run for it,
+  // because an observer that fires where nothing moved costs a measurement
+  // and a second branch here would cost the guarantee.
   //
   // Keyed on `clip` and not merely on whether there is one, because the two
   // caps are different heights: a measured cover that fails to load steps
@@ -134,9 +139,12 @@ export function EventDescription({
     observer.observe(prose)
     if (prose.firstElementChild) observer.observe(prose.firstElementChild)
     // And once more when the real faces are in, which the observers above
-    // cannot be relied on to notice: the swap reflows the prose inside a box
-    // the absolute parent holds at exactly the same size, and a face that
-    // happens to reflow to the same content height resizes neither element.
+    // cannot be relied on to notice: under the row cap the swap reflows the
+    // prose inside a box the absolute parent holds at exactly the same size,
+    // and a face that happens to reflow to the same content height resizes
+    // neither element. The fixed cap has the same blind spot once the cap
+    // has bound, where the box is pinned at 32rem however the prose reflows
+    // inside it — which is every case this measurement is about.
     let live = true
     void document.fonts.ready.then(() => {
       if (!live) return

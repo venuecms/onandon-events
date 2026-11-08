@@ -542,16 +542,21 @@ export function coverCanCap(cover: EventCover | undefined): boolean {
 }
 
 /**
- * Which cap, if any, is holding the event description back right now
- * (VEN-1065).
+ * Which cap is holding an event description back (VEN-1065).
  *
  *  - `'cover'` — the row-height cap of VEN-1046: the description stops on
  *    the cover's bottom edge. The better of the two whenever it is
- *    available, because the cut lands on a line the design already draws.
+ *    available, because the cut lands on a line the design already draws,
+ *    and the only one that reshapes the body (see eventDetailCells).
  *  - `'height'` — a fixed height instead, for prose with no cover to take
  *    one from. Everything a reader sees is the same: the same fade over the
  *    foot of the passage, the same Read more under it.
  *  - `'none'` — no clip at all.
+ */
+export type DescriptionClip = 'none' | 'cover' | 'height'
+
+/**
+ * Which of those applies right now (VEN-1065).
  *
  * The fallback exists because the alternative turned out not to be free.
  * VEN-1046 reasoned that a cover `coverCanCap` refuses "costs the reader
@@ -571,8 +576,6 @@ export function coverCanCap(cover: EventCover | undefined): boolean {
  * not be shaping the body (see `fits` there), and a reader who pressed Read
  * more has said so.
  */
-export type DescriptionClip = 'none' | 'cover' | 'height'
-
 export function descriptionClip({
   hasDescription,
   cover,

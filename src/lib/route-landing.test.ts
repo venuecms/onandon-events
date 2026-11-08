@@ -218,6 +218,47 @@ describe('the landing page', () => {
     expect(signedOutHero()).toContain('<WelcomeNudge />')
   })
 
+  // VEN-1064: the nudge was the whole of the first run — a dismissible card
+  // over a feed that could not yet be about the viewer. A visitor with nothing
+  // set up now gets the setup screen itself, and both halves of the page have
+  // to ask, because each learns the answer from somewhere else: signed out it
+  // is localStorage alone, signed in it is the payload's follow list and the
+  // account's picks beside it.
+  describe('the first-run gate', () => {
+    it('is asked on both halves of the page', () => {
+      const source = read('routes', 'index.tsx')
+      expect(component(source, 'SignedOutLanding')).toContain(
+        'useWelcomeRedirect({ signedIn: false })',
+      )
+      const columns = component(source, 'SignedInColumns')
+      expect(columns).toContain('useWelcomeRedirect({')
+      // Off the unfiltered payload — the viewer's own setup is a property of
+      // their feed, not of the search they ran over it.
+      expect(columns).toContain('followedDids: data.feed.followedDids')
+      expect(columns).toContain('prefs: data.prefs')
+    })
+
+    it('is switched off wherever the answer would be a guess', () => {
+      // A degraded payload carries no follow list, so "follows nobody" would
+      // be the read's failure and not the viewer's state; a payload that came
+      // back signed-out is somebody else's (see forYouQuery); and a URL with
+      // filters in it already carries search parameters, so a shared link has
+      // to land on what it points at rather than on onboarding.
+      expect(
+        component(read('routes', 'index.tsx'), 'SignedInColumns'),
+      ).toContain(
+        'enabled: !signedOut && !data.feed.degraded && !hasFilterParams(search)',
+      )
+    })
+
+    it('leaves the nudge in place for viewers the gate lets through', () => {
+      // The gate only fires for a viewer with nothing at all; one who picked a
+      // city on the listing but never went through onboarding keeps the card.
+      expect(read('components', 'onboarding.tsx')).toContain('isOnboarded()')
+      expect(signedOutHero()).toContain('<WelcomeNudge />')
+    })
+  })
+
   // VEN-978: the signed-out document must not be behind the For You payload.
   // Before this, `/`'s loader awaited the heaviest read in the app and the
   // markup rendered none of it — the hero needs no payload, and the activity

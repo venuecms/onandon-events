@@ -11,15 +11,7 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router'
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { EventFilters } from '#/components/event-filters'
 import { MapPinCard } from '#/components/map-pin-card'
@@ -34,7 +26,6 @@ import {
 import { restoreStoredLocation } from '#/lib/events/location-restore'
 import {
   locationSelectionOfRegion,
-  readLocationSelection,
   saveLocationSelection,
 } from '#/lib/events/location-selection'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
@@ -195,15 +186,15 @@ function MapPage() {
     // persists the same way (VEN-1047) — gated like the navigate below, so a
     // filter chosen while the browser prompt was open still wins. (That gate
     // reads this render's search where the navigate reads `prev`; the gap
-    // between them is one in-flight navigation wide.) One more gate, because
-    // this callback also serves the ask-once effect below, which fires with
-    // no user gesture when permission was granted before: an ambient locate
-    // must not overwrite an explicit Anywhere — "clearing sticks" is the
-    // restore's whole contract.
-    if (
-      !hasActiveFilters(search) &&
-      readLocationSelection()?.kind !== 'anywhere'
-    ) {
+    // between them is one in-flight navigation wide.)
+    //
+    // It used to carry a second gate, against overwriting an explicit
+    // Anywhere. That guarded the ambient ask-once effect VEN-1063 removed:
+    // with nothing locating unprompted any more, the only way here is a
+    // press of the button below, and a press *is* the viewer replacing their
+    // Anywhere. Keeping the gate meant that press applied to the URL and
+    // persisted nothing, so the prompt came back on the next visit.
+    if (!hasActiveFilters(search)) {
       saveLocationSelection(
         locationSelectionOfRegion({
           lat: coords.latitude,
@@ -221,19 +212,18 @@ function MapPage() {
   })
   const needsLocation =
     hydrated && data?.scope === 'needs-location' && !isPlaceholderData
-  // Ask once per visit. Clearing the filters afterwards leaves the button in
-  // LocationPrompt rather than asking again. The timeout is what survives
-  // StrictMode's double effect: useLocateMe cancels its request on the simulated
-  // unmount, so a request made directly here would never report back.
-  const asked = useRef(false)
-  useEffect(() => {
-    if (!needsLocation || asked.current) return
-    const timer = setTimeout(() => {
-      asked.current = true
-      locateMe()
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [needsLocation, locateMe])
+  // This page used to fire the browser's permission prompt by itself on
+  // arrival, with no gesture behind it. VEN-1063 put an explainer in front of
+  // that prompt — what the coordinates are for, and that they never leave the
+  // browser — and the explainer is in the header control, which is on this
+  // page too: a silent ask here would have raced it, and the browser's own
+  // prompt would have landed on top of the sentence explaining it.
+  //
+  // So nothing on this page asks unprompted any more. A viewer with no
+  // location gets the header's dialog on a first visit and LocationPrompt's
+  // button below on every one after it, which is a press that says what it
+  // will do. (A viewer who already granted permission does not reach either:
+  // their stored selection re-applies in beforeLoad, before this renders.)
 
   const pins = data?.pins ?? []
   // Identity of the filter state, so the map refits its camera when the

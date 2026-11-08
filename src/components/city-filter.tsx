@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -9,6 +9,7 @@ import {
   LocateFixedIcon,
   XIcon,
 } from 'lucide-react'
+import { LocationConsentDialog } from '#/components/location-consent-dialog'
 import { RadiusSelect } from '#/components/radius-select'
 import {
   Command,
@@ -38,9 +39,15 @@ import {
 } from '#/lib/events/filter'
 import {
   locationSelectionOfRegion,
+  readLocationSelection,
   saveLocationRadius,
   saveLocationSelection,
 } from '#/lib/events/location-selection'
+import { shouldPromptForLocation } from '#/lib/location-prompt'
+import {
+  locationPromptSeen,
+  markLocationPromptSeen,
+} from '#/lib/onboarding/first-run'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import { useLocateMe } from '#/lib/use-locate-me'
@@ -96,6 +103,9 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const q = useDebouncedValue(query.trim(), 200)
+  // The explainer in front of the browser's permission prompt (VEN-1063).
+  // Nothing reaches navigator.geolocation from this control except through it.
+  const [consentOpen, setConsentOpen] = useState(false)
 
   const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
     (coords) => {
@@ -110,9 +120,68 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
         radiusKm: explicitRadiusKm(search),
       })
       apply(geoFilterPatch(coords.latitude, coords.longitude))
+      setConsentOpen(false)
       close()
     },
   )
+
+  // Where an answer to the explainer would land. Asking only where that is
+  // this very page keeps an unprompted modal off the pages a location does
+  // not filter — an event someone followed a link to read, /saved,
+  // /venues/<did> — where its primary button would navigate them away. It
+  // subsumes HIDDEN_ON: /login and /welcome both route elsewhere.
+  const asksHere = cityFilterRoute(pathname, signedIn) === pathname
+
+  // Open the explainer when a viewer who has never told us where to search
+  // arrives (VEN-1063). After mount, so the server render and the first
+  // client render agree that nothing is open — the facts it turns on live in
+  // a cookie and in localStorage, and SSR can read neither.
+  //
+  // Not a once-per-mount effect: this header outlives every navigation, so a
+  // viewer who lands on /login (where the control is hidden) and then reaches
+  // the feed would never be asked. What stops it re-firing is the pair below,
+  // and it is a pair on purpose — the flag alone cannot carry it where
+  // storage is denied (privacy mode, a blocked third-party context), and
+  // there the modal would reappear on every filter the viewer typed.
+  const askedThisSession = useRef(false)
+  useEffect(() => {
+    if (askedThisSession.current) return
+    if (
+      !shouldPromptForLocation({
+        selection: readLocationSelection(),
+        search,
+        seen: locationPromptSeen(),
+        asksHere,
+      })
+    ) {
+      return
+    }
+    askForLocation()
+  }, [search, asksHere])
+
+  // Opening it is what counts as asked, on either path: a viewer who read it
+  // here and picked Near Me must not meet it again as an arrival modal, and
+  // one who dismissed it is answered either way. Set here rather than in the
+  // effect so a press of Near Me on a device that cannot store the flag
+  // still silences the arrival ask for the rest of the visit.
+  function askForLocation() {
+    askedThisSession.current = true
+    markLocationPromptSeen()
+    // Any request still out from an earlier ask is retired, and its error
+    // with it: the dialog opens on the explainer, not on the last denial.
+    cancelLocate()
+    // The popover gives way rather than sitting under a focus trap.
+    close()
+    setConsentOpen(true)
+  }
+
+  // Escape, the overlay and Not now are one answer: no request is started,
+  // and an unanswered browser prompt is retired so its late reply cannot
+  // report an error into a dialog that is no longer up.
+  function dismissConsent() {
+    cancelLocate()
+    setConsentOpen(false)
+  }
 
   // No landing restore effect here any more: every route the control filters
   // — `/` included, since the session moved into root beforeLoad context —
@@ -125,11 +194,10 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     cancelLocate()
   }, [search.lat, search.lng, search.city, cancelLocate])
 
-  // The popover can be closed while the prompt is up, and this is the only place
-  // the failure is written.
-  useEffect(() => {
-    if (geoError) setOpen(true)
-  }, [geoError])
+  // No effect pulling the popover open on a failure any more: the request can
+  // only have started from the consent dialog, which is still up to report it
+  // (VEN-1063) — and is also where the retry lives, since a denied browser
+  // will not re-ask on its own.
 
   // What is in the box right now, ahead of the debounce. The curated half of
   // the list is filtered against this rather than `q`, so it narrows on the
@@ -249,12 +317,13 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 trimmed query, like the list itself — whitespace alone is not a
                 search, and hiding this under it only took the row away. */}
               {typed === '' ? (
-                <CommandItem value={NEAR_ME_VALUE} onSelect={locateMe}>
-                  {locating ? (
-                    <LoaderCircleIcon className="animate-spin" aria-hidden />
-                  ) : (
-                    <LocateFixedIcon aria-hidden />
-                  )}
+                // Every press opens the explainer rather than going straight
+                // to the browser (VEN-1063). Deliberately every press, not
+                // just the first: a viewer who denied the permission cannot
+                // get the browser to ask again by itself, and this dialog is
+                // the only place that says so and offers the retry.
+                <CommandItem value={NEAR_ME_VALUE} onSelect={askForLocation}>
+                  <LocateFixedIcon aria-hidden />
                   <span className="flex-1 truncate">{NEAR_ME_LABEL}</span>
                   <CheckIcon
                     className={cn(nearMe ? 'opacity-100' : 'opacity-0')}
@@ -298,14 +367,9 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 Couldn’t search cities — try again.
               </p>
             ) : null}
-            {geoError ? (
-              <p
-                className="border-t px-3 py-2 text-sm text-destructive"
-                role="alert"
-              >
-                {geoError}
-              </p>
-            ) : null}
+            {/* No geolocation failure reported here any more: the request can
+                only have started from the consent dialog, which is still up to
+                report it and to offer the retry (VEN-1063). */}
             {/* Outside the list, as in FacetCombobox: it must not take the default
               Enter highlight from a typed match. */}
             {search.city || nearMe ? (
@@ -341,6 +405,17 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
           saveLocationRadius(km, { lat: search.lat, lng: search.lng })
           apply({ radius: km })
         }}
+      />
+      {/* Inside the control that owns every location write, so the grant it
+          returns persists and applies through exactly the same path a city
+          pick does. It portals out of this row, so the header's layout is
+          none of its business. */}
+      <LocationConsentDialog
+        open={consentOpen}
+        locating={locating}
+        geoError={geoError}
+        onConfirm={locateMe}
+        onDismiss={dismissConsent}
       />
     </div>
   )

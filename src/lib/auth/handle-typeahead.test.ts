@@ -15,6 +15,12 @@ describe('normalizeHandleQuery', () => {
     )
   })
 
+  it('trims again after the @ — mobile keyboards insert a space there', () => {
+    expect(normalizeHandleQuery('@ alice.bsky.social')).toBe(
+      'alice.bsky.social',
+    )
+  })
+
   it('needs two characters after stripping the @', () => {
     expect(normalizeHandleQuery('')).toBeNull()
     expect(normalizeHandleQuery('a')).toBeNull()
@@ -83,6 +89,18 @@ describe('parseTypeaheadBody', () => {
     expect(parseTypeaheadBody(body)).toEqual([
       { did: 'did:plc:bob.example.com', handle: 'bob.example.com' },
     ])
+  })
+
+  it('gates the avatar like any untrusted URL headed for an <img src>', () => {
+    const body = {
+      actors: [
+        actor('eve.example.com', { avatar: 'javascript:alert(1)' }),
+        actor('mallory.example.com', { avatar: 'not a url' }),
+      ],
+    }
+    for (const suggestion of parseTypeaheadBody(body)) {
+      expect(suggestion.avatar).toBeUndefined()
+    }
   })
 
   it('caps the list at the request limit', () => {

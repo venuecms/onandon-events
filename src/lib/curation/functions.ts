@@ -337,6 +337,15 @@ function startForYouReads() {
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
     const { sessionPromise, savedPromise, scopedPromise } = startForYouReads()
+    // The gate's account prefs (see ForYouPayload.prefs) need only the
+    // session, so the KV read starts the moment the restore resolves and
+    // overlaps the store reads instead of queuing behind them. It degrades
+    // alone: a flaky KV answers null, never a failed feed.
+    const prefsPromise: Promise<DiscoveryPrefs | null> = sessionPromise
+      .then((session) =>
+        session ? readDiscoveryPrefs(getAuthKv(), session.did) : null,
+      )
+      .catch(() => null)
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       // Scope resolution is shared with fetchActivity (VEN-869): the column
@@ -408,11 +417,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           session
             ? loadArtistsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
             : [],
-          // For the first-run gate only, so it degrades alone: a flaky KV
-          // read must not take the feed down with it.
-          session
-            ? readDiscoveryPrefs(getAuthKv(), session.did).catch(() => null)
-            : null,
+          prefsPromise,
         ])
       const events = dedupeByUri([...byUri, ...byRepo])
       const items = signedIn

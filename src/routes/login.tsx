@@ -14,10 +14,12 @@ import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/functions'
 import {
   TYPEAHEAD_DEBOUNCE_MS,
   handleTypeaheadQuery,
+  normalizeHandleQuery,
 } from '#/lib/auth/handle-typeahead'
 import { isLoginErrorCode, LOGIN_ERROR_MESSAGES } from '#/lib/auth/login-errors'
 import { sanitizeReturnTo } from '#/lib/auth/return-to'
 import { SIGNUP_PROVIDERS } from '#/lib/auth/signup-providers'
+import { useDebouncedValue } from '#/lib/use-debounced-value'
 import type { HandleSuggestion } from '#/lib/auth/handle-typeahead'
 import type { LoginErrorCode } from '#/lib/auth/login-errors'
 
@@ -78,28 +80,36 @@ function Login() {
   // forms have: typing searches the public appview for matching accounts, and
   // picking one fills the input. The input stays the source of truth — a
   // pasted or hand-typed handle that never matches a suggestion submits
-  // exactly as before.
-  //
-  // The term is debounced here rather than inside the query hook, so the
-  // query key only ever changes once per pause in typing — each distinct key
-  // is a cache entry and (cold) a request.
-  const [debouncedHandle, setDebouncedHandle] = useState('')
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setDebouncedHandle(handle),
-      TYPEAHEAD_DEBOUNCE_MS,
-    )
-    return () => clearTimeout(timer)
-  }, [handle])
+  // exactly as before. Debounced so the query key changes once per pause in
+  // typing — each distinct key is a cache entry and (cold) a request.
+  const debouncedHandle = useDebouncedValue(handle, TYPEAHEAD_DEBOUNCE_MS)
   // Closed is a viewer decision (Escape, a pick, leaving the field), reopened
   // by typing — not by new results arriving, which would pop the list back
   // over a form the viewer already dismissed.
   const [listOpen, setListOpen] = useState(false)
   const [highlighted, setHighlighted] = useState(-1)
-  const { data: suggestions = [] } = useQuery(
-    handleTypeaheadQuery(submitting ? '' : debouncedHandle),
-  )
-  const listVisible = listOpen && suggestions.length > 0
+  // `enabled` overridden here rather than by feeding the builder a sentinel
+  // term: with the list closed (a pick, a submit, a blur) there is nothing a
+  // response could ever be shown in, so the request is not worth sending —
+  // reopening is free inside the query's own staleTime.
+  const { data: suggestions = [], isPlaceholderData } = useQuery({
+    ...handleTypeaheadQuery(debouncedHandle),
+    enabled:
+      normalizeHandleQuery(debouncedHandle) !== null && listOpen && !submitting,
+  })
+  // The current *input*, not the debounced term: keepPreviousData holds the
+  // previous term's rows while the next resolves, which is right mid-word
+  // and wrong once the field is cleared or holds a DID — without this gate
+  // the old list would sit over text it no longer matches, and Enter would
+  // fill a handle unrelated to anything typed.
+  const listVisible =
+    listOpen && suggestions.length > 0 && normalizeHandleQuery(handle) !== null
+  // New results replace the rows under the highlight, so the highlight does
+  // not survive them: an index into the old list would point Enter (and
+  // aria-activedescendant) at whatever happens to occupy it now.
+  useEffect(() => {
+    setHighlighted(-1)
+  }, [suggestions])
 
   // A failed callback lands on /login?error=…, and that param outlives the
   // attempt that produced it. Clearing `formError` alone left the previous
@@ -125,13 +135,16 @@ function Login() {
     return () => window.removeEventListener('pageshow', onPageShow)
   }, [])
 
-  function pickSuggestion(suggestion: HandleSuggestion) {
-    setHandle(suggestion.handle)
-    // Skip the debounce: the picked handle is already the settled term, and
-    // leaving the stale one here would flash the old list on the next open.
-    setDebouncedHandle(suggestion.handle)
+  // The one way the list closes, so no close path can forget the highlight
+  // and leave a stale index for the next reader of `highlighted`.
+  function closeList() {
     setListOpen(false)
     setHighlighted(-1)
+  }
+
+  function pickSuggestion(suggestion: HandleSuggestion) {
+    setHandle(suggestion.handle)
+    closeList()
     startFreshAttempt()
   }
 
@@ -139,8 +152,7 @@ function Login() {
     if (keyEvent.key === 'Escape') {
       if (listVisible) {
         keyEvent.preventDefault()
-        setListOpen(false)
-        setHighlighted(-1)
+        closeList()
       }
       return
     }
@@ -175,7 +187,7 @@ function Login() {
   async function handleSubmit(submitEvent: React.FormEvent<HTMLFormElement>) {
     submitEvent.preventDefault()
     startFreshAttempt()
-    setListOpen(false)
+    closeList()
     setSubmitting(true)
     // Before the round trip, not after: a successful start navigates away to
     // the viewer's PDS via `window.location.href`, and a capture request
@@ -225,15 +237,16 @@ function Login() {
               }}
               onKeyDown={onHandleKeyDown}
               onBlur={() => {
-                // Option rows preventDefault their mousedown, so a pick never
-                // reaches this; anything else leaving the field closes the
-                // list.
-                setListOpen(false)
-                setHighlighted(-1)
+                // The listbox preventDefaults its mousedown, so a pick (or a
+                // scrollbar drag) never reaches this; anything else leaving
+                // the field closes the list.
+                closeList()
               }}
               role="combobox"
               aria-expanded={listVisible}
-              aria-controls={TYPEAHEAD_LISTBOX_ID}
+              // Only while the listbox exists: a permanent IDREF to an
+              // unrendered element is a dangling reference every audit flags.
+              aria-controls={listVisible ? TYPEAHEAD_LISTBOX_ID : undefined}
               aria-autocomplete="list"
               aria-activedescendant={
                 listVisible && highlighted >= 0
@@ -248,6 +261,7 @@ function Login() {
                 suggestions={suggestions}
                 highlightedIndex={highlighted}
                 listboxId={TYPEAHEAD_LISTBOX_ID}
+                stale={isPlaceholderData}
                 onPick={pickSuggestion}
               />
             ) : null}

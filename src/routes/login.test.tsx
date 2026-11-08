@@ -50,9 +50,11 @@ describe('login', () => {
 
   it('wires the handle input up as a combobox over the suggestion list', () => {
     expect(html).toContain('role="combobox"')
-    expect(html).toContain('aria-controls="login-handle-suggestions"')
     expect(html).toContain('aria-autocomplete="list"')
-    // No suggestions → no listbox in the document.
+    // No suggestions → no listbox in the document, and no aria-controls
+    // either: an IDREF to an element that isn't rendered is a dangling
+    // reference every audit flags.
     expect(html).not.toContain('role="listbox"')
+    expect(html).not.toContain('aria-controls')
   })
 })

@@ -40,8 +40,10 @@ import type { SavedRegion } from './first-run'
 import type { DiscoveryPrefs } from './prefs'
 import type { FollowSuggestionsPayload } from './suggestions'
 
-// Enough options to make the pickers feel like a choice, few enough that
-// onboarding stays a couple of rows of buttons.
+// Interest options no longer render on /welcome (VEN-1068 removed that
+// step); their consumer is the discovery rail's signed-out topic cloud on
+// the landing page. Enough options to feel like a choice, few enough to
+// stay a couple of rows of chips.
 const INTEREST_OPTION_LIMIT = 12
 // Both halves of step 1's list: the curated cities, and this many of the
 // index's own localities under them. Derived rather than fixed so growing
@@ -63,8 +65,9 @@ type OnboardingStoreFields = {
   // Curated packs resolved against the live index; packs that resolved to
   // no venues are dropped rather than shown empty.
   packs: ResolvedStarterPack[]
-  // The interests and region steps' options: top tags across the index, and
-  // the curated cities ahead of the index's own (see DEFAULT_CITIES). Cities
+  // Top tags across the index (for the discovery rail's topic cloud — the
+  // welcome screen no longer has an interests step), and the region step's
+  // cities: curated ahead of the index's own (see DEFAULT_CITIES). Cities
   // keep their entry in the store half because that second part still comes
   // off the scan — the curated part alone would not need a round trip.
   interestOptions: FacetOption[]
@@ -126,9 +129,10 @@ async function storeFields(): Promise<OnboardingStoreFields> {
   // The facet pickers need only the events already in hand; the packs
   // additionally touch the sidecar gate, presence and the appview. Caught
   // separately so a fault in any of those three empties the packs rather
-  // than taking steps 1 and 2 down with them — and an empty-handed gate
-  // empties them honestly, since a pack of accounts we cannot confirm hold a
-  // sidecar is the thing this leg exists to stop offering.
+  // than taking the city picker and the rail's topic cloud down with them —
+  // and an empty-handed gate empties them honestly, since a pack of accounts
+  // we cannot confirm hold a sidecar is the thing this leg exists to stop
+  // offering.
   let packs: ResolvedStarterPack[] = []
   let degraded = false
   try {
@@ -338,8 +342,32 @@ export const submitDiscoveryPrefs = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<void> => {
     const user = await getAppSessionUser()
     if (!user) throw new Error('Sign in to save your picks')
-    await writeDiscoveryPrefs(getAuthKv(), user.did, data)
+    const kv = getAuthKv()
+    // Since the welcome screen lost its interests picker (VEN-1068), no UI
+    // can produce — or deliberately clear — interests, so an empty submit
+    // can only mean "this device held none": a fresh browser, or a prefs
+    // read that degraded to null before the seed. Writing it through would
+    // wipe picks made while the picker existed, permanently, since nothing
+    // can re-enter them; the stored copy wins instead.
+    await writeDiscoveryPrefs(
+      kv,
+      user.did,
+      await preserveStoredInterests(data, () =>
+        readDiscoveryPrefs(kv, user.did),
+      ),
+    )
   })
+
+// Exported for its test: the merge rule above, decoupled from the KV.
+export async function preserveStoredInterests(
+  incoming: DiscoveryPrefs,
+  readStored: () => Promise<DiscoveryPrefs | null>,
+): Promise<DiscoveryPrefs> {
+  if (incoming.interests.length > 0) return incoming
+  const stored = await readStored()
+  if (!stored || stored.interests.length === 0) return incoming
+  return { ...incoming, interests: stored.interests }
+}
 
 export const submitFollowPack = createServerFn({ method: 'POST' })
   .validator(toFollowPackInput)

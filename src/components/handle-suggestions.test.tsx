@@ -13,12 +13,13 @@ const SUGGESTIONS: HandleSuggestion[] = [
   { did: 'did:plc:bob', handle: 'bob.example.com' },
 ]
 
-function render(highlightedIndex: number): string {
+function render(highlightedIndex: number, stale = false): string {
   return renderToStaticMarkup(
     <HandleSuggestionList
       suggestions={SUGGESTIONS}
       highlightedIndex={highlightedIndex}
       listboxId="handle-list"
+      stale={stale}
       onPick={() => {}}
     />,
   )
@@ -34,18 +35,24 @@ describe('HandleSuggestionList', () => {
     expect(html.match(/role="option"/g)).toHaveLength(2)
   })
 
-  it('shows handle, display name, and avatar when present', () => {
+  it('shows the handle, the display name when present, and an avatar slot', () => {
     const html = render(-1)
     expect(html).toContain('alice.bsky.social')
     expect(html).toContain('Alice')
-    expect(html).toContain('https://cdn.example/alice.jpg')
-    // Bob has no avatar or display name — the row still renders its handle.
+    // Bob has no avatar or display name — the row still renders its handle,
+    // and the Avatar fallback keeps the row from collapsing.
     expect(html).toContain('bob.example.com')
+    expect(html.match(/data-slot="avatar"/g)).toHaveLength(2)
   })
 
   it('marks only the highlighted option as selected', () => {
     const html = render(1)
     const selected = html.match(/aria-selected="(true|false)"/g)
     expect(selected).toEqual(['aria-selected="false"', 'aria-selected="true"'])
+  })
+
+  it('dims a kept-previous list so it reads as stale, not final', () => {
+    expect(render(-1, true)).toContain('opacity-60')
+    expect(render(-1, false)).not.toContain('opacity-60')
   })
 })

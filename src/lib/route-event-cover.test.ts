@@ -113,14 +113,18 @@ describe("an event page's cover", () => {
     // display.test.ts (coverSizeOnLoad, coverWithLoadedSize); this is only
     // that the element is wired to it.
     expect(attributeText(images[0], 'onLoad')).toBe(
-      '{(e) => measureCover(e.currentTarget)}',
+      '{(e) => onCoverSettled(e.currentTarget, body.coverIndex)}',
     )
+    // Both the element and the index it is currently showing, because one
+    // handler decides what a settled hero means for the chain — a size to
+    // record, or a candidate to step past — and it must not read the index
+    // off a later render than the load it is answering.
+    //
     // And the ref, which is the other caller: a hero that finished loading
-    // before hydration fired its load event into a document with no
-    // listener on it, so the element has to be readable on mount too. That
-    // mount check reads the failure case off the same element, which is why
-    // the step down the chain is addressed by index rather than bumped —
-    // the two callers must not skip a candidate between them.
+    // before hydration fired its event into a document with no listener on
+    // it, for either outcome, so the element has to be readable on mount
+    // too. That is also why the step down is addressed by index rather than
+    // bumped — the two callers must not skip a candidate between them.
     expect(attributeText(images[0], 'ref')).toBe('{coverEl}')
     expect(attributeText(images[0], 'onError')).toBe(
       '{() => stepDownCover(body.coverIndex)}',

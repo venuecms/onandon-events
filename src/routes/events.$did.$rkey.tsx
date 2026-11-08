@@ -199,22 +199,39 @@ function EventDetail() {
     },
     [covers],
   )
-  // What the hero did before React was listening. An eager, high priority
+  // What a settled hero means for the chain, asked in one place so that a
+  // load reaching the element before React was listening and one reaching
+  // it after cannot be read two different ways.
+  const onCoverSettled = useCallback(
+    (image: HTMLImageElement, index: number) => {
+      // No intrinsic size is no hero, whatever put it in that state. A
+      // failed request and an SVG that declares only a viewBox reach the
+      // identical DOM state — `complete`, 0×0 — and the DOM offers nothing
+      // to tell them apart; `w-full` over either paints a strip of nothing.
+      // So both step down the chain rather than one of them being kept as a
+      // cover that shows a reader no image. (coverSizeOnLoad reads the same
+      // 0 as "no measurement to record", which is the same judgement from
+      // the other side: there is no size here to cap anything to.)
+      if (!image.naturalWidth || !image.naturalHeight) {
+        stepDownCover(index)
+        return
+      }
+      measureCover(image)
+    },
+    [measureCover, stepDownCover],
+  )
+  // And what it did before React was listening. An eager, high priority
   // image in the server's own markup routinely settles before hydration on
   // a fast connection, and the event it fired went into a document with no
-  // handler on it — React replays no such thing, for either outcome. So the
-  // element is asked directly on mount, and again whenever the chain steps
-  // down to a candidate the browser may already hold in cache.
+  // handler on it — React replays no such thing, for either outcome, so
+  // without this a hero that won that race is never read at all: its size
+  // never promotes the cap, and its failure never steps down the chain.
+  // Asked again whenever the chain moves to a candidate the browser may
+  // already hold in cache.
   useEffect(() => {
     const image = coverEl.current
-    if (!image?.complete) return
-    // `complete` with no pixels to show is how a failed load reads: the
-    // same state a successful one reaches, minus the image. Missing it
-    // would leave the broken hero up for good, since the step down the
-    // chain is the error handler's job alone.
-    if (image.naturalWidth) measureCover(image)
-    else stepDownCover(body.coverIndex)
-  }, [measureCover, stepDownCover, body.coverIndex])
+    if (image?.complete) onCoverSettled(image, body.coverIndex)
+  }, [onCoverSettled, body.coverIndex])
   // One traversal of the fold for the facts row. The locator maps that used
   // to share it are gone: the frame draws no map on this page, just the
   // [ map ] link out of it (VEN-1044).
@@ -267,11 +284,16 @@ function EventDetail() {
   // makes that first row most of a screen tall, so a description short
   // enough to fit inside it would leave the lineup stranded at the image's
   // bottom edge under a column of nothing — for a clip hiding not one
-  // word. `fits` is one-way per event (EventDescription only measures
-  // while the clip is on, so the answer cannot flap), which also means a
-  // description found to fit stays uncapped if the window is later
+  // word. No measurement can set `fits` back (EventDescription only
+  // measures while the clip is on, so the answer cannot flap), which also
+  // means a description found to fit stays uncapped if the window is later
   // narrowed: it runs its full height there instead, which is what it was
   // already doing.
+  //
+  // Only a change of cap releases it, and never a measurement — a step down
+  // the candidate chain, or a load that promotes the fixed cap to the row
+  // (VEN-1065). Both invalidate the verdict rather than contradicting it:
+  // it was taken against a cap this event no longer has.
   const clip = descriptionClip({
     hasDescription: description !== null,
     cover,
@@ -424,7 +446,7 @@ function EventDetail() {
               fetchPriority="high"
               decoding="async"
               ref={coverEl}
-              onLoad={(e) => measureCover(e.currentTarget)}
+              onLoad={(e) => onCoverSettled(e.currentTarget, body.coverIndex)}
               onError={() => stepDownCover(body.coverIndex)}
               className={cn('w-full rounded-none object-cover', cells.cover)}
             />

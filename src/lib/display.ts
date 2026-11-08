@@ -778,13 +778,19 @@ export function clipVerdict(box: {
 /**
  * Whether a clip verdict can be the cap's last word (VEN-1046).
  *
- * The route's `fits` is one-way per event, so "the prose fits" is final by
- * construction: measure it against a fallback face and switch the cap off,
- * and the webfont swapping in under `font-display: swap` can only make the
- * prose taller — with the cap off there is nothing left observing it to
- * notice. So that direction waits for the real face. "It overflows" costs
- * nothing to report early: it leaves `fits` exactly where it already was,
- * and a swap can only be re-measured while the cap is still on.
+ * No measurement can take the route's `fits` back, so "the prose fits" is
+ * final by construction: measure it against a fallback face and switch the
+ * cap off, and the webfont swapping in under `font-display: swap` can only
+ * make the prose taller — with the cap off there is nothing left observing
+ * it to notice. So that direction waits for the real face. "It overflows"
+ * costs nothing to report early: it leaves `fits` exactly where it already
+ * was, and a swap can only be re-measured while the cap is still on.
+ *
+ * What does release it is a change of cap — a step down the candidate
+ * chain, or a load that promotes the fixed cap to the row one (VEN-1065) —
+ * which is not a contradiction of the verdict but the retirement of the cap
+ * it was about. The new cap is then measured from scratch, by this same
+ * rule.
  */
 export function clipVerdictIsFinal(
   verdict: boolean,

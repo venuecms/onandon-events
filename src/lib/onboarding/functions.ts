@@ -29,7 +29,8 @@ import {
 } from './packs'
 import {
   readDiscoveryPrefs,
-  toDiscoveryPrefs,
+  resolvePrefsWrite,
+  toDiscoveryPrefsPatch,
   writeDiscoveryPrefs,
 } from './prefs'
 import { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } from './suggestions'
@@ -40,8 +41,10 @@ import type { SavedRegion } from './first-run'
 import type { DiscoveryPrefs } from './prefs'
 import type { FollowSuggestionsPayload } from './suggestions'
 
-// Enough options to make the pickers feel like a choice, few enough that
-// onboarding stays a couple of rows of buttons.
+// Interest options no longer render on /welcome (VEN-1068 removed that
+// step); their consumer is the discovery rail's signed-out topic cloud on
+// the landing page. Enough options to feel like a choice, few enough to
+// stay a couple of rows of chips.
 const INTEREST_OPTION_LIMIT = 12
 // Both halves of step 1's list: the curated cities, and this many of the
 // index's own localities under them. Derived rather than fixed so growing
@@ -63,8 +66,9 @@ type OnboardingStoreFields = {
   // Curated packs resolved against the live index; packs that resolved to
   // no venues are dropped rather than shown empty.
   packs: ResolvedStarterPack[]
-  // The interests and region steps' options: top tags across the index, and
-  // the curated cities ahead of the index's own (see DEFAULT_CITIES). Cities
+  // Top tags across the index (for the discovery rail's topic cloud — the
+  // welcome screen no longer has an interests step), and the region step's
+  // cities: curated ahead of the index's own (see DEFAULT_CITIES). Cities
   // keep their entry in the store half because that second part still comes
   // off the scan — the curated part alone would not need a round trip.
   interestOptions: FacetOption[]
@@ -126,9 +130,10 @@ async function storeFields(): Promise<OnboardingStoreFields> {
   // The facet pickers need only the events already in hand; the packs
   // additionally touch the sidecar gate, presence and the appview. Caught
   // separately so a fault in any of those three empties the packs rather
-  // than taking steps 1 and 2 down with them — and an empty-handed gate
-  // empties them honestly, since a pack of accounts we cannot confirm hold a
-  // sidecar is the thing this leg exists to stop offering.
+  // than taking the city picker and the rail's topic cloud down with them —
+  // and an empty-handed gate empties them honestly, since a pack of accounts
+  // we cannot confirm hold a sidecar is the thing this leg exists to stop
+  // offering.
   let packs: ResolvedStarterPack[] = []
   let degraded = false
   try {
@@ -333,12 +338,19 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
 // device-local. Gated on the app session only — enough trust for app-side
 // preferences, which never touch the viewer's repo; repo writes
 // (submitFollowPack) keep paying for the full getSession.
+// The patch contract (see DiscoveryPrefsPatch): null interests preserve the
+// stored copy, [] clears it, and the region writes through.
 export const submitDiscoveryPrefs = createServerFn({ method: 'POST' })
-  .validator(toDiscoveryPrefs)
+  .validator(toDiscoveryPrefsPatch)
   .handler(async ({ data }): Promise<void> => {
     const user = await getAppSessionUser()
     if (!user) throw new Error('Sign in to save your picks')
-    await writeDiscoveryPrefs(getAuthKv(), user.did, data)
+    const kv = getAuthKv()
+    await writeDiscoveryPrefs(
+      kv,
+      user.did,
+      await resolvePrefsWrite(kv, user.did, data),
+    )
   })
 
 export const submitFollowPack = createServerFn({ method: 'POST' })

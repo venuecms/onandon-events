@@ -1,4 +1,5 @@
 import '@tanstack/react-start/server-only'
+import { PUBLIC_APPVIEW_URL } from '#/lib/auth/handle-typeahead'
 import { isObject } from '#/lib/utils'
 import {
   EXTRAS_COLLECTION,
@@ -123,9 +124,11 @@ export type RepoBackfillResult = {
 
 const DEFAULT_PLC = process.env.PLC_DIRECTORY_URL ?? 'https://plc.directory'
 // Exported so every appview caller (backfill identity resolution, venue
-// profile lookups) reroutes together under ATPROTO_APPVIEW_URL.
+// profile lookups) reroutes together under ATPROTO_APPVIEW_URL. The fallback
+// is the one shared literal — the browser-side handle typeahead uses it
+// directly, since no client bundle can read the env override.
 export const DEFAULT_APPVIEW =
-  process.env.ATPROTO_APPVIEW_URL ?? 'https://public.api.bsky.app'
+  process.env.ATPROTO_APPVIEW_URL ?? PUBLIC_APPVIEW_URL
 const PAGE_LIMIT = 100
 const DEFAULT_MAX_PAGES = 50
 const DEFAULT_PDS_TTL_MS = envNumber(

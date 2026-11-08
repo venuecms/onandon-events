@@ -7,7 +7,9 @@ import {
 } from '#/lib/activity/feed'
 import { resolveScopedActivity } from '#/lib/activity/scope'
 import { fetchActorProfiles } from '#/lib/venues/appview'
+import { getAuthKv } from '#/lib/auth/oauth'
 import { getSession } from '#/lib/auth/session'
+import { readDiscoveryPrefs } from '#/lib/onboarding/prefs'
 import { cache } from '#/lib/cache'
 import { detach, isObject } from '#/lib/utils'
 import { toEventFilters } from '#/lib/events/filter'
@@ -35,6 +37,7 @@ import {
 } from './curation'
 import { composeFeed, savedCandidateUris } from './feed'
 import { composeSaved } from './saved'
+import type { DiscoveryPrefs } from '#/lib/onboarding/prefs'
 import type { FeedEvent } from './feed'
 import type { CardEvent } from '#/lib/events/types'
 
@@ -274,6 +277,19 @@ export type ForYouPayload = {
   topics: string[]
   // The feed's artists, for the bar's picker. Same scope and ceiling as topics.
   artists: string[]
+  // Discovery picks saved to the account, for the landing page's first-run
+  // gate (VEN-1064): a signed-in viewer on a fresh device has empty
+  // localStorage, and without the account half the gate would bounce them
+  // back through /welcome. null signed out, never saved, or when the read
+  // failed — the gate treats a null as "no account picks", so the failure
+  // mode is one extra trip through setup, never a crashed feed.
+  //
+  // Existence only, not contents: the same prefs ride OnboardingPayload
+  // with a different cache lifetime, and nothing invalidates this copy when
+  // /welcome saves — the gate survives that staleness only because
+  // markOnboarded()'s device flag short-circuits needsWelcome first. A
+  // consumer that *renders* this copy needs the invalidation first.
+  prefs: DiscoveryPrefs | null
 }
 
 // Every read the For You pair can start before anything else resolves,
@@ -327,6 +343,15 @@ function startForYouReads() {
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
     const { sessionPromise, savedPromise, scopedPromise } = startForYouReads()
+    // The gate's account prefs (see ForYouPayload.prefs) need only the
+    // session, so the KV read starts the moment the restore resolves and
+    // overlaps the store reads instead of queuing behind them. It degrades
+    // alone: a flaky KV answers null, never a failed feed.
+    const prefsPromise: Promise<DiscoveryPrefs | null> = sessionPromise
+      .then((session) =>
+        session ? readDiscoveryPrefs(getAuthKv(), session.did) : null,
+      )
+      .catch(() => null)
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       // Scope resolution is shared with fetchActivity (VEN-869): the column
@@ -369,7 +394,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         dids: followedDids,
         uris: [...savedCandidateUris(savedUris), ...friendUris],
       }
-      const [byUri, byRepo, actorProfiles, modes, topics, artists] =
+      const [byUri, byRepo, actorProfiles, modes, topics, artists, prefs] =
         await Promise.all([
           loadCardEventsByUris([
             ...entries.map((e) => e.uri),
@@ -398,6 +423,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           session
             ? loadArtistsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
             : [],
+          prefsPromise,
         ])
       const events = dedupeByUri([...byUri, ...byRepo])
       const items = signedIn
@@ -424,6 +450,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         modes,
         topics,
         artists,
+        prefs,
         feed: {
           signedIn,
           did: session?.did,
@@ -456,6 +483,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         modes: [],
         topics: [],
         artists: [],
+        prefs: null,
         // friendsDegraded false, not true: the feed has nothing at all here,
         // and `degraded` is what the page renders for that — a narrowing note
         // under a "couldn't be loaded" panel would be reporting the smaller

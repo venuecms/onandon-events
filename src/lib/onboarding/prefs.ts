@@ -52,6 +52,46 @@ export function toDiscoveryPrefs(data: unknown): DiscoveryPrefs {
   }
 }
 
+// What a save may carry since the welcome screen lost its interests picker
+// (VEN-1068): `interests: null` is "no opinion" — a device with nothing in
+// localStorage cannot tell "never picked" from "picked on another device",
+// and no UI can re-enter a wiped list — while an explicit [] stays a clear,
+// so a future editor can still empty the account copy through the same
+// endpoint. The region stays a plain write: the screen still edits it, and
+// a stale copy is one tap to restore.
+export type DiscoveryPrefsPatch = {
+  region: SavedRegion | null
+  interests: string[] | null
+}
+
+export function toDiscoveryPrefsPatch(data: unknown): DiscoveryPrefsPatch {
+  if (!isObject(data)) throw new Error('invalid prefs input')
+  if (data.interests === null || data.interests === undefined) {
+    return {
+      region: data.region === null ? null : parseRegion(data.region),
+      interests: null,
+    }
+  }
+  return toDiscoveryPrefs(data)
+}
+
+// The record a patch resolves to. The read is deliberately not swallowed:
+// answering a null-interests patch means knowing what is stored, and
+// guessing [] on a failed read would wipe picks nothing can re-create. A KV
+// that cannot serve this GET is about to fail the SET anyway, and a failed
+// save leaves the picks on the device to retry.
+export async function resolvePrefsWrite(
+  kv: AuthKv,
+  did: string,
+  patch: DiscoveryPrefsPatch,
+): Promise<DiscoveryPrefs> {
+  if (patch.interests !== null) {
+    return { region: patch.region, interests: patch.interests }
+  }
+  const stored = await readDiscoveryPrefs(kv, did)
+  return { region: patch.region, interests: stored?.interests ?? [] }
+}
+
 export async function readDiscoveryPrefs(
   kv: AuthKv,
   did: string,

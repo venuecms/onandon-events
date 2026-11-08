@@ -50,8 +50,8 @@ function AccountMenu({ user }: { user: SessionUser }) {
   // failed would flicker it for everyone to fix a transient case.
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
   // Controlled so a row that opens something over the top of this menu can
-  // shut it on the way — see SmashMenuItem, whose warning dialog would
-  // otherwise leave the menu sitting dimmed behind its scrim.
+  // shut it on the way — see SmashMenuItem, whose overlay would otherwise
+  // leave the menu sitting open underneath it.
   const [menuOpen, setMenuOpen] = useState(false)
 
   async function handleSignOut() {
@@ -128,7 +128,17 @@ function AccountMenu({ user }: { user: SessionUser }) {
           {label}
         </span>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-56 p-2">
+      <PopoverContent
+        align="end"
+        className="w-56 p-2"
+        // Never photographed into smash mode's glass (VEN-1073): captureFilter
+        // drops any data-smash subtree. SmashMenuItem shuts this menu and
+        // enters the mode in the same click, and Radix keeps the content
+        // mounted for its fade — so the screenshot is taken while a half-faded
+        // account menu is still on screen, and without this the ghost of it is
+        // baked into the page as it breaks.
+        data-smash="menu"
+      >
         <div className="px-2 py-1.5">
           {/* Only when it says something the handle below doesn't: without a
               display name accountLabel *is* the handle. */}

@@ -5,9 +5,15 @@
 // them — which is how a test counts the shards drawn in a frame and measures
 // how big they were — and the screenshot is a fake of a known size.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SMASH_GRID, SMASH_RADIUS, shatter } from './fragments'
+import {
+  MIN_SHARD,
+  RESPLIT,
+  SMASH_GRID,
+  SMASH_RADIUS,
+  shardReach,
+  shatter,
+} from './fragments'
 import type { Shot } from './capture'
-import type { PunkBand } from './audio'
 import type { Fragment } from './fragments'
 
 const SHOT_WIDTH = 1200
@@ -79,13 +85,6 @@ vi.mock('./capture', () => ({
 
 const { SmashStage, MAX_FLYING } = await import('./stage')
 
-class FakeBand {
-  crashes = 0
-  crash() {
-    this.crashes++
-  }
-}
-
 let pending: Array<FrameRequestCallback> = []
 let clock = 0
 
@@ -155,16 +154,39 @@ const PAGE = 1
 const DEBRIS = 2
 const RETIRED = 3
 
+type Stage = InstanceType<typeof SmashStage>
+
+// The glass the stage is still tracking, which is private to it: these tests
+// need to know what was lying where before a click to say anything exact
+// about what the click then threw.
+function debrisOf(stage: Stage): Array<Fragment> {
+  return (stage as unknown as { settled: Array<Fragment> }).settled
+}
+
+function flyingOf(stage: Stage): Array<Fragment> {
+  return (stage as unknown as { flying: Array<Fragment> }).flying
+}
+
+// How many pieces the glass already within reach of a click will come apart
+// into. Debris stays where it was broken now (VEN-1073), so a second click
+// anywhere near the first throws floor pieces as well as whatever page is
+// left — and the tests below that are about the page have to subtract them.
+function floorPieces(stage: Stage, x: number, y: number): number {
+  const whole = RESPLIT * RESPLIT
+  return debrisOf(stage)
+    .filter((s) => Math.hypot(s.x - x, s.y - y) <= SMASH_RADIUS)
+    .reduce(
+      (sum, s) =>
+        sum + (Math.min(s.sw, s.sh) / RESPLIT >= MIN_SHARD ? whole : 1),
+      0,
+    )
+}
+
 async function open() {
-  const band = new FakeBand()
-  const stage = new SmashStage(
-    document.createElement('canvas'),
-    band as unknown as PunkBand,
-  )
+  const stage = new SmashStage(document.createElement('canvas'))
   await stage.open()
   return {
     stage,
-    band,
     visible: contexts[VISIBLE],
     page: contexts[PAGE],
     debris: contexts[DEBRIS],
@@ -183,12 +205,11 @@ describe('SmashStage', () => {
   })
 
   it('cuts a disc of shards off the page on the first click', async () => {
-    const { stage, band, visible } = await open()
+    const { stage, visible } = await open()
     visible.forget()
-    stage.smash(600, 400)
+    expect(stage.smash(600, 400)).toBe(true)
     frame()
     expect(visible.shards()).toHaveLength(CUT)
-    expect(band.crashes).toBe(1)
   })
 
   // The debris is grit, not tiles (VEN-1073).
@@ -251,6 +272,56 @@ describe('SmashStage', () => {
     expect(debris.shards()).toHaveLength(CUT)
   })
 
+  // And it lands around the click. Debris used to arc and drop, so a smash
+  // anywhere left its glass along the bottom edge of the window and the mess
+  // could only ever be made in one band of it (VEN-1073).
+  it('leaves a burst around the click, not at the bottom of the window', async () => {
+    const { stage } = await open()
+    stage.smash(600, 200)
+    runUntilStill()
+    const glass = debrisOf(stage)
+    expect(glass).toHaveLength(CUT)
+    for (const s of glass) {
+      expect(
+        Math.hypot(s.x - 600, s.y - 200),
+        `glass at ${Math.round(s.x)},${Math.round(s.y)}`,
+      ).toBeLessThan(SMASH_RADIUS * 1.3)
+    }
+  })
+
+  // A spot worked over keeps its glass. It gets cut finer and shoved about
+  // every time, but none of it walks off down the page — which is what makes
+  // a mess all over a page possible rather than a mess in one strip of it.
+  //
+  // Thirty hits, not a hundred, and that bound is the honest one: a click
+  // re-breaks within SMASH_RADIUS while its own burst reaches a fifth past
+  // that, so glass does slowly wander out of the disc and the same pixel
+  // clicked some eighty times does run dry (see PILE_SPRAY). What is pinned
+  // here is that it takes that kind of patience, that none of the glass ever
+  // goes anywhere but the spot it was broken in, and that none is ever lost.
+  it('keeps the glass of a spot hammered over and over in that spot', async () => {
+    const { stage } = await open()
+    let held = 0
+    for (let hit = 1; hit <= 30; hit++) {
+      const broke = stage.smash(600, 200)
+      runUntilStill()
+      const glass = debrisOf(stage)
+      // Never less than there was: nothing fades and nothing leaves.
+      expect(glass.length, `after ${hit} hits`).toBeGreaterThanOrEqual(held)
+      held = glass.length
+      // And the click found something to break, every time.
+      expect(broke, `the ${hit}th hit was a no-op`).toBe(true)
+      for (const s of glass) {
+        expect(
+          Math.hypot(s.x - 600, s.y - 200),
+          `glass at ${Math.round(s.x)},${Math.round(s.y)} after ${hit} hits`,
+        ).toBeLessThan(SMASH_RADIUS * 1.25)
+      }
+    }
+    // Finer than it started, so there is more of it.
+    expect(held).toBeGreaterThan(CUT)
+  })
+
   it('stops asking for frames once the debris has settled', async () => {
     const { stage } = await open()
     stage.smash(600, 400)
@@ -260,19 +331,24 @@ describe('SmashStage', () => {
   })
 
   // The page can only come off once. A second click where there is nothing
-  // left would otherwise throw a duplicate of scenery already on the floor,
+  // left would otherwise throw a duplicate of scenery already lying there,
   // and that duplicate no longer fades away.
   it('refuses to break the same piece of page twice', async () => {
-    const { stage, band } = await open()
+    const { stage, page, visible } = await open()
     stage.smash(600, 400)
     runUntilStill()
-    expect(band.crashes).toBe(1)
+    expect(page.fills).toBe(1)
 
+    // The same spot again. Its glass is still within reach — that is the
+    // point of the mode — so the click has plenty to break, and everything
+    // it throws is that glass: not one shard is a second copy of the page.
+    const lying = floorPieces(stage, 600, 400)
+    expect(lying).toBeGreaterThan(0)
+    visible.forget()
     stage.smash(600, 400)
-    // Nothing there: the hole is empty and the shards that came out of it
-    // are on the floor, well out of reach.
-    expect(band.crashes).toBe(1)
-    expect(pending).toEqual([])
+    frame()
+    expect(visible.shards()).toHaveLength(lying)
+    expect(page.fills).toBe(1)
   })
 
   // The hole reaches further out than the tiles it replaces, so the ring is
@@ -286,9 +362,12 @@ describe('SmashStage', () => {
     visible.forget()
     // Far enough out that the two discs of cut tiles barely touch, so almost
     // everything the second click could find is rim rather than whole page.
-    stage.smash(600 + 2 * SMASH_RADIUS - 4, 400)
+    const at = 600 + 2 * SMASH_RADIUS - 4
+    const lying = floorPieces(stage, at, 400)
+    stage.smash(at, 400)
     frame()
-    const second = visible.shards().length
+    // Only the page the click took, the first burst's glass set aside.
+    const second = visible.shards().length - lying
     // Some, since most of that click is over page that was never touched —
     // but nowhere near as much as the overlap would add on its own.
     expect(second).toBeGreaterThan(0)
@@ -296,35 +375,35 @@ describe('SmashStage', () => {
   })
 
   it('still cuts the part of a click that is over whole page', async () => {
-    const { stage, band, visible } = await open()
+    const { stage, visible } = await open()
     stage.smash(600, 400)
     runUntilStill()
     visible.forget()
     // Overlapping the first hole by half.
-    stage.smash(600 + SMASH_RADIUS, 400)
+    const at = 600 + SMASH_RADIUS
+    const lying = floorPieces(stage, at, 400)
+    expect(stage.smash(at, 400)).toBe(true)
     frame()
-    expect(band.crashes).toBe(2)
-    const cut = visible.shards().length
+    const cut = visible.shards().length - lying
     expect(cut).toBeGreaterThan(0)
     expect(cut).toBeLessThan(CUT)
   })
 
-  describe('re-smashing the glass on the floor', () => {
-    // Smashed low enough that the shards land within reach of the same spot,
-    // over a piece of page that is a hole by then — so everything the second
-    // click throws is something that had already landed.
-    const low = SHOT_HEIGHT - 60
+  describe('re-smashing the glass that is already lying there', () => {
+    // Anywhere will do: a burst comes to rest inside the radius of the click
+    // that threw it (VEN-1073), so the same spot clicked twice is a spot
+    // whose page is a hole by then and whose glass is all still in reach.
+    const low = 400
 
     it('breaks the shards that have landed into smaller ones', async () => {
-      const { stage, band, visible, debris } = await open()
+      const { stage, visible, debris } = await open()
       stage.smash(600, low)
       runUntilStill()
       const landed = debris.widths()
       expect(landed.length).toBeGreaterThan(0)
 
       visible.forget()
-      stage.smash(600, low)
-      expect(band.crashes).toBe(2)
+      expect(stage.smash(600, low)).toBe(true)
       frame()
       const pieces = visible.widths()
       expect(pieces.length).toBeGreaterThan(0)
@@ -344,12 +423,12 @@ describe('SmashStage', () => {
 
     // Only so much may be in the air at once. The excess used to be sliced
     // off the front of the flying list — which is exactly where the pieces
-    // just lifted off the debris layer sit, so a bite of the floor vanished
+    // just lifted off the debris layer sit, so a bite of the glass vanished
     // with them. Now the excess is landed where it is, and stays breakable.
     //
-    // A desktop screenful, because that is where the cap is actually met: the
-    // floor of a page this size holds enough glass that one click into the
-    // deep end of it throws more than the air will hold.
+    // Reaching the cap takes a filled air and then a click into glass, in
+    // that order: a burst stays inside its own click's radius now, so no one
+    // spot ever holds the cap's worth of shards on its own.
     it('caps what it holds in the air without dropping the excess', async () => {
       const wide = 2560
       const tall = 1440
@@ -357,12 +436,78 @@ describe('SmashStage', () => {
       canvas.width = wide * SCALE
       canvas.height = tall * SCALE
       shot = { canvas, width: wide, height: tall, scale: SCALE }
-      const { stage, visible, debris, retired } = await open()
+      const { stage, visible, debris } = await open()
+      const anchor: [number, number] = [320, 320]
+      // Glass lying at the anchor, settled and still tracked.
+      stage.smash(...anchor)
+      runUntilStill()
+      // By identity, and nothing below mutates these: splitShard leaves the
+      // shard it was given alone, and the click runs with no frame in it.
+      const lying = debrisOf(stage).slice()
+      expect(lying.length).toBeGreaterThan(0)
 
-      // Break the whole page, column by column, so the glass collects along
-      // the bottom. One spot hammered over and over only thins out — a hit
-      // scatters the pieces it makes — so the pile is built by the rest of
-      // the page landing on it, not by digging in one place.
+      // Then fill the air, without letting any of it land, well clear of the
+      // anchor so none of these clicks touches the glass lying there.
+      for (let x = 100; x < wide; x += 2 * SMASH_RADIUS) {
+        for (let y = 100; y < tall; y += 2 * SMASH_RADIUS) {
+          if (Math.hypot(x - anchor[0], y - anchor[1]) > 3 * SMASH_RADIUS) {
+            stage.smash(x, y)
+          }
+        }
+      }
+      expect(flyingOf(stage).length).toBeGreaterThan(MAX_FLYING * 0.9)
+      expect(debrisOf(stage)).toHaveLength(lying.length)
+
+      visible.forget()
+      debris.forget()
+      // Now into the anchor, with no room left in the air for its glass.
+      // Everything over the cap is put down during the click itself, which is
+      // the part that used to be dropped on the floor of the interpreter
+      // rather than the picture. Picked out by identity: the click rebuilds
+      // the tracked list as the glass it missed followed by what it put down,
+      // so the newcomers are not a tail of it.
+      const before = new Set(lying)
+      stage.smash(...anchor)
+      const landed = debrisOf(stage).filter((s) => !before.has(s))
+      expect(landed.length).toBeGreaterThan(lying.length)
+      // Painted as it went down rather than left for a frame to draw. More
+      // draws than landings, because taking the glass that is coming apart
+      // off that layer means repainting the glass that is staying.
+      expect(debris.shards().length).toBeGreaterThanOrEqual(landed.length)
+      frame()
+      expect(visible.shards().length).toBeLessThanOrEqual(MAX_FLYING)
+
+      // And every piece put down that way is sitting where its parent was
+      // lying — glass that cracked without moving, rather than a shard
+      // stopped dead in the middle of its own drift.
+      const reach = Math.max(...lying.map(shardReach))
+      for (const shard of landed) {
+        const parent = lying.some(
+          (s) => Math.hypot(s.x - shard.x, s.y - shard.y) <= reach,
+        )
+        expect(
+          parent,
+          `a shard put down at ${Math.round(shard.x)},${Math.round(shard.y)}`,
+        ).toBe(true)
+      }
+      // All of it still comes to rest.
+      runUntilStill()
+      expect(flyingOf(stage)).toEqual([])
+    })
+
+    // The limit on tracked shards, which only a whole page worked over ever
+    // reaches. The oldest are painted into a layer that is never cleared, so
+    // they stay exactly where they were and only stop being breakable —
+    // nothing that was smashed is allowed to disappear.
+    it('retires its oldest glass onto a layer of its own', async () => {
+      const wide = 2560
+      const tall = 1440
+      const canvas = document.createElement('canvas')
+      canvas.width = wide * SCALE
+      canvas.height = tall * SCALE
+      shot = { canvas, width: wide, height: tall, scale: SCALE }
+      const { stage, visible, retired } = await open()
+
       for (let x = 120; x < wide; x += 240) {
         for (let y = 120; y < tall; y += 240) {
           stage.smash(x, y)
@@ -370,35 +515,11 @@ describe('SmashStage', () => {
         }
       }
 
-      visible.forget()
-      debris.forget()
-      // Into the far end, where the last column's debris is still tracked.
-      stage.smash(wide - 60, tall - 60)
-      // Before any frame runs: whatever overflowed is on the floor already.
-      const landedDuringClick = debris.shards().length
-      frame()
-      const air = visible.shards().length
-      // The cap holds, and it really was reached — a frame or two of landings
-      // is all that separates this from the cap itself.
-      expect(air).toBeLessThanOrEqual(MAX_FLYING)
-      expect(air).toBeGreaterThan(MAX_FLYING * 0.9)
-      // Everything over the cap went onto the debris layer during the click,
-      // which is the part that used to be dropped on the floor of the
-      // interpreter instead of the picture. There is far more of it than the
-      // cap itself.
-      expect(landedDuringClick).toBeGreaterThan(MAX_FLYING)
-      // And all of it still comes to rest.
-      runUntilStill()
-
-      // A floor this deep is also the only thing that reaches the limit on
-      // tracked shards, so this is where retirement gets exercised: the
-      // oldest are painted into a layer that is never cleared, so they stay
-      // on screen having only stopped being breakable.
       expect(retired()?.shards().length).toBeGreaterThan(0)
       expect(retired()?.cleared).toEqual([])
       // Which is also when that layer joins the per-frame composite.
       visible.forget()
-      stage.smash(wide / 2, tall - 60)
+      stage.smash(wide / 2, tall / 2)
       frame()
       expect(visible.drawn.slice(0, 3).map((d) => d.source)).not.toContain(
         shot.canvas,
@@ -417,7 +538,7 @@ describe('SmashStage', () => {
       canvas.width = wide * SCALE
       canvas.height = tall * SCALE
       shot = { canvas, width: wide, height: tall, scale: SCALE }
-      const { stage, band, visible, page } = await open()
+      const { stage, visible, page } = await open()
 
       // Fill the air, without letting any of it land.
       const spots: Array<[number, number]> = []
@@ -434,12 +555,10 @@ describe('SmashStage', () => {
 
       // Somewhere untouched, well clear of every burst.
       const fresh: [number, number] = [wide - 200, tall - 200]
-      const crashes = band.crashes
       const holes = page.fills
-      stage.smash(...fresh)
-      // It made a sound — there was glass there — but did not take it: no
-      // hole punched, and so nothing recorded against that page either.
-      expect(band.crashes).toBe(crashes + 1)
+      // It found the page there, and said so, but did not take it: no hole
+      // punched, and so nothing recorded against that page either.
+      expect(stage.smash(...fresh)).toBe(true)
       expect(page.fills).toBe(holes)
 
       // And once the air has cleared, the same click gets the whole cut.
@@ -454,9 +573,9 @@ describe('SmashStage', () => {
     })
 
     // The one thing a full air cannot do is put a shard down where it is: a
-    // piece of something mid-flight would hang there motionless for the rest
-    // of the session. So a shard caught in the air with no room for its
-    // pieces is left flying whole, and nothing settles above the floor.
+    // piece of something still drifting would hang there, motionless, in the
+    // middle of its own arc for the rest of the session. So a shard caught in
+    // the air with no room for its pieces is left flying whole instead.
     it('never freezes a shard away from the pixels it came from', async () => {
       const wide = 2560
       const tall = 1440
@@ -469,7 +588,7 @@ describe('SmashStage', () => {
       // Fill the air without letting any of it land: enough clicks across
       // whole page, back to back, to pass the cap with nothing but
       // first-generation shards — the ones a later hit really would break
-      // into four, rather than the dust a worked-over floor is made of.
+      // into four, rather than the dust a worked-over spot is made of.
       const spots: Array<[number, number]> = []
       for (let x = 200; x < wide && spots.length < 16; x += 2 * SMASH_RADIUS) {
         for (
@@ -483,27 +602,23 @@ describe('SmashStage', () => {
       for (const [x, y] of spots) stage.smash(x, y)
 
       // One frame to get it all moving, then smash back into the middle of a
-      // burst that is still in the air with the cap already met.
+      // burst that is still in the air with the cap already met. Nothing has
+      // come to rest yet, so there is no glass lying at that spot either.
       frame()
+      expect(debrisOf(stage)).toEqual([])
+      const inAir = flyingOf(stage).length
       stage.smash(spots[0][0], spots[0][1])
-      runUntilStill()
 
-      const settled = (stage as unknown as { settled: Array<Fragment> }).settled
-      expect(settled.length).toBeGreaterThan(0)
-      // Every shard at rest either fell to the floor, or was put down
-      // without ever moving — still exactly over the pixels it was cut from,
-      // where nobody can tell it was picked up. Nothing in between: that is
-      // what a shard frozen mid-arc would be.
-      for (const shard of settled) {
-        const onFloor = shard.y >= tall - Math.max(shard.sw, shard.sh)
-        const unmoved =
-          Math.abs(shard.x - (shard.sx + shard.sw / 2)) < 1e-6 &&
-          Math.abs(shard.y - (shard.sy + shard.sh / 2)) < 1e-6
-        expect(
-          onFloor || unmoved,
-          `a shard at rest at ${Math.round(shard.x)},${Math.round(shard.y)}, cut from ${Math.round(shard.sx)},${Math.round(shard.sy)}`,
-        ).toBe(true)
-      }
+      // So nothing at all may have been put down: the only thing in reach
+      // was still moving. It was broken if its pieces fit and left whole if
+      // they did not, and either way it is still in the air.
+      expect(debrisOf(stage)).toEqual([])
+      expect(flyingOf(stage).length).toBeGreaterThanOrEqual(inAir)
+      expect(flyingOf(stage).length).toBeLessThanOrEqual(MAX_FLYING)
+      // And it does all come to rest, rather than this being a stage with
+      // nothing in it.
+      runUntilStill()
+      expect(debrisOf(stage).length).toBeGreaterThan(0)
     })
 
     it('lands the smaller pieces too, so they can be broken again', async () => {
@@ -520,18 +635,16 @@ describe('SmashStage', () => {
     })
   })
 
-  it('has nothing to break, and nothing to say, off the screenshot', async () => {
-    const { stage, band } = await open()
-    stage.smash(-500, -500)
-    expect(band.crashes).toBe(0)
+  it('has nothing to break off the screenshot, and says so', async () => {
+    const { stage } = await open()
+    expect(stage.smash(-500, -500)).toBe(false)
     expect(pending).toEqual([])
   })
 
   it('ignores a click after it has been closed', async () => {
-    const { stage, band } = await open()
+    const { stage } = await open()
     stage.close()
-    stage.smash(600, 400)
-    expect(band.crashes).toBe(0)
+    expect(stage.smash(600, 400)).toBe(false)
     expect(pending).toEqual([])
   })
 

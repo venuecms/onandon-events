@@ -73,7 +73,7 @@ export function RsvpMenu({
     // Re-entry guard instead of a native disabled trigger during the write:
     // Radix returns focus to the trigger when the menu closes, and a
     // disabled element is not focusable — the focus-to-<body> hazard the
-    // follow controls document (see FollowPill in venue-actions).
+    // follow controls document (see FollowButton in venue-actions).
     // `unresolved` already keeps the menu inert until the scan has landed,
     // so `rsvp` is an answer here; the guard is belt and braces.
     if (pending || rsvp === undefined) return

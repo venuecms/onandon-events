@@ -5,9 +5,11 @@ import {
   carriesFilterParams,
   cityFilterLabel,
   cityFilterRoute,
+  cityKey,
   collectFacetOptions,
   effectiveRadiusKm,
   explicitRadiusKm,
+  facetValueMatches,
   facetsState,
   hasActiveFilters,
   hasFilterParams,
@@ -467,6 +469,51 @@ describe('toggleTag', () => {
 
   it('leaves nothing selected as absent, so the URL comes clean', () => {
     expect(toggleTag(['dance'], 'dance')).toBeUndefined()
+  })
+})
+
+describe('facetValueMatches', () => {
+  it('is the same as-you-type predicate matchingFacetOptions applies', () => {
+    expect(facetValueMatches('Gothenburg', 'goth')).toBe(true)
+    expect(facetValueMatches('Bergen', 'berl')).toBe(false)
+    // Any token may carry the prefix, diacritics fold, and an empty query
+    // matches everything — so a merged list under no query keeps all of it.
+    expect(facetValueMatches('Los Angeles', 'angel')).toBe(true)
+    expect(facetValueMatches('Malmö', 'malmo')).toBe(true)
+    expect(facetValueMatches('Oslo', '')).toBe(true)
+  })
+
+  it('agrees with matchingFacetOptions value by value', () => {
+    const values = ['Gothenburg', 'Bergen', 'Berlin', 'Los Angeles']
+    for (const q of ['', 'ber', 'berl', 'g', 'angeles', 'zz']) {
+      expect(matchingFacetOptions(values, q).map((o) => o.value)).toEqual(
+        values.filter((v) => facetValueMatches(v, q)),
+      )
+    }
+  })
+})
+
+describe('cityKey', () => {
+  it('calls the same city by one name whatever the spelling', () => {
+    expect(cityKey('Malmö')).toBe(cityKey('Malmo'))
+    expect(cityKey('Malmö')).toBe(cityKey('malmö'))
+    expect(cityKey('New York')).toBe(cityKey('new  york'))
+    expect(cityKey('St. Louis')).toBe(cityKey('St Louis'))
+  })
+
+  it('keeps different cities apart', () => {
+    expect(cityKey('Oslo')).not.toBe(cityKey('Osло'))
+    expect(cityKey('New York')).not.toBe(cityKey('York'))
+  })
+
+  it('keeps names with no ASCII of their own apart', () => {
+    // tokenize keeps only [a-z0-9], so these all fold to the empty string —
+    // which would make every one of them the same city, and tick them all at
+    // once in the picker.
+    expect(cityKey('Москва')).not.toBe(cityKey('東京'))
+    expect(cityKey('東京')).not.toBe('')
+    // Still case- and space-folded on that fallback.
+    expect(cityKey(' Москва ')).toBe(cityKey('москва'))
   })
 })
 

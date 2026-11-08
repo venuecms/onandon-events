@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '#/components/ui/button'
+import { LocationConsentDialog } from '#/components/location-consent-dialog'
 import { TagChipButton } from '#/components/event-chrome'
 import { PanelSkeleton } from '#/components/skeletons'
 import { track } from '#/lib/analytics/client'
@@ -25,9 +26,11 @@ import {
   patchFollowedVenues,
 } from '#/lib/curation/queries'
 import { venueAccentClass } from '#/lib/display'
-import { geoFilterPatch } from '#/lib/events/filter'
+import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
+import { cityKey, geoFilterPatch } from '#/lib/events/filter'
 import {
   MAX_INTERESTS,
+  markLocationPromptSeen,
   markOnboarded,
   picksSearch,
   readInterests,
@@ -62,7 +65,10 @@ const TRANSPORT_FAILED: OnboardingPayload = {
   signedIn: false,
   packs: [],
   interestOptions: [],
-  cityOptions: [],
+  // Step 1 keeps its cities through this too: they are curated (VEN-1061),
+  // so they are in the bundle that is rendering the fallback — and the step's
+  // only other option, Near me, is the one that a blip like this breaks.
+  cityOptions: defaultCityOptions(DEFAULT_CITIES.length),
   followedDids: [],
   prefs: null,
   degraded: true,
@@ -157,9 +163,27 @@ function WelcomeBody({
   // concurrently could both miss the overlap mid-flight and write duplicate
   // records, so one pack follow runs at a time.
   const [followingPack, setFollowingPack] = useState<string | null>(null)
-  const { locateMe, locating, geoError, cancelLocate } = useLocateMe((coords) =>
-    setRegion(geoFilterPatch(coords.latitude, coords.longitude)),
+  // The explainer in front of the browser's permission prompt (VEN-1063),
+  // the same one the header control shows. Local state rather than shared:
+  // the dialog is presentational, and this step's grant lands in `region`
+  // instead of the URL.
+  const [consentOpen, setConsentOpen] = useState(false)
+  const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
+    (coords) => {
+      setRegion(geoFilterPatch(coords.latitude, coords.longitude))
+      setConsentOpen(false)
+    },
   )
+
+  // Every press, as in the header: a viewer who denied the permission cannot
+  // make the browser ask again, and the dialog is where the retry lives.
+  function askForLocation() {
+    // Counts as asked for the header control too: it is the same explainer,
+    // and a viewer who read it here must not meet it again on the feed.
+    markLocationPromptSeen()
+    cancelLocate()
+    setConsentOpen(true)
+  }
 
   // Saved picks load after mount so SSR and the first client render agree
   // (same pattern as the feed's ActivityColumn preference). localStorage
@@ -235,6 +259,24 @@ function WelcomeBody({
     }
   }, [payload.interestOptions, interests])
   const atCap = interests.length >= MAX_INTERESTS
+
+  // The restored region leads the city buttons when the curated list doesn't
+  // name it, for the reason interestChips merges its selection in: a viewer
+  // who picked Gothenburg last visit would otherwise find step 1 with nothing
+  // selected — Near me is not selected either, since the region has a city —
+  // and read it as unanswered. Identity is cityKey, so "Malmo" restored does
+  // not render a second button beside curated "Malmö". Its coordinates come
+  // from the saved region, so the button re-picks rather than sitting dead.
+  const cityButtons = useMemo(() => {
+    const options = payload.cityOptions
+    if (!region?.city) return options
+    const key = cityKey(region.city)
+    if (options.some((o) => cityKey(o.value) === key)) return options
+    return [
+      { value: region.city, count: 0, lat: region.lat, lng: region.lng },
+      ...options,
+    ]
+  }, [payload.cityOptions, region])
 
   // Follows confirmed this visit merge into the loader's list locally — a
   // re-fetch of the whole onboarding payload per follow would cost another
@@ -353,9 +395,13 @@ function WelcomeBody({
           hint="Filters the feed to events around you."
         />
         <div className="flex flex-wrap items-center gap-2">
+          {/* Through the explainer, not straight to the browser (VEN-1063).
+              This step is excluded from the header control's arrival modal
+              because it asks for a region itself — which only holds if the
+              asking it does carries the same copy. */}
           <Button
             variant={region && !region.city ? 'default' : 'outline'}
-            onClick={locateMe}
+            onClick={askForLocation}
             disabled={locating}
           >
             {locating ? (
@@ -365,10 +411,14 @@ function WelcomeBody({
             )}
             Near me
           </Button>
-          {payload.cityOptions.map((option) => (
+          {cityButtons.map((option) => (
             <Button
               key={option.value}
-              variant={region?.city === option.value ? 'default' : 'outline'}
+              variant={
+                region?.city && cityKey(region.city) === cityKey(option.value)
+                  ? 'default'
+                  : 'outline'
+              }
               // A locality comes off a record verbatim, with no cap. The
               // button base is `shrink-0 whitespace-nowrap`, so a wrap alone
               // would not help — it has to be allowed to break and to shrink,
@@ -384,11 +434,9 @@ function WelcomeBody({
             </Button>
           ))}
         </div>
-        {geoError ? (
-          <p className="text-sm text-destructive" role="alert">
-            {geoError}
-          </p>
-        ) : null}
+        {/* No inline error here any more: a denial is reported inside the
+            explainer (VEN-1063), which is also the only place that can offer
+            the retry. */}
         {/* The twin of the geo chip on the listing — same uncapped city. */}
         {region ? (
           <p className="text-sm wrap-anywhere text-muted-foreground">
@@ -405,6 +453,16 @@ function WelcomeBody({
             </button>
           </p>
         ) : null}
+        <LocationConsentDialog
+          open={consentOpen}
+          locating={locating}
+          geoError={geoError}
+          onConfirm={locateMe}
+          onDismiss={() => {
+            cancelLocate()
+            setConsentOpen(false)
+          }}
+        />
       </section>
 
       <section className="flex flex-col gap-3">

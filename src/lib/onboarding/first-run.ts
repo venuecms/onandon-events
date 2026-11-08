@@ -14,6 +14,7 @@ import type { EventFilters } from '#/lib/events/types'
 const ONBOARDED_KEY = 'atoll:onboarded'
 const INTERESTS_KEY = 'atoll:interests'
 const REGION_KEY = 'atoll:region'
+const LOCATION_PROMPT_KEY = 'atoll:location-prompt'
 
 export const MAX_INTERESTS = 8
 // Longer than any real tag; a value past this is index noise or a forged
@@ -34,6 +35,21 @@ export function isOnboarded(storage?: StorageLike | null): boolean {
 
 export function markOnboarded(storage?: StorageLike | null): void {
   writePref(ONBOARDED_KEY, '1', storage)
+}
+
+// Whether this device has been shown the location explainer (VEN-1063). Its
+// own flag rather than the onboarded one: the explainer comes from the header
+// control, which a viewer who never opens /welcome still sees, and answering
+// one of the two must not answer the other. Like the onboarded flag it marks
+// the device, so clearSavedPicks leaves it alone — and like every preference
+// here, an unreachable storage degrades to "not yet seen", which costs at
+// most one more ask per page.
+export function locationPromptSeen(storage?: StorageLike | null): boolean {
+  return readPref(LOCATION_PROMPT_KEY, storage) === '1'
+}
+
+export function markLocationPromptSeen(storage?: StorageLike | null): void {
+  writePref(LOCATION_PROMPT_KEY, '1', storage)
 }
 
 // Normalized through cleanParam (trimmed, empties and the pickers' "all"
@@ -149,6 +165,59 @@ export function picksSearch(
     : {}
   if (tag !== undefined) search.tag = [tag]
   return search
+}
+
+// The region/interests pair as both stores hold it: localStorage on this
+// device, and DiscoveryPrefs on the account. Structural on purpose — prefs.ts
+// reaches the auth KV, and nothing in the client gate needs to import it.
+export type SavedPicks = {
+  region: SavedRegion | null
+  interests: readonly string[]
+}
+
+// What the welcome gate is asked about. The device half is always known (the
+// three localStorage reads above); the account half is the viewer's own
+// payload, and is ignored signed out, where there is no account to read.
+export type WelcomeGate = SavedPicks & {
+  signedIn: boolean
+  // This device has been through onboarding, or dismissed it.
+  onboarded: boolean
+  // The repos the viewer follows, and the account's copy of the picks.
+  followedDids?: readonly string[]
+  accountPicks?: SavedPicks | null
+}
+
+// Whether the landing page owes this viewer the setup screen rather than a
+// feed (VEN-1064). The nudge on `/` was the only route into onboarding, and a
+// visitor with nothing set up got a feed of whatever the index happened to
+// hold, with the offer to fix that as a dismissible card above it.
+//
+// The onboarded flag short-circuits everything, and has to: finishing the
+// setup screen with no picks at all is allowed ("Show me events" over a blank
+// form), and dismissing the nudge is an answer rather than a snooze — so
+// without it a viewer who declined would be sent back here on every visit,
+// with the Back button landing them on the gate again. It is device state, so
+// the cost is one dismissal per browser.
+//
+// Signed out, the picks on the device are the whole question: there is nothing
+// else that could make the feed theirs.
+//
+// Signed in, both of the things For You is composed from count, and either one
+// missing is enough — a viewer following nobody has an empty feed whatever
+// region they picked, and a viewer with no region gets one that is not about
+// anywhere. The account's copy of the picks answers alongside the device's, so
+// a viewer who set up on another browser is not sent back through it here.
+export function needsWelcome(gate: WelcomeGate): boolean {
+  if (gate.onboarded) return false
+  const onDevice = hasPicks(gate)
+  if (!gate.signedIn) return !onDevice
+  const picked = onDevice || hasPicks(gate.accountPicks)
+  return !picked || (gate.followedDids?.length ?? 0) === 0
+}
+
+function hasPicks(picks: SavedPicks | null | undefined): boolean {
+  if (!picks) return false
+  return picks.region !== null || picks.interests.length > 0
 }
 
 // Sign-out hygiene: the picks were just persisted to (or made on behalf of)

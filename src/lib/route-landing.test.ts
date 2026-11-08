@@ -218,6 +218,47 @@ describe('the landing page', () => {
     expect(signedOutHero()).toContain('<WelcomeNudge />')
   })
 
+  // VEN-1064: the nudge was the whole of the first run — a dismissible card
+  // over a feed that could not yet be about the viewer. A visitor with nothing
+  // set up now gets the setup screen itself, and both halves of the page have
+  // to ask, because each learns the answer from somewhere else: signed out it
+  // is localStorage alone, signed in it is the payload's follow list and the
+  // account's picks beside it.
+  describe('the first-run gate', () => {
+    it('is asked on both halves of the page', () => {
+      const source = read('routes', 'index.tsx')
+      expect(component(source, 'SignedOutLanding')).toContain(
+        'useWelcomeRedirect({ signedIn: false })',
+      )
+      const columns = component(source, 'SignedInColumns')
+      expect(columns).toContain('useWelcomeRedirect({')
+      // Off the unfiltered payload — the viewer's own setup is a property of
+      // their feed, not of the search they ran over it.
+      expect(columns).toContain('followedDids: data.feed.followedDids')
+      expect(columns).toContain('prefs: data.prefs')
+    })
+
+    it('is switched off wherever the answer would be a guess', () => {
+      // A degraded payload carries no follow list, so "follows nobody" would
+      // be the read's failure and not the viewer's state; a payload that came
+      // back signed-out is somebody else's (see forYouQuery); and a URL with
+      // filters in it already carries search parameters, so a shared link has
+      // to land on what it points at rather than on onboarding.
+      expect(
+        component(read('routes', 'index.tsx'), 'SignedInColumns'),
+      ).toContain(
+        'enabled: !signedOut && !data.feed.degraded && !hasFilterParams(search)',
+      )
+    })
+
+    it('leaves the nudge in place for viewers the gate lets through', () => {
+      // The gate only fires for a viewer with nothing at all; one who picked a
+      // city on the listing but never went through onboarding keeps the card.
+      expect(read('components', 'onboarding.tsx')).toContain('isOnboarded()')
+      expect(signedOutHero()).toContain('<WelcomeNudge />')
+    })
+  })
+
   // VEN-978: the signed-out document must not be behind the For You payload.
   // Before this, `/`'s loader awaited the heaviest read in the app and the
   // markup rendered none of it — the hero needs no payload, and the activity
@@ -366,7 +407,7 @@ describe('the landing page', () => {
         'useActivityColumn',
       )
       expect(hook).toContain(
-        "const status = waited ? activityColumnStatus(closed, pending, payload) : ''",
+        "const status = waited ? activityColumnStatus(pending, payload) : ''",
       )
       // And only after a wait, so a return visit inside the 30s staleTime
       // paints from cache without narrating an item count nobody waited for.
@@ -397,9 +438,9 @@ describe('the landing page', () => {
     })
 
     it('keeps the column answering while it waits on its own read', () => {
-      // "Show activity" used to be instant off the primed payload and is now
-      // the heaviest read in the app, so the button must not vanish into a
-      // blank aside with no way back.
+      // The payload is the heaviest read in the app and no longer on the SSR
+      // path, so the first paint of the aside is a wait — one the column has
+      // to say something about rather than sitting blank.
       // "Meant to have a payload, hasn't got one, hasn't finished trying" —
       // not `isFetching`, which is false for a read query-core has parked at
       // 'paused', and would fall straight through to painting nothing at all.
@@ -411,9 +452,8 @@ describe('the landing page', () => {
       ).toContain(
         'const pending = wanted && data === undefined && !settledEmpty',
       )
-      // Rendered by ActivityFeed, not re-built in the column: the header and
-      // its ✕ have to be the same markup in every state or the reveal
-      // reflows.
+      // Rendered by ActivityFeed, not re-built in the column: the header has
+      // to be the same markup in every state or the reveal reflows.
       const aside = exported(
         read('components', 'activity-column.tsx'),
         'ActivityAside',

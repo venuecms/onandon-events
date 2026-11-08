@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_INTERESTS,
   isOnboarded,
+  locationPromptSeen,
+  markLocationPromptSeen,
   markOnboarded,
   clearSavedPicks,
+  needsWelcome,
   parseRegion,
   readInterests,
   readRegion,
@@ -11,6 +14,7 @@ import {
   saveRegion,
 } from './first-run'
 import type { StorageLike } from '#/lib/client-prefs'
+import type { WelcomeGate } from './first-run'
 
 function fakeStorage(initial: Record<string, string> = {}): StorageLike & {
   data: Map<string, string>
@@ -135,6 +139,33 @@ describe('region', () => {
   })
 })
 
+// VEN-1063. A separate flag from the onboarded one: the explainer is shown
+// by the header control, which a viewer who never opens /welcome still sees,
+// and dismissing one must not answer for the other.
+describe('location explainer flag', () => {
+  it('round-trips through storage', () => {
+    const storage = fakeStorage()
+    expect(locationPromptSeen(storage)).toBe(false)
+    markLocationPromptSeen(storage)
+    expect(locationPromptSeen(storage)).toBe(true)
+  })
+
+  it('treats missing storage (SSR, privacy mode) as not yet seen', () => {
+    expect(locationPromptSeen(null)).toBe(false)
+    // Must not throw — there is nowhere to write, so the ask holds for this
+    // page only, which is the right way for a preference to fail.
+    markLocationPromptSeen(null)
+  })
+
+  it('is independent of the onboarded flag', () => {
+    const storage = fakeStorage()
+    markOnboarded(storage)
+    expect(locationPromptSeen(storage)).toBe(false)
+    markLocationPromptSeen(storage)
+    expect(isOnboarded(storage)).toBe(true)
+  })
+})
+
 describe('clearSavedPicks', () => {
   it('removes region and interests but keeps the onboarded flag', () => {
     const storage = fakeStorage()
@@ -145,6 +176,117 @@ describe('clearSavedPicks', () => {
     expect(readInterests(storage)).toEqual([])
     expect(readRegion(storage)).toBeNull()
     expect(isOnboarded(storage)).toBe(true)
+  })
+
+  // Both flags mark the device rather than the account: the next viewer of a
+  // shared browser has already seen the explainer, and re-asking them would
+  // be a modal over a page they did not just arrive at.
+  it('keeps the location explainer flag too', () => {
+    const storage = fakeStorage()
+    markLocationPromptSeen(storage)
+    clearSavedPicks(storage)
+    expect(locationPromptSeen(storage)).toBe(true)
+  })
+})
+
+describe('needsWelcome', () => {
+  const BERLIN = { lat: 52.52, lng: 13.405 }
+  const blank: WelcomeGate = {
+    signedIn: false,
+    onboarded: false,
+    region: null,
+    interests: [],
+  }
+
+  describe('signed out', () => {
+    it('sends a visitor with nothing on the device to the setup screen', () => {
+      expect(needsWelcome(blank)).toBe(true)
+    })
+
+    it('leaves a visitor who picked a region or an interest alone', () => {
+      expect(needsWelcome({ ...blank, region: BERLIN })).toBe(false)
+      expect(needsWelcome({ ...blank, interests: ['jazz'] })).toBe(false)
+    })
+
+    it('ignores the account half, which signed out is nobody else’s', () => {
+      // A shared browser's previous viewer is signed out of, not out of
+      // existence: clearSavedPicks empties the device on the way out, and a
+      // leftover payload must not stand in for picks this visitor made.
+      expect(
+        needsWelcome({
+          ...blank,
+          followedDids: ['did:plc:venue'],
+          accountPicks: { region: BERLIN, interests: ['jazz'] },
+        }),
+      ).toBe(true)
+    })
+  })
+
+  describe('signed in', () => {
+    const signedIn: WelcomeGate = {
+      ...blank,
+      signedIn: true,
+      followedDids: [],
+      accountPicks: null,
+    }
+
+    it('sends a viewer with no follows and no picks to the setup screen', () => {
+      expect(needsWelcome(signedIn)).toBe(true)
+    })
+
+    it('still sends one who follows nobody, picks or not', () => {
+      // Either leg missing is enough: a region with no follows is a feed with
+      // nothing in it, and follows with no region is a feed about nowhere.
+      expect(needsWelcome({ ...signedIn, region: BERLIN })).toBe(true)
+      expect(
+        needsWelcome({ ...signedIn, followedDids: ['did:plc:venue'] }),
+      ).toBe(true)
+    })
+
+    it('leaves a viewer with both legs set up alone', () => {
+      expect(
+        needsWelcome({
+          ...signedIn,
+          region: BERLIN,
+          followedDids: ['did:plc:venue'],
+        }),
+      ).toBe(false)
+    })
+
+    it('counts the account’s copy of the picks, so a new browser passes', () => {
+      // The whole reason the account holds them: the device this viewer is on
+      // has never seen the setup screen, and their picks are not device state.
+      expect(
+        needsWelcome({
+          ...signedIn,
+          followedDids: ['did:plc:venue'],
+          accountPicks: { region: BERLIN, interests: [] },
+        }),
+      ).toBe(false)
+      expect(
+        needsWelcome({
+          ...signedIn,
+          followedDids: ['did:plc:venue'],
+          accountPicks: { region: null, interests: ['jazz'] },
+        }),
+      ).toBe(false)
+    })
+  })
+
+  it('takes the onboarded flag as the final answer', () => {
+    // Finishing with a blank form is allowed and dismissing is an answer, so
+    // without this a viewer who declined would meet the gate on every visit —
+    // and Back off /welcome would land them on it again.
+    expect(needsWelcome({ ...blank, onboarded: true })).toBe(false)
+    expect(
+      needsWelcome({
+        ...blank,
+        signedIn: true,
+        onboarded: true,
+        followedDids: [],
+        accountPicks: null,
+      }),
+    ).toBe(false)
   })
 })
 

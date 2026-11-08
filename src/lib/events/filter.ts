@@ -292,6 +292,20 @@ export function cityFilterRoute(
   return pathname === '/' && signedIn ? '/' : '/events'
 }
 
+// The identity of a city name, for deciding whether two options are the same
+// city. Folded through tokenize, because that is what decided they both match
+// the query: lowercasing alone calls "Malmö" and "Malmo" different cities, so
+// a curated city and the store's ASCII spelling of it would both be listed,
+// on two different centres.
+export function cityKey(value: string): string {
+  const folded = tokenize(value).join(' ')
+  // tokenize keeps only ASCII letters and digits, so a name written entirely
+  // in another script ("Москва", "東京") folds to nothing — and every such
+  // name would then key as the same city. Those fall back to the name itself,
+  // case-folded, which at least keeps them apart.
+  return folded || value.trim().toLowerCase()
+}
+
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 
 // Cities with coordinates, aggregated across events: an event's locality and
@@ -327,6 +341,14 @@ function collectCities(events: LeanEvent[]): Map<string, CityAgg> {
 // to one facet value.
 function valueMatches(value: string, qTokens: string[]): boolean {
   return tokensMatchPrefixes(tokenize(value), qTokens)
+}
+
+// One facet value against a typed query — the as-you-type predicate below,
+// and the one the store's own facet scan applies, for a caller holding a
+// single value rather than a list. Exported so a merged picker list can
+// re-apply it to options that were matched against an earlier keystroke.
+export function facetValueMatches(value: string, q: string): boolean {
+  return valueMatches(value, queryTokens(q))
 }
 
 // A picker's options when the page already holds the whole list, so typing

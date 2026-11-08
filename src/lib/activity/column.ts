@@ -5,28 +5,27 @@
 // the column is the *only* thing on the landing page that wants a payload —
 // the hero beside it needs none — so the read moved off the SSR path and into
 // the column (VEN-978). Which means something now has to decide whether to
-// pay for it at all, because two of the page's own facts say not to:
+// pay for it at all, because one of the page's own facts says not to: the
+// aside is `hidden lg:block`. CSS hides it below the breakpoint but React
+// still mounts it, so on a phone an unguarded fetch would pay the heaviest
+// read in the app for a column that cannot be seen — which is the SSR waste
+// this change exists to remove, moved to the client rather than removed.
 //
-//  - The aside is `hidden lg:block`. CSS hides it below the breakpoint but
-//    React still mounts it, so on a phone an unguarded fetch would pay the
-//    heaviest read in the app for a column that cannot be seen — which is
-//    the SSR waste this change exists to remove, moved to the client rather
-//    than removed.
-//  - It is closable, and the preference is read from localStorage after
-//    mount. A viewer who closed it has said they don't want it.
+// (It used to be closable too, and a viewer who had closed it paid for no
+// read at all. VEN-1062 took the ✕ away — a dismissal written to the device
+// was a one-way door — so the viewport is the whole of the gate now.)
 //
-// Both inputs are `boolean | null` for the same reason: neither is knowable
-// during SSR or on the first client render, and "unknown" must read as "don't
-// fetch yet" rather than collapsing into false.
+// The input is `boolean | null` because it is not knowable during SSR or on
+// the first client render, and "unknown" must read as "don't fetch yet"
+// rather than collapsing into false.
 //
 // "Yet" is load-bearing, and it is the caller's job to keep it true. Null
 // here means the client hasn't answered, not that it can't: a viewport that
 // is genuinely unobservable resolves to a real boolean through
 // useMediaQuery's `whenUnobservable` (true for this column, so a viewer CSS
-// is painting it for never sits beside an empty one), and the closed
-// preference resolves to false when localStorage is denied. Neither input
-// can stay null past its effect, so a permanent null — which would read as
-// "never fetch" — is not reachable from here.
+// is painting it for never sits beside an empty one). It cannot stay null
+// past its effect, so a permanent null — which would read as "never fetch" —
+// is not reachable from here.
 
 // The viewport half of `hidden lg:block`, as a media query. 64rem is
 // Tailwind's own `lg`; activity/column.test.ts holds the two together, since
@@ -34,14 +33,11 @@
 // leave this gate quietly disagreeing with what is on screen.
 export const ACTIVITY_COLUMN_MEDIA = '(min-width: 64rem)'
 
-export function shouldFetchActivityColumn(
-  closed: boolean | null,
-  onScreen: boolean | null,
-): boolean {
-  return closed === false && onScreen === true
+export function shouldFetchActivityColumn(onScreen: boolean | null): boolean {
+  return onScreen === true
 }
 
-// What the column's live region should be saying, given the same two facts the
+// What the column's live region should be saying, given the same facts the
 // visible column renders from.
 //
 // Every outcome gets words, not just the wait: clearing a polite live region
@@ -52,18 +48,13 @@ export function shouldFetchActivityColumn(
 // would not change between two reads and so would not be announced the second
 // time.
 //
-// Empty while there is nothing to report: the column is collapsed, or wasn't
-// fetched at all, or this is the first render. A live region that opens by
-// announcing an idle page is noise — and one that counts a list the viewer
-// collapsed is describing something that isn't in the document. `closed` is a
-// parameter for exactly that: the signed-in column always has a payload in
-// hand, so without it the region narrates a hidden feed on every render.
+// Empty while there is nothing to report: the column wasn't fetched at all,
+// or this is the first render. A live region that opens by announcing an idle
+// page is noise.
 export function activityColumnStatus(
-  closed: boolean | null,
   pending: boolean,
   payload: { items: unknown[]; degraded: boolean } | undefined,
 ): string {
-  if (closed !== false) return ''
   if (pending) return 'Loading activity…'
   if (payload === undefined) return ''
   if (payload.degraded) return 'Activity couldn’t be loaded.'

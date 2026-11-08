@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -9,6 +9,7 @@ import {
   LocateFixedIcon,
   XIcon,
 } from 'lucide-react'
+import { LocationConsentDialog } from '#/components/location-consent-dialog'
 import { RadiusSelect } from '#/components/radius-select'
 import {
   Command,
@@ -23,21 +24,30 @@ import {
   PopoverTrigger,
 } from '#/components/ui/popover'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
+import { CITY_PICKER_LIMIT, cityOptionsForQuery } from '#/lib/events/cities'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import {
   NEAR_ME_LABEL,
   cityFilterLabel,
   cityFilterRoute,
+  cityKey,
   explicitRadiusKm,
   geoClearPatch,
   geoFilterPatch,
   toEventFilters,
+  usableCoords,
 } from '#/lib/events/filter'
 import {
   locationSelectionOfRegion,
+  readLocationSelection,
   saveLocationRadius,
   saveLocationSelection,
 } from '#/lib/events/location-selection'
+import { shouldPromptForLocation } from '#/lib/location-prompt'
+import {
+  locationPromptSeen,
+  markLocationPromptSeen,
+} from '#/lib/onboarding/first-run'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import { useLocateMe } from '#/lib/use-locate-me'
@@ -93,6 +103,9 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const q = useDebouncedValue(query.trim(), 200)
+  // The explainer in front of the browser's permission prompt (VEN-1063).
+  // Nothing reaches navigator.geolocation from this control except through it.
+  const [consentOpen, setConsentOpen] = useState(false)
 
   const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
     (coords) => {
@@ -107,9 +120,68 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
         radiusKm: explicitRadiusKm(search),
       })
       apply(geoFilterPatch(coords.latitude, coords.longitude))
+      setConsentOpen(false)
       close()
     },
   )
+
+  // Where an answer to the explainer would land. Asking only where that is
+  // this very page keeps an unprompted modal off the pages a location does
+  // not filter — an event someone followed a link to read, /saved,
+  // /venues/<did> — where its primary button would navigate them away. It
+  // subsumes HIDDEN_ON: /login and /welcome both route elsewhere.
+  const asksHere = cityFilterRoute(pathname, signedIn) === pathname
+
+  // Open the explainer when a viewer who has never told us where to search
+  // arrives (VEN-1063). After mount, so the server render and the first
+  // client render agree that nothing is open — the facts it turns on live in
+  // a cookie and in localStorage, and SSR can read neither.
+  //
+  // Not a once-per-mount effect: this header outlives every navigation, so a
+  // viewer who lands on /login (where the control is hidden) and then reaches
+  // the feed would never be asked. What stops it re-firing is the pair below,
+  // and it is a pair on purpose — the flag alone cannot carry it where
+  // storage is denied (privacy mode, a blocked third-party context), and
+  // there the modal would reappear on every filter the viewer typed.
+  const askedThisSession = useRef(false)
+  useEffect(() => {
+    if (askedThisSession.current) return
+    if (
+      !shouldPromptForLocation({
+        selection: readLocationSelection(),
+        search,
+        seen: locationPromptSeen(),
+        asksHere,
+      })
+    ) {
+      return
+    }
+    askForLocation()
+  }, [search, asksHere])
+
+  // Opening it is what counts as asked, on either path: a viewer who read it
+  // here and picked Near Me must not meet it again as an arrival modal, and
+  // one who dismissed it is answered either way. Set here rather than in the
+  // effect so a press of Near Me on a device that cannot store the flag
+  // still silences the arrival ask for the rest of the visit.
+  function askForLocation() {
+    askedThisSession.current = true
+    markLocationPromptSeen()
+    // Any request still out from an earlier ask is retired, and its error
+    // with it: the dialog opens on the explainer, not on the last denial.
+    cancelLocate()
+    // The popover gives way rather than sitting under a focus trap.
+    close()
+    setConsentOpen(true)
+  }
+
+  // Escape, the overlay and Not now are one answer: no request is started,
+  // and an unanswered browser prompt is retired so its late reply cannot
+  // report an error into a dialog that is no longer up.
+  function dismissConsent() {
+    cancelLocate()
+    setConsentOpen(false)
+  }
 
   // No landing restore effect here any more: every route the control filters
   // — `/` included, since the session moved into root beforeLoad context —
@@ -122,23 +194,64 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     cancelLocate()
   }, [search.lat, search.lng, search.city, cancelLocate])
 
-  // The popover can be closed while the prompt is up, and this is the only place
-  // the failure is written.
-  useEffect(() => {
-    if (geoError) setOpen(true)
-  }, [geoError])
+  // No effect pulling the popover open on a failure any more: the request can
+  // only have started from the consent dialog, which is still up to report it
+  // (VEN-1063) — and is also where the retry lives, since a denied browser
+  // will not re-ask on its own.
 
+  // What is in the box right now, ahead of the debounce. The curated half of
+  // the list is filtered against this rather than `q`, so it narrows on the
+  // keystroke instead of 200ms later, and an emptied box drops the last
+  // query's results at once instead of leaving them under the full list.
+  const typed = query.trim()
   const {
-    data: options = [],
+    data: fetched = [],
     isFetching,
     isError,
   } = useQuery({
     queryKey: ['facet-options', 'city', q],
-    queryFn: () => fetchFacetOptions({ data: { facet: 'city', q } }),
-    enabled: open,
+    queryFn: () =>
+      fetchFacetOptions({
+        data: { facet: 'city', q, limit: CITY_PICKER_LIMIT },
+      }),
+    // Only a typed query needs the server: the unqueried list is
+    // DEFAULT_CITIES, a constant this bundle already holds (VEN-1061), so
+    // asking for it would buy a round-trip on every open and a picker with
+    // no cities in it at all whenever that request failed.
+    enabled: open && q !== '',
     placeholderData: keepPreviousData,
     staleTime: PUBLIC_READ_STALE_TIME,
   })
+  // The box holds something the server hasn't been asked about yet. Reads as
+  // loading rather than as "No matches": the curated half has already
+  // narrowed, and the store's half is a keystroke behind.
+  const pending = isFetching || typed !== q
+
+  const options = useMemo(() => {
+    // Merged here rather than taken from the server, because the curated
+    // cities are in the bundle: they stay listed through a request that is
+    // pending, failed, or offline. `fetched` is ignored while the box is
+    // empty — keepPreviousData would otherwise hold the last query's cities
+    // under the unqueried list.
+    const listed = cityOptionsForQuery(
+      typed === '' ? [] : fetched,
+      typed,
+      CITY_PICKER_LIMIT,
+    )
+    if (typed !== '') return listed
+    // The city in force leads the unqueried list when it isn't already in it,
+    // the same way FacetCombobox carries its selection — otherwise a city the
+    // curated list doesn't name (typed, or arrived on a shared link) shows no
+    // tick anywhere and the control reads as though nothing is picked. Its
+    // coordinates come from the URL, through the same usableCoords gate
+    // saveLocationSelection applies: an option minted from `?lat=0&lng=0`
+    // would tick but silently fail to persist when picked.
+    const { city, lat, lng } = search
+    if (!city || lat === undefined || lng === undefined) return listed
+    if (!usableCoords(lat, lng)) return listed
+    if (listed.some((o) => cityKey(o.value) === cityKey(city))) return listed
+    return [{ value: city, count: 0, lat, lng }, ...listed]
+  }, [fetched, typed, search])
 
   function close() {
     setOpen(false)
@@ -195,23 +308,22 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
               onValueChange={setQuery}
               placeholder="Search cities…"
             />
-            <CommandList className={cn(isFetching && 'opacity-60')}>
+            <CommandList className={cn(pending && 'opacity-60')}>
               <CommandEmpty>
-                {isError
-                  ? 'Couldn’t load cities — try again.'
-                  : isFetching
-                    ? 'Searching…'
-                    : 'No matches.'}
+                {pending ? 'Searching…' : 'No matches.'}
               </CommandEmpty>
               {/* Only over the whole list: under a typed search it would hold the
-                default Enter highlight above the city being looked for. */}
-              {query === '' ? (
-                <CommandItem value={NEAR_ME_VALUE} onSelect={locateMe}>
-                  {locating ? (
-                    <LoaderCircleIcon className="animate-spin" aria-hidden />
-                  ) : (
-                    <LocateFixedIcon aria-hidden />
-                  )}
+                default Enter highlight above the city being looked for. On the
+                trimmed query, like the list itself — whitespace alone is not a
+                search, and hiding this under it only took the row away. */}
+              {typed === '' ? (
+                // Every press opens the explainer rather than going straight
+                // to the browser (VEN-1063). Deliberately every press, not
+                // just the first: a viewer who denied the permission cannot
+                // get the browser to ask again by itself, and this dialog is
+                // the only place that says so and offers the retry.
+                <CommandItem value={NEAR_ME_VALUE} onSelect={askForLocation}>
+                  <LocateFixedIcon aria-hidden />
                   <span className="flex-1 truncate">{NEAR_ME_LABEL}</span>
                   <CheckIcon
                     className={cn(nearMe ? 'opacity-100' : 'opacity-0')}
@@ -229,7 +341,11 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                   <span className="flex-1 truncate">{option.value}</span>
                   <CheckIcon
                     className={cn(
-                      search.city?.toLowerCase() === option.value.toLowerCase()
+                      // On cityKey, not a lowercase compare: the stored label
+                      // and the curated one can differ by a diacritic alone
+                      // ("Malmo" vs "Malmö") and are still the same pick.
+                      search.city &&
+                        cityKey(search.city) === cityKey(option.value)
                         ? 'opacity-100'
                         : 'opacity-0',
                     )}
@@ -238,14 +354,22 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 </CommandItem>
               ))}
             </CommandList>
-            {geoError ? (
+            {/* Outside CommandEmpty, which only paints when the list is: the
+                curated cities answer a typed query on their own now, so a
+                dead facet request would otherwise leave a short list looking
+                like the whole answer. The cities still listed are real, so
+                this reports the search that failed rather than the list. */}
+            {isError ? (
               <p
-                className="border-t px-3 py-2 text-sm text-destructive"
-                role="alert"
+                className="border-t px-3 py-2 text-sm text-muted-foreground"
+                role="status"
               >
-                {geoError}
+                Couldn’t search cities — try again.
               </p>
             ) : null}
+            {/* No geolocation failure reported here any more: the request can
+                only have started from the consent dialog, which is still up to
+                report it and to offer the retry (VEN-1063). */}
             {/* Outside the list, as in FacetCombobox: it must not take the default
               Enter highlight from a typed match. */}
             {search.city || nearMe ? (
@@ -281,6 +405,17 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
           saveLocationRadius(km, { lat: search.lat, lng: search.lng })
           apply({ radius: km })
         }}
+      />
+      {/* Inside the control that owns every location write, so the grant it
+          returns persists and applies through exactly the same path a city
+          pick does. It portals out of this row, so the header's layout is
+          none of its business. */}
+      <LocationConsentDialog
+        open={consentOpen}
+        locating={locating}
+        geoError={geoError}
+        onConfirm={locateMe}
+        onDismiss={dismissConsent}
       />
     </div>
   )

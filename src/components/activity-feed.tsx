@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { EllipsisIcon, XIcon } from 'lucide-react'
+import { EllipsisIcon } from 'lucide-react'
 import { EventWhen } from '#/components/event-chrome'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { cardFaces, cardPhrase } from '#/lib/activity/display'
@@ -27,33 +27,22 @@ export function ActivityFeed({
   degraded = false,
   // Nothing to show yet and a read in flight — the For You column fetches its
   // own payload when signed out (VEN-978), so unlike /activity it can render
-  // before one exists. Lives here rather than in the column so the header and
-  // its ✕ are the same markup in every state, and the reveal doesn't reflow.
+  // before one exists. Lives here rather than in the column so the header is
+  // the same markup in every state, and the reveal doesn't reflow.
   pending = false,
-  onClose,
 }: {
   items: ActivityItem[]
   signedIn: boolean
   timeZone: string
   degraded?: boolean
   pending?: boolean
-  onClose?: () => void
 }) {
   return (
     <section aria-label="Activity feed" className="flex flex-col gap-4">
-      <div className="flex items-center gap-4">
-        <h2 className={COLUMN_TITLE}>Activity Feed</h2>
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            className="ml-auto text-muted-foreground transition hover:text-foreground"
-            aria-label="Hide activity feed"
-          >
-            <XIcon className="size-4" aria-hidden />
-          </button>
-        ) : null}
-      </div>
+      {/* No ✕ beside it (VEN-1062): dismissing the column wrote a collapsed
+          state to the device, and nothing on a page without the column could
+          undo that. */}
+      <h2 className={COLUMN_TITLE}>Activity Feed</h2>
 
       {degraded ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">

@@ -20,8 +20,10 @@ export function useEverTrue(value: boolean): boolean {
 // three hand-rolled copies of a StrictMode-sensitive render-phase latch is
 // how one of them drifts.
 //
-// Only the viewport is latched; a caller's other gates (the closed
-// preference) re-arm on purpose.
+// Only the viewport is latched, which is all the activity column's gate reads
+// since VEN-1062. A caller that adds a gate of its own is free to let it
+// re-arm — latching is this hook's answer to the viewport flapping, not a
+// rule about everything `enabled` depends on.
 export function useOnceOnScreen(onScreen: boolean | null): boolean | null {
   const everOnScreen = useEverTrue(onScreen === true)
   // Still null before the effect has run, so the gate keeps reading it as

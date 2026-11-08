@@ -344,7 +344,7 @@ describe('splitShard', () => {
     expect(topLeft!.y).toBeLessThan(parent.y)
   })
 
-  it('wakes the pieces up and throws them away from the impact', () => {
+  it('wakes the pieces up and scatters them in every direction', () => {
     const parent = shard({ x: 300, y: 300, vx: 0, vy: 0, spin: 0 })
     const pieces = splitShard(parent, {
       impactX: 200,
@@ -353,10 +353,41 @@ describe('splitShard', () => {
       random: seeded(5),
     })
     for (const p of pieces) {
-      // Struck from the left, so everything leaves to the right.
-      expect(p.vx).toBeGreaterThan(0)
+      expect(Math.hypot(p.vx, p.vy)).toBeGreaterThan(0)
       expect(p.spin).not.toBe(0)
     }
+  })
+
+  // Loose glass has no grain to break along, so a hit on it throws pieces
+  // every which way rather than away from the cursor the way a cut off the
+  // page does — and with no bias at all, so that clicking the same spot over
+  // and over cannot ratchet its glass out of reach. See PILE_SPRAY.
+  it('scatters a pile without pushing it anywhere', () => {
+    const random = seeded(11)
+    const thrown: Array<{ vx: number; vy: number }> = []
+    for (let i = 0; i < 400; i++) {
+      const parent = shard({ x: 300, y: 300 })
+      thrown.push(
+        ...splitShard(parent, {
+          impactX: 200,
+          impactY: 300,
+          radius: SMASH_RADIUS,
+          random,
+        }),
+      )
+    }
+    const mean = thrown.reduce((sum, p) => sum + Math.hypot(p.vx, p.vy), 0)
+    // Struck from the left. If the scatter leaned outward at all, this sum
+    // would grow with the sample instead of staying near nothing.
+    const outward = thrown.reduce((sum, p) => sum + p.vx, 0)
+    expect(Math.abs(outward)).toBeLessThan(mean * 0.1)
+    // Pieces really do go both ways, rather than all of them sitting still.
+    expect(thrown.filter((p) => p.vx < 0).length).toBeGreaterThan(
+      thrown.length * 0.3,
+    )
+    expect(thrown.filter((p) => p.vx > 0).length).toBeGreaterThan(
+      thrown.length * 0.3,
+    )
   })
 
   // Otherwise a shard halves forever under a cursor held in one place, down

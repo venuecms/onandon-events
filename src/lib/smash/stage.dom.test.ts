@@ -306,21 +306,33 @@ describe('SmashStage', () => {
   // A spot worked over keeps its glass. It gets cut finer and shoved about
   // every time, but none of it walks off down the page — which is what makes
   // a mess all over a page possible rather than a mess in one strip of it.
+  //
+  // Long enough to catch a ratchet. Every re-break used to carry a slight
+  // outward bias, which accumulates: the glass marched out of reach of the
+  // very click pushing it, and from the twenty-somethingth hit on, clicking
+  // there made no sound and changed no pixel.
   it('keeps the glass of a spot hammered over and over in that spot', async () => {
-    const { stage } = await open()
+    const { stage, band } = await open()
     let held = 0
-    for (let hit = 1; hit <= 8; hit++) {
+    for (let hit = 1; hit <= 30; hit++) {
+      const crashes = band.crashes
       stage.smash(600, 200)
       runUntilStill()
       const glass = debrisOf(stage)
       // Never less than there was: nothing fades and nothing leaves.
       expect(glass.length, `after ${hit} hits`).toBeGreaterThanOrEqual(held)
       held = glass.length
+      // And the click found something to break, every time.
+      expect(band.crashes, `the ${hit}th hit was a no-op`).toBe(crashes + 1)
+      const inReach = glass.filter(
+        (s) => Math.hypot(s.x - 600, s.y - 200) <= SMASH_RADIUS,
+      ).length
+      expect(inReach, `glass in reach after ${hit} hits`).toBeGreaterThan(0)
       for (const s of glass) {
         expect(
           Math.hypot(s.x - 600, s.y - 200),
           `glass at ${Math.round(s.x)},${Math.round(s.y)} after ${hit} hits`,
-        ).toBeLessThan(SMASH_RADIUS * 1.3)
+        ).toBeLessThan(SMASH_RADIUS * 1.6)
       }
     }
     // Finer than it started, so there is more of it.

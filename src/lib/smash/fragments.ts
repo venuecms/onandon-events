@@ -51,10 +51,11 @@ export const SMASH_RADIUS = 170
 // each first cut is a shard about 24px across.
 export const SMASH_GRID = 14
 // A shove rather than a blast (VEN-1073). Against the drag in physics.ts this
-// carries a shard somewhere between a few pixels and about a hundred: the
-// glass visibly comes apart and spreads, and then it is lying there, inside
-// the radius of the click that broke it. Nothing is thrown clear of its own
-// mess, which is the whole of the mode — a page gets worked over in place.
+// carries a shard somewhere between a few pixels and about a hundred, so the
+// glass visibly comes apart and spreads and then it is lying there, no
+// further out than a fifth past the radius of the click that broke it — a
+// shard at the rim is thrown the softest. Nothing is thrown clear of its own
+// mess, which is the whole of the mode: a page gets worked over in place.
 export const SMASH_FORCE = 380
 // Radians per second, at most. Against the same drag a shard turns about two
 // radians over its whole drift: a tumble, not a propeller.
@@ -74,15 +75,16 @@ export const MIN_SHARD = 5
 // not a diagram. Loose glass does not behave that way: hitting a pile of it
 // squirts pieces everywhere, some of them back under the cursor.
 //
-// Which is also the only thing keeping the mess where it was made. Every
-// throw with an outward bias moves debris outward on average, so a purely
-// radial re-break would sweep each spot clean and pile the page's glass in
-// the margins — gravity's heap along the bottom edge again, by another route.
-// At the arc below a re-break drifts outward at under a third of its speed,
-// so clicking the same place over and over jostles the glass rather than
-// clearing it.
+// A half turn either way, which is to say any direction at all, and that is
+// the number rather than a wide-but-biased arc for a reason. Any outward
+// bias, however slight, moves a shard outward on average every time it is
+// hit, and a spot clicked over and over ratchets its glass past the reach of
+// the click doing the ratcheting: at an arc of 2.2 the same spot went from
+// 854 shards in reach to none in twenty-odd hits, and the click after that
+// made no sound and changed no pixel. With no bias to accumulate the glass
+// wanders instead of marching, and a worked-over spot still has glass in it.
 const CUT_SPRAY = 0.35
-const PILE_SPRAY = 2.2
+const PILE_SPRAY = Math.PI
 
 // The velocity a piece leaves an impact with: outward, harder the nearer it
 // sat to the middle, and off true by up to `spray`. Outward and nothing else

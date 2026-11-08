@@ -19,7 +19,11 @@ export interface Hit {
   freqs: Array<number>
 }
 
-export const PUNK_BPM = 196
+// Faster than the 196 this shipped at (VEN-1073) — past hardcore and into
+// thrash, which is as quick as the eighth-note downpicks below stay separate
+// attacks rather than smearing into a drone. The drum envelopes are left in
+// absolute seconds: a snare does not decay faster because the band sped up.
+export const PUNK_BPM = 252
 export const BEAT_SECONDS = 60 / PUNK_BPM
 export const BAR_SECONDS = 4 * BEAT_SECONDS
 const EIGHTH = BEAT_SECONDS / 2
@@ -41,6 +45,28 @@ export function powerChord(root: number): Array<number> {
 
 export function barRoot(bar: number): number {
   return PROGRESSION[bar % CYCLE_BARS]
+}
+
+// The smash itself: a cymbal crash and a bass note, played over whatever bar
+// is already going. The crash used to be paired with a kick drum, which read
+// as a thud and not as an impact (VEN-1073).
+// Both notes are the tonic rather than the root of the bar being smashed: the
+// scheduler runs half a second ahead of the speaker, so it does not know which
+// chord is sounding, and E is a pedal tone under all three chords in the
+// progression anyway.
+export const SMASH_BASS_MIDI = [PROGRESSION[0] - 12, PROGRESSION[0]]
+
+export function smashHits(): Array<Hit> {
+  return [
+    { voice: 'crash', time: 0, dur: 1.4, gain: 0.6, freqs: [] },
+    {
+      voice: 'bass',
+      time: 0,
+      dur: 0.45,
+      gain: 0.95,
+      freqs: SMASH_BASS_MIDI.map(midiToFreq),
+    },
+  ]
 }
 
 export function barHits(bar: number): Array<Hit> {

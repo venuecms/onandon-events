@@ -49,6 +49,10 @@ function AccountMenu({ user }: { user: SessionUser }) {
   // same working, labelled control, and re-requesting an image that just
   // failed would flicker it for everyone to fix a transient case.
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
+  // Controlled so a row that opens something over the top of this menu can
+  // shut it on the way — see SmashMenuItem, whose warning dialog would
+  // otherwise leave the menu sitting dimmed behind its scrim.
+  const [menuOpen, setMenuOpen] = useState(false)
 
   async function handleSignOut() {
     try {
@@ -85,7 +89,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
   const url = user.avatarUrl
 
   return (
-    <Popover>
+    <Popover open={menuOpen} onOpenChange={setMenuOpen}>
       <PopoverTrigger
         className="flex items-center gap-2 rounded-full text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         // Leads with the visible label, so the accessible name contains what
@@ -137,7 +141,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
           </p>
         </div>
         <ThemeMenuItem />
-        <SmashMenuItem />
+        <SmashMenuItem onPicked={() => setMenuOpen(false)} />
         <Button
           variant="ghost"
           size="sm"

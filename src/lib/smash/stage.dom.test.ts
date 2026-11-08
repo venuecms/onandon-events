@@ -307,10 +307,12 @@ describe('SmashStage', () => {
   // every time, but none of it walks off down the page — which is what makes
   // a mess all over a page possible rather than a mess in one strip of it.
   //
-  // Long enough to catch a ratchet. Every re-break used to carry a slight
-  // outward bias, which accumulates: the glass marched out of reach of the
-  // very click pushing it, and from the twenty-somethingth hit on, clicking
-  // there made no sound and changed no pixel.
+  // Thirty hits, not a hundred, and that bound is the honest one: a click
+  // re-breaks within SMASH_RADIUS while its own burst reaches a fifth past
+  // that, so glass does slowly wander out of the disc and the same pixel
+  // clicked some eighty times does run dry (see PILE_SPRAY). What is pinned
+  // here is that it takes that kind of patience, that none of the glass ever
+  // goes anywhere but the spot it was broken in, and that none is ever lost.
   it('keeps the glass of a spot hammered over and over in that spot', async () => {
     const { stage, band } = await open()
     let held = 0
@@ -324,15 +326,11 @@ describe('SmashStage', () => {
       held = glass.length
       // And the click found something to break, every time.
       expect(band.crashes, `the ${hit}th hit was a no-op`).toBe(crashes + 1)
-      const inReach = glass.filter(
-        (s) => Math.hypot(s.x - 600, s.y - 200) <= SMASH_RADIUS,
-      ).length
-      expect(inReach, `glass in reach after ${hit} hits`).toBeGreaterThan(0)
       for (const s of glass) {
         expect(
           Math.hypot(s.x - 600, s.y - 200),
           `glass at ${Math.round(s.x)},${Math.round(s.y)} after ${hit} hits`,
-        ).toBeLessThan(SMASH_RADIUS * 1.6)
+        ).toBeLessThan(SMASH_RADIUS * 1.25)
       }
     }
     // Finer than it started, so there is more of it.
@@ -460,7 +458,9 @@ describe('SmashStage', () => {
       // Glass lying at the anchor, settled and still tracked.
       stage.smash(...anchor)
       runUntilStill()
-      const lying = debrisOf(stage).map((s) => ({ ...s }))
+      // By identity, and nothing below mutates these: splitShard leaves the
+      // shard it was given alone, and the click runs with no frame in it.
+      const lying = debrisOf(stage).slice()
       expect(lying.length).toBeGreaterThan(0)
 
       // Then fill the air, without letting any of it land, well clear of the
@@ -478,10 +478,19 @@ describe('SmashStage', () => {
       visible.forget()
       debris.forget()
       // Now into the anchor, with no room left in the air for its glass.
+      // Everything over the cap is put down during the click itself, which is
+      // the part that used to be dropped on the floor of the interpreter
+      // rather than the picture. Picked out by identity: the click rebuilds
+      // the tracked list as the glass it missed followed by what it put down,
+      // so the newcomers are not a tail of it.
+      const before = new Set(lying)
       stage.smash(...anchor)
-      // Before any frame runs: whatever overflowed is down already.
-      const landedDuringClick = debris.shards().length
-      expect(landedDuringClick).toBeGreaterThan(lying.length)
+      const landed = debrisOf(stage).filter((s) => !before.has(s))
+      expect(landed.length).toBeGreaterThan(lying.length)
+      // Painted as it went down rather than left for a frame to draw. More
+      // draws than landings, because taking the glass that is coming apart
+      // off that layer means repainting the glass that is staying.
+      expect(debris.shards().length).toBeGreaterThanOrEqual(landed.length)
       frame()
       expect(visible.shards().length).toBeLessThanOrEqual(MAX_FLYING)
 
@@ -489,7 +498,7 @@ describe('SmashStage', () => {
       // lying — glass that cracked without moving, rather than a shard
       // stopped dead in the middle of its own drift.
       const reach = Math.max(...lying.map(shardReach))
-      for (const shard of debrisOf(stage).slice(lying.length)) {
+      for (const shard of landed) {
         const parent = lying.some(
           (s) => Math.hypot(s.x - shard.x, s.y - shard.y) <= reach,
         )

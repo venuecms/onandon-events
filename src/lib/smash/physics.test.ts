@@ -150,7 +150,10 @@ describe('the debris breaks in place', () => {
   // The misunderstanding this change exists to fix: a burst used to arc and
   // drop, so every piece of a smashed page ended up along the bottom edge and
   // the mess could only ever be made in one band of the window.
-  it('keeps a burst inside the radius of the click that made it', () => {
+  // The 1.2 is load-bearing and documented against SMASH_FORCE: a click
+  // re-breaks the glass within its own radius, so how far past that a burst
+  // reaches is how much of its own glass it will not find again.
+  it('keeps a burst to within a fifth past the radius that made it', () => {
     const cut = shatter({
       impactX: 600,
       impactY: 300,
@@ -163,7 +166,7 @@ describe('the debris breaks in place', () => {
     expect(settled).toHaveLength(cut.length)
     for (const f of settled) {
       const from = Math.hypot(f.x - 600, f.y - 300)
-      expect(from).toBeLessThan(SMASH_RADIUS * 1.6)
+      expect(from).toBeLessThan(SMASH_RADIUS * 1.25)
     }
     // And it is not sitting in a pile where it was cut either: the glass
     // visibly came apart.
@@ -283,8 +286,10 @@ describe('the debris breaks in place', () => {
     // Brittle, not rubbery: most of the speed into an edge stays there.
     expect(SMASH_WORLD.bounce).toBeGreaterThan(0)
     expect(SMASH_WORLD.bounce).toBeLessThan(0.5)
-    // And the force a click throws with has to die out inside the click's own
-    // radius, or the mess walks away from where it was made.
+    // And the hardest throw a click has — a shard that sat right under the
+    // cursor — has to die out inside the click's own radius, or the mess
+    // walks away from where it was made. What a shard further out does is
+    // bounded by the burst test above, which measures rather than multiplies.
     expect((SMASH_FORCE * 1.2) / SMASH_WORLD.drag).toBeLessThan(SMASH_RADIUS)
   })
 })

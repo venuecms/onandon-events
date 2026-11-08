@@ -75,14 +75,22 @@ export const MIN_SHARD = 5
 // not a diagram. Loose glass does not behave that way: hitting a pile of it
 // squirts pieces everywhere, some of them back under the cursor.
 //
-// A half turn either way, which is to say any direction at all, and that is
-// the number rather than a wide-but-biased arc for a reason. Any outward
-// bias, however slight, moves a shard outward on average every time it is
-// hit, and a spot clicked over and over ratchets its glass past the reach of
-// the click doing the ratcheting: at an arc of 2.2 the same spot went from
-// 854 shards in reach to none in twenty-odd hits, and the click after that
-// made no sound and changed no pixel. With no bias to accumulate the glass
-// wanders instead of marching, and a worked-over spot still has glass in it.
+// A half turn either way, which is to say any direction at all. The absence
+// of a bias is the point of that number rather than the width of the arc: any
+// outward lean, however slight, moves a shard outward every single time it is
+// hit, and that accumulates. At an arc of 2.2 the same spot marched from 854
+// shards in reach to none in twenty-odd hits, after which clicking there made
+// no sound and changed no pixel. Unbiased, the glass wanders instead.
+//
+// Wandering thins a hammered spot too, only slowly, and it is worth being
+// exact about why. A click re-breaks what is within SMASH_RADIUS of it while
+// its own burst comes to rest a fifth further out than that, so the ring
+// between the two is a one-way door: a shard that drifts through it is still
+// on screen, still visible, and out of that click's reach for good. The very
+// same pixel clicked some eighty times runs the disc dry — four times the
+// patience the biased version asked for, and a few pixels of mouse movement
+// doubles it again. Clicks near each other resupply each other, so working a
+// page over does not thin it; only standing perfectly still does.
 const CUT_SPRAY = 0.35
 const PILE_SPRAY = Math.PI
 

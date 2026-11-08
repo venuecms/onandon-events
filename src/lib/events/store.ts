@@ -50,6 +50,7 @@ import {
   pgLoadTagsInScope,
   pgLoadFollowCandidates,
   pgLoadCardEventsByUris,
+  pgLoadEventIdentityByUris,
   pgLoadEventLocationsByUris,
   pgLoadEventUrisByDids,
   pgLoadEventsByUris,
@@ -58,6 +59,7 @@ import {
   pgLoadVenueEventsPage,
 } from '#/lib/db/reads'
 import type {
+  EventIdentityFields,
   EventLocations,
   FollowCandidateRow,
   MapEventsRead,
@@ -843,12 +845,22 @@ export async function loadCardEventsByUris(
 }
 
 // The venue-name derivation's read, over up to VENUE_NAME_SCAN_CAP events per
-// repo (VEN-862).
+// repo (VEN-862) — locations only, for the label batches.
 export async function loadEventLocationsByUris(
   uris: string[],
 ): Promise<EventLocations[]> {
   const db = await requireDb()
   return pgLoadEventLocationsByUris(db, uris, servingCutoffMs())
+}
+
+// The venue page's identity read (name, site, address — VEN-1075), which
+// also plucks the payload's outbound links; single-DID callers only (see
+// pgLoadEventIdentityByUris on why the label batches stay off it).
+export async function loadEventIdentityByUris(
+  uris: string[],
+): Promise<EventIdentityFields[]> {
+  const db = await requireDb()
+  return pgLoadEventIdentityByUris(db, uris, servingCutoffMs())
 }
 
 // Which URIs each of these repos published.

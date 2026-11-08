@@ -9,6 +9,7 @@ import {
   EVENT_GRID,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
+  VENUE_COLUMNS,
   VENUE_FEED_GRID,
   eventDetailCells,
 } from './layout'
@@ -267,6 +268,17 @@ describe('the event grid', () => {
 // These are what compare them. Same arrangement, and the same hazard, as
 // ACTIVITY_COLUMN_MEDIA (src/lib/activity/column.test.ts).
 describe('DISCOVERY_RAIL_MEDIA', () => {
+  it('extends the venue grid rather than restating it', () => {
+    // LANDING_COLUMNS is VENUE_COLUMNS plus the xl discovery-rail track, and
+    // two guards quietly depend on the literal-prefix relationship: the
+    // skeleton census's not-toContain(LANDING_COLUMNS) only means "the venue
+    // skeleton never grows the third track" while the prefix holds, and a
+    // venue-page tweak to VENUE_COLUMNS deliberately reflows the landing and
+    // related-events grids with it. Pinned here so decoupling them is a
+    // decision, not a drift.
+    expect(LANDING_COLUMNS.startsWith(`${VENUE_COLUMNS} `)).toBe(true)
+  })
+
   it('is the breakpoint the landing grid grows its third track at', () => {
     // The grid is the authority: a rail painted at a width the grid has no
     // column for lands under the feed as a full-width block, and a gate that

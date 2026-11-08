@@ -5,7 +5,9 @@ import {
   eventVenueLine,
   parseActorProfile,
   presenceFromRecord,
+  sharedVenueAddress,
   sharedVenueName,
+  sharedVenueSite,
   venueTitle,
 } from './profile'
 import { VENUE_PROFILE_COLLECTION } from './types'
@@ -111,6 +113,111 @@ describe('sharedVenueName', () => {
     ]
     expect(sharedVenueName(mixed)).toBeNull()
     expect(sharedVenueName([makeEvent()])).toBeNull()
+  })
+
+  it('folds case for agreement, the way the address derivation does', () => {
+    // "Larrys Corner" and "LARRYS CORNER" are one place written two ways —
+    // and the two derivations share one folding rule, so the header cannot
+    // print the address while vetoing the name over the same records.
+    expect(
+      sharedVenueName([
+        makeEvent({ locations: [{ name: 'Larrys Corner' }] }),
+        makeEvent({ locations: [{ name: 'LARRYS CORNER' }] }),
+      ]),
+    ).toBe('Larrys Corner')
+  })
+})
+
+describe('sharedVenueSite', () => {
+  const page = (uri: string) => ({ uri, name: 'Event page' })
+
+  it('derives the one origin every linked event shares', () => {
+    const events = [
+      makeEvent({ uris: [page('https://larryscorner.nu/events/a')] }),
+      makeEvent({ uris: [page('https://larryscorner.nu/events/b')] }),
+      makeEvent(), // link-less events don't veto
+    ]
+    expect(sharedVenueSite(events)).toBe('https://larryscorner.nu')
+  })
+
+  it('narrows to the common origin when events also carry outside links', () => {
+    const events = [
+      makeEvent({
+        uris: [
+          page('https://larryscorner.nu/events/a'),
+          { uri: 'https://billetto.se/e/1', name: 'Tickets' },
+        ],
+      }),
+      makeEvent({ uris: [page('https://larryscorner.nu/events/b')] }),
+    ]
+    expect(sharedVenueSite(events)).toBe('https://larryscorner.nu')
+  })
+
+  it('implies no site when the shared origins are ambiguous or absent', () => {
+    // An aggregator: every event links its own venue's site.
+    expect(
+      sharedVenueSite([
+        makeEvent({ uris: [page('https://larryscorner.nu/a')] }),
+        makeEvent({ uris: [page('https://frim-stockholm.se/b')] }),
+      ]),
+    ).toBeNull()
+    // One event linking two origins says which site is "the" site of nothing.
+    expect(
+      sharedVenueSite([
+        makeEvent({
+          uris: [page('https://a.example/x'), page('https://b.example/x')],
+        }),
+      ]),
+    ).toBeNull()
+    expect(sharedVenueSite([makeEvent()])).toBeNull()
+    expect(sharedVenueSite([])).toBeNull()
+  })
+
+  it('ignores uris that are not http(s) links', () => {
+    const events = [
+      makeEvent({
+        uris: [
+          { uri: 'at://did:plc:x/app.bsky.feed.post/1' },
+          { uri: 'javascript:alert(1)' },
+          page('https://larryscorner.nu/a'),
+        ],
+      }),
+    ]
+    expect(sharedVenueSite(events)).toBe('https://larryscorner.nu')
+  })
+})
+
+describe('sharedVenueAddress', () => {
+  const corner = {
+    name: 'larrys corner',
+    street: '35 Grindsgatan',
+    locality: 'Stockholm',
+    postalCode: '118 57',
+    country: 'SE',
+  }
+
+  it('derives the address every located event agrees on', () => {
+    const events = [
+      makeEvent({ locations: [corner] }),
+      // Field case folds for agreement; the first spelling is returned.
+      makeEvent({
+        locations: [{ ...corner, locality: 'STOCKHOLM', name: 'Larrys' }],
+      }),
+      makeEvent(), // unlocated events don't veto
+      makeEvent({ locations: [{ name: 'Online' }] }), // name-only entries too
+    ]
+    expect(sharedVenueAddress(events)).toEqual(corner)
+  })
+
+  it('implies no address when events locate different places or none', () => {
+    expect(
+      sharedVenueAddress([
+        makeEvent({ locations: [corner] }),
+        makeEvent({ locations: [{ ...corner, street: '6 Sintervägen' }] }),
+      ]),
+    ).toBeNull()
+    expect(sharedVenueAddress([makeEvent()])).toBeNull()
+    expect(sharedVenueAddress([])).toBeNull()
   })
 })
 

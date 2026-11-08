@@ -1,5 +1,5 @@
 import { proxiedMediaHref } from '#/lib/media/url'
-import { isDid, safeHref } from '#/lib/url'
+import { bareHost, isDid, safeHref } from '#/lib/url'
 import type { CardEvent, EventLocation } from '#/lib/events/types'
 
 // Presentation helpers for the App View v0 design language: uppercase
@@ -469,6 +469,22 @@ export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
 // styles.css). Not part of EXTERNAL_LINK_CLASS, because that class also
 // colours the *text*, which does follow the ink.
 export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
+
+// How a *site* link is written, where a ticket link prints its raw URL: the
+// Location Page frame spells the venue's site as its bare domain
+// ("larryscorner.nu ↗"), and a path or query on that line would be the href
+// repeated, not information (VEN-1075). The href keeps the full URL; only
+// the text is folded, through the same bareHost rule the markdown
+// link-misdirection check compares with. The fallback returns the input:
+// the callers gate on safeHref, so an unparseable value here means the gate
+// changed, and printing it is the visible version of that bug.
+export function siteLabel(url: string): string {
+  try {
+    return bareHost(new URL(url).hostname)
+  } catch {
+    return url
+  }
+}
 
 // A name that is also a link, as the event page uses it twice (VEN-1055):
 // the place beside the date, which opens a map, and the account that ends

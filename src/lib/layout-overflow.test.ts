@@ -133,9 +133,11 @@ describe('no user text can push the page wider than the viewport', () => {
     // display name or an event title someone wrote without spaces.
     const sites: ReadonlyArray<[string, string]> = [
       // Bare URLs: the links section falls back to the uri when the record
-      // names no title, and a venue's profile link is always the URL itself.
+      // names no title. The venue's site link prints its hostname rather
+      // than the whole URL (VEN-1075) — still one token to the line
+      // breaker, and a hostname may run to 253 characters.
       ['routes/events.$did.$rkey.tsx', 'u.name ?? u.uri'],
-      ['routes/venues.$did.tsx', 'link'],
+      ['routes/venues.$did.tsx', 'siteLabel(link)'],
       // Titles, at display type, and the handle under them.
       ['routes/events.$did.$rkey.tsx', 'event.name'],
       ['routes/venues.$did.tsx', 'title'],

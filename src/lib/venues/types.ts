@@ -1,4 +1,4 @@
-import type { CardEvent } from '#/lib/events/types'
+import type { CardEvent, EventLocation } from '#/lib/events/types'
 import type { VenuePost } from '#/lib/posts/types'
 
 // A venue is the publishing identity (DID) behind events — the venuecms
@@ -101,6 +101,14 @@ export type VenueProfilePayload = {
   presence: VenuePresence | null
   // Venue name derived from the DID's events, when they agree on one.
   eventVenueName: string | null
+  // The venue's own site and street address, likewise event-derived (the
+  // sidecar-backed publishers link each event back to a page on the venue's
+  // site, and locate it). Null whenever the events disagree or carry
+  // nothing — the page simply doesn't show the line (VEN-1075). A claimed
+  // presence URL outranks the derived site at render; these are what the
+  // page knows without any claim.
+  eventVenueSite: string | null
+  eventVenueAddress: EventLocation | null
 }
 
 // What a claim write hands back, so the owner's cache patch is total rather

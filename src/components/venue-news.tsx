@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { formatTimeAgo } from '#/lib/display'
@@ -61,10 +61,12 @@ export function VenueNewsPanel({
   // output does not depend on when it runs.
   now?: Date
 }) {
-  // One stable clock per mount rather than a fresh Date per render, so the
-  // labels cannot drift mid-session and a memoized card would actually stay
-  // memoized.
-  const mounted = useMemo(() => now ?? new Date(), [now])
+  // One clock, read once per mount rather than per render, so the labels
+  // cannot drift mid-session. useState's initializer is what actually
+  // guarantees that — a useMemo is a hint React may discard. The server
+  // render and the hydration render still each take their own reading,
+  // which is why the timestamps below carry suppressHydrationWarning.
+  const [mounted] = useState(() => now ?? new Date())
   return (
     <section aria-label="News" className="flex flex-col gap-4">
       <h2 className={COLUMN_TITLE}>News</h2>
@@ -134,7 +136,11 @@ function VenueNewsItem({
             className="object-cover"
           />
           <AvatarFallback aria-hidden className="text-sm font-bold">
-            {name.slice(0, 1).toUpperCase()}
+            {/* Array.from, not slice: slice(0, 1) halves an astral-plane
+                first character (an emoji-led venue name) into a lone
+                surrogate — the same reason cardFaces spells initials this
+                way. */}
+            {(Array.from(name)[0] ?? '').toUpperCase()}
           </AvatarFallback>
         </Avatar>
         <p className="min-w-0 flex-1 font-display text-base leading-[normal] font-bold wrap-anywhere">
@@ -142,18 +148,28 @@ function VenueNewsItem({
         </p>
         {/* The timestamp is the card's one anchor, stretched over the whole
             card the way the event card stretches its title link. */}
+        {/* suppressHydrationWarning on both spellings: a warm server
+            instance SSRs these labels from the server's clock, and the
+            hydration render re-reads the client's — a post whose age
+            crosses a minute boundary in between (or a skewed device
+            clock) is a text mismatch React would otherwise re-render the
+            tree over. The client's reading simply wins. */}
         {href ? (
           <a
             href={href}
             target="_blank"
             rel="noreferrer"
+            suppressHydrationWarning
             className="shrink-0 text-xs tracking-[0.08em] uppercase text-muted-foreground after:absolute after:inset-0 after:content-['']"
           >
             {ago ?? 'view post'}
             <span className="sr-only"> — view post on Bluesky</span>
           </a>
         ) : (
-          <span className="shrink-0 text-xs tracking-[0.08em] uppercase text-muted-foreground">
+          <span
+            suppressHydrationWarning
+            className="shrink-0 text-xs tracking-[0.08em] uppercase text-muted-foreground"
+          >
             {ago}
           </span>
         )}

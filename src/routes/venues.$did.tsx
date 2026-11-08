@@ -5,6 +5,7 @@ import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
 import { InfinitePager } from '#/components/infinite-pager'
+import { MapPlaceLink } from '#/components/map-link'
 import { VenueNews } from '#/components/venue-news'
 import { Markdown } from '#/components/markdown'
 import { VenueSkeleton } from '#/components/skeletons'
@@ -12,8 +13,11 @@ import { FollowVenueButton, VenueClaimForm } from '#/components/venue-actions'
 import {
   EXTERNAL_LINK_CLASS,
   EXTERNAL_LINK_ICON_CLASS,
+  addressRows,
+  siteLabel,
   whenSections,
 } from '#/lib/display'
+import { addressLines } from '#/lib/map/links'
 import { VENUE_COLUMNS, VENUE_FEED_GRID } from '#/lib/layout'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
@@ -125,7 +129,18 @@ function VenuePage() {
   const profile = page.profile ?? viewer.ownerProfile
   const title = venueTitle(did, page.presence, profile, page.eventVenueName)
   const about = page.presence?.description ?? profile?.description
-  const link = safeHref(page.presence?.url)
+  // What the venue declared about itself outranks what its events imply —
+  // the venueTitle rule, applied to the site link. The derived halves exist
+  // precisely for the venues that never claimed a page here (VEN-1075): a
+  // sidecar-backed publisher links and locates every event, so the site and
+  // the address are knowable with no claim at all. Absent data simply
+  // doesn't render.
+  const link = safeHref(page.presence?.url) ?? page.eventVenueSite
+  const address = page.eventVenueAddress
+  // Through the event page's own address machinery, so the venue header's
+  // map target (coordinate agreement included) cannot drift from what an
+  // event's address block would link.
+  const addressTarget = address ? (addressLines([address])[0]?.map ?? null) : null
   const sections = useMemo(
     () => whenSections(events, new Date(), timeZone),
     [events, timeZone],
@@ -161,27 +176,44 @@ function VenuePage() {
             <h1 className="font-display text-4xl font-bold leading-tight tracking-tight wrap-anywhere sm:text-5xl">
               {title}
             </h1>
-            {/* A handle is a domain, and nothing breaks at its dots. */}
+            {/* A handle is a domain, and nothing breaks at its dots. The
+                bare DID left this header for the frame's sake (VEN-1075):
+                it is the page's own URL, not a line the design prints. */}
             {profile?.handle ? (
               <p className="text-sm wrap-anywhere text-muted-foreground">
                 @{profile.handle}
               </p>
             ) : null}
-            <p className="break-all text-xs text-muted-foreground/70">{did}</p>
+            {/* The frame's one meta line under the name: the address, then
+                the site (VEN-1075). Each renders only when known — see the
+                derivation notes above. */}
+            {address || link ? (
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                {address ? (
+                  <MapPlaceLink
+                    name={addressRows(address).join(', ')}
+                    target={addressTarget}
+                  />
+                ) : null}
+                {link ? (
+                  <a
+                    href={link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={EXTERNAL_LINK_CLASS}
+                  >
+                    <ExternalLink
+                      className={EXTERNAL_LINK_ICON_CLASS}
+                      aria-hidden
+                    />
+                    {siteLabel(link)}
+                  </a>
+                ) : null}
+              </p>
+            ) : null}
           </div>
         </div>
         {about ? <Markdown source={about} className="max-w-2xl" /> : null}
-        {link ? (
-          <a
-            href={link}
-            target="_blank"
-            rel="noreferrer"
-            className={EXTERNAL_LINK_CLASS}
-          >
-            <ExternalLink className={EXTERNAL_LINK_ICON_CLASS} aria-hidden />
-            {link}
-          </a>
-        ) : null}
         {/* submitFollow rejects DIDs with no events and no presence, so the
             owner-only pre-claim page hides the button instead of offering a
             follow that can only fail. */}

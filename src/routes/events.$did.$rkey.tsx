@@ -223,15 +223,23 @@ function EventDetail() {
       // param-only navigation that reuses this element — from being read as
       // a verdict about the current one.
       if (!image.complete) return
-      // No pixels is no hero. The honest reading of `complete` with a 0
-      // dimension is a request that failed: the element reached a settled
-      // state with no image in it, and `w-full` over that is a strip of
-      // nothing, so the chain steps past it exactly as it does on an error.
-      // (It is not how a dimensionless SVG reads — the UA gives one its
-      // default 300×150 concrete size, so a viewBox-only artist image is
-      // measured and kept like any other.) coverSizeOnLoad reads the same 0
-      // as "no measurement to record", which is this judgement from the
-      // other side: there is no size here to cap anything to.
+      // No pixels is no hero, and the chain steps past it exactly as it
+      // does on an error. Usually that is a request that failed: the
+      // element reached a settled state with no image in it, and `w-full`
+      // over that paints a strip of nothing.
+      //
+      // Not only that, though, and the difference is not worth a branch. A
+      // vector with no intrinsic size — percentage dimensions and no
+      // viewBox — is spec'd to report 0 here, where Blink instead reports
+      // the 300×150 default sizing, so UAs disagree about whether such an
+      // artist image is a measurement or a blank. Both answers are fine
+      // because neither is a cover: the 0 steps on to the next artist photo
+      // and the 300×150 caps the description to a default box nothing chose.
+      // What matters is that one rule produces whichever, rather than the
+      // page behaving differently by which side of hydration the load fell.
+      //
+      // coverSizeOnLoad reads the same 0 as "no measurement to record",
+      // which is this judgement from the other side: no size here to cap to.
       if (!image.naturalWidth || !image.naturalHeight) {
         stepDownCover(index)
         return

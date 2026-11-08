@@ -698,9 +698,19 @@ export type DescriptionClip = 'none' | 'cover' | 'height'
  * Only the middle one is permanent. Pass `cover` through
  * coverWithLoadedSize and the first case lasts the length of the load: the
  * fixed cap ships in the server's frame, where nothing can know a size, and
- * the row cap takes over the moment the bytes make that height real. The
- * reshape costs no reflow a reader would not have had anyway — a hero that
- * reserved nothing goes 0px → full height on exactly that event.
+ * the row cap takes over the moment the bytes make that height real.
+ *
+ * That hand-over moves the page, and more than the image does. A hero that
+ * reserved no height goes 0px → full height on its own load whatever the
+ * cap is doing, so the prose and the cover cost nothing extra; the facts
+ * and the lineup, though, change grid rows with the body's shape
+ * (eventDetailCells), which the image's load alone would not have moved —
+ * roughly a row gap, a frame after the hero paints. Accepted rather than
+ * free: a fallback hero is otherwise shut out of the row cap for good,
+ * which is the bug, and a cut on the cover's own bottom edge is the whole
+ * reason that cap is the better one. The promotion deliberately does not
+ * also release `fits`, which would reshape the body twice for prose that
+ * fits either cap — see measureCover in the route.
  *
  * `fits` and `expanded` are the two ways out, and they are the route's
  * state rather than this function's: a clip measured to hide nothing should

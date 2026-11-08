@@ -35,7 +35,12 @@ import {
   setVenueFollowed,
   unsaveEvent,
 } from './curation'
-import { composeFeed, savedCandidateUris } from './feed'
+import {
+  claimCandidateDids,
+  claimedForItems,
+  composeFeed,
+  savedCandidateUris,
+} from './feed'
 import { composeSaved } from './saved'
 import type { DiscoveryPrefs } from '#/lib/onboarding/prefs'
 import type { FeedEvent } from './feed'
@@ -390,62 +395,90 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // Deduped because the two reads overlap by design — a saved event
       // published by a followed venue is in both — and composeFeed would
       // otherwise emit it as two feed cards.
+      const savedCandidates = savedCandidateUris(savedUris)
       const feedScope = {
         dids: followedDids,
-        uris: [...savedCandidateUris(savedUris), ...friendUris],
+        uris: [...savedCandidates, ...friendUris],
       }
-      const [byUri, byRepo, actorProfiles, modes, topics, artists, prefs] =
-        await Promise.all([
-          loadCardEventsByUris([
-            ...entries.map((e) => e.uri),
-            ...savedCandidateUris(savedUris),
-          ]),
-          loadCardEventsByDids(
-            followedDids,
-            FOLLOWED_VENUE_EVENT_CAP,
-            Date.now(),
-          ),
-          // Actor identity for social entries; it resolves what it can and
-          // never throws, so it rides the same gather.
-          fetchActorProfiles(activityActorDids(entries, priority)),
-          // Nothing renders the bar signed out, where this page is a hero.
-          session
-            ? cache({
-                type: 'facetOptions',
-                params: ['modes'],
-                keep: (found) => found.length > 0,
-                fetch: loadModes,
-              }).catch(() => [])
-            : [],
-          session
-            ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
-            : [],
-          session
-            ? loadArtistsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
-            : [],
-          prefsPromise,
-        ])
+      // Whose presence records the verified ticks need (VEN-1032), derived
+      // from the scope alone so the read can ride the gather below instead
+      // of serializing one more store round trip after the events land
+      // (VEN-1069) — see claimCandidateDids for why the scope already names
+      // every publisher the composed feed can have. Awaited server-side
+      // rather than left to the client, because the tick is markup the first
+      // paint has to be right about: a card that renders unverified and
+      // sprouts a tick a round trip later is worse than one that never had
+      // it. Empty signed out, where the scope is empty by construction.
+      const claimCandidates = claimCandidateDids(feedScope)
+      const [
+        byUri,
+        byRepo,
+        actorProfiles,
+        claimable,
+        modes,
+        topics,
+        artists,
+        prefs,
+      ] = await Promise.all([
+        loadCardEventsByUris([
+          ...entries.map((e) => e.uri),
+          ...savedCandidates,
+        ]),
+        loadCardEventsByDids(
+          followedDids,
+          FOLLOWED_VENUE_EVENT_CAP,
+          Date.now(),
+        ),
+        // Actor identity for social entries; it resolves what it can and
+        // never throws, so it rides the same gather.
+        fetchActorProfiles(activityActorDids(entries, priority)),
+        // Failure is not the feed's failure: a flaky presence mirror means
+        // the ticks are missing, which is a decoration, where `degraded`
+        // means the page could not be loaded. So it degrades to "nobody is
+        // claimed" rather than joining the catch below. (An empty candidate
+        // list never reaches the store — getVenuePresences short-circuits.)
+        claimedVenueNames(claimCandidates).catch(
+          () => new Map<string, string | null>(),
+        ),
+        // Nothing renders the bar signed out, where this page is a hero.
+        session
+          ? cache({
+              type: 'facetOptions',
+              params: ['modes'],
+              keep: (found) => found.length > 0,
+              fetch: loadModes,
+            }).catch(() => [])
+          : [],
+        session
+          ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
+          : [],
+        session
+          ? loadArtistsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
+          : [],
+        prefsPromise,
+      ])
       const events = dedupeByUri([...byUri, ...byRepo])
       const items = signedIn
         ? composeFeed(events, savedUris, followedDids, friendUris, Date.now())
         : []
-      // One presence point read per distinct publisher on the feed, and only
-      // for the cards that will actually draw a venue row. Awaited here
-      // rather than left to the client, because the tick is markup the first
-      // paint has to be right about: a card that renders unverified and
-      // sprouts a tick a round trip later is worse than one that never had
-      // it. Nothing at all signed out, where `items` is empty by
-      // construction.
-      //
-      // Failure is not the feed's failure: a flaky presence mirror means the
-      // ticks are missing, which is a decoration, where `degraded` means the
-      // page could not be loaded. So it degrades to "nobody is claimed"
-      // rather than joining the catch below.
-      const claimed = items.length
-        ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
-            () => new Map<string, string | null>(),
-          )
-        : new Map<string, string | null>()
+      const claimed = claimedForItems(claimable, items)
+      // The superset invariant's backstop: if composeFeed ever grows a leg
+      // whose publishers the scope does not name, their claims were never in
+      // the gather's read, and nothing above fails — the cards would just
+      // quietly lose their ticks. Never taken today (feed.test.ts pins the
+      // three current legs as covered); one serial point read on the day it
+      // is, which is also the loudest available prompt to extend
+      // claimCandidateDids.
+      const named = new Set(claimCandidates)
+      const unnamed = [...new Set(items.map((i) => i.event.did))].filter(
+        (did) => !named.has(did),
+      )
+      if (unnamed.length > 0) {
+        const topUp = await claimedVenueNames(unnamed).catch(
+          () => new Map<string, string | null>(),
+        )
+        for (const [did, name] of topUp) claimed.set(did, name)
+      }
       return {
         modes,
         topics,
@@ -561,6 +594,11 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         friendUris,
         now,
       )
+      // After the composition and gated on it, unlike fetchForYou's
+      // scope-superset read: this fn runs per filter edit, and a presence
+      // read over the viewer's whole follow list per keystroke would dwarf
+      // the serial round trip it saves — which a filtered feed's usually
+      // tiny (often empty) publisher set keeps cheap here.
       const claimed = items.length
         ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
             () => new Map<string, string | null>(),

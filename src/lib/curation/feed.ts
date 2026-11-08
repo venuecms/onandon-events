@@ -46,6 +46,45 @@ export function savedCandidateUris(savedUris: Iterable<string>): string[] {
   return [...out]
 }
 
+// Every publisher composeFeed can pick out of a feed scope, known before a
+// single event is read (VEN-1069). The three reasons bound the set exactly:
+// `following` admits only events whose did is in the follow list, and
+// `saved`/`friends` match events by the (did, rkey) of a subject uri — whose
+// did *is* the publisher's. So the scope the candidate reads are already made
+// from names every publisher a composed item can have, and the presence read
+// for the verified ticks can ride the main gather instead of serializing one
+// more store round trip after the events land. A superset, not the exact set
+// — a followed venue with nothing on contributes no card — so callers cut it
+// back with claimedForItems.
+export function claimCandidateDids(scope: {
+  dids: readonly string[]
+  uris: readonly string[]
+}): string[] {
+  const out = new Set(scope.dids)
+  for (const uri of scope.uris) {
+    const ref = parseAtUri(uri)
+    if (ref) out.add(ref.did)
+  }
+  return [...out]
+}
+
+// The superset read above, cut back to the publishers actually on the feed,
+// so the payload carries exactly the map it did when the read waited for the
+// composition. Entries keep their `null` names — a url or description alone
+// is a valid claim, and venueLine reads null as "no line of its own, so no
+// tick" rather than "never claimed".
+export function claimedForItems(
+  claimed: ReadonlyMap<string, string | null>,
+  items: readonly FeedEvent[],
+): Map<string, string | null> {
+  const out = new Map<string, string | null>()
+  for (const { event } of items) {
+    const name = claimed.get(event.did)
+    if (name !== undefined) out.set(event.did, name)
+  }
+  return out
+}
+
 // How many tags the For You rail shows, and how many more each "show more" adds.
 export const RAIL_TOPIC_PAGE = 100
 

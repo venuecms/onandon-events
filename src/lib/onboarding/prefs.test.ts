@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InMemoryAuthKv } from '#/lib/auth/kv'
+import { environmentKey } from '#/lib/redis'
 import {
   readDiscoveryPrefs,
   resolvePrefsWrite,
@@ -86,12 +87,29 @@ describe('discovery prefs storage', () => {
   })
 
   it('reads missing or corrupt entries as null', async () => {
+    // The corrupt values are planted under the key the store actually
+    // reads — through environmentKey, like every sibling auth store — or
+    // this test passes vacuously on a key the store never consults.
     const kv = new InMemoryAuthKv()
+    const key = environmentKey(`auth:prefs:discovery:${DID}`)
     await expect(readDiscoveryPrefs(kv, DID)).resolves.toBeNull()
-    await kv.set(`auth:prefs:discovery:${DID}`, 'not json')
+    await kv.set(key, 'not json')
     await expect(readDiscoveryPrefs(kv, DID)).resolves.toBeNull()
-    await kv.set(`auth:prefs:discovery:${DID}`, '{"region":null}')
+    await kv.set(key, '{"region":null}')
     await expect(readDiscoveryPrefs(kv, DID)).resolves.toBeNull()
+  })
+
+  it('namespaces the key by environment, like every sibling auth store', async () => {
+    // A preview deployment on the shared Redis must not read or clobber
+    // production viewers' picks. Tests run as 'development', where every
+    // key is prefixed — so the bare key must stay empty after a write, and
+    // the prefixed one must hold it.
+    const kv = new InMemoryAuthKv()
+    await writeDiscoveryPrefs(kv, DID, { region: null, interests: ['music'] })
+    await expect(kv.get(`auth:prefs:discovery:${DID}`)).resolves.toBeNull()
+    await expect(
+      kv.get(environmentKey(`auth:prefs:discovery:${DID}`)),
+    ).resolves.not.toBeNull()
   })
 })
 

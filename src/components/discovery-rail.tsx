@@ -56,16 +56,17 @@ export function DiscoveryRail({
   // Who is looking. It keys the cached payload — which carries this
   // viewer's follow list and saved picks, and would otherwise outlive a
   // logout into the next viewer's session — and it is what says whether the
-  // rows carry a follow pill at all. Signed out they do not, the same rule
-  // the card's venue row follows: a pill there could only report a write
-  // that is going to be refused, where the venue name beside it links to a
-  // page whose follow control explains that.
+  // rows carry a follow pill at all. Signed out they do not: a pill could
+  // only report a write that is going to be refused, and the venue name
+  // beside it already links to a page whose follow control explains that.
   viewerDid,
-  // The viewer's follows as the *feed* knows them, so a venue followed from
-  // a card's pill is not offered here a moment later. The payload carries
-  // its own copy too, and the two are unioned rather than one chosen: that
-  // one is the account's state at fetch time, this one is the tab's state
-  // now, and neither is a superset of the other. Optional, with a hoisted
+  // The viewer's follows as the *feed* knows them, so a venue followed
+  // during onboarding — or from this rail a moment ago — is not offered here
+  // again; both writes reach that payload through patchFollowedVenues. The
+  // discovery payload carries its own copy too, and the two are unioned
+  // rather than one chosen: that one is the account's state at fetch time,
+  // this one is the tab's state now, and neither is a superset of the other.
+  // Optional, with a hoisted
   // empty default, because pages without a feed payload (the signed-out
   // landing, the event page) have nothing to pass — and an inline `[]`
   // there would be a new array every render under the suggestion memo.
@@ -118,15 +119,19 @@ export function DiscoveryRail({
     [queryClient, viewerDid],
   )
 
-  // Both lists move while the rail is on screen (a card's pill patches the feed's,
-  // a rail follow the payload's), and the two kinds of follow behave differently:
+  // The suggestion filter's "already followed" set, and it moves while the rail
+  // is on screen — including under the rail's own clicks, since a pill here
+  // patches the feed payload and that comes straight back in as `followedDids`.
+  // So the set alone would take a row out from under the click that made it,
+  // and `usedHere` is what holds it in place: the row stays and says Following,
+  // because a row that vanished under the click could not be undone and every
+  // row below it would jump.
   //
-  //  - One made from a card takes the venue out of the rail and the next row moves
-  //    up. The read sends more rows than are shown for this. It is an account the
-  //    viewer already follows, so it is no longer a suggestion.
-  //  - One made from the rail's own pill keeps its row, which then says Following.
-  //    A row that vanished under the click could not be undone, and every row below
-  //    it would jump.
+  // A venue that turns up followed any other way — the payload's fetch-time
+  // copy, an onboarding pass on /welcome — is not in `usedHere` and does drop
+  // out, and the next row moves up. It is an account the viewer already
+  // follows, so it is no longer a suggestion; the read sends more rows than are
+  // shown to cover it.
   const live = useMemo(
     () => new Set([...followedDids, ...(data?.followedDids ?? [])]),
     [followedDids, data],

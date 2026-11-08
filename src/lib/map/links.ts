@@ -275,9 +275,30 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // second place up here while the block leads with the first would be a
 // worse answer than a name without a link.
 //
+// The one shape that gets out of step is a record whose *first* line is
+// unnamed and whose second names somewhere else — an unnamed Berlin street
+// followed by Fylkingen in Stockholm puts Stockholm on the heading over a
+// block led by Berlin. There is no rule that fixes it without costing the
+// case it is indistinguishable from: the same skip is what makes a record
+// that writes its address twice, once bare and once under its venue's name,
+// read "c-base" up here. So the skip stays, and a record that locates one
+// event in two cities is left half-right rather than every two-entry record
+// being left nameless.
+//
 // `fallbackName` is the sidecar's venue, which is what this line used to
-// show unconditionally: a record that names no place at all still credits
-// its venue up here rather than leaving the line bare.
+// show unconditionally, and it now backfills one case only: a record that
+// shows no address at all. There the facts column below has no place in it
+// either, so crediting the publisher up here is the page's only answer to
+// "where" and it beats a bare date.
+//
+// Specifically `lines.length === 0`, and not "no line carries a name" —
+// which is the looser gate this shipped with first and is the bug VEN-1055
+// is about. A record locating its event by address alone (`{ street:
+// 'Rungestrasse 20', locality: 'Berlin' }`) has a place, just no name for
+// it, and the looser gate printed "FRIM" beside the time while the block
+// below printed the Berlin street: the publisher presented as the location,
+// contradicted by the same page. With no name to show, this line stands
+// aside and lets the address carry it.
 //
 // The *raw* sidecar name, deliberately — not the one eventVenueLine has
 // already collapsed, which is null whenever the account label matches it.
@@ -287,15 +308,12 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
 // way addressLines trims the names it returns, so a whitespace-only sidecar
 // value cannot print as a blank place.
 //
-// The fallback never carries a map, not even when the record has exactly one
-// unnamed address line to lend one. addressLines makes that sole-line
-// inference for a loose *coordinate*, which is a second half of the same
-// entry; this name is not. It is the publisher's venue — the site that
-// listed the event, which is a promoter as often as a building, and which
-// this whole issue exists to stop presenting as the place. Linking "FRIM" to
-// a street the record names would claim FRIM is that address, from a page
-// that has nothing saying so, and would put the organiser back on the
-// heading line as a location.
+// The fallback never carries a map. A record with no address lines can still
+// hold a loose coordinate — addressLines lends one to a sole line, and this
+// name is not that line. It is the publisher's venue: the site that listed
+// the event, which is a promoter as often as a building. Pinning "FRIM" to a
+// coordinate this record happens to carry would claim FRIM is that spot,
+// from a page that has nothing saying so.
 export function headingPlace(
   lines: AddressLine[],
   fallbackName: string | null | undefined,
@@ -303,6 +321,7 @@ export function headingPlace(
   for (const line of lines) {
     if (line.name) return { name: line.name, map: line.map }
   }
+  if (lines.length > 0) return null
   const fallback = fallbackName?.trim()
   return fallback ? { name: fallback, map: null } : null
 }
@@ -319,14 +338,40 @@ function toDrafts(locations: EventLocation[]): {
   for (const l of locations) {
     const coords = sendableCoords(l)
     const label = addressText(l)
-    if (!label) {
+    const rows = addressRows(l)
+
+    // Emptiness asked of what the line would *print*, not of the joined
+    // label. addressText joins its fields verbatim and with ", ", so an entry
+    // holding nothing but whitespace still comes back truthy — `{street: ' '}`
+    // as `" "`, and `{locality: ' ', postalCode: ' '}` as `" ,  "`, which
+    // survives even a trim because the separator is not whitespace. Neither
+    // locates anything: addressRows trims every field before its own
+    // emptiness check, so the line would render with no name and no rows — a
+    // visibly empty block whose `[ map ]` link searches a space.
+    //
+    // Counting it as a line also costs the heading, which stands aside for
+    // any line at all on the reading that a line means the address is
+    // carrying the place. Here there is no address to carry it, and the
+    // publisher fallback is the page's only answer to "where".
+    //
+    // `l.name` is the other field addressText reads, so it is checked beside
+    // the rows — a name-only entry is a line (`{name: 'Jitsi'}` has no rows
+    // and still names somewhere). Trimmed for the test only; the draft keeps
+    // the name verbatim, which is what foldNamedGeo compares against the
+    // labels the record wrote.
+    //
+    // The coordinate still goes to the loose pool, exactly as it does for an
+    // entry with no address text whatsoever. A record can write a blank
+    // address beside a real geo entry, and that coordinate belongs to
+    // whatever line the record does name.
+    if (!l.name?.trim() && rows.length === 0) {
       if (coords) loose.push(coords)
       continue
     }
     drafts.push({
       label,
       name: l.name,
-      rows: addressRows(l),
+      rows,
       postal: isPostal(l),
       spots: coords ? [coords] : [],
     })

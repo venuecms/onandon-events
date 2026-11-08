@@ -247,12 +247,12 @@ export type FeedPayload = {
   // Viewer DID, for building the public /api/calendar.ics subscription URL.
   did?: string
   items: FeedEvent[]
-  // The repos the viewer follows, so each card's FOLLOW pill can render its
-  // own state (VEN-1032). Already resolved for the feed composition itself —
-  // "venues you follow" is one of its three legs — so this costs nothing but
-  // carrying it out. Not the same question as "is this card here because you
-  // follow it": a saved event published by a followed venue carries only the
-  // `saved` reason, and its pill still has to say Following.
+  // The repos the viewer follows (VEN-1032). Already resolved for the feed
+  // composition itself — "venues you follow" is one of its three legs — so
+  // this costs nothing but carrying it out. It drew each card's FOLLOW pill
+  // until VEN-1055 took that off; the one consumer left is DiscoveryRail,
+  // which subtracts it from its suggestions so the rail never offers a venue
+  // the viewer already follows.
   followedDids: string[]
   // Of those repos, the ones that claimed their venue page, each with the
   // name it claimed under — what the verified tick means. See

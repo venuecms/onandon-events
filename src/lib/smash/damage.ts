@@ -2,9 +2,9 @@
 //
 // Smash mode cuts every piece of debris out of one pristine screenshot, so
 // without a record of what has already come off, a second click in the same
-// place would throw a second copy of pixels that are already lying on the
-// floor. That was survivable while debris faded out; now that it stays where
-// it lands (VEN-1073), so would the duplicate.
+// place would throw a second copy of pixels that are already lying there as
+// debris. That was survivable while debris faded out; now that it stays where
+// it was broken (VEN-1073), so would the duplicate.
 //
 // A coarse grid of flags rather than reading the damaged canvas back:
 // getImageData would answer exactly the same question and pay for a GPU sync

@@ -56,7 +56,7 @@ export function askToSmash(): void {
   // Never from inside a session. The overlay covers the menu but does not
   // make it untabbable, so the row can still be reached by keyboard — and
   // asking again would throw away the screenshot, the holes and every shard
-  // on the floor to show a dialog about music that is already playing.
+  // lying on them to show a dialog about music that is already playing.
   if (state.phase === 'smashing') return
   moveTo(CONFIRMING)
 }
@@ -64,7 +64,7 @@ export function askToSmash(): void {
 // Answering the warning. Only from the warning: smash mode is not a setting
 // that can be changed while it runs — SmashStageView rebuilds itself when
 // `muted` changes, which would throw away the screenshot, the holes and the
-// floor. Going quiet mid-session would have to stop the band rather than the
+// glass. Going quiet mid-session would have to stop the band rather than the
 // stage, and nothing asks for that.
 export function startSmashing(muted = false): void {
   if (state.phase === 'smashing') return

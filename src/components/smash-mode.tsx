@@ -7,8 +7,9 @@ import { cn } from '#/lib/utils'
 
 // Smash mode (VEN-1067): the page as a photograph, and every click takes a
 // piece of it off and throws it, over a punk band playing in the background.
-// The pieces are small and they stay where they land, so the floor is as
-// breakable as the page was (VEN-1073).
+// The pieces are small and they come to rest near where they were broken, so
+// the mess can be made anywhere on the page and the glass is as breakable as
+// the page was (VEN-1073).
 //
 // Mounted in the document shell and renders nothing at all until someone
 // turns it on from the account menu — which also means it is absent from the

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_STEP, SMASH_WORLD, advance } from './physics'
+import { SMASH_FORCE, SMASH_RADIUS, shatter } from './fragments'
 import type { World } from './physics'
 import type { Fragment } from './fragments'
 
@@ -19,23 +20,20 @@ function fragment(over: Partial<Fragment> = {}): Fragment {
   }
 }
 
-const FLOOR = 800
+const HEIGHT = 800
 const WIDTH = 1200
-const BOUNDS = { width: WIDTH, height: FLOOR }
-// The real thing, plus worlds with one force each so a test can pin an exact
-// number instead of a direction.
+const BOUNDS = { width: WIDTH, height: HEIGHT }
+// The real thing, plus a world with no forces in it at all so a test can pin
+// an exact number instead of a direction.
 const WORLD: World = { ...SMASH_WORLD, ...BOUNDS }
 const INERTIAL: World = {
-  gravity: 0,
   drag: 0,
   bounce: 0,
-  grip: 1,
-  friction: 0,
   restSpeed: 0,
+  restSpin: 0,
   ...BOUNDS,
 }
 const DRAGGY: World = { ...INERTIAL, drag: 0.9 }
-const FALLING: World = { ...INERTIAL, gravity: SMASH_WORLD.gravity }
 // Every step below is inside the clamp, so the clamp is only ever the subject
 // of the test that names it.
 const STEP = MAX_STEP
@@ -56,13 +54,6 @@ function runToRest(fragments: Array<Fragment>, world = WORLD, step = 1 / 60) {
 }
 
 describe('advance', () => {
-  it('pulls fragments down', () => {
-    const f = fragment()
-    advance([f], STEP, FALLING)
-    expect(f.vy).toBeCloseTo(SMASH_WORLD.gravity * STEP, 6)
-    expect(f.y).toBeGreaterThan(100)
-  })
-
   it('moves fragments along their velocity', () => {
     const f = fragment({ vx: 200, vy: -100 })
     advance([f], STEP, INERTIAL)
@@ -76,14 +67,16 @@ describe('advance', () => {
     expect(f.rot).toBeCloseTo(4 * STEP, 6)
   })
 
-  it('bleeds speed off to air drag', () => {
-    const f = fragment({ vx: 400, vy: -400 })
+  it('bleeds speed and spin off to air drag', () => {
+    const f = fragment({ vx: 400, vy: -400, spin: 8 })
     advance([f], STEP, DRAGGY)
     expect(Math.abs(f.vx)).toBeLessThan(400)
     expect(Math.abs(f.vy)).toBeLessThan(400)
+    expect(Math.abs(f.spin)).toBeLessThan(8)
     // Drag slows a fragment; it never reverses one.
     expect(f.vx).toBeGreaterThan(0)
     expect(f.vy).toBeLessThan(0)
+    expect(f.spin).toBeGreaterThan(0)
   })
 
   // The loop runs on requestAnimationFrame, so the step length is whatever
@@ -98,9 +91,9 @@ describe('advance', () => {
     expect(twice.vx).toBeCloseTo(once.vx, 6)
   })
 
-  it('reports everything still in the air as moving', () => {
-    const a = fragment({ x: 100 })
-    const b = fragment({ x: 300 })
+  it('reports everything still moving as moving', () => {
+    const a = fragment({ x: 100, vx: 400, spin: 8 })
+    const b = fragment({ x: 300, vy: 400, spin: 8 })
     const { moving, settled } = advance([a, b], STEP, WORLD)
     expect(moving).toEqual([a, b])
     expect(settled).toEqual([])
@@ -128,123 +121,138 @@ describe('advance', () => {
   })
 })
 
-// The point of VEN-1073: broken glass stays on the floor, so it can be
-// broken again. Nothing fades, and nothing may leave the picture.
-describe('the debris never leaves the picture', () => {
-  it('settles a fragment on the floor rather than letting it fall through', () => {
-    const f = fragment({ y: FLOOR - 50, vy: 600 })
+// The point of VEN-1073: broken glass stays where it was broken, so a page
+// can be messed up all over rather than drained into a heap along its bottom
+// edge. Nothing fades, nothing falls, and nothing may leave the picture.
+describe('the debris breaks in place', () => {
+  it('stops a shard without ever pulling it downward', () => {
+    const f = fragment({ x: 600, y: 300, vx: 240, spin: 6 })
     const { settled, moving } = runToRest([f])
     expect(settled).toEqual([f])
     expect(moving).toEqual([])
-    // Resting on the floor, not halfway through it.
-    expect(f.y).toBeCloseTo(FLOOR - f.sh / 2, 6)
+    // Thrown flat, so it stops flat: no acceleration took it anywhere its own
+    // velocity was not already pointing.
+    expect(f.y).toBeCloseTo(300, 6)
+    expect(f.x).toBeGreaterThan(600)
     expect(f.vx).toBe(0)
     expect(f.vy).toBe(0)
     expect(f.spin).toBe(0)
   })
 
-  it('bounces before it settles, like something brittle', () => {
-    const f = fragment({ y: FLOOR - 50, vy: 900 })
-    const floor = FLOOR - f.sh / 2
-    let moving = [f]
-    let bounced = false
-    for (let i = 0; i < 400 && moving.length > 0; i++) {
-      moving = advance(moving, 1 / 60, WORLD).moving
-      // Off the floor again under its own steam, having been on it.
-      if (f.y < floor - 1 && f.vy < 0) bounced = true
-    }
-    expect(bounced).toBe(true)
-    // And it is out of the simulation by the end, not still bouncing.
-    expect(moving).toEqual([])
+  it('leaves a shard with nowhere to go exactly where it was', () => {
+    const f = fragment({ x: 450, y: 220 })
+    const { settled } = runToRest([f])
+    expect(settled).toEqual([f])
+    expect(f.x).toBe(450)
+    expect(f.y).toBe(220)
   })
 
-  it('settles within a second or two, not eventually', () => {
+  // The misunderstanding this change exists to fix: a burst used to arc and
+  // drop, so every piece of a smashed page ended up along the bottom edge and
+  // the mess could only ever be made in one band of the window.
+  it('keeps a burst inside the radius of the click that made it', () => {
+    const cut = shatter({
+      impactX: 600,
+      impactY: 300,
+      radius: SMASH_RADIUS,
+      grid: 14,
+      width: WIDTH,
+      height: HEIGHT,
+    })
+    const { settled } = runToRest(cut)
+    expect(settled).toHaveLength(cut.length)
+    for (const f of settled) {
+      const from = Math.hypot(f.x - 600, f.y - 300)
+      expect(from).toBeLessThan(SMASH_RADIUS * 1.6)
+    }
+    // And it is not sitting in a pile where it was cut either: the glass
+    // visibly came apart.
+    const spread =
+      settled.reduce(
+        (sum, f) =>
+          sum + Math.hypot(f.x - f.sx - f.sw / 2, f.y - f.sy - f.sh / 2),
+        0,
+      ) / settled.length
+    expect(spread).toBeGreaterThan(20)
+  })
+
+  // How far one shard goes is set by the force it is thrown with against the
+  // drag that stops it, and that has to stay a drift rather than a flight.
+  it('carries a shard tens of pixels, not the width of the window', () => {
+    const fast = fragment({ x: 600, y: 400, vx: SMASH_FORCE * 1.2 })
+    runToRest([fast])
+    expect(fast.x - 600).toBeGreaterThan(40)
+    expect(fast.x - 600).toBeLessThan(SMASH_RADIUS)
+  })
+
+  it('settles the whole burst in well under a second', () => {
     const thrown = Array.from({ length: 24 }, (_, i) =>
       fragment({
         x: 400 + i * 10,
         y: 300,
-        vx: (i % 5) * 300 - 600,
-        vy: -400 - i * 20,
-        spin: 12,
+        vx: (i % 5) * 120 - 240,
+        vy: -200 - i * 10,
+        spin: 8,
       }),
     )
     const { settled, moving, seconds } = runToRest(thrown)
     expect(moving).toEqual([])
     expect(settled).toHaveLength(thrown.length)
-    expect(seconds).toBeLessThan(4)
+    expect(seconds).toBeLessThan(1.5)
   })
 
-  // Debris thrown hard sideways has to come back, or a click near an edge
-  // quietly deletes the pixels it took off the page.
-  it('keeps a hard sideways throw inside the frame', () => {
-    const left = fragment({ x: 40, vx: -4000 })
-    const right = fragment({ x: WIDTH - 40, vx: 4000 })
-    const { settled } = runToRest([left, right])
-    expect(settled).toHaveLength(2)
-    for (const f of [left, right]) {
+  // Debris thrown at an edge has to come back, or a click near one quietly
+  // deletes the pixels it took off the page. All four edges, now that there
+  // is no floor and a shard can be thrown at any of them.
+  it('keeps a hard throw at any edge inside the frame', () => {
+    const thrown = [
+      fragment({ x: 40, y: 400, vx: -4000 }),
+      fragment({ x: WIDTH - 40, y: 400, vx: 4000 }),
+      fragment({ x: 600, y: 40, vy: -4000 }),
+      fragment({ x: 600, y: HEIGHT - 40, vy: 4000 }),
+    ]
+    const { settled } = runToRest(thrown)
+    expect(settled).toHaveLength(thrown.length)
+    for (const f of thrown) {
       expect(f.x).toBeGreaterThanOrEqual(f.sw / 2)
       expect(f.x).toBeLessThanOrEqual(WIDTH - f.sw / 2)
-      expect(f.y).toBeLessThanOrEqual(FLOOR)
+      expect(f.y).toBeGreaterThanOrEqual(f.sh / 2)
+      expect(f.y).toBeLessThanOrEqual(HEIGHT - f.sh / 2)
     }
   })
 
-  // Glass that hits the ground stops near where it hit it. Without a loss
-  // per contact — rather than only the per-second scrape, which barely
-  // applies between hops — a shard skates the length of the floor and every
-  // piece on screen ends up heaped against one wall, which is neither where
-  // it was thrown nor anywhere a later click would look for it.
-  it('stops a shard near where it lands instead of skating to the wall', () => {
-    // Its own flight is allowed to carry it anywhere; the slide afterwards
-    // is what used to run to the wall, so that is what is measured.
-    for (const step of [1 / 144, 1 / 60, MAX_STEP]) {
-      const f = fragment({ x: 200, y: 300, vx: 1100, vy: -200, spin: 10 })
-      const floor = FLOOR - f.sh / 2
-      let moving = [f]
-      let touchdown: number | null = null
-      let frames = 0
-      while (moving.length > 0 && frames < 2000) {
-        moving = advance(moving, step, WORLD).moving
-        if (touchdown === null && f.y >= floor) touchdown = f.x
-        frames++
-      }
-      const at = `${Math.round(1 / step)}Hz`
-      expect(touchdown, at).not.toBeNull()
-      expect(f.x - touchdown!, `slide at ${at}`).toBeLessThan(200)
-      // And it stopped where it stopped, not against the wall.
-      expect(f.x, at).toBeLessThan(WIDTH - f.sw / 2 - 1)
-    }
+  // A viewport narrower or shorter than a single shard: both opposing edges
+  // apply at once, and the pair must not fight over it forever.
+  it('holds a shard in a picture smaller than it is', () => {
+    const f = fragment({ sw: 24, sh: 24, x: 5, y: 5, vx: -900, vy: -900 })
+    const { settled } = runToRest([f], { ...SMASH_WORLD, width: 10, height: 8 })
+    expect(settled).toEqual([f])
+    expect(f.x).toBe(12)
+    expect(f.y).toBe(12)
   })
 
-  // The same thing seen from the stage's side: one burst has to leave the
-  // floor covered, not swept into the corners.
-  it('leaves a burst spread across the floor, not piled at the edges', () => {
-    const burst = Array.from({ length: 120 }, (_, i) =>
-      fragment({
-        x: 600,
-        y: 400,
-        // A fan, the way a smash throws them.
-        vx: Math.cos((i / 120) * Math.PI * 2) * 900,
-        vy: Math.sin((i / 120) * Math.PI * 2) * 900 - 400,
-        spin: 10,
-      }),
-    )
-    const { settled } = runToRest(burst)
-    expect(settled).toHaveLength(burst.length)
-    const atEdges = settled.filter((f) => f.x < 120 || f.x > WIDTH - 120).length
-    expect(atEdges / settled.length).toBeLessThan(0.5)
-  })
-
-  it('comes to rest at any frame rate', () => {
+  // Where a shard ends up is a property of the world, not of the display it
+  // is being drawn on. Within a pixel, which is all the step-by-step rest
+  // check leaves: the path itself is integrated exactly.
+  it('comes to rest in the same place at any frame rate', () => {
+    const places: Array<Fragment> = []
     for (const step of [1 / 144, 1 / 60, 1 / 30, MAX_STEP]) {
-      const f = fragment({ y: 200, vy: 500, vx: 300 })
+      const f = fragment({ x: 400, y: 300, vx: 300, vy: 200, spin: 9 })
       const { moving, settled } = runToRest([f], WORLD, step)
       expect(moving, `settles at ${Math.round(1 / step)}Hz`).toEqual([])
       expect(settled).toEqual([f])
+      places.push(f)
+    }
+    for (const f of places) {
+      const at = `${Math.round(f.x)},${Math.round(f.y)}`
+      expect(Math.hypot(f.x - places[0].x, f.y - places[0].y), at).toBeLessThan(
+        1,
+      )
     }
   })
 
   it('leaves a settled fragment out of the moving list for good', () => {
-    const f = fragment({ y: FLOOR, vy: 10 })
+    const f = fragment({ vx: 4 })
     const first = advance([f], 1 / 60, WORLD)
     expect(first.settled).toEqual([f])
     expect(first.moving).toEqual([])
@@ -256,17 +264,27 @@ describe('the debris never leaves the picture', () => {
     })
   })
 
-  it('has a world debris can actually arc and land in', () => {
-    expect(SMASH_WORLD.gravity).toBeGreaterThan(0)
+  // A shard that has drifted to a halt but is still turning keeps turning,
+  // rather than having its rotation cut off dead mid-tumble.
+  it('lets a shard finish turning before it calls it settled', () => {
+    const f = fragment({ vx: 0, vy: 0, spin: 9 })
+    const { settled } = advance([f], 1 / 60, WORLD)
+    expect(settled).toEqual([])
+    expect(f.rot).toBeGreaterThan(0)
+    const { moving } = runToRest([f])
+    expect(moving).toEqual([])
+    expect(f.spin).toBe(0)
+  })
+
+  it('has a world debris can drift and stop in', () => {
     expect(SMASH_WORLD.drag).toBeGreaterThan(0)
-    // Brittle, not rubbery: most of the speed into the floor stays there.
+    expect(SMASH_WORLD.restSpeed).toBeGreaterThan(0)
+    expect(SMASH_WORLD.restSpin).toBeGreaterThan(0)
+    // Brittle, not rubbery: most of the speed into an edge stays there.
     expect(SMASH_WORLD.bounce).toBeGreaterThan(0)
     expect(SMASH_WORLD.bounce).toBeLessThan(0.5)
-    expect(SMASH_WORLD.friction).toBeGreaterThan(0)
-    expect(SMASH_WORLD.restSpeed).toBeGreaterThan(0)
-    // Most of the sideways speed stays in the floor as well, or the debris
-    // slides away from where it broke.
-    expect(SMASH_WORLD.grip).toBeGreaterThan(0)
-    expect(SMASH_WORLD.grip).toBeLessThan(0.5)
+    // And the force a click throws with has to die out inside the click's own
+    // radius, or the mess walks away from where it was made.
+    expect((SMASH_FORCE * 1.2) / SMASH_WORLD.drag).toBeLessThan(SMASH_RADIUS)
   })
 })

@@ -193,29 +193,42 @@ describe('shatter', () => {
     }
   })
 
+  // Every one of them, not most: a pane breaks away from whatever hit it, and
+  // the scatter on a cut is small enough that none of it comes back inward.
   it('throws every fragment away from the impact', () => {
-    const fragments = shatter(options())
-    for (const f of fragments) {
-      if (f.x > 600 + 1) expect(f.vx).toBeGreaterThan(0)
-      if (f.x < 600 - 1) expect(f.vx).toBeLessThan(0)
-      if (f.y < 400 - 1) expect(f.vy).toBeLessThan(0)
+    for (const f of shatter(options())) {
+      const dist = Math.hypot(f.x - 600, f.y - 400)
+      if (dist < 1) continue
+      // The speed along the line out of the impact, which is what "away"
+      // means once the direction is allowed to stray from it.
+      const outward = ((f.x - 600) * f.vx + (f.y - 400) * f.vy) / dist
+      expect(outward).toBeGreaterThan(0)
     }
   })
 
-  // The blast is biased upward on top of the radial throw, so the debris arcs
-  // before gravity takes it instead of sliding off the sides. That bias is
-  // also why the fragments below the impact are not asserted to move down.
-  it('kicks the whole burst upward so it arcs rather than dropping', () => {
+  // Outward and nothing else (VEN-1073). The throw used to carry a common
+  // upward kick so the burst arced before gravity took it; with no gravity
+  // left, a bias in any direction would walk the mess off the impact.
+  it('throws the burst evenly in every direction', () => {
     const fragments = shatter(options())
-    const rising = fragments.filter((f) => f.vy < 0)
-    expect(rising.length).toBeGreaterThan(fragments.length / 2)
+    const drift = fragments.reduce(
+      (sum, f) => ({ vx: sum.vx + f.vx, vy: sum.vy + f.vy }),
+      { vx: 0, vy: 0 },
+    )
+    const mean =
+      fragments.reduce((sum, f) => sum + Math.hypot(f.vx, f.vy), 0) /
+      fragments.length
+    // The sum of a symmetric fan is nothing much next to one shard's speed.
+    expect(Math.hypot(drift.vx, drift.vy) / fragments.length).toBeLessThan(
+      mean * 0.2,
+    )
   })
 
   it('gives every fragment some speed and some spin', () => {
     for (const f of shatter(options())) {
       expect(Math.hypot(f.vx, f.vy)).toBeGreaterThan(0)
       expect(f.spin).not.toBe(0)
-      expect(Math.abs(f.spin)).toBeLessThan(40)
+      expect(Math.abs(f.spin)).toBeLessThan(20)
     }
   })
 

@@ -7,9 +7,10 @@
 // capture's device-pixel scale on its way into drawImage, and nothing else in
 // here needs to know the screenshot's real resolution.
 //
-// Nothing in here fades. Debris lands and stays (VEN-1073), and a shard
-// already lying on the page is itself breakable — splitShard below is the
-// second hit, and the one after that.
+// Nothing in here fades, and nothing travels far: debris comes to rest near
+// where it was broken and stays there (VEN-1073), and a shard already lying on
+// the page is itself breakable — splitShard below is the second hit, and the
+// one after that.
 
 export interface Fragment {
   // The piece of the screenshot this fragment shows, in capture CSS pixels.
@@ -49,11 +50,15 @@ export const SMASH_RADIUS = 170
 // Tiles per side. Grit rather than tiles (VEN-1073): at the radius above,
 // each first cut is a shard about 24px across.
 export const SMASH_GRID = 14
-export const SMASH_FORCE = 950
-// How much of the force goes straight up regardless of direction. Below the
-// radial speed of the tiles at the rim, so the burst still reads as outward.
-const LIFT = 0.42
-const MAX_SPIN = 16
+// A shove rather than a blast (VEN-1073). Against the drag in physics.ts this
+// carries a shard somewhere between a few pixels and about a hundred: the
+// glass visibly comes apart and spreads, and then it is lying there, inside
+// the radius of the click that broke it. Nothing is thrown clear of its own
+// mess, which is the whole of the mode — a page gets worked over in place.
+export const SMASH_FORCE = 380
+// Radians per second, at most. Against the same drag a shard turns about two
+// radians over its whole drift: a tumble, not a propeller.
+const MAX_SPIN = 9
 // Cuts per side when a shard that is already debris is hit again.
 export const RESPLIT = 2
 // A shard this small is dust. Hitting it scatters it rather than cutting it
@@ -61,9 +66,29 @@ export const RESPLIT = 2
 // halved forever by someone clicking the same spot.
 export const MIN_SHARD = 5
 
+// How far a piece's direction may stray from straight outward, in radians
+// either side of it.
+//
+// A pane breaks away from whatever hit it, so a cut taken off the page goes
+// very nearly straight out — just enough scatter that the burst is grit and
+// not a diagram. Loose glass does not behave that way: hitting a pile of it
+// squirts pieces everywhere, some of them back under the cursor.
+//
+// Which is also the only thing keeping the mess where it was made. Every
+// throw with an outward bias moves debris outward on average, so a purely
+// radial re-break would sweep each spot clean and pile the page's glass in
+// the margins — gravity's heap along the bottom edge again, by another route.
+// At the arc below a re-break drifts outward at under a third of its speed,
+// so clicking the same place over and over jostles the glass rather than
+// clearing it.
+const CUT_SPRAY = 0.35
+const PILE_SPRAY = 2.2
+
 // The velocity a piece leaves an impact with: outward, harder the nearer it
-// sat to the middle, with a common upward kick on top so the burst arcs
-// instead of sliding off the sides.
+// sat to the middle, and off true by up to `spray`. Outward and nothing else
+// — the burst used to be kicked upward as well so that it arced before
+// gravity took it, and with no gravity left that bias would just drift the
+// whole mess up the page.
 function thrownFrom(
   x: number,
   y: number,
@@ -71,6 +96,7 @@ function thrownFrom(
   impactY: number,
   radius: number,
   force: number,
+  spray: number,
   random: () => number,
 ): { vx: number; vy: number; spin: number } {
   const dx = x - impactX
@@ -82,12 +108,11 @@ function thrownFrom(
   const speed = force * falloff * (0.5 + random() * 0.7)
   // A piece centred exactly on the cursor has no outward direction to take;
   // any direction will do.
-  const angle = dist < 1e-6 ? random() * Math.PI * 2 : Math.atan2(dy, dx)
-  const ux = dist < 1e-6 ? Math.cos(angle) : dx / dist
-  const uy = dist < 1e-6 ? Math.sin(angle) : dy / dist
+  const outward = dist < 1e-6 ? random() * Math.PI * 2 : Math.atan2(dy, dx)
+  const angle = outward + (random() - 0.5) * 2 * spray
   return {
-    vx: ux * speed,
-    vy: uy * speed - force * LIFT,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
     // Never zero: a shard that holds its angle reads as a sliding tile
     // rather than a piece of debris.
     spin: (random() - 0.5) * 2 * MAX_SPIN || MAX_SPIN,
@@ -142,7 +167,7 @@ export function shatter({
         sh,
         x,
         y,
-        ...thrownFrom(x, y, impactX, impactY, radius, force, random),
+        ...thrownFrom(x, y, impactX, impactY, radius, force, CUT_SPRAY, random),
         rot: 0,
       })
     }
@@ -162,8 +187,10 @@ export interface SplitOptions {
 // Breaking a shard that is already debris. The pieces carry the pixels their
 // parent was showing and start under them — the parent has been spinning
 // since it was cut, so its own rotation is what places them — which is what
-// makes a second hit read as the glass on the floor coming apart rather than
-// as new debris appearing over it.
+// makes a second hit read as the glass already lying there coming apart
+// rather than as new debris appearing over it.
+//
+// Thrown with far more scatter than a cut off the page; see PILE_SPRAY.
 export function splitShard(
   shard: Fragment,
   {
@@ -197,7 +224,16 @@ export function splitShard(
         sh,
         x,
         y,
-        ...thrownFrom(x, y, impactX, impactY, radius, force, random),
+        ...thrownFrom(
+          x,
+          y,
+          impactX,
+          impactY,
+          radius,
+          force,
+          PILE_SPRAY,
+          random,
+        ),
         rot: shard.rot,
       })
     }

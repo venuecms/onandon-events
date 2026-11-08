@@ -97,7 +97,12 @@ export class SmashStage {
   // left of the page under it is cut away, and all of it is thrown.
   //
   // Returns whether the click found anything at all — false for a click off
-  // the screenshot, or into a hole with no glass left lying in it.
+  // the screenshot, or into a hole with no glass left lying in it. Nothing in
+  // the app reads it: the component throws the answer away, since a click
+  // that hit nothing should look like nothing happening. It is the stage's
+  // only account of what a click decided, though, and the tests below it have
+  // no other way to tell a no-op apart from a hit that happened to leave the
+  // layers looking the same (see stage.dom.test.ts).
   smash(clientX: number, clientY: number): boolean {
     const { shot, mask } = this
     if (this.closed || !shot || !mask) return false

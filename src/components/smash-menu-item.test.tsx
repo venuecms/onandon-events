@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { SmashMenuItem } from './smash-menu-item'
+import { SMASH_MARKER } from '#/lib/smash/capture'
 import { isSmashing, stopSmashing } from '#/lib/smash/store'
 import type { Root } from 'react-dom/client'
 
@@ -97,6 +98,18 @@ describe('where it is mounted', () => {
   it('is given a way to close the menu behind the overlay', () => {
     expect(header).toMatch(/<Popover open=\{\w+\} onOpenChange=\{\w+\}>/)
     expect(header).toMatch(/<SmashMenuItem onPicked=/)
+  })
+
+  // The row shuts the menu and enters the mode in one click, and Radix keeps
+  // a closing popover mounted for its fade — so the screenshot is taken with
+  // a half-faded account menu still on screen. captureFilter drops any
+  // data-smash subtree, which is how it stays out of the glass (VEN-1073).
+  it('is marked so the closing menu stays out of the screenshot', () => {
+    const popover = header.slice(
+      header.indexOf('<PopoverContent'),
+      header.indexOf('</PopoverContent>'),
+    )
+    expect(popover).toContain(`${SMASH_MARKER}="menu"`)
   })
 })
 

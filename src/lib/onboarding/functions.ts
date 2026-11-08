@@ -3,7 +3,11 @@ import { cache } from '#/lib/cache'
 import { getAuthKv } from '#/lib/auth/oauth'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import { followVenues, listFollowedDids } from '#/lib/curation/curation'
-import { DEFAULT_CITIES, defaultCityOptions } from '#/lib/events/cities'
+import {
+  DEFAULT_CITIES,
+  cityOptionsForQuery,
+  defaultCityOptions,
+} from '#/lib/events/cities'
 import { collectFacetOptions } from '#/lib/events/filter'
 import { ensureFresh } from '#/lib/events/jetstream'
 import {
@@ -36,10 +40,12 @@ import type { SavedRegion } from './first-run'
 import type { DiscoveryPrefs } from './prefs'
 import type { FollowSuggestionsPayload } from './suggestions'
 
-// Enough options to make the picker feel like a choice, few enough that
-// onboarding stays one screen. Cities have no limit of their own: they are
-// the curated list (see DEFAULT_CITIES), which is already that size.
+// Enough options to make the pickers feel like a choice, few enough that
+// onboarding stays one screen. The city bound covers both halves of that
+// step's list: the curated cities and, under them, whatever of the index's
+// own localities still fits.
 const INTEREST_OPTION_LIMIT = 12
+const CITY_OPTION_LIMIT = 15
 // The browse slice packs and pickers are computed from — the same bound the
 // facet endpoint uses (FACET_SCAN_CAP). The order index is feed-ordered, so
 // this is the current window of the network, which is also what the packs
@@ -54,7 +60,10 @@ type OnboardingStoreFields = {
   // Curated packs resolved against the live index; packs that resolved to
   // no venues are dropped rather than shown empty.
   packs: ResolvedStarterPack[]
-  // Top tags / cities across the index, for the interests and region steps.
+  // The interests and region steps' options: top tags across the index, and
+  // the curated cities ahead of the index's own (see DEFAULT_CITIES). Cities
+  // keep their entry in the store half because that second part still comes
+  // off the scan — the curated part alone would not need a round trip.
   interestOptions: FacetOption[]
   cityOptions: FacetOption[]
   degraded: boolean
@@ -133,12 +142,18 @@ async function storeFields(): Promise<OnboardingStoreFields> {
       '',
       INTEREST_OPTION_LIMIT,
     ),
-    // The same curated list the header's picker opens on (VEN-1061): the
-    // store's own localities put step 1's buttons at the mercy of whoever
-    // publishes most — all-US in practice — and left them empty altogether
-    // on a cold index, which is the one index a first run is most likely to
-    // meet.
-    cityOptions: defaultCityOptions(DEFAULT_CITIES.length),
+    // Led by the curated list, like the header's picker (VEN-1061): on the
+    // store's localities alone, step 1's buttons were at the mercy of
+    // whoever publishes most — all-US in practice — and empty altogether on
+    // a cold index, which is the one index a first run is most likely to
+    // meet. The index's own cities stay offered underneath, because this
+    // step has no search box: for a viewer outside the curated list they are
+    // the only answer besides a geolocation grant.
+    cityOptions: cityOptionsForQuery(
+      collectFacetOptions(events, 'city', '', CITY_OPTION_LIMIT),
+      '',
+      CITY_OPTION_LIMIT,
+    ),
     degraded,
   }
 }

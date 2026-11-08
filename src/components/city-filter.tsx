@@ -148,8 +148,8 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
       }),
     // Only a typed query needs the server: the unqueried list is
     // DEFAULT_CITIES, a constant this bundle already holds (VEN-1061), so
-    // asking for it would buy a round-trip on every open and an empty picker
-    // reading "Couldn't load cities" whenever that request failed.
+    // asking for it would buy a round-trip on every open and a picker with
+    // no cities in it at all whenever that request failed.
     enabled: open && q !== '',
     placeholderData: keepPreviousData,
     staleTime: PUBLIC_READ_STALE_TIME,
@@ -242,11 +242,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
             />
             <CommandList className={cn(pending && 'opacity-60')}>
               <CommandEmpty>
-                {isError
-                  ? 'Couldn’t load cities — try again.'
-                  : pending
-                    ? 'Searching…'
-                    : 'No matches.'}
+                {pending ? 'Searching…' : 'No matches.'}
               </CommandEmpty>
               {/* Only over the whole list: under a typed search it would hold the
                 default Enter highlight above the city being looked for. On the
@@ -289,6 +285,19 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 </CommandItem>
               ))}
             </CommandList>
+            {/* Outside CommandEmpty, which only paints when the list is: the
+                curated cities answer a typed query on their own now, so a
+                dead facet request would otherwise leave a short list looking
+                like the whole answer. The cities still listed are real, so
+                this reports the search that failed rather than the list. */}
+            {isError ? (
+              <p
+                className="border-t px-3 py-2 text-sm text-muted-foreground"
+                role="status"
+              >
+                Couldn’t search cities — try again.
+              </p>
+            ) : null}
             {geoError ? (
               <p
                 className="border-t px-3 py-2 text-sm text-destructive"

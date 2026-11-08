@@ -79,8 +79,8 @@ export const MIN_SHARD = 5
 // of a bias is the point of that number rather than the width of the arc: any
 // outward lean, however slight, moves a shard outward every single time it is
 // hit, and that accumulates. At an arc of 2.2 the same spot marched from 854
-// shards in reach to none in twenty-odd hits, after which clicking there made
-// no sound and changed no pixel. Unbiased, the glass wanders instead.
+// shards in reach to none in twenty-odd hits, after which clicking there
+// changed no pixel at all. Unbiased, the glass wanders instead.
 //
 // Wandering thins a hammered spot too, only slowly, and it is worth being
 // exact about why. A click re-breaks what is within SMASH_RADIUS of it while

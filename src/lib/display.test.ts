@@ -863,6 +863,15 @@ describe('formatTimeAgo', () => {
     expect(formatTimeAgo('2024-11-01T12:00:00.000Z', now)).toBe('2 years ago')
   })
 
+  it('never prints a count that should have rolled into the next unit', () => {
+    // 362 days at 30-day months is "12 months ago" — a label no reading of
+    // the ladder should produce. A month is a twelfth of the year instead.
+    expect(formatTimeAgo('2025-11-11T12:00:00.000Z', now)).toBe(
+      '11 months ago',
+    )
+    expect(formatTimeAgo('2025-11-07T12:00:00.000Z', now)).toBe('1 year ago')
+  })
+
   it('calls a post from the future "just now" rather than counting back', () => {
     // Clock skew between the poster's device and this server is small and
     // common; a negative count would wear it on the card.

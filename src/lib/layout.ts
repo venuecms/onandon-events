@@ -61,6 +61,17 @@ export const EVENT_CARD_SURFACE =
 export const MAP_FRAME =
   'relative h-[clamp(22rem,calc(100vh-24rem),44rem)] overflow-hidden rounded-lg ring-1 ring-border'
 
+// The venue page's two tracks (VEN-1075): the event feed, then the News
+// rail holding the venue account's own Bluesky posts. Also the first stage
+// of LANDING_COLUMNS below, which extends it with the xl discovery-rail
+// steps — one string builds the other, so the 340px rail track and the
+// gap-10/lg:gap-6 rhythm are one decision, not two literals that drift.
+// Below lg the rail stacks *under* the feed instead of collapsing — unlike
+// Activity it has no tab of its own, so a hidden rail would be unreachable
+// on a phone.
+export const VENUE_COLUMNS =
+  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6'
+
 // For You per App View v0: the personal feed, the Activity Feed column, and
 // — from xl — the discovery rail holding Follow Suggestions and the
 // Genres, Artforms & Topics chips (VEN-1032; the Riso-Style frames are
@@ -77,8 +88,7 @@ export const MAP_FRAME =
 // The rail is the frames' 360px where the page has room for it, and 320px at xl,
 // which is the least that fits a 48px avatar, a name and a Follow button inside
 // the panel's 24px insets. The Activity track stays at 300px to pay for it.
-export const LANDING_COLUMNS =
-  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,1fr)_300px_320px] 2xl:grid-cols-[minmax(0,1fr)_300px_360px]'
+export const LANDING_COLUMNS = `${VENUE_COLUMNS} xl:grid-cols-[minmax(0,1fr)_300px_320px] 2xl:grid-cols-[minmax(0,1fr)_300px_360px]`
 
 // The heading every landing column opens with: "Today", "Activity Feed", "Follow
 // Suggestions". One value so the three sit on one line. That also takes each
@@ -110,15 +120,6 @@ export const DISCOVERY_RAIL_MEDIA = '(min-width: 80rem)'
 // cannot drift from it (src/lib/layout.test.ts holds EVENT_GRID's own
 // ladder; the landing one is checked against this constant).
 export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
-
-// The venue page's two tracks (VEN-1075): the event feed, then the News
-// rail holding the venue account's own Bluesky posts. One stage rather than
-// LANDING_COLUMNS' ladder because this page only ever has the one rail; it
-// comes in at lg on the landing Activity track's 340px. Below lg the rail
-// stacks *under* the feed instead of collapsing — unlike Activity it has no
-// tab of its own, so a hidden rail would be unreachable on a phone.
-export const VENUE_COLUMNS =
-  'flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6'
 
 // The event grid inside the venue feed track. EVENT_GRID's three-across
 // assumes the full row; beside the 340px rail the third column waits for xl

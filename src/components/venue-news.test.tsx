@@ -9,7 +9,6 @@ const NOW = new Date('2026-11-08T12:00:00.000Z')
 function post(n: number, createdAt: string): VenuePost {
   return {
     uri: `at://${DID}/app.bsky.feed.post/rkey${n}`,
-    rkey: `rkey${n}`,
     text: `post text ${n}`,
     createdAt,
   }
@@ -20,7 +19,6 @@ function render(
 ): string {
   return renderToStaticMarkup(
     <VenueNewsPanel
-      did={DID}
       name="Larry’s Corner"
       avatar="https://cdn.test/avatar.jpg"
       posts={[]}
@@ -45,6 +43,7 @@ describe('VenueNewsPanel', () => {
     expect(html).toContain('2 days ago')
     expect(html).toContain('post text 1')
     expect(html).toContain('post text 2')
+    // The permalink is cut from the at-uri, so the two cannot disagree.
     expect(html).toContain(
       `https://bsky.app/profile/${encodeURIComponent(DID)}/post/rkey1`,
     )
@@ -55,16 +54,16 @@ describe('VenueNewsPanel', () => {
     expect(html.match(/<li\b/g)).toHaveLength(2)
   })
 
-  it('carries the venue avatar on each card and survives having none', () => {
-    const withAvatar = render({ posts: [post(1, '2026-11-08T11:00:00.000Z')] })
-    expect(withAvatar).toContain('https://cdn.test/avatar.jpg')
-
-    const without = render({
+  it('always has an avatar disc: the account initial stands in for a missing image', () => {
+    // Radix's AvatarImage renders only once the image loads, so the static
+    // markup shows the fallback — which is exactly the degraded path a
+    // broken CDN blob takes at runtime.
+    const html = render({
       avatar: undefined,
       posts: [post(1, '2026-11-08T11:00:00.000Z')],
     })
-    expect(without).not.toContain('<img')
-    expect(without).toContain('post text 1')
+    expect(html).toContain('>L<')
+    expect(html).toContain('post text 1')
   })
 
   it('tells a failed read apart from an account that posted nothing', () => {

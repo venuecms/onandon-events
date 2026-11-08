@@ -157,13 +157,18 @@ describe('the event grid', () => {
     expect(ladder.at(-1)?.cols).toBe(WIDEST_ROW)
   })
 
-  it('the venue feed grid holds the same cap, three beside the News rail', () => {
+  it('the venue feed grid waits for xl before going three across', () => {
     // VENUE_FEED_GRID is EVENT_GRID's answer for the venue page's narrowed
     // track (VEN-1075): the same three-across ceiling, reached at xl rather
-    // than lg because 340px of the row belongs to the rail.
-    const ladder = columnLadder(VENUE_FEED_GRID)
-    expect(Math.max(...ladder.map((step) => step.cols))).toBe(WIDEST_ROW)
-    expect(ladder.at(-1)?.cols).toBe(WIDEST_ROW)
+    // than lg because 340px of the row belongs to the News rail — at lg the
+    // track is ~612px, three cards at ~190px, narrower than the four-across
+    // VEN-1018 rejected. The exact ladder, not just the cap: EVENT_GRID
+    // satisfies a cap-only check, so a cap-only check can't see the one
+    // decision this constant encodes.
+    expect(columnLadder(VENUE_FEED_GRID)).toEqual([
+      { from: 640, cols: 2 },
+      { from: 1280, cols: WIDEST_ROW },
+    ])
   })
 
   it('reads a ladder in any order, and refuses one it cannot place', () => {

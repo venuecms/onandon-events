@@ -65,23 +65,25 @@ export function formatDateTitle(
 // ago", the App View v0 frame's label (which sets it in uppercase via CSS,
 // so this returns lowercase words). Relative rather than a dateline because
 // a social feed's timestamps are about recency, not calendars, and relative
-// labels need no viewer time zone. Coarse floors, no "in 3 mins": a clock
-// skewed the other way would otherwise print a post from the future, and
-// "just now" is the honest label for both ends of a small skew.
+// labels need no viewer time zone.
+//
+// A month is a twelfth of the year rather than 30 days, or the band just
+// under a year prints the unit that should have rolled over — 364 days at
+// 30-day months is "12 months ago".
+const DAY_AGO_MS = 86_400_000
 const TIME_AGO_STEPS: Array<{ ms: number; unit: string }> = [
   { ms: 60_000, unit: 'min' },
   { ms: 3_600_000, unit: 'hour' },
-  { ms: 86_400_000, unit: 'day' },
-  { ms: 7 * 86_400_000, unit: 'week' },
-  { ms: 30 * 86_400_000, unit: 'month' },
-  { ms: 365 * 86_400_000, unit: 'year' },
+  { ms: DAY_AGO_MS, unit: 'day' },
+  { ms: 7 * DAY_AGO_MS, unit: 'week' },
+  { ms: (365 / 12) * DAY_AGO_MS, unit: 'month' },
+  { ms: 365 * DAY_AGO_MS, unit: 'year' },
 ]
 
 export function formatTimeAgo(iso: string, now: Date): string | null {
-  const then = Date.parse(iso)
-  if (Number.isNaN(then)) return null
-  const diff = now.getTime() - then
-  if (diff < TIME_AGO_STEPS[0].ms) return 'just now'
+  const then = parseDate(iso)
+  if (!then) return null
+  const diff = now.getTime() - then.getTime()
   for (let i = TIME_AGO_STEPS.length - 1; i >= 0; i -= 1) {
     const step = TIME_AGO_STEPS[i]
     if (diff >= step.ms) {
@@ -89,6 +91,9 @@ export function formatTimeAgo(iso: string, now: Date): string | null {
       return `${n} ${step.unit}${n === 1 ? '' : 's'} ago`
     }
   }
+  // Under a minute — and under zero: a poster's clock skewed ahead of this
+  // server would otherwise print a post from the future, and "just now" is
+  // the honest label for both ends of a small skew.
   return 'just now'
 }
 

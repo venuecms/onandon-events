@@ -197,7 +197,6 @@ export const fetchVenueNews = createServerFn({ method: 'GET' })
     const posts = await cache({
       type: 'venueNews',
       params: [data.did],
-      remote: true,
       // An empty feed is not worth a cache window: like the events page's
       // "empty", no posts is a claim about one DID a first post should not
       // have to out-wait. A failed read (null) never reaches this — the
@@ -207,11 +206,13 @@ export const fetchVenueNews = createServerFn({ method: 'GET' })
       fetch: () => fetchVenuePosts(data.did),
     })
     // Degraded, not "no posts": the rail offers a retry on a feed it could
-    // not read and an empty state on an account that posted nothing. Only a
-    // real answer reaches the edge — caching the failure would pin the whole
-    // window on one bad fetch.
+    // not read and an empty state on an account that posted nothing.
     if (posts === null) return { posts: [], degraded: true }
-    cachePublicly()
+    // Gated on the same predicate as `keep`, like every sibling above: an
+    // edge window around the empty answer would pin "No posts yet." for
+    // longer than the server window the keep refuses, right across a
+    // venue's first post.
+    if (posts.length > 0) cachePublicly()
     return { posts, degraded: false }
   })
 

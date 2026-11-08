@@ -152,6 +152,11 @@ describe('page skeletons', () => {
     // column — would re-flow the whole feed sideways when the page lands.
     const html = renderToStaticMarkup(<VenueSkeleton />)
     expect(html).toContain(VENUE_COLUMNS)
+    // Not the landing frame, which VENUE_COLUMNS is a literal prefix of —
+    // a `toContain` alone would stay green on a skeleton that grew the
+    // landing page's xl third track, a column the venue page has no
+    // content for.
+    expect(html).not.toContain(LANDING_COLUMNS)
     expect(html).toContain(VENUE_FEED_GRID)
     expect(html).not.toContain(EVENT_GRID)
   })

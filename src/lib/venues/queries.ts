@@ -88,5 +88,9 @@ export function venueNewsQuery(did: string) {
     staleTime: (query) =>
       query.state.data?.degraded ? 0 : PUBLIC_READ_STALE_TIME,
     refetchOnWindowFocus: false,
+    // And not on reconnect, which would reopen the same hole the focus line
+    // closes: flaky wifi parked on a degraded rail re-paying the 4s appview
+    // read on every reconnect event.
+    refetchOnReconnect: false,
   })
 }

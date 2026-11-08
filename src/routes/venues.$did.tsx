@@ -21,6 +21,7 @@ import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { fetchVenueViewer } from '#/lib/venues/functions'
 import {
   venueEventsInfiniteQuery,
+  venueNewsQuery,
   venueProfileQuery,
 } from '#/lib/venues/queries'
 import { venueTitle } from '#/lib/venues/profile'
@@ -39,6 +40,11 @@ export const Route = createFileRoute('/venues/$did')({
     // fn validator's throw as a crash page.
     if (!isDid(params.did)) throw notFound()
     const ref = { did: params.did }
+    // The News rail's read, primed but never awaited (the activity.tsx
+    // pattern): a dropped-promise prefetch warms the hover preload and the
+    // SSR pass for free, while awaiting it would put a 4s-worst-case
+    // appview fetch between the click and the page.
+    void context.queryClient.prefetchQuery(venueNewsQuery(params.did))
     // The public halves go through the shared query cache, so the router's
     // preload-on-intent and the navigation that follows it are one fetch (see
     // venueProfileQuery). The viewer's own state deliberately does not: it is
@@ -199,7 +205,7 @@ function VenuePage() {
       {/* The Location Page frame's two tracks (VEN-1075): the event feed,
           then the News rail of the venue account's own posts. */}
       <div className={VENUE_COLUMNS}>
-        <div className="flex min-w-0 flex-col gap-8">
+        <div className="min-w-0">
           {/* `!hasNextPage` as well as the count: a page whose payloads all
               vanished hydrates to zero events with more pages still to walk,
               and "no events from this venue" is the wrong thing to say while
@@ -226,24 +232,32 @@ function VenuePage() {
               )}
             />
           )}
-
-          {/* No `events.length > 0` guard on `failed`: InfinitePager already
-              requires a next page before offering Retry, and a window whose
-              payloads all vanished renders zero events with pages still to
-              walk — exactly where a failure must leave a way forward rather
-              than an empty screen. */}
-          <InfinitePager
-            hasNextPage={hasNextPage}
-            isFetchingNextPage={isFetchingNextPage}
-            failed={Boolean(error)}
-            fetchNextPage={fetchNextPage}
-          />
         </div>
 
         <aside className="min-w-0">
           <VenueNews did={did} name={title} avatar={profile?.avatar} />
         </aside>
       </div>
+
+      {/* Below the two tracks rather than inside the feed's: stacked under
+          lg the rail follows the feed, and a pager between them would keep
+          appending pages under the reader's thumb — a rail the layout
+          stacks "so it stays reachable on a phone" that sits past an
+          infinite scroll is never reached. The sentinel's 600px rootMargin
+          still fires well before the grid's bottom edge on desktop, where
+          the feed track is almost always the taller one.
+
+          No `events.length > 0` guard on `failed`: InfinitePager already
+          requires a next page before offering Retry, and a window whose
+          payloads all vanished renders zero events with pages still to
+          walk — exactly where a failure must leave a way forward rather
+          than an empty screen. */}
+      <InfinitePager
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        failed={Boolean(error)}
+        fetchNextPage={fetchNextPage}
+      />
     </div>
   )
 }

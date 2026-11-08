@@ -1,4 +1,6 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { formatTimeAgo } from '#/lib/display'
 import { COLUMN_TITLE } from '#/lib/layout'
 import { bskyPostUrl } from '#/lib/posts/types'
@@ -6,11 +8,10 @@ import { venueNewsQuery } from '#/lib/venues/queries'
 import type { VenuePost } from '#/lib/posts/types'
 
 // The venue page's News rail (VEN-1075): the venue account's own Bluesky
-// posts, newest first, per the App View v0 Location Page frame. Fetches for
-// itself after mount rather than riding the route loader — this is the one
-// loader that still awaits (it decides whether the page is a venue at all),
-// and an appview read with a 4s worst case must not stand between the click
-// and the page.
+// posts, newest first, per the App View v0 Location Page frame. The route's
+// loader primes this query without awaiting it (see venues.$did.tsx) — this
+// is the one loader that still awaits its other reads, and an appview fetch
+// with a 4s worst case must not stand between the click and the page.
 //
 // Nothing on a card is interactive but the permalink. The frame draws a
 // like/repost action row under each post, but that row went out of the
@@ -26,14 +27,16 @@ export function VenueNews({
   name: string
   avatar?: string
 }) {
-  const { data, isPending } = useQuery(venueNewsQuery(did))
+  const { data, isPending, isError } = useQuery(venueNewsQuery(did))
   return (
     <VenueNewsPanel
-      did={did}
       name={name}
       avatar={avatar}
       posts={data?.posts ?? []}
-      degraded={data?.degraded ?? false}
+      // A failed RPC — offline viewer, mid-rollout deploy — must read as
+      // degraded too: with `data` undefined the empty state would otherwise
+      // assert the venue's silence off a read that never happened.
+      degraded={data?.degraded ?? isError}
       pending={isPending}
     />
   )
@@ -42,15 +45,13 @@ export function VenueNews({
 // The render half, split from the fetch so it can be exercised without a
 // query client (the same seam ActivityFeed offers its columns).
 export function VenueNewsPanel({
-  did,
   name,
   avatar,
   posts,
   degraded,
   pending,
-  now = new Date(),
+  now,
 }: {
-  did: string
   name: string
   avatar?: string
   posts: VenuePost[]
@@ -60,6 +61,10 @@ export function VenueNewsPanel({
   // output does not depend on when it runs.
   now?: Date
 }) {
+  // One stable clock per mount rather than a fresh Date per render, so the
+  // labels cannot drift mid-session and a memoized card would actually stay
+  // memoized.
+  const mounted = useMemo(() => now ?? new Date(), [now])
   return (
     <section aria-label="News" className="flex flex-col gap-4">
       <h2 className={COLUMN_TITLE}>News</h2>
@@ -86,10 +91,9 @@ export function VenueNewsPanel({
             <VenueNewsItem
               key={post.uri}
               post={post}
-              did={did}
               name={name}
               avatar={avatar}
-              now={now}
+              now={mounted}
             />
           ))}
         </ol>
@@ -100,17 +104,17 @@ export function VenueNewsPanel({
 
 function VenueNewsItem({
   post,
-  did,
   name,
   avatar,
   now,
 }: {
   post: VenuePost
-  did: string
   name: string
   avatar?: string
   now: Date
 }) {
+  const href = bskyPostUrl(post.uri)
+  const ago = formatTimeAgo(post.createdAt, now)
   return (
     <li className="relative isolate flex flex-col gap-3 rounded-[2px] bg-foreground/5 p-4">
       {/* The activity cards' panel veil, at the same weight — see the note
@@ -120,33 +124,39 @@ function VenueNewsItem({
         className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-18"
       />
       <div className="flex items-center gap-3">
-        {avatar ? (
-          <img
+        {/* The app's one avatar shape (see FacePile): a broken CDN blob
+            degrades to the account initial rather than a blank box. */}
+        <Avatar className="size-8 shrink-0 border border-surface">
+          <AvatarImage
             src={avatar}
             alt=""
-            width={32}
-            height={32}
-            decoding="async"
-            className="size-8 shrink-0 rounded-full border border-surface object-cover"
+            loading="lazy"
+            className="object-cover"
           />
-        ) : null}
+          <AvatarFallback aria-hidden className="text-sm font-bold">
+            {name.slice(0, 1).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
         <p className="min-w-0 flex-1 font-display text-base leading-[normal] font-bold wrap-anywhere">
           {name}
         </p>
         {/* The timestamp is the card's one anchor, stretched over the whole
-            card the way the event card stretches its title link — the text
-            around it stays selectable siblings. parseAuthorFeed already
-            refused any createdAt this cannot read, so the label never comes
-            back null here. */}
-        <a
-          href={bskyPostUrl(did, post.rkey)}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0 text-xs tracking-[0.08em] uppercase text-muted-foreground after:absolute after:inset-0 after:content-['']"
-        >
-          {formatTimeAgo(post.createdAt, now)}
-          <span className="sr-only"> — view post on Bluesky</span>
-        </a>
+            card the way the event card stretches its title link. */}
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 text-xs tracking-[0.08em] uppercase text-muted-foreground after:absolute after:inset-0 after:content-['']"
+          >
+            {ago ?? 'view post'}
+            <span className="sr-only"> — view post on Bluesky</span>
+          </a>
+        ) : (
+          <span className="shrink-0 text-xs tracking-[0.08em] uppercase text-muted-foreground">
+            {ago}
+          </span>
+        )}
       </div>
       {/* The venue's own words, so a pasted URL is one unbreakable token
           (see the activity card's quote line). */}

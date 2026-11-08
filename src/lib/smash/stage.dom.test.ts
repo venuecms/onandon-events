@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// What a click does to the three layers. jsdom has neither a 2d context nor
+// What a click does to the four layers. jsdom has neither a 2d context nor
 // layout, so both are stood in for: the contexts record the calls made on
 // them — which is how a test counts the shards drawn in a frame and measures
 // how big they were — and the screenshot is a fake of a known size.
@@ -71,7 +71,7 @@ vi.mock('./capture', () => ({
   ) => ({ x: clientX, y: clientY }),
 }))
 
-const { SmashStage } = await import('./stage')
+const { SmashStage, MAX_FLYING } = await import('./stage')
 
 class FakeBand {
   crashes = 0
@@ -130,10 +130,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-// open() asks for three contexts, in this order.
+// open() asks for four contexts, in this order.
 const VISIBLE = 0
 const PAGE = 1
-const DEBRIS = 2
+const RETIRED = 2
+const DEBRIS = 3
 
 async function open() {
   const band = new FakeBand()
@@ -147,6 +148,7 @@ async function open() {
     band,
     visible: contexts[VISIBLE],
     page: contexts[PAGE],
+    retired: contexts[RETIRED],
     debris: contexts[DEBRIS],
   }
 }
@@ -187,9 +189,23 @@ describe('SmashStage', () => {
     stage.smash(600, 400)
     frame()
     const sources = visible.drawn.map((d) => d.source)
-    // The two layers first, in order, then every shard in the air on top.
-    expect(sources.slice(0, 2)).not.toContain(shot.canvas)
-    expect(new Set(sources.slice(2))).toEqual(new Set([shot.canvas]))
+    // The three layers first, in order, then every shard in the air on top.
+    expect(sources.slice(0, 3)).not.toContain(shot.canvas)
+    expect(new Set(sources.slice(3))).toEqual(new Set([shot.canvas]))
+  })
+
+  // Retired debris is baked into a layer of its own precisely because the
+  // page layer gets erased: a hole punched next to old debris would have
+  // taken that debris with it, and debris is never allowed to disappear.
+  it('punches its holes in the page layer and nowhere else', async () => {
+    const { stage, page, retired, debris } = await open()
+    stage.smash(600, 400)
+    runUntilStill()
+    // save/restore are no-ops here, so the last mode set is still readable.
+    expect(page.globalCompositeOperation).toBe('destination-out')
+    expect(retired.globalCompositeOperation).toBe('source-over')
+    expect(debris.globalCompositeOperation).toBe('source-over')
+    expect(retired.cleared).toEqual([])
   })
 
   // The other half of the issue: the shards do not fade out, they land and
@@ -270,6 +286,55 @@ describe('SmashStage', () => {
       // The layer was painted as they landed, so the only way to take them
       // off it is to clear the area and paint back what is staying.
       expect(debris.cleared.length).toBeGreaterThan(0)
+    })
+
+    // Only so much may be in the air at once. The excess used to be sliced
+    // off the front of the flying list — which is exactly where the pieces
+    // just lifted off the debris layer sit, so a bite of the floor vanished
+    // with them. Now the excess is landed where it is, and stays breakable.
+    //
+    // A desktop screenful, because that is where the cap is actually met: the
+    // floor of a page this size holds enough glass that one click into the
+    // deep end of it throws more than the air will hold.
+    it('caps what it holds in the air without dropping the excess', async () => {
+      const wide = 2560
+      const tall = 1440
+      const canvas = document.createElement('canvas')
+      canvas.width = wide * SCALE
+      canvas.height = tall * SCALE
+      shot = { canvas, width: wide, height: tall, scale: SCALE }
+      const { stage, visible, debris } = await open()
+
+      // Break the whole page, column by column, so the glass collects along
+      // the bottom. One spot hammered over and over only thins out — a hit
+      // scatters the pieces it makes — so the pile is built by the rest of
+      // the page landing on it, not by digging in one place.
+      for (let x = 120; x < wide; x += 240) {
+        for (let y = 120; y < tall; y += 240) {
+          stage.smash(x, y)
+          runUntilStill()
+        }
+      }
+
+      visible.forget()
+      debris.forget()
+      // Into the far end, where the last column's debris is still tracked.
+      stage.smash(wide - 60, tall - 60)
+      // Before any frame runs: whatever overflowed is on the floor already.
+      const landedDuringClick = debris.shards().length
+      frame()
+      const air = visible.shards().length
+      // The cap holds, and it really was reached — a frame or two of landings
+      // is all that separates this from the cap itself.
+      expect(air).toBeLessThanOrEqual(MAX_FLYING)
+      expect(air).toBeGreaterThan(MAX_FLYING - 100)
+      // Everything over the cap went onto the debris layer during the click,
+      // which is the part that used to be dropped on the floor of the
+      // interpreter instead of the picture. There is far more of it than the
+      // cap itself.
+      expect(landedDuringClick).toBeGreaterThan(MAX_FLYING)
+      // And all of it still comes to rest.
+      runUntilStill()
     })
 
     it('lands the smaller pieces too, so they can be broken again', async () => {

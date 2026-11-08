@@ -15,7 +15,6 @@ function fragment(over: Partial<Fragment> = {}): Fragment {
     vy: 0,
     rot: 0,
     spin: 0,
-    resting: false,
     ...over,
   }
 }
@@ -30,6 +29,7 @@ const INERTIAL: World = {
   gravity: 0,
   drag: 0,
   bounce: 0,
+  grip: 1,
   friction: 0,
   restSpeed: 0,
   ...BOUNDS,
@@ -138,7 +138,6 @@ describe('the debris never leaves the picture', () => {
     expect(moving).toEqual([])
     // Resting on the floor, not halfway through it.
     expect(f.y).toBeCloseTo(FLOOR - f.sh / 2, 6)
-    expect(f.resting).toBe(true)
     expect(f.vx).toBe(0)
     expect(f.vy).toBe(0)
     expect(f.spin).toBe(0)
@@ -155,7 +154,8 @@ describe('the debris never leaves the picture', () => {
       if (f.y < floor - 1 && f.vy < 0) bounced = true
     }
     expect(bounced).toBe(true)
-    expect(f.resting).toBe(true)
+    // And it is out of the simulation by the end, not still bouncing.
+    expect(moving).toEqual([])
   })
 
   it('settles within a second or two, not eventually', () => {
@@ -188,6 +188,54 @@ describe('the debris never leaves the picture', () => {
     }
   })
 
+  // Glass that hits the ground stops near where it hit it. Without a loss
+  // per contact — rather than only the per-second scrape, which barely
+  // applies between hops — a shard skates the length of the floor and every
+  // piece on screen ends up heaped against one wall, which is neither where
+  // it was thrown nor anywhere a later click would look for it.
+  it('stops a shard near where it lands instead of skating to the wall', () => {
+    // Its own flight is allowed to carry it anywhere; the slide afterwards
+    // is what used to run to the wall, so that is what is measured.
+    for (const step of [1 / 144, 1 / 60, MAX_STEP]) {
+      const f = fragment({ x: 200, y: 300, vx: 1100, vy: -200, spin: 10 })
+      const floor = FLOOR - f.sh / 2
+      let moving = [f]
+      let touchdown: number | null = null
+      let frames = 0
+      while (moving.length > 0 && frames < 2000) {
+        moving = advance(moving, step, WORLD).moving
+        if (touchdown === null && f.y >= floor) touchdown = f.x
+        frames++
+      }
+      const at = `${Math.round(1 / step)}Hz`
+      expect(touchdown, at).not.toBeNull()
+      expect(f.x - touchdown!, `slide at ${at}`).toBeLessThan(200)
+      // And it stopped where it stopped, not against the wall.
+      expect(f.x, at).toBeLessThan(WIDTH - f.sw / 2 - 1)
+    }
+  })
+
+  // The same thing seen from the stage's side: one burst has to leave the
+  // floor covered, not swept into the corners.
+  it('leaves a burst spread across the floor, not piled at the edges', () => {
+    const burst = Array.from({ length: 120 }, (_, i) =>
+      fragment({
+        x: 600,
+        y: 400,
+        // A fan, the way a smash throws them.
+        vx: Math.cos((i / 120) * Math.PI * 2) * 900,
+        vy: Math.sin((i / 120) * Math.PI * 2) * 900 - 400,
+        spin: 10,
+      }),
+    )
+    const { settled } = runToRest(burst)
+    expect(settled).toHaveLength(burst.length)
+    const atEdges = settled.filter(
+      (f) => f.x < 120 || f.x > WIDTH - 120,
+    ).length
+    expect(atEdges / settled.length).toBeLessThan(0.5)
+  })
+
   it('comes to rest at any frame rate', () => {
     for (const step of [1 / 144, 1 / 60, 1 / 30, MAX_STEP]) {
       const f = fragment({ y: 200, vy: 500, vx: 300 })
@@ -218,5 +266,9 @@ describe('the debris never leaves the picture', () => {
     expect(SMASH_WORLD.bounce).toBeLessThan(0.5)
     expect(SMASH_WORLD.friction).toBeGreaterThan(0)
     expect(SMASH_WORLD.restSpeed).toBeGreaterThan(0)
+    // Most of the sideways speed stays in the floor as well, or the debris
+    // slides away from where it broke.
+    expect(SMASH_WORLD.grip).toBeGreaterThan(0)
+    expect(SMASH_WORLD.grip).toBeLessThan(0.5)
   })
 })

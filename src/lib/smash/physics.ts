@@ -13,6 +13,12 @@ export interface World {
   drag: number
   // How much of the speed into a surface comes back out of it.
   bounce: number
+  // How much sideways speed survives one contact with the ground. Per
+  // contact rather than per second, because a bouncing shard is airborne for
+  // most of its own landing and the scrape below hardly gets at it: without
+  // this, debris skates the length of the floor and the whole screen's worth
+  // ends up heaped against a wall.
+  grip: number
   // Ground friction, as a decay rate per second, applied only while a shard
   // is touching down.
   friction: number
@@ -28,6 +34,7 @@ export const SMASH_WORLD: Omit<World, 'width' | 'height'> = {
   gravity: 2600,
   drag: 0.9,
   bounce: 0.34,
+  grip: 0.3,
   friction: 3.2,
   restSpeed: 24,
 }
@@ -104,6 +111,17 @@ export function advance(
     const floor = Math.max(half, world.height - half)
     if (f.y >= floor) {
       f.y = floor
+      // A real impact, as opposed to gravity's per-step nudge at a shard
+      // already lying there: most of the sideways speed is left in the floor
+      // along with most of the downward speed, which is what stops a shard
+      // near where it landed. Gated on the same threshold as rest below,
+      // because gravity alone cannot cross it in one step — without that the
+      // grip would be charged once per frame and how far a shard slid would
+      // depend on the display's refresh rate.
+      if (f.vy > stopping) {
+        f.vx *= world.grip
+        f.spin *= world.grip
+      }
       if (f.vy > 0) f.vy = -f.vy * world.bounce
       // Scraping along the ground, which is what brings a shard that has
       // stopped bouncing to a halt.
@@ -113,7 +131,6 @@ export function advance(
         f.vx = 0
         f.vy = 0
         f.spin = 0
-        f.resting = true
         settled.push(f)
         continue
       }

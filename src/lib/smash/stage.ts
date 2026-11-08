@@ -17,31 +17,37 @@ import type { PunkBand } from './audio'
 // The canvas side of smash mode, kept out of the component so the React part
 // is lifecycle and markup only.
 //
-// Three layers, drawn in this order:
+// Four layers, drawn in this order:
 //
-//   page    the screenshot with the holes erased from it, and any debris too
-//           old to still be tracked (see retireOldest)
-//   debris  the shards that have come to rest, painted once as they land
-//           rather than redrawn every frame — there are eventually thousands
-//           of them and not one of them is moving
-//   flying  whatever is still in the air, drawn per frame
+//   page     the screenshot with the holes erased from it
+//   retired  debris too old to still be tracked (see retireOldest), painted
+//            once and never erased again
+//   debris   the shards that have come to rest, painted once as they land
+//            rather than redrawn every frame — there are eventually thousands
+//            of them and not one of them is moving
+//   flying   whatever is still in the air, drawn per frame
 //
 // Drawing the page layer and then the debris on top is what makes a click
 // look like it took those exact pixels off the page and threw them. And a
 // shard on the debris layer is still a Fragment this stage is holding, so a
 // later click can lift it back off that layer and throw it again — the floor
 // is as breakable as the page was (VEN-1073).
+//
+// Retired debris gets a layer of its own rather than being baked into the
+// page, because punchHole erases the page layer: a hole punched near old
+// debris would have taken that debris with it.
 
 // Erase slightly wider than the tiles that flew away, so no one-pixel ghost
 // of them is left around the rim of the hole.
 const HOLE_OVERSHOOT = 1.08
 const HOLE_POINTS = 15
-// Debris in the air at once. Reached only by someone clicking far faster than
-// the shards can land, and the alternative is an unbounded per-frame draw.
-const MAX_FLYING = 2400
+// Debris in the air at once, bounding the per-frame draw. A click into a deep
+// pile can throw several thousand shards, so this is reached in ordinary use,
+// and the overflow is landed where it is rather than dropped — see overflow().
+export const MAX_FLYING = 2400
 // Shards on the floor that are still tracked. Past this the oldest are
-// painted into the page layer instead: they stay on screen — nothing that was
-// smashed is allowed to vanish — they just stop being breakable again.
+// painted into the retired layer instead: they stay on screen — nothing that
+// was smashed is allowed to vanish — they just stop being breakable again.
 const MAX_SETTLED = 9000
 // How many to retire at a time once over the line, so crossing it doesn't
 // repeat the work on every landing afterwards.
@@ -55,6 +61,7 @@ interface Layer {
 export class SmashStage {
   private shot: Shot | null = null
   private page: Layer | null = null
+  private retired: Layer | null = null
   private debris: Layer | null = null
   private ctx: CanvasRenderingContext2D | null = null
   private mask: DamageMask | null = null
@@ -86,6 +93,7 @@ export class SmashStage {
 
     this.shot = shot
     this.page = page
+    this.retired = layer(shot)
     this.debris = layer(shot)
     this.ctx = ctx
     this.mask = new DamageMask(shot.width, shot.height)
@@ -148,9 +156,7 @@ export class SmashStage {
 
     this.band.crash()
     this.flying.push(...thrown)
-    if (this.flying.length > MAX_FLYING) {
-      this.flying = this.flying.slice(-MAX_FLYING)
-    }
+    this.overflow()
     this.start()
   }
 
@@ -162,6 +168,7 @@ export class SmashStage {
     this.settled = []
     this.shot = null
     this.page = null
+    this.retired = null
     this.debris = null
     this.ctx = null
     this.mask = null
@@ -256,30 +263,53 @@ export class SmashStage {
     ctx.restore()
   }
 
+  // The air is bounded too, and a click into a deep pile really can throw
+  // several thousand shards at once. The excess is landed where it is rather
+  // than dropped: the oldest in the list are the pieces lifted off the floor
+  // at the start of this click, which have already been cleared from the
+  // debris layer — dropping those would take a bite out of the floor.
+  //
+  // Frozen mid-arc, which only happens when the screen is already carpeted,
+  // and is a great deal less wrong than pixels disappearing. They stay
+  // breakable.
+  private overflow(): void {
+    if (this.flying.length <= MAX_FLYING || !this.debris) return
+    const grounded = this.flying.splice(0, this.flying.length - MAX_FLYING)
+    for (const shard of grounded) {
+      shard.vx = 0
+      shard.vy = 0
+      shard.spin = 0
+    }
+    this.paintAll(this.debris.ctx, grounded)
+    this.settled.push(...grounded)
+    this.retireOldest()
+  }
+
   // The floor is bounded, but nothing that was smashed may disappear. The
-  // oldest shards are painted into the page layer, which is never cleared:
-  // they stay exactly where they landed and only stop being breakable. The
-  // copies they leave on the debris layer are harmless — a later unbake may
-  // clear them, and the page layer underneath still shows them.
+  // oldest shards are painted into the retired layer, which is never cleared
+  // and never erased: they stay exactly where they landed and only stop being
+  // breakable. The copies they leave on the debris layer are harmless — a
+  // later unbake may clear them, and the retired layer still shows them.
   private retireOldest(): void {
-    const page = this.page
-    if (!page || this.settled.length <= MAX_SETTLED) return
-    const retired = this.settled.splice(
+    const retired = this.retired
+    if (!retired || this.settled.length <= MAX_SETTLED) return
+    const old = this.settled.splice(
       0,
       Math.max(RETIRE_BATCH, this.settled.length - MAX_SETTLED),
     )
-    this.paintAll(page.ctx, retired)
+    this.paintAll(retired.ctx, old)
   }
 
   private render(): void {
-    const { ctx, shot, page, debris } = this
-    if (!ctx || !shot || !page || !debris) return
+    const { ctx, shot, page, retired, debris } = this
+    if (!ctx || !shot || !page || !retired || !debris) return
     const { width, height, scale } = shot
     // Draw in capture CSS pixels; the transform handles the device ratio once
     // so nothing below has to multiply by it.
     ctx.setTransform(scale, 0, 0, scale, 0, 0)
     ctx.clearRect(0, 0, width, height)
     ctx.drawImage(page.canvas, 0, 0, width, height)
+    ctx.drawImage(retired.canvas, 0, 0, width, height)
     ctx.drawImage(debris.canvas, 0, 0, width, height)
     for (const shard of this.flying) this.paint(ctx, shard)
   }

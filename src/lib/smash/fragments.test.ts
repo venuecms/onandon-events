@@ -49,7 +49,6 @@ function shard(over: Partial<Fragment> = {}): Fragment {
     vy: 0,
     rot: 0,
     spin: 0,
-    resting: true,
     ...over,
   }
 }
@@ -144,7 +143,6 @@ describe('shatter', () => {
       expect(f.x).toBeCloseTo(f.sx + f.sw / 2, 6)
       expect(f.y).toBeCloseTo(f.sy + f.sh / 2, 6)
       expect(f.rot).toBe(0)
-      expect(f.resting).toBe(false)
     }
   })
 
@@ -284,7 +282,7 @@ describe('splitShard', () => {
   })
 
   it('wakes the pieces up and throws them away from the impact', () => {
-    const parent = shard({ x: 300, y: 300, resting: true })
+    const parent = shard({ x: 300, y: 300, vx: 0, vy: 0, spin: 0 })
     const pieces = splitShard(parent, {
       impactX: 200,
       impactY: 300,
@@ -292,7 +290,6 @@ describe('splitShard', () => {
       random: seeded(5),
     })
     for (const p of pieces) {
-      expect(p.resting).toBe(false)
       // Struck from the left, so everything leaves to the right.
       expect(p.vx).toBeGreaterThan(0)
       expect(p.spin).not.toBe(0)
@@ -307,7 +304,6 @@ describe('splitShard', () => {
     expect(pieces).toHaveLength(1)
     expect(pieces[0].sw).toBe(dust.sw)
     expect(pieces[0].sh).toBe(dust.sh)
-    expect(pieces[0].resting).toBe(false)
     expect(Math.hypot(pieces[0].vx, pieces[0].vy)).toBeGreaterThan(0)
   })
 

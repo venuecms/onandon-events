@@ -25,9 +25,6 @@ export interface Fragment {
   rot: number
   // Radians per second.
   spin: number
-  // Whether it has stopped moving. A resting shard is out of the simulation
-  // and painted into the debris layer, but it can still be broken again.
-  resting: boolean
 }
 
 export interface ShatterOptions {
@@ -142,7 +139,6 @@ export function shatter({
         y,
         ...thrownFrom(x, y, impactX, impactY, radius, force, random),
         rot: 0,
-        resting: false,
       })
     }
   }
@@ -199,7 +195,6 @@ export function splitShard(
         y,
         ...thrownFrom(x, y, impactX, impactY, radius, force, random),
         rot: shard.rot,
-        resting: false,
       })
     }
   }

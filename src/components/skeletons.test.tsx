@@ -29,6 +29,7 @@ import {
   VENUE_COLUMNS,
   VENUE_FEED_GRID,
 } from '#/lib/layout'
+import { MAX_SUGGESTIONS } from '#/lib/onboarding/suggestions'
 import type { ReactElement } from 'react'
 
 // These stand in for a page body that hasn't arrived — on a client navigation
@@ -236,6 +237,30 @@ describe('page skeletons', () => {
     const html = renderToStaticMarkup(<FollowSuggestionsSkeleton rows={2} />)
     expect(html).toContain(RAIL_PANEL)
     expect(html.match(/data-slot="rail-suggestion-skeleton"/g)).toHaveLength(2)
+  })
+
+  it('reserves a full panel of suggestions, and the same activity column twice', () => {
+    // Both are hand-offs between a stand-in and what replaces it, and both go
+    // wrong the same way. The panel sits above the chip cloud in the rail, so
+    // a short one moves the cloud down when the rows land; and the two
+    // skeletons for the activity column follow one another — ForYouSkeleton
+    // paints the track, then the signed-out column's own wait paints the
+    // items in it — so a disagreement there is a jump between two
+    // placeholders.
+    const rail = renderToStaticMarkup(<FollowSuggestionsSkeleton />)
+    expect(rail.match(/data-slot="rail-suggestion-skeleton"/g)).toHaveLength(
+      MAX_SUGGESTIONS,
+    )
+    const landing = renderToStaticMarkup(<ForYouSkeleton />)
+    const column = renderToStaticMarkup(<ActivityItemsSkeleton />)
+    const count = (html: string) =>
+      html.match(/data-slot="activity-card-skeleton"/g)?.length ?? 0
+    expect(count(landing)).toBe(count(column))
+    expect(count(landing)).toBeGreaterThan(0)
+    // And the rail's track is the panel at full height there too.
+    expect(landing.match(/data-slot="rail-suggestion-skeleton"/g)).toHaveLength(
+      MAX_SUGGESTIONS,
+    )
   })
 
   it('the venue skeleton keeps the venue page’s two tracks', () => {

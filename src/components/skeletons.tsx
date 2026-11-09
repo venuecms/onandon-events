@@ -15,6 +15,7 @@ import {
   VENUE_COLUMNS,
   VENUE_FEED_GRID,
 } from '#/lib/layout'
+import { MAX_SUGGESTIONS } from '#/lib/onboarding/suggestions'
 import { cn } from '#/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -284,10 +285,10 @@ export function ForYouSkeleton() {
             page's scroll height is the feed's, and a placeholder that ran on
             past it would be the one thing here that *does* move. */}
         <div className={ACTIVITY_COLUMN_ASIDE}>
-          <ActivityColumnBars rows={2} />
+          <ActivityColumnBars rows={ACTIVITY_SKELETON_ROWS} />
         </div>
         <div className={DISCOVERY_RAIL_ASIDE}>
-          <FollowSuggestionBars rows={3} />
+          <FollowSuggestionBars rows={MAX_SUGGESTIONS} />
           <TopicCloudBars />
         </div>
       </div>
@@ -338,6 +339,14 @@ function ActivityRowBars({ rows }: { rows: number }) {
   )
 }
 
+// How many activity cards a column-sized stand-in draws. One number, because
+// the two that stand in for the same column hand over to each other: the For
+// You page's route fallback paints the track, and then the signed-out
+// column's own wait paints the items inside it. Two counts there would grow
+// or shrink the column on a skeleton-to-skeleton swap, which is the one jump
+// a placeholder has no excuse for.
+const ACTIVITY_SKELETON_ROWS = 3
+
 // The column's heading over its items — the shape ActivityFeed produces.
 // `h-6` is COLUMN_TITLE's 24px step and not a token line: the heading is real
 // markup in every state the column has, so a bar of the wrong height here is
@@ -368,7 +377,11 @@ export function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
 // the whole of their first paint, and until VEN-1076 it was the words
 // "Loading activity…" where the rest of the app draws the shape of what is
 // coming.
-export function ActivityItemsSkeleton({ rows = 3 }: { rows?: number }) {
+export function ActivityItemsSkeleton({
+  rows = ACTIVITY_SKELETON_ROWS,
+}: {
+  rows?: number
+}) {
   return (
     <PanelPlaceholder label="activity">
       <ActivityRowBars rows={rows} />
@@ -417,9 +430,10 @@ function FollowSuggestionBars({ rows }: { rows: number }) {
 }
 
 // Chips of uneven width, because that is what a cloud of one-word tags wraps
-// to: a block of equal bars reads as a table of something. Enough of them to
-// fill RAIL_TOPIC_PAGE's first page without claiming a particular count —
-// the real cloud's height is whatever the feed's own tags come to.
+// to: a block of equal bars reads as a table of something. Ten of them is two
+// or three lines in the rail's track, which is a guess and has to be — the
+// real cloud is as tall as the feed's own tags come to, and RAIL_TOPIC_PAGE
+// caps it at a hundred.
 const TOPIC_CHIP_WIDTHS = [
   'w-16',
   'w-24',
@@ -453,7 +467,16 @@ function TopicCloudBars() {
 // the panels appeared from nowhere). Each is exported separately because the
 // two reads land separately, and a signed-in viewer's chip cloud comes off
 // the feed payload with nothing left to wait for.
-export function FollowSuggestionsSkeleton({ rows = 4 }: { rows?: number }) {
+export function FollowSuggestionsSkeleton({
+  // The panel's own cap, so the chip cloud under it in the rail does not move
+  // down when the rows land. The read sends more than that and
+  // visibleSuggestions slices to it, so a full panel is the normal case and a
+  // short one only happens where the viewer already follows nearly everything
+  // on offer.
+  rows = MAX_SUGGESTIONS,
+}: {
+  rows?: number
+}) {
   return (
     <PanelPlaceholder label="follow suggestions">
       <FollowSuggestionBars rows={rows} />

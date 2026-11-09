@@ -101,7 +101,8 @@ export function DiscoveryRail({
   // without the latch, dragging a window back and forth across 1280px
   // re-pays a 1000-event scan and an appview label fan-out on every
   // crossing, uncapped. See useOnceOnScreen.
-  const enabled = useOnceOnScreen(onScreen) === true
+  const screened = useOnceOnScreen(onScreen)
+  const enabled = screened === true
   const { data, fetchStatus: topicsFetch } = useQuery({
     ...discoveryQuery(viewerDid),
     enabled,
@@ -173,10 +174,23 @@ export function DiscoveryRail({
   // placeholder nothing will ever replace. Only 'idle' means it has been
   // answered as far as it is going to be; 'paused' (offline, or a retry whose
   // backoff elapsed unfocused) is something still owed.
+  //
+  // A viewport that isn't known yet counts as waiting, which is the one place
+  // the stand-in and the fetch gate part company. matchMedia is read in an
+  // effect, so `screened` is null for the SSR pass and for the render the
+  // page hydrates through — and a rail that waited for it would blank for a
+  // painted frame in between ForYouSkeleton's stand-in for this track and its
+  // own. The gate exists to stop the *fetch*, and this starts none: below xl
+  // the aside is `hidden` outright, so the markup is bytes nobody is shown,
+  // and past it the skeleton is what the column is about to hold anyway.
+  const waitingOnViewport = screened === null
   const suggestionsPending =
-    enabled && candidates === undefined && suggestionsFetch !== 'idle'
+    waitingOnViewport ||
+    (enabled && candidates === undefined && suggestionsFetch !== 'idle')
   const topicsPending =
-    enabled && !topics && data === undefined && topicsFetch !== 'idle'
+    !topics &&
+    (waitingOnViewport ||
+      (enabled && data === undefined && topicsFetch !== 'idle'))
 
   // Assembled in statements rather than nested ternaries in the JSX: each
   // panel has three states and the reason for each needs a comment, which

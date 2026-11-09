@@ -512,6 +512,18 @@ describe('the landing page', () => {
       expect(source).toMatch(/topicsFetch !== 'idle'/)
     })
 
+    it('counts an unknown viewport as waiting, where the fetch gate does not', () => {
+      // matchMedia is read in an effect, so the gate is null for the SSR pass
+      // and for the render the page hydrates through. A stand-in that waited
+      // for it would blank for a painted frame between ForYouSkeleton's
+      // version of this track and the rail's own — and painting it early
+      // starts no fetch, which is all the gate is there to stop.
+      expect(rail()).toContain('const waitingOnViewport = screened === null')
+      expect(rail()).toMatch(
+        /const suggestionsPending =\s*\n\s*waitingOnViewport \|\|/,
+      )
+    })
+
     it('still paints nothing when there is nothing to wait for', () => {
       // Below xl, and for a viewer the reads have answered with no rows and
       // no tags: the aside is `hidden xl:flex`, and a rail that returned

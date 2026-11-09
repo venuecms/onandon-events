@@ -90,9 +90,9 @@ describe('the chips for filters with no control', () => {
     expect(html).toContain('drone')
     expect(html).toContain('no wave')
     expect(html).toContain('Kali Malone')
-    expect(html).toContain('aria-label="Remove drone filter"')
-    expect(html).toContain('aria-label="Remove no wave filter"')
-    expect(html).toContain('aria-label="Remove Kali Malone filter"')
+    expect(html).toContain('aria-label="Remove tag filter drone"')
+    expect(html).toContain('aria-label="Remove tag filter no wave"')
+    expect(html).toContain('aria-label="Remove artist filter Kali Malone"')
   })
 
   it('says nothing when neither is set', () => {
@@ -107,8 +107,8 @@ describe('the chips for filters with no control', () => {
         search={{ location: 'Inkonst', mode: 'online' }}
       />,
     )
-    expect(html).toContain('aria-label="Remove Inkonst filter"')
-    expect(html).toContain('aria-label="Remove online filter"')
+    expect(html).toContain('aria-label="Remove location filter Inkonst"')
+    expect(html).toContain('aria-label="Remove mode filter online"')
   })
 
   // `cleanParam` imposes no length limit, so `?tag=<50k chars>` is a URL
@@ -129,6 +129,32 @@ describe('the chips for filters with no control', () => {
     expect(html).toContain(`value="${long}"`)
   })
 
+  it('trims on code points, so no half surrogate pair reaches the label', () => {
+    // The one BMP character in front is what makes this a real test: each
+    // astral code point is two UTF-16 units, so slicing 80 *units* off a
+    // string of nothing but pairs happens to land between two of them. Offset
+    // by one, a unit-wise cut lands mid-pair and emits a lone surrogate —
+    // U+FFFD on screen and in the accessible name alike.
+    const value = `a${'🎛'.repeat(100)}`
+    const html = renderToStaticMarkup(
+      <EventFilters {...props} search={{ tag: [value] }} />,
+    )
+    const chipRow = html.slice(html.indexOf('</form>'))
+    expect(chipRow).not.toContain('�')
+    // 80 code points: the 'a' plus 79 whole pairs, none of them halved.
+    expect(chipRow).toContain(`a${'🎛'.repeat(79)}…`)
+  })
+
+  // Two different filters can hold the same value, and the chips sit in one
+  // row with nothing else telling them apart — so the name carries the kind.
+  it('tells apart two filters set to the same value', () => {
+    const html = renderToStaticMarkup(
+      <EventFilters {...props} search={{ tag: ['online'], mode: 'online' }} />,
+    )
+    expect(html).toContain('aria-label="Remove tag filter online"')
+    expect(html).toContain('aria-label="Remove mode filter online"')
+  })
+
   // What each chip removes is asserted by clicking it, which needs a DOM —
   // see event-filters.chips.test.tsx.
 
@@ -141,7 +167,7 @@ describe('the chips for filters with no control', () => {
         search={{ tag: ['drone'], lat: 59.3293, lng: 18.0686, city: 'Oslo' }}
       />,
     )
-    expect(html).toContain('aria-label="Remove drone filter"')
+    expect(html).toContain('aria-label="Remove tag filter drone"')
     expect(html).toContain('within 50 km of')
     expect(html).toContain('Clear location')
   })

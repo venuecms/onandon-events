@@ -23,8 +23,12 @@ import type { EventFilters as Filters } from '#/lib/events/types'
 const CHIP_LABEL_MAX = 80
 
 function chipLabel(value: string): string {
-  return value.length > CHIP_LABEL_MAX
-    ? `${value.slice(0, CHIP_LABEL_MAX)}…`
+  // By code points, not UTF-16 units, as in activity/derive.ts: cutting a
+  // surrogate pair in half leaves a lone surrogate, which renders as U+FFFD
+  // in the label and goes into the accessible name as one too.
+  const points = [...value]
+  return points.length > CHIP_LABEL_MAX
+    ? `${points.slice(0, CHIP_LABEL_MAX).join('')}…`
     : value
 }
 
@@ -35,7 +39,7 @@ function chipLabel(value: string): string {
 function singleChip(
   name: 'artist' | 'location' | 'mode',
   value: string | undefined,
-): { key: string; value: string; patch: Partial<Filters> }[] {
+): { key: string; kind: string; value: string; patch: Partial<Filters> }[] {
   if (value === undefined) return []
   const patch: Partial<Filters> =
     name === 'artist'
@@ -43,7 +47,7 @@ function singleChip(
       : name === 'location'
         ? { location: undefined }
         : { mode: undefined }
-  return [{ key: name, value, patch }]
+  return [{ key: name, kind: name, value, patch }]
 }
 
 // The set filter params the search form has to carry through a pre-hydration
@@ -166,6 +170,7 @@ export function EventFilters({
   const facetChips = [
     ...(search.tag ?? []).map((tag) => ({
       key: `tag:${tag}`,
+      kind: 'tag',
       value: tag,
       // Through toggleTag so removing the last one leaves the param absent
       // rather than an empty list, which is what keeps the URL clean and
@@ -274,14 +279,17 @@ export function EventFilters({
           same reason `city` needs it, and chipLabel for the length. */}
       {facetChips.length > 0 ? (
         <p className="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground">
-          {facetChips.map(({ key, value, patch }) => (
+          {facetChips.map(({ key, kind, value, patch }) => (
             <button
               key={key}
               type="button"
               onClick={() => onApply(patch)}
-              // The accessible name carries the value; the visible text is
-              // already beside the icon, so the icon itself stays decorative.
-              aria-label={`Remove ${chipLabel(value)} filter`}
+              // The accessible name names the filter as well as the value: the
+              // chips sit in one row with nothing else distinguishing them, and
+              // `?tag=online&mode=online` would otherwise be two buttons called
+              // the same thing. The visible text is already beside the icon, so
+              // the icon itself stays decorative.
+              aria-label={`Remove ${kind} filter ${chipLabel(value)}`}
               className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
             >
               <XIcon className="size-3 shrink-0" aria-hidden />

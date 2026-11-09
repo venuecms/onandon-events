@@ -42,12 +42,18 @@ function render(element: ReactElement) {
   return host
 }
 
-// The chip for a value, by the accessible name the component gives it.
-function chip(within: HTMLElement, label: string) {
+// The chip for a filter's value, by the accessible name the component gives
+// it — which names the kind too, so `?tag=online&mode=online` is two
+// distinguishable buttons rather than two called the same thing.
+function chip(
+  within: HTMLElement,
+  kind: 'tag' | 'artist' | 'location' | 'mode',
+  value: string,
+) {
   const found = within.querySelector<HTMLButtonElement>(
-    `button[aria-label="Remove ${label} filter"]`,
+    `button[aria-label="Remove ${kind} filter ${value}"]`,
   )
-  if (!found) throw new Error(`no chip for ${label}`)
+  if (!found) throw new Error(`no ${kind} chip for ${value}`)
   return found
 }
 
@@ -66,7 +72,7 @@ describe('removing an active filter from its chip', () => {
 
   it('drops only the tag pressed, keeping the others', () => {
     const { el, patches } = mount({ tag: ['drone', 'no wave', 'ambient'] })
-    act(() => chip(el, 'no wave').click())
+    act(() => chip(el, 'tag', 'no wave').click())
     expect(patches).toEqual([{ tag: ['drone', 'ambient'] }])
   })
 
@@ -75,13 +81,13 @@ describe('removing an active filter from its chip', () => {
     // hasFilterParams claiming something still narrows the feed, so Clear
     // would sit there with nothing left to clear.
     const { el, patches } = mount({ tag: ['drone'] })
-    act(() => chip(el, 'drone').click())
+    act(() => chip(el, 'tag', 'drone').click())
     expect(patches).toEqual([{ tag: undefined }])
   })
 
   it('drops the artist without touching the tags', () => {
     const { el, patches } = mount({ tag: ['drone'], artist: 'Kali Malone' })
-    act(() => chip(el, 'Kali Malone').click())
+    act(() => chip(el, 'artist', 'Kali Malone').click())
     expect(patches).toEqual([{ artist: undefined }])
   })
 
@@ -94,7 +100,7 @@ describe('removing an active filter from its chip', () => {
       lng: 18.0686,
       city: 'Stockholm',
     })
-    act(() => chip(el, 'drone').click())
+    act(() => chip(el, 'tag', 'drone').click())
     expect(patches).toEqual([{ tag: undefined }])
   })
 
@@ -102,7 +108,7 @@ describe('removing an active filter from its chip', () => {
   // chip must still find its own value to remove.
   it('removes a tag whose case differs from the stored one', () => {
     const { el, patches } = mount({ tag: ['Drone', 'no wave'] })
-    act(() => chip(el, 'Drone').click())
+    act(() => chip(el, 'tag', 'Drone').click())
     expect(patches).toEqual([{ tag: ['no wave'] }])
   })
 
@@ -110,13 +116,13 @@ describe('removing an active filter from its chip', () => {
   // store still applies both — so they get chips on the same grounds.
   it('drops the location filter', () => {
     const { el, patches } = mount({ location: 'Inkonst' })
-    act(() => chip(el, 'Inkonst').click())
+    act(() => chip(el, 'location', 'Inkonst').click())
     expect(patches).toEqual([{ location: undefined }])
   })
 
   it('drops the mode filter', () => {
     const { el, patches } = mount({ mode: 'online' })
-    act(() => chip(el, 'online').click())
+    act(() => chip(el, 'mode', 'online').click())
     expect(patches).toEqual([{ mode: undefined }])
   })
 
@@ -127,8 +133,8 @@ describe('removing an active filter from its chip', () => {
       location: 'Inkonst',
       mode: 'online',
     })
-    act(() => chip(el, 'online').click())
-    act(() => chip(el, 'Inkonst').click())
+    act(() => chip(el, 'mode', 'online').click())
+    act(() => chip(el, 'location', 'Inkonst').click())
     expect(patches).toEqual([{ mode: undefined }, { location: undefined }])
   })
 })

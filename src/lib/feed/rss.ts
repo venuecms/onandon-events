@@ -1,6 +1,11 @@
 import { BRAND_NAME } from '#/lib/brand'
-import { formatDateLine, formatTimeRange, venueLine } from '#/lib/display'
-import { hasTimeOfDay, hasZoneDesignator } from '#/lib/events/parse'
+import {
+  eventStatusNote,
+  formatDateLine,
+  formatTimeRange,
+  venueLine,
+} from '#/lib/display'
+import { DAY_MS, hasTimeOfDay, hasZoneDesignator } from '#/lib/events/parse'
 import { markdownToPlainText } from '#/lib/markdown'
 import type { CardEvent, VenueEvent } from '#/lib/events/types'
 
@@ -98,33 +103,78 @@ function stripControls(text: string): string {
  *    printed with no zone label — claiming UTC would be inventing a fact,
  *    and Date.parse would otherwise resolve it against whatever zone the
  *    server happens to run in.
+ *
+ * An end is printed when it adds something: a second time on the start's own
+ * day, or a second day for a run that spans them. The feed keeps a multi-day
+ * event for as long as it is on (see selectFeedEvents), so an exhibition that
+ * opened in June has to say it runs to the end of July — without that it
+ * reads as something the subscriber has already missed.
  */
 export function eventWhenText(event: RssEvent): string | null {
-  const starts = normalizeZoneless(event.startsAt)
-  const date = formatDateLine(starts, 'UTC')
-  if (!date) return null
-  if (!hasTimeOfDay(event.startsAt)) return date
-  const time = formatTimeRange(starts, rangeEnd(event), 'UTC')
-  if (!time) return date
+  const start = stampOf(event.startsAt)
+  if (!start) return null
+  const end = rangeEnd(event, start)
+  // One label for the pair: a zoned start is the only thing that can earn it,
+  // and an end that disagrees about zones has already been dropped.
   const zone = hasZoneDesignator(event.startsAt) ? ' UTC' : ''
-  return `${date}, ${time}${zone}`
+  if (!end) return start.time ? `${start.day}, ${start.time}${zone}` : start.day
+  if (end.day === start.day) {
+    // Same day, so the day is said once. An end with no time of its own has
+    // nothing left to add here.
+    return end.time
+      ? `${start.day}, ${start.time}–${end.time}${zone}`
+      : `${start.day}, ${start.time}${zone}`
+  }
+  // Across days, each half carries its own label, because only the half with
+  // a time is in UTC at all.
+  const left = start.time ? `${start.day}, ${start.time}${zone}` : start.day
+  const right = end.time ? `${end.day}, ${end.time}${zone}` : end.day
+  return `${left} – ${right}`
+}
+
+/** A record date as the feed prints it: the day, and the time if it has one. */
+type Stamp = { day: string; time: string | null; ms: number }
+
+function stampOf(value: string | undefined): Stamp | null {
+  const normalized = normalizeZoneless(value)
+  const day = formatDateLine(normalized, 'UTC')
+  if (normalized === undefined || !day) return null
+  return {
+    day,
+    // formatTimeRange with no end is the start label alone, in the 24h form
+    // the rest of the app prints.
+    time: hasTimeOfDay(value)
+      ? formatTimeRange(normalized, undefined, 'UTC')
+      : null,
+    ms: Date.parse(normalized),
+  }
 }
 
 // The end of the printed range, or nothing when the record's end cannot be
 // put beside its start.
 //
-// Two refusals. A date-only end names a day, and printing it would make an
-// evening show read as finishing at midnight — before it started. And an end
-// that disagrees with the start about zones cannot share the start's label:
-// a zoned start with a zoneless end prints "18:00–23:00 UTC" for a show whose
-// end was never in UTC, which is a time the record does not claim. The start
-// alone is the honest half in both cases.
-function rangeEnd(event: RssEvent): string | undefined {
-  if (!hasTimeOfDay(event.endsAt)) return undefined
+// Three refusals:
+//
+//  - an end that disagrees with the start about zones, which cannot share the
+//    start's label: a zoned start with a zoneless end prints "18:00–23:00
+//    UTC" for a show whose end was never in UTC;
+//  - an end that is not after the start, which is garbage rather than an
+//    early finish (the calendar export refuses the same way);
+//  - a date-only end within a day of the start. Such a value names a day, and
+//    the iCal convention writes an event "on the 10th" as ending on the 11th
+//    — so printing it turns every all-day event into a two-day run. Past that
+//    the span is real, and it is the whole point of printing an end.
+function rangeEnd(event: RssEvent, start: Stamp): Stamp | null {
   if (hasZoneDesignator(event.endsAt) !== hasZoneDesignator(event.startsAt)) {
-    return undefined
+    return null
   }
-  return normalizeZoneless(event.endsAt)
+  const end = stampOf(event.endsAt)
+  if (!end || !(end.ms > start.ms)) return null
+  if (!hasTimeOfDay(event.endsAt) && end.ms - start.ms <= DAY_MS) return null
+  // A timed end on the start's own day is only worth printing beside a start
+  // that said a time too.
+  if (end.day === start.day && !start.time) return null
+  return end
 }
 
 // A timed date with no zone designator, read as UTC so the wall clock the
@@ -137,11 +187,18 @@ function normalizeZoneless(value: string | undefined): string | undefined {
   return `${value}Z`
 }
 
-// The item's body: where and when, then the event's own prose. Plain text
-// rather than HTML, for the reason the calendar export flattens markdown —
-// the source is markdown with its links in facets (VEN-1004), and a reader
-// that renders a description as HTML would show the syntax while one that
-// does not would show the tags.
+// The item's body, as the paragraphs a reader renders.
+//
+// Markup, because `<description>` is HTML to every mainstream reader — the
+// opposite of the calendar export's DESCRIPTION, which is plain text with a
+// real newline escape. Blank lines would come out as one run-on sentence
+// there, so each block is a paragraph and a line break inside one is a <br>.
+//
+// The prose itself is still flattened markdown rather than rendered markup:
+// the source carries its links in facets (VEN-1004), markdownToPlainText is
+// what writes those urls out beside their labels, and handing a reader
+// half-trusted HTML out of someone else's PDS is not a trade worth making
+// for a feed item.
 function itemDescription(event: RssEvent, opts: RssOptions): string | null {
   const prose = event.description
     ? markdownToPlainText(event.description, event.descriptionFacets)
@@ -153,11 +210,20 @@ function itemDescription(event: RssEvent, opts: RssOptions): string | null {
   // under no name, which is exactly the distinction venueLine takes.
   const claimed = opts.claimedNames?.get(event.did)
   const parts = [
+    // First, because a cancelled show is the one thing a subscriber has to
+    // read before the rest of the item — the sibling calendar export says the
+    // same thing as STATUS:CANCELLED. Quiet for an ordinary confirmed event.
+    // Upper-cased here rather than by a stylesheet, as the event page prints
+    // it: a feed item carries no CSS of its own.
+    eventStatusNote(event.status)?.toUpperCase() ?? null,
     eventWhenText(event),
     venueLine(event, claimed).label,
     prose ? prose : null,
   ].filter((part): part is string => part !== null && part.length > 0)
-  return parts.length > 0 ? parts.join('\n\n') : null
+  if (parts.length === 0) return null
+  return parts
+    .map((part) => `<p>${xmlEscape(part).replaceAll('\n', '<br />')}</p>`)
+    .join('')
 }
 
 function itemLines(event: RssEvent, opts: RssOptions): string[] {
@@ -184,6 +250,11 @@ function itemLines(event: RssEvent, opts: RssOptions): string[] {
   }
   const description = itemDescription(event, opts)
   if (description) {
+    // Escaped a second time on purpose, and not a double-escape bug: the
+    // paragraphs are HTML, and HTML inside an XML element is text. One pass
+    // happened inside, over the record's own words; this one is over the
+    // markup around them, so a reader un-escapes exactly one layer and is
+    // left with the HTML it renders.
     lines.push(`      <description>${xmlEscape(description)}</description>`)
   }
   lines.push('    </item>')

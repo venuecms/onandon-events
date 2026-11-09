@@ -127,10 +127,44 @@ describe('eventWhenText', () => {
     )
   })
 
-  it('ignores a date-only end, which would print as midnight', () => {
+  it('ignores a date-only end a day out, which is the all-day convention', () => {
+    // An event "on the 12th" is routinely written as ending on the 13th, so
+    // printing this would turn every one of them into a two-day run.
     expect(
       eventWhenText(
         makeEvent({ startsAt: '2026-07-12T20:00:00Z', endsAt: '2026-07-13' }),
+      ),
+    ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC')
+  })
+
+  it('prints a run of days, which is what keeps it in the feed', () => {
+    // selectFeedEvents keeps this exhibition for as long as it is on; without
+    // the end it would read as something that happened in June.
+    expect(
+      eventWhenText(
+        makeEvent({ startsAt: '2026-06-01', endsAt: '2026-07-31' }),
+      ),
+    ).toBe('MONDAY 1 JUNE 2026 – FRIDAY 31 JULY 2026')
+  })
+
+  it('prints both halves of a run that spans days with times', () => {
+    expect(
+      eventWhenText(
+        makeEvent({
+          startsAt: '2026-07-12T20:00:00Z',
+          endsAt: '2026-07-14T02:00:00Z',
+        }),
+      ),
+    ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC – TUESDAY 14 JULY 2026, 02:00 UTC')
+  })
+
+  it('ignores an end that is not after the start', () => {
+    expect(
+      eventWhenText(
+        makeEvent({
+          startsAt: '2026-07-12T20:00:00Z',
+          endsAt: '2026-07-12T19:00:00Z',
+        }),
       ),
     ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC')
   })
@@ -255,7 +289,9 @@ describe('buildFeed', () => {
       OPTS,
     )
     expect(itemFields(xml, 'description')).toEqual([
-      'SUNDAY 12 JULY 2026, 18:00 UTC\n\nFylkingen, Stockholm, SE\n\nProgram\n\n19:00 doors',
+      '<p>SUNDAY 12 JULY 2026, 18:00 UTC</p>' +
+        '<p>Fylkingen, Stockholm, SE</p>' +
+        '<p>Program<br /><br />19:00 doors</p>',
     ])
   })
 
@@ -273,7 +309,7 @@ describe('buildFeed', () => {
       OPTS,
     )
     expect(itemFields(xml, 'description')).toEqual([
-      'Biljetter via Tickster (https://t.co/x)',
+      '<p>Biljetter via Tickster (https://t.co/x)</p>',
     ])
   })
 
@@ -284,7 +320,7 @@ describe('buildFeed', () => {
       ...OPTS,
       claimedNames: new Map([['did:plc:abc', 'Inkonst']]),
     })
-    expect(itemFields(xml, 'description')).toEqual(['Inkonst'])
+    expect(itemFields(xml, 'description')).toEqual(['<p>Inkonst</p>'])
   })
 
   it('falls back to the room for a publisher that claimed no page', () => {
@@ -297,7 +333,7 @@ describe('buildFeed', () => {
       ],
       { ...OPTS, claimedNames: new Map() },
     )
-    expect(itemFields(xml, 'description')).toEqual(['Stora scenen'])
+    expect(itemFields(xml, 'description')).toEqual(['<p>Stora scenen</p>'])
   })
 
   it('names the venue the sidecar gave, over the claimed page', () => {
@@ -308,7 +344,7 @@ describe('buildFeed', () => {
       [makeEvent({ startsAt: undefined, venueName: 'FRIM' })],
       { ...OPTS, claimedNames: new Map([['did:plc:abc', 'VenueCMS']]) },
     )
-    expect(itemFields(xml, 'description')).toEqual(['FRIM'])
+    expect(itemFields(xml, 'description')).toEqual(['<p>FRIM</p>'])
   })
 
   it('names the venue the sidecar gave, over the room', () => {
@@ -322,7 +358,37 @@ describe('buildFeed', () => {
       ],
       OPTS,
     )
-    expect(itemFields(xml, 'description')).toEqual(['Inkonst'])
+    expect(itemFields(xml, 'description')).toEqual(['<p>Inkonst</p>'])
+  })
+
+  it('leads with a cancellation, which is the whole of the news', () => {
+    const xml = buildFeed(
+      [
+        makeEvent({
+          startsAt: undefined,
+          status: 'community.lexicon.calendar.event#cancelled',
+          description: 'Refunds at the box office',
+        }),
+      ],
+      OPTS,
+    )
+    expect(itemFields(xml, 'description')).toEqual([
+      '<p>CANCELLED</p><p>Refunds at the box office</p>',
+    ])
+  })
+
+  it('says nothing about an ordinary confirmed event', () => {
+    const xml = buildFeed(
+      [
+        makeEvent({
+          startsAt: undefined,
+          status: 'community.lexicon.calendar.event#scheduled',
+          description: 'Doors at 19:00',
+        }),
+      ],
+      OPTS,
+    )
+    expect(itemFields(xml, 'description')).toEqual(['<p>Doors at 19:00</p>'])
   })
 
   it('omits a description it would have nothing to put in', () => {
@@ -339,7 +405,7 @@ describe('buildFeed', () => {
     expect(description).toBe('dropped')
     const xml = buildFeed([card], OPTS)
     expect(itemFields(xml, 'description')).toEqual([
-      'SUNDAY 12 JULY 2026, 18:00 UTC',
+      '<p>SUNDAY 12 JULY 2026, 18:00 UTC</p>',
     ])
   })
 
@@ -357,7 +423,9 @@ describe('buildFeed', () => {
       OPTS,
     )
     expect(itemFields(xml, 'title')).toEqual(['Jazz & Juice <live>'])
-    expect(itemFields(xml, 'description')).toEqual(['Doors19:00'])
+    // One layer un-escaped by the XML parse, leaving the HTML a reader then
+    // renders — with the record's own ampersand still an entity inside it.
+    expect(itemFields(xml, 'description')).toEqual(['<p>Doors19:00</p>'])
     expect(xml).toContain('&amp;')
   })
 })

@@ -186,8 +186,13 @@ export function startInstantMs(startsAt: string | undefined): number {
 // Does this record date name a moment in the day at all, or only a day? A
 // date-only value is how an all-day event is written, and it names a calendar
 // day rather than an instant.
+//
+// Either case of the separator, like the zone marker below: RFC 3339 §5.6
+// allows a lowercase `t`, and reading `2026-07-12t20:00:00z` as a bare day
+// would both drop its time from the feed and hand it the two-day allowance a
+// date with no time has earned.
 export function hasTimeOfDay(value: string | undefined): boolean {
-  return value !== undefined && value.includes('T')
+  return value !== undefined && /\d[Tt]\d/.test(value)
 }
 
 // Does this record date say which zone it is in? Either case of the Zulu

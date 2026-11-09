@@ -30,6 +30,13 @@ export const FEED_ITEM_CAP = 50
  * past on its second day, and dropping it from a subscription — rather than
  * filing it under "Earlier", where the page at least still shows it — would
  * be losing the event while it is actually on.
+ *
+ * Those long runs do sort above tonight's show, because they started first,
+ * and in the limit a viewer following enough galleries could fill the whole
+ * cap with things already open. That is the right way round for a list of
+ * what is on: they are on now, and tonight's show is in the viewer's feed on
+ * the page either way. Re-ranking them by when they *end* would put a
+ * month-long run below a year-out festival announcement, which is worse.
  */
 export function selectFeedEvents(
   stored: CardEvent[],

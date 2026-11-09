@@ -38,11 +38,13 @@ import {
   usableCoords,
 } from '#/lib/events/filter'
 import {
+  effectiveLocationSearch,
   locationSelectionOfRegion,
   readLocationSelection,
   saveLocationRadius,
   saveLocationSelection,
 } from '#/lib/events/location-selection'
+import { readStoredLocation } from '#/lib/events/stored-location'
 import { shouldPromptForLocation } from '#/lib/location-prompt'
 import {
   locationPromptSeen,
@@ -67,6 +69,14 @@ const NEAR_ME_VALUE = '__near_me__'
 // searched, or Near Me — with the radius that sizes it beside it while one is in
 // force. The URL holds both, so anything else that writes the geo params (the
 // map's prompt, a shared link) shows up here with nothing to keep in sync.
+//
+// Except where the URL holds neither. This header outlives every route, and
+// only three of them restore the stored selection onto their URL in
+// beforeLoad — so on /saved, on /activity, on an event page, this read
+// "Anywhere" while the stored city was still filtering every feed in the app
+// (VEN-1081). What it reports and ticks is `effective` for that reason: the
+// URL wherever it says where, the store otherwise. What it *writes* is still
+// the URL.
 export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const router = useRouter()
   const pathname = useRouterState({
@@ -76,6 +86,32 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     select: (state) => state.location.search,
   })
   const search = useMemo(() => toEventFilters(rawSearch), [rawSearch])
+
+  // The stored selection, which is the location in force on every page whose
+  // URL does not carry one (VEN-1081) — the beforeLoad restore only runs on
+  // the three routes a location filters.
+  //
+  // Read during render, on both sides of the SSR boundary: readStoredLocation
+  // answers from the request's cookie on the server and document.cookie on
+  // the client, which is the same cookie, so the server HTML and the first
+  // client render agree. An after-mount read would have put "Anywhere" in the
+  // HTML of every page the URL is silent on and flipped it at hydration,
+  // which is the flicker the persistence exists to prevent.
+  //
+  // Keyed on `search`, so it re-reads once per navigation and not per render.
+  // That covers every write: this control is the only thing in the header
+  // that writes a selection, and each of its writes is followed by an apply.
+  const stored = useMemo(() => readStoredLocation(), [search])
+
+  // What this control reports and ticks: the URL wherever it says where, the
+  // stored selection otherwise. Deliberately not what it *writes* — the
+  // callbacks below patch the real search, because the URL is the thing
+  // being filtered, and the restore is what carries a stored location onto
+  // the feed the viewer lands on.
+  const effective = useMemo(
+    () => effectiveLocationSearch(search, stored),
+    [search, stored],
+  )
 
   const navigateApply = useCallback(
     (patch: Partial<EventFilters>) => {
@@ -117,7 +153,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
           lat: coords.latitude,
           lng: coords.longitude,
         }),
-        radiusKm: explicitRadiusKm(search),
+        radiusKm: explicitRadiusKm(effective),
       })
       apply(geoFilterPatch(coords.latitude, coords.longitude))
       setConsentOpen(false)
@@ -243,15 +279,17 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     // — otherwise a city the
     // curated list doesn't name (typed, or arrived on a shared link) shows no
     // tick anywhere and the control reads as though nothing is picked. Its
-    // coordinates come from the URL, through the same usableCoords gate
-    // saveLocationSelection applies: an option minted from `?lat=0&lng=0`
-    // would tick but silently fail to persist when picked.
-    const { city, lat, lng } = search
+    // coordinates come from the URL — or, where it carries none, from the
+    // stored selection, which is the location in force there — through the
+    // same usableCoords gate saveLocationSelection applies: an option minted
+    // from `?lat=0&lng=0` would tick but silently fail to persist when
+    // picked.
+    const { city, lat, lng } = effective
     if (!city || lat === undefined || lng === undefined) return listed
     if (!usableCoords(lat, lng)) return listed
     if (listed.some((o) => cityKey(o.value) === cityKey(city))) return listed
     return [{ value: city, count: 0, lat, lng }, ...listed]
-  }, [fetched, typed, search])
+  }, [fetched, typed, effective])
 
   function close() {
     setOpen(false)
@@ -268,7 +306,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
       lat: option.lat,
       lng: option.lng,
       city: option.value,
-      radiusKm: explicitRadiusKm(search),
+      radiusKm: explicitRadiusKm(effective),
     })
     apply(geoFilterPatch(option.lat, option.lng, option.value))
     close()
@@ -276,7 +314,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
 
   if (HIDDEN_ON.includes(pathname)) return null
 
-  const label = cityFilterLabel(search)
+  const label = cityFilterLabel(effective)
   const nearMe = label === NEAR_ME_LABEL
   const Icon = locating ? LoaderCircleIcon : GlobeIcon
 
@@ -344,8 +382,8 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                       // On cityKey, not a lowercase compare: the stored label
                       // and the curated one can differ by a diacritic alone
                       // ("Malmo" vs "Malmö") and are still the same pick.
-                      search.city &&
-                        cityKey(search.city) === cityKey(option.value)
+                      effective.city &&
+                        cityKey(effective.city) === cityKey(option.value)
                         ? 'opacity-100'
                         : 'opacity-0',
                     )}
@@ -372,7 +410,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 report it and to offer the retry (VEN-1063). */}
             {/* Outside the list on purpose: it must not take the default
               Enter highlight from a typed match. */}
-            {search.city || nearMe ? (
+            {effective.city || nearMe ? (
               <button
                 type="button"
                 className="flex w-full items-center gap-2 border-t px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
@@ -396,14 +434,25 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
         because the two are one selection: this writes the store the location
         pick writes, so a return visit restores both together. */}
       <RadiusSelect
-        search={search}
+        search={effective}
         onChange={(km) => {
           // Persisted first, applied second — same order as a city pick, so
-          // the navigation can't outrun the write. The URL's coordinates go
-          // along: a radius sized for a shared link's location must not be
+          // the navigation can't outrun the write. The coordinates in force
+          // go along: a radius sized for a shared link's location must not be
           // grafted onto whatever different city the store holds.
-          saveLocationRadius(km, { lat: search.lat, lng: search.lng })
-          apply({ radius: km })
+          saveLocationRadius(km, { lat: effective.lat, lng: effective.lng })
+          // The location goes onto the URL with the radius that sizes it. On
+          // a page the URL carries none — /saved, an event page — a radius
+          // alone would land on the feed unlocated and lean on the restore
+          // to put the place back, which is a second navigation to arrive at
+          // what this press already knew. Where the URL does carry one these
+          // are the values already in it.
+          apply({
+            lat: effective.lat,
+            lng: effective.lng,
+            city: effective.city,
+            radius: km,
+          })
         }}
       />
       {/* Inside the control that owns every location write, so the grant it

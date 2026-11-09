@@ -9,8 +9,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LOCATION_COOKIE } from '#/lib/events/location-selection'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import {
+  LOCATION_COOKIE,
+  readLocationSelection,
+  saveLocationSelection,
+} from '#/lib/events/location-selection'
+import type * as LocationSelectionModule from '#/lib/events/location-selection'
 import type { ReactElement } from 'react'
 import type { Root } from 'react-dom/client'
 
@@ -51,6 +64,20 @@ vi.mock('#/lib/events/functions', () => ({
 }))
 // Its own suite (radius-select.test), and it needs layout to open.
 vi.mock('#/components/radius-select', () => ({ RadiusSelect: () => null }))
+// readStoredLocation is a createIsomorphicFn, whose branch is chosen at build
+// time by the Start vite plugin. Vitest does not run that plugin, and the
+// stub it falls back to resolves to the *server* branch — which would look
+// for a request cookie that does not exist in a jsdom run, and read every
+// stored selection below as "never chose". The client branch is what a
+// browser runs and what these assertions are about, so it is wired up here
+// by hand. (Its one line is `readLocationSelection`, straight off
+// document.cookie — the same reader the writes below go through.)
+vi.mock('#/lib/events/stored-location', async () => {
+  const actual = await vi.importActual<typeof LocationSelectionModule>(
+    '#/lib/events/location-selection',
+  )
+  return { readStoredLocation: () => actual.readLocationSelection() }
+})
 // PostHog, which has no business in a jsdom run. The wrapper is pass-through
 // by contract, so the control's own navigate is what the assertions read.
 vi.mock('#/lib/analytics/use-tracked-filters', () => ({
@@ -134,7 +161,9 @@ function render(ui: ReactElement = <CityFilter signedIn={false} />) {
   root = createRoot(host)
   act(() =>
     root!.render(
-      <QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        {ui}
+      </QueryClientProvider>,
     ),
   )
 }
@@ -191,9 +220,9 @@ describe('the location explainer in the header control', () => {
   it('files the grant as a location, the way a city pick is filed', () => {
     render()
     act(() => button(/share my location/i).click())
-    const onGrant = getCurrentPosition.mock.calls[0][0] as (
-      position: { coords: typeof LOCATED },
-    ) => void
+    const onGrant = getCurrentPosition.mock.calls[0][0] as (position: {
+      coords: typeof LOCATED
+    }) => void
     act(() => onGrant({ coords: LOCATED }))
     // Into the URL, through the control's own navigate…
     expect(mocks.navigate).toHaveBeenCalledTimes(1)
@@ -315,5 +344,80 @@ describe('the location explainer in the header control', () => {
     mocks.location.pathname = '/map'
     render()
     expect(dialog()).not.toBeNull()
+  })
+})
+
+// VEN-1081: the stored location is restored by the beforeLoad of the three
+// routes it filters, so everywhere else the URL says nothing about where —
+// and this control, which reads the URL, said "Anywhere" on /saved, on
+// /activity and on an event page while the stored city was still filtering
+// every feed in the app. Switching tabs read as though the location had been
+// dropped, and switching back as though something had set it again.
+describe('the location in force on a page whose URL does not carry one', () => {
+  function trigger() {
+    const el = document.querySelector<HTMLElement>('[role="combobox"]')
+    if (!el) throw new Error('no location trigger')
+    return el
+  }
+
+  function storeStockholm() {
+    saveLocationSelection({
+      kind: 'city',
+      lat: 59.3293,
+      lng: 18.0686,
+      city: 'Stockholm',
+    })
+  }
+
+  it.each(['/saved', '/activity', '/events/did:plc:abc/3kabc'])(
+    'names the stored city on %s',
+    (pathname) => {
+      storeStockholm()
+      mocks.location.pathname = pathname
+      render()
+      expect(trigger().getAttribute('aria-label')).toBe('Location: Stockholm')
+      expect(trigger().textContent).toContain('Stockholm')
+    },
+  )
+
+  // The URL is the filter wherever it speaks: a shared link's city must not
+  // be relabelled as whatever this viewer happens to have stored.
+  it('lets the URL win when it says where', () => {
+    storeStockholm()
+    mocks.location.search = { lat: 55.6, lng: 13, city: 'Malmö' }
+    render()
+    expect(trigger().getAttribute('aria-label')).toBe('Location: Malmö')
+  })
+
+  // An explicit Anywhere is a choice, not an absence — the control is right
+  // to read Anywhere, here as on a feed.
+  it('still reads Anywhere after an explicit clear', () => {
+    saveLocationSelection({ kind: 'anywhere' })
+    mocks.location.pathname = '/saved'
+    render()
+    expect(trigger().getAttribute('aria-label')).toBe('Location: Anywhere')
+  })
+
+  // The way off it has to come with it: the row is offered for a location in
+  // force, and on these pages the stored one is the location in force.
+  it('offers the way out of it from the same page', () => {
+    storeStockholm()
+    mocks.location.pathname = '/saved'
+    render()
+    openPopover()
+    const clear = [...document.querySelectorAll('button')].find((b) =>
+      /clear location/i.test(b.textContent),
+    )
+    expect(clear).toBeDefined()
+    act(() => clear!.click())
+    // Stored as Anywhere, or the restore on the next feed would bounce the
+    // cleared city straight back.
+    expect(readLocationSelection()).toEqual({ kind: 'anywhere' })
+    expect(mocks.navigate).toHaveBeenCalledTimes(1)
+    expect(mocks.navigate.mock.calls[0][0].search({})).toMatchObject({
+      lat: undefined,
+      lng: undefined,
+      city: undefined,
+    })
   })
 })

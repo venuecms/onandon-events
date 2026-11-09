@@ -24,8 +24,16 @@
 // its localStorage home — it feeds client-only surfaces.) Not HttpOnly, by
 // design: the header control writes it from click handlers.
 
-import { explicitRadiusKm, geoFilterPatch } from '#/lib/events/filter'
+import {
+  explicitRadiusKm,
+  geoFilterPatch,
+  hasLocationParams,
+} from '#/lib/events/filter'
 import { parseRegion } from '#/lib/onboarding/first-run'
+// Aliased as location-restore.ts aliases it: the analytics wiring guard
+// recognizes the component of the same name by its opening-tag spelling,
+// which a generic type position would otherwise reproduce.
+import type { EventFilters as Filters } from '#/lib/events/types'
 
 // The underscore spelling is deliberate: cookie names take no colon, and the
 // word-boundary brand scan ignores identifiers that continue with a word
@@ -255,4 +263,31 @@ export function storedLocationPatch(
     ),
     radius: selection.radiusKm,
   }
+}
+
+// The location actually in force, for a page whose URL does not carry one
+// (VEN-1081). The beforeLoad restore above covers only the three routes a
+// location filters, so on /saved, /activity, an event page — or a direct
+// visit to any of them — the URL says nothing about where, and the header
+// control read "Anywhere" while the stored city was still filtering every
+// page that has a feed. Switching tabs then looked like the location had
+// been dropped, and coming back to a feed silently restored it.
+//
+// The whole patch merged over the search, rather than a label computed on
+// the side, so every reader downstream — the trigger's label, the list's
+// ticks, the radius picker beside it — goes on asking the same filter
+// helpers the same question about the same shape. What the control *writes*
+// is not this: an apply still patches the real URL.
+//
+// Only where the URL is silent, and `hasLocationParams` is what silent
+// means: a bare `?city=` is a location too, and relabelling a shared link's
+// city as whatever this viewer has stored would be a lie about the feed
+// underneath it.
+export function effectiveLocationSearch(
+  search: Filters,
+  selection: LocationSelection | null,
+): Filters {
+  if (hasLocationParams(search)) return search
+  const patch = storedLocationPatch(selection)
+  return patch ? { ...search, ...patch } : search
 }

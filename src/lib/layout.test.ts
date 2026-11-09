@@ -4,6 +4,7 @@ import { relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import {
+  DISCOVERY_RAIL_ASIDE,
   DISCOVERY_RAIL_MEDIA,
   EVENT_DETAIL_COLUMNS,
   EVENT_GRID,
@@ -291,12 +292,14 @@ describe('DISCOVERY_RAIL_MEDIA', () => {
   })
 
   it('is the breakpoint the rail itself is hidden below', () => {
-    const source = readFileSync(
-      resolve(SRC, 'components', 'discovery-rail.tsx'),
-      'utf8',
-    )
-    const aside = source.match(/<aside className="hidden (\w+):flex/)
-    expect(aside?.[1]).toBe('xl')
+    // The class moved into DISCOVERY_RAIL_ASIDE with VEN-1076, because the
+    // For You skeleton reserves the rail's track and has to hide it at the
+    // same width — so the breakpoint is read off the constant, and the rail
+    // is held to wearing it rather than a copy of its own.
+    expect(DISCOVERY_RAIL_ASIDE.match(/^hidden (\w+):flex/)?.[1]).toBe('xl')
+    expect(
+      readFileSync(resolve(SRC, 'components', 'discovery-rail.tsx'), 'utf8'),
+    ).toContain('<aside className={DISCOVERY_RAIL_ASIDE}>')
   })
 
   it('is the width Tailwind gives that breakpoint', () => {

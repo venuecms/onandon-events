@@ -1,4 +1,5 @@
 import { ActivityFeed } from '#/components/activity-feed'
+import { ACTIVITY_COLUMN_ASIDE } from '#/lib/layout'
 import type { ActivityPayload } from '#/lib/activity/types'
 
 // The activity column's aside, shared by the landing page and the event
@@ -48,12 +49,12 @@ export function ActivityAside({
   // payload nor a read in flight is one that decided not to fetch — below the
   // breakpoint, where CSS hides this aside anyway.
   return (
-    <aside className="hidden lg:block">
+    <aside className={ACTIVITY_COLUMN_ASIDE}>
       {/* The live region sits out here, above everything that swaps: a region
           inserted together with its own text announces nothing, and every
           element below this is mounted or unmounted by the states it would
-          be reporting on. Screen-reader only — the visible "Loading
-          activity…" is ActivityFeed's, under the header it will keep, and the
+          be reporting on. Screen-reader only — the visible wait is
+          ActivityFeed's skeleton, under the header it will keep, and the
           visible degraded panel's wording is its own.
 
           Always mounted, and empty unless the caller gave it something to

@@ -5,9 +5,18 @@ import { TagChipButton, TagChipLink } from '#/components/event-chrome'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardFooter } from '#/components/ui/card'
+import {
+  FollowSuggestionsSkeleton,
+  TopicCloudSkeleton,
+} from '#/components/skeletons'
 import { FollowButton } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
-import { COLUMN_TITLE, DISCOVERY_RAIL_MEDIA, RAIL_PANEL } from '#/lib/layout'
+import {
+  COLUMN_TITLE,
+  DISCOVERY_RAIL_ASIDE,
+  DISCOVERY_RAIL_MEDIA,
+  RAIL_PANEL,
+} from '#/lib/layout'
 import { RAIL_TOPIC_PAGE, visibleTopics } from '#/lib/curation/feed'
 import { patchFollowedVenues } from '#/lib/curation/queries'
 import { readRegion, tagKey } from '#/lib/onboarding/first-run'
@@ -93,13 +102,16 @@ export function DiscoveryRail({
   // re-pays a 1000-event scan and an appview label fan-out on every
   // crossing, uncapped. See useOnceOnScreen.
   const enabled = useOnceOnScreen(onScreen) === true
-  const { data } = useQuery({ ...discoveryQuery(viewerDid), enabled })
+  const { data, fetchStatus: topicsFetch } = useQuery({
+    ...discoveryQuery(viewerDid),
+    enabled,
+  })
   // The region this device picked. Read once per mount, since it is part of the
   // query key below and the rows must not change under the viewer. Picking a
   // region happens on /welcome, so coming back here is a new mount. Nothing is
   // painted from it until the fetch lands, so hydration has nothing to compare.
   const [region] = useState(() => readRegion())
-  const { data: candidates } = useQuery({
+  const { data: candidates, fetchStatus: suggestionsFetch } = useQuery({
     ...followSuggestionsQuery(viewerDid, region),
     enabled,
   })
@@ -145,31 +157,76 @@ export function DiscoveryRail({
   const publicTags = data?.interestOptions.map((option) => option.value) ?? []
   const hasTopics = (topics?.tags ?? publicTags).length > 0
 
-  if (suggestions.length === 0 && !hasTopics) return null
+  // What each panel is still waiting for (VEN-1076). The rail used to paint
+  // nothing at all until its reads landed, so both panels appeared from
+  // nowhere — on every page that draws it, since the reads are after mount
+  // behind DISCOVERY_RAIL_MEDIA and so are the whole of its first paint.
+  //
+  // Per panel, not per rail: the two reads land separately, and a signed-in
+  // viewer's chip cloud comes off the feed payload with nothing left to wait
+  // for — so one combined gate would hold a panel that is ready.
+  //
+  // `fetchStatus` and not `data === undefined` alone, the field
+  // useActivityColumn reads for the same reason: this rail reports no failure
+  // by design — a rail that cannot be loaded renders as no rail — so a read
+  // that failed outright has to fall through to that rather than to a
+  // placeholder nothing will ever replace. Only 'idle' means it has been
+  // answered as far as it is going to be; 'paused' (offline, or a retry whose
+  // backoff elapsed unfocused) is something still owed.
+  const suggestionsPending =
+    enabled && candidates === undefined && suggestionsFetch !== 'idle'
+  const topicsPending =
+    enabled && !topics && data === undefined && topicsFetch !== 'idle'
+
+  // Assembled in statements rather than nested ternaries in the JSX: each
+  // panel has three states and the reason for each needs a comment, which
+  // prettier rewrites into nonsense inside a conditional expression.
+  let suggestionsPanel = null
+  if (suggestionsPending) {
+    suggestionsPanel = <FollowSuggestionsSkeleton />
+  } else if (suggestions.length > 0) {
+    suggestionsPanel = (
+      <FollowSuggestions
+        suggestions={suggestions}
+        following={viewerDid === null ? null : live}
+        onFollowingChange={onFollowingChange}
+      />
+    )
+  }
+
+  let topicCloud = null
+  if (topicsPending) {
+    topicCloud = <TopicCloudSkeleton />
+  } else if (hasTopics) {
+    // The feed's own tags where there is a feed, selecting filters on the
+    // page beside the rail; the index's top tags otherwise, linking on to
+    // All Events.
+    topicCloud = topics ? (
+      <FeedTopics topics={topics} />
+    ) : (
+      <TopicCloud>
+        {publicTags.map((tag) => (
+          <TagChipLink key={tag} tag={tag} />
+        ))}
+      </TopicCloud>
+    )
+  }
+
+  // Nothing to draw and nothing on its way: below xl, where the reads never
+  // ran, and for a viewer they answered with no rows and no tags. A heading
+  // over nothing is worse than no rail, which is the rule the whole component
+  // is written to.
+  if (suggestionsPanel === null && topicCloud === null) return null
 
   return (
     // `xl:`, matching LANDING_COLUMNS' third track exactly: a rail that
     // painted at a width the grid has no column for would land under the
-    // feed as a full-width block.
-    <aside className="hidden xl:flex xl:flex-col xl:gap-8">
-      {suggestions.length > 0 ? (
-        <FollowSuggestions
-          suggestions={suggestions}
-          following={viewerDid === null ? null : live}
-          onFollowingChange={onFollowingChange}
-        />
-      ) : null}
-      {hasTopics ? (
-        topics ? (
-          <FeedTopics topics={topics} />
-        ) : (
-          <TopicCloud>
-            {publicTags.map((tag) => (
-              <TagChipLink key={tag} tag={tag} />
-            ))}
-          </TopicCloud>
-        )
-      ) : null}
+    // feed as a full-width block. From #/lib/layout since VEN-1076, because
+    // the For You skeleton reserves this track and has to hide it at the same
+    // width (src/lib/layout.test.ts holds the two together).
+    <aside className={DISCOVERY_RAIL_ASIDE}>
+      {suggestionsPanel}
+      {topicCloud}
     </aside>
   )
 }

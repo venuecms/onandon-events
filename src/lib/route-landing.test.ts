@@ -464,6 +464,62 @@ describe('the landing page', () => {
         'pending = false',
       )
     })
+
+    it('draws the shape of the activity cards it is waiting for', () => {
+      // VEN-1076: the wait was the words "Loading activity…" under the
+      // heading, where every other waiting surface in the app draws the
+      // silhouette of what is coming — and this one waits on the heaviest
+      // read there is. The bars live in skeletons.tsx with the rest, so the
+      // column and the standalone /activity tab cannot disagree about what a
+      // waiting activity feed looks like.
+      const feed = read('components', 'activity-feed.tsx')
+      expect(feed).toContain('ActivityItemsSkeleton')
+      expect(feed).not.toContain('Loading activity…')
+    })
+  })
+
+  // The third track (VEN-1032), which waits on two reads of its own behind
+  // DISCOVERY_RAIL_MEDIA — so like the activity column beside it, its first
+  // paint on every page that draws it is a wait. Until VEN-1076 that wait was
+  // an empty column and the panels appeared from nowhere.
+  describe('the discovery rail', () => {
+    const rail = () => read('components', 'discovery-rail.tsx')
+
+    it('draws each panel it is waiting for', () => {
+      expect(rail()).toContain('FollowSuggestionsSkeleton')
+      expect(rail()).toContain('TopicCloudSkeleton')
+    })
+
+    it('waits per panel, so one read landing does not hold the other back', () => {
+      // Two queries, and the chip cloud is answered by the feed payload
+      // outright for a signed-in viewer — so a single "either is missing"
+      // gate would hold a panel that has nothing left to wait for.
+      const source = rail()
+      expect(source).toMatch(
+        /const suggestionsPending =[\s\S]*?candidates === undefined/,
+      )
+      expect(source).toMatch(/const topicsPending =[\s\S]*?!topics/)
+    })
+
+    it('reads fetchStatus, so a failed read falls through to no rail at all', () => {
+      // The rail reports no failure by design: a rail that cannot be loaded
+      // renders as no rail. Which makes `data === undefined` on its own a
+      // placeholder that never resolves — a read that failed outright parks
+      // at 'idle' with nothing in the entry. 'paused' still counts as
+      // waiting, for the reason useActivityColumn reads the same field.
+      const source = rail()
+      expect(source).toMatch(/suggestionsFetch !== 'idle'/)
+      expect(source).toMatch(/topicsFetch !== 'idle'/)
+    })
+
+    it('still paints nothing when there is nothing to wait for', () => {
+      // Below xl, and for a viewer the reads have answered with no rows and
+      // no tags: the aside is `hidden xl:flex`, and a rail that returned
+      // markup for an empty payload would be a heading over nothing.
+      expect(rail()).toContain(
+        'if (suggestionsPanel === null && topicCloud === null) return null',
+      )
+    })
   })
 
   it('leaves All Events a route of its own, so it survives a refresh', () => {

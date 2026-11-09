@@ -1,5 +1,9 @@
+import { Card, CardContent, CardFooter } from '#/components/ui/card'
 import {
+  ACTIVITY_CARD_SURFACE,
+  ACTIVITY_COLUMN_ASIDE,
   AGENDA_COLUMNS,
+  DISCOVERY_RAIL_ASIDE,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
   EVENT_DETAIL_COLUMNS,
@@ -7,6 +11,7 @@ import {
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
   MAP_FRAME,
+  RAIL_PANEL,
   VENUE_COLUMNS,
   VENUE_FEED_GRID,
 } from '#/lib/layout'
@@ -78,6 +83,37 @@ function Placeholder({
         {children}
       </div>
     </div>
+  )
+}
+
+// The same, for one panel inside a section that is already on the page: the
+// activity column's items under its own heading, the rail's two panels under
+// theirs (VEN-1076). A page is allowed one "Loading …", and these sit either
+// in a column whose live region is already reporting the wait (ActivityAside)
+// or in a rail that reports nothing at all by design — so no `role="status"`
+// here, where a second region would read the same news out twice or invent an
+// announcement for a column of suggestions nobody asked for.
+//
+// The label stays, outside the aria-hidden wrapper. Nothing announces it from
+// out here, which is the point; what it buys is that a reader who navigates
+// into the section finds out why it holds only a heading. That is the whole
+// job the visible "Loading activity…" line used to do.
+function PanelPlaceholder({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <>
+      <span className="sr-only">Loading {label}</span>
+      <div aria-hidden className={className}>
+        {children}
+      </div>
+    </>
   )
 }
 
@@ -218,10 +254,17 @@ export function FeedSkeleton() {
   )
 }
 
-// The landing page's feed half, on the same grid so the two columns beside
-// it don't move when the feed lands. Both of those keep their own
-// placeholders — each decides for itself whether it is painted at all — so
-// this is the feed column alone.
+// The whole landing page, on the same grid so nothing moves sideways when it
+// lands: the feed in the wide track, the activity column and the discovery
+// rail in the two beside it.
+//
+// All three tracks since VEN-1076. It drew the feed alone until then, which
+// was defensible while each side column was only ever painted by a read of
+// its own — but this is also the fallback the signed-in feed's boundary
+// suspends into, where the activity column arrives *with* the feed in one
+// round trip. So the page it stands in for resolved as a feed beside two
+// empty columns, and the activity cards, the suggestions and the chips all
+// appeared from nowhere a moment later.
 //
 // On LANDING_FEED_GRID, not EVENT_GRID: the real feed is two across in its
 // track (VEN-1032), and a three-across placeholder would re-flow every card
@@ -233,6 +276,20 @@ export function ForYouSkeleton() {
       <Bar className="h-4 w-72" />
       <div className={LANDING_COLUMNS}>
         <FeedColumnBars />
+        {/* Each behind its own column's visibility, from the same constant
+            the real aside wears: below lg and xl the grid has no track for
+            them, and a stand-in that painted anyway would land under the feed
+            as a full-width block on a phone. Shorter than the columns they
+            stand in for — the feed beside them is taller than either, so the
+            page's scroll height is the feed's, and a placeholder that ran on
+            past it would be the one thing here that *does* move. */}
+        <div className={ACTIVITY_COLUMN_ASIDE}>
+          <ActivityColumnBars rows={2} />
+        </div>
+        <div className={DISCOVERY_RAIL_ASIDE}>
+          <FollowSuggestionBars rows={3} />
+          <TopicCloudBars />
+        </div>
       </div>
     </Placeholder>
   )
@@ -252,24 +309,163 @@ function FeedColumnBars() {
   return <Section count={6} gridClassName={LANDING_FEED_GRID} />
 }
 
-// The activity column and the standalone Activity tab. ActivityFeed's own
-// heading is real markup that stays in every state, so this stands in for the
-// items under it — and reproduces the heading so the two agree while the
-// column is the whole page.
+// One activity card: the date line with the event's title and venue under it,
+// then the face pile and the phrase beside it. On ACTIVITY_CARD_SURFACE, the
+// panel the real card wears, so a resolving column doesn't snap from one box
+// to another — and `data-slot` so the tests can count rows without matching
+// on a class string that holds an arbitrary value.
+function ActivityRowBars({ rows }: { rows: number }) {
+  return (
+    <div className="flex flex-col gap-5">
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          key={i}
+          data-slot="activity-card-skeleton"
+          className={ACTIVITY_CARD_SURFACE}
+        >
+          <div className="flex flex-col gap-2">
+            <Bar className="h-2.5 w-20" />
+            <Bar className="h-4 w-full" />
+            <Bar className="h-4 w-2/3" />
+          </div>
+          <div className="flex items-center gap-3">
+            <Bar className="size-8 shrink-0 rounded-full" />
+            <Bar className="h-4 flex-1" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// The column's heading over its items — the shape ActivityFeed produces.
+// `h-6` is COLUMN_TITLE's 24px step and not a token line: the heading is real
+// markup in every state the column has, so a bar of the wrong height here is
+// the one thing on the page that *would* move when the items land.
+function ActivityColumnBars({ rows }: { rows: number }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <Bar className="h-6 w-32" />
+      <ActivityRowBars rows={rows} />
+    </div>
+  )
+}
+
+// The standalone Activity tab, where the column is the whole page and nothing
+// of it has been painted yet — so this reproduces the heading too.
 export function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <Placeholder label="activity" className="flex flex-col gap-4">
-      <Bar className="h-3 w-20" />
-      <div className="flex flex-col gap-5">
-        {Array.from({ length: rows }, (_, i) => (
-          <div key={i} className="flex flex-col gap-2">
-            <Bar className="h-3 w-40" />
-            <Bar className="h-24 w-full" />
-            <Bar className="h-4 w-28" />
+    <Placeholder label="activity">
+      <ActivityColumnBars rows={rows} />
+    </Placeholder>
+  )
+}
+
+// The items alone, for ActivityFeed's own waiting state: its heading is real
+// markup in every state, so reproducing it here would reflow the column when
+// the items land. The two self-fetching columns — the signed-out landing
+// page's and the event page's account column — read after mount, so this is
+// the whole of their first paint, and until VEN-1076 it was the words
+// "Loading activity…" where the rest of the app draws the shape of what is
+// coming.
+export function ActivityItemsSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <PanelPlaceholder label="activity">
+      <ActivityRowBars rows={rows} />
+    </PanelPlaceholder>
+  )
+}
+
+// The discovery rail's Follow Suggestions panel: the heading, then the panel
+// with a row per suggestion — the 48px avatar, the name over the city, the
+// Follow pill — and the "see all suggestions" footer under them.
+//
+// Through the real Card and the real RAIL_PANEL rather than a copy of their
+// insets: the panel's 24px padding and gaps are the Card's own defaults, and
+// a second reading of them is a second thing to keep in step.
+function FollowSuggestionBars({ rows }: { rows: number }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <Bar className="h-6 w-44" />
+      <Card className={RAIL_PANEL}>
+        <CardContent>
+          <div className="flex flex-col gap-6">
+            {Array.from({ length: rows }, (_, i) => (
+              <div
+                key={i}
+                data-slot="rail-suggestion-skeleton"
+                className="flex items-center gap-4"
+              >
+                <Bar className="size-12 shrink-0 rounded-full" />
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <Bar className="h-4 w-3/4" />
+                  <Bar className="h-4 w-1/2" />
+                </div>
+                {/* The Follow pill's box: `h-9` is the default button size,
+                    and square, like the button. */}
+                <Bar className="h-9 w-20 shrink-0" />
+              </div>
+            ))}
           </div>
+        </CardContent>
+        <CardFooter className="justify-center">
+          <Bar className="h-5 w-36" />
+        </CardFooter>
+      </Card>
+    </div>
+  )
+}
+
+// Chips of uneven width, because that is what a cloud of one-word tags wraps
+// to: a block of equal bars reads as a table of something. Enough of them to
+// fill RAIL_TOPIC_PAGE's first page without claiming a particular count —
+// the real cloud's height is whatever the feed's own tags come to.
+const TOPIC_CHIP_WIDTHS = [
+  'w-16',
+  'w-24',
+  'w-12',
+  'w-20',
+  'w-28',
+  'w-14',
+  'w-24',
+  'w-16',
+  'w-20',
+  'w-12',
+]
+
+// The rail's "Genres, Artforms & Topics" cloud.
+function TopicCloudBars() {
+  return (
+    <div className="flex flex-col gap-3">
+      <Bar className="h-6 w-56" />
+      <div className="flex flex-wrap gap-1.5">
+        {TOPIC_CHIP_WIDTHS.map((width, i) => (
+          <Bar key={i} className={cn('h-5 rounded-chip', width)} />
         ))}
       </div>
-    </Placeholder>
+    </div>
+  )
+}
+
+// The rail's two panels on their own, for the rail's own waiting state: it
+// fetches both after mount behind DISCOVERY_RAIL_MEDIA, so this is its first
+// paint on every page that draws it (VEN-1076 — it was an empty column, and
+// the panels appeared from nowhere). Each is exported separately because the
+// two reads land separately, and a signed-in viewer's chip cloud comes off
+// the feed payload with nothing left to wait for.
+export function FollowSuggestionsSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <PanelPlaceholder label="follow suggestions">
+      <FollowSuggestionBars rows={rows} />
+    </PanelPlaceholder>
+  )
+}
+
+export function TopicCloudSkeleton() {
+  return (
+    <PanelPlaceholder label="topics">
+      <TopicCloudBars />
+    </PanelPlaceholder>
   )
 }
 

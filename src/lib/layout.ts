@@ -96,6 +96,17 @@ export const LANDING_COLUMNS = `${VENUE_COLUMNS} xl:grid-cols-[minmax(0,1fr)_300
 // goes above the grid. `text-lg` is the design's 24px step (see styles.css).
 export const COLUMN_TITLE = 'font-display text-lg font-bold'
 
+// The two side columns' own visibility, which is a third place each
+// breakpoint is written: LANDING_COLUMNS grows the track, a media query below
+// gates the fetch for it, and these hide the aside. Here rather than in the
+// components because the For You skeleton reserves both tracks (VEN-1076),
+// and a stand-in painted at a width its column is hidden at lands under the
+// feed as a full-width block — on a phone, where neither column exists at
+// all. src/lib/layout.test.ts and src/lib/activity/column.test.ts hold each
+// of these against the media query beside it.
+export const ACTIVITY_COLUMN_ASIDE = 'hidden lg:block'
+export const DISCOVERY_RAIL_ASIDE = 'hidden xl:flex xl:flex-col xl:gap-8'
+
 // The viewport half of the rail's `hidden xl:flex`, as a media query, so the
 // component that fetches for it can tell whether it is on screen — CSS hides
 // the column but React still mounts it, and the rail's payload is the
@@ -241,3 +252,12 @@ export const AGENDA_COLUMNS =
 // borderless grey panel. The Card's own py-6, gap-6 and its content's px-6 are the
 // frame's 24px insets and gaps, so only its chrome is overridden here.
 export const RAIL_PANEL = 'rounded-none border-0 shadow-none'
+
+// One activity card's panel, shared with the skeleton row standing in for it
+// (VEN-1076) so a resolving column doesn't snap from one box to another —
+// the drift VEN-1010 had to fix between the event card and *its* stand-in.
+// The grain layer the real card lays over this is positioned against it, so
+// the `relative isolate` that carries it stays on the card: it is what the
+// layer needs, not part of the shape being reserved.
+export const ACTIVITY_CARD_SURFACE =
+  'flex flex-col gap-4 rounded-[2px] bg-foreground/5 p-4'

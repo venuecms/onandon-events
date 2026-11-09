@@ -8,6 +8,7 @@ import {
   hasGeoCoords,
   hasFilterParams,
   hasLocationParams,
+  toggleTag,
 } from '#/lib/events/filter'
 import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
@@ -52,6 +53,10 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 // the user having to guess which of the two inputs owns which word. Tags are
 // still worth *offering* where there is room to browse them, which is the For
 // You tag cloud (DiscoveryRail's FeedTopics), not a 44-wide pill in this row.
+//
+// Setting those filters is what went away, not carrying them: `?tag=`/`?artist=`
+// still narrow the feed, so the cloud and shared links keep working, and the
+// chips below name whichever is set and take it back off on its own.
 export function EventFilters({
   search,
   onApply,
@@ -116,6 +121,30 @@ export function EventFilters({
   useEffect(() => {
     if (cleanParam(query) === search.q) onTypingChange?.(false)
   }, [query, search.q, onTypingChange])
+
+  // The set tag/artist filters as one list, so the markup below doesn't care
+  // that tags are a list and artist a single value. Derived during render
+  // rather than held in state: the URL is the source of truth, and a copy
+  // here could disagree with it after a back navigation.
+  const facetChips = [
+    ...(search.tag ?? []).map((tag) => ({
+      key: `tag:${tag}`,
+      label: tag,
+      // Through toggleTag so removing the last one leaves the param absent
+      // rather than an empty list, which is what keeps the URL clean and
+      // hasFilterParams honest about whether anything is still narrowing.
+      remove: () => onApply({ tag: toggleTag(search.tag, tag) }),
+    })),
+    ...(search.artist === undefined
+      ? []
+      : [
+          {
+            key: 'artist',
+            label: search.artist,
+            remove: () => onApply({ artist: undefined }),
+          },
+        ]),
+  ]
 
   function clearGeo() {
     // An explicit location clear is a selection of its own (VEN-1047):
@@ -198,6 +227,38 @@ export function EventFilters({
           Search
         </Button>
       </form>
+
+      {/* The tag and artist filters, named and individually removable. The
+          pickers used to be where an active one showed (as the trigger's
+          summary) and where it came off (their "Clear tag" row), and with them
+          gone a `?tag=` off a shared link would otherwise narrow the feed with
+          nothing on the page saying so — and no way out but Clear, which also
+          drops the query, the city and the radius.
+
+          Not a substitute picker: these appear only for a filter already set,
+          which is the same bargain the location line below strikes. The rail's
+          cloud is not that safety net — it ticks a tag it happens to list, and
+          deliberately hides one outside the feed's top-N (see visibleTopics).
+          Values are untrusted strings off the URL, so `wrap-anywhere` for the
+          same reason `city` needs it. */}
+      {facetChips.length > 0 ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground">
+          {facetChips.map(({ key, label, remove }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={remove}
+              // The accessible name carries the value; the visible text is
+              // already beside the icon, so the icon itself stays decorative.
+              aria-label={`Remove ${label} filter`}
+              className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
+            >
+              <XIcon className="size-3 shrink-0" aria-hidden />
+              {label}
+            </button>
+          ))}
+        </p>
+      ) : null}
 
       {/* `city` comes off the URL with no length cap, and Clear location is a
           sibling flex item — unwrapped, a long value pushed the button out of

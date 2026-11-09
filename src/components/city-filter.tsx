@@ -239,8 +239,8 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
       CITY_PICKER_LIMIT,
     )
     if (typed !== '') return listed
-    // The city in force leads the unqueried list when it isn't already in it,
-    // the same way FacetCombobox carries its selection — otherwise a city the
+    // The city in force leads the unqueried list when it isn't already in it
+    // — otherwise a city the
     // curated list doesn't name (typed, or arrived on a shared link) shows no
     // tick anywhere and the control reads as though nothing is picked. Its
     // coordinates come from the URL, through the same usableCoords gate
@@ -370,7 +370,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
             {/* No geolocation failure reported here any more: the request can
                 only have started from the consent dialog, which is still up to
                 report it and to offer the retry (VEN-1063). */}
-            {/* Outside the list, as in FacetCombobox: it must not take the default
+            {/* Outside the list on purpose: it must not take the default
               Enter highlight from a typed match. */}
             {search.city || nearMe ? (
               <button

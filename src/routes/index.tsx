@@ -192,10 +192,10 @@ function ForYou() {
 // when the feed arrives.
 //
 // The filter bar is outside it, as on /map and /events: a suspended boundary
-// hides its subtree and drops the caret out of the search box. It reads the
-// same entry the columns suspend on, through a non-suspense observer, so this
-// costs no extra fetch; gated on hydration because the server rendered it with
-// nothing to go on (see /events).
+// hides its subtree and drops the caret out of the search box. It used to read
+// the same entry the columns suspend on, through a non-suspense observer
+// gated on hydration, to stock its facet pickers; with those gone (VEN-1081)
+// it reads nothing at all and renders the same on both sides of hydration.
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })

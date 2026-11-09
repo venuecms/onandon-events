@@ -70,3 +70,48 @@ describe('the filter bar', () => {
     expect(tagged).toContain('name="artist"')
   })
 })
+
+// The pickers were where an active tag or artist was visible (the trigger's
+// summary) and where it came off (their "Clear tag" row). Removing them must
+// not leave a filter narrowing the feed with nothing naming it and no way out
+// but Clear, which also drops the query, the city and the radius.
+describe('the active tag and artist filters', () => {
+  const props = { onApply: () => {}, onClear: () => {} }
+
+  it('names each set value and offers to remove it on its own', () => {
+    const html = renderToStaticMarkup(
+      <EventFilters
+        {...props}
+        search={{ tag: ['drone', 'no wave'], artist: 'Kali Malone' }}
+      />,
+    )
+    expect(html).toContain('drone')
+    expect(html).toContain('no wave')
+    expect(html).toContain('Kali Malone')
+    expect(html).toContain('aria-label="Remove drone filter"')
+    expect(html).toContain('aria-label="Remove no wave filter"')
+    expect(html).toContain('aria-label="Remove Kali Malone filter"')
+  })
+
+  it('says nothing when neither is set', () => {
+    const html = renderToStaticMarkup(<EventFilters {...props} search={{}} />)
+    expect(html).not.toContain('aria-label="Remove')
+  })
+
+  // What each chip removes is asserted by clicking it, which needs a DOM —
+  // see event-filters.chips.test.tsx.
+
+  // The one filter this bar can still set keeps its own line, which is a
+  // sentence rather than a chip — it names a radius as well as a place.
+  it('leaves the location line to say its own piece', () => {
+    const html = renderToStaticMarkup(
+      <EventFilters
+        {...props}
+        search={{ tag: ['drone'], lat: 59.3293, lng: 18.0686, city: 'Oslo' }}
+      />,
+    )
+    expect(html).toContain('aria-label="Remove drone filter"')
+    expect(html).toContain('within 50 km of')
+    expect(html).toContain('Clear location')
+  })
+})

@@ -150,6 +150,13 @@ function toFacetRequest(data: Record<string, unknown>): FacetRequest {
 // facets this is independent of the current filter state: candidates come
 // straight from the store (the tsquery when a query is typed, a bounded
 // browse slice otherwise), bounded at both the scan and the response.
+//
+// The header's CityFilter is the only caller left since VEN-1081 took the tag
+// and artist pickers off the filter bar, so in practice `facet` is always
+// 'city'. FACET_KINDS still admits the other three because collectFacetOptions
+// is shared with onboarding, which asks it for tags and locations directly —
+// narrowing what this endpoint accepts is a separate decision about the API
+// surface, not a consequence of dropping the pickers.
 export const fetchFacetOptions = createServerFn({ method: 'GET' })
   .validator(toFacetRequest)
   .handler(async ({ data }): Promise<FacetOption[]> => {

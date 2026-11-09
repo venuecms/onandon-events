@@ -24,7 +24,7 @@ export function HandleSuggestionList({
   listboxId: string
   // The rows are a kept-previous list while a newer term's request is in
   // flight — dimmed so it reads as stale instead of final, the same signal
-  // the facet combobox gives.
+  // the city picker gives.
   stale: boolean
   onPick: (suggestion: HandleSuggestion) => void
 }) {

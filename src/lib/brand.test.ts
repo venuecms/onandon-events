@@ -165,6 +165,10 @@ const SURFACES = [
   // in `dev`; it is listed here so the page is held to reading the shared
   // name from now on, which is the weaker of the two guarantees.
   'routes/saved.tsx',
+  // The ninth, since VEN-1077: the title a feed reader files the viewer's
+  // RSS subscription under, which sits in their reader's sidebar next to
+  // every other feed they follow.
+  'lib/feed/rss.ts',
 ]
 
 describe('product name', () => {

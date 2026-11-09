@@ -203,9 +203,10 @@ export type WalkLimits = {
   // (see the verdict below), while the relay's listReposByCollection walk
   // may legitimately page past a filtered-out batch — and `failed` there
   // suppresses the discovery stamp, so a strict verdict would repeat the
-  // 25×2000 relay walk on every tick. The public iCalendar feed is the third
-  // caller, and it turns `failed` into a 502 for the viewer; it keeps the
-  // lenient default too.
+  // 25×2000 relay walk on every tick. The public subscription feeds are the
+  // remaining callers — the iCalendar export's bookmark walk, and the RSS
+  // feed's bookmark and venue-follow walks — and each turns `failed` into a
+  // 502 for the subscriber; they keep the lenient default too.
   emptyPageIsPartial?: boolean
 }
 
@@ -360,8 +361,8 @@ function didDocumentUrl(did: string, plcDirectoryUrl: string): string | null {
 // be incomplete and the repo should not be stamped as fully synced. The
 // empty-page verdict stays the caller's (see WalkLimits): the repo walk opts
 // into the strict one because its completeness licenses the reconcile to
-// delete, while the public iCalendar feed — the third caller — turns `failed`
-// into a 502 and has no reason to inherit that.
+// delete, while the public subscription feeds — the iCalendar export and the
+// RSS feed — turn `failed` into a 502 and have no reason to inherit that.
 export async function listAllRecords(
   pds: string,
   did: string,

@@ -1,17 +1,23 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import {
+  ActivityItemsSkeleton,
   ActivitySkeleton,
   EventDetailSkeleton,
   EventGridSkeleton,
   FeedSkeleton,
+  FollowSuggestionsSkeleton,
   ForYouSkeleton,
   MapSkeleton,
   PageSkeleton,
   TextLinesSkeleton,
+  TopicCloudSkeleton,
   VenueSkeleton,
 } from './skeletons'
 import {
+  ACTIVITY_CARD_SURFACE,
+  ACTIVITY_COLUMN_ASIDE,
+  DISCOVERY_RAIL_ASIDE,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
   EVENT_DETAIL_COLUMNS,
@@ -19,9 +25,11 @@ import {
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
   MAP_FRAME,
+  RAIL_PANEL,
   VENUE_COLUMNS,
   VENUE_FEED_GRID,
 } from '#/lib/layout'
+import { MAX_SUGGESTIONS } from '#/lib/onboarding/suggestions'
 import type { ReactElement } from 'react'
 
 // These stand in for a page body that hasn't arrived — on a client navigation
@@ -45,6 +53,23 @@ const SKELETONS: Array<[string, ReactElement]> = [
   ['EventDetailSkeleton', <EventDetailSkeleton />],
   ['VenueSkeleton', <VenueSkeleton />],
   ['EventGridSkeleton', <EventGridSkeleton />],
+]
+
+// The other half (VEN-1076): stand-ins for one panel inside a section that is
+// already on the page — the activity column's items under its own heading,
+// the rail's two panels. They are held to the second rule above and
+// deliberately *not* to the first. A page is allowed one "Loading …", and
+// these sit inside a column whose live region is already reporting the wait
+// (ActivityAside) or inside a rail that reports nothing at all by design, so
+// a `role="status"` here would either read the same news out twice or invent
+// an announcement for a column of suggestions nobody asked for. The label
+// still has to be in the markup: it is not announced from outside a live
+// region, but it is what a reader navigating into the section finds instead
+// of a heading over nothing.
+const PANEL_SKELETONS: Array<[string, ReactElement]> = [
+  ['ActivityItemsSkeleton', <ActivityItemsSkeleton />],
+  ['FollowSuggestionsSkeleton', <FollowSuggestionsSkeleton />],
+  ['TopicCloudSkeleton', <TopicCloudSkeleton />],
 ]
 
 describe('page skeletons', () => {
@@ -144,6 +169,120 @@ describe('page skeletons', () => {
     // the wrong one re-flows every card on the swap (VEN-1032).
     expect(html).toContain(LANDING_FEED_GRID)
     expect(html).not.toContain(EVENT_GRID)
+  })
+
+  it('the For You skeleton fills all three of those tracks', () => {
+    // VEN-1076: it reserved the grid and then drew in one track of it, so the
+    // page it stands in for arrived as a feed beside two empty columns and
+    // the activity feed, the suggestions and the chips all appeared from
+    // nowhere. The two side tracks are now drawn too.
+    const html = renderToStaticMarkup(<ForYouSkeleton />)
+    // Each behind its own column's visibility, from the same constant the
+    // aside wears: at a phone width neither column exists, and a stand-in
+    // that painted anyway would land under the feed as a full-width block.
+    expect(html).toContain(ACTIVITY_COLUMN_ASIDE)
+    expect(html).toContain(DISCOVERY_RAIL_ASIDE)
+    // And on the real shapes: an activity card's panel, and the rail's
+    // flattened Card.
+    expect(html).toContain(ACTIVITY_CARD_SURFACE)
+    expect(html).toContain(RAIL_PANEL)
+  })
+
+  it.each(PANEL_SKELETONS)(
+    '%s leaves the announcing to the section around it',
+    (_name, element) => {
+      const html = renderToStaticMarkup(element)
+      expect(html).not.toContain('role="status"')
+      // Still named, and still the only text in the markup: the bars are
+      // decoration under one aria-hidden wrapper, exactly as above.
+      expect(html).toMatch(/class="sr-only">Loading [^<]+<\/span>/)
+      expect(html.replace(/<[^>]*>/g, '').trim()).toMatch(/^Loading [^<]+$/)
+    },
+  )
+
+  it.each(PANEL_SKELETONS)('%s draws bars you can see', (_name, element) => {
+    // Same rule as the page skeletons: a bar filled with the surface it sits
+    // on renders the whole placeholder as one flat rectangle.
+    const html = renderToStaticMarkup(element)
+    const bars = html.match(/class="[^"]*animate-pulse[^"]*"/g) ?? []
+    expect(bars.length).toBeGreaterThan(0)
+    for (const bar of bars) {
+      expect(bar, 'a bar is filled with its own surface').not.toMatch(
+        /\bbg-(muted|card|background)\b/,
+      )
+    }
+  })
+
+  it('the activity items skeleton stands in for cards, not for a line of text', () => {
+    // It replaced the words "Loading activity…" (VEN-1076), which is what the
+    // column showed while the heaviest read in the app ran — so the shape has
+    // to be the cards that are coming, on the panel they wear, or the column
+    // grows by most of its height on the swap.
+    const html = renderToStaticMarkup(<ActivityItemsSkeleton rows={3} />)
+    expect(html).toContain(ACTIVITY_CARD_SURFACE)
+    // One row per count, so a caller can match the column it stands in for.
+    // By data-slot, like the event card's, rather than by counting the class
+    // string: that one holds an arbitrary value and is not a regex.
+    expect(html.match(/data-slot="activity-card-skeleton"/g)).toHaveLength(3)
+    // No heading of its own: ActivityFeed keeps its real one in every state,
+    // and a second one would reflow the column when the items land.
+    expect(html).not.toContain('Activity Feed')
+  })
+
+  it('the follow suggestions skeleton reserves the rail panel', () => {
+    // The rail's rows are a read after mount behind DISCOVERY_RAIL_MEDIA, so
+    // this is the panel's whole first paint. On the real Card, flattened by
+    // the same constant, so the insets and the 48px rows are the ones the
+    // suggestions land in.
+    const html = renderToStaticMarkup(<FollowSuggestionsSkeleton rows={2} />)
+    expect(html).toContain(RAIL_PANEL)
+    expect(html.match(/data-slot="rail-suggestion-skeleton"/g)).toHaveLength(2)
+  })
+
+  it('reserves a full panel of suggestions, and the same activity column twice', () => {
+    // Both are hand-offs between a stand-in and what replaces it, and both go
+    // wrong the same way. The panel sits above the chip cloud in the rail, so
+    // a short one moves the cloud down when the rows land; and the two
+    // skeletons for the activity column follow one another — ForYouSkeleton
+    // paints the track, then the signed-out column's own wait paints the
+    // items in it — so a disagreement there is a jump between two
+    // placeholders.
+    const rail = renderToStaticMarkup(<FollowSuggestionsSkeleton />)
+    expect(rail.match(/data-slot="rail-suggestion-skeleton"/g)).toHaveLength(
+      MAX_SUGGESTIONS,
+    )
+    const landing = renderToStaticMarkup(<ForYouSkeleton />)
+    const column = renderToStaticMarkup(<ActivityItemsSkeleton />)
+    const count = (html: string) =>
+      html.match(/data-slot="activity-card-skeleton"/g)?.length ?? 0
+    expect(count(landing)).toBe(count(column))
+    expect(count(landing)).toBeGreaterThan(0)
+    // And the rail's track is the panel at full height there too.
+    expect(landing.match(/data-slot="rail-suggestion-skeleton"/g)).toHaveLength(
+      MAX_SUGGESTIONS,
+    )
+  })
+
+  it('draws the rail track for the viewer the page under it has', () => {
+    // Same hand-off, one step further out: this track is replaced by
+    // DiscoveryRail's own stand-in, and that one draws no Follow pill and
+    // small chips for a viewer with no feed. Guessing would put a jump
+    // between two placeholders.
+    const signedIn = renderToStaticMarkup(<ForYouSkeleton follows />)
+    const signedOut = renderToStaticMarkup(<ForYouSkeleton follows={false} />)
+    const rows = (html: string) =>
+      html.slice(html.indexOf('data-slot="rail-suggestion-skeleton"'))
+    // The pill is `h-9 w-20`, the only bar in a row that is neither the
+    // avatar nor a line of text.
+    expect(rows(signedIn)).toContain('h-9 w-20')
+    expect(rows(signedOut)).not.toContain('h-9 w-20')
+    // TAG_CHIP_LG_CLASS is 28px against the small chip's 20.
+    expect(signedIn).toContain('rounded-chip h-7')
+    expect(signedOut).toContain('rounded-chip h-5')
+    // And the signed-out track is what TopicCloudSkeleton hands over to.
+    expect(renderToStaticMarkup(<TopicCloudSkeleton />)).toContain(
+      'rounded-chip h-5',
+    )
   })
 
   it('the venue skeleton keeps the venue page’s two tracks', () => {

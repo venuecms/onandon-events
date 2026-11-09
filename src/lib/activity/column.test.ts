@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ACTIVITY_COLUMN_ASIDE } from '#/lib/layout'
 import {
   ACTIVITY_COLUMN_MEDIA,
   activityColumnStatus,
@@ -85,14 +86,18 @@ describe('ACTIVITY_COLUMN_MEDIA', () => {
   // would leave a column painted with nothing in it (or, the other way, a
   // fetch paid on a screen that hides it). These two reads are what notice.
   it('is the breakpoint the aside is actually hidden below', () => {
-    // The aside lives in the shared column component since VEN-1037 —
-    // both pages that draw it render through ActivityAside.
+    // The aside lives in the shared column component since VEN-1037 — both
+    // pages that draw it render through ActivityAside — and the class moved
+    // into ACTIVITY_COLUMN_ASIDE with VEN-1076, because the For You skeleton
+    // reserves this column's track and has to hide it at the same width. So
+    // the breakpoint is read off the constant, and the aside is held to
+    // wearing it rather than a copy of its own.
+    expect(ACTIVITY_COLUMN_ASIDE.match(/^hidden (\w+):block$/)?.[1]).toBe('lg')
     const source = readFileSync(
       resolve(__dirname, '..', '..', 'components', 'activity-column.tsx'),
       'utf8',
     )
-    const aside = source.match(/<aside className="hidden (\w+):block"/)
-    expect(aside?.[1]).toBe('lg')
+    expect(source).toContain('<aside className={ACTIVITY_COLUMN_ASIDE}>')
   })
 
   it('is the width Tailwind gives that breakpoint', () => {

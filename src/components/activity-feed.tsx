@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router'
 import { EllipsisIcon } from 'lucide-react'
 import { EventWhen } from '#/components/event-chrome'
+import { ActivityItemsSkeleton } from '#/components/skeletons'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { cardFaces, cardPhrase } from '#/lib/activity/display'
 import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
-import { COLUMN_TITLE } from '#/lib/layout'
+import { ACTIVITY_CARD_SURFACE, COLUMN_TITLE } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { ActivityItem } from '#/lib/activity/types'
 
@@ -50,7 +51,9 @@ export function ActivityFeed({
           <p className="mt-1">Refresh to try again.</p>
         </div>
       ) : pending ? (
-        <PendingBody />
+        // Ahead of the empty state, which would otherwise claim there is no
+        // activity while the read that would say so is still running.
+        <ActivityItemsSkeleton />
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           <p>No activity yet.</p>
@@ -78,16 +81,6 @@ export function ActivityFeed({
   )
 }
 
-// Ahead of the empty state, which would otherwise claim there is no activity
-// while the read that would say so is still running. Not aria-hidden: the
-// announcing is the caller's stable live region's job, but a reader who missed
-// that transient announcement still has to find out why the column holds only
-// a heading, and inserted content outside a live region isn't announced — so
-// this costs no second reading.
-function PendingBody() {
-  return <p className="px-1 text-sm text-muted-foreground">Loading activity…</p>
-}
-
 function ActivityFeedItem({
   item,
   timeZone,
@@ -96,7 +89,10 @@ function ActivityFeedItem({
   timeZone: string
 }) {
   return (
-    <li className="relative isolate flex flex-col gap-4 rounded-[2px] bg-foreground/5 p-4">
+    // The box is shared with the skeleton row standing in for it, so a
+    // resolving column cannot snap from one shape to another; `relative
+    // isolate` stays here because it is what the grain layer below needs.
+    <li className={cn('relative isolate', ACTIVITY_CARD_SURFACE)}>
       {/* 18, matching the App View frame: it prints 1.81x as much ink on a
           panel as on the page around it, and this is the pass that makes up
           the difference over body::before's 22. Still held by the

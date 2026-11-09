@@ -5,6 +5,8 @@ import {
   eventTimeMs,
   extrasTarget,
   hasExtras,
+  hasTimeOfDay,
+  hasZoneDesignator,
   ingestCutoffMs,
   mergeExtras,
   parseAtUri,
@@ -183,6 +185,41 @@ describe('startInstantMs', () => {
     expect(startInstantMs(undefined)).toBe(Number.POSITIVE_INFINITY)
     expect(startInstantMs('')).toBe(Number.POSITIVE_INFINITY)
     expect(startInstantMs('not a date')).toBe(Number.POSITIVE_INFINITY)
+  })
+})
+
+describe('hasTimeOfDay and hasZoneDesignator', () => {
+  // What a record date says about itself, read off the string: the feed's
+  // date line needs the two halves apart (a day is not a zoneless instant),
+  // and composeFeed's grace allowance needs them together.
+  it('tells a day from a moment in one', () => {
+    expect(hasTimeOfDay('2026-10-05')).toBe(false)
+    expect(hasTimeOfDay('2026-10-05T18:00:00Z')).toBe(true)
+    expect(hasTimeOfDay(undefined)).toBe(false)
+  })
+
+  it('accepts the space separator RFC 3339 allows by agreement', () => {
+    // Publishers write it, and nothing validates a record on the way in.
+    expect(hasTimeOfDay('2026-10-05 18:00:00')).toBe(true)
+    expect(hasTimeOfDay('2026-10-05 18:00:00Z')).toBe(true)
+    expect(hasZoneDesignator('2026-10-05 18:00:00Z')).toBe(true)
+  })
+
+  it('accepts either case of the separator and the Zulu marker', () => {
+    // RFC 3339 §5.6 allows both, and Date.parse reads them identically — so
+    // a lowercase record must not be read as a date with no time, which
+    // would earn it a day-and-a-half of grace it has not.
+    expect(hasTimeOfDay('2026-10-05t18:00:00z')).toBe(true)
+    expect(hasZoneDesignator('2026-10-05t18:00:00z')).toBe(true)
+    expect(hasZoneDesignator('2026-10-05T18:00:00Z')).toBe(true)
+  })
+
+  it('reads an offset as a zone and its absence as none', () => {
+    expect(hasZoneDesignator('2026-10-05T18:00:00+02:00')).toBe(true)
+    expect(hasZoneDesignator('2026-10-05T18:00:00+0200')).toBe(true)
+    expect(hasZoneDesignator('2026-10-05T18:00:00')).toBe(false)
+    expect(hasZoneDesignator('2026-10-05')).toBe(false)
+    expect(hasZoneDesignator(undefined)).toBe(false)
   })
 })
 

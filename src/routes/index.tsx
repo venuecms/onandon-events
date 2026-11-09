@@ -133,9 +133,22 @@ export const Route = createFileRoute('/')({
   // doesn't wait for the payload. Nothing on the signed-out half of this page
   // holds the document, so the feed is the only thing that can be waiting and
   // its skeleton is the right guess.
-  pendingComponent: ForYouSkeleton,
+  pendingComponent: ForYouPending,
   errorComponent: ForYouError,
 })
+
+// The skeleton, told which page it is standing in for. The rail's track is
+// drawn differently for a viewer with a feed (VEN-1076), and whichever of the
+// two halves below renders next paints its own stand-in for that column — so
+// guessing here would be a jump between two placeholders.
+//
+// Off the root match, like ForYou itself: the session is resolved before any
+// child match is, so it is in hand while this one is still pending. Optional
+// chained, so the worst a missing match could do is read as signed out.
+function ForYouPending() {
+  const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
+  return <ForYouSkeleton follows={viewerDid !== null} />
+}
 
 // A rejected fetchForYou (the round trip itself failing — the payload's own
 // failures come back as `degraded` and render in place) would otherwise hit
@@ -224,7 +237,7 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
         onTypingChange={setTyping}
       />
       <InterestChips tag={search.tag} onApply={apply} />
-      <Suspense fallback={<ForYouSkeleton />}>
+      <Suspense fallback={<ForYouSkeleton follows />}>
         <SignedInColumns
           viewerDid={viewerDid}
           search={search}
@@ -558,7 +571,9 @@ function YourFeed({
           // Two across, not EVENT_GRID's three: this grid sits in one track
           // of a three-column page. See LANDING_FEED_GRID.
           gridClassName={LANDING_FEED_GRID}
-          headingAside={did ? <CalendarExport did={did} compact /> : undefined}
+          headingAside={
+            did ? <CalendarExport did={did} compact rss /> : undefined
+          }
           renderItem={(event) => (
             <div className="flex flex-col gap-1.5">
               <EventCard

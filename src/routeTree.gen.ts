@@ -18,6 +18,7 @@ import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ApiCalendarDoticsRouteImport } from './routes/api/calendar[.]ics'
+import { Route as ApiFeedDotxmlRouteImport } from './routes/api/feed[.]xml'
 import { Route as EventsIndexRouteImport } from './routes/events.index'
 import { Route as OauthCallbackRouteImport } from './routes/oauth.callback'
 import { Route as OauthClientMetadataDotjsonRouteImport } from './routes/oauth.client-metadata[.]json'
@@ -71,6 +72,11 @@ const ApiCalendarDoticsRoute = ApiCalendarDoticsRouteImport.update({
   path: '/api/calendar.ics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFeedDotxmlRoute = ApiFeedDotxmlRouteImport.update({
+  id: '/api/feed.xml',
+  path: '/api/feed.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EventsIndexRoute = EventsIndexRouteImport.update({
   id: '/events/',
   path: '/events/',
@@ -118,6 +124,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof SearchRoute
   '/welcome': typeof WelcomeRoute
   '/api/calendar.ics': typeof ApiCalendarDoticsRoute
+  '/api/feed.xml': typeof ApiFeedDotxmlRoute
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
@@ -136,6 +143,7 @@ export interface FileRoutesByTo {
   '/search': typeof SearchRoute
   '/welcome': typeof WelcomeRoute
   '/api/calendar.ics': typeof ApiCalendarDoticsRoute
+  '/api/feed.xml': typeof ApiFeedDotxmlRoute
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
@@ -155,6 +163,7 @@ export interface FileRoutesById {
   '/search': typeof SearchRoute
   '/welcome': typeof WelcomeRoute
   '/api/calendar.ics': typeof ApiCalendarDoticsRoute
+  '/api/feed.xml': typeof ApiFeedDotxmlRoute
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/client-metadata.json': typeof OauthClientMetadataDotjsonRoute
   '/venues/$did': typeof VenuesDidRoute
@@ -175,6 +184,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/welcome'
     | '/api/calendar.ics'
+    | '/api/feed.xml'
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
@@ -193,6 +203,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/welcome'
     | '/api/calendar.ics'
+    | '/api/feed.xml'
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
@@ -211,6 +222,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/welcome'
     | '/api/calendar.ics'
+    | '/api/feed.xml'
     | '/oauth/callback'
     | '/oauth/client-metadata.json'
     | '/venues/$did'
@@ -230,6 +242,7 @@ export interface RootRouteChildren {
   SearchRoute: typeof SearchRoute
   WelcomeRoute: typeof WelcomeRoute
   ApiCalendarDoticsRoute: typeof ApiCalendarDoticsRoute
+  ApiFeedDotxmlRoute: typeof ApiFeedDotxmlRoute
   OauthCallbackRoute: typeof OauthCallbackRoute
   OauthClientMetadataDotjsonRoute: typeof OauthClientMetadataDotjsonRoute
   VenuesDidRoute: typeof VenuesDidRoute
@@ -304,6 +317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCalendarDoticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/feed.xml': {
+      id: '/api/feed.xml'
+      path: '/api/feed.xml'
+      fullPath: '/api/feed.xml'
+      preLoaderRoute: typeof ApiFeedDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/events/': {
       id: '/events/'
       path: '/events'
@@ -366,6 +386,7 @@ const rootRouteChildren: RootRouteChildren = {
   SearchRoute: SearchRoute,
   WelcomeRoute: WelcomeRoute,
   ApiCalendarDoticsRoute: ApiCalendarDoticsRoute,
+  ApiFeedDotxmlRoute: ApiFeedDotxmlRoute,
   OauthCallbackRoute: OauthCallbackRoute,
   OauthClientMetadataDotjsonRoute: OauthClientMetadataDotjsonRoute,
   VenuesDidRoute: VenuesDidRoute,

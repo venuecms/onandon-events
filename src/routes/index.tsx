@@ -558,7 +558,9 @@ function YourFeed({
           // Two across, not EVENT_GRID's three: this grid sits in one track
           // of a three-column page. See LANDING_FEED_GRID.
           gridClassName={LANDING_FEED_GRID}
-          headingAside={did ? <CalendarExport did={did} compact /> : undefined}
+          headingAside={
+            did ? <CalendarExport did={did} compact rss /> : undefined
+          }
           renderItem={(event) => (
             <div className="flex flex-col gap-1.5">
               <EventCard

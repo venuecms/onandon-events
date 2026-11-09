@@ -1,0 +1,118 @@
+import { createFileRoute } from '@tanstack/react-router'
+import { savedCandidateUris } from '#/lib/curation/feed'
+import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from '#/lib/curation/types'
+import { listAllRecords, resolvePds, timedFetch } from '#/lib/events/backfill'
+import { ensureFresh } from '#/lib/events/jetstream'
+import { dedupeByUri } from '#/lib/events/page'
+import {
+  loadCardEventsByDids,
+  loadCardEventsByUris,
+  loadEventsByUris,
+} from '#/lib/events/store'
+import { buildFeed } from '#/lib/feed/rss'
+import {
+  FEED_ITEM_CAP,
+  feedCacheControl,
+  selectFeedEvents,
+} from '#/lib/feed/select'
+import { isDid } from '#/lib/url'
+import type { RssEvent } from '#/lib/feed/rss'
+
+// Public RSS feed of one account's For You feed, keyed by DID so a reader can
+// poll it without cookies — the same bargain /api/calendar.ics makes, and safe
+// for the same reason: both legs of this feed are public records in the
+// viewer's own repo (community.lexicon.bookmarks.bookmark and
+// events.atoll.graph.follow), so it exposes nothing that
+// com.atproto.repo.listRecords does not already.
+//
+// Two of the page's three legs. The events the viewer's Bluesky friends are
+// going to would need that graph walked against a third-party appview on every
+// unattended poll, per subscriber, and no session is involved here to scope it
+// — so the channel's description says what the feed covers rather than letting
+// a reader assume the page.
+export const Route = createFileRoute('/api/feed.xml')({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const url = new URL(request.url)
+        const did = url.searchParams.get('did')?.trim() ?? ''
+        if (!isDid(did)) {
+          return Response.json({ error: 'invalid did' }, { status: 400 })
+        }
+        const pds = await resolvePds(did, timedFetch)
+        if (!pds) {
+          return Response.json({ error: 'unknown did' }, { status: 404 })
+        }
+        const [bookmarks, follows] = await Promise.all([
+          listAllRecords(pds, did, BOOKMARK_COLLECTION, timedFetch),
+          listAllRecords(pds, did, FOLLOW_COLLECTION, timedFetch),
+        ])
+        // A partial read of either collection must fail the poll, the way it
+        // does for the calendar: a reader keeps its last good copy on error,
+        // but a truncated 200 would silently narrow the feed — and here it
+        // would also drop whole venues, not just single events.
+        if (bookmarks.failed || follows.failed) {
+          return Response.json({ error: 'pds unavailable' }, { status: 502 })
+        }
+        const savedUris = subjects(bookmarks.records)
+        // Follow subjects are venue DIDs rather than record references, and
+        // the collection is ours alone — but it is still a record in someone
+        // else's repo, so what the store is asked about is checked here.
+        const followedDids = subjects(follows.records).filter(isDid)
+        // Only the rows this feed can show, and only once the viewer's own
+        // records are known: a reader polls this unattended, per subscriber.
+        await ensureFresh()
+        const candidates = savedCandidateUris(savedUris)
+        const now = Date.now()
+        const [saved, published] = await Promise.all([
+          candidates.length ? loadCardEventsByUris(candidates) : [],
+          followedDids.length
+            ? loadCardEventsByDids(followedDids, FEED_ITEM_CAP, now)
+            : [],
+        ])
+        const stored = dedupeByUri([...saved, ...published])
+        const events = selectFeedEvents(stored, savedUris, followedDids, now)
+        const body = buildFeed(await withProse(events), {
+          origin: url.origin,
+          // Canonical, not the request's own query string: a reader that
+          // subscribed with a tracking parameter should still be told where
+          // the feed lives.
+          selfUrl: `${url.origin}${url.pathname}?did=${encodeURIComponent(did)}`,
+          nowMs: now,
+        })
+        return new Response(body, {
+          headers: {
+            'content-type': 'application/rss+xml; charset=utf-8',
+            'cache-control': feedCacheControl(
+              candidates.length + followedDids.length,
+              stored.length,
+            ),
+          },
+        })
+      },
+    },
+  },
+})
+
+function subjects(
+  records: Array<{ value: Record<string, unknown> }>,
+): string[] {
+  return records.flatMap((rec) =>
+    typeof rec.value.subject === 'string' ? [rec.value.subject] : [],
+  )
+}
+
+// The items' own prose, which the cards the feed is composed from do not
+// carry. One point read of exactly the URIs that will be printed — the feed
+// is composed from card rows because that is what the followed-venue leg can
+// be read as, and an item with only a title is barely an item.
+//
+// Order is the caller's and misses fall back to the card: an event evicted
+// between the two reads still appears, with the date and venue line it
+// already has.
+async function withProse(events: RssEvent[]): Promise<RssEvent[]> {
+  if (events.length === 0) return events
+  const full = await loadEventsByUris(events.map((event) => event.uri))
+  const byUri = new Map(full.map((event) => [event.uri, event]))
+  return events.map((event) => byUri.get(event.uri) ?? event)
+}

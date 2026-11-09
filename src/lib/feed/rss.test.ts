@@ -1,0 +1,305 @@
+// @vitest-environment jsdom
+//
+// For DOMParser alone: the feed's whole job is to be a document a reader can
+// parse, and asserting that with a real XML parser is the only check that
+// covers the mistakes string assembly actually makes (an unescaped ampersand
+// in a venue name, a control character out of someone else's PDS). Every
+// other assertion here is on plain strings.
+import { describe, expect, it } from 'vitest'
+import {
+  FEED_DESCRIPTION,
+  FEED_TITLE,
+  buildFeed,
+  eventWhenText,
+  rssDate,
+  xmlEscape,
+} from './rss'
+import { BRAND_NAME } from '#/lib/brand'
+import type { RssEvent } from './rss'
+
+function makeEvent(overrides: Partial<RssEvent> = {}): RssEvent {
+  return {
+    uri: 'at://did:plc:abc/community.lexicon.calendar.event/rkey1',
+    did: 'did:plc:abc',
+    rkey: 'rkey1',
+    name: 'Test Event',
+    createdAt: '2026-07-01T10:00:00.000Z',
+    startsAt: '2026-07-12T20:00:00+02:00',
+    locations: [],
+    tags: [],
+    source: 'atproto',
+    ...overrides,
+  }
+}
+
+const OPTS = {
+  origin: 'https://atoll.events',
+  selfUrl: 'https://atoll.events/api/feed.xml?did=did%3Aplc%3Aabc',
+  nowMs: Date.parse('2026-07-02T09:00:00.000Z'),
+}
+
+/** The feed as a parsed document, or the parser's complaint about it. */
+function parseXml(xml: string): Document {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  const error = doc.querySelector('parsererror')
+  if (error) throw new Error(error.textContent)
+  return doc
+}
+
+function itemFields(xml: string, tag: string): string[] {
+  return [...parseXml(xml).querySelectorAll(`item > ${tag}`)].map(
+    (el) => el.textContent,
+  )
+}
+
+describe('rssDate', () => {
+  it('formats an ISO string as RFC 822', () => {
+    expect(rssDate('2026-07-01T10:00:00.000Z')).toBe(
+      'Wed, 01 Jul 2026 10:00:00 GMT',
+    )
+  })
+
+  it('formats epoch milliseconds', () => {
+    expect(rssDate(Date.parse('2026-07-01T10:00:00.000Z'))).toBe(
+      'Wed, 01 Jul 2026 10:00:00 GMT',
+    )
+  })
+
+  it('converts an offset date to UTC', () => {
+    expect(rssDate('2026-07-12T20:00:00+02:00')).toBe(
+      'Sun, 12 Jul 2026 18:00:00 GMT',
+    )
+  })
+
+  it('returns null for garbage and missing values', () => {
+    expect(rssDate('not a date')).toBeNull()
+    expect(rssDate(undefined)).toBeNull()
+    expect(rssDate(Number.NaN)).toBeNull()
+  })
+})
+
+describe('xmlEscape', () => {
+  it('escapes the markup characters and both quote forms', () => {
+    expect(xmlEscape(`Bar & Grill <b> "x" 'y'`)).toBe(
+      'Bar &amp; Grill &lt;b&gt; &quot;x&quot; &apos;y&apos;',
+    )
+  })
+
+  it('escapes an ampersand once, not twice', () => {
+    expect(xmlEscape('a & <b>')).toBe('a &amp; &lt;b&gt;')
+  })
+
+  it('drops control characters XML has no way to carry', () => {
+    expect(xmlEscape('a\u0000b\u000Cc\u001Fd')).toBe('abcd')
+  })
+
+  it('keeps the whitespace XML does allow', () => {
+    expect(xmlEscape('a\tb\nc\r\nd')).toBe('a\tb\nc\r\nd')
+  })
+})
+
+describe('eventWhenText', () => {
+  it('prints a zoned start as a UTC instant, labelled', () => {
+    expect(eventWhenText(makeEvent())).toBe('SUNDAY 12 JULY 2026, 18:00 UTC')
+  })
+
+  it('prints a range when the end is on the same day', () => {
+    expect(
+      eventWhenText(makeEvent({ endsAt: '2026-07-12T23:00:00+02:00' })),
+    ).toBe('SUNDAY 12 JULY 2026, 18:00–21:00 UTC')
+  })
+
+  it('prints a date-only event as the day it names, with no time', () => {
+    // Not "00:00": a time the record never claimed, and a whole evening's
+    // worth of wrong for anyone reading it west of Greenwich.
+    expect(eventWhenText(makeEvent({ startsAt: '2026-07-12' }))).toBe(
+      'SUNDAY 12 JULY 2026',
+    )
+  })
+
+  it('prints a zoneless time as the clock it was written as, unlabelled', () => {
+    // The publisher meant the venue's own wall clock. Reading it as UTC is
+    // what keeps that clock intact here whatever zone the server runs in,
+    // and the missing label is the honest part: nothing in the record says
+    // this is 19:30 in Greenwich.
+    expect(eventWhenText(makeEvent({ startsAt: '2026-07-12T19:30:00' }))).toBe(
+      'SUNDAY 12 JULY 2026, 19:30',
+    )
+  })
+
+  it('ignores a date-only end, which would print as midnight', () => {
+    expect(
+      eventWhenText(
+        makeEvent({ startsAt: '2026-07-12T20:00:00Z', endsAt: '2026-07-13' }),
+      ),
+    ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC')
+  })
+
+  it('has nothing to say about an undated event', () => {
+    expect(eventWhenText(makeEvent({ startsAt: undefined }))).toBeNull()
+    expect(eventWhenText(makeEvent({ startsAt: 'junk' }))).toBeNull()
+  })
+})
+
+describe('buildFeed', () => {
+  it('builds a parseable RSS 2.0 document', () => {
+    const doc = parseXml(buildFeed([makeEvent()], OPTS))
+    expect(doc.documentElement.nodeName).toBe('rss')
+    expect(doc.documentElement.getAttribute('version')).toBe('2.0')
+    expect(doc.querySelector('channel > title')?.textContent).toBe(FEED_TITLE)
+    expect(doc.querySelector('channel > link')?.textContent).toBe(
+      'https://atoll.events/',
+    )
+    expect(doc.querySelector('channel > description')?.textContent).toBe(
+      FEED_DESCRIPTION,
+    )
+    expect(doc.querySelector('channel > lastBuildDate')?.textContent).toBe(
+      'Thu, 02 Jul 2026 09:00:00 GMT',
+    )
+  })
+
+  it('names itself, so a validator and a reader can both find the feed', () => {
+    const doc = parseXml(buildFeed([], OPTS))
+    const self = doc.getElementsByTagName('atom:link')[0]
+    expect(self.getAttribute('href')).toBe(OPTS.selfUrl)
+    expect(self.getAttribute('rel')).toBe('self')
+    expect(self.getAttribute('type')).toBe('application/rss+xml')
+  })
+
+  it('stays a document when the feed is empty', () => {
+    const doc = parseXml(buildFeed([], OPTS))
+    expect(doc.querySelectorAll('item')).toHaveLength(0)
+    expect(doc.querySelector('channel > title')?.textContent).toBe(FEED_TITLE)
+  })
+
+  it('reads the product name rather than spelling it', () => {
+    expect(FEED_TITLE.startsWith(BRAND_NAME)).toBe(true)
+  })
+
+  it('emits the core item fields', () => {
+    const xml = buildFeed([makeEvent({ tags: ['experimental', 'live'] })], OPTS)
+    expect(itemFields(xml, 'title')).toEqual(['Test Event'])
+    expect(itemFields(xml, 'link')).toEqual([
+      'https://atoll.events/events/did:plc:abc/rkey1',
+    ])
+    expect(itemFields(xml, 'guid')).toEqual([
+      'https://atoll.events/events/did:plc:abc/rkey1',
+    ])
+    // When the record was published, not when the event is: a reader sorts
+    // items by this.
+    expect(itemFields(xml, 'pubDate')).toEqual([
+      'Wed, 01 Jul 2026 10:00:00 GMT',
+    ])
+    expect(itemFields(xml, 'category')).toEqual(['experimental', 'live'])
+  })
+
+  it('keys an item by the permalink, which is its (did, rkey) identity', () => {
+    // A reader files an item under its guid, so this has to survive the store
+    // holding the same record under another collection variant — the uri
+    // would not.
+    const xml = buildFeed(
+      [
+        makeEvent({
+          uri: 'at://did:plc:abc/events.smokesignal.calendar.event/rkey1',
+        }),
+      ],
+      OPTS,
+    )
+    expect(itemFields(xml, 'guid')).toEqual([
+      'https://atoll.events/events/did:plc:abc/rkey1',
+    ])
+    expect(
+      parseXml(xml).querySelector('guid')?.getAttribute('isPermaLink'),
+    ).toBe('true')
+  })
+
+  it('omits pubDate when the record has no usable createdAt', () => {
+    const xml = buildFeed([makeEvent({ createdAt: 'junk' })], OPTS)
+    expect(itemFields(xml, 'pubDate')).toEqual([])
+  })
+
+  it('describes an item with when, where, and its own prose', () => {
+    const xml = buildFeed(
+      [
+        makeEvent({
+          locations: [
+            { name: 'Fylkingen', locality: 'Stockholm', country: 'SE' },
+          ],
+          description: '## Program\n\n**19:00** doors',
+        }),
+      ],
+      OPTS,
+    )
+    expect(itemFields(xml, 'description')).toEqual([
+      'SUNDAY 12 JULY 2026, 18:00 UTC\n\nFylkingen, Stockholm, SE\n\nProgram\n\n19:00 doors',
+    ])
+  })
+
+  it('carries a facet url into the prose, which has no markup to click', () => {
+    const xml = buildFeed(
+      [
+        makeEvent({
+          startsAt: undefined,
+          description: 'Biljetter via Tickster',
+          descriptionFacets: [
+            { byteStart: 14, byteEnd: 22, uri: 'https://t.co/x' },
+          ],
+        }),
+      ],
+      OPTS,
+    )
+    expect(itemFields(xml, 'description')).toEqual([
+      'Biljetter via Tickster (https://t.co/x)',
+    ])
+  })
+
+  it('names the venue the sidecar gave, over the room', () => {
+    const xml = buildFeed(
+      [
+        makeEvent({
+          startsAt: undefined,
+          venueName: 'Inkonst',
+          locations: [{ name: 'Stora scenen' }],
+        }),
+      ],
+      OPTS,
+    )
+    expect(itemFields(xml, 'description')).toEqual(['Inkonst'])
+  })
+
+  it('omits a description it would have nothing to put in', () => {
+    const xml = buildFeed([makeEvent({ startsAt: undefined })], OPTS)
+    expect(itemFields(xml, 'description')).toEqual([])
+  })
+
+  it('builds an item from a card with no prose of its own', () => {
+    // What the route falls back to for an event evicted from the store
+    // between composing the feed and reading its payloads.
+    const { description, ...card } = {
+      ...makeEvent({ description: 'dropped' }),
+    }
+    expect(description).toBe('dropped')
+    const xml = buildFeed([card], OPTS)
+    expect(itemFields(xml, 'description')).toEqual([
+      'SUNDAY 12 JULY 2026, 18:00 UTC',
+    ])
+  })
+
+  it('survives text that would otherwise break the document', () => {
+    // All three from real records: an ampersand in a venue name, angle
+    // brackets in a title, and a control character no XML parser accepts.
+    const xml = buildFeed(
+      [
+        makeEvent({
+          name: 'Jazz & Juice <live>',
+          startsAt: undefined,
+          description: 'Doors\u000B19:00',
+        }),
+      ],
+      OPTS,
+    )
+    expect(itemFields(xml, 'title')).toEqual(['Jazz & Juice <live>'])
+    expect(itemFields(xml, 'description')).toEqual(['Doors19:00'])
+    expect(xml).toContain('&amp;')
+  })
+})

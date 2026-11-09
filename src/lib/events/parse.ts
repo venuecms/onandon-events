@@ -183,6 +183,34 @@ export function startInstantMs(startsAt: string | undefined): number {
   return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY
 }
 
+// Does this record date name a moment in the day at all, or only a day? A
+// date-only value is how an all-day event is written, and it names a calendar
+// day rather than an instant.
+//
+// A clock after the date, however the record separated the two. Either case
+// of the RFC 3339 `T` (§5.6 allows both, and Date.parse reads them
+// identically), and the space that §5.6 also permits "by mutual agreement" —
+// which publishers do write. Records reach the store unvalidated, so all
+// three shapes are in the index, and reading one of them as a bare day both
+// drops its time wherever the app prints one and hands it the two-day
+// allowance only a date with no time has earned.
+export function hasTimeOfDay(value: string | undefined): boolean {
+  return value !== undefined && /\d{2}[Tt ]\d{2}:/.test(value)
+}
+
+// Does this record date say which zone it is in? Either case of the Zulu
+// marker, which RFC 3339 allows and Date.parse reads identically, or a
+// numeric offset.
+//
+// Separate from hasTimeOfDay rather than one "is this ambiguous" predicate,
+// because the two callers want different halves of it: composeFeed's grace
+// allowance treats both kinds of ambiguity the same way (see `zoneless`),
+// while the RSS feed prints a date-only value as a day and a zoneless timed
+// one as the wall clock it was written as.
+export function hasZoneDesignator(value: string | undefined): boolean {
+  return value !== undefined && /(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(value)
+}
+
 export function cleanStr(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()

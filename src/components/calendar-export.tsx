@@ -21,17 +21,26 @@ import { cn } from '#/lib/utils'
 // events", because the heading it sits beside has already said which events
 // those are. The full sentence stays wherever the line has to stand on its
 // own.
+//
+// `rss` adds the third subscription target, /api/feed.xml (VEN-1077), and is
+// For You's alone rather than the default: that feed is the For You feed —
+// saved events *and* followed venues — so offering it on the Saved page would
+// put a link to a wider list under a heading that has just promised the
+// narrower one.
 export function CalendarExport({
   did,
   compact = false,
+  rss = false,
 }: {
   did: string
   compact?: boolean
+  rss?: boolean
 }) {
   const [origin, setOrigin] = useState('')
   useEffect(() => setOrigin(window.location.origin), [])
   if (!origin) return null
-  const icsUrl = `${origin}/api/calendar.ics?did=${encodeURIComponent(did)}`
+  const didParam = encodeURIComponent(did)
+  const icsUrl = `${origin}/api/calendar.ics?did=${didParam}`
   const webcalUrl = icsUrl.replace(/^https?:\/\//, 'webcal://')
   const googleUrl = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcalUrl)}`
   return (
@@ -43,10 +52,18 @@ export function CalendarExport({
     >
       {compact ? null : <CalendarPlusIcon className="size-3.5" aria-hidden />}
       {compact ? 'Add to your ' : 'Add these events to your '}
-      <a href={webcalUrl} className="underline underline-offset-4">
-        iCal
-      </a>{' '}
-      or{' '}
+      {/* The comma lives inside the item it follows, not between two of them:
+          this line is an inline *flex* row, so a separator of its own would
+          be a flex item with a gap on each side — "iCal , Google Calendar". */}
+      <span>
+        <a href={webcalUrl} className="underline underline-offset-4">
+          iCal
+        </a>
+        {/* The list grows a third item, so iCal and Google Calendar stop
+            being a pair: "iCal, Google Calendar or RSS". */}
+        {rss ? ',' : null}
+      </span>
+      {rss ? null : 'or'}
       <a
         href={googleUrl}
         target="_blank"
@@ -55,6 +72,24 @@ export function CalendarExport({
       >
         Google Calendar
       </a>
+      {rss ? (
+        <>
+          or
+          <a
+            href={`${origin}/api/feed.xml?did=${didParam}`}
+            // The feed is a document, not a page: a reader takes the URL, and
+            // a viewer who clicks it gets raw XML — which must not replace the
+            // feed they were reading. `type` is the hint a browser extension
+            // reads to offer "subscribe" instead of showing the markup.
+            type="application/rss+xml"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            {compact ? 'RSS' : 'RSS reader'}
+          </a>
+        </>
+      ) : null}
     </p>
   )
 }

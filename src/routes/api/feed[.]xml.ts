@@ -101,7 +101,10 @@ export const Route = createFileRoute('/api/feed.xml')({
         return new Response(body, {
           headers: {
             'content-type': 'application/rss+xml; charset=utf-8',
-            'cache-control': feedCacheControl(candidates.length, stored.length),
+            // Both arguments off the bookmark leg, so the question stays one
+            // question: the events this viewer saved, and how many of them
+            // the store could answer with.
+            'cache-control': feedCacheControl(candidates.length, saved.length),
           },
         })
       },

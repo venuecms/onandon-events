@@ -203,9 +203,10 @@ export type WalkLimits = {
   // (see the verdict below), while the relay's listReposByCollection walk
   // may legitimately page past a filtered-out batch — and `failed` there
   // suppresses the discovery stamp, so a strict verdict would repeat the
-  // 25×2000 relay walk on every tick. The public iCalendar feed is the third
-  // caller, and it turns `failed` into a 502 for the viewer; it keeps the
-  // lenient default too.
+  // 25×2000 relay walk on every tick. The public subscription feeds are the
+  // remaining callers — the iCalendar export's bookmark walk, and the RSS
+  // feed's bookmark and venue-follow walks — and each turns `failed` into a
+  // 502 for the subscriber; they keep the lenient default too.
   emptyPageIsPartial?: boolean
 }
 

@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { BOTTOM_NAV, tabSearch } from '#/lib/nav/items'
+import { SAFE_AREA_BOTTOM, SAFE_AREA_INLINE } from '#/lib/safe-area'
+import { cn } from '#/lib/utils'
 
 // Active color rides a data-status variant instead of activeProps: the
 // router concatenates className with activeProps.className, and the base
@@ -19,11 +21,23 @@ const ITEM_CLASS =
 // Columns come from the model's length rather than a `grid-cols-N` class:
 // Tailwind can only see literal class names, so a fifth destination would
 // silently wrap onto a second row — and the footer clears one row of bar.
+//
+// The safe-area paddings are what `bottom-0` means on a phone whose screen
+// runs past its chrome (VEN-1079): the document covers the display now, so
+// the bar reaches the real bottom edge and the labels would sit under the
+// home indicator — or, in landscape, the first tab under the notch — without
+// them. They pad against 0 everywhere there is no inset. The bar's own
+// height grows by the bottom one, which is why the footer's clearance is
+// stated next to them in lib/safe-area.ts rather than here.
 export function MobileNav({ signedIn }: { signedIn: boolean }) {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-40 grid border-t border-border/60 bg-background/95 backdrop-blur lg:hidden"
+      className={cn(
+        'fixed inset-x-0 bottom-0 z-40 grid border-t border-border/60 bg-background/95 backdrop-blur lg:hidden',
+        SAFE_AREA_BOTTOM,
+        SAFE_AREA_INLINE,
+      )}
       style={{
         gridTemplateColumns: `repeat(${BOTTOM_NAV.length}, minmax(0, 1fr))`,
       }}

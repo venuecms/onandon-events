@@ -361,8 +361,8 @@ function didDocumentUrl(did: string, plcDirectoryUrl: string): string | null {
 // be incomplete and the repo should not be stamped as fully synced. The
 // empty-page verdict stays the caller's (see WalkLimits): the repo walk opts
 // into the strict one because its completeness licenses the reconcile to
-// delete, while the public iCalendar feed — the third caller — turns `failed`
-// into a 502 and has no reason to inherit that.
+// delete, while the public subscription feeds — the iCalendar export and the
+// RSS feed — turn `failed` into a 502 and have no reason to inherit that.
 export async function listAllRecords(
   pds: string,
   did: string,

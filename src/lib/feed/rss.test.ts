@@ -90,7 +90,14 @@ describe('xmlEscape', () => {
   })
 
   it('drops control characters XML has no way to carry', () => {
-    expect(xmlEscape('a\u0000b\u000Cc\u001Fd')).toBe('abcd')
+    expect(xmlEscape('a\u0000b\u001Fc')).toBe('abc')
+  })
+
+  it('keeps the two that are line breaks as line breaks', () => {
+    // A soft break pasted out of a word processor. Deleting it would run the
+    // line before into the line after.
+    expect(xmlEscape('Doors\u000B19:00')).toBe('Doors\n19:00')
+    expect(xmlEscape('page\u000Cbreak')).toBe('page\nbreak')
   })
 
   it('keeps the whitespace XML does allow', () => {
@@ -494,8 +501,9 @@ describe('buildFeed', () => {
     )
     expect(itemFields(xml, 'title')).toEqual(['Jazz & Juice <live>'])
     // One layer un-escaped by the XML parse, leaving the HTML a reader then
-    // renders — with the record's own ampersand still an entity inside it.
-    expect(itemFields(xml, 'description')).toEqual(['<p>Doors19:00</p>'])
+    // renders — with the record's own ampersand still an entity inside it,
+    // and its soft break as the line break it stands for.
+    expect(itemFields(xml, 'description')).toEqual(['<p>Doors<br />19:00</p>'])
     expect(xml).toContain('&amp;')
   })
 })

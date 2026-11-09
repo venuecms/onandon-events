@@ -87,15 +87,16 @@ export const Route = createFileRoute('/api/feed.xml')({
         // only in its presence record has no name in the event payload at
         // all. Failure is not the feed's failure, so it degrades to "nobody
         // claimed anything" and the items name the room instead.
-        const [items, claimedNames] = await Promise.all([
+        const [prose, claimed] = await Promise.all([
           withProse(events),
-          claimedVenueNames(events.map((event) => event.did)).catch(
-            () => new Map<string, string | null>(),
+          claimedVenueNames(events.map((event) => event.did)).then(
+            (names) => ({ names, ok: true }),
+            () => ({ names: new Map<string, string | null>(), ok: false }),
           ),
         ])
-        const body = buildFeed(items, {
+        const body = buildFeed(prose.items, {
           origin: url.origin,
-          claimedNames,
+          claimedNames: claimed.names,
           // Canonical, not the request's own query string: a reader that
           // subscribed with a tracking parameter should still be told where
           // the feed lives.
@@ -105,7 +106,15 @@ export const Route = createFileRoute('/api/feed.xml')({
         return new Response(body, {
           headers: {
             'content-type': 'application/rss+xml; charset=utf-8',
-            'cache-control': feedCacheControl(candidates.length, stored.length),
+            // A feed this poll could only build part of is never pinned:
+            // items without their prose, or without the venue that claimed
+            // them, would sit in the CDN for five minutes and in every reader
+            // that collected them in that window — and a reader keeps the
+            // first copy of an item it files.
+            'cache-control':
+              prose.ok && claimed.ok
+                ? feedCacheControl(candidates.length, stored.length)
+                : 'no-store',
           },
         })
       },
@@ -156,11 +165,17 @@ function subjects(
 // its own, and a feed of items without their prose is worth more to a
 // subscriber than a 500. The reads that decide *which* items there are do
 // fail the poll, deliberately, above.
-async function withProse(events: RssEvent[]): Promise<RssEvent[]> {
-  if (events.length === 0) return events
-  const full = await loadEventsByUris(events.map((event) => event.uri)).catch(
-    () => [],
+async function withProse(
+  events: RssEvent[],
+): Promise<{ items: RssEvent[]; ok: boolean }> {
+  if (events.length === 0) return { items: events, ok: true }
+  const full = await loadEventsByUris(events.map((event) => event.uri)).then(
+    (rows) => ({ rows, ok: true }),
+    () => ({ rows: [] as RssEvent[], ok: false }),
   )
-  const byUri = new Map(full.map((event) => [event.uri, event]))
-  return events.map((event) => byUri.get(event.uri) ?? event)
+  const byUri = new Map(full.rows.map((event) => [event.uri, event]))
+  return {
+    items: events.map((event) => byUri.get(event.uri) ?? event),
+    ok: full.ok,
+  }
 }

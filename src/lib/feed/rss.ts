@@ -79,10 +79,19 @@ export function xmlEscape(text: string): string {
 // a byte-order mark mangled on its way through a CMS leaves behind. The
 // noncharacters in the other planes are legal Char, and a lone surrogate
 // never reaches a parser — UTF-8 encoding replaces it.
+//
+// The two that are line breaks become one. A vertical tab is what a soft
+// break pasted out of a word processor arrives as, and deleting it would run
+// the line before into the line after — "Doors\u000B19:00" is two lines, not
+// "Doors19:00".
 function stripControls(text: string): string {
   let out = ''
   for (const ch of text) {
     const code = ch.codePointAt(0) ?? 0
+    if (code === 0x0b || code === 0x0c) {
+      out += '\n'
+      continue
+    }
     if (code < 0x20 && ch !== '\t' && ch !== '\n' && ch !== '\r') continue
     if (code === 0xfffe || code === 0xffff) continue
     out += ch
@@ -215,11 +224,15 @@ function zoneLabel(offset: number | null): string {
 //    day. Such a value names a day rather than a moment, and the iCal
 //    convention writes an event "on the 10th" as ending on the 11th — at
 //    midnight, with or without a clock on it — so printing it turns every
-//    all-day event into a two-day run. Past a day the span is real, and it is
-//    the whole point of printing an end. The record's own end is then printed
-//    as written rather than pulled back a day: publishers write both the
-//    exclusive convention and an inclusive last day, and only one of those is
-//    improved by guessing.
+//    all-day event into a two-day run.
+//
+// Past a day the end is printed as the record wrote it, which is deliberately
+// not the same reading: suppressing a one-day span assumes the exclusive
+// convention, and printing a longer one assumes nothing. The asymmetry is the
+// honest one. Publishers write both conventions, so a run of "1 June to 1
+// July" is a month either way and only its last day is in question — where a
+// one-day span is the *whole* of what an all-day event says, and reading it
+// as two days is wrong for almost every record that carries one.
 function rangeEnd(event: RssEvent, start: Stamp): Stamp | null {
   const end = stampOf(event.endsAt)
   if (!end || !(end.ms > start.ms)) return null
@@ -243,7 +256,9 @@ function normalizeZoneless(value: string | undefined): string | undefined {
 // Markup, because `<description>` is HTML to every mainstream reader — the
 // opposite of the calendar export's DESCRIPTION, which is plain text with a
 // real newline escape. Blank lines would come out as one run-on sentence
-// there, so each block is a paragraph and a line break inside one is a <br>.
+// there, so the parts below are paragraphs; every newline *within* one — the
+// blank line between two markdown paragraphs included — is a <br>, which is
+// what keeps the prose's own shape without reading its markup back.
 //
 // The prose itself is still flattened markdown rather than rendered markup:
 // the source carries its links in facets (VEN-1004), markdownToPlainText is

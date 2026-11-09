@@ -17,6 +17,8 @@ import { captureException } from '../lib/analytics/client'
 import { sessionQuery } from '../lib/auth/session-query'
 import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
 import { PWA_LINKS, PWA_META } from '../lib/pwa/manifest'
+import { BOTTOM_NAV_CLEARANCE, VIEWPORT_CONTENT } from '../lib/safe-area'
+import { cn } from '../lib/utils'
 
 import appCss from '../styles.css?url'
 
@@ -76,9 +78,13 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       {
         charSet: 'utf-8',
       },
+      // `viewport-fit=cover` lives in the constant with the paddings it
+      // obliges (VEN-1079): without it Safari ends the viewport above the
+      // home-indicator strip, so the bottom tab bar came to rest on a band
+      // of paper instead of on the bottom of the phone.
       {
         name: 'viewport',
-        content: 'width=device-width, initial-scale=1',
+        content: VIEWPORT_CONTENT,
       },
       {
         title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
@@ -159,7 +165,15 @@ function RootLayout() {
       <main className="mx-auto w-full max-w-[1400px] overflow-x-clip px-4 py-8 sm:px-6">
         <Outlet />
       </main>
-      <footer className="mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 pb-24 text-sm text-muted-foreground sm:px-6 lg:pb-8">
+      {/* The last block on the page, so it is what the fixed tab bar would
+          otherwise cover: BOTTOM_NAV_CLEARANCE is the bar's height plus the
+          home-indicator inset the bar now pads itself by (VEN-1079). */}
+      <footer
+        className={cn(
+          'mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6',
+          BOTTOM_NAV_CLEARANCE,
+        )}
+      >
         <p>
           {BRAND_NAME} pulls together culture events via the decentralized AT
           Protocol.

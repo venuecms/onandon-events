@@ -506,6 +506,21 @@ body {
      at all. Not on `html`: that stops the scroll but kills the sticky
      header, also measured. */
   overflow-x: hidden;
+  /* The content's side of `viewport-fit=cover` (VEN-1079, lib/safe-area.ts).
+     The document covers the display so the bottom tab bar can reach the
+     bottom of the phone, which also means the sticky header, <main> and the
+     footer run the full width of a viewport that now includes whatever the
+     chrome used to keep them out of — a notch, in landscape, on the side the
+     page sets its text against. Inline only: the top inset is 0 both in a tab
+     and in a standalone window, where `apple-mobile-web-app-status-bar-style:
+     default` keeps the status bar opaque and above the web view (see
+     pwa/manifest.ts), so a padding there would be a gap on every device.
+
+     Here rather than on each of the three, and not a substitute for the
+     paddings the tab bar carries itself: that bar is `fixed`, which resolves
+     against the initial containing block, so a padding on body does not move
+     it. */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

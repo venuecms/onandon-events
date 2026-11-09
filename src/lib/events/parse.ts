@@ -187,12 +187,15 @@ export function startInstantMs(startsAt: string | undefined): number {
 // date-only value is how an all-day event is written, and it names a calendar
 // day rather than an instant.
 //
-// Either case of the separator, like the zone marker below: RFC 3339 §5.6
-// allows a lowercase `t`, and reading `2026-07-12t20:00:00z` as a bare day
-// would both drop its time from the feed and hand it the two-day allowance a
-// date with no time has earned.
+// A clock after the date, however the record separated the two. Either case
+// of the RFC 3339 `T` (§5.6 allows both, and Date.parse reads them
+// identically), and the space that §5.6 also permits "by mutual agreement" —
+// which publishers do write. Records reach the store unvalidated, so all
+// three shapes are in the index, and reading one of them as a bare day both
+// drops its time wherever the app prints one and hands it the two-day
+// allowance only a date with no time has earned.
 export function hasTimeOfDay(value: string | undefined): boolean {
-  return value !== undefined && /\d[Tt]\d/.test(value)
+  return value !== undefined && /\d{2}[Tt ]\d{2}:/.test(value)
 }
 
 // Does this record date say which zone it is in? Either case of the Zulu

@@ -198,6 +198,13 @@ describe('hasTimeOfDay and hasZoneDesignator', () => {
     expect(hasTimeOfDay(undefined)).toBe(false)
   })
 
+  it('accepts the space separator RFC 3339 allows by agreement', () => {
+    // Publishers write it, and nothing validates a record on the way in.
+    expect(hasTimeOfDay('2026-10-05 18:00:00')).toBe(true)
+    expect(hasTimeOfDay('2026-10-05 18:00:00Z')).toBe(true)
+    expect(hasZoneDesignator('2026-10-05 18:00:00Z')).toBe(true)
+  })
+
   it('accepts either case of the separator and the Zulu marker', () => {
     // RFC 3339 §5.6 allows both, and Date.parse reads them identically — so
     // a lowercase record must not be read as a date with no time, which

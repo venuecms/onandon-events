@@ -147,6 +147,26 @@ describe('eventWhenText', () => {
     ).toBe('MONDAY 1 JUNE 2026 – FRIDAY 31 JULY 2026')
   })
 
+  it('prints a date-only end beside a zoned start, which borrows no label', () => {
+    // The zone-agreement refusal is about a *clock* the end would print in
+    // the start's zone. This end has none, and dropping it would shorten a
+    // two-month run to the morning it opened.
+    expect(
+      eventWhenText(
+        makeEvent({ startsAt: '2026-06-01T10:00:00Z', endsAt: '2026-07-31' }),
+      ),
+    ).toBe('MONDAY 1 JUNE 2026, 10:00 UTC – FRIDAY 31 JULY 2026')
+  })
+
+  it('reads a space-separated datetime as the clock it carries', () => {
+    // Records reach the store unvalidated and RFC 3339 §5.6 allows the space
+    // by agreement. Read as a bare day, this would lose its time and — worse
+    // — be parsed in the server's own zone, moving the day it names.
+    expect(eventWhenText(makeEvent({ startsAt: '2026-07-12 19:30:00' }))).toBe(
+      'SUNDAY 12 JULY 2026, 19:30',
+    )
+  })
+
   it('prints both halves of a run that spans days with times', () => {
     expect(
       eventWhenText(

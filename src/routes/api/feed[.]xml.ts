@@ -125,9 +125,18 @@ function subjects(
 // Order is the caller's and misses fall back to the card: an event evicted
 // between the two reads still appears, with the date and venue line it
 // already has.
+//
+// A failed read is the same fallback for every item, not a failed poll. This
+// is the heaviest query of the request — full payloads, which is exactly what
+// the card rows exist to avoid — so it is the one most likely to time out on
+// its own, and a feed of items without their prose is worth more to a
+// subscriber than a 500. The reads that decide *which* items there are do
+// fail the poll, deliberately, above.
 async function withProse(events: RssEvent[]): Promise<RssEvent[]> {
   if (events.length === 0) return events
-  const full = await loadEventsByUris(events.map((event) => event.uri))
+  const full = await loadEventsByUris(events.map((event) => event.uri)).catch(
+    () => [],
+  )
   const byUri = new Map(full.map((event) => [event.uri, event]))
   return events.map((event) => byUri.get(event.uri) ?? event)
 }

@@ -155,17 +155,26 @@ function stampOf(value: string | undefined): Stamp | null {
 //
 // Three refusals:
 //
-//  - an end that disagrees with the start about zones, which cannot share the
-//    start's label: a zoned start with a zoneless end prints "18:00–23:00
-//    UTC" for a show whose end was never in UTC;
+//  - a *timed* end that disagrees with the start about zones, which cannot
+//    share the start's label: a zoned start with a zoneless end prints
+//    "18:00–23:00 UTC" for a show whose end was never in UTC. Only a timed
+//    end, because a date-only one prints no clock and so borrows no label —
+//    and refusing it would silently shorten the multi-day runs this feed
+//    keeps for as long as they are on;
 //  - an end that is not after the start, which is garbage rather than an
 //    early finish (the calendar export refuses the same way);
 //  - a date-only end within a day of the start. Such a value names a day, and
 //    the iCal convention writes an event "on the 10th" as ending on the 11th
 //    — so printing it turns every all-day event into a two-day run. Past that
-//    the span is real, and it is the whole point of printing an end.
+//    the span is real, and it is the whole point of printing an end. The
+//    record's own end is then printed as written rather than pulled back a
+//    day: publishers write both the exclusive convention and an inclusive
+//    last day, and only one of those is improved by guessing.
 function rangeEnd(event: RssEvent, start: Stamp): Stamp | null {
-  if (hasZoneDesignator(event.endsAt) !== hasZoneDesignator(event.startsAt)) {
+  if (
+    hasTimeOfDay(event.endsAt) &&
+    hasZoneDesignator(event.endsAt) !== hasZoneDesignator(event.startsAt)
+  ) {
     return null
   }
   const end = stampOf(event.endsAt)

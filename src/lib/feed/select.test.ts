@@ -148,9 +148,10 @@ describe('selectFeedEvents', () => {
     expect(items.map((e) => e.rkey)).toEqual(['e0', 'e1', 'e2'])
   })
 
-  it('is capped at the same number it reads per venue', () => {
-    // The one number both uses, so a viewer who follows a single venue can
-    // still fill the feed from it.
+  it('is the number the route reads per venue from a short follow list', () => {
+    // One number for both, so a viewer who follows a single venue can still
+    // fill the feed from it (see venueEventLimit, which only reads less
+    // deeply once the list is long enough for the product to matter).
     expect(FEED_ITEM_CAP).toBe(50)
   })
 })
@@ -165,6 +166,12 @@ describe('feedCacheControl', () => {
     // venue with nothing coming up is a steady state, and the route does not
     // count it here — and this is the cheapest answer to give repeatedly.
     expect(feedCacheControl(0, 0)).toBe('public, max-age=300, s-maxage=300')
+  })
+
+  it('caches a feed a followed venue filled, whatever the bookmarks did', () => {
+    // The suspicion is about the store, and a store that just answered with
+    // a venue's listings is plainly not cold.
+    expect(feedCacheControl(12, 30)).toBe('public, max-age=300, s-maxage=300')
   })
 
   it('refuses to pin a feed whose records resolved to nothing', () => {

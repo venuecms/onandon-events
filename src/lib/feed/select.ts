@@ -31,6 +31,13 @@ export const FEED_ITEM_CAP = 50
  * filing it under "Earlier", where the page at least still shows it — would
  * be losing the event while it is actually on.
  *
+ * That promise is as good as the candidates it is given, which for a
+ * followed venue is its soonest events in the store's feed order — where a
+ * run already open sorts behind everything upcoming. So a venue with more
+ * upcoming events than the per-repo read can carry keeps its running show
+ * out of this feed, exactly as it is below the fold on the page. Saved
+ * events have no such window: they are read by uri.
+ *
  * Those long runs do sort above tonight's show, because they started first,
  * and in the limit a viewer following enough galleries could fill the whole
  * cap with things already open. That is the right way round for a list of
@@ -70,6 +77,11 @@ export function selectFeedEvents(
  * a signal about the store; a followed venue with nothing coming up is an
  * ordinary steady state, and counting it here would hold every one of that
  * viewer's polls off the CDN forever.
+ *
+ * `found` is every event the store answered with, across both legs — the
+ * suspicion is about the store, and a store that just returned a followed
+ * venue's listings is plainly not cold. So the refusal needs both: bookmarks
+ * that found nothing *and* a feed with nothing in it.
  */
 export function feedCacheControl(requested: number, found: number): string {
   return requested > 0 && found === 0

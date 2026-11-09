@@ -68,7 +68,11 @@ export const Route = createFileRoute('/api/feed.xml')({
         const [saved, published] = await Promise.all([
           candidates.length ? loadCardEventsByUris(candidates) : [],
           followedDids.length
-            ? loadCardEventsByDids(followedDids, FEED_ITEM_CAP, now)
+            ? loadCardEventsByDids(
+                followedDids,
+                venueEventLimit(followedDids.length),
+                now,
+              )
             : [],
         ])
         const stored = dedupeByUri([...saved, ...published])
@@ -101,16 +105,33 @@ export const Route = createFileRoute('/api/feed.xml')({
         return new Response(body, {
           headers: {
             'content-type': 'application/rss+xml; charset=utf-8',
-            // Both arguments off the bookmark leg, so the question stays one
-            // question: the events this viewer saved, and how many of them
-            // the store could answer with.
-            'cache-control': feedCacheControl(candidates.length, saved.length),
+            'cache-control': feedCacheControl(candidates.length, stored.length),
           },
         })
       },
     },
   },
 })
+
+// The rows one unattended poll may read per followed venue.
+//
+// FEED_ITEM_CAP each while the list is short, which is what the For You page
+// reads and enough for a viewer who follows one venue to fill the feed from
+// it alone. Past that the *product* is what matters: this route takes no
+// cookie, so anyone can ask for anybody's feed as often as a junk query
+// parameter defeats the CDN, and a repo holding the follow walk's full five
+// thousand records would otherwise fan out to a quarter of a million card
+// rows per request. Beyond fifty venues each is read less deeply instead —
+// a venue's furthest-out events can then be missing from the feed, which is
+// the same thing the per-venue cap already does on the page, and never a
+// venue missing altogether.
+function venueEventLimit(followed: number): number {
+  const VENUE_ROW_BUDGET = 50 * FEED_ITEM_CAP
+  return Math.max(
+    1,
+    Math.min(FEED_ITEM_CAP, Math.floor(VENUE_ROW_BUDGET / followed)),
+  )
+}
 
 function subjects(
   records: Array<{ value: Record<string, unknown> }>,

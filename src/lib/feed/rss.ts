@@ -126,17 +126,19 @@ export function eventWhenText(event: RssEvent): string | null {
   if (!start) return null
   const end = rangeEnd(event, start)
   if (!end) return clockLine(start)
-  if (end.day === start.day) {
-    // Same day, so the day is said once — and one label for the pair, which
-    // is why an end in another zone was refused rather than printed here.
-    return end.time
-      ? `${start.day}, ${start.time}–${end.time}${start.label}`
-      : clockLine(start)
+  if (end.day !== start.day) {
+    // Across days each half carries its own label: a run can open on a clock
+    // and close on a bare date, and the two need not be in the same zone.
+    return `${clockLine(start)} – ${clockLine(end)}`
   }
-  // Across days each half carries its own label: a run can open on a clock
-  // and close on a bare date, and the two are not in the same zone by
-  // construction.
-  return `${clockLine(start)} – ${clockLine(end)}`
+  // On one day the day is said once, so the two times share a single label —
+  // which they may only do when the record wrote them in the same zone.
+  // Anything else is the start alone: "20:00–23:00 UTC+02:00" for an end that
+  // was never in that zone states a time the record does not claim.
+  if (start.time && end.time && end.label === start.label) {
+    return `${start.day}, ${start.time}–${end.time}${start.label}`
+  }
+  return clockLine(start)
 }
 
 /**
@@ -162,7 +164,12 @@ function stampOf(value: string | undefined): Stamp | null {
   // is how the wall clock it was written as comes back out. Intl has no
   // fixed-offset zone to ask for instead, and the venue's IANA zone is not in
   // the record at all.
-  const local = new Date(ms + (offset ?? 0) * 60_000).toISOString()
+  const shifted = new Date(ms + (offset ?? 0) * 60_000)
+  // The shift can leave the range Date can represent, for a record at the
+  // very edge of it. One item losing its date line is the cost of that; a
+  // throwing toISOString would cost the subscriber the whole feed.
+  if (Number.isNaN(shifted.getTime())) return null
+  const local = shifted.toISOString()
   const day = formatDateLine(local, 'UTC')
   if (!day) return null
   return {
@@ -197,31 +204,27 @@ function zoneLabel(offset: number | null): string {
   return ` UTC${sign}${hours}:${minutes}`
 }
 
-// The end of the printed range, or nothing when the record's end cannot be
-// put beside its start.
+// Whether the record's end is worth printing at all. How it is printed beside
+// the start is eventWhenText's question.
 //
-// Three refusals:
+// Two refusals:
 //
-//  - a timed end on the start's own day that disagrees with it about zones.
-//    Those two times share one label there — "18:00–23:00 UTC" for an end
-//    that was never in UTC — and a one-day event is not worth two labels.
-//    Across days each half prints its own, so nothing is refused for that.
 //  - an end that is not after the start, which is garbage rather than an
 //    early finish (the calendar export refuses the same way);
-//  - a date-only end within a day of the start. Such a value names a day, and
-//    the iCal convention writes an event "on the 10th" as ending on the 11th
-//    — so printing it turns every all-day event into a two-day run. Past that
-//    the span is real, and it is the whole point of printing an end. The
-//    record's own end is then printed as written rather than pulled back a
-//    day: publishers write both the exclusive convention and an inclusive
-//    last day, and only one of those is improved by guessing.
+//  - an end within a day of a start where either side is written as a bare
+//    day. Such a value names a day rather than a moment, and the iCal
+//    convention writes an event "on the 10th" as ending on the 11th — at
+//    midnight, with or without a clock on it — so printing it turns every
+//    all-day event into a two-day run. Past a day the span is real, and it is
+//    the whole point of printing an end. The record's own end is then printed
+//    as written rather than pulled back a day: publishers write both the
+//    exclusive convention and an inclusive last day, and only one of those is
+//    improved by guessing.
 function rangeEnd(event: RssEvent, start: Stamp): Stamp | null {
   const end = stampOf(event.endsAt)
   if (!end || !(end.ms > start.ms)) return null
-  if (!hasTimeOfDay(event.endsAt) && end.ms - start.ms <= DAY_MS) return null
-  if (end.day !== start.day) return end
-  // On the start's own day, where one label covers the pair.
-  if (!start.time || !end.time || end.label !== start.label) return null
+  const allDay = !hasTimeOfDay(event.endsAt) || !hasTimeOfDay(event.startsAt)
+  if (allDay && end.ms - start.ms <= DAY_MS) return null
   return end
 }
 

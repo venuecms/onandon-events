@@ -153,6 +153,24 @@ describe('eventWhenText', () => {
     ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC')
   })
 
+  it('ignores a midnight end a day after an all-day start', () => {
+    // The exclusive convention again, written with a clock on it this time:
+    // an event "on the 12th" ending at midnight on the 13th is one day.
+    expect(
+      eventWhenText(
+        makeEvent({ startsAt: '2026-07-12', endsAt: '2026-07-13T00:00:00Z' }),
+      ),
+    ).toBe('SUNDAY 12 JULY 2026')
+  })
+
+  it('keeps its head on a date at the edge of what a Date can hold', () => {
+    // The offset shift can leave the representable range. One item without a
+    // date line is the cost; a throw would cost the subscriber the feed.
+    expect(
+      eventWhenText(makeEvent({ startsAt: '+275760-09-13T14:00:00+14:00' })),
+    ).toBeNull()
+  })
+
   it('drops U+FFFE and U+FFFF, which no XML parser accepts', () => {
     expect(xmlEscape('a\uFFFEb\uFFFFc')).toBe('abc')
   })

@@ -59,7 +59,15 @@ export const Route = createFileRoute('/api/feed.xml')({
         // Follow subjects are venue DIDs rather than record references, and
         // the collection is ours alone — but it is still a record in someone
         // else's repo, so what the store is asked about is checked here.
-        const followedDids = subjects(follows.records).filter(isDid)
+        //
+        // Deduped, because the collection genuinely holds duplicates: two
+        // devices following the same venue at once each write a record (see
+        // setVenueFollowed). The store reads through them, but the count is
+        // what decides how deeply each venue is read, and a repo full of
+        // double follows would otherwise cut that for no reason.
+        const followedDids = [
+          ...new Set(subjects(follows.records).filter(isDid)),
+        ]
         // Only the rows this feed can show, and only once the viewer's own
         // records are known: a reader polls this unattended, per subscriber.
         await ensureFresh()

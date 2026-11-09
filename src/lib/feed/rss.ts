@@ -25,6 +25,15 @@ export type RssOptions = {
   selfUrl: string
   // Build time, for lastBuildDate. Passed in so this module has no clock.
   nowMs: number
+  // The name each publisher claimed on its venue page, by DID, for the one
+  // line of an item that says where this is (see venueLine). A publisher
+  // that claimed no page is absent; one that claimed a page under no name of
+  // its own is present as null, which is the distinction venueLine reads.
+  //
+  // Absent altogether where a caller has not asked the presence mirror —
+  // then an item names the room its record carries, as a card does without
+  // the mirror.
+  claimedNames?: ReadonlyMap<string, string | null>
 }
 
 // Dates in the feed's own elements are RFC 822, which is what every reader
@@ -95,17 +104,27 @@ export function eventWhenText(event: RssEvent): string | null {
   const date = formatDateLine(starts, 'UTC')
   if (!date) return null
   if (!hasTimeOfDay(event.startsAt)) return date
-  const time = formatTimeRange(
-    starts,
-    // Only an end with a time of its own belongs in a range: a date-only
-    // endsAt would print as midnight, which reads as the event finishing
-    // before it started.
-    hasTimeOfDay(event.endsAt) ? normalizeZoneless(event.endsAt) : undefined,
-    'UTC',
-  )
+  const time = formatTimeRange(starts, rangeEnd(event), 'UTC')
   if (!time) return date
   const zone = hasZoneDesignator(event.startsAt) ? ' UTC' : ''
   return `${date}, ${time}${zone}`
+}
+
+// The end of the printed range, or nothing when the record's end cannot be
+// put beside its start.
+//
+// Two refusals. A date-only end names a day, and printing it would make an
+// evening show read as finishing at midnight — before it started. And an end
+// that disagrees with the start about zones cannot share the start's label:
+// a zoned start with a zoneless end prints "18:00–23:00 UTC" for a show whose
+// end was never in UTC, which is a time the record does not claim. The start
+// alone is the honest half in both cases.
+function rangeEnd(event: RssEvent): string | undefined {
+  if (!hasTimeOfDay(event.endsAt)) return undefined
+  if (hasZoneDesignator(event.endsAt) !== hasZoneDesignator(event.startsAt)) {
+    return undefined
+  }
+  return normalizeZoneless(event.endsAt)
 }
 
 // A timed date with no zone designator, read as UTC so the wall clock the
@@ -123,13 +142,19 @@ function normalizeZoneless(value: string | undefined): string | undefined {
 // the source is markdown with its links in facets (VEN-1004), and a reader
 // that renders a description as HTML would show the syntax while one that
 // does not would show the tags.
-function itemDescription(event: RssEvent): string | null {
+function itemDescription(event: RssEvent, opts: RssOptions): string | null {
   const prose = event.description
     ? markdownToPlainText(event.description, event.descriptionFacets)
     : ''
+  // Through the same three-source rule the card and the agenda draw, so a
+  // venue that names itself only in its presence record is named here too —
+  // the one claim that is nowhere in the event payload. `get` returns
+  // undefined for a publisher with no claim and null for one that claimed
+  // under no name, which is exactly the distinction venueLine takes.
+  const claimed = opts.claimedNames?.get(event.did)
   const parts = [
     eventWhenText(event),
-    venueLine(event).label,
+    venueLine(event, claimed).label,
     prose ? prose : null,
   ].filter((part): part is string => part !== null && part.length > 0)
   return parts.length > 0 ? parts.join('\n\n') : null
@@ -157,7 +182,7 @@ function itemLines(event: RssEvent, opts: RssOptions): string[] {
   for (const tag of event.tags) {
     lines.push(`      <category>${xmlEscape(tag)}</category>`)
   }
-  const description = itemDescription(event)
+  const description = itemDescription(event, opts)
   if (description) {
     lines.push(`      <description>${xmlEscape(description)}</description>`)
   }

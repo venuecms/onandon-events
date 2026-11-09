@@ -74,7 +74,7 @@ describe('selectFeedEvents', () => {
     expect(items.map((e) => e.rkey)).toEqual(['soon', 'later'])
   })
 
-  it('drops events whose day has passed', () => {
+  it('drops events that are over', () => {
     // A feed of shows that already happened is not news, and an ascending
     // cut of the whole feed would spend every item on a viewer's history.
     const past = makeEvent({ rkey: 'past', startsAt: '2026-07-01T20:00:00Z' })
@@ -88,7 +88,7 @@ describe('selectFeedEvents', () => {
     expect(items.map((e) => e.rkey)).toEqual(['next'])
   })
 
-  it('keeps an event earlier today, which has not had its day yet', () => {
+  it('keeps an event earlier today, which is not over yet', () => {
     const earlier = makeEvent({
       rkey: 'tonight',
       startsAt: '2026-07-10T09:00:00Z',
@@ -96,6 +96,32 @@ describe('selectFeedEvents', () => {
     expect(
       selectFeedEvents([earlier], [earlier.uri], [], NOW).map((e) => e.rkey),
     ).toEqual(['tonight'])
+  })
+
+  it('keeps a multi-day event that is still running', () => {
+    // The reason this asks `unfinished` rather than the pages' day bucketing,
+    // which reads the start alone: an exhibition that opened in June and runs
+    // to the end of July is on today, and must not drop out of a
+    // subscription on its second day.
+    const exhibition = makeEvent({
+      rkey: 'exhibition',
+      startsAt: '2026-06-01T10:00:00Z',
+      endsAt: '2026-07-31T18:00:00Z',
+    })
+    expect(
+      selectFeedEvents([exhibition], [exhibition.uri], [], NOW).map(
+        (e) => e.rkey,
+      ),
+    ).toEqual(['exhibition'])
+  })
+
+  it('drops a multi-day event once it has closed', () => {
+    const closed = makeEvent({
+      rkey: 'closed',
+      startsAt: '2026-06-01T10:00:00Z',
+      endsAt: '2026-06-30T18:00:00Z',
+    })
+    expect(selectFeedEvents([closed], [closed.uri], [], NOW)).toEqual([])
   })
 
   it('keeps an undated event, which nothing says is over', () => {
@@ -135,8 +161,9 @@ describe('feedCacheControl', () => {
   })
 
   it('caches an honestly empty feed', () => {
-    // Nothing saved and nobody followed: there is no cold store to be wrong
-    // about, and this is the cheapest answer to give repeatedly.
+    // Nothing saved: there is no cold store to be wrong about — a followed
+    // venue with nothing coming up is a steady state, and the route does not
+    // count it here — and this is the cheapest answer to give repeatedly.
     expect(feedCacheControl(0, 0)).toBe('public, max-age=300, s-maxage=300')
   })
 

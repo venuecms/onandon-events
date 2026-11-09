@@ -16,6 +16,7 @@ import {
   selectFeedEvents,
 } from '#/lib/feed/select'
 import { isDid } from '#/lib/url'
+import { claimedVenueNames } from '#/lib/venues/presence'
 import type { RssEvent } from '#/lib/feed/rss'
 
 // Public RSS feed of one account's For You feed, keyed by DID so a reader can
@@ -72,8 +73,25 @@ export const Route = createFileRoute('/api/feed.xml')({
         ])
         const stored = dedupeByUri([...saved, ...published])
         const events = selectFeedEvents(stored, savedUris, followedDids, now)
-        const body = buildFeed(await withProse(events), {
+        // The prose and the venue names together: neither depends on the
+        // other, and both are per-item decoration on a read that has already
+        // walked two collections.
+        //
+        // The names are the presence mirror's, one query for the publishers
+        // actually on the feed — the same read the page makes for its
+        // verified ticks, here for the line itself: a venue that names itself
+        // only in its presence record has no name in the event payload at
+        // all. Failure is not the feed's failure, so it degrades to "nobody
+        // claimed anything" and the items name the room instead.
+        const [items, claimedNames] = await Promise.all([
+          withProse(events),
+          claimedVenueNames(events.map((event) => event.did)).catch(
+            () => new Map<string, string | null>(),
+          ),
+        ])
+        const body = buildFeed(items, {
           origin: url.origin,
+          claimedNames,
           // Canonical, not the request's own query string: a reader that
           // subscribed with a tracking parameter should still be told where
           // the feed lives.
@@ -83,10 +101,7 @@ export const Route = createFileRoute('/api/feed.xml')({
         return new Response(body, {
           headers: {
             'content-type': 'application/rss+xml; charset=utf-8',
-            'cache-control': feedCacheControl(
-              candidates.length + followedDids.length,
-              stored.length,
-            ),
+            'cache-control': feedCacheControl(candidates.length, stored.length),
           },
         })
       },

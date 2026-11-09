@@ -1,5 +1,4 @@
-import { composeFeed } from '#/lib/curation/feed'
-import { upcomingEvents } from '#/lib/display'
+import { composeFeed, unfinished } from '#/lib/curation/feed'
 import type { CardEvent } from '#/lib/events/types'
 
 // What the RSS feed is of, and how long a reader may keep it — the two
@@ -21,14 +20,16 @@ export const FEED_ITEM_CAP = 50
  * across collection variants folds back into a single event. Its reasons are
  * for the page's badges and have nothing to render in a feed item.
  *
- * Then soonest first with the past dropped, through the app's own definition
- * of "upcoming": a feed of events that have already happened is not news, and
- * composeFeed's ascending order would otherwise spend the whole cap on the
- * history of a viewer who has been saving events for a year.
+ * Then everything that has not finished, in composeFeed's own ascending
+ * order: a feed of events that are over is not news, and that order would
+ * otherwise spend the whole cap on the history of a viewer who has been
+ * saving events for a year.
  *
- * Bucketed in UTC, which is what the pages render on the server too — a
- * calendar day either side of the line is as close as an unattended poll can
- * get to the subscriber's own zone.
+ * Through `unfinished` rather than the pages' day bucketing, which reads the
+ * start alone: an exhibition that runs to the end of the month buckets as
+ * past on its second day, and dropping it from a subscription — rather than
+ * filing it under "Earlier", where the page at least still shows it — would
+ * be losing the event while it is actually on.
  */
 export function selectFeedEvents(
   stored: CardEvent[],
@@ -40,11 +41,10 @@ export function selectFeedEvents(
   // No friend leg: see the route. The viewer's own public records are both of
   // the legs a poll can read.
   const items = composeFeed(stored, savedUris, followedDids, [], nowMs)
-  return upcomingEvents(
-    items.map((item) => item.event),
-    new Date(nowMs),
-    'UTC',
-  ).slice(0, cap)
+  return items
+    .map((item) => item.event)
+    .filter((event) => unfinished(event, nowMs))
+    .slice(0, cap)
 }
 
 /**
@@ -57,9 +57,12 @@ export function selectFeedEvents(
  * that empty feed for five minutes would leave a subscriber with nothing to
  * read when it has.
  *
- * `requested` is how many of the viewer's own records the store was asked
- * about — a viewer who has saved nothing and follows nobody has an honestly
- * empty feed, and it is cacheable.
+ * `requested` is how many *bookmarked* events the store was asked about, and
+ * deliberately not the followed venues as well. A bookmark is a record of an
+ * event that existed when it was saved, so bookmarks resolving to nothing is
+ * a signal about the store; a followed venue with nothing coming up is an
+ * ordinary steady state, and counting it here would hold every one of that
+ * viewer's polls off the CDN forever.
  */
 export function feedCacheControl(requested: number, found: number): string {
   return requested > 0 && found === 0

@@ -203,7 +203,17 @@ function zoneless(value: string | undefined): boolean {
 // No `nowMs` means no opinion: the caller didn't bring a clock, so nothing is
 // filtered. That keeps composeFeed's other two legs pure, and a caller that
 // forgets the argument gets the old behaviour rather than an empty feed.
-function unfinished(event: CardEvent, nowMs: number | undefined): boolean {
+//
+// Exported for the RSS feed, which asks it of every item rather than of one
+// leg: a subscription is of what is still to come, and this is the app's one
+// answer to "is it over" — including the grace a record that doesn't pin its
+// own zone has earned. Day bucketing (groupByWhen, and so upcomingEvents)
+// cannot answer it, because it reads the start alone and files a festival
+// that runs to the end of the month under "Earlier" on its second day.
+export function unfinished(
+  event: CardEvent,
+  nowMs: number | undefined,
+): boolean {
   if (nowMs === undefined) return true
   const ends = event.endsAt === undefined ? NaN : Date.parse(event.endsAt)
   const end = Number.isFinite(ends) ? ends : null

@@ -135,6 +135,30 @@ describe('eventWhenText', () => {
     ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC')
   })
 
+  it('drops an end that does not say which zone it is in, beside a start that does', () => {
+    // The two halves cannot share one label: printing "18:00–23:00 UTC" for
+    // an end that was never in UTC states a time the record does not claim.
+    expect(
+      eventWhenText(
+        makeEvent({
+          startsAt: '2026-07-12T20:00:00+02:00',
+          endsAt: '2026-07-12T23:00:00',
+        }),
+      ),
+    ).toBe('SUNDAY 12 JULY 2026, 18:00 UTC')
+  })
+
+  it('prints a zoneless range, where both halves agree', () => {
+    expect(
+      eventWhenText(
+        makeEvent({
+          startsAt: '2026-07-12T19:00:00',
+          endsAt: '2026-07-12T22:00:00',
+        }),
+      ),
+    ).toBe('SUNDAY 12 JULY 2026, 19:00–22:00')
+  })
+
   it('has nothing to say about an undated event', () => {
     expect(eventWhenText(makeEvent({ startsAt: undefined }))).toBeNull()
     expect(eventWhenText(makeEvent({ startsAt: 'junk' }))).toBeNull()
@@ -251,6 +275,40 @@ describe('buildFeed', () => {
     expect(itemFields(xml, 'description')).toEqual([
       'Biljetter via Tickster (https://t.co/x)',
     ])
+  })
+
+  it('names a venue that only its presence record names', () => {
+    // The claim lives nowhere in the event payload, so without the mirror
+    // this item would have no venue line at all where the card has a name.
+    const xml = buildFeed([makeEvent({ startsAt: undefined })], {
+      ...OPTS,
+      claimedNames: new Map([['did:plc:abc', 'Inkonst']]),
+    })
+    expect(itemFields(xml, 'description')).toEqual(['Inkonst'])
+  })
+
+  it('falls back to the room for a publisher that claimed no page', () => {
+    const xml = buildFeed(
+      [
+        makeEvent({
+          startsAt: undefined,
+          locations: [{ name: 'Stora scenen' }],
+        }),
+      ],
+      { ...OPTS, claimedNames: new Map() },
+    )
+    expect(itemFields(xml, 'description')).toEqual(['Stora scenen'])
+  })
+
+  it('names the venue the sidecar gave, over the claimed page', () => {
+    // A VenueCMS site publishing through the shared identity: the claim
+    // names the aggregator, and the sidecar names the venue that put the
+    // event on.
+    const xml = buildFeed(
+      [makeEvent({ startsAt: undefined, venueName: 'FRIM' })],
+      { ...OPTS, claimedNames: new Map([['did:plc:abc', 'VenueCMS']]) },
+    )
+    expect(itemFields(xml, 'description')).toEqual(['FRIM'])
   })
 
   it('names the venue the sidecar gave, over the room', () => {

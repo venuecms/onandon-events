@@ -287,9 +287,14 @@ export function ForYouSkeleton() {
         <div className={ACTIVITY_COLUMN_ASIDE}>
           <ActivityColumnBars rows={ACTIVITY_SKELETON_ROWS} />
         </div>
+        {/* The signed-in rail: this is the fallback SignedInForYou's boundary
+            suspends into, and as a route pendingComponent it precedes a page
+            that is signed in far more often than not. So the rows carry a
+            Follow pill, and the cloud is the large chip the viewer's own tags
+            are drawn on. */}
         <div className={DISCOVERY_RAIL_ASIDE}>
-          <FollowSuggestionBars rows={MAX_SUGGESTIONS} />
-          <TopicCloudBars />
+          <FollowSuggestionBars rows={MAX_SUGGESTIONS} follows />
+          <TopicCloudBars chip="h-7" />
         </div>
       </div>
     </Placeholder>
@@ -396,7 +401,13 @@ export function ActivityItemsSkeleton({
 // Through the real Card and the real RAIL_PANEL rather than a copy of their
 // insets: the panel's 24px padding and gaps are the Card's own defaults, and
 // a second reading of them is a second thing to keep in step.
-function FollowSuggestionBars({ rows }: { rows: number }) {
+function FollowSuggestionBars({
+  rows,
+  follows,
+}: {
+  rows: number
+  follows: boolean
+}) {
   return (
     <div className="flex flex-col gap-3">
       <Bar className="h-6 w-44" />
@@ -415,14 +426,22 @@ function FollowSuggestionBars({ rows }: { rows: number }) {
                   <Bar className="h-4 w-1/2" />
                 </div>
                 {/* The Follow pill's box: `h-9` is the default button size,
-                    and square, like the button. */}
-                <Bar className="h-9 w-20 shrink-0" />
+                    and square, like the button. Reserved only where the rows
+                    will carry one — signed out they do not (see
+                    DiscoveryRail), and in a 320px track that pill is most of
+                    a hundred pixels the name beside it would otherwise snap
+                    wider by. */}
+                {follows ? <Bar className="h-9 w-20 shrink-0" /> : null}
               </div>
             ))}
           </div>
         </CardContent>
+        {/* The footer's "see all suggestions" is a default-size Button, so
+            the box to hold open is 36px however tall the text in it is: a
+            20px bar on its own would let the panel grow when the rows land,
+            taking the chip cloud below it down the page. */}
         <CardFooter className="justify-center">
-          <Bar className="h-5 w-36" />
+          <Bar className="my-2 h-5 w-36" />
         </CardFooter>
       </Card>
     </div>
@@ -447,14 +466,17 @@ const TOPIC_CHIP_WIDTHS = [
   'w-12',
 ]
 
-// The rail's "Genres, Artforms & Topics" cloud.
-function TopicCloudBars() {
+// The rail's "Genres, Artforms & Topics" cloud. `chip` because the two clouds
+// it stands in for are not the same size: a signed-in viewer's tags are
+// TagChipButtons on TAG_CHIP_LG_CLASS (`text-sm py-1`, 28px), and the index's
+// are TagChipLinks at `text-[11px] py-0.5`, 20px.
+function TopicCloudBars({ chip }: { chip: string }) {
   return (
     <div className="flex flex-col gap-3">
       <Bar className="h-6 w-56" />
       <div className="flex flex-wrap gap-1.5">
         {TOPIC_CHIP_WIDTHS.map((width, i) => (
-          <Bar key={i} className={cn('h-5 rounded-chip', width)} />
+          <Bar key={i} className={cn('rounded-chip', chip, width)} />
         ))}
       </div>
     </div>
@@ -474,20 +496,26 @@ export function FollowSuggestionsSkeleton({
   // short one only happens where the viewer already follows nearly everything
   // on offer.
   rows = MAX_SUGGESTIONS,
+  // Whether the rows will carry a Follow pill — they do not signed out.
+  follows = true,
 }: {
   rows?: number
+  follows?: boolean
 }) {
   return (
     <PanelPlaceholder label="follow suggestions">
-      <FollowSuggestionBars rows={rows} />
+      <FollowSuggestionBars rows={rows} follows={follows} />
     </PanelPlaceholder>
   )
 }
 
+// Only ever the index's cloud: the rail waits on a read for this one, and a
+// viewer with a feed is handed their own tags with nothing to wait for (see
+// DiscoveryRail's `topicsPending`). So the small chip, not the large one.
 export function TopicCloudSkeleton() {
   return (
     <PanelPlaceholder label="topics">
-      <TopicCloudBars />
+      <TopicCloudBars chip="h-5" />
     </PanelPlaceholder>
   )
 }

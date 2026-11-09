@@ -12,6 +12,8 @@ import type { ActivityPayload } from './types'
 
 export type ActivityColumnState = {
   payload: ActivityPayload | undefined
+  // Whether the column should draw its stand-in: a read in flight, or a
+  // viewport not yet known. See the two locals at the bottom of the hook.
   pending: boolean
   status: string
 }
@@ -35,7 +37,8 @@ export function useActivityColumn<TKey extends readonly unknown[]>(
   // useMediaQuery — the cost of guessing wrong is one read for a column the
   // viewer can't see.
   const onScreen = useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)
-  const wanted = shouldFetchActivityColumn(useOnceOnScreen(onScreen))
+  const screened = useOnceOnScreen(onScreen)
+  const wanted = shouldFetchActivityColumn(screened)
   const { data, isError, fetchStatus } = useQuery({
     ...options,
     enabled: wanted,
@@ -48,7 +51,7 @@ export function useActivityColumn<TKey extends readonly unknown[]>(
   // be.
   const settledEmpty = wanted && data === undefined && fetchStatus === 'idle'
   // Meant to have a payload, hasn't got one, and hasn't finished trying.
-  const pending = wanted && data === undefined && !settledEmpty
+  const reading = wanted && data === undefined && !settledEmpty
   // The round trip itself failing, as opposed to the payload's own failures,
   // which come back as `degraded`. There is no loader to reject here, and
   // the column is secondary to the page beside it — so it degrades in place
@@ -60,11 +63,25 @@ export function useActivityColumn<TKey extends readonly unknown[]>(
   // is the better one, and the next successful read repairs it silently.
   const payload = settledEmpty && isError ? degradedActivity(false) : data
   // Only a column that was actually waited on has something to announce: a
-  // return visit inside the query's window paints from cache with `pending`
+  // return visit inside the query's window paints from cache with `reading`
   // never true, and reporting an item count nobody waited for is idle-page
   // noise. Latched rather than momentary, so the outcome still lands after
   // the wait it followed.
-  const waited = useEverTrue(pending)
-  const status = waited ? activityColumnStatus(pending, payload) : ''
+  //
+  // Off the read, not off what the column draws: the viewport below is
+  // unknown on every first render, so announcing from that would open every
+  // visit with "Loading activity…" — including the cache hits this is here
+  // to keep quiet.
+  const waited = useEverTrue(reading)
+  const status = waited ? activityColumnStatus(reading, payload) : ''
+  // What the column should *draw*, which is a wider question than whether a
+  // read is in flight (VEN-1076). The viewport is read in an effect, so
+  // `screened` is null for the SSR pass and for the render the page hydrates
+  // through — and a column that drew nothing there blanks for a painted frame
+  // between the page skeleton's stand-in for this track and its own. Drawing
+  // the stand-in starts no read, which is all shouldFetchActivityColumn is
+  // guarding: below lg the aside is `hidden` outright, so it is markup nobody
+  // is shown.
+  const pending = reading || screened === null
   return { payload, pending, status }
 }

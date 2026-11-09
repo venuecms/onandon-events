@@ -407,11 +407,14 @@ describe('the landing page', () => {
         'useActivityColumn',
       )
       expect(hook).toContain(
-        "const status = waited ? activityColumnStatus(pending, payload) : ''",
+        "const status = waited ? activityColumnStatus(reading, payload) : ''",
       )
       // And only after a wait, so a return visit inside the 30s staleTime
       // paints from cache without narrating an item count nobody waited for.
-      expect(hook).toContain('const waited = useEverTrue(pending)')
+      // Off the read rather than off what the column draws (VEN-1076): the
+      // viewport is unknown on every first render, so announcing from that
+      // would open every visit with "Loading activity…".
+      expect(hook).toContain('const waited = useEverTrue(reading)')
       // Above the swapping content, not inside it.
       expect(aside.indexOf('role="status"')).toBeLessThan(
         aside.indexOf('{content}'),
@@ -450,7 +453,7 @@ describe('the landing page', () => {
           'useActivityColumn',
         ),
       ).toContain(
-        'const pending = wanted && data === undefined && !settledEmpty',
+        'const reading = wanted && data === undefined && !settledEmpty',
       )
       // Rendered by ActivityFeed, not re-built in the column: the header has
       // to be the same markup in every state or the reveal reflows.
@@ -463,6 +466,20 @@ describe('the landing page', () => {
       expect(read('components', 'activity-feed.tsx')).toContain(
         'pending = false',
       )
+    })
+
+    it('draws the stand-in before the viewport is known, like the rail does', () => {
+      // matchMedia is read in an effect, so the gate is null for the SSR pass
+      // and the render the page hydrates through — and ForYouSkeleton now
+      // reserves this track, so a column that drew nothing there would blank
+      // for a painted frame between the page's stand-in and its own. Drawing
+      // starts no read, which is all the gate is for.
+      expect(
+        exported(
+          read('lib', 'activity', 'use-activity-column.ts'),
+          'useActivityColumn',
+        ),
+      ).toContain('const pending = reading || screened === null')
     })
 
     it('draws the shape of the activity cards it is waiting for', () => {

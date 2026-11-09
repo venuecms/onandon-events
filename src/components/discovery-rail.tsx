@@ -197,7 +197,12 @@ export function DiscoveryRail({
   // prettier rewrites into nonsense inside a conditional expression.
   let suggestionsPanel = null
   if (suggestionsPending) {
-    suggestionsPanel = <FollowSuggestionsSkeleton />
+    // `follows` for the same reason the rows below take `following`: signed
+    // out there is no pill, and reserving one would snap every name and city
+    // in the panel narrower when the rows land.
+    suggestionsPanel = (
+      <FollowSuggestionsSkeleton follows={viewerDid !== null} />
+    )
   } else if (suggestions.length > 0) {
     suggestionsPanel = (
       <FollowSuggestions

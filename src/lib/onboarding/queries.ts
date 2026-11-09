@@ -50,14 +50,7 @@ const DISCOVERY_STALE_TIME = 5 * 60_000
 //    entirely — either way the read answers for somebody else, and cached
 //    under this key it would keep answering for them, since nothing changes
 //    the key to get out of it.
-//
-// Exported because the rail asks the same question for a different reason
-// (VEN-1076): an answer this refuses is *present* in the entry, so a rail
-// gating its placeholder on `data === undefined` would paint an empty panel
-// for the length of the re-read and then fill it from nowhere — the pop-in
-// the placeholder is there to remove. One predicate, so the two cannot
-// disagree about which answers those are.
-export function discoveryWorthKeeping(
+function worthKeeping(
   data: OnboardingPayload | undefined,
   viewerDid: string | null,
 ): boolean {
@@ -70,9 +63,7 @@ export function discoveryQuery(viewerDid: string | null) {
     queryKey: [...DISCOVERY_QUERY_PREFIX, viewerDid ?? ''] as const,
     queryFn: () => fetchOnboarding(),
     staleTime: (query) =>
-      discoveryWorthKeeping(query.state.data, viewerDid)
-        ? DISCOVERY_STALE_TIME
-        : 0,
+      worthKeeping(query.state.data, viewerDid) ? DISCOVERY_STALE_TIME : 0,
     // A refocus is not a new visit, and this read resolves the packs against
     // a 1000-event slice of the index.
     refetchOnWindowFocus: false,
@@ -99,15 +90,14 @@ export function followSuggestionsQuery(
     ] as const,
     queryFn: () => fetchFollowSuggestions({ data: { region } }),
     staleTime: (query) =>
-      followSuggestionsWorthKeeping(query.state.data, viewerDid)
+      suggestionsWorthKeeping(query.state.data, viewerDid)
         ? DISCOVERY_STALE_TIME
         : 0,
     refetchOnWindowFocus: false,
   })
 }
 
-// Exported for the same reason discoveryWorthKeeping is. See there.
-export function followSuggestionsWorthKeeping(
+function suggestionsWorthKeeping(
   data: FollowSuggestionsPayload | undefined,
   viewerDid: string | null,
 ): boolean {

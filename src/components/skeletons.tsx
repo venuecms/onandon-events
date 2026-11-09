@@ -271,7 +271,18 @@ export function FeedSkeleton() {
 // track (VEN-1032), and a three-across placeholder would re-flow every card
 // on the swap — the same drift VEN-1010 fixed between the card and its
 // stand-in.
-export function ForYouSkeleton() {
+export function ForYouSkeleton({
+  // Whether the page under this has a viewer. It decides the rail's track and
+  // nothing else: signed in the rows carry a Follow pill and the chips are
+  // the large ones the viewer's own tags are drawn on, signed out there is no
+  // pill and the index's chips are the small ones (see DiscoveryRail). Both
+  // of those hand straight over to the rail's own stand-in, so a wrong guess
+  // here is a jump between two placeholders — which is the one jump a
+  // placeholder has no excuse for.
+  follows = true,
+}: {
+  follows?: boolean
+} = {}) {
   return (
     <Placeholder label="your feed" className="flex flex-col gap-8">
       <Bar className="h-4 w-72" />
@@ -287,14 +298,9 @@ export function ForYouSkeleton() {
         <div className={ACTIVITY_COLUMN_ASIDE}>
           <ActivityColumnBars rows={ACTIVITY_SKELETON_ROWS} />
         </div>
-        {/* The signed-in rail: this is the fallback SignedInForYou's boundary
-            suspends into, and as a route pendingComponent it precedes a page
-            that is signed in far more often than not. So the rows carry a
-            Follow pill, and the cloud is the large chip the viewer's own tags
-            are drawn on. */}
         <div className={DISCOVERY_RAIL_ASIDE}>
-          <FollowSuggestionBars rows={MAX_SUGGESTIONS} follows />
-          <TopicCloudBars chip="h-7" />
+          <FollowSuggestionBars rows={MAX_SUGGESTIONS} follows={follows} />
+          <TopicCloudBars chip={follows ? 'h-7' : 'h-5'} />
         </div>
       </div>
     </Placeholder>

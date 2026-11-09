@@ -22,9 +22,7 @@ import { patchFollowedVenues } from '#/lib/curation/queries'
 import { readRegion, tagKey } from '#/lib/onboarding/first-run'
 import {
   discoveryQuery,
-  discoveryWorthKeeping,
   followSuggestionsQuery,
-  followSuggestionsWorthKeeping,
 } from '#/lib/onboarding/queries'
 import {
   suggestionLabel,
@@ -185,25 +183,28 @@ export function DiscoveryRail({
   // own. The gate exists to stop the *fetch*, and this starts none: below xl
   // the aside is `hidden` outright, so the markup is bytes nobody is shown,
   // and past it the skeleton is what the column is about to hold anyway.
-  // Each flag leads with its own payload, including on that viewport leg: an
-  // entry inside discoveryQuery's window is in hand on the first render
-  // whether or not the observer is enabled, and a stand-in there would hide a
-  // panel that is ready — on every return to `/` inside the window, and on
-  // the second rail of a `/` → event-page navigation.
+  // Each flag leads with the panel having nothing to draw, which is not the
+  // same question as the read being unfinished and is the one that matters
+  // here:
   //
-  // Through the queries' own predicate rather than `data === undefined`,
-  // because an answer they refuse to keep is still *present* in the entry: a
-  // degraded read, or one scoped to another viewer, is cached at staleTime 0
-  // and re-read on the next mount. Those are exactly the payloads the panels
-  // below render nothing from, so without this the rail sits empty for the
-  // length of that re-read and then fills from nowhere.
+  //  - A warm entry is in hand on the first render whether or not the
+  //    observer is enabled, so a stand-in gated on the wait alone would hide
+  //    a panel that is ready — on every return to `/` inside
+  //    DISCOVERY_STALE_TIME, and on the second rail of a `/` → event-page
+  //    navigation.
+  //  - A degraded answer is *present* and empty, and cached at staleTime 0 so
+  //    the next mount re-reads it. Gated on `data === undefined` the rail
+  //    would sit empty for that whole re-read and then fill from nowhere.
+  //  - A background re-read — refetchOnReconnect is on — runs while the rows
+  //    are painted. Gated on the fetch alone it would take a panel the viewer
+  //    is reading away and give it back.
   const waitingOnViewport = screened === null
   const suggestionsPending =
-    !followSuggestionsWorthKeeping(candidates, viewerDid) &&
+    suggestions.length === 0 &&
     (waitingOnViewport || (enabled && suggestionsFetch !== 'idle'))
   const topicsPending =
     !topics &&
-    !discoveryWorthKeeping(data, viewerDid) &&
+    !hasTopics &&
     (waitingOnViewport || (enabled && topicsFetch !== 'idle'))
 
   // Assembled in statements rather than nested ternaries in the JSX: each

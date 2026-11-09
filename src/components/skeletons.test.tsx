@@ -263,6 +263,28 @@ describe('page skeletons', () => {
     )
   })
 
+  it('draws the rail track for the viewer the page under it has', () => {
+    // Same hand-off, one step further out: this track is replaced by
+    // DiscoveryRail's own stand-in, and that one draws no Follow pill and
+    // small chips for a viewer with no feed. Guessing would put a jump
+    // between two placeholders.
+    const signedIn = renderToStaticMarkup(<ForYouSkeleton follows />)
+    const signedOut = renderToStaticMarkup(<ForYouSkeleton follows={false} />)
+    const rows = (html: string) =>
+      html.slice(html.indexOf('data-slot="rail-suggestion-skeleton"'))
+    // The pill is `h-9 w-20`, the only bar in a row that is neither the
+    // avatar nor a line of text.
+    expect(rows(signedIn)).toContain('h-9 w-20')
+    expect(rows(signedOut)).not.toContain('h-9 w-20')
+    // TAG_CHIP_LG_CLASS is 28px against the small chip's 20.
+    expect(signedIn).toContain('rounded-chip h-7')
+    expect(signedOut).toContain('rounded-chip h-5')
+    // And the signed-out track is what TopicCloudSkeleton hands over to.
+    expect(renderToStaticMarkup(<TopicCloudSkeleton />)).toContain(
+      'rounded-chip h-5',
+    )
+  })
+
   it('the venue skeleton keeps the venue page’s two tracks', () => {
     // The News rail sits in the second track (VEN-1075). A fallback that
     // laid the cards out full-width — or on EVENT_GRID's earlier third

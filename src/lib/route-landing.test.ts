@@ -323,7 +323,7 @@ describe('the landing page', () => {
       // blank document again for the length of the heaviest read in the app.
       const source = read('routes', 'index.tsx')
       const boundary = component(source, 'SignedInForYou')
-      expect(boundary).toMatch(/<Suspense fallback={<ForYouSkeleton \/>}>/)
+      expect(boundary).toMatch(/<Suspense fallback={<ForYouSkeleton[^>]*\/>}>/)
       expect(boundary).toContain('<SignedInColumns')
     })
 
@@ -513,34 +513,28 @@ describe('the landing page', () => {
       // gate would hold a panel that has nothing left to wait for.
       const source = rail()
       expect(source).toMatch(
-        /const suggestionsPending =[\s\S]*?followSuggestionsWorthKeeping\(candidates, viewerDid\)/,
+        /const suggestionsPending =\s*\n\s*suggestions\.length === 0/,
       )
       expect(source).toMatch(/const topicsPending =\s*\n\s*!topics/)
-      expect(source).toMatch(
-        /const topicsPending =[\s\S]*?discoveryWorthKeeping\(data, viewerDid\)/,
-      )
     })
 
-    it('stands in for a cached answer the query refuses to keep', () => {
-      // A degraded read, or one scoped to another viewer, is cached at
-      // staleTime 0 and re-read on the next mount — so it is *present* while
-      // the panels below render nothing from it. Gating on `data ===
-      // undefined` would leave the rail empty for that whole re-read and
-      // then fill it from nowhere, which is the pop-in VEN-1076 removes. One
-      // predicate for both questions, so the cache and the rail cannot
-      // disagree about which answers those are.
-      const queries = read('lib', 'onboarding', 'queries.ts')
-      for (const predicate of [
-        'discoveryWorthKeeping',
-        'followSuggestionsWorthKeeping',
+    it('stands in only for a panel with nothing in it', () => {
+      // Not for an unfinished read, which is a different question and the
+      // wrong one. A background re-read runs with the rows painted —
+      // refetchOnReconnect is on, and a degraded answer is cached at
+      // staleTime 0, so the next mount re-reads one — and a gate on the
+      // fetch alone would take a panel the viewer is reading away and give
+      // it back.
+      const source = rail()
+      for (const [flag, empty] of [
+        ['suggestionsPending', 'suggestions.length === 0'],
+        ['topicsPending', '!hasTopics'],
       ]) {
-        expect(queries).toContain(`export function ${predicate}(`)
-        expect(exported(queries, predicate)).toContain('data.degraded')
-        expect(exported(queries, predicate)).toContain(
-          'data.signedIn === (viewerDid !== null)',
+        const assigned = source.slice(source.indexOf(`const ${flag} =`))
+        expect(assigned.indexOf(empty), flag).toBeGreaterThan(-1)
+        expect(assigned.indexOf(empty), flag).toBeLessThan(
+          assigned.indexOf('Fetch !== '),
         )
-        // And the staleTime the rail is borrowing it from still uses it.
-        expect(queries).toContain(`${predicate}(query.state.data, viewerDid)`)
       }
     })
 
@@ -568,12 +562,12 @@ describe('the landing page', () => {
       // whether or not the observer is enabled, so leading with the wait
       // would hide a panel that is ready — on every return to `/` inside that
       // window, and on the second rail of a `/` → event-page navigation.
-      for (const [flag, data] of [
-        ['suggestionsPending', 'followSuggestionsWorthKeeping'],
-        ['topicsPending', 'discoveryWorthKeeping'],
+      for (const [flag, empty] of [
+        ['suggestionsPending', 'suggestions.length === 0'],
+        ['topicsPending', '!hasTopics'],
       ]) {
         const assigned = source.slice(source.indexOf(`const ${flag} =`))
-        expect(assigned.indexOf(data), flag).toBeLessThan(
+        expect(assigned.indexOf(empty), flag).toBeLessThan(
           assigned.indexOf('waitingOnViewport'),
         )
       }

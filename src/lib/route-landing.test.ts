@@ -535,10 +535,22 @@ describe('the landing page', () => {
       // for it would blank for a painted frame between ForYouSkeleton's
       // version of this track and the rail's own — and painting it early
       // starts no fetch, which is all the gate is there to stop.
-      expect(rail()).toContain('const waitingOnViewport = screened === null')
-      expect(rail()).toMatch(
-        /const suggestionsPending =\s*\n\s*waitingOnViewport \|\|/,
-      )
+      const source = rail()
+      expect(source).toContain('const waitingOnViewport = screened === null')
+      // Behind the payload being missing, though, and not OR'd in front of
+      // it: an entry inside the query's window is in hand on the first render
+      // whether or not the observer is enabled, so leading with the wait
+      // would hide a panel that is ready — on every return to `/` inside that
+      // window, and on the second rail of a `/` → event-page navigation.
+      for (const [flag, data] of [
+        ['suggestionsPending', 'candidates === undefined'],
+        ['topicsPending', 'data === undefined'],
+      ]) {
+        const assigned = source.slice(source.indexOf(`const ${flag} =`))
+        expect(assigned.indexOf(data), flag).toBeLessThan(
+          assigned.indexOf('waitingOnViewport'),
+        )
+      }
     })
 
     it('still paints nothing when there is nothing to wait for', () => {

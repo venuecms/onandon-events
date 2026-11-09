@@ -183,14 +183,19 @@ export function DiscoveryRail({
   // own. The gate exists to stop the *fetch*, and this starts none: below xl
   // the aside is `hidden` outright, so the markup is bytes nobody is shown,
   // and past it the skeleton is what the column is about to hold anyway.
+  // Each flag leads with its own payload being missing, including on that
+  // viewport leg: an entry inside discoveryQuery's window is in hand on the
+  // first render whether or not the observer is enabled, and a stand-in there
+  // would hide a panel that is ready — on every return to `/` inside the
+  // window, and on the second rail of a `/` → event-page navigation.
   const waitingOnViewport = screened === null
   const suggestionsPending =
-    waitingOnViewport ||
-    (enabled && candidates === undefined && suggestionsFetch !== 'idle')
+    candidates === undefined &&
+    (waitingOnViewport || (enabled && suggestionsFetch !== 'idle'))
   const topicsPending =
     !topics &&
-    (waitingOnViewport ||
-      (enabled && data === undefined && topicsFetch !== 'idle'))
+    data === undefined &&
+    (waitingOnViewport || (enabled && topicsFetch !== 'idle'))
 
   // Assembled in statements rather than nested ternaries in the JSX: each
   // panel has three states and the reason for each needs a comment, which

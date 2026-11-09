@@ -83,11 +83,12 @@ export function tabSearch(item: NavDestination, signedIn: boolean) {
 // invariant, and items.test.ts asserts it rather than leaving it to whoever
 // edits one row next.
 //
-// "Search" rather than "All Events" (VEN-1000) — that page is a search box,
-// five facet pickers and their results, and the bottom bar has called it
-// Search since VEN-990, so the header was the row disagreeing. Being a search
-// page is also why it goes last: it is where you go to look for something,
-// not one of the places you keep.
+// "Search" rather than "All Events" (VEN-1000) — that page is a search box
+// and its results, and the bottom bar has called it Search since VEN-990, so
+// the header was the row disagreeing. More literally true since VEN-1081 took
+// the facet pickers off that bar and left the box to do the searching. Being a
+// search page is also why it goes last: it is where you go to look for
+// something, not one of the places you keep.
 //
 // `exact` on it for the same reason the phone's copy has it: /events/$did/$rkey
 // is nested under this path, and a tab reading "Search" lit while the viewer

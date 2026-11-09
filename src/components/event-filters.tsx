@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon, XIcon } from 'lucide-react'
-import { FacetCombobox } from '#/components/facet-combobox'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import {
@@ -9,30 +8,10 @@ import {
   hasGeoCoords,
   hasFilterParams,
   hasLocationParams,
-  toggleTag,
 } from '#/lib/events/filter'
 import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
-import type { FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
-
-// The pickers' silhouette, at their own width (FacetCombobox's trigger is
-// `w-full sm:w-44`) so the row wraps exactly as it will once they are real. Decoration: the page's own skeleton does the
-// announcing, and a reader gains nothing from being told a filter bar is on
-// its way.
-function PendingFacets() {
-  return (
-    <>
-      {[0, 1].map((i) => (
-        <div
-          key={i}
-          aria-hidden
-          className="h-9 w-full animate-pulse bg-foreground/10 sm:w-44"
-        />
-      ))}
-    </>
-  )
-}
 
 // The set filter params the search form has to carry through a pre-hydration
 // native submit: everything present except `q`, which the text input owns.
@@ -65,21 +44,21 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 // Where to search — the location and the radius that sizes it — is the
 // header's CityFilter; this bar only names what that picked in its summary
 // line and offers the way out of it.
+//
+// The one control is the text box. It had tag and artist pickers too until
+// VEN-1081, which was a duplicate way to ask: `q` runs against a haystack that
+// already holds tags and artist names (see eventTokens), so typing a genre or
+// a performer finds the same events the picker would have filtered to, without
+// the user having to guess which of the two inputs owns which word. Tags are
+// still worth *offering* where there is room to browse them, which is the For
+// You tag cloud (DiscoveryRail's FeedTopics), not a 44-wide pill in this row.
 export function EventFilters({
   search,
-  facets,
-  feedOptions,
   onApply,
   onClear,
   onTypingChange,
 }: {
   search: Filters
-  // Whether to offer the facet pickers at all, and whether that is settled
-  // yet — see FacetsState.
-  facets: FacetsState
-  // What the pickers list when the page has its own scope (For You's whole
-  // feed). Absent, they look values up across the index.
-  feedOptions?: { tag: string[]; artist: string[] }
   onApply: (patch: Partial<Filters>) => void
   onClear: () => void
   // True from the keystroke that makes the box differ from the URL until the
@@ -185,34 +164,6 @@ export function EventFilters({
             value={String(value)}
           />
         ))}
-        {/* An empty index has nothing to pick from (mirrors the old selects,
-            which hid themselves without options) — and until the first page
-            says which it is, the row holds their shape so nothing in it moves
-            when they arrive. */}
-        {facets === 'pending' ? <PendingFacets /> : null}
-        {facets === 'ready' ? (
-          <>
-            <FacetCombobox
-              facet="tag"
-              placeholder="Tag"
-              values={search.tag ?? []}
-              value={undefined}
-              options={feedOptions?.tag}
-              onSelect={(option) =>
-                onApply({
-                  tag: option ? toggleTag(search.tag, option.value) : undefined,
-                })
-              }
-            />
-            <FacetCombobox
-              facet="artist"
-              placeholder="Artist"
-              value={search.artist}
-              options={feedOptions?.artist}
-              onSelect={(option) => onApply({ artist: option?.value })}
-            />
-          </>
-        ) : null}
         {hasFilterParams(search) ? (
           <Button
             // Inside the form now: an untyped button is a submit, and Enter in

@@ -30,7 +30,6 @@ import { useHydrated } from '#/lib/use-hydrated'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import {
   carriesFilterParams,
-  facetsState,
   hasActiveFilters,
   hasFilterParams,
   toEventFilters,
@@ -218,20 +217,15 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
     navigateClear,
   )
   const [typing, setTyping] = useState(false)
-  const { data } = useQuery(forYouQuery(viewerDid))
-  const barData = useHydrated() ? data : undefined
+  // The bar reads nothing from the feed since VEN-1081: it used to take this
+  // feed's tags and artists as its pickers' options, behind a hydration gate
+  // so server and first client render agreed. The tags are still offered —
+  // by the rail's tag cloud below, off the same payload — but as a cloud
+  // rather than a dropdown, and the search box covers both without options.
   return (
     <div className="flex flex-col gap-8">
       <EventFilters
         search={search}
-        // The whole feed's size rather than the filtered one's: a filter that
-        // matches nothing must not take the pickers away.
-        facets={facetsState(barData?.feed.items.length)}
-        // The whole feed's, where the other pages look values up index-wide.
-        // Off the same hydration gate, so server and first client render agree.
-        feedOptions={
-          barData && { tag: barData.topics, artist: barData.artists }
-        }
         onApply={apply}
         onClear={clear}
         onTypingChange={setTyping}

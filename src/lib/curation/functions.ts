@@ -17,7 +17,6 @@ import { ensureFresh, freshSocialActivity } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
 import { dedupeByUri } from '#/lib/events/page'
 import {
-  loadArtistsInScope,
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadCardEventsInScope,
@@ -280,8 +279,6 @@ export type ForYouPayload = {
   // Read for themselves, because `feed.items` stops at each venue's soonest
   // events. Empty signed out or if the read failed, which only hides the cloud.
   topics: string[]
-  // The feed's artists, for the bar's picker. Same scope and ceiling as topics.
-  artists: string[]
   // Discovery picks saved to the account, for the landing page's first-run
   // gate (VEN-1064): a signed-in viewer on a fresh device has empty
   // localStorage, and without the account half the gate would bounce them
@@ -410,53 +407,42 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // sprouts a tick a round trip later is worse than one that never had
       // it. Empty signed out, where the scope is empty by construction.
       const claimCandidates = claimCandidateDids(feedScope)
-      const [
-        byUri,
-        byRepo,
-        actorProfiles,
-        claimable,
-        modes,
-        topics,
-        artists,
-        prefs,
-      ] = await Promise.all([
-        loadCardEventsByUris([
-          ...entries.map((e) => e.uri),
-          ...savedCandidates,
-        ]),
-        loadCardEventsByDids(
-          followedDids,
-          FOLLOWED_VENUE_EVENT_CAP,
-          Date.now(),
-        ),
-        // Actor identity for social entries; it resolves what it can and
-        // never throws, so it rides the same gather.
-        fetchActorProfiles(activityActorDids(entries, priority)),
-        // Failure is not the feed's failure: a flaky presence mirror means
-        // the ticks are missing, which is a decoration, where `degraded`
-        // means the page could not be loaded. So it degrades to "nobody is
-        // claimed" rather than joining the catch below. (An empty candidate
-        // list never reaches the store — getVenuePresences short-circuits.)
-        claimedVenueNames(claimCandidates).catch(
-          () => new Map<string, string | null>(),
-        ),
-        // Nothing renders the bar signed out, where this page is a hero.
-        session
-          ? cache({
-              type: 'facetOptions',
-              params: ['modes'],
-              keep: (found) => found.length > 0,
-              fetch: loadModes,
-            }).catch(() => [])
-          : [],
-        session
-          ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
-          : [],
-        session
-          ? loadArtistsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
-          : [],
-        prefsPromise,
-      ])
+      const [byUri, byRepo, actorProfiles, claimable, modes, topics, prefs] =
+        await Promise.all([
+          loadCardEventsByUris([
+            ...entries.map((e) => e.uri),
+            ...savedCandidates,
+          ]),
+          loadCardEventsByDids(
+            followedDids,
+            FOLLOWED_VENUE_EVENT_CAP,
+            Date.now(),
+          ),
+          // Actor identity for social entries; it resolves what it can and
+          // never throws, so it rides the same gather.
+          fetchActorProfiles(activityActorDids(entries, priority)),
+          // Failure is not the feed's failure: a flaky presence mirror means
+          // the ticks are missing, which is a decoration, where `degraded`
+          // means the page could not be loaded. So it degrades to "nobody is
+          // claimed" rather than joining the catch below. (An empty candidate
+          // list never reaches the store — getVenuePresences short-circuits.)
+          claimedVenueNames(claimCandidates).catch(
+            () => new Map<string, string | null>(),
+          ),
+          // Nothing renders the bar signed out, where this page is a hero.
+          session
+            ? cache({
+                type: 'facetOptions',
+                params: ['modes'],
+                keep: (found) => found.length > 0,
+                fetch: loadModes,
+              }).catch(() => [])
+            : [],
+          session
+            ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
+            : [],
+          prefsPromise,
+        ])
       const events = dedupeByUri([...byUri, ...byRepo])
       const items = signedIn
         ? composeFeed(events, savedUris, followedDids, friendUris, Date.now())
@@ -482,7 +468,6 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       return {
         modes,
         topics,
-        artists,
         prefs,
         feed: {
           signedIn,
@@ -515,7 +500,6 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       return {
         modes: [],
         topics: [],
-        artists: [],
         prefs: null,
         // friendsDegraded false, not true: the feed has nothing at all here,
         // and `degraded` is what the page renders for that — a narrowing note

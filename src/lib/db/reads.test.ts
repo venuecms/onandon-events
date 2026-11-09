@@ -16,7 +16,6 @@ import {
   pgLoadCardEventsByDids,
   pgLoadCardEventsByUris,
   pgLoadCardEventsInScope,
-  pgLoadArtistsInScope,
   pgLoadTagsInScope,
   pgLoadEventIdentityByUris,
   pgLoadEventLocationsByUris,
@@ -1066,67 +1065,6 @@ describe('pgLoadTagsInScope', () => {
     ).toEqual(['jazz'])
     expect(
       await pgLoadTagsInScope(db, { dids: [], uris: [] }, 10, CUTOFF),
-    ).toEqual([])
-  })
-})
-
-describe('pgLoadArtistsInScope', () => {
-  let lite: PGlite
-  let db: DbClient
-
-  const billed = (rkey: string, names: string[]) =>
-    makeEvent(ALPHA, rkey, {
-      createdAt: '2026-10-15T00:00:00.000Z',
-      startsAt: '2026-11-05T00:00:00.000Z',
-      artists: names.map((name, order) => ({ name, order })),
-    })
-
-  beforeAll(async () => {
-    lite = new PGlite()
-    db = lite
-    await runMigrations(db)
-    await pgUpsertEvents(db, [
-      billed('one', ['Jon Fält', 'Record Only']),
-      billed('two', ['JON FÄLT']),
-      billed('three', ['Anna']),
-      makeEvent(BETA, 'other', {
-        createdAt: '2026-10-15T00:00:00.000Z',
-        startsAt: '2026-11-05T00:00:00.000Z',
-        artists: [{ name: 'Elsewhere', order: 0 }],
-      }),
-    ])
-    await pgUpsertExtras(
-      db,
-      { did: ALPHA, rkey: 'one' },
-      { artists: [{ name: 'Jon Fält', order: 0 }] },
-    )
-  })
-
-  afterAll(async () => {
-    await lite.close()
-  })
-
-  it('lists the scope by the merged rule, one spelling each, most credited first', async () => {
-    expect(
-      await pgLoadArtistsInScope(db, { dids: [ALPHA], uris: [] }, 10, CUTOFF),
-    ).toHaveLength(2)
-    const names = await pgLoadArtistsInScope(
-      db,
-      { dids: [ALPHA], uris: [] },
-      10,
-      CUTOFF,
-    )
-    expect(names).toHaveLength(2)
-    expect(names[0].toLowerCase()).toBe('jon fält')
-    expect(names[1]).toBe('Anna')
-  })
-
-  it('honours the limit, and an empty scope reads nothing', async () => {
-    expect(
-      await pgLoadArtistsInScope(db, { dids: [ALPHA], uris: [] }, 1, CUTOFF),
-    ).toHaveLength(1)
-    expect(
-      await pgLoadArtistsInScope(db, { dids: [], uris: [] }, 10, CUTOFF),
     ).toEqual([])
   })
 })

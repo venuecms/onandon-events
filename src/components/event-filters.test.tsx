@@ -1,90 +1,72 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { EventFilters } from './event-filters'
 
-// VEN-996: the feed routes paint before their first page has arrived, so the
-// filter bar renders with no total to go on. Five pill-sized pickers arriving
-// late push the feed down a screen on a phone (measured: 390px at 390px
-// wide), which is the whole reason FacetsState has a third value.
-describe('the filter bar while the first page is still reading', () => {
+// VEN-1081: the bar is the search box and nothing else. The tag and artist
+// pickers are gone — the `q` box already matches both, since the Postgres
+// haystack is built from eventTokens, which carries tags and artist names
+// (asserted in src/lib/events/text.test.ts). A picker only offered a second,
+// narrower way to ask the same question, and the pair of them cost the row two
+// pill-sized controls that arrived late and pushed the feed down a screen on a
+// phone. The tag cloud on For You (DiscoveryRail's FeedTopics) is the one place
+// that still offers tags as a thing to press, which is what it is good at.
+describe('the filter bar', () => {
   const props = {
     search: {},
     onApply: () => {},
     onClear: () => {},
   }
+  const html = renderToStaticMarkup(<EventFilters {...props} />)
 
-  it('holds the pickers’ shape rather than leaving the row short', () => {
-    const pending = renderToStaticMarkup(
-      <EventFilters {...props} facets="pending" />,
-    )
-    // One placeholder per picker — Tag, Artist — at
-    // their own `sm:w-44` width, so the row wraps the same way it will once
-    // they are real.
-    expect(pending.match(/sm:w-44/g)).toHaveLength(2)
-    // And no actual control: a disabled picker would be a thing to click at.
-    expect(pending).not.toContain('Tag')
+  it('offers the search box and Search', () => {
+    expect(html).toContain('name="q"')
+    expect(html).toContain('Search</button>')
   })
 
-  it('offers no pickers once the index is known empty', () => {
-    const empty = renderToStaticMarkup(
-      <EventFilters {...props} facets="empty" />,
-    )
-    expect(empty).not.toContain('sm:w-44')
-    expect(empty).not.toContain('Tag')
-  })
-})
-
-// The header's CityFilter is the one place to set a location (and Near Me).
-describe('the filter bar once its pickers are ready', () => {
-  const html = renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
-      <EventFilters
-        search={{}}
-        facets="ready"
-        onApply={() => {}}
-        onClear={() => {}}
-      />
-    </QueryClientProvider>,
-  )
-
-  it('offers tag and artist', () => {
-    expect(html).toContain('Tag')
-    expect(html).toContain('Artist')
+  it('offers no tag or artist picker', () => {
+    expect(html).not.toContain('Tag')
+    expect(html).not.toContain('Artist')
+    // The pickers' own trigger width, which the pending silhouette borrowed:
+    // neither the controls nor a placeholder for them is left in the row.
+    expect(html).not.toContain('sm:w-44')
   })
 
-  it('puts the pickers and Search on the search box’s own row', () => {
-    const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'))
-    const order = ['name="q"', 'Tag', 'Artist', 'Search</button>'].map((text) =>
-      form.indexOf(text),
-    )
-    expect(order.every((at) => at >= 0)).toBe(true)
-    expect(order).toEqual([...order].sort((a, b) => a - b))
+  it('needs nothing from the page to render its full self', () => {
+    // It used to wait on the first page's total to know whether to offer the
+    // pickers, so the bar had a pending shape and all three callers had to
+    // supply one. With them gone there is no such state: this render is handed
+    // no feed data at all and is already final.
+    expect(html).not.toContain('animate-pulse')
   })
 
-  it('leaves location, near me and mode out', () => {
+  it('leaves location, near me, radius and mode out', () => {
     expect(html).not.toContain('Location')
     expect(html).not.toContain('Near Me')
+    expect(html).not.toContain('Within')
     expect(html).not.toContain('Mode')
   })
 
-  it('leaves the radius to the top bar, beside the location it sizes', () => {
-    // The radius picker lives next to the header's CityFilter now (VEN-1047
-    // follow-up): it persists with the location selection, so it belongs to
-    // the control that owns that selection — not to this bar, where it only
-    // appeared once the page's first read had settled the facets.
+  it('still names the radius in force and offers the way out of it', () => {
     const located = renderToStaticMarkup(
-      <QueryClientProvider client={new QueryClient()}>
-        <EventFilters
-          search={{ lat: 59.3293, lng: 18.0686, city: 'Stockholm' }}
-          facets="ready"
-          onApply={() => {}}
-          onClear={() => {}}
-        />
-      </QueryClientProvider>,
+      <EventFilters
+        {...props}
+        search={{ lat: 59.3293, lng: 18.0686, city: 'Stockholm' }}
+      />,
     )
-    expect(located).not.toContain('Within')
-    // The summary line still names the radius in force; that stays.
     expect(located).toContain('within 50 km of')
+    expect(located).toContain('Clear location')
+  })
+
+  // A tag set from the cloud, or from a shared link, still filters: only the
+  // way to *pick* one here is gone. The hidden inputs are what carry it
+  // through a pre-hydration native submit, so this is also the assertion that
+  // searching from the box keeps the tag rather than dropping it.
+  it('carries a tag filter it can no longer set', () => {
+    const tagged = renderToStaticMarkup(
+      <EventFilters {...props} search={{ tag: ['drone'], artist: 'kali' }} />,
+    )
+    expect(tagged).toContain('name="tag"')
+    expect(tagged).toContain('value="drone"')
+    expect(tagged).toContain('name="artist"')
   })
 })

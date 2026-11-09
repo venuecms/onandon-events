@@ -10,16 +10,13 @@ import {
   effectiveRadiusKm,
   explicitRadiusKm,
   facetValueMatches,
-  facetsState,
   hasActiveFilters,
   hasFilterParams,
   locationCoords,
   locationFilters,
-  matchingFacetOptions,
   tagParam,
   toEventFilters,
   toggleTag,
-  withSelectedOptions,
 } from './filter'
 import type { VenueEvent } from './types'
 
@@ -366,29 +363,6 @@ describe('locationCoords', () => {
   })
 })
 
-// VEN-996: the feed routes paint before their first page has arrived, so the
-// filter bar renders with no total to go on. Which of the three answers it
-// gets is the difference between the pickers swapping into a row that is
-// already the right height and five pill-sized controls appearing late and
-// pushing the feed down a screen.
-describe('facetsState', () => {
-  it('is pending until a total has been read', () => {
-    expect(facetsState(undefined)).toBe('pending')
-  })
-
-  it('offers the pickers once there is something to pick from', () => {
-    expect(facetsState(1)).toBe('ready')
-    expect(facetsState(1500)).toBe('ready')
-  })
-
-  // The case `showFacets: false` used to carry on its own: an index with
-  // nothing in it. Distinct from pending, because here the answer is known
-  // and the row really is just the geolocation button.
-  it('hides them for an index that is known to be empty', () => {
-    expect(facetsState(0)).toBe('empty')
-  })
-})
-
 describe('cityFilterLabel', () => {
   it('names a picked city, even with its coordinates set', () => {
     expect(cityFilterLabel({ city: 'Stockholm', lat: 59.3, lng: 18.1 })).toBe(
@@ -473,7 +447,7 @@ describe('toggleTag', () => {
 })
 
 describe('facetValueMatches', () => {
-  it('is the same as-you-type predicate matchingFacetOptions applies', () => {
+  it('is the as-you-type predicate the city picker narrows by', () => {
     expect(facetValueMatches('Gothenburg', 'goth')).toBe(true)
     expect(facetValueMatches('Bergen', 'berl')).toBe(false)
     // Any token may carry the prefix, diacritics fold, and an empty query
@@ -481,15 +455,6 @@ describe('facetValueMatches', () => {
     expect(facetValueMatches('Los Angeles', 'angel')).toBe(true)
     expect(facetValueMatches('Malmö', 'malmo')).toBe(true)
     expect(facetValueMatches('Oslo', '')).toBe(true)
-  })
-
-  it('agrees with matchingFacetOptions value by value', () => {
-    const values = ['Gothenburg', 'Bergen', 'Berlin', 'Los Angeles']
-    for (const q of ['', 'ber', 'berl', 'g', 'angeles', 'zz']) {
-      expect(matchingFacetOptions(values, q).map((o) => o.value)).toEqual(
-        values.filter((v) => facetValueMatches(v, q)),
-      )
-    }
   })
 })
 
@@ -514,24 +479,5 @@ describe('cityKey', () => {
     expect(cityKey('東京')).not.toBe('')
     // Still case- and space-folded on that fallback.
     expect(cityKey(' Москва ')).toBe(cityKey('москва'))
-  })
-})
-
-describe('matchingFacetOptions', () => {
-  it('lists everything until typing narrows it', () => {
-    const values = ['drum and bass', 'dance', 'music']
-    expect(matchingFacetOptions(values, '').map((o) => o.value)).toEqual(values)
-    expect(matchingFacetOptions(values, 'da').map((o) => o.value)).toEqual([
-      'dance',
-    ])
-  })
-})
-
-describe('withSelectedOptions', () => {
-  it('leads with selected values the list lacks', () => {
-    const options = [{ value: 'music', count: 0 }]
-    expect(
-      withSelectedOptions(options, ['Music', 'polka']).map((o) => o.value),
-    ).toEqual(['polka', 'music'])
   })
 })

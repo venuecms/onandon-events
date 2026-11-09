@@ -2,9 +2,10 @@ import { effectiveRadiusKm, hasGeoCoords } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 
-// The facet pickers offer indexed values, but the filters are URL state and
-// `cleanParam` imposes no length limit — `?tag=<80KB>` is a URL anyone can
-// type. Capped so a pathological value isn't re-sent on every filter change.
+// The in-app controls offer indexed values (the tag cloud, the city picker),
+// but the filters are URL state and `cleanParam` imposes no length limit —
+// `?tag=<80KB>` is a URL anyone can type. Capped so a pathological value
+// isn't re-sent on every filter change.
 export const FACET_VALUE_MAX = 120
 
 export type QueryLength = 'none' | 'short' | 'medium' | 'long'

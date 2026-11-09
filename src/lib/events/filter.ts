@@ -351,29 +351,6 @@ export function facetValueMatches(value: string, q: string): boolean {
   return valueMatches(value, queryTokens(q))
 }
 
-// A picker's options when the page already holds the whole list, so typing
-// narrows it here rather than asking the server.
-export function matchingFacetOptions(
-  values: readonly string[],
-  q: string,
-): FacetOption[] {
-  const qTokens = queryTokens(q)
-  return values
-    .filter((value) => valueMatches(value, qTokens))
-    .map((value) => ({ value, count: 0 }))
-}
-
-// Selected values lead the list if it doesn't hold them, or one picked from a
-// link, or from beyond a bounded top-N, could not be unticked.
-export function withSelectedOptions(
-  options: FacetOption[],
-  selected: readonly string[],
-): FacetOption[] {
-  const listed = new Set(options.map((o) => o.value.toLowerCase()))
-  const missing = selected.filter((s) => !listed.has(s.toLowerCase()))
-  return [...missing.map((value) => ({ value, count: 0 })), ...options]
-}
-
 // The values an event contributes to a non-city facet. Locations go through
 // locationText so the picker offers exactly the fields the location filter
 // matches against.
@@ -430,24 +407,9 @@ export function collectFacetOptions(
     .slice(0, limit)
 }
 
-// Whether the facet pickers are offered, and whether that is settled.
-//
-//  - 'ready': the match set is known and has something to pick from.
-//  - 'empty': the index has nothing to pick from, so the row is just the
-//    geolocation button. This is what `showFacets: false` used to mean.
-//  - 'pending': the page's first read is still in flight. Since VEN-996 the
-//    feed routes don't wait for it before painting, so the bar renders before
-//    the answer exists — and the pickers are five pill-sized controls that
-//    wrap onto their own rows on a phone, so appearing late would push the
-//    feed down most of a screen (measured: 390px at 390px wide). The row
-//    holds their shape instead, and they swap in place.
-export type FacetsState = 'pending' | 'ready' | 'empty'
-
-// Which of the three states the filter bar's facet pickers are in, from the
-// total the page has (or hasn't) read yet. Shared by the two routes that
-// render the bar, because getting it wrong in one of them is a layout shift
-// nobody would look for there — see FacetsState.
-export function facetsState(total: number | undefined): FacetsState {
-  if (total === undefined) return 'pending'
-  return total > 0 ? 'ready' : 'empty'
-}
+// There was a FacetsState here, three-valued because the filter bar's tag and
+// artist pickers had to hold their shape while the page's first read was in
+// flight — late-arriving pill controls pushed the feed down most of a screen
+// on a phone. VEN-1081 removed the pickers in favour of the text box, which
+// searches tags and artist names already, so the bar no longer depends on the
+// page's total and that whole state went with them.

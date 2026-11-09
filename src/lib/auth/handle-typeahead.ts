@@ -30,8 +30,8 @@ export const TYPEAHEAD_LIMIT = 8
 export const TYPEAHEAD_MIN_CHARS = 2
 
 // The same trailing-edge window as the app's other search-as-you-type
-// controls (facet-combobox, city-filter), so the sign-in box doesn't feel
-// slower than the feed's pickers for no stated reason.
+// controls (city-filter), so the sign-in box doesn't feel slower than the
+// rest of the app's lookups for no stated reason.
 export const TYPEAHEAD_DEBOUNCE_MS = 200
 
 export interface HandleSuggestion {

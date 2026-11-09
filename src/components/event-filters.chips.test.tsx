@@ -105,4 +105,30 @@ describe('removing an active filter from its chip', () => {
     act(() => chip(el, 'Drone').click())
     expect(patches).toEqual([{ tag: ['no wave'] }])
   })
+
+  // location and mode lost their controls before the pickers did, and the
+  // store still applies both — so they get chips on the same grounds.
+  it('drops the location filter', () => {
+    const { el, patches } = mount({ location: 'Inkonst' })
+    act(() => chip(el, 'Inkonst').click())
+    expect(patches).toEqual([{ location: undefined }])
+  })
+
+  it('drops the mode filter', () => {
+    const { el, patches } = mount({ mode: 'online' })
+    act(() => chip(el, 'online').click())
+    expect(patches).toEqual([{ mode: undefined }])
+  })
+
+  it('removes one filter per press when several are set', () => {
+    const { el, patches } = mount({
+      tag: ['drone'],
+      artist: 'Kali Malone',
+      location: 'Inkonst',
+      mode: 'online',
+    })
+    act(() => chip(el, 'online').click())
+    act(() => chip(el, 'Inkonst').click())
+    expect(patches).toEqual([{ mode: undefined }, { location: undefined }])
+  })
 })

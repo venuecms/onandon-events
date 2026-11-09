@@ -74,8 +74,10 @@ describe('the filter bar', () => {
 // The pickers were where an active tag or artist was visible (the trigger's
 // summary) and where it came off (their "Clear tag" row). Removing them must
 // not leave a filter narrowing the feed with nothing naming it and no way out
-// but Clear, which also drops the query, the city and the radius.
-describe('the active tag and artist filters', () => {
+// but Clear, which also drops the query, the city and the radius. The same
+// went for mode and location, which lost their controls earlier, so the chips
+// cover every narrowing filter the box and the location line don't.
+describe('the chips for filters with no control', () => {
   const props = { onApply: () => {}, onClear: () => {} }
 
   it('names each set value and offers to remove it on its own', () => {
@@ -96,6 +98,35 @@ describe('the active tag and artist filters', () => {
   it('says nothing when neither is set', () => {
     const html = renderToStaticMarkup(<EventFilters {...props} search={{}} />)
     expect(html).not.toContain('aria-label="Remove')
+  })
+
+  it('names the location and mode filters too, which also have no control', () => {
+    const html = renderToStaticMarkup(
+      <EventFilters
+        {...props}
+        search={{ location: 'Inkonst', mode: 'online' }}
+      />,
+    )
+    expect(html).toContain('aria-label="Remove Inkonst filter"')
+    expect(html).toContain('aria-label="Remove online filter"')
+  })
+
+  // `cleanParam` imposes no length limit, so `?tag=<50k chars>` is a URL
+  // anyone can type. The pickers used to bound this with `truncate` inside a
+  // fixed-width trigger; printed in full it pushes the feed off the screen
+  // (`wrap-anywhere` only stops it going sideways) and hands the button a
+  // 50k-character accessible name. Trimmed in JS so the cap covers both.
+  it('trims a pathologically long value, label and accessible name alike', () => {
+    const long = 'x'.repeat(50_000)
+    const html = renderToStaticMarkup(
+      <EventFilters {...props} search={{ tag: [long] }} />,
+    )
+    // Only the chip row: the hidden input still carries the value in full,
+    // which is what keeps a native submit from truncating the actual filter.
+    const chipRow = html.slice(html.indexOf('</form>'))
+    expect(chipRow).toContain('…')
+    expect(chipRow).not.toContain('x'.repeat(200))
+    expect(html).toContain(`value="${long}"`)
   })
 
   // What each chip removes is asserted by clicking it, which needs a DOM —

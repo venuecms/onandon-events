@@ -14,6 +14,38 @@ import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
+// How much of a filter value a chip spells out. These come off the URL, which
+// `cleanParam` length-caps not at all — `?tag=<50k chars>` is a URL anyone can
+// type, and the pickers these chips replace were bounded by their own trigger
+// (`truncate` inside `sm:w-44`). Trimmed in JS rather than by CSS alone so the
+// cap reaches the accessible name too: `wrap-anywhere` would keep a 50k-char
+// value on the page, just vertically, and hand the button a 50k-char label.
+const CHIP_LABEL_MAX = 80
+
+function chipLabel(value: string): string {
+  return value.length > CHIP_LABEL_MAX
+    ? `${value.slice(0, CHIP_LABEL_MAX)}…`
+    : value
+}
+
+// One chip for a single-valued filter, or none when it isn't set. Returns a
+// list so the callers can spread it inline beside the tags. The patch is
+// spelled out per name rather than built from a computed key, which would
+// need a cast to land back in Partial<Filters>.
+function singleChip(
+  name: 'artist' | 'location' | 'mode',
+  value: string | undefined,
+): { key: string; value: string; patch: Partial<Filters> }[] {
+  if (value === undefined) return []
+  const patch: Partial<Filters> =
+    name === 'artist'
+      ? { artist: undefined }
+      : name === 'location'
+        ? { location: undefined }
+        : { mode: undefined }
+  return [{ key: name, value, patch }]
+}
+
 // The set filter params the search form has to carry through a pre-hydration
 // native submit: everything present except `q`, which the text input owns.
 // Derived from the object rather than a hand-kept list of names, so a filter
@@ -122,28 +154,27 @@ export function EventFilters({
     if (cleanParam(query) === search.q) onTypingChange?.(false)
   }, [query, search.q, onTypingChange])
 
-  // The set tag/artist filters as one list, so the markup below doesn't care
-  // that tags are a list and artist a single value. Derived during render
-  // rather than held in state: the URL is the source of truth, and a copy
-  // here could disagree with it after a back navigation.
+  // Every narrowing filter this bar carries but nothing else on the page
+  // names, as one list, so the markup below doesn't care that tags are a list
+  // and the rest single values. `q` is the box's own, and the geo triple has
+  // the summary line below; what is left is tag, artist, location and mode —
+  // none of which has a control any more, so without these a value off a
+  // shared link narrows the feed with nothing saying so.
+  //
+  // Derived during render rather than held in state: the URL is the source of
+  // truth, and a copy here could disagree with it after a back navigation.
   const facetChips = [
     ...(search.tag ?? []).map((tag) => ({
       key: `tag:${tag}`,
-      label: tag,
+      value: tag,
       // Through toggleTag so removing the last one leaves the param absent
       // rather than an empty list, which is what keeps the URL clean and
       // hasFilterParams honest about whether anything is still narrowing.
-      remove: () => onApply({ tag: toggleTag(search.tag, tag) }),
+      patch: { tag: toggleTag(search.tag, tag) } satisfies Partial<Filters>,
     })),
-    ...(search.artist === undefined
-      ? []
-      : [
-          {
-            key: 'artist',
-            label: search.artist,
-            remove: () => onApply({ artist: undefined }),
-          },
-        ]),
+    ...singleChip('artist', search.artist),
+    ...singleChip('location', search.location),
+    ...singleChip('mode', search.mode),
   ]
 
   function clearGeo() {
@@ -240,21 +271,21 @@ export function EventFilters({
           cloud is not that safety net — it ticks a tag it happens to list, and
           deliberately hides one outside the feed's top-N (see visibleTopics).
           Values are untrusted strings off the URL, so `wrap-anywhere` for the
-          same reason `city` needs it. */}
+          same reason `city` needs it, and chipLabel for the length. */}
       {facetChips.length > 0 ? (
         <p className="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground">
-          {facetChips.map(({ key, label, remove }) => (
+          {facetChips.map(({ key, value, patch }) => (
             <button
               key={key}
               type="button"
-              onClick={remove}
+              onClick={() => onApply(patch)}
               // The accessible name carries the value; the visible text is
               // already beside the icon, so the icon itself stays decorative.
-              aria-label={`Remove ${label} filter`}
+              aria-label={`Remove ${chipLabel(value)} filter`}
               className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
             >
               <XIcon className="size-3 shrink-0" aria-hidden />
-              {label}
+              {chipLabel(value)}
             </button>
           ))}
         </p>

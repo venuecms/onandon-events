@@ -29,7 +29,7 @@ import {
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
-import { useOnceOnScreen } from '#/lib/use-once-on-screen'
+import { useEverTrue, useOnceOnScreen } from '#/lib/use-once-on-screen'
 import type { ReactNode } from 'react'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
@@ -198,13 +198,26 @@ export function DiscoveryRail({
   //  - A background re-read — refetchOnReconnect is on — runs while the rows
   //    are painted. Gated on the fetch alone it would take a panel the viewer
   //    is reading away and give it back.
+  //
+  // And once each panel has been answered it stops waiting, whatever a later
+  // read does: a rail that resolved to no rail — every suggestion already
+  // followed, or a degraded read — would otherwise put a six-row placeholder
+  // back in an empty column on every reconnect and take it away again.
+  // Latched rather than read live, because the answer is the settled
+  // `fetchStatus` and the next refetch clears it.
   const waitingOnViewport = screened === null
+  const suggestionsAnswered = useEverTrue(
+    enabled && suggestionsFetch === 'idle',
+  )
+  const topicsAnswered = useEverTrue(enabled && topicsFetch === 'idle')
   const suggestionsPending =
     suggestions.length === 0 &&
+    !suggestionsAnswered &&
     (waitingOnViewport || (enabled && suggestionsFetch !== 'idle'))
   const topicsPending =
     !topics &&
     !hasTopics &&
+    !topicsAnswered &&
     (waitingOnViewport || (enabled && topicsFetch !== 'idle'))
 
   // Assembled in statements rather than nested ternaries in the JSX: each

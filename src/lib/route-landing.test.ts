@@ -536,6 +536,18 @@ describe('the landing page', () => {
           assigned.indexOf('Fetch !== '),
         )
       }
+      // And not again once it has been answered: a rail that resolved to no
+      // rail — every suggestion already followed, or a degraded read — would
+      // otherwise put the placeholder back on every reconnect refetch and
+      // take it away again.
+      for (const panel of ['suggestions', 'topics']) {
+        expect(source).toMatch(
+          new RegExp(
+            `const ${panel}Answered = useEverTrue\\(\\s*enabled && ${panel}Fetch === 'idle',?\\s*\\)`,
+          ),
+        )
+        expect(source).toContain(`!${panel}Answered`)
+      }
     })
 
     it('reads fetchStatus, so a failed read falls through to no rail at all', () => {

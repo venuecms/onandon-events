@@ -101,19 +101,15 @@ function Placeholder({
 // job the visible "Loading activity…" line used to do.
 function PanelPlaceholder({
   label,
-  className,
   children,
 }: {
   label: string
-  className?: string
   children: ReactNode
 }) {
   return (
     <>
       <span className="sr-only">Loading {label}</span>
-      <div aria-hidden className={className}>
-        {children}
-      </div>
+      <div aria-hidden>{children}</div>
     </>
   )
 }

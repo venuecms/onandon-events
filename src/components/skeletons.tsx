@@ -275,6 +275,12 @@ export function ForYouSkeleton({
   // of those hand straight over to the rail's own stand-in, so a wrong guess
   // here is a jump between two placeholders — which is the one jump a
   // placeholder has no excuse for.
+  //
+  // One flag for both, where the rail decides them from two facts: the viewer
+  // for the pill, and whether a feed handed it tags for the chip. Those only
+  // disagree when forYouQuery answers signed-out under a signed-in key — a
+  // degraded session restore, which already swaps the whole page to the
+  // signed-out hero. Eight pixels of chip is not the thing to notice there.
   follows = true,
 }: {
   follows?: boolean

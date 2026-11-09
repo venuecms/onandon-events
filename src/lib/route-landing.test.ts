@@ -513,22 +513,24 @@ describe('the landing page', () => {
       // gate would hold a panel that has nothing left to wait for.
       const source = rail()
       expect(source).toMatch(
-        /const suggestionsPending =\s*\n\s*suggestions\.length === 0/,
+        /const suggestionsPending =\s*\n\s*candidates === undefined/,
       )
       expect(source).toMatch(/const topicsPending =\s*\n\s*!topics/)
     })
 
-    it('stands in only for a panel with nothing in it', () => {
-      // Not for an unfinished read, which is a different question and the
-      // wrong one. A background re-read runs with the rows painted —
-      // refetchOnReconnect is on, and a degraded answer is cached at
-      // staleTime 0, so the next mount re-reads one — and a gate on the
-      // fetch alone would take a panel the viewer is reading away and give
-      // it back.
+    it('stands in only for an entry with nothing in it', () => {
+      // Not for an unfinished read, and not for an empty *panel* — both are
+      // different questions with worse answers. refetchOnReconnect is on, so
+      // a re-read runs with the entry in hand: gated on the fetch it would
+      // take a panel the viewer is reading away, and gated on the panel it
+      // would put a placeholder into a rail that had correctly resolved to no
+      // rail at all. The entry is also keyed by viewer, so a sign-out that
+      // re-runs the loaders without unmounting is stood in for rather than
+      // blanking the column.
       const source = rail()
       for (const [flag, empty] of [
-        ['suggestionsPending', 'suggestions.length === 0'],
-        ['topicsPending', '!hasTopics'],
+        ['suggestionsPending', 'candidates === undefined'],
+        ['topicsPending', 'data === undefined'],
       ]) {
         const assigned = source.slice(source.indexOf(`const ${flag} =`))
         expect(assigned.indexOf(empty), flag).toBeGreaterThan(-1)
@@ -536,18 +538,10 @@ describe('the landing page', () => {
           assigned.indexOf('Fetch !== '),
         )
       }
-      // And not again once it has been answered: a rail that resolved to no
-      // rail — every suggestion already followed, or a degraded read — would
-      // otherwise put the placeholder back on every reconnect refetch and
-      // take it away again.
-      for (const panel of ['suggestions', 'topics']) {
-        expect(source).toMatch(
-          new RegExp(
-            `const ${panel}Answered = useEverTrue\\(\\s*enabled && ${panel}Fetch === 'idle',?\\s*\\)`,
-          ),
-        )
-        expect(source).toContain(`!${panel}Answered`)
-      }
+      // And nothing latched across the mount: a latch outlives the query key
+      // it was about, so a viewer change under a live component would leave
+      // the rail blank instead of stood in for.
+      expect(source).not.toContain('useEverTrue')
     })
 
     it('reads fetchStatus, so a failed read falls through to no rail at all', () => {
@@ -575,8 +569,8 @@ describe('the landing page', () => {
       // would hide a panel that is ready — on every return to `/` inside that
       // window, and on the second rail of a `/` → event-page navigation.
       for (const [flag, empty] of [
-        ['suggestionsPending', 'suggestions.length === 0'],
-        ['topicsPending', '!hasTopics'],
+        ['suggestionsPending', 'candidates === undefined'],
+        ['topicsPending', 'data === undefined'],
       ]) {
         const assigned = source.slice(source.indexOf(`const ${flag} =`))
         expect(assigned.indexOf(empty), flag).toBeLessThan(

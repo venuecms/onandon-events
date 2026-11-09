@@ -29,7 +29,7 @@ import {
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
-import { useEverTrue, useOnceOnScreen } from '#/lib/use-once-on-screen'
+import { useOnceOnScreen } from '#/lib/use-once-on-screen'
 import type { ReactNode } from 'react'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
@@ -183,41 +183,38 @@ export function DiscoveryRail({
   // own. The gate exists to stop the *fetch*, and this starts none: below xl
   // the aside is `hidden` outright, so the markup is bytes nobody is shown,
   // and past it the skeleton is what the column is about to hold anyway.
-  // Each flag leads with the panel having nothing to draw, which is not the
-  // same question as the read being unfinished and is the one that matters
-  // here:
+  // Each flag leads with its own entry being empty — not with the read being
+  // unfinished, and not with the *panel* being empty, both of which are
+  // different questions:
   //
   //  - A warm entry is in hand on the first render whether or not the
   //    observer is enabled, so a stand-in gated on the wait alone would hide
   //    a panel that is ready — on every return to `/` inside
   //    DISCOVERY_STALE_TIME, and on the second rail of a `/` → event-page
   //    navigation.
-  //  - A degraded answer is *present* and empty, and cached at staleTime 0 so
-  //    the next mount re-reads it. Gated on `data === undefined` the rail
-  //    would sit empty for that whole re-read and then fill from nowhere.
-  //  - A background re-read — refetchOnReconnect is on — runs while the rows
-  //    are painted. Gated on the fetch alone it would take a panel the viewer
-  //    is reading away and give it back.
+  //  - A background re-read — refetchOnReconnect is on — runs with the entry
+  //    in hand. Gated on the fetch alone it would take a panel the viewer is
+  //    reading away and give it back.
+  //  - Gated on the *panel* being empty rather than the entry, the same
+  //    re-read would put a six-row placeholder into a rail that had correctly
+  //    resolved to no rail at all — every suggestion already followed — and
+  //    then take it away again.
+  //  - And keyed by viewer, so a sign-out that re-runs the loaders without
+  //    unmounting (router.invalidate) empties both entries and is stood in
+  //    for, rather than blanking the rail until the new reads land.
   //
-  // And once each panel has been answered it stops waiting, whatever a later
-  // read does: a rail that resolved to no rail — every suggestion already
-  // followed, or a degraded read — would otherwise put a six-row placeholder
-  // back in an empty column on every reconnect and take it away again.
-  // Latched rather than read live, because the answer is the settled
-  // `fetchStatus` and the next refetch clears it.
+  // The case this gives up is a degraded answer, which is present and empty
+  // and cached at staleTime 0: the next mount re-reads it with no stand-in,
+  // so a store that recovers between the two fills the rail from nowhere,
+  // once. The alternatives above all cost a placeholder in a column that is
+  // meant to be empty, which happens far more often than a store outage ends.
   const waitingOnViewport = screened === null
-  const suggestionsAnswered = useEverTrue(
-    enabled && suggestionsFetch === 'idle',
-  )
-  const topicsAnswered = useEverTrue(enabled && topicsFetch === 'idle')
   const suggestionsPending =
-    suggestions.length === 0 &&
-    !suggestionsAnswered &&
+    candidates === undefined &&
     (waitingOnViewport || (enabled && suggestionsFetch !== 'idle'))
   const topicsPending =
     !topics &&
-    !hasTopics &&
-    !topicsAnswered &&
+    data === undefined &&
     (waitingOnViewport || (enabled && topicsFetch !== 'idle'))
 
   // Assembled in statements rather than nested ternaries in the JSX: each

@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon, XIcon } from 'lucide-react'
-import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import {
   effectiveRadiusKm,
   geoClearPatch,
   hasGeoCoords,
-  hasFilterParams,
-  hasLocationParams,
   toggleTag,
 } from '#/lib/events/filter'
 import { saveLocationSelection } from '#/lib/events/location-selection'
@@ -93,21 +90,30 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 // Setting those filters is what went away, not carrying them: `?tag=`/`?artist=`
 // still narrow the feed, so the cloud and shared links keep working, and the
 // chips below name whichever is set and take it back off on its own.
+//
+// The box is also the only *button* left here. Search went because the box
+// searches as you type, so pressing it only ever re-asked the question
+// already answered — and Clear went with it: the query comes off the box's
+// own leading icon now, which turns from a magnifying glass into an X once
+// there is something to clear. What that X does not do is reset the rest,
+// which is what Clear did. It lives inside the box, so it owns what is typed
+// into the box; every other filter has its own way off — a chip each for
+// tag, artist, location and mode, the line below for the geo triple.
 export function EventFilters({
   search,
   onApply,
-  onClear,
   onTypingChange,
 }: {
   search: Filters
   onApply: (patch: Partial<Filters>) => void
-  onClear: () => void
   // True from the keystroke that makes the box differ from the URL until the
   // URL catches up. The debounce below would otherwise leave the results looking
   // settled for its whole 300ms, so the route hides them from this instead.
   onTypingChange?: (typing: boolean) => void
 }) {
   const [query, setQuery] = useState(search.q ?? '')
+  // Only so the clear press can hand focus back to the box it just emptied.
+  const inputRef = useRef<HTMLInputElement>(null)
 
   const geoActive = hasGeoCoords(search)
   // The radius the feed actually applied, not the raw param — see
@@ -182,6 +188,25 @@ export function EventFilters({
     ...singleChip('mode', search.mode),
   ]
 
+  // The leading icon's press. Applied at once rather than through the
+  // debounce — a press is not a keystroke, and nothing more is coming — with
+  // the cleared query recorded as already pushed, or 300ms later that timer
+  // wakes against a `search.q` this navigation has not replaced yet and puts
+  // the text straight back.
+  function clearQuery() {
+    setQuery('')
+    lastAppliedQ.current = undefined
+    // The box and the URL now disagree, exactly as they do mid-typing, so the
+    // route hides the stale results the same way instead of leaving them
+    // looking settled until the navigation lands. The effect above reports
+    // the gap closed when it does.
+    onTypingChange?.(true)
+    onApply({ q: undefined })
+    // Far more often the start of a different search than the end of
+    // searching, so the cursor stays where the typing would go.
+    inputRef.current?.focus()
+  }
+
   function clearGeo() {
     // An explicit location clear is a selection of its own (VEN-1047):
     // stored as Anywhere, or the routes' beforeLoad restore would bounce
@@ -200,11 +225,31 @@ export function EventFilters({
         }}
       >
         <div className="relative min-w-0 flex-1 sm:min-w-48">
-          <SearchIcon
-            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
+          {/* One slot, two things: the glass while the box is empty, the way
+              to empty it once it isn't. On `query` rather than `search.q`, so
+              it answers for what is in the box right now and not for what the
+              URL caught up to 300ms ago. Ahead of the input in the DOM
+              because that is where it sits on screen, which keeps the tab
+              order and the reading order the same thing. Sized to the whole
+              icon gutter, so the press target is the full height of the field
+              rather than the 16px glyph in the middle of it. */}
+          {query === '' ? (
+            <SearchIcon
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={clearQuery}
+              aria-label="Clear search"
+              className="absolute left-0 top-0 flex h-full w-9 items-center justify-center rounded-l-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <XIcon className="size-4" aria-hidden />
+            </button>
+          )}
           <Input
+            ref={inputRef}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -220,7 +265,10 @@ export function EventFilters({
             these, pressing Enter on /map?city=Berlin&lat=…&lng=… would land
             on /map?q=… and silently drop the location. Read off `search`
             rather than a list of param names, so a filter added later is
-            carried through here without anyone having to remember. */}
+            carried through here without anyone having to remember.
+            Still reachable with no submit button in the form: one field
+            blocks implicit submission, so Enter in the box submits natively
+            (two or more would do nothing at all). */}
         {filterParamEntries(search).map(([name, value]) => (
           <input
             key={`${name}=${value}`}
@@ -229,47 +277,14 @@ export function EventFilters({
             value={String(value)}
           />
         ))}
-        {hasFilterParams(search) ? (
-          <Button
-            // Inside the form now: an untyped button is a submit, and Enter in
-            // the search box would "click" it as the first one in the form.
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              // Reset the box synchronously, and record the cleared query as
-              // already pushed: the debounce above would otherwise see a
-              // stale `search.q` while this navigation is still in flight and
-              // schedule a patch that merges `q` back into the filters we are
-              // dropping.
-              setQuery('')
-              lastAppliedQ.current = undefined
-              // Clear drops the geo params with everything else, so when the
-              // URL carried any location — a full pair, a bare city, a
-              // half-specified coordinate — this is also a location clear,
-              // same rule as clearGeo. Without one there is nothing being
-              // cleared, and a stored city must survive an unrelated filter
-              // reset.
-              if (hasLocationParams(search)) {
-                saveLocationSelection({ kind: 'anywhere' })
-              }
-              onClear()
-            }}
-          >
-            <XIcon className="size-4" aria-hidden />
-            Clear
-          </Button>
-        ) : null}
-        <Button type="submit" className="sm:ml-auto">
-          Search
-        </Button>
       </form>
 
       {/* The tag and artist filters, named and individually removable. The
           pickers used to be where an active one showed (as the trigger's
           summary) and where it came off (their "Clear tag" row), and with them
           gone a `?tag=` off a shared link would otherwise narrow the feed with
-          nothing on the page saying so — and no way out but Clear, which also
-          drops the query, the city and the radius.
+          nothing on the page saying so. These are now the only way off each —
+          Clear, which dropped the lot, went with the Search button.
 
           Not a substitute picker: these appear only for a filter already set,
           which is the same bargain the location line below strikes. The rail's

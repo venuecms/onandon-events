@@ -163,19 +163,11 @@ function MapPage() {
     },
     [navigate],
   )
-  const navigateClear = useCallback(
-    () => void navigate({ search: {} }),
-    [navigate],
-  )
   // Wrapped so filter use is reported once per real change (VEN-1003). Every
   // control that narrows this feed takes these, not the raw navigate above —
   // that is what keeps the reporting from depending on which control was
   // used. See useTrackedFilters.
-  const { apply, clear } = useTrackedFilters(
-    search,
-    navigateApply,
-    navigateClear,
-  )
+  const { apply } = useTrackedFilters(search, navigateApply)
 
   // Not a tracked filter change, because the viewer did not pick a filter, and
   // `replace` so Back doesn't land on the prompt again. The check runs against
@@ -253,7 +245,6 @@ function MapPage() {
       <EventFilters
         search={search}
         onApply={apply}
-        onClear={clear}
         onTypingChange={setTyping}
       />
 

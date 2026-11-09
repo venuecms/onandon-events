@@ -207,15 +207,7 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
     },
     [navigate],
   )
-  const navigateClear = useCallback(
-    () => void navigate({ search: {} }),
-    [navigate],
-  )
-  const { apply, clear } = useTrackedFilters(
-    search,
-    navigateApply,
-    navigateClear,
-  )
+  const { apply } = useTrackedFilters(search, navigateApply)
   const [typing, setTyping] = useState(false)
   // The bar reads nothing from the feed since VEN-1081: it used to take this
   // feed's tags and artists as its pickers' options, behind a hydration gate
@@ -227,7 +219,6 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
       <EventFilters
         search={search}
         onApply={apply}
-        onClear={clear}
         onTypingChange={setTyping}
       />
       <InterestChips tag={search.tag} onApply={apply} />

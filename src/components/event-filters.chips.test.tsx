@@ -61,11 +61,7 @@ describe('removing an active filter from its chip', () => {
   function mount(search: Filters) {
     const patches: Partial<Filters>[] = []
     const el = render(
-      <EventFilters
-        search={search}
-        onApply={(patch) => patches.push(patch)}
-        onClear={() => patches.push({})}
-      />,
+      <EventFilters search={search} onApply={(patch) => patches.push(patch)} />,
     )
     return { el, patches }
   }
@@ -77,9 +73,9 @@ describe('removing an active filter from its chip', () => {
   })
 
   it('drops the tag param entirely when the last one comes off', () => {
-    // Not an empty list: `?tag=` with nothing in it would leave
-    // hasFilterParams claiming something still narrows the feed, so Clear
-    // would sit there with nothing left to clear.
+    // Not an empty list: `?tag=` with nothing in it leaves the param riding
+    // along on every later navigation while narrowing nothing, and
+    // hasFilterParams counting it as a filter that is still on.
     const { el, patches } = mount({ tag: ['drone'] })
     act(() => chip(el, 'tag', 'drone').click())
     expect(patches).toEqual([{ tag: undefined }])
@@ -92,7 +88,8 @@ describe('removing an active filter from its chip', () => {
   })
 
   it('leaves the query and the location alone', () => {
-    // The whole point of a per-filter chip over Clear, which drops all three.
+    // The whole point of a per-filter chip over the Clear button it replaced,
+    // which dropped all three at once.
     const { el, patches } = mount({
       q: 'fylkingen',
       tag: ['drone'],

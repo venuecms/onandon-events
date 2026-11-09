@@ -141,7 +141,7 @@ describe('page skeletons', () => {
   it('the feed skeleton reserves the filter row the real bar fills', () => {
     const skeleton = renderToStaticMarkup(<FeedSkeleton />)
     const bar = renderToStaticMarkup(
-      <EventFilters search={{}} onApply={() => {}} onClear={() => {}} />,
+      <EventFilters search={{}} onApply={() => {}} />,
     )
     // The pickers' trigger width is gone from both, and neither reserves it.
     expect(bar).not.toContain('sm:w-44')
@@ -149,6 +149,10 @@ describe('page skeletons', () => {
     // The search box's own min-width, shared by the stand-in and the real one.
     expect(bar).toContain('sm:min-w-48')
     expect(skeleton).toContain('sm:min-w-48')
+    // And the Search button's pill went the same way when the button did:
+    // the bar is the box alone, so the row has one thing in it to reserve.
+    expect(bar).not.toContain('type="submit"')
+    expect(skeleton).not.toContain('sm:w-20')
   })
 
   it('the event page skeleton keeps the two-column body grid', () => {

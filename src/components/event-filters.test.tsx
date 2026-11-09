@@ -14,13 +14,32 @@ describe('the filter bar', () => {
   const props = {
     search: {},
     onApply: () => {},
-    onClear: () => {},
   }
   const html = renderToStaticMarkup(<EventFilters {...props} />)
 
-  it('offers the search box and Search', () => {
+  it('is the search box, and nothing but', () => {
     expect(html).toContain('name="q"')
-    expect(html).toContain('Search</button>')
+  })
+
+  // The box searches as you type, so the button only ever re-asked the
+  // question already answered — and it was the widest thing in the row.
+  // Enter still submits: with one field that blocks implicit submission and
+  // no submit button, the browser submits the form natively, which is what
+  // the hidden inputs below are for before hydration.
+  it('offers no Search button', () => {
+    expect(html).not.toContain('Search</button>')
+    expect(html).not.toContain('type="submit"')
+  })
+
+  // Clear used to be a button of its own in this row — below the box on a
+  // phone, where the row is a column. Every filter it reset has its own way
+  // off now: a chip each for tag, artist, location and mode, "Clear
+  // location" for the geo triple, and the box's own icon for the query.
+  it('offers no Clear button beside the box', () => {
+    const filtered = renderToStaticMarkup(
+      <EventFilters {...props} search={{ q: 'drone', tag: ['no wave'] }} />,
+    )
+    expect(filtered).not.toContain('Clear</button>')
   })
 
   it('offers no tag or artist picker', () => {
@@ -57,6 +76,17 @@ describe('the filter bar', () => {
     expect(located).toContain('Clear location')
   })
 
+  // The way off the query is the box's own leading icon, which turns from a
+  // magnifying glass into an X once there is something to clear — rather
+  // than a second control in the row saying so.
+  it('turns the search icon into the way to clear the box', () => {
+    expect(html).not.toContain('aria-label="Clear search"')
+    const typed = renderToStaticMarkup(
+      <EventFilters {...props} search={{ q: 'drone' }} />,
+    )
+    expect(typed).toContain('aria-label="Clear search"')
+  })
+
   // A tag set from the cloud, or from a shared link, still filters: only the
   // way to *pick* one here is gone. The hidden inputs are what carry it
   // through a pre-hydration native submit, so this is also the assertion that
@@ -78,7 +108,7 @@ describe('the filter bar', () => {
 // went for mode and location, which lost their controls earlier, so the chips
 // cover every narrowing filter the box and the location line don't.
 describe('the chips for filters with no control', () => {
-  const props = { onApply: () => {}, onClear: () => {} }
+  const props = { onApply: () => {} }
 
   it('names each set value and offers to remove it on its own', () => {
     const html = renderToStaticMarkup(

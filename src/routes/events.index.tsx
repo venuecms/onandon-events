@@ -140,19 +140,11 @@ function AllEvents() {
     },
     [navigate],
   )
-  const navigateClear = useCallback(
-    () => void navigate({ search: {} }),
-    [navigate],
-  )
   // Wrapped so filter use is reported once per real change (VEN-1003). Every
   // control that narrows this feed takes these, not the raw navigate above —
   // that is what keeps the reporting from depending on which control was
   // used. See useTrackedFilters.
-  const { apply, clear } = useTrackedFilters(
-    search,
-    navigateApply,
-    navigateClear,
-  )
+  const { apply } = useTrackedFilters(search, navigateApply)
 
   return (
     <div className="flex flex-col gap-8">
@@ -171,7 +163,6 @@ function AllEvents() {
       <EventFilters
         search={search}
         onApply={apply}
-        onClear={clear}
         onTypingChange={setTyping}
       />
 

@@ -71,13 +71,20 @@ export function xmlEscape(text: string): string {
 
 // Character by character rather than as a character class: a class of control
 // characters is a regex nobody can read, and eslint refuses one on those
-// grounds. Tab, newline and carriage return are the three C0 controls XML 1.0
-// admits; everything below them goes.
+// grounds.
+//
+// Two holes in XML 1.0's Char production, both of which a parser treats as a
+// broken document rather than a bad character: the C0 controls except tab,
+// newline and carriage return; and U+FFFE/U+FFFF, the two noncharacters that
+// a byte-order mark mangled on its way through a CMS leaves behind. The
+// noncharacters in the other planes are legal Char, and a lone surrogate
+// never reaches a parser — UTF-8 encoding replaces it.
 function stripControls(text: string): string {
   let out = ''
   for (const ch of text) {
-    const code = ch.charCodeAt(0)
+    const code = ch.codePointAt(0) ?? 0
     if (code < 0x20 && ch !== '\t' && ch !== '\n' && ch !== '\r') continue
+    if (code === 0xfffe || code === 0xffff) continue
     out += ch
   }
   return out
@@ -91,18 +98,22 @@ function stripControls(text: string): string {
  * date reaches a subscriber, and it has to be unambiguous without knowing
  * where they are.
  *
+ * So every date prints as the wall clock the publisher wrote, with the offset
+ * the record pinned named beside it. A show at 20:00 in New York says
+ * "20:00 UTC-04:00" and not "00:00 UTC" the following day — which is the same
+ * instant, correctly labelled, and the wrong evening to tell someone about.
+ * The app's own pages make the opposite trade for the opposite reason: they
+ * re-render in the *viewer's* zone after mount, which an unattended poll
+ * cannot know.
+ *
  * Three shapes, because a record's own date says different amounts:
  *
  *  - date-only: names a calendar day, so it prints as that day and no time.
  *    A "00:00" here would be a time the record never claimed.
- *  - timed with a zone: a real instant, printed in UTC and labelled as such.
- *    Converting to a guess at the venue's zone is what the app's pages do
- *    with the *viewer's* zone after mount, which no feed poll can know.
- *  - timed without a zone: the publisher wrote a wall clock and meant the
- *    venue's own. Read as UTC so that clock survives the round trip, and
- *    printed with no zone label — claiming UTC would be inventing a fact,
- *    and Date.parse would otherwise resolve it against whatever zone the
- *    server happens to run in.
+ *  - timed with a zone: the clock as written, labelled with that zone.
+ *  - timed without a zone: the clock as written and nothing more. Claiming
+ *    UTC would be inventing a fact, and Date.parse would otherwise resolve it
+ *    against whatever zone the server happens to run in.
  *
  * An end is printed when it adds something: a second time on the start's own
  * day, or a second day for a run that spans them. The feed keeps a multi-day
@@ -114,40 +125,76 @@ export function eventWhenText(event: RssEvent): string | null {
   const start = stampOf(event.startsAt)
   if (!start) return null
   const end = rangeEnd(event, start)
-  // One label for the pair: a zoned start is the only thing that can earn it,
-  // and an end that disagrees about zones has already been dropped.
-  const zone = hasZoneDesignator(event.startsAt) ? ' UTC' : ''
-  if (!end) return start.time ? `${start.day}, ${start.time}${zone}` : start.day
+  if (!end) return clockLine(start)
   if (end.day === start.day) {
-    // Same day, so the day is said once. An end with no time of its own has
-    // nothing left to add here.
+    // Same day, so the day is said once — and one label for the pair, which
+    // is why an end in another zone was refused rather than printed here.
     return end.time
-      ? `${start.day}, ${start.time}–${end.time}${zone}`
-      : `${start.day}, ${start.time}${zone}`
+      ? `${start.day}, ${start.time}–${end.time}${start.label}`
+      : clockLine(start)
   }
-  // Across days, each half carries its own label, because only the half with
-  // a time is in UTC at all.
-  const left = start.time ? `${start.day}, ${start.time}${zone}` : start.day
-  const right = end.time ? `${end.day}, ${end.time}${zone}` : end.day
-  return `${left} – ${right}`
+  // Across days each half carries its own label: a run can open on a clock
+  // and close on a bare date, and the two are not in the same zone by
+  // construction.
+  return `${clockLine(start)} – ${clockLine(end)}`
 }
 
-/** A record date as the feed prints it: the day, and the time if it has one. */
-type Stamp = { day: string; time: string | null; ms: number }
+/**
+ * A record date as the feed prints it.
+ *
+ * `day` and `time` are the wall clock the record carries; `label` names the
+ * zone it pinned, empty when it pinned none. `ms` is the real instant, for
+ * the ordering questions rangeEnd asks.
+ */
+type Stamp = { day: string; time: string | null; label: string; ms: number }
+
+function clockLine(stamp: Stamp): string {
+  return stamp.time ? `${stamp.day}, ${stamp.time}${stamp.label}` : stamp.day
+}
 
 function stampOf(value: string | undefined): Stamp | null {
   const normalized = normalizeZoneless(value)
-  const day = formatDateLine(normalized, 'UTC')
-  if (normalized === undefined || !day) return null
+  if (normalized === undefined) return null
+  const ms = Date.parse(normalized)
+  if (!Number.isFinite(ms)) return null
+  const offset = zoneOffsetMinutes(value)
+  // Formatted in UTC off an instant shifted by the record's own offset, which
+  // is how the wall clock it was written as comes back out. Intl has no
+  // fixed-offset zone to ask for instead, and the venue's IANA zone is not in
+  // the record at all.
+  const local = new Date(ms + (offset ?? 0) * 60_000).toISOString()
+  const day = formatDateLine(local, 'UTC')
+  if (!day) return null
   return {
     day,
     // formatTimeRange with no end is the start label alone, in the 24h form
     // the rest of the app prints.
-    time: hasTimeOfDay(value)
-      ? formatTimeRange(normalized, undefined, 'UTC')
-      : null,
-    ms: Date.parse(normalized),
+    time: hasTimeOfDay(value) ? formatTimeRange(local, undefined, 'UTC') : null,
+    label: zoneLabel(offset),
+    ms,
   }
+}
+
+// Minutes east of UTC that the record pinned, or null where it pinned none.
+function zoneOffsetMinutes(value: string | undefined): number | null {
+  if (!hasZoneDesignator(value) || value === undefined) return null
+  const offset = /([+-])(\d{2}):?(\d{2})$/.exec(value)
+  if (!offset) return 0 // the Zulu marker, either case
+  const minutes = Number(offset[2]) * 60 + Number(offset[3])
+  return offset[1] === '-' ? -minutes : minutes
+}
+
+// What to print after a time: nothing for a record that pinned no zone, and
+// the offset it did pin otherwise — spelled as the record spells it, so a
+// subscriber can tell a 20:00 in Stockholm from a 20:00 in New York.
+function zoneLabel(offset: number | null): string {
+  if (offset === null) return ''
+  if (offset === 0) return ' UTC'
+  const sign = offset < 0 ? '-' : '+'
+  const abs = Math.abs(offset)
+  const hours = String(Math.floor(abs / 60)).padStart(2, '0')
+  const minutes = String(abs % 60).padStart(2, '0')
+  return ` UTC${sign}${hours}:${minutes}`
 }
 
 // The end of the printed range, or nothing when the record's end cannot be
@@ -155,12 +202,10 @@ function stampOf(value: string | undefined): Stamp | null {
 //
 // Three refusals:
 //
-//  - a *timed* end that disagrees with the start about zones, which cannot
-//    share the start's label: a zoned start with a zoneless end prints
-//    "18:00–23:00 UTC" for a show whose end was never in UTC. Only a timed
-//    end, because a date-only one prints no clock and so borrows no label —
-//    and refusing it would silently shorten the multi-day runs this feed
-//    keeps for as long as they are on;
+//  - a timed end on the start's own day that disagrees with it about zones.
+//    Those two times share one label there — "18:00–23:00 UTC" for an end
+//    that was never in UTC — and a one-day event is not worth two labels.
+//    Across days each half prints its own, so nothing is refused for that.
 //  - an end that is not after the start, which is garbage rather than an
 //    early finish (the calendar export refuses the same way);
 //  - a date-only end within a day of the start. Such a value names a day, and
@@ -171,18 +216,12 @@ function stampOf(value: string | undefined): Stamp | null {
 //    day: publishers write both the exclusive convention and an inclusive
 //    last day, and only one of those is improved by guessing.
 function rangeEnd(event: RssEvent, start: Stamp): Stamp | null {
-  if (
-    hasTimeOfDay(event.endsAt) &&
-    hasZoneDesignator(event.endsAt) !== hasZoneDesignator(event.startsAt)
-  ) {
-    return null
-  }
   const end = stampOf(event.endsAt)
   if (!end || !(end.ms > start.ms)) return null
   if (!hasTimeOfDay(event.endsAt) && end.ms - start.ms <= DAY_MS) return null
-  // A timed end on the start's own day is only worth printing beside a start
-  // that said a time too.
-  if (end.day === start.day && !start.time) return null
+  if (end.day !== start.day) return end
+  // On the start's own day, where one label covers the pair.
+  if (!start.time || !end.time || end.label !== start.label) return null
   return end
 }
 

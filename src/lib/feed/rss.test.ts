@@ -99,14 +99,30 @@ describe('xmlEscape', () => {
 })
 
 describe('eventWhenText', () => {
-  it('prints a zoned start as a UTC instant, labelled', () => {
-    expect(eventWhenText(makeEvent())).toBe('SUNDAY 12 JULY 2026, 18:00 UTC')
+  it('prints a zoned start as the clock it was written as, labelled', () => {
+    expect(eventWhenText(makeEvent())).toBe(
+      'SUNDAY 12 JULY 2026, 20:00 UTC+02:00',
+    )
+  })
+
+  it('keeps an evening show on its own evening', () => {
+    // 8pm in New York is past midnight in UTC: printing the instant would
+    // name the wrong day, which is the one thing this line is for.
+    expect(
+      eventWhenText(makeEvent({ startsAt: '2026-07-14T20:00:00-04:00' })),
+    ).toBe('TUESDAY 14 JULY 2026, 20:00 UTC-04:00')
+  })
+
+  it('labels a Zulu time as UTC', () => {
+    expect(eventWhenText(makeEvent({ startsAt: '2026-07-12T20:00:00Z' }))).toBe(
+      'SUNDAY 12 JULY 2026, 20:00 UTC',
+    )
   })
 
   it('prints a range when the end is on the same day', () => {
     expect(
       eventWhenText(makeEvent({ endsAt: '2026-07-12T23:00:00+02:00' })),
-    ).toBe('SUNDAY 12 JULY 2026, 18:00–21:00 UTC')
+    ).toBe('SUNDAY 12 JULY 2026, 20:00–23:00 UTC+02:00')
   })
 
   it('prints a date-only event as the day it names, with no time', () => {
@@ -135,6 +151,10 @@ describe('eventWhenText', () => {
         makeEvent({ startsAt: '2026-07-12T20:00:00Z', endsAt: '2026-07-13' }),
       ),
     ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC')
+  })
+
+  it('drops U+FFFE and U+FFFF, which no XML parser accepts', () => {
+    expect(xmlEscape('a\uFFFEb\uFFFFc')).toBe('abc')
   })
 
   it('prints a run of days, which is what keeps it in the feed', () => {
@@ -189,9 +209,10 @@ describe('eventWhenText', () => {
     ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC')
   })
 
-  it('drops an end that does not say which zone it is in, beside a start that does', () => {
-    // The two halves cannot share one label: printing "18:00–23:00 UTC" for
-    // an end that was never in UTC states a time the record does not claim.
+  it('drops a same-day end that does not say which zone it is in', () => {
+    // The two halves share one label on a single day: printing
+    // "20:00–23:00 UTC+02:00" for an end that was never in that zone states
+    // a time the record does not claim.
     expect(
       eventWhenText(
         makeEvent({
@@ -199,7 +220,18 @@ describe('eventWhenText', () => {
           endsAt: '2026-07-12T23:00:00',
         }),
       ),
-    ).toBe('SUNDAY 12 JULY 2026, 18:00 UTC')
+    ).toBe('SUNDAY 12 JULY 2026, 20:00 UTC+02:00')
+  })
+
+  it('prints both halves of a run whose ends disagree about zones', () => {
+    // Across days each half carries its own label, so there is nothing to
+    // refuse — and refusing would shorten a run the feed keeps because it is
+    // still on.
+    expect(
+      eventWhenText(
+        makeEvent({ startsAt: '2026-06-01', endsAt: '2026-07-31T18:00:00Z' }),
+      ),
+    ).toBe('MONDAY 1 JUNE 2026 – FRIDAY 31 JULY 2026, 18:00 UTC')
   })
 
   it('prints a zoneless range, where both halves agree', () => {
@@ -309,7 +341,7 @@ describe('buildFeed', () => {
       OPTS,
     )
     expect(itemFields(xml, 'description')).toEqual([
-      '<p>SUNDAY 12 JULY 2026, 18:00 UTC</p>' +
+      '<p>SUNDAY 12 JULY 2026, 20:00 UTC+02:00</p>' +
         '<p>Fylkingen, Stockholm, SE</p>' +
         '<p>Program<br /><br />19:00 doors</p>',
     ])
@@ -425,7 +457,7 @@ describe('buildFeed', () => {
     expect(description).toBe('dropped')
     const xml = buildFeed([card], OPTS)
     expect(itemFields(xml, 'description')).toEqual([
-      '<p>SUNDAY 12 JULY 2026, 18:00 UTC</p>',
+      '<p>SUNDAY 12 JULY 2026, 20:00 UTC+02:00</p>',
     ])
   })
 

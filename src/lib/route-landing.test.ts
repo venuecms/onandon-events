@@ -323,7 +323,7 @@ describe('the landing page', () => {
       // blank document again for the length of the heaviest read in the app.
       const source = read('routes', 'index.tsx')
       const boundary = component(source, 'SignedInForYou')
-      expect(boundary).toMatch(/<Suspense fallback={<ForYouSkeleton \/>}>/)
+      expect(boundary).toMatch(/<Suspense fallback={<ForYouSkeleton[^>]*\/>}>/)
       expect(boundary).toContain('<SignedInColumns')
     })
 
@@ -407,11 +407,14 @@ describe('the landing page', () => {
         'useActivityColumn',
       )
       expect(hook).toContain(
-        "const status = waited ? activityColumnStatus(pending, payload) : ''",
+        "const status = waited ? activityColumnStatus(reading, payload) : ''",
       )
       // And only after a wait, so a return visit inside the 30s staleTime
       // paints from cache without narrating an item count nobody waited for.
-      expect(hook).toContain('const waited = useEverTrue(pending)')
+      // Off the read rather than off what the column draws (VEN-1076): the
+      // viewport is unknown on every first render, so announcing from that
+      // would open every visit with "Loading activity…".
+      expect(hook).toContain('const waited = useEverTrue(reading)')
       // Above the swapping content, not inside it.
       expect(aside.indexOf('role="status"')).toBeLessThan(
         aside.indexOf('{content}'),
@@ -450,7 +453,7 @@ describe('the landing page', () => {
           'useActivityColumn',
         ),
       ).toContain(
-        'const pending = wanted && data === undefined && !settledEmpty',
+        'const reading = wanted && data === undefined && !settledEmpty',
       )
       // Rendered by ActivityFeed, not re-built in the column: the header has
       // to be the same markup in every state or the reveal reflows.
@@ -462,6 +465,126 @@ describe('the landing page', () => {
       expect(aside).not.toContain('<h2')
       expect(read('components', 'activity-feed.tsx')).toContain(
         'pending = false',
+      )
+    })
+
+    it('draws the stand-in before the viewport is known, like the rail does', () => {
+      // matchMedia is read in an effect, so the gate is null for the SSR pass
+      // and the render the page hydrates through — and ForYouSkeleton now
+      // reserves this track, so a column that drew nothing there would blank
+      // for a painted frame between the page's stand-in and its own. Drawing
+      // starts no read, which is all the gate is for.
+      expect(
+        exported(
+          read('lib', 'activity', 'use-activity-column.ts'),
+          'useActivityColumn',
+        ),
+      ).toContain('const pending = reading || screened === null')
+    })
+
+    it('draws the shape of the activity cards it is waiting for', () => {
+      // VEN-1076: the wait was the words "Loading activity…" under the
+      // heading, where every other waiting surface in the app draws the
+      // silhouette of what is coming — and this one waits on the heaviest
+      // read there is. The bars live in skeletons.tsx with the rest, so the
+      // column and the standalone /activity tab cannot disagree about what a
+      // waiting activity feed looks like.
+      const feed = read('components', 'activity-feed.tsx')
+      expect(feed).toContain('ActivityItemsSkeleton')
+      expect(feed).not.toContain('Loading activity…')
+    })
+  })
+
+  // The third track (VEN-1032), which waits on two reads of its own behind
+  // DISCOVERY_RAIL_MEDIA — so like the activity column beside it, its first
+  // paint on every page that draws it is a wait. Until VEN-1076 that wait was
+  // an empty column and the panels appeared from nowhere.
+  describe('the discovery rail', () => {
+    const rail = () => read('components', 'discovery-rail.tsx')
+
+    it('draws each panel it is waiting for', () => {
+      expect(rail()).toContain('FollowSuggestionsSkeleton')
+      expect(rail()).toContain('TopicCloudSkeleton')
+    })
+
+    it('waits per panel, so one read landing does not hold the other back', () => {
+      // Two queries, and the chip cloud is answered by the feed payload
+      // outright for a signed-in viewer — so a single "either is missing"
+      // gate would hold a panel that has nothing left to wait for.
+      const source = rail()
+      expect(source).toMatch(
+        /const suggestionsPending =\s*\n\s*candidates === undefined/,
+      )
+      expect(source).toMatch(/const topicsPending =\s*\n\s*!topics/)
+    })
+
+    it('stands in only for an entry with nothing in it', () => {
+      // Not for an unfinished read, and not for an empty *panel* — both are
+      // different questions with worse answers. refetchOnReconnect is on, so
+      // a re-read runs with the entry in hand: gated on the fetch it would
+      // take a panel the viewer is reading away, and gated on the panel it
+      // would put a placeholder into a rail that had correctly resolved to no
+      // rail at all. The entry is also keyed by viewer, so a sign-out that
+      // re-runs the loaders without unmounting is stood in for rather than
+      // blanking the column.
+      const source = rail()
+      for (const [flag, empty] of [
+        ['suggestionsPending', 'candidates === undefined'],
+        ['topicsPending', 'data === undefined'],
+      ]) {
+        const assigned = source.slice(source.indexOf(`const ${flag} =`))
+        expect(assigned.indexOf(empty), flag).toBeGreaterThan(-1)
+        expect(assigned.indexOf(empty), flag).toBeLessThan(
+          assigned.indexOf('Fetch !== '),
+        )
+      }
+      // And nothing latched across the mount: a latch outlives the query key
+      // it was about, so a viewer change under a live component would leave
+      // the rail blank instead of stood in for.
+      expect(source).not.toContain('useEverTrue')
+    })
+
+    it('reads fetchStatus, so a failed read falls through to no rail at all', () => {
+      // The rail reports no failure by design: a rail that cannot be loaded
+      // renders as no rail. Which makes `data === undefined` on its own a
+      // placeholder that never resolves — a read that failed outright parks
+      // at 'idle' with nothing in the entry. 'paused' still counts as
+      // waiting, for the reason useActivityColumn reads the same field.
+      const source = rail()
+      expect(source).toMatch(/suggestionsFetch !== 'idle'/)
+      expect(source).toMatch(/topicsFetch !== 'idle'/)
+    })
+
+    it('counts an unknown viewport as waiting, where the fetch gate does not', () => {
+      // matchMedia is read in an effect, so the gate is null for the SSR pass
+      // and for the render the page hydrates through. A stand-in that waited
+      // for it would blank for a painted frame between ForYouSkeleton's
+      // version of this track and the rail's own — and painting it early
+      // starts no fetch, which is all the gate is there to stop.
+      const source = rail()
+      expect(source).toContain('const waitingOnViewport = screened === null')
+      // Behind the payload being missing, though, and not OR'd in front of
+      // it: an entry inside the query's window is in hand on the first render
+      // whether or not the observer is enabled, so leading with the wait
+      // would hide a panel that is ready — on every return to `/` inside that
+      // window, and on the second rail of a `/` → event-page navigation.
+      for (const [flag, empty] of [
+        ['suggestionsPending', 'candidates === undefined'],
+        ['topicsPending', 'data === undefined'],
+      ]) {
+        const assigned = source.slice(source.indexOf(`const ${flag} =`))
+        expect(assigned.indexOf(empty), flag).toBeLessThan(
+          assigned.indexOf('waitingOnViewport'),
+        )
+      }
+    })
+
+    it('still paints nothing when there is nothing to wait for', () => {
+      // Below xl, and for a viewer the reads have answered with no rows and
+      // no tags: the aside is `hidden xl:flex`, and a rail that returned
+      // markup for an empty payload would be a heading over nothing.
+      expect(rail()).toContain(
+        'if (suggestionsPanel === null && topicCloud === null) return null',
       )
     })
   })

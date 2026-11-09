@@ -513,9 +513,35 @@ describe('the landing page', () => {
       // gate would hold a panel that has nothing left to wait for.
       const source = rail()
       expect(source).toMatch(
-        /const suggestionsPending =[\s\S]*?candidates === undefined/,
+        /const suggestionsPending =[\s\S]*?followSuggestionsWorthKeeping\(candidates, viewerDid\)/,
       )
-      expect(source).toMatch(/const topicsPending =[\s\S]*?!topics/)
+      expect(source).toMatch(/const topicsPending =\s*\n\s*!topics/)
+      expect(source).toMatch(
+        /const topicsPending =[\s\S]*?discoveryWorthKeeping\(data, viewerDid\)/,
+      )
+    })
+
+    it('stands in for a cached answer the query refuses to keep', () => {
+      // A degraded read, or one scoped to another viewer, is cached at
+      // staleTime 0 and re-read on the next mount — so it is *present* while
+      // the panels below render nothing from it. Gating on `data ===
+      // undefined` would leave the rail empty for that whole re-read and
+      // then fill it from nowhere, which is the pop-in VEN-1076 removes. One
+      // predicate for both questions, so the cache and the rail cannot
+      // disagree about which answers those are.
+      const queries = read('lib', 'onboarding', 'queries.ts')
+      for (const predicate of [
+        'discoveryWorthKeeping',
+        'followSuggestionsWorthKeeping',
+      ]) {
+        expect(queries).toContain(`export function ${predicate}(`)
+        expect(exported(queries, predicate)).toContain('data.degraded')
+        expect(exported(queries, predicate)).toContain(
+          'data.signedIn === (viewerDid !== null)',
+        )
+        // And the staleTime the rail is borrowing it from still uses it.
+        expect(queries).toContain(`${predicate}(query.state.data, viewerDid)`)
+      }
     })
 
     it('reads fetchStatus, so a failed read falls through to no rail at all', () => {
@@ -543,8 +569,8 @@ describe('the landing page', () => {
       // would hide a panel that is ready — on every return to `/` inside that
       // window, and on the second rail of a `/` → event-page navigation.
       for (const [flag, data] of [
-        ['suggestionsPending', 'candidates === undefined'],
-        ['topicsPending', 'data === undefined'],
+        ['suggestionsPending', 'followSuggestionsWorthKeeping'],
+        ['topicsPending', 'discoveryWorthKeeping'],
       ]) {
         const assigned = source.slice(source.indexOf(`const ${flag} =`))
         expect(assigned.indexOf(data), flag).toBeLessThan(

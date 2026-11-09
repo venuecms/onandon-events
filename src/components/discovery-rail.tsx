@@ -22,7 +22,9 @@ import { patchFollowedVenues } from '#/lib/curation/queries'
 import { readRegion, tagKey } from '#/lib/onboarding/first-run'
 import {
   discoveryQuery,
+  discoveryWorthKeeping,
   followSuggestionsQuery,
+  followSuggestionsWorthKeeping,
 } from '#/lib/onboarding/queries'
 import {
   suggestionLabel,
@@ -183,18 +185,25 @@ export function DiscoveryRail({
   // own. The gate exists to stop the *fetch*, and this starts none: below xl
   // the aside is `hidden` outright, so the markup is bytes nobody is shown,
   // and past it the skeleton is what the column is about to hold anyway.
-  // Each flag leads with its own payload being missing, including on that
-  // viewport leg: an entry inside discoveryQuery's window is in hand on the
-  // first render whether or not the observer is enabled, and a stand-in there
-  // would hide a panel that is ready — on every return to `/` inside the
-  // window, and on the second rail of a `/` → event-page navigation.
+  // Each flag leads with its own payload, including on that viewport leg: an
+  // entry inside discoveryQuery's window is in hand on the first render
+  // whether or not the observer is enabled, and a stand-in there would hide a
+  // panel that is ready — on every return to `/` inside the window, and on
+  // the second rail of a `/` → event-page navigation.
+  //
+  // Through the queries' own predicate rather than `data === undefined`,
+  // because an answer they refuse to keep is still *present* in the entry: a
+  // degraded read, or one scoped to another viewer, is cached at staleTime 0
+  // and re-read on the next mount. Those are exactly the payloads the panels
+  // below render nothing from, so without this the rail sits empty for the
+  // length of that re-read and then fills from nowhere.
   const waitingOnViewport = screened === null
   const suggestionsPending =
-    candidates === undefined &&
+    !followSuggestionsWorthKeeping(candidates, viewerDid) &&
     (waitingOnViewport || (enabled && suggestionsFetch !== 'idle'))
   const topicsPending =
     !topics &&
-    data === undefined &&
+    !discoveryWorthKeeping(data, viewerDid) &&
     (waitingOnViewport || (enabled && topicsFetch !== 'idle'))
 
   // Assembled in statements rather than nested ternaries in the JSX: each

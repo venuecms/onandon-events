@@ -1,28 +1,9 @@
 import { bareHost, safeDescriptionHref } from './url'
 
-// A small markdown parser for the one kind of text this app displays: the
-// `description` of a `community.lexicon.calendar.event` record, and of a venue's
-// presence/profile.
-//
-// Why parse at all (VEN-997): VenueCMS flattens a TipTap `contentJSON` body to
-// plain text, but a `content`-only body is published as its raw markdown. Both
-// land in the same string field, and the app rendered both as preformatted text,
-// so the markdown half showed its syntax.
-//
-// Why hand-written rather than remark: the deciding constraint is not feature
-// coverage, it is that *plain text must come out unchanged*. All 237 descriptions
-// in VenueCMS's mirror repo are plain text and lean on single newlines for
-// meaning — lineup credits, door times, prices, one per line — which CommonMark
-// folds into one run of prose. A newline has to be a hard break and a stray `*`,
-// `_`, `#` or `-` has to stay the character it was; that is a semantics choice a
-// parser is built around rather than configured into.
-//
-// Deliberately unsupported: raw HTML, reference links, tables, setext headings,
-// nested lists, footnotes. Unsupported syntax degrades to the literal characters.
-//
-// Output is a typed tree the caller turns into React elements, so there is no
-// HTML-string seam to inject through, and every destination goes through
-// safeDescriptionHref.
+// Hand-written rather than remark because plain text must come out unchanged:
+// all 237 descriptions in VenueCMS's mirror repo lean on single newlines for
+// meaning (lineup credits, door times, one per line), which CommonMark folds
+// into one paragraph. Unsupported syntax degrades to the literal characters.
 
 export type MdInline =
   | { kind: 'text'; text: string }
@@ -45,27 +26,20 @@ export type MdBlock =
   | { kind: 'quote'; children: Array<MdBlock> }
   | { kind: 'rule' }
 
-// `> ` nests, and the input is untrusted, so the recursion needs a floor.
-// Past it the markers are the text they look like.
+// Untrusted input, recursive walk: both markers need a depth floor, past which
+// they are the text they look like.
 const QUOTE_DEPTH_MAX = 4
-
-// Likewise for `*`/`_`: the tree is walked recursively both here and by the
-// renderer.
 const EMPHASIS_DEPTH_MAX = 16
 
 const ATX_RE = /^ {0,3}(#{1,6})[ \t]+(.*)$/
 // Checked before the bullet rule on purpose: `- - -` matches both.
 const RULE_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/
-// Two narrowings, both measured against the published corpus: the marker must be
-// followed by content (a lone `-` on its own line is a prose separator there,
-// not an empty item), and `+` is not a marker — CommonMark accepts it, but the
-// corpus uses a line-leading `+` to join performers, 3 occurrences and 0 lists.
+// Narrowed against the corpus: a lone `-` is a prose separator there, not an
+// empty item, and a line-leading `+` joins performers (3 uses, 0 lists).
 const BULLET_RE = /^ {0,3}[-*][ \t]+(\S.*)$/
 const ORDERED_RE = /^ {0,3}(\d{1,9})[.)][ \t]+(\S.*)$/
 const QUOTE_RE = /^ {0,3}>[ \t]?(.*)$/
-// Two spaces or more: enough to read as a continuation of the item above
-// without swallowing the prose paragraph that merely follows a list.
 const ITEM_CONTINUATION_RE = /^ {2,}\S/
 const TRAILING_HASHES_RE = /(?:^|[ \t])#+[ \t]*$/
 
@@ -80,51 +54,33 @@ export function parseMarkdown(
   if (!applied.length) return plain()
   const rewritten = applyLinkFacets(source, applied)
   const blocks = parseBlocks(rewritten.replace(/\r\n?/g, '\n').split('\n'), 0)
-  // The rewrite is a *prediction* about how the block parser will read the text
-  // it produced, and this is the check that the prediction held. Every attempt to
-  // enumerate the tokens a facet must stay out of ended up out of phase with the
-  // scanner by one block rule or another, publishing the rewrite's own syntax as
-  // prose; here the scanner answers for itself.
-  //
-  // All or nothing by design: a second rewrite with the failures removed is
-  // another prediction, since removing a `[` can re-pair the brackets around it.
+  // The rewrite predicts how the block parser will read it; this checks the
+  // prediction held. All or nothing: removing a failed facet's `[` can re-pair
+  // the brackets around it, so a retry is just another prediction.
   return facetLinksIntact(blocks, applied) ? blocks : plain()
 }
 
-// ---------------------------------------------------------------------------
-// Link facets
-// ---------------------------------------------------------------------------
-
-// A link the description's own text does not spell out (VEN-1004). ATProto
-// richtext facets name a byte range of the text and the url it points at, which
-// is how VenueCMS publishes every hyperlink its editor authored: the TipTap
-// flatten keeps the *label* in `description` and puts the url here alone. 50 of
-// the 82 facets in the mirror repo are label-only, so a renderer that ignores
-// facets leaves those links as unreachable prose.
+// A link the text does not spell out: the TipTap flatten keeps the label in
+// `description` and puts the url here alone. 50 of the 82 facets in the mirror
+// repo are label-only, so ignoring facets leaves those links unreachable.
 //
-// Offsets are UTF-8 byte offsets into the published string, not character
-// indices; Swedish prose makes the two differ constantly.
+// Offsets are UTF-8 byte offsets, not character indices.
 export type MdLinkFacet = {
   byteStart: number
   byteEnd: number
   uri: string
 }
 
-// Facets arrive from the same untrusted repo as the text. One link per 30
-// characters of prose is already more than any real description carries, and the
-// cap keeps the rewrite from being proportional to an array the repo sized.
+// The repo sizes this array, so the rewrite needs a ceiling it does not pick.
 export const FACET_MAX = 256
 
-// A facet's url is emitted inside `<…>`, where the destination scanner takes it
-// verbatim up to the closing bracket — so one of these could end the destination
-// early. Dropped rather than repaired: escaping would point the link elsewhere.
+// The url is emitted inside `<…>`, so one of these would end the destination
+// early. Dropped rather than escaped, which would point the link elsewhere.
 const FACET_URI_BAD_RE = /[<>\n\r]/
 
-// Applying facets by rewriting the source into markdown — rather than threading
-// byte offsets through every block rule — reuses one destination parser, one
-// safeDescriptionHref gate and one link node. What it costs is that a facet has
-// to land somewhere the parser will still read as inline text, which takenRanges
-// narrows and the check in parseMarkdown finally decides.
+// Rewriting the source into markdown, rather than threading byte offsets
+// through every block rule, reuses one destination parser and one safety gate.
+// The cost is that a facet must land where the parser still reads inline text.
 function applyLinkFacets(
   source: string,
   resolved: Array<ResolvedFacet>,
@@ -133,12 +89,9 @@ function applyLinkFacets(
   let at = 0
   for (const facet of resolved) {
     const before = source.slice(at, facet.start)
-    // A `!` right where the rewrite opens its bracket makes the pair an image
-    // token, and an image's `!` is consumed — so the character the record
-    // published would disappear from the page. Escaped back into the prose it
-    // was, since the check in parseMarkdown cannot see this one: the facet's own
-    // link comes out exactly as asked. Unless the `!` is already escaped, where
-    // the tokenizer consumes it before it reaches the bracket.
+    // A `!` against the opening bracket makes the pair an image token, whose
+    // `!` is consumed — the published character would vanish. parseMarkdown's
+    // check cannot see this one, since the link itself comes out as asked.
     const bang = before.endsWith('!') && !endsEscaped(before.slice(0, -1))
     out += bang ? `${before.slice(0, -1)}\\!` : before
     out += `[${escapeLabel(source.slice(facet.start, facet.end))}](<${facet.uri}>)`
@@ -147,18 +100,16 @@ function applyLinkFacets(
   return out + source.slice(at)
 }
 
-// Whether the character after this text would be escaped by it: an odd run of
-// trailing backslashes escapes what follows, an even one is literal backslashes.
-// Each facet reads only its own run, so the whole rewrite stays linear.
+// An odd run of trailing backslashes escapes what follows; an even one is
+// literal backslashes.
 function endsEscaped(text: string): boolean {
   let run = 0
   while (run < text.length && text[text.length - 1 - run] === '\\') run++
   return run % 2 === 1
 }
 
-// Every character of the label is escaped rather than parsed: an author who
-// linked the words "*day pass*" meant those words, and re-reading the range as
-// markdown would also let a crafted label reach out of its own link.
+// Escaped rather than parsed: an author who linked "*day pass*" meant those
+// words, and re-parsing would let a crafted label reach out of its own link.
 function escapeLabel(label: string): string {
   return label.replace(/[!-/:-@[-`{-~]/g, '\\$&')
 }
@@ -170,10 +121,8 @@ type ResolvedFacet = {
   label: string
 }
 
-// Whether every applied facet came back out of the parse as the link it was
-// asked to be: same destination, same visible text, same order. Trailing blanks
-// compare loosely, since a label at the end of a line loses them to the
-// paragraph reader.
+// Same destination, text and order for every facet. Trailing blanks compare
+// loosely: a label at the end of a line loses them to the paragraph reader.
 function facetLinksIntact(
   blocks: Array<MdBlock>,
   applied: Array<ResolvedFacet>,
@@ -281,37 +230,34 @@ function resolveFacets(
   for (const facet of usable) {
     const start = indexAt.get(facet.byteStart)
     const end = indexAt.get(facet.byteEnd)
-    // An offset past the end of the text, or one that lands inside a character,
-    // names a range this text does not have; guessing at its edges would move
-    // the link.
+    // Guessing at the edges of a range the text does not have would move the
+    // link.
     if (start === undefined || end === undefined || end <= start) continue
     const label = source.slice(start, end)
-    // A blank anchor is unreachable with a pointer and unannounceable to a
-    // screen reader (one real record facets the space between two sentences).
+    // A blank anchor is unclickable and unannounceable (one real record facets
+    // the space between two sentences).
     if (!label.trim()) continue
-    // A link cannot straddle two blocks, and the rewrite would leave its syntax
+    // A link cannot straddle two blocks; the rewrite would leave its syntax
     // showing on both sides.
     if (/[\n\r]/.test(label)) continue
-    // The same rule the bare-link ranges enforce, for the hosts no scanner
-    // claims: `venue.se/tickets` reads as a destination even though nothing here
+    // `venue.se/tickets` reads as a destination even though nothing here
     // linkifies it, so a facet must not quietly point it elsewhere.
     if (relabelsAHost(label, facet.uri)) continue
     resolved.push({ start, end, uri: facet.uri, label })
   }
 
   // Publisher order is not document order (one record facets "Lördag" before
-  // "Fredag"), and the rewrite walks the source forwards.
+  // "Fredag"); the rewrite walks the source forwards.
   resolved.sort((a, b) => a.start - b.start)
   const taken = takenRanges(source)
   const kept: Array<ResolvedFacet> = []
   let consumed = 0
   let t = 0
   for (const facet of resolved) {
-    // Overlapping facets cannot both become anchors; the earlier one wins, which
-    // is the one whose label the reader meets first.
+    // Overlapping facets cannot both become anchors; the earlier one wins.
     if (facet.start < consumed) continue
-    // Both lists are sorted by start, so the taken ranges are walked once across
-    // all the facets rather than rescanned for each.
+    // Both lists are sorted by start, so taken ranges are walked once across
+    // all facets rather than rescanned per facet.
     while (t < taken.length && taken[t].end <= facet.start) t++
     if (t < taken.length && taken[t].start < facet.end) continue
     kept.push(facet)
@@ -322,33 +268,23 @@ function resolveFacets(
 
 type Range = { start: number; end: number }
 
-// Text the inline scanner already reads as something other than prose. A facet
-// overlapping one of these is declined, because inserting `[`…`](<…>)` into the
-// middle of such a token breaks the token rather than making a link of it.
+// Text the inline scanner already reads as something other than prose:
+// inserting `[`…`](<…>)` mid-token breaks the token instead of linking it.
+// Best-effort — parseMarkdown's check catches anything missed here, at the cost
+// of the whole description falling back to prose.
 //
-// Best-effort by design: parseMarkdown checks the parse afterwards, so a token
-// missed here costs granularity — the whole description falls back to prose
-// instead of that one facet being skipped — and never correctness. Two of the
-// rules are judgement calls rather than mechanics: a code span promises its text
-// is the text that was published, and text that spells out its own url or mail
-// address is left to the bare-link scanners, since a reader who can see where a
-// link claims to go must not be sent somewhere else.
-//
-// Emphasis runs and block markers are deliberately *not* here. A facet covering
-// one end of `*…*`, or a whole `- ` list line, does come out changed — but it
-// keeps the link and loses only the styling, where declining would throw away
-// every link whose label merely contains a `*` or `_`.
+// Emphasis runs and block markers are deliberately absent: a facet covering one
+// end of `*…*` keeps its link and loses only the styling, where declining would
+// drop every link whose label merely contains a `*` or `_`.
 function takenRanges(source: string): Array<Range> {
   const ranges = [
     ...fencedRanges(source),
     ...codeSpanRanges(source),
     ...inlineLinkRanges(source),
     ...escapeRanges(source),
-    // Padded, unlike the rest: these two are scanned from a word boundary and the
-    // rewrite *inserts* one. A facet ending right where a url begins leaves `)`
-    // in front of it, so in `shop.www.evil.se` a facet over `shop.` would turn
-    // the tail into an anchor for a host the prose never named. A facet starting
-    // where one ends is the mirror image: `[` is an ordinary url character.
+    // Padded, unlike the rest: these two scan from a word boundary and the
+    // rewrite inserts one. In `shop.www.evil.se` a facet over `shop.` leaves a
+    // `)` that would turn the tail into an anchor for a host never named.
     ...padded(mailRanges(source)),
     ...padded(matchAll(source, BARE_LINK_RUN_RE)),
     ...matchAll(source, ANGLE_AUTOLINK_SCAN_RE),
@@ -367,10 +303,8 @@ function takenRanges(source: string): Array<Range> {
   return merged
 }
 
-// Every run the bare-link scanners will read as one url. Deliberately looser
-// than those scanners: this is used to *decline* a rewrite, so over-reaching
-// costs a facet that would have been redundant while under-reaching corrupts a
-// url.
+// Deliberately looser than the bare-link scanners: this declines a rewrite, so
+// over-reaching costs a redundant facet while under-reaching corrupts a url.
 const BARE_LINK_RUN_RE = /(?:https?:\/\/|www\.)[^\s<]+/gi
 // The same shape ANGLE_AUTOLINK_RE claims, as a global scan.
 const ANGLE_AUTOLINK_SCAN_RE = /<[A-Za-z][A-Za-z0-9+.-]*:[^<>\s]*>/g
@@ -389,11 +323,9 @@ function matchAll(source: string, re: RegExp): Array<Range> {
   return ranges
 }
 
-// Whether any word of the label reads as a host other than the one the uri goes
-// to. Every word, not just the first: "Se venue.se for mer info" shows a reader
-// exactly one destination. What keeps ordinary prose out of this is the DNS shape
-// itself — a single word is not a host, `18.00` has a numeric tld, and the first
-// label must be more than one character, which spares the Swedish `t.ex`.
+// Every word, not just the first: "Se venue.se for mer info" shows a reader
+// exactly one destination. DNS shape is what keeps prose out — `18.00` has a
+// numeric tld, and a first label of one character spares the Swedish `t.ex`.
 function relabelsAHost(label: string, uri: string): boolean {
   const target = uriHost(uri)
   for (const word of label.trim().split(/\s+/)) {
@@ -401,9 +333,8 @@ function relabelsAHost(label: string, uri: string): boolean {
       .replace(/^[^A-Za-z0-9]+/, '')
       .replace(/[^A-Za-z0-9]+$/, '')
       .split(/[/?#]/)[0]
-    // A capital letter means prose, not a host: hosts are case-insensitive and a
-    // missing space after a period is ordinary ("Boka.Nu är öppet"), while `.nu`
-    // is a real tld, so without this the sentence costs a real link.
+    // A capital means prose, not a host: `.nu` is a real tld, so without this
+    // "Boka.Nu är öppet" costs a real link.
     if (authority !== authority.toLowerCase()) continue
     if (authority.split('.')[0].length < 2) continue
     if (!isHostName(authority, 2)) continue
@@ -412,9 +343,8 @@ function relabelsAHost(label: string, uri: string): boolean {
   return false
 }
 
-// Where a destination actually goes, as a host. A `mailto:` has no hostname —
-// reading one off it gave every mail facet an empty target, which declined every
-// one whose label happened to mention a domain.
+// A `mailto:` has no hostname, and reading one off it gave every mail facet an
+// empty target, declining any whose label mentioned a domain.
 function uriHost(uri: string): string | undefined {
   try {
     const url = new URL(uri)
@@ -426,12 +356,8 @@ function uriHost(uri: string): string | undefined {
   }
 }
 
-// bareHost moved to lib/url.ts (VEN-1075): the venue header's site label applies
-// the same "`www.` is not identity" rule, and two spellings of it would drift.
-
-// The addresses the mail scanner will claim, from the same scan it uses, so a
-// facet cannot relabel one. An anchor reading `boka@venue.se` that navigates
-// anywhere else is the misdirection the url rule refuses.
+// From the mail scanner's own scan, so a facet cannot relabel an address: an
+// anchor reading `boka@venue.se` must not navigate elsewhere.
 function mailRanges(source: string): Array<Range> {
   const found = mailAddresses(source)
   if (!found) return []
@@ -442,9 +368,8 @@ function mailRanges(source: string): Array<Range> {
   return ranges
 }
 
-// A backslash and the character after it. The bracket matcher skips whatever
-// follows a backslash, escapable or not, so a facet beginning one character
-// after one would have its opening `[` read as escaped text.
+// The bracket matcher skips whatever follows a backslash, escapable or not, so
+// a facet starting one character after one has its `[` read as escaped text.
 function escapeRanges(source: string): Array<Range> {
   const ranges: Array<Range> = []
   let at = source.indexOf('\\')
@@ -455,11 +380,9 @@ function escapeRanges(source: string): Array<Range> {
   return ranges
 }
 
-// Backtick spans, paired the way the tokenizer pairs them: within one
-// blank-line-delimited block, because parseInline runs per block and a backtick
-// in one paragraph can never close against one in another. Pairing over the
-// whole string instead put the pairs out of phase with the tokenizer's — an
-// unclosed tick in an early paragraph swallowed a real span's opener later on.
+// Paired per block, the way the tokenizer pairs them: parseInline runs per
+// block, so pairing over the whole string let an unclosed tick in an early
+// paragraph swallow a real span's opener later on.
 function codeSpanRanges(source: string): Array<Range> {
   const ranges: Array<Range> = []
   if (!source.includes('`')) return ranges
@@ -485,8 +408,8 @@ function codeSpanRanges(source: string): Array<Range> {
   return ranges
 }
 
-// Maximal runs of consecutive non-blank lines: the unit the block parser
-// hands to parseInline, and so the unit any inline token lives inside.
+// The unit the block parser hands to parseInline, and so the unit any inline
+// token lives inside.
 function blockSegments(source: string): Array<Range> {
   const segments: Array<Range> = []
   let open = -1
@@ -514,14 +437,10 @@ function blockSegments(source: string): Array<Range> {
   return segments
 }
 
-// `[label](destination)` spans — a facet landing inside one would replace a
-// working link with the literal characters of two.
-//
-// Approximated rather than parsed: the span runs to the first `)` within the
-// destination window, and to the brackets alone when there is no `)` to find.
-// Calling readDestination here instead doubled the cost of the slowest hostile
-// input the parser has — 10k unclosed `[a](` — because it tests every character
-// against a regex, where this is a loop over one character.
+// A facet landing inside a `[label](destination)` span would replace a working
+// link with the literal characters of two. Approximated rather than parsed:
+// calling readDestination here doubled the cost of the parser's slowest hostile
+// input, 10k unclosed `[a](`.
 function inlineLinkRanges(source: string): Array<Range> {
   const ranges: Array<Range> = []
   if (!source.includes('](')) return ranges
@@ -557,7 +476,6 @@ function charIndexByByte(
   return at
 }
 
-// Character ranges covered by fenced code blocks.
 function fencedRanges(source: string): Array<Range> {
   const ranges: Array<Range> = []
   // A fence needs three of its marker, so a source with neither run has no code
@@ -782,16 +700,11 @@ function parseInline(source: string, allowLinks: boolean): Array<MdInline> {
 function tokenizeInline(src: string, allowLinks: boolean): Array<Token> {
   const tokens: Array<Token> = []
   let text = ''
-  // Where each `[` closes, matched once for the whole string instead of rescanned
-  // per bracket. Rescanning is quadratic — `[`×n followed by `]`×n balances every
-  // label and fails every destination, so the old scan walked the rest of the
-  // input once per bracket: 13s at n = 80k, on text SSR'd for a public page. And
-  // the latch that used to bound it was wrong: a later `[` can close where an
-  // earlier one cannot, so in `see [here: [t](url)` one stray bracket silenced
-  // the real link.
+  // Matched once for the whole string: rescanning per bracket is quadratic,
+  // 13s at 80k brackets on a public page's SSR path. A latch cannot bound it
+  // either, since a later `[` can close where an earlier one cannot.
   const labelEnd = allowLinks ? matchBrackets(src) : null
-  // Mail addresses by the index they start at, precomputed for the same reason
-  // labels are: one pass over the string, no rescanning per character.
+  // Precomputed by start index: one pass, no rescanning per character.
   const mailAt = allowLinks ? mailAddresses(src) : null
 
   const flush = () => {
@@ -810,15 +723,14 @@ function tokenizeInline(src: string, allowLinks: boolean): Array<Token> {
     const ch = src[i]
 
     if (ch === '\n') {
-      // Trailing spaces are invisible either way, and dropping them keeps them
-      // from affecting where the line wraps.
+      // Invisible either way, and dropping them keeps them from moving the
+      // line wrap.
       text = text.replace(/[ \t]+$/, '')
       node({ kind: 'break' })
       i++
-      // Leading whitespace on the next line is kept, against CommonMark, which
-      // collapses it: the corpus indents sub-items by hand, and that indent is
-      // structure the old preformatted render did show. Callers render these runs
-      // with `white-space: pre-wrap` so it survives HTML's own collapsing.
+      // Kept against CommonMark, which collapses it: the corpus indents
+      // sub-items by hand. Callers need `white-space: pre-wrap` for it to
+      // survive HTML's own collapsing.
       continue
     }
 
@@ -872,11 +784,10 @@ function tokenizeInline(src: string, allowLinks: boolean): Array<Token> {
           const inner = src.slice(open + 1, label)
           const href = safeDescriptionHref(dest.url)
           if (ch === '!') {
-            // Images are not rendered: a description comes from an arbitrary
-            // repo, and loading its remote asset would leak the reader's IP and
-            // let it dictate page weight. The alt text (or the url) becomes a
-            // link to the source instead, parsed rather than taken verbatim —
-            // reading it raw published the backslash of an escape.
+            // Not rendered: loading an arbitrary repo's remote asset would
+            // leak the reader's IP and let it dictate page weight. The alt
+            // text becomes a link, parsed rather than taken verbatim — reading
+            // it raw published the backslash of an escape.
             const alt = inner.trim() ? parseInline(inner.trim(), false) : []
             if (href) {
               node({
@@ -892,9 +803,8 @@ function tokenizeInline(src: string, allowLinks: boolean): Array<Token> {
           } else if (href) {
             node({ kind: 'link', href, children: parseInline(inner, false) })
           } else {
-            // The destination is unusable, so the label is all there is, and no
-            // href is left behind. Appended one at a time: a long label spread as
-            // arguments overruns the limit.
+            // Appended one at a time: a long label spread as arguments
+            // overruns the argument limit.
             flush()
             for (const inner_token of tokenizeInline(inner, false)) {
               tokens.push(inner_token)
@@ -920,14 +830,11 @@ function tokenizeInline(src: string, allowLinks: boolean): Array<Token> {
       }
     }
 
-    // A `www.` host with no scheme in front of it. 8 descriptions in the corpus
-    // write their link this way, and before VEN-1004 every one of them rendered
-    // as unclickable text.
+    // 8 descriptions in the corpus write their link as a bare `www.` host.
     if (allowLinks && (ch === 'w' || ch === 'W') && startsHost(src[i - 1])) {
       const url = wwwAutolinkAt(src, i)
-      // http, not https: a host that serves only plaintext fails outright under
-      // https, while an https-only host redirects. GFM's own www autolink makes
-      // the same choice.
+      // http, not https: a plaintext-only host fails outright under https,
+      // while an https-only host redirects. GFM makes the same choice.
       const href = url ? safeDescriptionHref(`http://${url}`) : undefined
       if (href && url) {
         node({ kind: 'link', href, children: [{ kind: 'text', text: url }] })
@@ -936,11 +843,9 @@ function tokenizeInline(src: string, allowLinks: boolean): Array<Token> {
       }
     }
 
-    // A bare mail address, matched where it starts rather than at its `@`: by the
-    // time the `@` is reached a `_` or `*` in the local part has already flushed
-    // the buffer and been tokenized as a delimiter, so reading the local part
-    // back off `text` published `box_office@venue.se` as a link to
-    // `office@venue.se`.
+    // Matched where it starts, not at its `@`: by then a `_` in the local part
+    // has already been tokenized as a delimiter, which published
+    // `box_office@venue.se` as a link to `office@venue.se`.
     const address = mailAt?.get(i)
     if (address) {
       node({
@@ -1007,12 +912,9 @@ function isWordChar(ch: string | undefined): boolean {
 }
 
 // Trailing sentence punctuation belongs to the sentence, not the url. A closing
-// paren is kept when the url opened one, so a Wikipedia-style `A_(b)` link
-// survives. `*` and `_` are in the set for the reason GFM puts them there: in
-// `**Tickets: https://example.com/x**` the markers are the author's emphasis, and
-// swallowing them breaks the href and strands the `**` with no closer. `>` is
-// here because a url is only ever *followed* by one in this corpus, never ended
-// by one.
+// paren is kept when the url opened one, so `A_(b)` survives. `*` and `_` are
+// here because in `**Tickets: https://example.com/x**` they are the author's
+// emphasis, and swallowing them breaks the href and strands the `**`.
 const AUTOLINK_TAIL = '.,;:!?\'"*_~>'
 
 function trimAutolinkTail(url: string): string {
@@ -1043,39 +945,29 @@ function trimAutolinkTail(url: string): string {
 // Scheme-less links
 // ---------------------------------------------------------------------------
 
-// Flat character classes on purpose, like AUTOLINK_RE: a sticky match that
-// cannot backtrack, with the host grammar checked afterwards in plain code. A
-// nested-quantifier host pattern is the standard way to turn a long run of
-// letters in an untrusted description into seconds of CPU. Bounded, and only the
-// host: `[^\s<]+` here — which the scheme autolink can afford because it
-// *succeeds* and advances — turned `'(www.a'.repeat(n)` into a full re-read from
-// every `w`, 14s at 120 KB on a public page's SSR path.
+// Flat classes and bounded on purpose: a sticky match that cannot backtrack,
+// with the host grammar checked afterwards in code. An unbounded `[^\s<]+`
+// here turned `'(www.a'.repeat(n)` into 14s at 120 KB on an SSR path.
 const WWW_HOST_RE = /www\.[A-Za-z0-9.-]{1,253}/iy
 const HOST_CHAR_RE = /[A-Za-z0-9.-]/
-// Reached only once a host is real, so its own scan is paid once.
 const URL_PATH_RE = /[^\s<]*/y
 const HOST_LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/
-// Flat classes again, and bounded on both sides: an unbounded `+` either side of
-// the `@` would let a long run of letters be rescanned from every position.
+// Bounded on both sides: an unbounded `+` either side of the `@` lets a long
+// run of letters be rescanned from every position.
 const MAIL_CANDIDATE_RE = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}/g
-// What the standard allows in a local part, and the bound the pattern above
-// shares.
 const MAIL_LOCAL_MAX = 64
-// Letters and digits in any script. The corpus is Swedish prose, so an
-// ASCII-only boundary test would read the character before a host as punctuation
-// half the time.
+// Any script: the corpus is Swedish, where an ASCII-only boundary test reads
+// the character before a host as punctuation half the time.
 const LETTER_OR_DIGIT_RE = /[\p{L}\p{N}]/u
 
-// Whether a host may start at this position: not mid-word, and not after one of
-// the characters that make it a *piece* of a longer name ('shop.www.a.se' is one
-// host, and linking its tail would point somewhere else).
+// Not mid-word, and not after a character that makes this a piece of a longer
+// name: `shop.www.a.se` is one host, and linking its tail points elsewhere.
 function startsHost(prev: string | undefined): boolean {
   if (prev === undefined) return true
   return !LETTER_OR_DIGIT_RE.test(prev) && !'.-_@'.includes(prev)
 }
 
-// Every label of a host, checked against the DNS shape. Called on at most one
-// candidate per position, over a string already bounded by the scan above.
+// Every label of a host, checked against the DNS shape.
 function isHostName(host: string, minLabels: number): boolean {
   const labels = host.split('.')
   if (labels.length < minLabels) return false
@@ -1088,17 +980,15 @@ function isHostName(host: string, minLabels: number): boolean {
   return tld.length >= 2 && !/[0-9]/.test(tld)
 }
 
-// The scheme-less url starting here, or undefined when this is not one. Three
-// labels minimum (`www.`, a name, a tld): a bare `www.se` is a tld nobody typed
-// as a link.
+// Three labels minimum (`www.`, a name, a tld): a bare `www.se` is a tld
+// nobody typed as a link.
 function wwwAutolinkAt(src: string, from: number): string | undefined {
   WWW_HOST_RE.lastIndex = from
   const match = WWW_HOST_RE.exec(src)
   if (!match) return undefined
-  // The length bound can stop mid-run, and a prefix of a host is a different
-  // host: `www.x.` + `ab.`×90 + `evil.com` would otherwise link the first 257
-  // characters and leave the real destination as prose. Tested on the raw match,
-  // before the trailing dot of a sentence is trimmed off it.
+  // A prefix of a host is a different host: `www.x.` + `ab.`×90 + `evil.com`
+  // would otherwise link the first 257 characters. Tested on the raw match,
+  // before a sentence's trailing dot is trimmed.
   const matchEnd = match.index + match[0].length
   if (matchEnd < src.length && HOST_CHAR_RE.test(src[matchEnd]))
     return undefined
@@ -1106,13 +996,11 @@ function wwwAutolinkAt(src: string, from: number): string | undefined {
   const host = match[0].replace(/[.-]+$/, '')
   if (!isHostName(host, 3)) return undefined
   const next = src[from + host.length]
-  // Userinfo is legal in a url and absent from every link anyone writes in prose
-  // — and 'www.real.se@evil.example' reads as the first host while navigating to
-  // the second.
+  // Userinfo is legal in a url but absent from prose links, and
+  // `www.real.se@evil.example` reads as the first host, navigates to the second.
   if (next === '@') return undefined
-  // A `:` is a port only when a number follows. Otherwise it is the colon of a
-  // sentence ("Mer info: www.venue.se: biljetter"), and bailing on it threw the
-  // whole link away.
+  // A `:` is a port only when a number follows; otherwise it is a sentence's
+  // colon ("Mer info: www.venue.se: biljetter") and bailing lost the link.
   if (next === ':') {
     return /[0-9]/.test(src[from + host.length + 1] ?? '') ? undefined : host
   }
@@ -1122,25 +1010,23 @@ function wwwAutolinkAt(src: string, from: number): string | undefined {
   return trimAutolinkTail(host + (path ? path[0] : ''))
 }
 
-// Every mail address in the string, keyed by the index it starts at. One global
-// pass of a flat pattern, then the parts are checked in plain code — the same
-// division of labour the www scan uses.
+// Keyed by start index: one global pass of a flat pattern, then the parts are
+// checked in plain code.
 function mailAddresses(src: string): Map<number, string> | null {
   if (!src.includes('@')) return null
   const found = new Map<number, string>()
   MAIL_CANDIDATE_RE.lastIndex = 0
   let match: RegExpExecArray | null
   while ((match = MAIL_CANDIDATE_RE.exec(src)) !== null) {
-    // The boundary is judged where the match begins, before the separators below
-    // are trimmed: a match that begins mid-word does so because the local part
-    // ran past its bound, which is not an address anyone receives mail at.
+    // Judged before the separators below are trimmed: a match beginning
+    // mid-word does so because the local part ran past its bound.
     const prev = match.index > 0 ? src[match.index - 1] : undefined
     if (!startsHost(prev)) continue
     // A path separator in front of it means this `@` is inside a url, where
     // `shop.x.se/u@v.se` is one destination and not an address.
     if (prev !== undefined && '/?#'.includes(prev)) continue
-    // The domain bound can stop mid-host, and a prefix of a domain is a different
-    // one — the same reason wwwAutolinkAt refuses a cut run.
+    // The domain bound can stop mid-host, and a prefix of a domain is a
+    // different one.
     const matchEnd = match.index + match[0].length
     if (matchEnd < src.length && HOST_CHAR_RE.test(src[matchEnd])) continue
     const at = match.index + match[0].indexOf('@')
@@ -1164,8 +1050,6 @@ function mailAddresses(src: string): Map<number, string> | null {
   return found.size ? found : null
 }
 
-// Every `[` in the string paired with the `]` that closes it, in one pass.
-// Unmatched brackets are simply absent from the map.
 function matchBrackets(src: string): Map<number, number> {
   const pairs = new Map<number, number>()
   const open: Array<number> = []
@@ -1184,13 +1068,9 @@ function matchBrackets(src: string): Map<number, number> {
 }
 
 // Hand-rolled rather than a regex: the destination grammar nests parens and
-// carries an optional title, and a regex for that backtracks badly on the
-// hostile input this parser has to stay linear on.
-//
-// Every scan below is bounded by this rather than by the end of the string, which
-// is what keeps the *scanner* linear and not just this function: a `(` that never
-// closes — `'[a]('.repeat(n)` — otherwise reads to the end of input, fails, and
-// gets re-read from the next `[`, 10s at 80 KB on a public page's SSR.
+// carries an optional title, which backtracks badly on hostile input. Every
+// scan below is bounded by the window rather than the end of the string, or an
+// unclosed `(` is re-read from the next `[` — 10s at 80 KB on an SSR path.
 const DESTINATION_MAX = 2048
 
 function readDestination(

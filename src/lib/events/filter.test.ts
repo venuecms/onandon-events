@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_RADIUS_KM,
-  NEAR_ME_LABEL,
   carriesFilterParams,
   cityFilterLabel,
   cityFilterRoute,
@@ -408,18 +407,20 @@ describe('locationCoords', () => {
 
 describe('cityFilterLabel', () => {
   it('names a picked city, even with its coordinates set', () => {
-    expect(cityFilterLabel({ city: 'Stockholm', lat: 59.3, lng: 18.1 })).toBe(
-      'Stockholm',
-    )
+    expect(
+      cityFilterLabel({ city: 'Stockholm', lat: 59.3, lng: 18.1 }),
+    ).toEqual({ kind: 'city', city: 'Stockholm' })
   })
 
   it('reads coordinates with no city as Near Me', () => {
-    expect(cityFilterLabel({ lat: 59.3, lng: 18.1 })).toBe(NEAR_ME_LABEL)
+    expect(cityFilterLabel({ lat: 59.3, lng: 18.1 })).toEqual({
+      kind: 'nearMe',
+    })
   })
 
   it('says Anywhere with no location, or only half of one', () => {
-    expect(cityFilterLabel({})).toBe('Anywhere')
-    expect(cityFilterLabel({ lat: 59.3 })).toBe('Anywhere')
+    expect(cityFilterLabel({})).toEqual({ kind: 'anywhere' })
+    expect(cityFilterLabel({ lat: 59.3 })).toEqual({ kind: 'anywhere' })
   })
 })
 

@@ -48,6 +48,25 @@ export function localeCookie(
 }
 
 /**
+ * A cookie value, percent-decoding it where that is possible.
+ *
+ * `decodeURIComponent` throws `URIError` on a malformed escape — a bare `%`,
+ * or a lone surrogate — and the cookie is the one input here a viewer can
+ * edit by hand. Thrown from the request path it would take the whole document
+ * down rather than falling through to Accept-Language, which is the thing the
+ * caller's own comment promises. The raw value is returned instead and then
+ * fails `isLocale`, which is the same "no pick" outcome as any other tampered
+ * value.
+ */
+function decodeCookieValue(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
+/**
  * The locale named by a `Cookie` header or a `document.cookie` string, or null
  * when it holds no usable pick.
  *
@@ -63,7 +82,7 @@ export function localeFromCookies(
     const eq = pair.indexOf('=')
     if (eq === -1) continue
     if (pair.slice(0, eq).trim() !== LOCALE_COOKIE) continue
-    const value = decodeURIComponent(pair.slice(eq + 1).trim())
+    const value = decodeCookieValue(pair.slice(eq + 1).trim())
     // A tampered or stale value (a locale we have since dropped) is treated as
     // no pick at all, so it falls through to the header instead of pinning the
     // viewer to a catalog that no longer exists.

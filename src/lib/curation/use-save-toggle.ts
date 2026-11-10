@@ -4,6 +4,7 @@ import { track } from '#/lib/analytics/client'
 import { submitSave } from './functions'
 import { hopefulWrite } from './optimistic'
 import { invalidateCuratedFeeds } from './queries'
+import { useTranslate } from '#/lib/i18n/context'
 
 // The save-this-event state machine, behind the event page's CurationButtons.
 // Controlled: the hook owns only the in-flight bits and reports each confirmed
@@ -24,6 +25,7 @@ export function useSaveToggle(
   saved: boolean,
   onSaved: (next: boolean) => void,
 ) {
+  const t = useTranslate()
   const queryClient = useQueryClient()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -57,12 +59,12 @@ export function useSaveToggle(
         // not throw, but nothing above should depend on that to have run.
         track('event save toggled', { did, rkey, saved: result.value })
       } else {
-        setError('Could not update your saved events. Try again.')
+        setError(t('curation.saveError'))
       }
     } catch {
       // A throwing confirm commit: the write landed but the paint-back
       // didn't. The next read repairs the flag; the line reports the limbo.
-      setError('Could not update your saved events. Try again.')
+      setError(t('curation.saveError'))
     } finally {
       setPending(false)
     }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslate } from '#/lib/i18n/context'
 
 // One geolocation flow for every "near me" button (the feed's filter bar,
 // the welcome screen's region step), so the capability check, the error
@@ -20,6 +21,7 @@ export function useLocateMe(
   // region choice supersedes the "near me" flow.
   cancelLocate: () => void
 } {
+  const t = useTranslate()
   const [locating, setLocating] = useState(false)
   const [geoError, setGeoError] = useState<string | null>(null)
 
@@ -42,7 +44,7 @@ export function useLocateMe(
 
   function locateMe() {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      setGeoError('Location is not available in this browser.')
+      setGeoError(t('location.unavailable'))
       return
     }
     const request = ++requestRef.current
@@ -58,7 +60,7 @@ export function useLocateMe(
       () => {
         if (!live()) return
         setLocating(false)
-        setGeoError('Could not get your location — check browser permissions.')
+        setGeoError(t('location.denied'))
       },
       { maximumAge: 60_000, timeout: 10_000 },
     )

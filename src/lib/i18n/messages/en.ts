@@ -486,4 +486,14 @@ export const en = {
   'event.endTime': 'end time:',
   'rsvp.saveError': 'Could not save your RSVP. Try again.',
   'rsvp.loadError': 'Could not load your RSVP.',
+  // ------------------------------------------------- review follow-ups
+  'filters.nearMe': 'Near Me',
+  'filters.anywhere': 'Anywhere',
+  'rsvp.rsvp': 'RSVP',
+  'rsvp.going': 'Going',
+  'rsvp.interested': 'Interested',
+  'rsvp.notGoing': 'Can’t go',
+  'curation.saveError': 'Could not update your saved events. Try again.',
+  'location.unavailable': 'Location is not available in this browser.',
+  'location.denied': 'Could not get your location — check browser permissions.',
 } as const

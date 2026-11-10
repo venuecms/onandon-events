@@ -40,7 +40,16 @@ export function translate<TKey extends MessageKey>(
   // meaningful rather than dead: the catalog types guarantee the key is there,
   // but this is the belt for a catalog that ever stops being hand-written TS.
   const catalog: Partial<Record<MessageKey, Message>> = CATALOGS[locale]
-  const message = catalog[key] ?? en[key]
+  const english: Partial<Record<MessageKey, Message>> = en
+  const message = catalog[key] ?? english[key]
+  // A key in *neither* catalog. Unreachable through the types, but reachable
+  // through a key that was only ever a string at runtime — a stale cached
+  // payload carrying a `titleKey` this build has since renamed, say. Returning
+  // the key beats what the previous version did, which was hand `undefined` to
+  // `formatMessage` and throw `reading 'other'` out of a render: a key visible
+  // on the page is a bug report, where a blank page or a crashed boundary
+  // sends the next person looking in the wrong place entirely.
+  if (message === undefined) return key
   // `args` is a tuple whose shape depends on `TKey`, which no signature can also
   // express as a value the body reads generically. Narrowed to exactly what
   // `formatMessage` accepts rather than widened to `any`: every params object

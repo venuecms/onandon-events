@@ -20,16 +20,22 @@ import {
 } from '#/lib/viewer/queries'
 import { withRsvp } from '#/lib/viewer/state'
 import { useTranslate } from '#/lib/i18n/context'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 
+// The three statuses, carrying the *key* for each label rather than the words
+// (VEN-1096). Module-level, so it is built before any viewer exists and could
+// not hold a translated string — the component translates each row as it
+// renders it, and `rsvp.label` takes the already-translated word so the pill's
+// accessible name matches what is on screen.
 const OPTIONS: Array<{
   status: RsvpStatus
-  label: string
+  labelKey: PlainMessageKey
   Icon: typeof Check
 }> = [
-  { status: 'going', label: 'Going', Icon: Check },
-  { status: 'interested', label: 'Interested', Icon: Star },
-  { status: 'notgoing', label: "Can't go", Icon: X },
+  { status: 'going', labelKey: 'rsvp.going', Icon: Check },
+  { status: 'interested', labelKey: 'rsvp.interested', Icon: Star },
+  { status: 'notgoing', labelKey: 'rsvp.notGoing', Icon: X },
 ]
 
 // One dropdown pill carrying the viewer's status, per the Event Page frame
@@ -164,13 +170,15 @@ export function RsvpMenu({
               disabled={inert}
               aria-disabled={disabled}
               aria-label={
-                active ? t('rsvp.label', { status: active.label }) : 'RSVP'
+                active
+                  ? t('rsvp.label', { status: t(active.labelKey) })
+                  : t('rsvp.rsvp')
               }
             >
               {ActiveIcon ? (
                 <ActiveIcon className="size-4" aria-hidden />
               ) : null}
-              {active?.label ?? 'RSVP'}
+              {active ? t(active.labelKey) : t('rsvp.rsvp')}
               <ChevronDown className="size-4 opacity-50" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
@@ -183,10 +191,10 @@ export function RsvpMenu({
                 if (next && next.status !== status) void select(next.status)
               }}
             >
-              {OPTIONS.map(({ status: s, label, Icon }) => (
+              {OPTIONS.map(({ status: s, labelKey, Icon }) => (
                 <DropdownMenuRadioItem key={s} value={s}>
                   <Icon className="size-4" aria-hidden />
-                  {label}
+                  {t(labelKey)}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

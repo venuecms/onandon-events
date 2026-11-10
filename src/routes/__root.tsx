@@ -243,28 +243,36 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        <LocaleProvider locale={locale}>{children}</LocaleProvider>
-        {/* Renders nothing; starts cookieless PostHog after hydration
-            (VEN-1003). In the shell rather than in RootLayout so it is
-            mounted once per document and never remounted by a navigation. */}
-        <Analytics />
-        {/* Renders nothing until someone turns it on from the account menu
-            (VEN-1067). In the shell for the same reason Analytics is: it
-            holds a canvas of the page, and a navigation remounting it would
-            take the page apart again. */}
-        <SmashMode />
-        <TanStackDevtools
-          config={{
-            position: 'bottom-right',
-          }}
-          plugins={[
-            {
-              name: 'Tanstack Router',
-              render: <TanStackRouterDevtoolsPanel />,
-            },
-            TanStackQueryDevtools,
-          ]}
-        />
+        {/* The provider wraps everything that renders copy, which since
+            VEN-1096 includes SmashMode's overlay — its "Stop smashing"
+            button sat outside and rendered in English beside a translated
+            menu row. Analytics and the devtools draw no copy of their own,
+            but there is no reason to leave them out and a real cost to
+            anything that lands here later being outside it by default. */}
+        <LocaleProvider locale={locale}>
+          {children}
+          {/* Renders nothing; starts cookieless PostHog after hydration
+              (VEN-1003). In the shell rather than in RootLayout so it is
+              mounted once per document and never remounted by a navigation. */}
+          <Analytics />
+          {/* Renders nothing until someone turns it on from the account menu
+              (VEN-1067). In the shell for the same reason Analytics is: it
+              holds a canvas of the page, and a navigation remounting it would
+              take the page apart again. */}
+          <SmashMode />
+          <TanStackDevtools
+            config={{
+              position: 'bottom-right',
+            }}
+            plugins={[
+              {
+                name: 'Tanstack Router',
+                render: <TanStackRouterDevtoolsPanel />,
+              },
+              TanStackQueryDevtools,
+            ]}
+          />
+        </LocaleProvider>
         <Scripts />
       </body>
     </html>

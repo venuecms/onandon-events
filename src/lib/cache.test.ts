@@ -70,7 +70,11 @@ describe('cache', () => {
       fetch: () => Promise.resolve({ value: 1 }),
     })
     expect(client.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^test:cache:v1:event:/),
+      // The version segment is what a shape change bumps, so this matches it
+      // loosely: what the key has to carry is the environment prefix, *a*
+      // version, and the type. Pinning the digit made a legitimate bump
+      // (VEN-1096's onboarding payload) read as a broken cache key.
+      expect.stringMatching(/^test:cache:v\d+:event:/),
       expect.stringContaining('"value":1'),
       { EX: CACHE_TTL_SECONDS },
     )

@@ -475,4 +475,16 @@ export const es = {
   'event.endTime': 'hora de fin:',
   'rsvp.saveError': 'No se pudo guardar tu confirmación. Inténtalo de nuevo.',
   'rsvp.loadError': 'No se pudo cargar tu confirmación.',
+  // ------------------------------------------------- review follow-ups
+  'filters.nearMe': 'Cerca de mí',
+  'filters.anywhere': 'En cualquier lugar',
+  'rsvp.rsvp': 'Confirmación',
+  'rsvp.going': 'Voy',
+  'rsvp.interested': 'Me interesa',
+  'rsvp.notGoing': 'No puedo',
+  'curation.saveError':
+    'No se pudieron actualizar tus eventos guardados. Inténtalo de nuevo.',
+  'location.unavailable': 'La ubicación no está disponible en este navegador.',
+  'location.denied':
+    'No se pudo obtener tu ubicación: revisa los permisos del navegador.',
 } satisfies LocaleCatalog

@@ -27,7 +27,6 @@ import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { CITY_PICKER_LIMIT, cityOptionsForQuery } from '#/lib/events/cities'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import {
-  NEAR_ME_LABEL,
   cityFilterLabel,
   cityFilterRoute,
   cityKey,
@@ -304,8 +303,17 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
 
   if (HIDDEN_ON.includes(pathname)) return null
 
-  const label = cityFilterLabel(effective)
-  const nearMe = label === NEAR_ME_LABEL
+  // The case, then the words for it (VEN-1096). `nearMe` is read off `kind`
+  // rather than off the rendered string, which is what keeps the tick and the
+  // icon right in every language.
+  const shown = cityFilterLabel(effective)
+  const nearMe = shown.kind === 'nearMe'
+  const label =
+    shown.kind === 'city'
+      ? shown.city
+      : shown.kind === 'nearMe'
+        ? t('filters.nearMe')
+        : t('filters.anywhere')
   const Icon = locating ? LoaderCircleIcon : GlobeIcon
 
   return (
@@ -354,7 +362,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 // the only place that says so and offers the retry.
                 <CommandItem value={NEAR_ME_VALUE} onSelect={askForLocation}>
                   <LocateFixedIcon aria-hidden />
-                  <span className="flex-1 truncate">{NEAR_ME_LABEL}</span>
+                  <span className="flex-1 truncate">{t('filters.nearMe')}</span>
                   <CheckIcon
                     className={cn(nearMe ? 'opacity-100' : 'opacity-0')}
                     aria-hidden

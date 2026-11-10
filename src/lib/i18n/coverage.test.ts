@@ -22,7 +22,7 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { en } from './messages'
 import { eachNode, parse, sourceFiles, SRC } from '#/test/source-scan'
-import { relative } from 'node:path'
+import { join, relative } from 'node:path'
 import type { MessageKey } from './messages'
 
 const KEYS = Object.keys(en) as MessageKey[]
@@ -109,6 +109,53 @@ const NOT_COPY = new Set([
   'Esc',
 ])
 
+/**
+ * Whether a string reads as CSS class text rather than prose.
+ *
+ * Every token lowercase-and-punctuation, with no sentence punctuation
+ * anywhere: `flex items-center gap-1.5` passes, `show more` does too (which is
+ * why this is only consulted outside JSX, where copy that short does not
+ * live), and `Could not save your RSVP. Try again.` does not — it has capitals
+ * and a full stop. Deliberately not a list of Tailwind prefixes, which would
+ * need updating whenever a utility is added.
+ */
+function isClassLike(text: string): boolean {
+  const trimmed = text.trim()
+  if (trimmed === '') return false
+  // Sentence punctuation means the mark *ends a word* — followed by a space or
+  // at the end of the string. Matching a bare `.` anywhere would read
+  // `gap-1.5`, `py-0.5` and `text-[0.9em]` as prose, which is how four of this
+  // codebase's class constants first registered.
+  if (/[.?!…,;](\s|$)/.test(trimmed)) return false
+  return trimmed.split(/\s+/).every((token) => CLASS_TOKEN.test(token))
+}
+
+// A single class token: lowercase, digits, and the punctuation Tailwind's
+// arbitrary-value and variant syntax uses. `=` is in there for
+// `data-[status=active]:…` and `[&_svg:not([class*='size-'])]:…`, which are
+// the two shapes in this codebase that a charset without it misread as prose.
+// No uppercase, which is most of what separates a class list from a sentence.
+const CLASS_TOKEN = /^[a-z0-9:_\-/[\]().%#*&>!'"=+~,$]+$/
+
+/** The JSX attribute a node sits inside, if any. */
+function enclosingAttribute(node: ts.Node): ts.JsxAttribute | undefined {
+  const parentOf = (n: ts.Node): ts.Node | undefined => n.parent
+  let current = parentOf(node)
+  while (current) {
+    if (ts.isJsxAttribute(current)) return current
+    // Stop at the element: past it we are in the surrounding component, and a
+    // literal there is not in an attribute at all.
+    if (
+      ts.isJsxOpeningElement(current) ||
+      ts.isJsxSelfClosingElement(current)
+    ) {
+      return undefined
+    }
+    current = parentOf(current)
+  }
+  return undefined
+}
+
 /** Whether a string is copy a viewer reads and therefore has to be translated. */
 function isCopy(text: string): boolean {
   const trimmed = text.trim()
@@ -122,13 +169,46 @@ function isCopy(text: string): boolean {
 }
 
 /**
- * The JSX text nodes and spoken attributes under `path` that hold copy.
+ * Whether a string literal *outside* JSX is copy.
  *
- * JSX text only — an arbitrary string literal in a component is as likely to
- * be a class name, a query key, an analytics event or a URL, and the usage
- * guard below is what covers the copy that reaches the page through a
- * variable. What this catches is the direct case, which is every one of the
- * 155 keys the first pass left behind.
+ * Stricter than `isCopy` in one way: it wants at least two words. In JSX text
+ * or a spoken attribute a single word is certainly rendered, so "Lineup" and
+ * "Map" count there — but an arbitrary literal in a module is far more often
+ * an identifier that happens to be a word (`'Escape'`, `'ArrowDown'`,
+ * `'nearMe'`, `'image/svg+xml'`, a route path), and flagging those made the
+ * first version of this check unusable.
+ *
+ * The cost is the honest limit of this guard: a one-word label stored in a
+ * variable — an `{ label: 'Going' }` in an options array — is not caught. The
+ * usage guard is the backstop there, since such a label almost always sits
+ * beside others that are phrases.
+ */
+function isCopyPhrase(text: string): boolean {
+  const trimmed = text.trim()
+  if (!/\s/.test(trimmed)) return false
+  // A URL or path with a space in it is still not copy.
+  if (trimmed.startsWith('/') || trimmed.includes('://')) return false
+  return isCopy(trimmed)
+}
+
+/**
+ * The copy under `path`: JSX text, spoken attributes, and any other string
+ * literal that reads like a sentence.
+ *
+ * The third case is the one review had to add. An earlier revision read JSX
+ * text and attributes only, and claimed in this comment that the usage guard
+ * below covered "copy that reaches the page through a variable" — it does not.
+ * An unused key is evidence of hardcoded copy, but copy that never had a key
+ * leaves no trace there at all, so four surfaces passed green with English in
+ * them: `cityFilterLabel`'s "Near Me"/"Anywhere", RsvpMenu's three status
+ * labels, and the two failure messages in useSaveToggle and useLocateMe.
+ *
+ * So every string literal counts now, with the non-copy ones named in
+ * NOT_COPY. The false-positive risk is real — a component's literals are also
+ * class names, query keys, analytics events and URLs — but `isCopy` wants
+ * three consecutive letters *and* survives the exemption list, and in practice
+ * the ones that reach it are analytics event names, which read like prose
+ * because they are written as prose.
  */
 function copyIn(path: string): Offender[] {
   const source = parse(path)
@@ -138,22 +218,68 @@ function copyIn(path: string): Offender[] {
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source))
     return `${where}:${line + 1}`
   }
+  const add = (node: ts.Node, text: string) => {
+    out.push({ where: at(node), text: text.trim() })
+  }
 
   eachNode(source, (node) => {
     if (ts.isJsxText(node)) {
-      if (isCopy(node.text)) out.push({ where: at(node), text: node.text.trim() })
+      if (isCopy(node.text)) add(node, node.text)
       return
     }
-    if (!ts.isJsxAttribute(node)) return
-    if (!SPOKEN_ATTRIBUTES.has(node.name.getText())) return
-    const value = node.initializer
-    if (!value) return
-    // `aria-label="Lineup"` — a bare literal. A `{…}` expression is left to
-    // the usage guard: it may well be a `t(…)` call already, and following it
-    // is the resolution problem #/test/source-scan declines to solve.
-    if (ts.isStringLiteral(value) && isCopy(value.text)) {
-      out.push({ where: at(node), text: value.text })
+    if (ts.isJsxAttribute(node)) {
+      if (!SPOKEN_ATTRIBUTES.has(node.name.getText())) return
+      const value = node.initializer
+      if (!value) return
+      // `aria-label="Lineup"` — a bare literal. A `{…}` expression is left
+      // alone: it may well be a `t(…)` call already, and following it is the
+      // resolution problem #/test/source-scan declines to solve.
+      if (ts.isStringLiteral(value) && isCopy(value.text)) add(node, value.text)
+      return
     }
+    // Any other literal — a `const label = 'Near Me'`, a label inside an
+    // options array, an error message handed to setState. Several contexts are
+    // skipped first, because a literal in them is structurally not copy:
+    if (
+      !ts.isStringLiteral(node) &&
+      !ts.isNoSubstitutionTemplateLiteral(node)
+    ) {
+      return
+    }
+    const { parent } = node
+    // A module path, which can reach three letters without being prose.
+    if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) return
+    // A property *name*, which is an identifier that happens to be quoted.
+    if (ts.isPropertyAssignment(parent) && parent.name === node) return
+    // Anything inside a JSX attribute this file does not consider spoken —
+    // `className`, `role`, `rel`, `type`, `loading`. The spoken ones were
+    // handled above, so reaching here means it was one of the others.
+    if (enclosingAttribute(node) !== undefined) return
+    // Class text that is not in an attribute: the module-level `cn(...)`
+    // constants this codebase keeps at the top of its components.
+    if (isClassLike(node.text)) return
+    if (isCopyPhrase(node.text)) add(node, node.text)
+  })
+  return out
+}
+
+/**
+ * What `<LocaleProvider>` renders inside it, as the source names it: every
+ * element's tag name, plus the text of every `{…}` child so `{children}` — the
+ * page itself, and the bulk of the app's copy — can be asserted too.
+ */
+function insideLocaleProvider(path: string): Set<string> {
+  const out = new Set<string>()
+  eachNode(parse(path), (node) => {
+    if (!ts.isJsxElement(node)) return
+    if (node.openingElement.tagName.getText() !== 'LocaleProvider') return
+    eachNode(node, (child) => {
+      if (ts.isJsxOpeningElement(child) || ts.isJsxSelfClosingElement(child)) {
+        out.add(child.tagName.getText())
+      } else if (ts.isJsxExpression(child) && child.expression) {
+        out.add(child.expression.getText())
+      }
+    })
   })
   return out
 }
@@ -161,6 +287,24 @@ function copyIn(path: string): Offender[] {
 // ---------------------------------------------------------------------------
 
 describe('i18n coverage', () => {
+  // The shell's own invariant, and the one thing neither guard below can see:
+  // a component rendered *outside* LocaleProvider reads the default locale and
+  // renders English, silently and only for itself. SmashMode did exactly that
+  // — its overlay's "Stop smashing" button sat beside a translated menu row
+  // and stayed English in every language.
+  //
+  // Asserted by name rather than by rendering the shell, which would want a
+  // router, a query client and a document. What matters is the nesting, and
+  // that is a property of the source.
+  it('renders every copy-bearing shell child inside the provider', () => {
+    const inside = insideLocaleProvider(join(SRC, 'routes', '__root.tsx'))
+    // `children` is the matched route — every page's copy. SmashMode is the
+    // overlay that was outside and rendered English.
+    for (const child of ['children', 'SmashMode']) {
+      expect([...inside]).toContain(child)
+    }
+  })
+
   // The guard for the half parity.test.ts cannot see. A key nothing asks for
   // is a key five languages carry the cost of and no viewer ever reads — and,
   // far worse, it is the fingerprint of exactly this bug: the copy is still on
@@ -216,6 +360,55 @@ describe('i18n coverage', () => {
       expect(isCopy('(')).toBe(false)
       expect(isCopy('Bluesky')).toBe(false)
       expect(isCopy('Google Calendar')).toBe(false)
+    })
+  })
+
+  // The two predicates the literal sweep rests on. Both exist to keep that
+  // sweep usable, and a version of either that answered "not copy" too readily
+  // would make it vacuous — which is exactly how the four surfaces review
+  // found got through the first revision of this file.
+  describe('isClassLike', () => {
+    it('reads this codebase’s real class constants as classes', () => {
+      expect(isClassLike('flex flex-col gap-1.5 p-4')).toBe(true)
+      expect(
+        isClassLike('rounded-none bg-secondary px-1 py-0.5 text-[0.9em]'),
+      ).toBe(true)
+      expect(
+        isClassLike(
+          'data-[status=active]:text-foreground hover:text-foreground',
+        ),
+      ).toBe(true)
+      expect(isClassLike("[&_svg:not([class*='size-'])]:size-4 shrink-0")).toBe(
+        true,
+      )
+    })
+
+    it('does not read a sentence as classes', () => {
+      expect(isClassLike('Could not save your RSVP. Try again.')).toBe(false)
+      expect(isClassLike('Near Me')).toBe(false)
+      // Lowercase and unpunctuated, so it is only *not* mistaken for classes
+      // because of the capital — which is why isClassLike is consulted
+      // outside JSX only, where copy this short does not live.
+      expect(isClassLike('Show more')).toBe(false)
+    })
+  })
+
+  describe('isCopyPhrase', () => {
+    it('catches copy stored in a variable', () => {
+      expect(isCopyPhrase('Near Me')).toBe(true)
+      expect(isCopyPhrase("Can't go")).toBe(true)
+      expect(isCopyPhrase('Location is not available in this browser.')).toBe(
+        true,
+      )
+    })
+
+    it('leaves identifiers, key names and paths alone', () => {
+      expect(isCopyPhrase('Escape')).toBe(false)
+      expect(isCopyPhrase('ArrowDown')).toBe(false)
+      expect(isCopyPhrase('nearMe')).toBe(false)
+      expect(isCopyPhrase('image/svg+xml')).toBe(false)
+      expect(isCopyPhrase('/events/$did/$rkey')).toBe(false)
+      expect(isCopyPhrase('https://bsky.app/ and more')).toBe(false)
     })
   })
 })

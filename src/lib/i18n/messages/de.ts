@@ -438,4 +438,16 @@ export const de = {
   'rsvp.saveError':
     'Deine Zusage konnte nicht gespeichert werden. Versuche es erneut.',
   'rsvp.loadError': 'Deine Zusage konnte nicht geladen werden.',
+  // ------------------------------------------------- review follow-ups
+  'filters.nearMe': 'In meiner Nähe',
+  'filters.anywhere': 'Überall',
+  'rsvp.rsvp': 'Zusage',
+  'rsvp.going': 'Ich komme',
+  'rsvp.interested': 'Interessiert',
+  'rsvp.notGoing': 'Kann nicht',
+  'curation.saveError':
+    'Deine gespeicherten Veranstaltungen konnten nicht aktualisiert werden. Versuche es erneut.',
+  'location.unavailable': 'Standort ist in diesem Browser nicht verfügbar.',
+  'location.denied':
+    'Dein Standort konnte nicht ermittelt werden — prüfe die Browser-Berechtigungen.',
 } satisfies LocaleCatalog

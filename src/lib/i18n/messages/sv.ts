@@ -414,4 +414,16 @@ export const sv = {
   'event.endTime': 'sluttid:',
   'rsvp.saveError': 'Kunde inte spara din anmälan. Försök igen.',
   'rsvp.loadError': 'Kunde inte ladda din anmälan.',
+  // ------------------------------------------------- review follow-ups
+  'filters.nearMe': 'Nära mig',
+  'filters.anywhere': 'Överallt',
+  'rsvp.rsvp': 'Anmälan',
+  'rsvp.going': 'Jag kommer',
+  'rsvp.interested': 'Intresserad',
+  'rsvp.notGoing': 'Kan inte',
+  'curation.saveError':
+    'Kunde inte uppdatera dina sparade evenemang. Försök igen.',
+  'location.unavailable': 'Plats är inte tillgänglig i den här webbläsaren.',
+  'location.denied':
+    'Kunde inte hämta din plats — kontrollera webbläsarens behörigheter.',
 } satisfies LocaleCatalog

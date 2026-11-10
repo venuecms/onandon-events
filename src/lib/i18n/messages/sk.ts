@@ -501,4 +501,16 @@ export const sk = {
   'event.endTime': 'koniec:',
   'rsvp.saveError': 'Tvoju účasť sa nepodarilo uložiť. Skús to znova.',
   'rsvp.loadError': 'Tvoju účasť sa nepodarilo načítať.',
+  // ------------------------------------------------- review follow-ups
+  'filters.nearMe': 'V mojom okolí',
+  'filters.anywhere': 'Kdekoľvek',
+  'rsvp.rsvp': 'Účasť',
+  'rsvp.going': 'Idem',
+  'rsvp.interested': 'Zaujíma ma',
+  'rsvp.notGoing': 'Nemôžem',
+  'curation.saveError':
+    'Tvoje uložené podujatia sa nepodarilo aktualizovať. Skús to znova.',
+  'location.unavailable': 'Poloha nie je v tomto prehliadači dostupná.',
+  'location.denied':
+    'Tvoju polohu sa nepodarilo zistiť — skontroluj povolenia prehliadača.',
 } satisfies LocaleCatalog

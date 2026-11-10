@@ -5,42 +5,28 @@ import { clearServingSeams } from './store-seams'
 import { runMigrations } from '#/lib/db/migrations'
 import type { DbClient } from '#/lib/db/migrations'
 
-// The lifecycle every suite that drives src/lib/events/store.ts needs, now
-// that Postgres is the event store (VEN-980) and there is no in-memory
-// fallback behind it:
-//
-//  - a migrated PGlite behind the db seam;
-//  - emptied between tests, so one test's rows cannot reach the next;
-//  - the redis/memory seams cleared, so neither can a stale social log;
-//  - optionally a fixed serving horizon.
+// A migrated PGlite behind the db seam, emptied between tests, with the
+// redis/memory seams cleared and optionally a fixed serving horizon.
 //
 // One instance per WORKER, truncated per test. Booting WASM Postgres and
-// running the migrations costs ~400ms and tens of MB; nine suites hold ~300
-// tests between them, so per-test that is minutes of wall clock, and even
-// per-file it is nine live WASM heaps per worker — enough memory pressure to
-// push unrelated PGlite suites past the default 5s timeout. A TRUNCATE is
-// microseconds and isolates exactly as well: the seam hands back the same
-// client, and nothing in these suites inspects the schema.
+// migrating costs ~400ms and tens of MB, and even per-file that is nine live
+// WASM heaps per worker — enough memory pressure to push unrelated PGlite
+// suites past the default 5s timeout. A TRUNCATE isolates just as well.
 //
-// Never closed, deliberately. Vitest reuses a worker across files, so an
-// afterAll close would leave the next file in that worker holding a dead
-// instance; PGlite is in-process WASM with no sockets, so the process exit
-// is the teardown.
+// Never closed: vitest reuses a worker across files, so an afterAll close
+// would leave the next file holding a dead instance. PGlite is in-process WASM
+// with no sockets, so process exit is the teardown.
 //
-// The horizon matters more than it looks. Every store read imposes it (see
-// servingCutoffMs), derived from Date.now() — so a fixture dated relative to a
-// literal `NOW` reads as present or absent depending on when the suite runs,
-// and a suite green today starts failing in a month. Two ways to hold it
-// still, and which one is right says what the suite is about:
-//
-//  - `nowMs` pins Date, for a suite whose subject *is* retention (what ages
-//    out, what a trim keeps);
-//  - `maxAgeDays` widens the horizon past every fixture, for a suite that
-//    merely has to store an event and read it back.
+// Every store read imposes the horizon off Date.now(), so a fixture dated
+// against a literal `NOW` reads as present or absent depending on when the
+// suite runs. Two ways to hold it still, and the choice says what the suite is
+// about: `nowMs` pins Date, for a suite whose subject is retention;
+// `maxAgeDays` widens the horizon past every fixture, for one that merely
+// stores an event and reads it back.
 //
 // Call it at file or describe scope; the hooks register in that order, so a
-// suite's own beforeEach still runs after this one (which is what lets
-// freshStore() re-import the store module against an already-installed seam).
+// suite's own beforeEach runs after this one — which is what lets
+// freshStore() re-import the store module against an installed seam.
 
 let shared: DbClient | undefined
 

@@ -7,51 +7,40 @@ import { EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { CardEvent } from '#/lib/events/types'
 
-// The portrait ratio is the card, not the photo treatment: a cover fills the
-// box it is given rather than deciding how big it is. The imageless card used
-// to take a 230px floor instead, which made the grid uneven in two ways
-// (VEN-1010) — see event-card.test.tsx. Nothing about the box depends on the
-// record any more, so it is one string built once rather than a cn() call per
-// card per render.
+// The portrait ratio is the card, not the photo treatment: a cover fills the box it
+// is given rather than deciding how big it is. The imageless card used to take a
+// 230px floor instead, which made the grid uneven in two ways (VEN-1010). Nothing
+// about the box depends on the record any more, so it is one string built once.
 //
-// EVENT_CARD_SURFACE is square and ringless: in the Riso-Style frames the
-// cover bleeds into the corner of the card and the card has no outline of
-// its own — the paper around it is the separation.
+// EVENT_CARD_SURFACE is square and ringless: in the Riso-Style frames the cover
+// bleeds into the corner of the card and the paper around it is the separation.
 //
-// `isolate` is what makes the stretched link below work. The cover layers sit
-// at `-z-10` so the card's own text paints over them without needing a
-// z-index of its own — and a block that *did* take one would become a
-// stacking context painted above the link's `::after`, which is how the
-// bottom strip of every card stopped being clickable the first time this was
-// written. Without `isolate` the card is positioned but not a stacking
-// context, and those negative layers would fall through it to behind the
-// page.
+// `isolate` is what makes the stretched link below work. The cover layers sit at
+// `-z-10` so the card's own text paints over them without a z-index of its own — and
+// a block that *did* take one would become a stacking context painted above the
+// link's `::after`, which is how the bottom strip of every card stopped being
+// clickable the first time this was written. Without `isolate` the card is positioned
+// but not a stacking context, and those negative layers would fall through it to
+// behind the page.
 const CARD_BOX = cn(
   'group relative isolate flex flex-col transition',
   EVENT_CARD_SURFACE,
   EVENT_CARD_BOX,
 )
 
-// The cover, and the reveal. At rest it is the riso print: desaturated, then
-// let through the card's own light surface so it reads as a high-key grey
-// rather than a photograph — the inversion VEN-1030 turned on, where the old
-// theme darkened a cover so white text could sit on it and this one lightens
-// it so ink can. On hover the print lifts off and the photograph is
-// underneath at full colour, which is what the frames' flat greys cannot show
-// and what the issue asked for.
+// The cover, and the reveal. At rest it is the riso print: desaturated, then let
+// through the card's own light surface so it reads as a high-key grey rather than a
+// photograph — the inversion VEN-1030 turned on, where the old theme darkened a cover
+// so white text could sit on it and this one lightens it so ink can. On hover the
+// print lifts off and the photograph is underneath at full colour.
 //
-// Three ways in. Tailwind v4 compiles `group-hover` inside `@media (hover:
-// hover)` so a tapped card does not sit revealed until something else is
-// tapped, which leaves touch to `group-active`: colour for as long as the finger
-// is down, and it can leave again by itself.
+// Three ways in. Tailwind v4 compiles `group-hover` inside `@media (hover: hover)` so
+// a tapped card does not sit revealed until something else is tapped, which leaves
+// touch to `group-active`: colour for as long as the finger is down.
 //
-// For a keyboard the state is `has-focus-visible`.
-// Specifically not `focus-within`, which shipped first and was wrong:
-// focus-within also matches a *tapped* control — it was the FOLLOW pill at
-// the time, and the tag chips still do it — so it reintroduced the stuck card
-// on exactly the devices the media query rules out. `:focus-visible` is the
-// browser's own answer to "did they get here by keyboard", and neither a tap
-// nor a click matches it.
+// For a keyboard the state is `has-focus-visible`, specifically not `focus-within`,
+// which shipped first and was wrong: focus-within also matches a *tapped* control, so
+// it reintroduced the stuck card on exactly the devices the media query rules out.
 const COVER_PHOTO = cn(
   'absolute inset-0 -z-10 size-full object-cover transition duration-75',
   'grayscale contrast-125 opacity-55',
@@ -60,72 +49,60 @@ const COVER_PHOTO = cn(
   'group-has-focus-visible:grayscale-0 group-has-focus-visible:contrast-100 group-has-focus-visible:opacity-100',
 )
 
-// Everything printed over the cover goes with the filter. Unfiltering the
-// <img> alone would reveal a grained, washed colour photo, which is not the
-// photo — see event-card.test.tsx, which holds the two layers to this.
+// Everything printed over the cover goes with the filter. Unfiltering the <img> alone
+// would reveal a grained, washed colour photo, which is not the photo.
 const COVER_PRINT = cn(
   'absolute inset-0 -z-10 transition-opacity duration-75',
   'group-hover:opacity-0 group-active:opacity-0 group-has-focus-visible:opacity-0',
 )
 
 // The ink half of the duotone, and the reason the at-rest cover is not a
-// black-and-white photo (VEN-1038). `grayscale` on its own is neutral, and a
-// neutral photograph is the one thing on the card that ignores the theme's
-// ink entirely — pick a blue ink and every surface turns faintly blue around
-// a grey rectangle.
+// black-and-white photo (VEN-1038). `grayscale` on its own is neutral, and a neutral
+// photograph is the one thing on the card that ignores the theme's ink entirely —
+// pick a blue ink and every surface turns faintly blue around a grey rectangle.
 //
-// Under the <img> rather than over it, at -z-20: the photo sits at
-// `opacity-55`, so whatever is behind it is half of what you see, and an ink
-// wash there tints the print without a blend mode. (`isolate` on the card
-// means a negative z-index still paints above the card's own background, so
-// this lands between the two.) Nothing over the photo can do this job — a
-// wash on top tints the revealed colour photograph too, and the grain is
-// speckle rather than tone.
+// Under the <img> rather than over it, at -z-20: the photo sits at `opacity-55`, so an
+// ink wash there tints the print without a blend mode. Nothing over the photo can do
+// this job — a wash on top tints the revealed colour photograph too.
 //
-// 12% and not more because the wash also darkens: the at-rest header prints
-// in dark ink straight onto the cover below its gradient, and every level
-// taken off the photo comes off that contrast. At 12% a mid-grey lands 11
-// levels darker than it did; at 25% it was 24, which is enough to matter.
+// 12% and not more because the wash also darkens: the at-rest header prints in dark
+// ink straight onto the cover below its gradient, and every level taken off the photo
+// comes off that contrast. At 12% a mid-grey lands 11 levels darker than it did; at
+// 25% it was 24.
 //
-// No reveal states: the photograph goes opaque on hover and covers this by
-// itself, so a transition here would only cost a second animated layer.
+// No reveal states: the photograph goes opaque on hover and covers this by itself.
 const COVER_DUOTONE = 'absolute inset-0 -z-20 bg-foreground/12'
 
 const HEADER_BLOCK = 'flex flex-col gap-1.5 p-4'
 
-// The header's ink inverts as the photograph comes in, on the same two states
-// and at the same speed. It goes on the block for the title, which inherits
-// its colour, and again on the two lines that set their own.
-//
-// Only on a card with a photo to reveal: a coverless card stays on its light
-// surface, where white text would disappear.
+// The header's ink inverts as the photograph comes in, on the same two states and at
+// the same speed. Only on a card with a photo to reveal: a coverless card stays on
+// its light surface, where white text would disappear.
 const HEADER_INK = cn(
   'transition-colors duration-75',
   'group-hover:text-print-paper group-active:text-print-paper group-has-focus-visible:text-print-paper',
 )
 
-// Card anatomy per App View v0: uppercase date/time line, bold display
-// title, venue line, then artist chips and colored tag chips pinned to the
-// bottom. The photo treatment steps through eventCoverCandidates() — the
-// record's media[] cover first, then artist images — advancing on load
-// errors so a dead blob never leaves an empty photo well.
+// Card anatomy per App View v0: uppercase date/time line, bold display title, venue
+// line, then artist chips and coloured tag chips pinned to the bottom. The photo
+// treatment steps through eventCoverCandidates() — the record's media[] cover first,
+// then artist images — advancing on load errors so a dead blob never leaves an empty
+// photo well.
 //
-// The venue line is a row rather than a caption since VEN-1032, when the
-// frames put a verified tick and a FOLLOW pill on it. The pill is gone
-// again (VEN-1055): a card is overwhelmingly seen inside For You, which is
-// composed *out of* the viewer's follows, so the control was offering to do
-// a thing that was already done. Following is now the event page's job, one
-// click further in, where there is room to say whose repo is being followed
-// — which is the thing the pill could never say (see CurationButtons).
+// The venue line is a row rather than a caption since VEN-1032, when the frames put a
+// verified tick and a FOLLOW pill on it. The pill is gone again (VEN-1055): a card is
+// overwhelmingly seen inside For You, which is composed *out of* the viewer's follows,
+// so the control was offering to do a thing that was already done. Following is now
+// the event page's job, where there is room to say whose repo is being followed.
 export const EventCard = memo(function EventCard({
   event,
   timeZone,
-  // The publisher's own name out of its presence record — `undefined` when
-  // it has not claimed a venue page, `null` when it claimed one under no
-  // name. venueLine turns the three cases into a label and a tick.
+  // The publisher's own name out of its presence record — `undefined` when it has not
+  // claimed a venue page, `null` when it claimed one under no name. venueLine turns
+  // the three cases into a label and a tick.
   claimedName,
-  // Which feed a tag chip filters: For You passes its own path, so a chip
-  // narrows the feed it was clicked in.
+  // Which feed a tag chip filters: For You passes its own path, so a chip narrows the
+  // feed it was clicked in.
   tagFeed,
 }: {
   event: CardEvent
@@ -140,17 +117,15 @@ export const EventCard = memo(function EventCard({
   const cover = covers.at(coverIndex)
 
   return (
-    // An <article> with a stretched link inside it, not a <Link> around
-    // everything (VEN-1032). The card carries controls of its own — the
-    // FOLLOW pill at the time, the tag chips since — and interactive content
-    // inside a link is something the HTML content model forbids and browsers
-    // resolve inconsistently. The title's anchor spans the card through an
-    // `::after` instead, so the whole box is still one click target while a
-    // chip is a sibling that can take its own.
+    // An <article> with a stretched link inside it, not a <Link> around everything
+    // (VEN-1032). The card carries controls of its own — the FOLLOW pill at the time,
+    // the tag chips since — and interactive content inside a link is something the
+    // HTML content model forbids and browsers resolve inconsistently. The title's
+    // anchor spans the card through an `::after` instead, so the whole box is still
+    // one click target while a chip is a sibling that can take its own.
     //
-    // Two things come with that and are worth naming. The card's accessible
-    // name is now the title alone rather than every word on it, which is the
-    // better link text anyway; and text on the card is selectable, where
+    // Two things come with that: the card's accessible name is now the title alone,
+    // which is the better link text anyway, and text on the card is selectable, where
     // dragging across a link used to drag the link.
     <article data-slot="event-card" className={CARD_BOX}>
       {cover ? (
@@ -190,29 +165,21 @@ export const EventCard = memo(function EventCard({
           />
         </>
       ) : (
-        // Lower than the cover's pass: there is no photograph here for the
-        // grain to print onto, just the card's own fill, and the page's
-        // overlay is already grainy over it.
+        // Lower than the cover's pass: there is no photograph here for the grain to
+        // print onto, just the card's own fill, and the page's overlay is already
+        // grainy over it.
         //
-        // 18, and fitted to the design rather than argued down from the look
-        // (VEN-1043). A panel in the App View frame carries visibly more
-        // grain than the page around it, and the frame exports at 1:1, so
-        // the gap is measurable: on its 237 panels the grain lays 10.41
-        // levels of ink against the 6.13 it lays on the 251 page, which is
-        // 1.81x the veil once the smaller paper-to-ink range is taken out.
-        // The page's pass alone gives a panel 1.00x, and 18 against
+        // 18, fitted to the design rather than argued down from the look (VEN-1043).
+        // A panel in the App View frame carries visibly more grain than the page
+        // around it, and the frame exports at 1:1: on its 237 panels the grain lays
+        // 10.41 levels of ink against the 6.13 it lays on the 251 page, which is 1.81x
+        // the veil once the smaller paper-to-ink range is taken out. 18 against
         // body::before's 22 gives 1.80x.
         //
-        // That is a rise from the 6 VEN-1038 left, and it is the retuned tile
-        // that pays for it: this is the layer that squeezes the theme's
-        // tightest pair, because it veils the card without veiling the text
-        // on it — it sits behind the content, where the page's layer sits
-        // over everything — so every unit of it costs --muted-foreground on
-        // --card. The tile now spends a quarter of the deviation it did on
-        // the same veil, which is where the margin came from. The number
-        // that governs it is still the veiled-contrast test in
-        // theme.test.ts, and that test, not this comment, is what will stop
-        // the next rise.
+        // That is a rise from the 6 VEN-1038 left, and the retuned tile pays for it:
+        // this is the layer that squeezes the theme's tightest pair, because it veils
+        // the card without veiling the text on it. The veiled-contrast test in
+        // theme.test.ts, not this comment, is what will stop the next rise.
         <div
           aria-hidden
           className="riso-grain absolute inset-0 -z-10 opacity-18"
@@ -235,22 +202,17 @@ export const EventCard = memo(function EventCard({
           <Link
             to="/events/$did/$rkey"
             params={{ did: event.did, rkey: event.rkey }}
-            // Preload as soon as the card scrolls into view, not on hover
-            // (VEN-1047): the event page's public half is then already in
-            // the query cache when the click lands, so opening a visible
-            // card paints instantly. The cost is real — the detail loader is
-            // fetchEvent then fetchVenueLabel, two server-fn round trips per
-            // card — but it is paced by scrolling (a grid shows a handful of
-            // cards at once), both responses are server- and CDN-cached, and
-            // eventDetailQuery's staleTime answers a repeat preload from the
-            // client cache. The activity rail's 80 short rows say no to the
-            // same trade (see activity-feed.tsx).
+            // Preload as soon as the card scrolls into view, not on hover (VEN-1047):
+            // the event page's public half is then already in the query cache when the
+            // click lands. The cost is real — two server-fn round trips per card — but
+            // it is paced by scrolling, both responses are server- and CDN-cached, and
+            // eventDetailQuery's staleTime answers a repeat preload from the client
+            // cache. The activity rail's 80 short rows say no to the same trade.
             preload="viewport"
-            // The card's click target. `after:content-['']` is written out
-            // even though the before/after variants supply an empty default,
-            // because this one is load-bearing — a pseudo-element with no
-            // content box is not clickable, and nothing else on the card
-            // would say why it stopped working.
+            // The card's click target. `after:content-['']` is written out even though
+            // the before/after variants supply an empty default, because this one is
+            // load-bearing — a pseudo-element with no content box is not clickable,
+            // and nothing else on the card would say why it stopped working.
             className="after:absolute after:inset-0 after:content-['']"
           >
             {event.name}

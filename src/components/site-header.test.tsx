@@ -46,15 +46,48 @@ function brandTag(html: string): string {
   return match[0]
 }
 
+// Tags out, then the handful of entities React writes, so this compares what
+// a viewer reads rather than how it is encoded. The ampersand is why: since
+// VEN-1095 the name holds one, React escapes it to `&amp;`, and a strip that
+// stopped at tags would be asserting the markup instead of the words. The
+// other four are here because having an un-escaper that only knows the
+// character this file happens to need is how the next one gets missed.
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  '#x27': "'",
+}
+
 function text(html: string): string {
-  return html.replace(/<[^>]*>/g, '').trim()
+  return html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|#x27);/g, (_, name: string) => ENTITIES[name])
+    .trim()
 }
 
 describe('site header brand', () => {
   const html = renderToStaticMarkup(<SiteHeader user={null} />)
 
-  it('titles the app Venue Events', () => {
+  it('titles the app with the shared product name', () => {
     expect(text(brandLink(html))).toBe(BRAND_NAME)
+  })
+
+  it('un-escapes what React escaped rather than matching the markup', () => {
+    // The negative control for the helper above. Without the entity pass it
+    // still "passed" for every name without punctuation, and would have
+    // started comparing an escaped ampersand to a bare one the moment a name
+    // carried one. Pinned so a later simplification back to a tag strip fails
+    // here and not only in the brand assertion.
+    //
+    // Deliberately not the product name: a fixture is a literal, brand.test.ts
+    // reads the name out of brand.ts precisely so no second copy exists, and a
+    // copy parked in a test file is the one its scan cannot see.
+    expect(text('<span>a &amp; b</span>')).toBe('a & b')
+    expect(text('<p>&lt;tag&gt; &quot;quoted&quot; &#x27;apos&#x27;</p>')).toBe(
+      '<tag> "quoted" \'apos\'',
+    )
   })
 
   it('says nothing about the old name anywhere in the bar', () => {

@@ -26,30 +26,23 @@ export const ACTIVITY_QUERY_PREFIX = ['activity'] as const
 // paints immediately while that re-read runs.
 const ACTIVITY_STALE_TIME = 30_000
 
-// Which answers are worth holding on to for the window above. The two that
-// aren't both used to repair themselves for free, because the loader re-read
-// on every navigation; caching is what makes them stick, so they have to be
-// named here.
+// Which answers are worth holding for the window above. Two are not, and
+// caching is what makes them stick:
 //
-//  - A degraded payload: the Bluesky follow walk failed, the feed says
-//    "couldn't be loaded", and nothing in the page retries it.
+//  - A degraded payload: the Bluesky follow walk failed and nothing retries it.
 //  - A payload that disagrees with the header about who is looking. Session
-//    restore degrades to null on any transient failure, which turns this read
-//    into the *unscoped*, network-wide feed — and `degraded: false`,
-//    because network-wide is the honest answer for a signed-out viewer.
-//    Cached under a signed-in viewer's key it would be
-//    strangers' activity, and the root loader (staleTime Infinity,
-//    shouldReload: false) never changes the key to get out of it.
+//    restore degrades to null on any transient failure, turning this read into
+//    the unscoped network-wide feed — honest for a signed-out viewer, but
+//    strangers' activity under a signed-in key, and the root loader never
+//    changes the key to get out of it.
 //
-// Zero, not a shorter window: the next read through this entry — the loader's
-// fetchQuery, on the next navigation here — goes to the server instead of
-// serving what it holds. The cost is that for these two cases a hover's fetch
-// is re-paid by the click that follows it, since nothing in a zero window is
-// reusable; that is the correct answer for a payload the page has already told
-// the viewer is wrong, and it is the only case where the preload doesn't pay.
-// (Signed-in-ness is all there is to compare: unlike ForYouPayload this one
-// carries no viewer DID, so an account switched in another tab is caught only
-// by forYouQuery's version of this check.)
+// Zero rather than a shorter window, so the loader's next fetchQuery goes to
+// the server. The cost is that a hover's fetch is re-paid by the click, which
+// is right for a payload the page has already called wrong.
+//
+// Signed-in-ness is all there is to compare: unlike ForYouPayload this carries
+// no viewer DID, so an account switched in another tab is caught only by
+// forYouQuery's version of this check.
 function worthKeeping(
   data: ActivityPayload | undefined,
   viewerDid: string | null,

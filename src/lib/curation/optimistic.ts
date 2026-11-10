@@ -1,28 +1,22 @@
-// The one optimistic-write shape every set-control shares (VEN-1047): paint
-// a component-local hope at once, and move shared state only on the server's
-// confirmation. The hope is handed to `paint` and cleared (null) when the
-// write settles either way, so the control snaps to whatever the shared
-// state then says — the confirmed value on success, the untouched previous
-// state on failure.
+// The one optimistic-write shape every set-control shares: paint a
+// component-local hope at once, move shared state only on confirmation. The
+// hope clears when the write settles either way, so the control snaps to
+// whatever shared state then says.
 //
-// What this deliberately does NOT do is write a rollback into shared state.
-// A failed submit has an *unknown* outcome (the write may have landed and
-// the response been lost), so the click-time snapshot is not a fact this
-// code can assert: patching it back would overwrite a newer truth a refetch
-// already landed, and for an RSVP would resurrect a null rkey whose next
-// submit mints a duplicate record (VEN-845). Leaving shared state alone
-// means whatever read lands next — remount, staleTime-0 refetch — is what
-// repairs the control.
+// It deliberately does NOT roll back into shared state. A failed submit has an
+// *unknown* outcome — the write may have landed and the response been lost —
+// so patching the click-time snapshot back would overwrite a newer truth, and
+// for an RSVP would resurrect a null rkey whose next submit mints a duplicate.
+// Leaving shared state alone means the next read repairs the control.
 //
-// `confirm` runs exactly once, after the server answered, which is also why
-// callers hang their invalidations and analytics off the `ok` result rather
-// than the paint: counting or refetching on hope would count failed writes
-// and race a feed recompose against the write it is about (a confirmed
-// follow or save invalidates For You from inside its change callback).
-// H is the hope's own shape, defaulting to the confirmed value's: a control
-// whose confirmed state carries more than the label (the RSVP selection's
-// rkey) hopes only the part it renders, so nothing fabricated ever exists to
-// be mistaken for a fact.
+// `confirm` runs once, after the server answered, which is why callers hang
+// invalidations and analytics off the `ok` result rather than the paint:
+// refetching on hope would count failed writes and race a feed recompose
+// against the write it is about.
+//
+// H defaults to the confirmed value's shape: a control whose confirmed state
+// carries more than the label hopes only the part it renders, so nothing
+// fabricated exists to be mistaken for a fact.
 export async function hopefulWrite<T, H = T>(opts: {
   next: H
   // Component-local only — a setState for the hoped value, never a cache

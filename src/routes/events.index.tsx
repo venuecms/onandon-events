@@ -43,35 +43,26 @@ export const Route = createFileRoute('/events/')({
   // anything renders (see location-params.ts).
   beforeLoad: locationParamScrub('/events'),
   loaderDeps: ({ search }) => search,
-  // Prime the first page in the shared query cache: SSR renders it, and
-  // back-navigation finds every page loaded so far under the same key. The
-  // resolved data is deliberately not returned — the component reads the
-  // query cache, and returning it here would serialize the page into the
-  // SSR payload a second time.
+  // Prime the first page in the shared query cache. The resolved data is not
+  // returned: the component reads the cache, and returning it here would
+  // serialize the page into the SSR payload a second time.
   //
-  // Not awaited, since VEN-996. This was the worst first byte in the app —
-  // 1.8s cold and 0.5–1.0s warm in production — because the whole document
-  // waited on a feed page the shell had no need of. EventResults suspends on
-  // the same entry under its own boundary now, so the shell and the frame
-  // flush first and router-ssr-query streams the page in behind them.
+  // Not awaited — this was the worst first byte in the app, 1.8s cold, because
+  // the document waited on a feed page the shell had no need of. EventResults
+  // suspends on the same entry under its own boundary instead.
   //
-  // Still ensureInfiniteQueryData, and emphatically not the prefetch* /
-  // fetch* pair the other streamed routes use: fetchInfiniteQuery on a stale
-  // entry refetches *every page already loaded*, serially. With
-  // `defaultPreload: 'intent'` that would make one hover over the All Events
-  // link, 30s after a viewer had paged five deep, five serial server reads —
-  // for a payload nothing is waiting on. ensure* fetches when the entry is
-  // empty and does nothing when it isn't, which is exactly what a preload
-  // wants; the staleness re-read belongs to the component's own mount, where
-  // useSuspenseInfiniteQuery already performs it.
+  // ensureInfiniteQueryData, not the prefetch*/fetch* pair the other streamed
+  // routes use: fetchInfiniteQuery on a stale entry refetches *every page
+  // already loaded*, serially, so one hover after paging five deep would be
+  // five serial reads for a payload nothing awaits. ensure* fetches only when
+  // the entry is empty; the staleness re-read belongs to the component's mount.
   //
-  // Fire-and-forget is safe because the read that renders is the
-  // component's; a rejection surfaces there, to FeedError.
+  // Fire-and-forget is safe because the read that renders is the component's,
+  // and a rejection surfaces there.
   //
-  // Primed under the located filters, which is the entry the component
-  // suspends on: the stored selection is read from the request's cookie here
-  // and from document.cookie there, so the two agree and the located feed is
-  // what the first document streams (VEN-1085).
+  // Primed under the located filters, the entry the component suspends on: the
+  // stored selection is read from the request's cookie here and
+  // document.cookie there, so the two agree.
   loader: ({ deps, context }) => {
     void context.queryClient.ensureInfiniteQueryData(
       eventsInfiniteQuery(withStoredLocation(deps, readStoredLocation())),

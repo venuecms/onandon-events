@@ -4,12 +4,15 @@ import { relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import {
+  COLUMN_TITLE_GAP,
   DISCOVERY_RAIL_ASIDE,
   DISCOVERY_RAIL_MEDIA,
   EVENT_DETAIL_COLUMNS,
   EVENT_GRID,
   LANDING_COLUMNS,
+  LANDING_EMPTY_PANEL,
   LANDING_FEED_GRID,
+  TITLELESS_COLUMN_OFFSET,
   VENUE_COLUMNS,
   VENUE_FEED_GRID,
   eventDetailCells,
@@ -18,6 +21,7 @@ import {
   SRC,
   classNameOf,
   eachNode,
+  enclosingElements,
   parse,
   sourceFiles,
   resolvedClasses,
@@ -383,3 +387,183 @@ describe('eventDetailCells', () => {
     expect(Object.values(cells).join(' ')).not.toContain('lg:row-start-2')
   })
 })
+
+// VEN-1099: the landing page's three columns are read against each other, so
+// where each one's first panel starts is a property of the page rather than of
+// whichever component drew it. Two things decide it — the gap under the title,
+// and whether the column has a title at all — and nothing at runtime compares
+// the columns. These are what compare them.
+describe('the landing columns’ top edge', () => {
+  // Tailwind's spacing step, in CSS pixels at a 16px root. Read from the
+  // package rather than written down: `gap-4` means four of these, and the
+  // arithmetic below is in pixels because the title's size is.
+  function spacingPx(): number {
+    const require = createRequire(import.meta.url)
+    const theme = readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8')
+    const step = theme.match(/--spacing:\s*([\d.]+)rem;/)?.[1]
+    expect(step, 'tailwind no longer states --spacing in rem').toBeTruthy()
+    return Number(step) * 16
+  }
+
+  /** The step count in a spacing utility — `lg:mt-10` is ten of them. */
+  function steps(utility: string): number {
+    const count = splitVariants(utility).utility.match(/-(\d+(?:\.\d+)?)$/)
+    expect(count, `${utility} is not a spacing utility`).toBeTruthy()
+    return Number((count as RegExpMatchArray)[1])
+  }
+
+  /** The gap tokens an element sets on both axes at once. */
+  function gaps(classes: string): string[] {
+    return classes.split(/\s+/).filter((token) => /^gap-\d/.test(token))
+  }
+
+  it('leaves the same space under every column title', () => {
+    // A heading set in COLUMN_TITLE is a column title wherever it is written —
+    // the two asides, the venue page's News rail, and the day sections inside
+    // the feed, which are the feed column's own version of one. The flex
+    // column it sits in is what spaces it from the panel below, and that is
+    // the number the columns have to agree on.
+    //
+    // Checked by value, not by whether the constant was imported: a literal
+    // `gap-4` lines up today and is exactly what would be left behind the day
+    // COLUMN_TITLE_GAP moves, which is the drift worth catching.
+    const found: string[] = []
+    const offenders: string[] = []
+    for (const path of sourceFiles()) {
+      if (!path.endsWith('.tsx')) continue
+      const source = parse(path)
+      eachNode(source, (node) => {
+        if (!ts.isJsxOpeningElement(node)) return
+        const title = classNameOf(node)
+        if (!title || title.getText() !== 'COLUMN_TITLE') return
+        const file = relative(SRC, path)
+        // The nearest enclosing flex column that sets a gap. Not simply the
+        // parent: a title can share a row with something trailing it (the
+        // feed's calendar button), and that row's own `gap-x-4` spaces the two
+        // horizontally rather than spacing the title from the panel.
+        const spacer = enclosingElements(node).find((element) => {
+          const className = classNameOf(element)
+          if (!className) return false
+          const classes = resolvedClasses(source, className, LENT).join(' ')
+          return classes.includes('flex-col') && gaps(classes).length > 0
+        })
+        if (!spacer) {
+          offenders.push(`${file}: a COLUMN_TITLE in nothing that spaces it`)
+          return
+        }
+        found.push(file)
+        const className = classNameOf(spacer) as ts.Node
+        const classes = resolvedClasses(source, className, LENT).join(' ')
+        if (!gaps(classes).includes(COLUMN_TITLE_GAP)) {
+          offenders.push(`${file}: ${gaps(classes).join(' ')}`)
+        }
+      })
+    }
+    expect(offenders).toEqual([])
+    // And that the scan reached the titles at all — a walk keyed on the
+    // constant's name passes vacuously the day someone renames it.
+    expect([...new Set(found)].sort()).toEqual(
+      expect.arrayContaining([
+        'components/activity-feed.tsx',
+        'components/discovery-rail.tsx',
+        'components/event-sections.tsx',
+      ]),
+    )
+  })
+
+  it('drops a titleless column by exactly the title row it is missing', () => {
+    // The whole of why `lg:mt-10` is 10 and not a number that looked right.
+    const styles = readFileSync(resolve(SRC, 'styles.css'), 'utf8')
+    const size = styles.match(/--text-lg:\s*(\d+)px;/)?.[1]
+    expect(size, 'styles.css no longer sets --text-lg in px').toBeTruthy()
+    // Unitless, so the line box is the font size exactly. A `--text-lg--line-height`
+    // of `1.5` or `32px` would make the title row taller than the text and the
+    // offset below short by the difference.
+    expect(styles).toContain('--text-lg--line-height: 1;')
+    const titleRow = Number(size) + steps(COLUMN_TITLE_GAP) * spacingPx()
+    expect(steps(TITLELESS_COLUMN_OFFSET) * spacingPx()).toBe(titleRow)
+  })
+
+  it('drops it only where the columns stand side by side', () => {
+    // Below the width LANDING_COLUMNS becomes a grid at, the three columns are
+    // a stack: nothing is beside the panel to line it up with, and the offset
+    // would be a 40px hole above an empty state on a phone.
+    const grid = LANDING_COLUMNS.split(/\s+/).find((token) =>
+      /^(\w+:)?grid$/.test(token),
+    )
+    expect(grid, LANDING_COLUMNS).toBeTruthy()
+    expect(splitVariants(TITLELESS_COLUMN_OFFSET).prefix).toBe(
+      splitVariants(grid as string).prefix,
+    )
+  })
+
+  it('is worn by every empty panel the feed track can paint', () => {
+    // The offset belongs to the position, not to one branch of one component:
+    // YourFeed has four empty states and PublicFeedColumn a fifth, all of them
+    // the same dashed box in the same track, and a sixth copied from one of the
+    // others is how the alignment would quietly come apart again.
+    //
+    // By component, because the same box is also what the route's error
+    // boundary paints — and that one replaces the whole page, columns and all,
+    // so there is nothing beside it to line up with.
+    const path = resolve(SRC, 'routes', 'index.tsx')
+    const source = parse(path)
+    const found = new Set<string>()
+    const offenders: string[] = []
+    eachNode(source, (node) => {
+      if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node))
+        return
+      const className = classNameOf(node)
+      if (!className) return
+      const classes = resolvedClasses(source, className, LENT).join(' ')
+      if (!classes.includes('border-dashed')) return
+      const owner = enclosingFunction(node)
+      if (!FEED_TRACK.has(owner)) return
+      found.add(owner)
+      if (!classes.includes(TITLELESS_COLUMN_OFFSET)) {
+        offenders.push(`${owner}: ${classes}`)
+      }
+    })
+    expect(offenders).toEqual([])
+    expect([...found].sort()).toEqual([...FEED_TRACK].sort())
+  })
+
+  it('names the components that actually sit in that track', () => {
+    // The allowlist above is only as good as this: both of these are what the
+    // page assigns to the grid's first cell, and a third one arriving there
+    // would otherwise be exempt from the rule by being unknown to it.
+    const source = readFileSync(resolve(SRC, 'routes', 'index.tsx'), 'utf8')
+    for (const name of FEED_TRACK) {
+      expect(source).toMatch(new RegExp(`feedColumn = \\(?\\s*<${name}\\b`))
+    }
+    expect(source.match(/feedColumn = \(?\s*<(\w+)/g)?.length).toBe(
+      FEED_TRACK.size + 1, // plus the skeleton it starts out as
+    )
+  })
+})
+
+// The components the landing grid puts in its feed track — the one column with
+// no title row of its own.
+const FEED_TRACK = new Set(['YourFeed', 'PublicFeedColumn'])
+
+// The layout constants a component may wear through an import. `resolvedClasses`
+// follows identifiers to a declaration in the same file and deliberately stops
+// at the module boundary, so the ones this file is about are lent to it.
+const LENT = new Map([
+  ['COLUMN_TITLE_GAP', COLUMN_TITLE_GAP],
+  ['TITLELESS_COLUMN_OFFSET', TITLELESS_COLUMN_OFFSET],
+  ['LANDING_EMPTY_PANEL', LANDING_EMPTY_PANEL],
+])
+
+/** The name of the function a node is written inside. */
+function enclosingFunction(node: ts.Node): string {
+  const parentOf = (n: ts.Node): ts.Node | undefined => n.parent
+  let current = parentOf(node)
+  while (current) {
+    if (ts.isFunctionDeclaration(current) && current.name) {
+      return current.name.text
+    }
+    current = parentOf(current)
+  }
+  return ''
+}

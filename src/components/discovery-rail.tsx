@@ -13,6 +13,7 @@ import { FollowButton } from '#/components/venue-actions'
 import { VerifiedTick } from '#/components/verified-tick'
 import {
   COLUMN_TITLE,
+  COLUMN_TITLE_GAP,
   DISCOVERY_RAIL_ASIDE,
   DISCOVERY_RAIL_MEDIA,
   RAIL_PANEL,
@@ -284,7 +285,7 @@ function FollowSuggestions({
   return (
     <section
       aria-label={t('discovery.followSuggestionsLabel')}
-      className="flex flex-col gap-3"
+      className={`flex flex-col ${COLUMN_TITLE_GAP}`}
     >
       <h2 className={COLUMN_TITLE}>{t('discovery.followSuggestions')}</h2>
       <Card className={RAIL_PANEL}>
@@ -374,7 +375,7 @@ function TopicCloud({
   return (
     <section
       aria-label={t('discovery.topicsLabel')}
-      className="flex flex-col gap-3"
+      className={`flex flex-col ${COLUMN_TITLE_GAP}`}
     >
       <h2 className={COLUMN_TITLE}>{t('discovery.topics')}</h2>
       <div className="flex flex-wrap gap-1.5">{children}</div>

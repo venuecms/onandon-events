@@ -3,6 +3,7 @@ import {
   ACTIVITY_CARD_SURFACE,
   ACTIVITY_COLUMN_ASIDE,
   AGENDA_COLUMNS,
+  COLUMN_TITLE_GAP,
   DISCOVERY_RAIL_ASIDE,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
@@ -146,7 +147,7 @@ function Section({
   gridClassName?: string
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
       <Bar className="h-9 w-56 sm:h-12 sm:w-72" />
       <Cards count={count} gridClassName={gridClassName} />
     </div>
@@ -311,9 +312,10 @@ const ACTIVITY_SKELETON_ROWS = 3
 // The column's heading over its items. `h-6` is COLUMN_TITLE's 24px step and not
 // a token line: the heading is real markup in every state the column has, so a bar
 // of the wrong height here is the one thing that *would* move when the items land.
+// The gap under it is the real column's for the same reason.
 function ActivityColumnBars({ rows }: { rows: number }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
       <Bar className="h-6 w-32" />
       <ActivityRowBars rows={rows} />
     </div>
@@ -358,7 +360,7 @@ function FollowSuggestionBars({
   follows: boolean
 }) {
   return (
-    <div className="flex flex-col gap-3">
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
       <Bar className="h-6 w-44" />
       <Card className={RAIL_PANEL}>
         <CardContent>

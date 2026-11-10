@@ -450,8 +450,16 @@ function SignedOutLanding() {
   // page's audience (VEN-1087): a visitor with nothing set up goes to
   // /welcome, one who has been through it goes to the listing. What is left on
   // the hero is a viewer part-way through setup, with the nudge that is their
-  // way back into it — and a signed-in viewer whose session read degraded,
-  // whose hero comes from SignedInColumns above with the gate switched off.
+  // way back into it.
+  //
+  // A signed-in viewer whose session read degraded reaches this component too
+  // — getCurrentUser answers an unreachable store with null, so they are
+  // signed out as far as every page is concerned — and is bounced like anyone
+  // else. Nothing here can tell that apart from a viewer who simply has no
+  // account, and the listing is no worse an answer for them than the hero was:
+  // the repair is the header's Sign in, which rides every page. (The degraded
+  // *payload* is a different case and does have a signal; SignedInColumns
+  // switches the gate off for it.)
   useLandingRedirect({ signedIn: false })
   return (
     <div className="flex flex-col gap-8">

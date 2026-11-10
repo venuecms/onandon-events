@@ -11,10 +11,15 @@
 // holding the whole page on a storage read that only the client can do, which
 // would put a blank document in front of every visitor to buy a smoother
 // arrival for the ones who get bounced (and would undo VEN-978/996 on the
-// way). The columns under the hero start their own reads in the same commit
-// for the same reason, so a bounced visit pays for one of them; the public
-// feed column's entry is the listing's own first page, so on the /events hop
-// it is the read that lands rather than a wasted one.
+// way).
+//
+// The price is paid in reads as well as in paint: the columns under the hero
+// start their own after mount, in the commit this effect runs in, and a
+// bounced visit abandons them. The public feed column's is the worst of it —
+// it reads the listing's first page unlocated, and the /events it hops to
+// reads that page under the stored location, so for the viewer who has one
+// (which /welcome writes on its way out) both are paid in full rather than
+// the second answering from the first.
 //
 // `replace`, so Back goes where the viewer came from rather than onto the page
 // that bounced them; and the router's own history entry for `/` is not worth

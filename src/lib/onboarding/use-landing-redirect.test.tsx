@@ -17,18 +17,22 @@ import {
   vi,
 } from 'vitest'
 import { markOnboarded, saveRegion } from './first-run'
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 
 // A stand-in for the router: outside a RouterProvider useNavigate throws on
 // its first hook, and the navigation itself is the whole observable effect of
-// this hook.
+// this hook. `Link` comes with it for the one case that renders the real
+// welcome nudge — an anchor rather than null, because the Button it sits in
+// clones its child through a Slot.
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
+  Link: ({ children }: { children?: ReactNode }) => <a href="#">{children}</a>,
 }))
 
 const { useLandingRedirect } = await import('./use-landing-redirect')
+const { WelcomeNudge } = await import('#/components/onboarding')
 
 const BERLIN = { lat: 52.52, lng: 13.405 }
 
@@ -67,7 +71,12 @@ afterEach(() => {
   host = null
 })
 
+// Replaces whatever is mounted, so a case that renders twice — the nudge,
+// then the gate that reads what dismissing it wrote — leaves nothing behind
+// for the next render to re-run effects from.
 function render(element: ReactElement): void {
+  act(() => root?.unmount())
+  host?.remove()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -113,6 +122,28 @@ describe('useLandingRedirect', () => {
     render(<Gate signedIn={false} />)
     expect(sentTo('/events')).toBe(true)
     expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
+  // The flag is set by three paths, and this is the one that does not look
+  // like onboarding: WelcomeNudge's ✕ writes it, because a dismissal has been
+  // an answer rather than a snooze since VEN-1064. So closing the card is also
+  // the viewer's last visit to the hero on this device.
+  //
+  // Driven through the real card rather than asserted off markOnboarded,
+  // because the claim is about the two features being a flag apart: a
+  // dismissal that stopped writing it, or started writing its own, would
+  // leave this suite passing against a markOnboarded() nobody calls.
+  it('counts a nudge the viewer dismissed as having been through it', () => {
+    render(<WelcomeNudge />)
+    const dismiss = host?.querySelector('[aria-label="Dismiss welcome"]')
+    expect(
+      dismiss,
+      'the nudge renders for a device that has not onboarded',
+    ).not.toBeNull()
+    act(() => void (dismiss as HTMLButtonElement).click())
+
+    render(<Gate signedIn={false} />)
+    expect(sentTo('/events')).toBe(true)
   })
 
   it('leaves an onboarded viewer who is signed in on their feed', () => {

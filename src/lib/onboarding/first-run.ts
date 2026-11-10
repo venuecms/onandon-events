@@ -234,6 +234,21 @@ function hasPicks(picks: SavedPicks | null | undefined): boolean {
 // is settled and there is no feed behind it" — and a viewer who has picks but
 // never finished or dismissed the setup screen stays on the hero, where the
 // nudge is still the only route into it.
+//
+// Which makes every way the flag gets set a way into this rule, dismissing the
+// nudge included — and that is the intended reading, not an oversight. The
+// flag has meant "this device has answered the offer" since VEN-1064 (a blank
+// "Show me events" sets it, so picks cannot stand in for it), and a viewer who
+// closed the card has answered it. The cost is that the hero stops being the
+// signed-out landing page on that device: its pitch is gone, though the Sign
+// in it offers rides every page in the header. The gain is that the viewers
+// who said "not now" to setting up are the ones most likely to want a list of
+// events, which is what the hero was standing between them and.
+//
+// Not the viewer's picks instead of the flag, which is the obvious-looking
+// alternative: finishing the setup screen with a blank form is allowed, so
+// picks would strand exactly the viewer who went through onboarding and chose
+// nothing on the page this rule exists to take them off.
 export type LandingRedirect = '/welcome' | '/events'
 
 export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {

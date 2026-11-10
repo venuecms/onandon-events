@@ -1,0 +1,139 @@
+// VEN-1096: which language a request gets. The precedence (explicit pick >
+// browser preference > English) is the part that decides whether a viewer can
+// override their browser at all, so each rung is asserted on its own as well
+// as against the one above it.
+import { describe, expect, it } from 'vitest'
+import {
+  LOCALE_COOKIE,
+  localeCookie,
+  localeFromAcceptLanguage,
+  localeFromCookies,
+  resolveLocale,
+} from './detect'
+
+describe('localeFromCookies', () => {
+  it('reads the pick out of a cookie header beside others', () => {
+    expect(
+      localeFromCookies(`atoll_sid=abc; ${LOCALE_COOKIE}=sv; venue-dark=1`),
+    ).toBe('sv')
+  })
+
+  it('tolerates the spacing a document.cookie string comes with', () => {
+    expect(localeFromCookies(`${LOCALE_COOKIE}=de`)).toBe('de')
+    expect(localeFromCookies(`  ${LOCALE_COOKIE} = de `)).toBe('de')
+  })
+
+  it('answers null for no cookie, so the header gets a turn', () => {
+    expect(localeFromCookies(null)).toBeNull()
+    expect(localeFromCookies('')).toBeNull()
+    expect(localeFromCookies('atoll_sid=abc')).toBeNull()
+  })
+
+  // The cookie is viewer-writable by design (the picker sets it), so its value
+  // is untrusted input.
+  it('rejects a value that is not a supported locale', () => {
+    expect(localeFromCookies(`${LOCALE_COOKIE}=fr`)).toBeNull()
+    expect(localeFromCookies(`${LOCALE_COOKIE}=`)).toBeNull()
+    expect(localeFromCookies(`${LOCALE_COOKIE}=../../etc/passwd`)).toBeNull()
+  })
+
+  // "English" has to be distinguishable from "unset", or a viewer who picks
+  // English on a Swedish browser is overridden on their next navigation.
+  it('reports an explicit English pick rather than null', () => {
+    expect(localeFromCookies(`${LOCALE_COOKIE}=en`)).toBe('en')
+  })
+
+  // A name that merely ends with the cookie's name is a different cookie.
+  it('does not match a cookie whose name only ends with ours', () => {
+    expect(localeFromCookies(`x-${LOCALE_COOKIE}=sv`)).toBeNull()
+  })
+})
+
+describe('localeFromAcceptLanguage', () => {
+  it('takes the first supported language in the list', () => {
+    expect(localeFromAcceptLanguage('sv,en;q=0.9')).toBe('sv')
+  })
+
+  it('matches a regional tag to its language catalog', () => {
+    expect(localeFromAcceptLanguage('de-AT')).toBe('de')
+    expect(localeFromAcceptLanguage('es-419,es;q=0.9')).toBe('es')
+    expect(localeFromAcceptLanguage('SV-SE')).toBe('sv')
+  })
+
+  it('skips languages it has no catalog for', () => {
+    expect(localeFromAcceptLanguage('fr-FR,fr;q=0.9,sk;q=0.8')).toBe('sk')
+  })
+
+  // Order and preference differ whenever q-weights are present, and browsers
+  // do send them.
+  it('honours q-weights over list order', () => {
+    expect(localeFromAcceptLanguage('en;q=0.3,de;q=0.9')).toBe('de')
+  })
+
+  it('treats q=0 as a refusal of that language', () => {
+    expect(localeFromAcceptLanguage('de;q=0,sv;q=0.5')).toBe('sv')
+    expect(localeFromAcceptLanguage('de;q=0')).toBeNull()
+  })
+
+  // `*` means "any", which is the default — not whichever locale happens to
+  // sort first in the supported list.
+  it('does not resolve a wildcard to a specific language', () => {
+    expect(localeFromAcceptLanguage('*')).toBeNull()
+    expect(localeFromAcceptLanguage('fr,*;q=0.5')).toBeNull()
+  })
+
+  it('answers null for nothing usable', () => {
+    expect(localeFromAcceptLanguage(null)).toBeNull()
+    expect(localeFromAcceptLanguage('')).toBeNull()
+    expect(localeFromAcceptLanguage('fr-FR')).toBeNull()
+  })
+})
+
+describe('resolveLocale', () => {
+  it('prefers the explicit pick over the browser preference', () => {
+    expect(
+      resolveLocale({
+        cookie: `${LOCALE_COOKIE}=en`,
+        acceptLanguage: 'sv-SE,sv;q=0.9',
+      }),
+    ).toBe('en')
+  })
+
+  it('falls through to the browser when there is no pick', () => {
+    expect(
+      resolveLocale({ cookie: 'atoll_sid=abc', acceptLanguage: 'sk,cs;q=0.8' }),
+    ).toBe('sk')
+  })
+
+  it('falls back to English when neither says anything', () => {
+    expect(resolveLocale({})).toBe('en')
+    expect(resolveLocale({ cookie: null, acceptLanguage: 'fr' })).toBe('en')
+  })
+})
+
+describe('localeCookie', () => {
+  it('persists the pick on every path for a year', () => {
+    const value = localeCookie('sk')
+    expect(value).toContain(`${LOCALE_COOKIE}=sk`)
+    expect(value).toContain('Path=/')
+    expect(value).toContain(`Max-Age=${60 * 60 * 24 * 365}`)
+  })
+
+  // The picker writes this from client JS, so HttpOnly would make it unusable.
+  it('is readable by the client and survives a cross-site arrival', () => {
+    const value = localeCookie('de')
+    expect(value).not.toContain('HttpOnly')
+    expect(value).toContain('SameSite=Lax')
+  })
+
+  it('omits Secure for a plain-http origin', () => {
+    expect(localeCookie('de', { secure: false })).not.toContain('Secure')
+    expect(localeCookie('de', { secure: true })).toContain('Secure')
+  })
+
+  // What it writes has to be what reading it back finds, or a pick appears to
+  // do nothing.
+  it('round-trips through localeFromCookies', () => {
+    expect(localeFromCookies(localeCookie('es').split(';')[0])).toBe('es')
+  })
+})

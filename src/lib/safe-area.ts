@@ -1,30 +1,16 @@
-// The display's own edges, and what the page owes them (VEN-1079).
+// The display's own edges, and what the page owes them.
 //
-// On an iPhone the bottom tab bar sat about a finger's width above the bottom
-// of the screen with a band of paper under it, while the same build on
-// Android sat on the edge. The bar's classes were right: it is `fixed
-// bottom-0`. The viewport was wrong. Absent `viewport-fit=cover`, Safari lays
-// a page out in a viewport that stops above the home-indicator strip and
-// paints that strip with the page's propagated background — so `bottom: 0` is
-// the top of the band, and because the band is the same `--background` as the
-// page, it reads as the bar floating. A phone with no inset to leave out has
-// nothing to do differently, which is why one stylesheet produced two
-// results.
+// Without `viewport-fit=cover`, Safari lays the page out in a viewport that
+// stops above the home-indicator strip and paints that strip with the page's
+// propagated background — so a `fixed bottom-0` bar sits at the top of the
+// band and reads as floating, while the same build on Android sits on the
+// edge. Covering the display moves the problem rather than ending it: the page
+// owns the strip, so anything on an edge is under the indicator until it
+// insets itself. That is the rest of this module, plus `padding-inline` on
+// `body`; safe-area.test.ts holds the three together.
 //
-// Covering the display moves the problem rather than ending it: the page now
-// owns the strip, so anything on an edge is under the indicator (or, in
-// landscape, under the notch) until it insets itself. That is the rest of
-// this module, plus the `padding-inline` on `body` in styles.css for the
-// content that is not pinned to anything. src/lib/safe-area.test.ts holds the
-// three together — a bar padded out of an inset the document never asked for
-// is padding against 0, and a document that covers the display with nothing
-// padded puts the tab labels under the home indicator.
-//
-// All of it in `env()` rather than in measured pixels. The indicator is 34px
-// on the phones that have one now and that is not a number worth hard-coding:
-// env() is correct on the next device and, more to the point, 0 on every
-// device without an inset, where a fixed padding would be the gap this issue
-// is about.
+// All of it in `env()` rather than measured pixels — 0 on every device without
+// an inset, where a fixed padding would be the gap this is about.
 
 /**
  * The `viewport` meta's content, including the `viewport-fit=cover` the

@@ -1,31 +1,18 @@
 // When the For You activity column is worth fetching for itself.
 //
 // Signed in it never is: fetchForYou answers the column and the personal feed
-// in one round trip, and the feed half is on the SSR path anyway. Signed out
-// the column is the *only* thing on the landing page that wants a payload —
-// the hero beside it needs none — so the read moved off the SSR path and into
-// the column (VEN-978). Which means something now has to decide whether to
-// pay for it at all, because one of the page's own facts says not to: the
-// aside is `hidden lg:block`. CSS hides it below the breakpoint but React
-// still mounts it, so on a phone an unguarded fetch would pay the heaviest
-// read in the app for a column that cannot be seen — which is the SSR waste
-// this change exists to remove, moved to the client rather than removed.
+// in one round trip. Signed out the column is the only thing on the landing
+// page wanting a payload, so the read lives here rather than on the SSR path
+// — and the aside is `hidden lg:block`, which CSS hides below the breakpoint
+// while React still mounts it. An unguarded fetch would pay the heaviest read
+// in the app for a column a phone cannot show.
 //
-// (It used to be closable too, and a viewer who had closed it paid for no
-// read at all. VEN-1062 took the ✕ away — a dismissal written to the device
-// was a one-way door — so the viewport is the whole of the gate now.)
+// The input is `boolean | null` because the viewport is not knowable during
+// SSR, and "unknown" must read as "don't fetch yet" rather than as false.
 //
-// The input is `boolean | null` because it is not knowable during SSR or on
-// the first client render, and "unknown" must read as "don't fetch yet"
-// rather than collapsing into false.
-//
-// "Yet" is load-bearing, and it is the caller's job to keep it true. Null
-// here means the client hasn't answered, not that it can't: a viewport that
-// is genuinely unobservable resolves to a real boolean through
-// useMediaQuery's `whenUnobservable` (true for this column, so a viewer CSS
-// is painting it for never sits beside an empty one). It cannot stay null
-// past its effect, so a permanent null — which would read as "never fetch" —
-// is not reachable from here.
+// "Yet" is load-bearing: a genuinely unobservable viewport resolves to a real
+// boolean through useMediaQuery's `whenUnobservable`, so it cannot stay null
+// past its effect and a permanent "never fetch" is not reachable.
 
 // The viewport half of `hidden lg:block`, as a media query. 64rem is
 // Tailwind's own `lg`; activity/column.test.ts holds the two together, since

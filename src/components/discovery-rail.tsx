@@ -147,37 +147,27 @@ export function DiscoveryRail({
   const publicTags = data?.interestOptions.map((option) => option.value) ?? []
   const hasTopics = (topics?.tags ?? publicTags).length > 0
 
-  // What each panel is still waiting for (VEN-1076). The rail used to paint nothing
-  // at all until its reads landed, so both panels appeared from nowhere on every
-  // page that draws it.
+  // What each panel is still waiting for. Per panel, not per rail: the two
+  // reads land separately.
   //
-  // Per panel, not per rail: the two reads land separately, and a signed-in viewer's
-  // chip cloud comes off the feed payload with nothing left to wait for.
+  // `fetchStatus` rather than `data === undefined` alone, because this rail
+  // reports no failure by design — a read that failed outright has to fall
+  // through to "no rail" rather than to a placeholder nothing will replace.
+  // Only 'idle' means answered as far as it is going to be.
   //
-  // `fetchStatus` and not `data === undefined` alone, the field useActivityColumn
-  // reads for the same reason: this rail reports no failure by design, so a read
-  // that failed outright has to fall through to "no rail" rather than to a
-  // placeholder nothing will ever replace. Only 'idle' means it has been answered as
-  // far as it is going to be; 'paused' is something still owed.
+  // An unknown viewport counts as waiting, the one place the stand-in and the
+  // fetch gate part company: matchMedia is read in an effect, so waiting for
+  // it would blank for a painted frame between skeletons.
   //
-  // A viewport that isn't known yet counts as waiting, which is the one place the
-  // stand-in and the fetch gate part company: matchMedia is read in an effect, so a
-  // rail that waited for it would blank for a painted frame between ForYouSkeleton's
-  // stand-in for this track and its own. This starts no fetch, which is all the gate
-  // is there to stop.
+  // Each flag leads with its own entry being empty, not with the read being
+  // unfinished or the *panel* being empty: a background re-read runs with the
+  // entry in hand, so gating on the fetch would take away a panel the viewer
+  // is reading, and gating on the panel would put a placeholder into a rail
+  // that correctly resolved to nothing.
   //
-  // Each flag leads with its own entry being empty — not with the read being
-  // unfinished, and not with the *panel* being empty. A warm entry is in hand on the
-  // first render whether or not the observer is enabled; a background re-read
-  // (refetchOnReconnect is on) runs with the entry in hand, so gating on the fetch
-  // would take a panel the viewer is reading away; and gating on the panel would put
-  // a placeholder into a rail that had correctly resolved to no rail at all. Keyed
-  // by viewer, so a sign-out that re-runs the loaders without unmounting is stood in
-  // for.
-  //
-  // The case this gives up is a degraded answer, present and empty and cached at
-  // staleTime 0: the next mount re-reads it with no stand-in, so a store that
-  // recovers between the two fills the rail from nowhere, once.
+  // The case this gives up is a degraded empty answer cached at staleTime 0:
+  // the next mount re-reads it with no stand-in, so a store that recovers
+  // between the two fills the rail from nowhere, once.
   const waitingOnViewport = screened === null
   const suggestionsPending =
     candidates === undefined &&

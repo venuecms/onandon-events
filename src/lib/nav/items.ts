@@ -106,28 +106,21 @@ export const HEADER_NAV = [
   destination('/events', 'Search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>
 
-// VEN-990: four real destinations, no placeholders. Connections and Add Event
-// were never wired up, and below lg this bar is the whole nav — a dead tab
-// there costs more than it promises.
+// Four real destinations, no placeholders: below lg this bar is the whole nav,
+// where a dead tab costs more than it promises.
 //
-// Search is the phone's way to the listing and points straight at /events
-// rather than the /search alias: the alias redirects, which would push a
-// history entry the redirect then replaces (Back appears to do nothing) and
-// leave no tab lit on the page it lands on. `exact` keeps it lit on the
-// listing only, not on every event page nested under it.
+// Search points straight at /events rather than the /search alias, which
+// redirects — pushing a history entry the redirect then replaces, so Back
+// appears to do nothing, and leaving no tab lit where it lands. `exact` keeps
+// it lit on the listing only, not on every event page nested under it.
 //
-// It carries the filters like every other filter-reading tab, where the
-// Events tab it replaced cleared them. Below lg this bar is the whole nav,
-// so Map→listing has to stay a lateral switch rather than a reset — and the
-// listing renders its own Clear button whenever params are set, at every
-// width, which is the one-tap way back to everything.
+// It carries the filters like every other filter-reading tab, so Map→listing
+// stays a lateral switch rather than a reset; the listing's own Clear button
+// is the one-tap way back to everything.
 //
-// Saved joined it with VEN-1000, and had to: this bar is the whole nav below
-// lg, so a Saved tab that existed only in the header would be unreachable on
-// a phone. Search moved to the end at the same time, so the destinations this
-// row shares with the header appear in the header's order — the model exists
-// so the two rows cannot disagree about the listing's name, and which tab sits
-// where is the same kind of claim.
+// Saved has to be here, since a tab existing only in the header would be
+// unreachable on a phone. The order matches the header's, because this model
+// exists so the two rows cannot disagree.
 export const BOTTOM_NAV = [
   destination('/', 'For You', SparklesIcon),
   destination('/activity', 'Activity', BellIcon),

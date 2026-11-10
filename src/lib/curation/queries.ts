@@ -99,30 +99,24 @@ const pendingForYouRefetch = new WeakMap<
   ReturnType<typeof setTimeout>
 >()
 
-// Re-read the viewer's unmounted For You landing payload now, instead of leaving
-// it marked for the next arrival to read through (VEN-1069). For You is the first
-// page of every visit, so it alone gets this treatment: "stale until the
-// navigation reads through" meant the most prominent page in the app repainted
-// only after its heaviest read, every time a save or follow was made elsewhere.
+// Re-read the viewer's unmounted For You landing payload now rather than
+// leaving it for the next arrival: For You is the first page of every visit, so
+// "stale until the navigation reads through" meant the most prominent page
+// repainted only after its heaviest read.
 //
-// Exactly the viewer's unfiltered entry, never the prefix. The filtered entries
-// are one per filter state the viewer has tried, and re-reading each per write
-// would fan a single save out into a dozen feed reads. The prefix can also hold
-// the signed-out entry or a previous account's, and fetchForYou answers for
-// whoever the cookie is *now* — so refetching a foreign key would waste the app's
-// heaviest read and park the current account's payload under the other key.
+// Exactly the viewer's unfiltered entry, never the prefix. Filtered entries are
+// one per filter state tried, so re-reading each would fan one save out into a
+// dozen feed reads, and the prefix can hold the signed-out or a previous
+// account's entry — which fetchForYou would answer for whoever the cookie is
+// *now*, parking the current payload under a foreign key.
 //
-// Only inactive entries — a mounted feed's refresh policy belongs to the callers
-// — and only one holding an answer worth keeping. worthKeeping rather than a bare
-// has-data check, because fetchForYou does not reject on backend failure, it
-// *resolves* a degraded payload: during a store blip every confirmed write would
-// otherwise re-run the whole read against the struggling backend. The status guard
-// covers a transport rejection that left earlier data behind.
+// Only inactive entries, since a mounted feed's refresh policy belongs to its
+// callers, and only one worth keeping: fetchForYou does not reject on backend
+// failure, it *resolves* a degraded payload, so during a store blip every
+// confirmed write would re-run the whole read against the struggling backend.
 //
-// What this cannot rule out is the read itself coming back refused. That answer is
-// stored exactly as an arrival's read-through would have stored it; staleTime 0
-// marks it and the next arrival corrects it after painting it for the length of
-// the read.
+// It cannot rule out the read itself coming back refused; staleTime 0 marks
+// that and the next arrival corrects it.
 function refetchForYouFeed(
   queryClient: QueryClient,
   viewerDid: string | null,
@@ -214,35 +208,24 @@ export function savedQuery(viewerDid: string | null) {
   })
 }
 
-// What a confirmed save or follow has to reach. Both cached feeds are composed out
-// of exactly what these writes change: For You is "events you saved and venues you
-// follow", and the activity feed is scoped by the viewer's followed venues.
-// Without this, following a venue and then opening either tab shows a feed that
-// doesn't know about it for the rest of the window.
+// What a confirmed save or follow has to reach: both cached feeds are composed
+// out of exactly what these writes change, so without this, following a venue
+// shows a feed that doesn't know about it for the rest of the window.
 //
-// `refetchType: 'none'`, which is not the default: an active entry would otherwise
-// re-read immediately, so starring three items in the activity column would run
-// three whole fetchForYou reads — follow walk, appview fetches and all — while the
-// viewer watches. Marking it invalid instead makes this read-your-writes *on
-// arrival*: the loaders are fetchQuery, so the next navigation reads through. One
-// exception: the unmounted For You landing payload is re-read now (see
-// refetchForYouFeed).
+// `refetchType: 'none'`, not the default: an active entry would re-read
+// immediately, so starring three items would run three whole fetchForYou reads
+// while the viewer watches. Marking it invalid makes this read-your-writes on
+// *arrival*, since the loaders are fetchQuery. The unmounted For You landing
+// payload is the one exception.
 //
-// Cancel first, the way patchViewerEventState does (VEN-845). A read that started
-// before this write resolves afterwards and dispatches success, which clears the
-// invalidation and restamps the entry as fresh. Only entries that already hold
-// something, though: query-core resolves a reverted cancel *to* the previous data
-// and rethrows when there is none, so cancelling a first load would reject the
-// route loader awaiting it, and neither feed route has an errorComponent — which
-// leaves one narrow window, a first load that started before the write and lands
-// after it, with the same 30s bound as everything else here.
+// Cancel first: a read that started before this write resolves afterwards and
+// dispatches success, which clears the invalidation and restamps the entry
+// fresh. Only entries that already hold something — query-core resolves a
+// reverted cancel *to* the previous data and rethrows when there is none, so
+// cancelling a first load would reject a route loader with no errorComponent.
 //
-// By prefix, because the controls that call this are rendered for whoever is
-// signed in, and making them pass a DID would be one more way to invalidate the
-// wrong entry.
-//
-// The saved list is in here for the most direct reason of all: it *is* the
-// viewer's bookmarks.
+// By prefix, because these controls render for whoever is signed in, and
+// passing a DID would be one more way to invalidate the wrong entry.
 export function invalidateCuratedFeeds(queryClient: QueryClient): void {
   // The discovery entry is in here for follows specifically: the rail is a list of
   // venues to follow, and the onboarding payload it is built from carries the

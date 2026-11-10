@@ -84,7 +84,11 @@ export function mapCoverageNote(
       ? t('map.coverage.allFiltered', { count: matched })
       : t('map.coverage.all', { count: matched })
   }
+  // `count` is `plotted`, not `matched`: the sentence's verb agrees with the
+  // number of events that *are* on the map ("1 of 5 … has", "9 of 40 … have"),
+  // so that is the number plural selection has to read. `total` carries the
+  // matched count, which only ever prints.
   return filtered
-    ? t('map.coverage.someFiltered', { count: matched, plotted })
-    : t('map.coverage.some', { count: matched, plotted })
+    ? t('map.coverage.someFiltered', { count: plotted, total: matched })
+    : t('map.coverage.some', { count: plotted, total: matched })
 }

@@ -330,12 +330,12 @@ export const sv = {
     other: 'Alla {count} evenemang finns på kartan.',
   },
   'map.coverage.someFiltered': {
-    one: '{plotted} av {count} matchande evenemang har kartkoordinater.',
-    other: '{plotted} av {count} matchande evenemang har kartkoordinater.',
+    one: '{count} av {total} matchande evenemang har kartkoordinater.',
+    other: '{count} av {total} matchande evenemang har kartkoordinater.',
   },
   'map.coverage.some': {
-    one: '{plotted} av {count} evenemang har kartkoordinater.',
-    other: '{plotted} av {count} evenemang har kartkoordinater.',
+    one: '{count} av {total} evenemang har kartkoordinater.',
+    other: '{count} av {total} evenemang har kartkoordinater.',
   },
 
   // --------------------------------------------- activity (additions)

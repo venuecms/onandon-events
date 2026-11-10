@@ -150,6 +150,19 @@ describe('header and cookie edge cases', () => {
     expect(localeFromAcceptLanguage('sv;Q=0')).toBeNull()
   })
 
+  it('ignores a q it cannot parse rather than dropping the language', () => {
+    // One malformed parameter is not a reason to serve English to a German
+    // browser. Zeroing an unparseable q put it under the `> 0` filter, which
+    // discarded the entry outright.
+    expect(localeFromAcceptLanguage('de;q=')).toBe('de')
+    expect(localeFromAcceptLanguage('de;q=banana')).toBe('de')
+    // At the default weight of 1, so it still loses to nothing and ties on
+    // header order.
+    expect(localeFromAcceptLanguage('de;q=, sv;q=0.5')).toBe('de')
+    // An explicit q=0 parses, so it keeps meaning "not this one".
+    expect(localeFromAcceptLanguage('de;q=0, sv')).toBe('sv')
+  })
+
   it('looks past a duplicate cookie that holds no usable pick', () => {
     // Two cookies of one name arrive when they were set under different Path
     // or Domain scopes. RFC 6265 gives the server no ordering to trust, so

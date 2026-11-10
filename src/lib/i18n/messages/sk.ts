@@ -338,7 +338,9 @@ export const sk = {
   },
 
   'skeleton.signIn': 'prihlásenie',
-  'skeleton.loading': 'Načítava sa {what}',
+  // The verb agrees with "načítanie", not with `{what}`, whose number
+  // varies — "Načítava sa podujatia" was singular against a plural noun.
+  'skeleton.loading': 'Prebieha načítanie: {what}',
   'skeleton.events': 'podujatia',
   'skeleton.savedEvents': 'tvoje uložené podujatia',
   'skeleton.feed': 'tvoj feed',
@@ -408,16 +410,16 @@ export const sk = {
     other: 'Všetkých {count} podujatí je na mape.',
   },
   'map.coverage.someFiltered': {
-    one: '{plotted} z {count} vyhovujúceho podujatia má súradnice na mape.',
-    few: '{plotted} z {count} vyhovujúcich podujatí má súradnice na mape.',
-    many: '{plotted} z {count} vyhovujúcich podujatí má súradnice na mape.',
-    other: '{plotted} z {count} vyhovujúcich podujatí má súradnice na mape.',
+    one: '{count} z {total} vyhovujúcich podujatí má súradnice na mape.',
+    few: '{count} z {total} vyhovujúcich podujatí majú súradnice na mape.',
+    many: '{count} z {total} vyhovujúcich podujatí má súradnice na mape.',
+    other: '{count} z {total} vyhovujúcich podujatí má súradnice na mape.',
   },
   'map.coverage.some': {
-    one: '{plotted} z {count} podujatia má súradnice na mape.',
-    few: '{plotted} z {count} podujatí má súradnice na mape.',
-    many: '{plotted} z {count} podujatí má súradnice na mape.',
-    other: '{plotted} z {count} podujatí má súradnice na mape.',
+    one: '{count} z {total} podujatí má súradnice na mape.',
+    few: '{count} z {total} podujatí majú súradnice na mape.',
+    many: '{count} z {total} podujatí má súradnice na mape.',
+    other: '{count} z {total} podujatí má súradnice na mape.',
   },
 
   // --------------------------------------------- activity (additions)

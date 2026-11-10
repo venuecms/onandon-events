@@ -384,13 +384,19 @@ export const en = {
     one: 'The one event is on the map.',
     other: 'All {count} events are on the map.',
   },
+  // `count` is the *plotted* number here, not the matched total, because the
+  // verb agrees with it: "1 of 5 matching events has", "9 of 40 … have". The
+  // first version selected on the total, so German and Spanish printed a
+  // plural verb for a single plotted event and Slovak a singular one for
+  // several — and the `one` form was unreachable, since the total is always
+  // 2 or more by the time this branch runs.
   'map.coverage.someFiltered': {
-    one: '{plotted} of {count} matching event has map coordinates.',
-    other: '{plotted} of {count} matching events have map coordinates.',
+    one: '{count} of {total} matching events has map coordinates.',
+    other: '{count} of {total} matching events have map coordinates.',
   },
   'map.coverage.some': {
-    one: '{plotted} of {count} event has map coordinates.',
-    other: '{plotted} of {count} events have map coordinates.',
+    one: '{count} of {total} events has map coordinates.',
+    other: '{count} of {total} events have map coordinates.',
   },
 
   // --------------------------------------------- activity (additions)

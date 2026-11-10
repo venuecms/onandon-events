@@ -382,15 +382,15 @@ export const es = {
     other: 'Los {count} eventos están en el mapa.',
   },
   'map.coverage.someFiltered': {
-    one: '{plotted} de {count} evento coincidente tiene coordenadas de mapa.',
-    many: '{plotted} de {count} eventos coincidentes tienen coordenadas de mapa.',
+    one: '{count} de {total} eventos coincidentes tiene coordenadas de mapa.',
+    many: '{count} de {total} eventos coincidentes tienen coordenadas de mapa.',
     other:
-      '{plotted} de {count} eventos coincidentes tienen coordenadas de mapa.',
+      '{count} de {total} eventos coincidentes tienen coordenadas de mapa.',
   },
   'map.coverage.some': {
-    one: '{plotted} de {count} evento tiene coordenadas de mapa.',
-    many: '{plotted} de {count} eventos tienen coordenadas de mapa.',
-    other: '{plotted} de {count} eventos tienen coordenadas de mapa.',
+    one: '{count} de {total} eventos tiene coordenadas de mapa.',
+    many: '{count} de {total} eventos tienen coordenadas de mapa.',
+    other: '{count} de {total} eventos tienen coordenadas de mapa.',
   },
 
   // --------------------------------------------- activity (additions)

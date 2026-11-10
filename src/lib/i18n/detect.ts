@@ -125,14 +125,18 @@ export function localeFromAcceptLanguage(
         .map((p) => p.trim())
         .find((p) => p.toLowerCase().startsWith('q='))
         ?.slice(2)
-      const quality = q === undefined ? 1 : Number.parseFloat(q)
+      // A q we cannot parse is *ignored*, leaving the entry at the default
+      // weight of 1 — not zeroed. Zeroing it meant the `quality > 0` filter
+      // below dropped the language outright, so `Accept-Language: de;q=`
+      // served English to a German browser over one malformed parameter.
+      // `q=0` still means "explicitly not this one", because that parses.
+      const parsed = q === undefined ? 1 : Number.parseFloat(q)
+      const quality = Number.isFinite(parsed) ? parsed : 1
       return {
         // The language subtag, lowercased: tags are case-insensitive and
         // `SV-SE` is a header a client may legitimately send.
         language: tag.trim().toLowerCase().split('-')[0],
-        // A malformed q is dropped rather than sorted as NaN, which compares
-        // false against everything and would leave the order to chance.
-        quality: Number.isFinite(quality) ? quality : 0,
+        quality,
         // Ties keep the header's own order, which is the client's stated
         // preference; a bare sort is not required to be stable on equal keys.
         index,

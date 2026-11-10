@@ -289,7 +289,10 @@ export const de = {
   },
 
   'skeleton.signIn': 'Anmeldung',
-  'skeleton.loading': 'Lädt {what}',
+  // Impersonal, so the verb does not have to agree with `{what}` — which
+  // is sometimes singular ("Veranstaltung") and sometimes plural
+  // ("Veranstaltungen"). "Lädt {what}" was 3rd-person singular either way.
+  'skeleton.loading': 'Wird geladen: {what}',
   'skeleton.events': 'Veranstaltungen',
   'skeleton.savedEvents': 'deine gespeicherten Veranstaltungen',
   'skeleton.feed': 'deinen Feed',
@@ -347,13 +350,13 @@ export const de = {
     other: 'Alle {count} Veranstaltungen sind auf der Karte.',
   },
   'map.coverage.someFiltered': {
-    one: '{plotted} von {count} passenden Veranstaltung hat Kartenkoordinaten.',
+    one: '{count} von {total} passenden Veranstaltungen hat Kartenkoordinaten.',
     other:
-      '{plotted} von {count} passenden Veranstaltungen haben Kartenkoordinaten.',
+      '{count} von {total} passenden Veranstaltungen haben Kartenkoordinaten.',
   },
   'map.coverage.some': {
-    one: '{plotted} von {count} Veranstaltung hat Kartenkoordinaten.',
-    other: '{plotted} von {count} Veranstaltungen haben Kartenkoordinaten.',
+    one: '{count} von {total} Veranstaltungen hat Kartenkoordinaten.',
+    other: '{count} von {total} Veranstaltungen haben Kartenkoordinaten.',
   },
 
   // --------------------------------------------- activity (additions)

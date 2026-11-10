@@ -91,3 +91,27 @@ describe('mapScopeNote', () => {
     ).toBe('900 events aggregated from the open social web.')
   })
 })
+
+// VEN-1096 review follow-up: the partial-coverage sentence's verb agrees with
+// the *plotted* count, so that is what plural selection reads. Selecting on
+// the matched total printed "1 von 5 … haben" in German and the singular for
+// several in Slovak, and left the `one` form unreachable — the total is always
+// 2 or more by the time this branch runs.
+describe('mapCoverageNote: the verb agrees with the plotted count', () => {
+  const partial = { matched: 5, plottable: 1, plotted: 1 }
+
+  it('uses the singular when one event is on the map', () => {
+    expect(mapCoverageNote(t, partial, true)).toBe(
+      '1 of 5 matching events has map coordinates.',
+    )
+    expect(mapCoverageNote(t, partial, false)).toBe(
+      '1 of 5 events has map coordinates.',
+    )
+  })
+
+  it('uses the plural when several are', () => {
+    expect(
+      mapCoverageNote(t, { matched: 40, plottable: 9, plotted: 9 }, true),
+    ).toBe('9 of 40 matching events have map coordinates.')
+  })
+})

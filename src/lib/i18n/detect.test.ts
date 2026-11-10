@@ -82,6 +82,18 @@ describe('localeFromAcceptLanguage', () => {
     expect(localeFromAcceptLanguage('fr,*;q=0.5')).toBeNull()
   })
 
+  it('still reads a supported language ranked below the wildcard', () => {
+    // The wildcard says nothing about the entries under it. Breaking out of
+    // the ranked list on `*` threw them away, so a client saying "ideally
+    // anything, German is fine too" got English.
+    expect(localeFromAcceptLanguage('de;q=0.8, *;q=0.9')).toBe('de')
+    expect(localeFromAcceptLanguage('*;q=0.9, sv;q=0.1')).toBe('sv')
+    // The wildcard still does not itself select one.
+    expect(localeFromAcceptLanguage('fr;q=0.8, *;q=0.9')).toBeNull()
+    // And a higher-ranked supported language still wins outright.
+    expect(localeFromAcceptLanguage('sv;q=0.9, de;q=0.8, *;q=1')).toBe('sv')
+  })
+
   it('answers null for nothing usable', () => {
     expect(localeFromAcceptLanguage(null)).toBeNull()
     expect(localeFromAcceptLanguage('')).toBeNull()

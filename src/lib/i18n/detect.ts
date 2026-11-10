@@ -148,9 +148,15 @@ export function localeFromAcceptLanguage(
 
   for (const entry of ranked) {
     // `*` is "anything else will do", which is the default rather than a
-    // specific match — stopping here would pin a wildcard to whichever locale
+    // specific match — matching it would pin a wildcard to whichever locale
     // happens to be first in SUPPORTED_LOCALES.
-    if (entry.language === '*') break
+    //
+    // `continue`, not `break`: the wildcard says nothing about the entries
+    // *below* it, and a client can legitimately rank one under it —
+    // `de;q=0.8, *;q=0.9` means "ideally anything, German is fine too", where
+    // breaking threw German away and served English to a German browser.
+    // Skipping the wildcard and reading on honours what the client named.
+    if (entry.language === '*') continue
     const match = SUPPORTED_LOCALES.find((locale) => locale === entry.language)
     if (match) return match
   }

@@ -36,7 +36,7 @@ import {
   urlFilterPatch,
 } from '#/lib/events/filter'
 import { forYouFilteredQuery, forYouQuery } from '#/lib/curation/queries'
-import { scrubLocationParams } from '#/lib/events/location-params'
+import { scrubbedSearch } from '#/lib/events/location-params'
 import { withStoredLocation } from '#/lib/events/location-selection'
 import { readStoredLocation } from '#/lib/events/stored-location'
 import { useLocatedFilters } from '#/lib/events/use-stored-location'
@@ -61,22 +61,26 @@ export const Route = createFileRoute('/')({
   // /events.
   validateSearch: toUrlFilters,
   loaderDeps: ({ search }) => search,
-  // Two decisions before the loader. The coordinates of a legacy link come
-  // off the URL first (VEN-1085), ahead of the session read, so a scrubbing
-  // document never waits on one it would throw away — and so the forward
-  // below cannot carry them on to /events.
+  // Two redirects live here, and a legacy link can want both — so the
+  // location comes off as a *value* first and whichever redirect fires
+  // carries the stripped search, rather than one of them bouncing off the
+  // other (VEN-1085).
   //
-  // Then the viewer, in context since the session moved into root beforeLoad
-  // (VEN-1047 follow-up): a filtered `/` for a signed-out viewer forwards to
-  // All Events, the only feed that can answer it (`/` was All Events until
-  // VEN-975, and links outlive the move). By href, so the query string goes
-  // over as the router parsed it and anything that isn't a filter
-  // (`?utm_source=`) survives.
+  //  - A filtered `/` for a signed-out viewer forwards to All Events, the
+  //    only feed that can answer it (`/` was All Events until VEN-975, and
+  //    links outlive the move). The viewer is in context since the session
+  //    moved into root beforeLoad (VEN-1047 follow-up). Params that aren't
+  //    filters (`?utm_source=`) ride along, which is what the whole search
+  //    object is passed for.
+  //  - Anything else carrying a location is scrubbed in place.
   beforeLoad: async ({ context, location }) => {
-    scrubLocationParams('/', location.search)
+    const scrubbed = scrubbedSearch(location.search)
     const user = await context.userPromise
     if (user === null && carriesFilterParams(location.search)) {
-      throw redirect({ href: `/events${location.searchStr}` })
+      throw redirect({ to: '/events', search: scrubbed ?? location.search })
+    }
+    if (scrubbed !== null) {
+      throw redirect({ to: '/', search: scrubbed, replace: true })
     }
     return { user }
   },

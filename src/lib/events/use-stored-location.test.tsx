@@ -156,6 +156,41 @@ describe('useLocatedFilters', () => {
   })
 })
 
+// A browser that will not keep a cookie — a sandboxed iframe, a profile set
+// to block site data. Before VEN-1085 a pick there still filtered the visit,
+// because it went onto the URL; the store is the only place it can go now, so
+// an unstuck write has to hold somewhere or the control does nothing at all.
+describe('where the cookie does not stick', () => {
+  // An own property over jsdom's own accessor on Document.prototype, so
+  // deleting it afterwards hands the real one back.
+  beforeEach(() => {
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: () => '',
+      set: () => {
+        throw new Error('blocked')
+      },
+    })
+  })
+
+  afterEach(() => {
+    delete (document as unknown as { cookie?: unknown }).cookie
+  })
+
+  it('holds the pick for the document, and the feed follows it', () => {
+    render(<Filters search={{ q: 'drone' }} />)
+    expect(container.textContent).toBe('Anywhere')
+    act(() => saveLocationSelection(STOCKHOLM))
+    expect(container.textContent).toBe('Stockholm')
+    expect(renders.at(-1)?.lat).toBe(59.3293)
+    // And the way out still works, rather than the clear being the one write
+    // that cannot be held.
+    act(() => saveLocationSelection({ kind: 'anywhere' }))
+    expect(container.textContent).toBe('Anywhere')
+    expect(renders.at(-1)).toEqual({ q: 'drone' })
+  })
+})
+
 describe('useStoredLocation', () => {
   it('tells "never chose" and an explicit Anywhere apart', () => {
     render(<Selection />)

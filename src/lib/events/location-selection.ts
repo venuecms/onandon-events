@@ -77,19 +77,37 @@ export function readCookieValue(header: string, name: string): string | null {
   return null
 }
 
+// A write the cookie did not keep, held for the rest of the document.
+//
+// Cookies are not always writable: a sandboxed iframe without
+// allow-same-origin throws at the property itself, and a browser set to block
+// site data accepts the assignment and stores nothing. Before VEN-1085 that
+// cost the viewer only the *persistence* — the pick still went onto the URL,
+// so it filtered the visit it was made in. Now the store is the only place a
+// location lives, and a press that reaches neither would be a control that
+// does nothing observable at all: nothing stored, so nothing for the
+// subscribers to re-read, so the trigger goes on reading "Anywhere".
+//
+// So an unstuck write lives here instead, and the jar answers from it. Scoped
+// to the document, which is as long as the choice can hold without somewhere
+// to persist it, and exactly what the URL used to give it.
+const unstuckWrites = new Map<string, string | null>()
+
 // Guarded like client-prefs' readPref/writePref, and for the same reason:
-// document.cookie can throw at the property itself (a sandboxed iframe
-// without allow-same-origin raises SecurityError), and a preference is never
-// worth crashing the header over — every failure degrades to "unset".
+// document.cookie can throw at the property itself, and a preference is never
+// worth crashing the header over — every failure degrades to the fallback
+// above, and absent that to "unset".
 function documentJar(): CookieJar | null {
   if (typeof document === 'undefined') return null
   return {
     get: (name) => {
       try {
-        return readCookieValue(document.cookie, name)
+        const stored = readCookieValue(document.cookie, name)
+        if (stored !== null) return stored
       } catch {
-        return null
+        // Fall through to whatever the last write held onto.
       }
+      return unstuckWrites.get(name) ?? null
     },
     set: (name, value, maxAgeSeconds) => {
       try {
@@ -98,8 +116,19 @@ function documentJar(): CookieJar | null {
             ? `${name}=; max-age=0; path=/; samesite=lax`
             : `${name}=${encodeURIComponent(value)}; max-age=${maxAgeSeconds}; path=/; samesite=lax`
       } catch {
-        // Nowhere to persist — the selection holds for this page only.
+        // Nowhere to persist. The read-back below is what notices.
       }
+      // Did it stick? Read back rather than trusting the assignment, which is
+      // silent either way. A clear reads back as absent, which is what it
+      // asked for — so it matches, and drops any held value with it.
+      let stored: string | null = null
+      try {
+        stored = readCookieValue(document.cookie, name)
+      } catch {
+        stored = null
+      }
+      if (stored === value) unstuckWrites.delete(name)
+      else unstuckWrites.set(name, value)
     },
   }
 }

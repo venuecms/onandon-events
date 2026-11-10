@@ -48,6 +48,18 @@ export function withoutLocationParams(
   return kept
 }
 
+// The search to redirect to, or null when the URL carries no location and
+// there is nothing to redirect for. The two questions as one, because asking
+// only the second is a redirect loop — and because a route that has another
+// redirect of its own (`/` forwards a filtered URL to All Events when the
+// viewer is signed out) needs the stripped search as a *value*, so the
+// location comes off in the same hop rather than in one after it.
+export function scrubbedSearch(
+  rawSearch: unknown,
+): Record<string, unknown> | null {
+  return hasLocationParams(rawSearch) ? withoutLocationParams(rawSearch) : null
+}
+
 // The scrub itself, or nothing when there is nothing to scrub. `replace` so
 // the coordinates leave the history entry too — a Back onto the URL they came
 // in on would otherwise put them back in the address bar and bounce forward
@@ -56,12 +68,9 @@ export function scrubLocationParams(
   to: '/' | '/events' | '/map',
   rawSearch: unknown,
 ): void {
-  if (!hasLocationParams(rawSearch)) return
-  throw redirect({
-    to,
-    search: withoutLocationParams(rawSearch),
-    replace: true,
-  })
+  const search = scrubbedSearch(rawSearch)
+  if (search === null) return
+  throw redirect({ to, search, replace: true })
 }
 
 // The one-line wiring for the routes whose beforeLoad is nothing else.

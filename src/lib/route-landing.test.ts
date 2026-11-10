@@ -144,9 +144,11 @@ describe('the landing page', () => {
     expect(source).toContain('carriesFilterParams(')
     // In beforeLoad, where the viewer is known since the session moved into
     // the root route's context (VEN-1047 follow-up): a signed-in viewer keeps
-    // the URL and gets their own feed filtered.
+    // the URL and gets their own feed filtered. The search goes over whole —
+    // params that aren't filters (`?utm_source=`) included — minus the
+    // location, which the same hop drops (VEN-1085).
     expect(source).toMatch(
-      /user === null && carriesFilterParams\(location\.search\)[\s\S]*?throw redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
+      /user === null && carriesFilterParams\(location\.search\)[\s\S]*?throw redirect\(\{ to: '\/events', search: scrubbed \?\? location\.search \}\)/,
     )
   })
 
@@ -158,7 +160,7 @@ describe('the landing page', () => {
     // the address bar.
     const source = read('routes', 'index.tsx')
     expect(source).toMatch(/^\s*beforeLoad:/m)
-    expect(source).toContain("scrubLocationParams('/', location.search)")
+    expect(source).toContain('scrubbedSearch(location.search)')
     expect(source).not.toContain('restoreStoredLocation')
     // Primed under the located filters, so the first document streams the
     // feed the component will suspend on rather than an unlocated one it

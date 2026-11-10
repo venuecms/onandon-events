@@ -109,7 +109,7 @@ describe('the location never reaches a URL (VEN-1085)', () => {
     // address bar is a leak the viewer did not make.
     for (const name of ['index.tsx', 'events.index.tsx', 'map.tsx']) {
       expect(withoutComments(read('routes', name))).toMatch(
-        /(scrubLocationParams|locationParamScrub)\(/,
+        /(scrubLocationParams|locationParamScrub|scrubbedSearch)\(/,
       )
     }
   })

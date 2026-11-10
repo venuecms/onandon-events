@@ -177,7 +177,10 @@ describe('no user text can push the page wider than the viewport', () => {
       ['components/activity-feed.tsx', 'venue'],
       // The geo filter's city, straight off the URL with no length cap, and
       // sharing its row with the only control that clears the filter.
-      ['components/event-filters.tsx', "search.city ?? 'your location'"],
+      // Translated since VEN-1096, so the city reaches the page inside the
+      // formatted sentence rather than as a child expression of its own; the
+      // component hoists it to `geoSummary` so there is still one node to name.
+      ['components/event-filters.tsx', 'geoSummary'],
       // The onboarding surfaces, which read the same uncapped values: a
       // locality off a record and a saved interest.
       ['routes/welcome.tsx', 'option.value'],

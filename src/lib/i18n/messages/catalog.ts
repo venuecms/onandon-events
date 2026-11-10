@@ -2,10 +2,26 @@
 // so each locale file can import the shape without importing its siblings.
 
 import { en } from './en'
-import type { Message, PluralMessage } from '../message'
+import type { Message, ParamNames, PluralMessage } from '../message'
 
 /** Every message key the app can ask for. */
 export type MessageKey = keyof typeof en
+
+/**
+ * The keys whose messages interpolate nothing — so `t(key)` type-checks for a
+ * key only known at runtime.
+ *
+ * `translate` derives its params from the key it is given, which means a value
+ * typed as the whole of `MessageKey` demands the union of *every* placeholder
+ * in the catalog. That is correct but useless for a model that stores a key to
+ * be rendered later, like the nav rows' `labelKey`. Narrowing those to this
+ * type restores the guarantee in the useful direction: the stored key is
+ * statically known to need no params, so a key that later grows a placeholder
+ * is a compile error where it is stored rather than a `{count}` on screen.
+ */
+export type PlainMessageKey = {
+  [K in MessageKey]: [ParamNames<(typeof en)[K]>] extends [never] ? K : never
+}[MessageKey]
 
 /** The English entry for a key — the literal type the param types read. */
 export type SourceMessage<K extends MessageKey> = (typeof en)[K]

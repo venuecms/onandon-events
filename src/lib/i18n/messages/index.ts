@@ -27,4 +27,9 @@ export const CATALOGS: Readonly<Record<Locale, AnyCatalog>> = {
 }
 
 export { en }
-export type { MessageKey, LocaleCatalog, AnyCatalog } from './catalog'
+export type {
+  MessageKey,
+  PlainMessageKey,
+  LocaleCatalog,
+  AnyCatalog,
+} from './catalog'

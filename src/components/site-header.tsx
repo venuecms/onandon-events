@@ -21,6 +21,8 @@ import { logout } from '#/lib/auth/functions'
 import { resetSessionQuery } from '#/lib/auth/session-query'
 import { BRAND_NAME } from '#/lib/brand'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
+import { LanguageMenuItem } from '#/components/language-menu-item'
+import { useTranslate } from '#/lib/i18n/context'
 import { clearLocationSelection } from '#/lib/events/location-selection'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
 import type { SessionUser } from '#/lib/auth/app-session'
@@ -40,6 +42,7 @@ const TAB_ACTIVE_CLASS =
 // popover at every width rather than in a second mobile-only layout, so there
 // is one way out of the session to keep working.
 function AccountMenu({ user }: { user: SessionUser }) {
+  const t = useTranslate()
   const router = useRouter()
   const queryClient = useQueryClient()
   // Keyed by URL, not a bare boolean: a profile change swaps the avatar
@@ -95,7 +98,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
         // Leads with the visible label, so the accessible name contains what
         // a viewer reads at sm and up (WCAG 2.5.3) — speech control can say
         // it. Below sm nothing is written, and this is the control's name.
-        aria-label={`${label}, account menu`}
+        aria-label={t('header.accountMenu', { label })}
       >
         {/* The initial is not just the no-avatar case: below sm this image is
             the whole control, so a stale blob URL would otherwise leave a
@@ -151,6 +154,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
           </p>
         </div>
         <ThemeMenuItem />
+        <LanguageMenuItem />
         <SmashMenuItem onPicked={() => setMenuOpen(false)} />
         <Button
           variant="ghost"
@@ -159,7 +163,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
           onClick={handleSignOut}
         >
           <LogOut className="size-4" aria-hidden />
-          Sign out
+          {t('common.signOut')}
         </Button>
       </PopoverContent>
     </Popover>
@@ -167,6 +171,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
 }
 
 export function SiteHeader({ user }: { user: SessionUser | null }) {
+  const t = useTranslate()
   // Signing in from anywhere should land the viewer back where they were —
   // the same returnTo the onboarding flow uses. The login page's sanitizer
   // drops unusable values (including /login itself, which would loop).
@@ -210,7 +215,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
               className={TAB_CLASS}
               activeProps={{ className: TAB_ACTIVE_CLASS }}
             >
-              {item.label}
+              {t(item.labelKey)}
             </Link>
           ))}
         </nav>
@@ -221,7 +226,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
           ) : (
             <Button variant="secondary" size="sm" asChild>
               <Link to="/login" search={{ returnTo }}>
-                Sign in
+                {t('common.signIn')}
               </Link>
             </Button>
           )}

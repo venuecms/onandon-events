@@ -25,6 +25,12 @@ import appCss from '../styles.css?url'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { THEME_INIT_SCRIPT } from '#/lib/theme/theme'
+import { localeQuery } from '#/lib/i18n/queries'
+import {
+  LocaleProvider,
+  useResolvedLocale,
+  useTranslate,
+} from '#/lib/i18n/context'
 
 interface MyRouterContext {
   queryClient: QueryClient
@@ -66,9 +72,27 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   // against the old viewer — the next invalidate (or navigation off the
   // repaired entry) renders consistently. Converging over two passes is the
   // accepted cost of never blocking child loaders on a session re-read.
-  loader: ({ context }) => {
-    if (typeof document === 'undefined') return context.userPromise
-    return context.queryClient.fetchQuery({ ...sessionQuery(), staleTime: 0 })
+  //
+  // The viewer's language is primed here too (VEN-1096), and *not returned*:
+  // router-ssr-query dehydrates every query a loader resolved into the
+  // streamed document, so the one read of the request headers on the server is
+  // the only one anybody pays for — the client reads the dehydrated entry and
+  // never makes the RPC. The shell reads it off that entry and puts it on the
+  // context every translated component reads, which is also how `<html lang>`
+  // gets it — somewhere no loader data goes.
+  //
+  // Started before the session read and awaited after it, so the two overlap:
+  // this one is a header parse with no I/O behind it, and the point of the
+  // ordering is that it cannot add its latency to a document that is already
+  // waiting on the session.
+  loader: async ({ context }) => {
+    const locale = context.queryClient.ensureQueryData(localeQuery())
+    const user =
+      typeof document === 'undefined'
+        ? context.userPromise
+        : context.queryClient.fetchQuery({ ...sessionQuery(), staleTime: 0 })
+    await locale
+    return user
   },
   errorComponent: RootError,
   staleTime: Infinity,
@@ -120,6 +144,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 })
 
 function RootError({ error, reset }: ErrorComponentProps) {
+  // Off the locale context, which defaults to English — this boundary has to
+  // be able to render when the loader that primes the locale is the very thing
+  // that failed.
+  const t = useTranslate()
   useEffect(() => {
     // TanStack owns route/render errors before the browser's global handlers
     // can see them, so report them once from the framework boundary.
@@ -128,16 +156,14 @@ function RootError({ error, reset }: ErrorComponentProps) {
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-16 text-center sm:px-6">
-      <h1 className="text-2xl font-semibold">Something went wrong</h1>
-      <p className="mt-3 text-muted-foreground">
-        This page could not be loaded. Please try again.
-      </p>
+      <h1 className="text-2xl font-semibold">{t('error.title')}</h1>
+      <p className="mt-3 text-muted-foreground">{t('error.body')}</p>
       <button
         type="button"
         className="mt-6 rounded-md bg-primary px-4 py-2 text-primary-foreground"
         onClick={reset}
       >
-        Try again
+        {t('common.tryAgain')}
       </button>
     </main>
   )
@@ -145,6 +171,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
 
 function RootLayout() {
   const user = Route.useLoaderData()
+  const t = useTranslate()
   return (
     <>
       <SiteHeader user={user} />
@@ -174,10 +201,7 @@ function RootLayout() {
           BOTTOM_NAV_CLEARANCE,
         )}
       >
-        <p>
-          {BRAND_NAME} pulls together culture events via the decentralized AT
-          Protocol.
-        </p>
+        <p>{t('footer.tagline', { brand: BRAND_NAME })}</p>
         <p>
           <a
             href="https://venuecms.com"
@@ -185,7 +209,7 @@ function RootLayout() {
             rel="noreferrer"
             className="underline underline-offset-4"
           >
-            Built, maintained, and supported by Venue
+            {t('footer.builtBy')}
           </a>
         </p>
       </footer>
@@ -195,16 +219,27 @@ function RootLayout() {
 }
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  // `lang` has to be the language the prose below actually is, or a screen
+  // reader announces Swedish copy with English phonetics and a crawler indexes
+  // the page as English (VEN-1096). The locale is resolved on the server from
+  // the viewer's cookie or Accept-Language and dehydrated into this document,
+  // so this is the same value the body is rendered with and hydration agrees.
+  //
+  // Read from the query entry here and handed down as a context value, so no
+  // other component needs a QueryClientProvider just to render a string (see
+  // lib/i18n/context.tsx). Reachable here because router-ssr-query installs
+  // that provider as the router's `Wrap`, which is outside the shell.
+  const locale = useResolvedLocale()
   return (
     // The inline script marks <html> with the viewer's theme before React
     // hydrates, which is the one difference the server can't know about.
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        {children}
+        <LocaleProvider locale={locale}>{children}</LocaleProvider>
         {/* Renders nothing; starts cookieless PostHog after hydration
             (VEN-1003). In the shell rather than in RootLayout so it is
             mounted once per document and never remounted by a navigation. */}

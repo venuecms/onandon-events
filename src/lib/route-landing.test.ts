@@ -148,7 +148,13 @@ describe('the landing page', () => {
     // params that aren't filters (`?utm_source=`) included — minus the
     // location, which the same hop drops (VEN-1085).
     expect(source).toMatch(
-      /user === null && carriesFilterParams\(location\.search\)[\s\S]*?throw redirect\(\{ to: '\/events', search: scrubbed \?\? location\.search \}\)/,
+      /user === null && askedForAFeed[\s\S]*?throw redirect\(\{ to: '\/events', search: scrubbed \?\? location\.search \}\)/,
+    )
+    // A legacy link whose only filter was the location asked for a feed too,
+    // even though its coordinates do not survive the hop (VEN-1085) — the
+    // signed-out `/` is a hero with no list of events on it.
+    expect(source).toContain(
+      'scrubbed !== null || carriesFilterParams(location.search)',
     )
   })
 

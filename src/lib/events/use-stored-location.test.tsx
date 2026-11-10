@@ -212,6 +212,35 @@ describe('where the cookie does not stick', () => {
     delete (document as unknown as { cookie?: unknown }).cookie
   })
 
+  // The sharp case: a cookie from a session when writes still worked, which
+  // is readable while new writes are dropped. The held write has to answer
+  // first, or every pick the viewer makes is shadowed by the stale one.
+  it('answers with the held write over a readable stale cookie', () => {
+    // Written before the block goes up — the outer beforeEach has already
+    // replaced document.cookie, so this is a readable value that cannot be
+    // overwritten.
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: () =>
+        `atoll_location=${encodeURIComponent(JSON.stringify(STOCKHOLM))}`,
+      set: () => {
+        throw new Error('blocked')
+      },
+    })
+    render(<Filters search={{}} />)
+    expect(container.textContent).toBe('Stockholm')
+
+    act(() =>
+      saveLocationSelection({
+        kind: 'city',
+        lat: 55.6,
+        lng: 13,
+        city: 'Malmö',
+      }),
+    )
+    expect(container.textContent).toBe('Malmö')
+  })
+
   it('holds the pick for the document, and the feed follows it', () => {
     render(<Filters search={{ q: 'drone' }} />)
     expect(container.textContent).toBe('Anywhere')

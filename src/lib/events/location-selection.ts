@@ -101,13 +101,16 @@ function documentJar(): CookieJar | null {
   if (typeof document === 'undefined') return null
   return {
     get: (name) => {
+      // A held write answers first, and has to: it is there precisely
+      // because the cookie refused it, which makes it the newer of the two —
+      // a stale cookie that is still *readable* while writes are being
+      // dropped would otherwise shadow every pick the viewer made.
+      if (unstuckWrites.has(name)) return unstuckWrites.get(name) ?? null
       try {
-        const stored = readCookieValue(document.cookie, name)
-        if (stored !== null) return stored
+        return readCookieValue(document.cookie, name)
       } catch {
-        // Fall through to whatever the last write held onto.
+        return null
       }
-      return unstuckWrites.get(name) ?? null
     },
     set: (name, value, maxAgeSeconds) => {
       try {

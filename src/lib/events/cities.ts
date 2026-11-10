@@ -1,4 +1,4 @@
-import { cityKey, facetValueMatches } from './filter'
+import { cityKey, facetValueMatches, usableCoords } from './filter'
 import type { FacetOption } from './filter'
 
 export type DefaultCity = { value: string; lat: number; lng: number }
@@ -99,6 +99,15 @@ export function cityOptionsForQuery(
   // on two centres. First spelling seen wins, as it does there.
   const rest = storeOptions.filter((o) => {
     if (!facetValueMatches(o.value, q)) return false
+    // A city the store cannot place is not an option. collectCities averages
+    // the coordinates of a locality's events, so a locality whose events
+    // carry none lands on the 0,0 sentinel — and locationCoords range-checks
+    // nothing, so one bad record can put the average off the globe. The
+    // store's parse gate refuses both, and since VEN-1085 a pick writes
+    // nothing *but* the store, so listing one would be a row that does
+    // nothing when pressed.
+    if (o.lat === undefined || o.lng === undefined) return false
+    if (!usableCoords(o.lat, o.lng)) return false
     const key = cityKey(o.value)
     if (listed.has(key)) return false
     listed.add(key)

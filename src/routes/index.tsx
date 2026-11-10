@@ -72,11 +72,18 @@ export const Route = createFileRoute('/')({
   //    moved into root beforeLoad (VEN-1047 follow-up). Params that aren't
   //    filters (`?utm_source=`) ride along, which is what the whole search
   //    object is passed for.
+  //
+  //    A legacy link whose only filter *was* the location counts as asking
+  //    for the feed too, even though the coordinates do not survive the hop:
+  //    it was written to point at a list of events, and the signed-out `/` is
+  //    a hero with no list on it.
   //  - Anything else carrying a location is scrubbed in place.
   beforeLoad: async ({ context, location }) => {
     const scrubbed = scrubbedSearch(location.search)
     const user = await context.userPromise
-    if (user === null && carriesFilterParams(location.search)) {
+    const askedForAFeed =
+      scrubbed !== null || carriesFilterParams(location.search)
+    if (user === null && askedForAFeed) {
       throw redirect({ to: '/events', search: scrubbed ?? location.search })
     }
     if (scrubbed !== null) {

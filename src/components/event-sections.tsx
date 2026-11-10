@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { EventCard } from '#/components/event-card'
 import { useTranslate } from '#/lib/i18n/context'
-import { COLUMN_TITLE, EVENT_GRID } from '#/lib/layout'
+import { COLUMN_TITLE, COLUMN_TITLE_GAP, EVENT_GRID } from '#/lib/layout'
 import type { ReactNode } from 'react'
 import type { WhenSection } from '#/lib/display'
 import type { CardEvent } from '#/lib/events/types'
@@ -38,7 +38,10 @@ export function EventSections({
   return (
     <div className="flex flex-col gap-10">
       {sections.map((section, index) => (
-        <section key={section.titleKey} className="flex flex-col gap-4">
+        <section
+          key={section.titleKey}
+          className={`flex flex-col ${COLUMN_TITLE_GAP}`}
+        >
           {/* 24px, the design's `text-lg` step — the same size "Activity
               Feed" and "Follow Suggestions" are set at, which is what makes
               the day headings read as rail headings rather than as a second

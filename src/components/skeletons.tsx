@@ -3,6 +3,7 @@ import {
   ACTIVITY_CARD_SURFACE,
   ACTIVITY_COLUMN_ASIDE,
   AGENDA_COLUMNS,
+  COLUMN_TITLE_GAP,
   DISCOVERY_RAIL_ASIDE,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
@@ -137,7 +138,11 @@ function Cards({
 }
 
 // A section heading over its grid — the shape EventSections produces, so the day
-// headings don't appear from nowhere when the real sections land.
+// headings don't appear from nowhere when the real sections land. `h-6` is the day
+// heading's real height: it is set in COLUMN_TITLE, 24px, like the headings the two
+// columns beside this one wear. It stood at `h-9 sm:h-12` from when the sections
+// were `text-4xl/5xl`, which left the skeleton's first card row 24px below the one
+// the real sections land on — and 24px out of line with the activity column at lg+.
 function Section({
   count,
   gridClassName,
@@ -146,8 +151,8 @@ function Section({
   gridClassName?: string
 }) {
   return (
-    <div className="flex flex-col gap-4">
-      <Bar className="h-9 w-56 sm:h-12 sm:w-72" />
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
+      <Bar className="h-6 w-56 sm:w-72" />
       <Cards count={count} gridClassName={gridClassName} />
     </div>
   )
@@ -311,9 +316,10 @@ const ACTIVITY_SKELETON_ROWS = 3
 // The column's heading over its items. `h-6` is COLUMN_TITLE's 24px step and not
 // a token line: the heading is real markup in every state the column has, so a bar
 // of the wrong height here is the one thing that *would* move when the items land.
+// The gap under it is the real column's for the same reason.
 function ActivityColumnBars({ rows }: { rows: number }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
       <Bar className="h-6 w-32" />
       <ActivityRowBars rows={rows} />
     </div>
@@ -358,7 +364,7 @@ function FollowSuggestionBars({
   follows: boolean
 }) {
   return (
-    <div className="flex flex-col gap-3">
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
       <Bar className="h-6 w-44" />
       <Card className={RAIL_PANEL}>
         <CardContent>
@@ -418,7 +424,7 @@ const TOPIC_CHIP_WIDTHS = [
 // `text-[11px] py-0.5`, 20px.
 function TopicCloudBars({ chip }: { chip: string }) {
   return (
-    <div className="flex flex-col gap-3">
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
       <Bar className="h-6 w-56" />
       <div className="flex flex-wrap gap-1.5">
         {TOPIC_CHIP_WIDTHS.map((width, i) => (
@@ -538,12 +544,22 @@ export function VenueSkeleton() {
       </div>
       <div className={VENUE_COLUMNS}>
         <Section count={6} gridClassName={VENUE_FEED_GRID} />
-        <div className="flex flex-col gap-4">
-          <Bar className="h-7 w-24" />
-          <Bar className="h-4 w-32" />
-        </div>
+        <NewsColumnBars />
       </div>
     </Placeholder>
+  )
+}
+
+// The News rail's heading over its first line. Its own component for the same
+// reason the other column bars are: `h-6` is COLUMN_TITLE's 24px, and the `h-7` it
+// stood at reserved 4px more than the real heading fills — enough to sit off the
+// feed's Section beside it and to drop when the real one lands.
+function NewsColumnBars() {
+  return (
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
+      <Bar className="h-6 w-24" />
+      <Bar className="h-4 w-32" />
+    </div>
   )
 }
 

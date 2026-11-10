@@ -138,7 +138,11 @@ function Cards({
 }
 
 // A section heading over its grid — the shape EventSections produces, so the day
-// headings don't appear from nowhere when the real sections land.
+// headings don't appear from nowhere when the real sections land. `h-6` is the day
+// heading's real height: it is set in COLUMN_TITLE, 24px, like the headings the two
+// columns beside this one wear. It stood at `h-9 sm:h-12` from when the sections
+// were `text-4xl/5xl`, which left the skeleton's first card row 24px below the one
+// the real sections land on — and 24px out of line with the activity column at lg+.
 function Section({
   count,
   gridClassName,
@@ -148,7 +152,7 @@ function Section({
 }) {
   return (
     <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
-      <Bar className="h-9 w-56 sm:h-12 sm:w-72" />
+      <Bar className="h-6 w-56 sm:w-72" />
       <Cards count={count} gridClassName={gridClassName} />
     </div>
   )
@@ -420,7 +424,7 @@ const TOPIC_CHIP_WIDTHS = [
 // `text-[11px] py-0.5`, 20px.
 function TopicCloudBars({ chip }: { chip: string }) {
   return (
-    <div className="flex flex-col gap-3">
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
       <Bar className="h-6 w-56" />
       <div className="flex flex-wrap gap-1.5">
         {TOPIC_CHIP_WIDTHS.map((width, i) => (

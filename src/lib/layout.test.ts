@@ -435,7 +435,10 @@ describe('the landing columns’ top edge', () => {
       eachNode(source, (node) => {
         if (!ts.isJsxOpeningElement(node)) return
         const title = classNameOf(node)
-        if (!title || title.getText() !== 'COLUMN_TITLE') return
+        // `COLUMN_TITLE` bare or composed — `cn(COLUMN_TITLE, 'wrap-anywhere')`
+        // on the event page's "More events from" is as much a column title as
+        // the plain ones, and matching only the bare identifier exempted it.
+        if (!title || !wearsColumnTitle(title)) return
         const file = relative(SRC, path)
         // The nearest enclosing flex column that sets a gap. Not simply the
         // parent: a title can share a row with something trailing it (the
@@ -467,8 +470,72 @@ describe('the landing columns’ top edge', () => {
         'components/activity-feed.tsx',
         'components/discovery-rail.tsx',
         'components/event-sections.tsx',
+        // The composed one, so the `cn(...)` arm above cannot rot unnoticed.
+        'routes/events.$did.$rkey.tsx',
       ]),
     )
+  })
+
+  it('gives the skeleton titles the real ones’ gap and height', () => {
+    // Each of these bars is the silhouette of one of the headings above, and a
+    // skeleton that reserves the wrong row is the same misalignment arriving a
+    // moment earlier: the panel under it steps the instant the content lands,
+    // and at lg+ it sits off the columns beside it until then. Both halves of
+    // the row are checked, because each has drifted once — TopicCloudBars kept
+    // `gap-3` when TopicCloud moved to COLUMN_TITLE_GAP, and Section still
+    // reserved `h-9 sm:h-12` from when the day headings were `text-4xl/5xl`.
+    const styles = readFileSync(resolve(SRC, 'styles.css'), 'utf8')
+    const title = Number(styles.match(/--text-lg:\s*(\d+)px;/)?.[1])
+    expect(title, 'styles.css no longer sets --text-lg in px').toBeTruthy()
+    const source = parse(resolve(SRC, 'components', 'skeletons.tsx'))
+    const spaced = new Set<string>()
+    const measured = new Set<string>()
+    const offenders: string[] = []
+    const classesOf = (
+      node: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
+    ): string => {
+      const className = classNameOf(node)
+      return className ? resolvedClasses(source, className, LENT).join(' ') : ''
+    }
+    eachNode(source, (node) => {
+      if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node))
+        return
+      const owner = enclosingFunction(node)
+      if (!TITLED_COLUMN_BARS.has(owner)) return
+      const classes = classesOf(node)
+      if (classes.includes('flex-col') && gaps(classes).length > 0) {
+        // The outermost one only — the first in source order. The rows inside
+        // a panel space its own contents and have nothing to do with where the
+        // panel starts.
+        if (spaced.has(owner)) return
+        spaced.add(owner)
+        if (!gaps(classes).includes(COLUMN_TITLE_GAP)) {
+          offenders.push(`${owner} gap: ${gaps(classes).join(' ')}`)
+        }
+        return
+      }
+      // The heading bar is the first one in the component — the chips in
+      // TopicCloudBars are bars too, and take their height from the chip class
+      // rather than stating one.
+      if (node.tagName.getText() !== 'Bar' || measured.has(owner)) return
+      measured.add(owner)
+      const heights = classes
+        .split(/\s+/)
+        .filter((token) => /^(\w+:)?h-\d/.test(token))
+      if (heights.length === 0) {
+        offenders.push(`${owner} height: none stated`)
+        return
+      }
+      for (const height of heights) {
+        if (steps(height) * spacingPx() !== title) {
+          offenders.push(`${owner} height: ${height}`)
+        }
+      }
+    })
+    expect(offenders).toEqual([])
+    // Both walks reached all four, so neither passes by matching nothing.
+    expect([...spaced].sort()).toEqual([...TITLED_COLUMN_BARS].sort())
+    expect([...measured].sort()).toEqual([...TITLED_COLUMN_BARS].sort())
   })
 
   it('drops a titleless column by exactly the title row it is missing', () => {
@@ -545,6 +612,30 @@ describe('the landing columns’ top edge', () => {
 // The components the landing grid puts in its feed track — the one column with
 // no title row of its own.
 const FEED_TRACK = new Set(['YourFeed', 'PublicFeedColumn'])
+
+// The skeleton components that stand in for a column with a title: a heading bar
+// over a panel, in the shape of one of the real titled columns.
+const TITLED_COLUMN_BARS = new Set([
+  'Section',
+  'ActivityColumnBars',
+  'FollowSuggestionBars',
+  'TopicCloudBars',
+])
+
+/**
+ * Whether a `className` expression puts COLUMN_TITLE on the element — written
+ * bare or composed through `cn`. By identifier rather than by source text, so
+ * COLUMN_TITLE_GAP does not read as a title by sharing its prefix.
+ */
+function wearsColumnTitle(className: ts.Node): boolean {
+  let worn = false
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && node.text === 'COLUMN_TITLE') worn = true
+    ts.forEachChild(node, visit)
+  }
+  visit(className)
+  return worn
+}
 
 // The layout constants a component may wear through an import. `resolvedClasses`
 // follows identifiers to a declaration in the same file and deliberately stops

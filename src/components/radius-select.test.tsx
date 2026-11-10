@@ -67,6 +67,16 @@ function items() {
   ]
 }
 
+// The part of the trigger's label that a phone doesn't get. Found by the
+// class rather than by a test id, because the class is the behaviour: no
+// stylesheet runs here, so `hidden sm:inline` is the only record of which
+// viewports see it.
+function unit() {
+  const el = trigger().querySelector<HTMLElement>('.hidden.sm\\:inline')
+  if (!el) throw new Error(`no viewport-gated unit in "${trigger().innerHTML}"`)
+  return el
+}
+
 // jsdom ships no PointerEvent, and Radix drives this control entirely off
 // pointer events — it opens on `pointerdown` and commits a mouse choice on
 // `pointerup`, so neither `.click()` alone nor a MouseEvent would reach it.
@@ -109,6 +119,46 @@ describe('the header radius select', () => {
       <RadiusSelect search={{ ...LOCATED, radius: 0 }} onChange={() => {}} />,
     )
     expect(trigger().getAttribute('aria-label')).toBe('Search radius: 50 km')
+  })
+
+  // VEN-1085 follow-up: "let's also remove the km in the radius selector for
+  // mobile". The header row on a phone is the location label — already
+  // truncated to 6rem — this control, and the account menu, so the unit is
+  // the one word in it the number beside it already implies.
+  it('drops the unit on a phone and keeps it in the accessible name', () => {
+    render(<RadiusSelect search={LOCATED} onChange={() => {}} />)
+    // What is left once the gated elements are gone, which is what a phone
+    // renders. Exact, not a `not.toContain('km')`: a second copy of the unit
+    // written outside the span would leave both the class and the word in
+    // place. The separating space is asserted with it — it lives inside the
+    // hidden element precisely so it leaves with it, rather than trailing
+    // off the number as "50 ".
+    const clone = trigger().cloneNode(true) as HTMLElement
+    for (const gated of clone.querySelectorAll('.hidden')) gated.remove()
+    expect(clone.textContent).toBe('50')
+    // Dropped from the label alone. A screen reader has no width to run out
+    // of, and "Search radius: 50" is a count of something, not a distance.
+    expect(trigger().getAttribute('aria-label')).toBe('Search radius: 50 km')
+    // And the list spells it out whatever the viewport — a popover has the
+    // room, and "Within 250" on its own names no unit at all.
+    openList()
+    expect(items().map((i) => i.textContent)).toEqual(
+      RADIUS_OPTIONS.map((r) => `Within ${r} km`),
+    )
+  })
+
+  it('leaves the desktop label the plain string it has always been', () => {
+    // The unit is inline inside the label rather than a flex item beside the
+    // number, so a desktop still renders one run of text separated by one
+    // word space. As its own item the trigger's `gap-1` would do the
+    // separating instead — 4px against the ~3.5px space it replaced, which
+    // is a visible retouch of a control this change was not asked to move.
+    render(<RadiusSelect search={LOCATED} onChange={() => {}} />)
+    expect(unit().textContent).toBe(' km')
+    expect(unit().parentElement?.textContent).toBe('50 km')
+    // And the number is in there with it, not a sibling of the span: a flex
+    // item each is exactly what the line above has to rule out.
+    expect(unit().parentElement).not.toBe(trigger())
   })
 
   // The reported symptom: "it's disabled for some reason and I can't actually

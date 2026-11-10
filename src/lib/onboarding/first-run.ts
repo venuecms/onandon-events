@@ -249,6 +249,13 @@ function hasPicks(picks: SavedPicks | null | undefined): boolean {
 // alternative: finishing the setup screen with a blank form is allowed, so
 // picks would strand exactly the viewer who went through onboarding and chose
 // nothing on the page this rule exists to take them off.
+//
+// The flag outliving a sign-out is the same reading from the other end
+// (clearSavedPicks empties the picks and keeps it, because it marks the device
+// and not the account): signing out on `/` now lands on the listing rather
+// than on the hero. Which is the right page for who they now are — the
+// header's Sign in is the confirmation that they left, and it is on every one
+// of them.
 export type LandingRedirect = '/welcome' | '/events'
 
 export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {

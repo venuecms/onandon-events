@@ -301,12 +301,13 @@ describe('the landing page', () => {
 
     it('leaves the nudge in place for viewers the gate lets through', () => {
       // Since VEN-1087 the signed-out viewers the gate lets through are one
-      // group: part-way through setup — a city picked on the listing, or the
-      // setup screen left through a venue link — with the onboarded flag still
-      // unset. The nudge is their way back in, and the only route there is, so
-      // a gate that bounced every signed-out visitor (which is the tempting
-      // reading of "For You does nothing for them") would make onboarding
-      // unreachable for exactly the people it is for.
+      // group: part-way through setup — picks written by /welcome as they
+      // were made, and the screen left through a pack's venue link rather
+      // than through the button that sets the flag. The nudge is their way
+      // back in, and the only route there is, so a gate that bounced every
+      // signed-out visitor (which is the tempting reading of "For You does
+      // nothing for them") would make onboarding unreachable for exactly the
+      // people it is for.
       expect(read('components', 'onboarding.tsx')).toContain('isOnboarded()')
       expect(signedOutHero()).toContain('<WelcomeNudge />')
     })

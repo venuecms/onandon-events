@@ -323,10 +323,16 @@ describe('landingRedirect', () => {
   })
 
   it('leaves a signed-out viewer who has picks but never onboarded on the page', () => {
-    // Picked a city on the listing, or left the setup screen through a venue
-    // link: needsWelcome lets them through, and the hero's nudge is still the
-    // offer they have not answered — so bouncing them to the listing would
-    // take the only route into onboarding away from them.
+    // One way to be this viewer: /welcome writes each pick as it is made, so
+    // leaving that screen through a pack's venue link — rather than through
+    // "Show me events", which sets the flag — is a device with picks on it
+    // and the offer still unanswered. needsWelcome lets them through, and the
+    // hero's nudge is the only route back into setup, so bouncing them to the
+    // listing would take it away from them.
+    //
+    // (The header's city picker does not make one: it writes the location
+    // cookie, not this region — saveRegion has a single caller, and it is the
+    // setup screen.)
     expect(landingRedirect({ ...blank, region: BERLIN })).toBeNull()
     expect(landingRedirect({ ...blank, interests: ['jazz'] })).toBeNull()
   })

@@ -23,7 +23,20 @@
 //
 // `replace`, so Back goes where the viewer came from rather than onto the page
 // that bounced them; and the router's own history entry for `/` is not worth
-// keeping when nothing was ever shown on it.
+// keeping when nothing was ever shown on it. The cost is the one nav/items.ts
+// names for the /search alias: arriving here *from* the destination — the For
+// You tab, which is in both nav rows for every viewer — replaces the entry it
+// pushed, so Back lands on the same URL and appears to do nothing. The tab is
+// a nav-model decision rather than this gate's (VEN-1087 follow-up).
+//
+// No `search`: the destination takes the viewer's picks from the stores that
+// hold them, and there is nothing on the URL worth carrying. Deliberately
+// unlike `/`'s own beforeLoad, which forwards the whole search object — that
+// one is answering a *legacy inbound link*, whose query string is the only
+// thing it has to go on, where this is an internal hop off a URL the landing
+// pageview has already been recorded for. Carrying `prev` across would also
+// re-emit anything that reached `/` some other way, and coordinates in the
+// address bar are what VEN-1085 was.
 
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'

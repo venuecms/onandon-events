@@ -9,6 +9,7 @@
 // message in messages/ wants one, and a catalog is a worse place to put
 // branching logic than the component is.
 
+import { intlTag } from './locales'
 import type { Locale } from './locales'
 import type { Message, PluralMessage } from './message'
 
@@ -59,6 +60,7 @@ const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9]*)\}/g
  * print reads like a data problem and sends the next person to the store.
  */
 export function interpolate(
+  locale: Locale,
   template: string,
   params: Readonly<Record<string, string | number>> | undefined,
 ): string {
@@ -69,8 +71,35 @@ export function interpolate(
     // name English doesn't have reads a missing key here.
     const values: Partial<Record<string, string | number>> = params
     const value = values[name]
-    return value === undefined ? match : String(value)
+    if (value === undefined) return match
+    // Numbers go through Intl, strings through verbatim (VEN-1096). `String(n)`
+    // prints 12345 everywhere, where a German or Swedish reader expects
+    // "12.345" / "12 345" — and the index total on the events listing is
+    // exactly a five-digit number. This is the one place every interpolated
+    // number passes through, so it is the one place that has to know.
+    //
+    // A string param is never reformatted: it carries a record value or an
+    // already-formatted label like "24+", neither of which is a number to
+    // group.
+    return typeof value === 'number' ? formatNumber(locale, value) : value
   })
+}
+
+// `Intl.NumberFormat` construction is as costly as the format itself and the
+// feed asks for the same locale's grouping once per card, so the instances are
+// cached the way the plural rules above are.
+const numberFormats = new Map<Locale, Intl.NumberFormat>()
+
+function formatNumber(locale: Locale, value: number): string {
+  // Not finite: `Intl` renders NaN as "NaN" and Infinity as "∞", and neither
+  // is a thing to print in a sentence. The raw form is no better but it is at
+  // least what every other language in this app would have shown.
+  if (!Number.isFinite(value)) return String(value)
+  const cached = numberFormats.get(locale)
+  if (cached) return cached.format(value)
+  const format = new Intl.NumberFormat(intlTag(locale))
+  numberFormats.set(locale, format)
+  return format.format(value)
 }
 
 /**
@@ -82,7 +111,7 @@ export function formatMessage(
   message: Message,
   params: Readonly<Record<string, string | number>> | undefined,
 ): string {
-  if (typeof message === 'string') return interpolate(message, params)
+  if (typeof message === 'string') return interpolate(locale, message, params)
   // Reached only through `translate`, whose types require `count` on every
   // count-varying key — so the fallback covers a catalog that declared plural
   // forms for a key the English one spells as a plain string, not a caller.
@@ -92,5 +121,5 @@ export function formatMessage(
     message,
     typeof count === 'number' ? count : Number(count),
   )
-  return interpolate(selected, params)
+  return interpolate(locale, selected, params)
 }

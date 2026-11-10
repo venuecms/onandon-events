@@ -487,4 +487,7 @@ export const es = {
   'location.unavailable': 'La ubicación no está disponible en este navegador.',
   'location.denied':
     'No se pudo obtener tu ubicación: revisa los permisos del navegador.',
+  'meta.tagline': 'eventos por toda la web social abierta',
+  'meta.description':
+    'Descubre, busca y sigue eventos publicados en el AT Protocol.',
 } satisfies LocaleCatalog

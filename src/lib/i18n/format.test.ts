@@ -15,43 +15,45 @@ const EVENTS: PluralMessage = {
 
 describe('interpolate', () => {
   it('substitutes a named placeholder', () => {
-    expect(interpolate('Welcome to {brand}', { brand: 'Atoll' })).toBe(
+    expect(interpolate('en', 'Welcome to {brand}', { brand: 'Atoll' })).toBe(
       'Welcome to Atoll',
     )
   })
 
   it('substitutes every occurrence and every name', () => {
-    expect(interpolate('{a} of {b}, {a} again', { a: 'one', b: 'two' })).toBe(
-      'one of two, one again',
-    )
+    expect(
+      interpolate('en', '{a} of {b}, {a} again', { a: 'one', b: 'two' }),
+    ).toBe('one of two, one again')
   })
 
   it('stringifies numbers', () => {
-    expect(interpolate('within {km} km', { km: 25 })).toBe('within 25 km')
+    expect(interpolate('en', 'within {km} km', { km: 25 })).toBe('within 25 km')
   })
 
   it('leaves a template alone when there are no params', () => {
-    expect(interpolate('Saved', undefined)).toBe('Saved')
+    expect(interpolate('en', 'Saved', undefined)).toBe('Saved')
   })
 
   // A catalog typo in a language nobody on the team reads is the only way to
   // get here; `{city}` on the page is a legible bug, `undefined` is not.
   it('leaves an unmatched placeholder verbatim', () => {
-    expect(interpolate('near {city}', {})).toBe('near {city}')
+    expect(interpolate('en', 'near {city}', {})).toBe('near {city}')
   })
 
   // Prose with a brace in it is not a malformed placeholder.
   it('ignores braces that are not placeholders', () => {
-    expect(interpolate('use {{ or } alone', { a: 'x' })).toBe(
+    expect(interpolate('en', 'use {{ or } alone', { a: 'x' })).toBe(
       'use {{ or } alone',
     )
-    expect(interpolate('{ spaced }', { ' spaced ': 'x' })).toBe('{ spaced }')
+    expect(interpolate('en', '{ spaced }', { ' spaced ': 'x' })).toBe(
+      '{ spaced }',
+    )
   })
 
   // Values come off records and venue labels, which can themselves contain
   // braces; re-scanning the output would let one become a placeholder.
   it('does not interpolate into an already-substituted value', () => {
-    expect(interpolate('{a}', { a: '{b}', b: 'nope' })).toBe('{b}')
+    expect(interpolate('en', '{a}', { a: '{b}', b: 'nope' })).toBe('{b}')
   })
 })
 
@@ -133,5 +135,40 @@ describe('formatMessage', () => {
     expect(formatMessage('sv', message, { count: 3, city: 'Malmö' })).toBe(
       '3 events in Malmö',
     )
+  })
+})
+
+// VEN-1096 review follow-up: an interpolated number is grouped for the
+// viewer's language. The events listing prints the whole index total, which is
+// five digits on a real index — `String(n)` gave every language "12345".
+describe('interpolate: numbers', () => {
+  it('groups a number the way the locale does', () => {
+    const template = '{count} events'
+    expect(interpolate('en', template, { count: 12345 })).toBe('12,345 events')
+    expect(interpolate('de', template, { count: 12345 })).toBe('12.345 events')
+    // Swedish and Slovak both group with a space — a narrow no-break space,
+    // not an ASCII one, which is why this asserts on the digits around it
+    // rather than on a literal the file cannot show.
+    for (const locale of ['sv', 'sk'] as const) {
+      const out = interpolate(locale, template, { count: 12345 })
+      expect(out).toMatch(/^12\s345 events$/u)
+    }
+  })
+
+  it('leaves a string param exactly as it was given', () => {
+    // "24+" is a label the events listing builds for an inexact count, and
+    // reformatting it would either mangle it or drop the plus.
+    expect(interpolate('de', '{label} match', { label: '24+' })).toBe(
+      '24+ match',
+    )
+    // A record value, which is never a number to group.
+    expect(interpolate('de', 'at {where}', { where: 'Berghain' })).toBe(
+      'at Berghain',
+    )
+  })
+
+  it('prints a non-finite number rather than Intl’s symbol for it', () => {
+    expect(interpolate('en', '{count}', { count: Number.NaN })).toBe('NaN')
+    expect(interpolate('en', '{count}', { count: Infinity })).toBe('Infinity')
   })
 })

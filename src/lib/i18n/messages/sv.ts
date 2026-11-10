@@ -426,4 +426,7 @@ export const sv = {
   'location.unavailable': 'Plats är inte tillgänglig i den här webbläsaren.',
   'location.denied':
     'Kunde inte hämta din plats — kontrollera webbläsarens behörigheter.',
+  'meta.tagline': 'evenemang över det öppna sociala nätet',
+  'meta.description':
+    'Upptäck, sök och följ evenemang som publiceras på AT Protocol.',
 } satisfies LocaleCatalog

@@ -58,7 +58,9 @@ export function RsvpMenu({
   const options = viewerEventStateQuery(viewerDid, { did, rkey })
   const { data, isError, isFetching } = useQuery(options)
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The key, not the sentence, so a language switch retranslates it — see the
+  // note in lib/curation/use-save-toggle.ts.
+  const [errorKey, setErrorKey] = useState<PlainMessageKey | null>(null)
   // The in-flight selection's label, painted immediately and local to this
   // menu (VEN-1047): the shared entry moves only once the server confirms.
   // Status only — a fuller hope would carry fields (an rkey, a degraded
@@ -86,7 +88,7 @@ export function RsvpMenu({
     // so `rsvp` is an answer here; the guard is belt and braces.
     if (pending || rsvp === undefined) return
     setPending(true)
-    setError(null)
+    setErrorKey(null)
     try {
       // The hope is local to this menu; the shared entry (which
       // CurationButtons also reads) moves only on the server's answer. A
@@ -121,10 +123,10 @@ export function RsvpMenu({
       if (result.ok) {
         track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
       } else {
-        setError(t('rsvp.saveError'))
+        setErrorKey('rsvp.saveError')
       }
     } catch {
-      setError(t('rsvp.saveError'))
+      setErrorKey('rsvp.saveError')
     } finally {
       setPending(false)
     }
@@ -145,9 +147,10 @@ export function RsvpMenu({
   // still in flight is just briefly inert, and react-query keeps the last
   // value through a failed refetch — a menu driven by a usable value must
   // not carry an error line.
-  const note =
-    error ??
-    (unresolved && (rsvp !== undefined || isError) ? t('rsvp.loadError') : null)
+  const noteKey =
+    errorKey ??
+    (unresolved && (rsvp !== undefined || isError) ? 'rsvp.loadError' : null)
+  const note = noteKey === null ? null : t(noteKey)
   // Something exists to clear. Every producer sets a status and its rkey
   // together, so the rkey alone covers both a recognized status and a
   // foreign record carrying an unrecognized one.

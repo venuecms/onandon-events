@@ -16,7 +16,7 @@ import { SiteHeader } from '../components/site-header'
 import { SmashMode } from '../components/smash-mode'
 import { captureException } from '../lib/analytics/client'
 import { sessionQuery } from '../lib/auth/session-query'
-import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
+import { BRAND_NAME } from '../lib/brand'
 import { PWA_LINKS, PWA_META } from '../lib/pwa/manifest'
 import { BOTTOM_NAV_CLEARANCE, VIEWPORT_CONTENT } from '../lib/safe-area'
 import { cn } from '../lib/utils'
@@ -32,6 +32,7 @@ import {
   useResolvedLocale,
   useTranslate,
 } from '#/lib/i18n/context'
+import { translatorFor } from '#/lib/i18n/translate'
 
 interface MyRouterContext {
   queryClient: QueryClient
@@ -111,13 +112,17 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         name: 'viewport',
         content: VIEWPORT_CONTENT,
       },
-      {
-        title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
-      },
-      {
-        name: 'description',
-        content: BRAND_DESCRIPTION,
-      },
+      // The title and the description are NOT here (VEN-1096). `head` is a
+      // route option with no access to the query cache, so it cannot see the
+      // locale the loader primed — a title built here is English in every
+      // language, which is the tab and the search snippet for a page whose
+      // body is Swedish. The shell renders both instead, where `locale` is in
+      // hand; React hoists a `<title>`/`<meta>` rendered there into <head>,
+      // and HeadContent no longer emits a competing pair.
+      //
+      // The PWA manifest keeps the English constants on purpose: it is a
+      // static artifact at a URL with no locale in it, like the RSS feed.
+      //
       // Everything a home screen reads: the standalone hints, the label
       // under the icon, the status bar, the chrome tint (VEN-1016). iOS
       // reads no manifest for any of it.
@@ -234,6 +239,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   // lib/i18n/context.tsx). Reachable here because router-ssr-query installs
   // that provider as the router's `Wrap`, which is outside the shell.
   const locale = useResolvedLocale()
+  // The shell is outside LocaleProvider (it renders it), so it builds its own
+  // translator from the locale it just resolved.
+  const t = translatorFor(locale)
   return (
     // The inline script marks <html> with the viewer's theme before React
     // hydrates, which is the one difference the server can't know about.
@@ -241,6 +249,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
+        {/* The one part of <head> that is copy, so the one part the route's
+            own `head` option cannot build — see the note there. The brand
+            name is interpolated rather than translated: it is a product. */}
+        <title>{`${BRAND_NAME} — ${t('meta.tagline')}`}</title>
+        <meta name="description" content={t('meta.description')} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
         {/* The provider wraps everything that renders copy, which since

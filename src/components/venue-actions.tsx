@@ -14,6 +14,7 @@ import { venueProfileQuery } from '#/lib/venues/queries'
 import { safeHref } from '#/lib/url'
 import { cn } from '#/lib/utils'
 import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { VenuePresence } from '#/lib/venues/types'
 import { useTranslate } from '#/lib/i18n/context'
 
@@ -326,7 +327,8 @@ export function VenueClaimForm({
   )
   const [url, setUrl] = useState(initialPresence?.url ?? '')
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The key, not the sentence — see lib/curation/use-save-toggle.ts.
+  const [errorKey, setErrorKey] = useState<PlainMessageKey | null>(null)
 
   const claimed = initialPresence !== null
   const allBlank = !name.trim() && !description.trim() && !url.trim()
@@ -337,11 +339,11 @@ export function VenueClaimForm({
     // stay on the server and anything that reaches the catch below is an
     // infrastructure failure, not something to echo verbatim.
     if (url.trim() && !safeHref(url.trim())) {
-      setError(t('venue.linkMustBeHttp'))
+      setErrorKey('venue.linkMustBeHttp')
       return
     }
     setPending(true)
-    setError(null)
+    setErrorKey(null)
     try {
       const saved = await submitVenueClaim({
         data: { did, name, description, url },
@@ -363,7 +365,7 @@ export function VenueClaimForm({
       setUrl(url.trim())
       setEditing(false)
     } catch {
-      setError(t('venue.saveError'))
+      setErrorKey('venue.saveError')
     } finally {
       setPending(false)
     }
@@ -375,7 +377,7 @@ export function VenueClaimForm({
     setName(initialPresence?.name ?? '')
     setDescription(initialPresence?.description ?? '')
     setUrl(initialPresence?.url ?? '')
-    setError(null)
+    setErrorKey(null)
     setEditing(false)
   }
 
@@ -448,7 +450,9 @@ export function VenueClaimForm({
           </span>
         ) : null}
       </div>
-      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+      {errorKey ? (
+        <span className="text-sm text-destructive">{t(errorKey)}</span>
+      ) : null}
     </form>
   )
 }

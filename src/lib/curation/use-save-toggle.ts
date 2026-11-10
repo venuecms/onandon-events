@@ -5,6 +5,7 @@ import { submitSave } from './functions'
 import { hopefulWrite } from './optimistic'
 import { invalidateCuratedFeeds } from './queries'
 import { useTranslate } from '#/lib/i18n/context'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // The save-this-event state machine, behind the event page's CurationButtons.
 // Controlled: the hook owns only the in-flight bits and reports each confirmed
@@ -28,13 +29,19 @@ export function useSaveToggle(
   const t = useTranslate()
   const queryClient = useQueryClient()
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The *key*, not the sentence (VEN-1096 review follow-up). A translated
+  // string put into state freezes the language it was translated in, so a
+  // viewer who switched afterwards kept reading the old one — and "a React
+  // re-render is the whole of what changing language requires" is the claim
+  // the locale context makes. Translating below, on every render, is what
+  // makes that true here too.
+  const [errorKey, setErrorKey] = useState<PlainMessageKey | null>(null)
   const [hope, setHope] = useState<boolean | null>(null)
 
   async function toggle() {
     if (pending) return
     setPending(true)
-    setError(null)
+    setErrorKey(null)
     try {
       const result = await hopefulWrite({
         next: !saved,
@@ -59,16 +66,21 @@ export function useSaveToggle(
         // not throw, but nothing above should depend on that to have run.
         track('event save toggled', { did, rkey, saved: result.value })
       } else {
-        setError(t('curation.saveError'))
+        setErrorKey('curation.saveError')
       }
     } catch {
       // A throwing confirm commit: the write landed but the paint-back
       // didn't. The next read repairs the flag; the line reports the limbo.
-      setError(t('curation.saveError'))
+      setErrorKey('curation.saveError')
     } finally {
       setPending(false)
     }
   }
 
-  return { pending, error, toggle, saved: hope ?? saved }
+  return {
+    pending,
+    error: errorKey === null ? null : t(errorKey),
+    toggle,
+    saved: hope ?? saved,
+  }
 }

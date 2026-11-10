@@ -255,7 +255,9 @@ function FeedTopics({ topics }: { topics: RailTopics }) {
         <TagChipButton
           key={tag}
           tag={tag}
-          active={topics.activeTags.some((active) => tagKey(active) === tagKey(tag))}
+          active={topics.activeTags.some(
+            (active) => tagKey(active) === tagKey(tag),
+          )}
           onClick={() => topics.onToggle(tag)}
         />
       ))}

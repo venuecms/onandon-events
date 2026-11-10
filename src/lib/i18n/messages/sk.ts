@@ -513,4 +513,7 @@ export const sk = {
   'location.unavailable': 'Poloha nie je v tomto prehliadači dostupná.',
   'location.denied':
     'Tvoju polohu sa nepodarilo zistiť — skontroluj povolenia prehliadača.',
+  'meta.tagline': 'podujatia v otvorenom sociálnom webe',
+  'meta.description':
+    'Objavuj, hľadaj a sleduj podujatia zverejnené na AT Protocol.',
 } satisfies LocaleCatalog

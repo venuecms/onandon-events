@@ -66,8 +66,9 @@ export function buildManifest(): WebAppManifest {
     // it.
     id: '/',
     name: BRAND_NAME,
-    // What fits under an icon. The full name is twelve characters and most
-    // launchers show about eleven.
+    // What fits under an icon, which since VEN-1095 is the whole name — the
+    // budget and the derivation both live in brand.ts rather than being
+    // restated here, where they went stale through one rename already.
     short_name: BRAND_SHORT_NAME,
     description: BRAND_DESCRIPTION,
     start_url: '/',

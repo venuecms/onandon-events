@@ -151,7 +151,14 @@ const IDENTIFIERS_ONLY = [
 // sentence from a brand. The ampersand does that job here on its own. English
 // writes the adverbial form "on and on"; "on & on" in a string is the product
 // every time, so nothing is given up by catching every casing of it.
-const SECOND_SPELLING = /\bon +& +on\b/i
+//
+// The ampersand is also why the separator is `\s*` over an alternation rather
+// than the old ` +`. A hardcode of this name has spellings the old one could
+// not: `&amp;`, because the author was writing JSX prose and escaped it out of
+// habit; a non-breaking space, because the words were pasted out of the
+// design; and no space at all. Each of those renders as the product, and each
+// walked past a literal-space pattern. `\s` covers U+00A0, and `\s*` the rest.
+const SECOND_SPELLING = /\bon\s*(?:&amp;|&)\s*on\b/i
 
 // And the name VEN-1095 replaced, which unlike `atoll` survives nowhere: it
 // was never an identifier, only words on a screen, so there is nothing outside
@@ -199,6 +206,30 @@ describe('product name', () => {
     expect(spelling(PREVIOUS_SPELLING)).toEqual([])
   })
 
+  it('catches the spellings an ampersand makes possible', () => {
+    // The guard above only reports files, so a hole in the pattern reads as
+    // "no second spelling" — the same answer as success. These are the forms
+    // a hardcode plausibly takes, asserted against the pattern directly.
+    for (const hardcode of [
+      'On & On',
+      'on & on',
+      'ON & ON',
+      'On &amp; On', // JSX prose, escaped out of habit
+      // Escaped rather than typed: a literal U+00A0 here is invisible in
+      // review and the next reformat may quietly turn it back into a space.
+      'On\u00a0&\u00a0On',
+      'On&On',
+      'Welcome to On & On',
+    ]) {
+      expect(SECOND_SPELLING.test(hardcode)).toBe(true)
+    }
+    // And the phrase it must not mistake for the brand, or the guard earns an
+    // allowlist entry that hides the next real hardcode.
+    for (const prose of ['on and on', 'later on', 'on or off']) {
+      expect(SECOND_SPELLING.test(prose)).toBe(false)
+    }
+  })
+
   it.each(SURFACES)('%s reads the shared name', (surface) => {
     expect(readsBrand(join(SRC, surface))).toBe(true)
   })
@@ -237,8 +268,20 @@ describe('product name', () => {
     // The other branch, which no constant exercises now that the name is
     // seven characters. Without this the fallback is unreachable code that
     // only a future rename would run, and only in production.
-    expect(shortName('Venue Events')).toBe('Venue')
-    expect(shortName('On & On')).toBe('On & On')
+    //
+    // A made-up name rather than the retired one, which is the case this is
+    // really about (twelve characters, cut to "Venue"): the scan above says
+    // that name survives in no literal, and a fixture is a literal. Spelling
+    // it here would make this file the one place it still lives, which is how
+    // the next rename's leftovers get excused as test data.
+    // Both fixtures are as long as they say, so the boundary is readable
+    // without counting: twelve is over the budget and loses its second word,
+    // eleven is exactly on it and keeps both.
+    expect('Twelve Chars').toHaveLength(LAUNCHER_LABEL_BUDGET + 1)
+    expect('Eleven Char').toHaveLength(LAUNCHER_LABEL_BUDGET)
+    expect(shortName('Twelve Chars')).toBe('Twelve')
+    expect(shortName('Eleven Char')).toBe('Eleven Char')
+    expect(shortName(BRAND_NAME)).toBe(BRAND_NAME)
   })
 
   it('carries into a filename without anything a header has to quote', () => {

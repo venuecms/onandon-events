@@ -190,10 +190,6 @@ describe('clearSavedPicks', () => {
   })
 })
 
-// VEN-1098 narrowed this to the device alone: it used to weigh a signed-in
-// viewer's follow list and the account's copy of the picks too, and send them to
-// setup when either was missing. For You is theirs either way now, so nothing
-// asks the gate about an account and there is no account half left to test.
 describe('needsWelcome', () => {
   const BERLIN = { lat: 52.52, lng: 13.405 }
   const blank: WelcomeGate = {
@@ -220,14 +216,9 @@ describe('needsWelcome', () => {
 })
 
 // VEN-1087: the gate above answers "does this device still need setting up".
-// This one answers the question the signed-out landing page actually has, which
-// has a third outcome — a visitor who has been through onboarding is done with
-// /welcome *and* has no feed to show, so neither of the old two answers was
-// right for them.
-//
-// Only that page asks. A signed-in viewer is never bounced off `/` (VEN-1098):
-// For You is theirs, follows or none, and route-landing.test.ts holds the claim
-// that the signed-in half of the route asks nothing here.
+// This one answers the question the signed-out landing page has, which has a
+// third outcome — a visitor who has been through onboarding is done with
+// /welcome *and* has no feed to show.
 describe('landingRedirect', () => {
   const BERLIN = { lat: 52.52, lng: 13.405 }
   const blank: WelcomeGate = {

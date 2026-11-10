@@ -265,18 +265,13 @@ describe('hasActiveFilters', () => {
   })
 })
 
-// VEN-1098. The feeds read their filters located (VEN-1085), so the stored
-// selection is inside the object every surface asks hasActiveFilters about — and
-// copy about the viewer's own setup must not vanish the moment they pick a city,
-// which is a step /welcome itself walks them through.
 describe('hasSearchFilters', () => {
   const BERLIN = { lat: 52.52, lng: 13.405, radius: 25, city: 'Berlin' }
 
   it('reads a stored location as no search at all', () => {
     const located = toEventFilters(BERLIN)
     expect(hasSearchFilters(located)).toBe(false)
-    // The difference from hasActiveFilters, in one place: that one is right that
-    // this feed is narrowed, and this one is right that nobody searched for it.
+    // The whole difference from hasActiveFilters, in one place.
     expect(hasActiveFilters(located)).toBe(true)
   })
 

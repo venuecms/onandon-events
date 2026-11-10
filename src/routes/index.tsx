@@ -282,61 +282,21 @@ function SignedInColumns({
   // under a signed-in key when session restore degrades (it refuses to *cache*
   // that, not to return it), and the page must say what it actually knows.
   const signedOut = feed?.signedIn === false
-  // No landing gate on this half of the page (VEN-1098). It used to ask, with the
-  // follow list and the account's picks, and send a viewer missing either to
-  // /welcome — so a logged-in viewer who followed nobody never landed on For You
-  // at all. The feed keeps them now and says what it is missing instead, which is
-  // what this decides. Four things have to hold, and each is a way the answer would
-  // otherwise be wrong:
-  //
-  //  - the payload is this viewer's, where one that came back signed-out is
-  //    somebody else's to describe;
-  //  - it is not degraded, which carries no follow list at all, so "nobody" would
-  //    be the read's failure rather than their state;
-  //  - the follow list is empty;
-  //  - and they are not searching: a search that matched nothing has its own
-  //    answer, and a search is not the moment to talk about setup.
-  //
-  // Every clause but the last off `data.feed`, the *unfiltered* payload, and all
-  // three off the same one. That is what the viewer's own setup is a property of
-  // rather than the search they ran over it — and reading whose payload it is from
-  // the shown feed instead would let the two disagree: the filtered entry is its
-  // own read, so a degraded unfiltered one (signed-out shape, empty follow list)
-  // beside a filtered one that came back signed-in with cards would have this
-  // telling a viewer who follows venues that they follow nobody.
-  //
-  // The last is hasSearchFilters and not hasActiveFilters, which is what the rest
-  // of this subtree asks and is right to. `search` here is the *located* filters,
-  // so hasActiveFilters answers yes for every viewer with a stored selection — and
-  // /welcome's region step writes that store, so the note would never reach the
-  // viewers it is for.
+  // The note that replaced the landing gate's bounce to /welcome (VEN-1098). All
+  // of it off `data.feed`, the *unfiltered* payload: the viewer's own setup is a
+  // property of their feed and not of the search they ran over it, and a degraded
+  // payload carries no follow list, so "nobody" would be the read's failure.
+  // hasSearchFilters and not hasActiveFilters because `search` here is located —
+  // otherwise the note never reaches a viewer who has picked a city.
   const needsFollows =
     data.feed.signedIn &&
     !data.feed.degraded &&
     data.feed.followedDids.length === 0 &&
     !hasSearchFilters(search)
-  // Where the note goes when there are cards under it: above the grid, with what is
-  // about the feed as a whole, rather than in one column of three. A feed with
-  // nothing in it carries the same note inside its own empty panel instead, which
-  // is the only thing on the page then — so the two are exclusive, and the count is
-  // what tells them apart.
-  //
-  // It can sit under the preamble's WelcomeNudge, for a viewer who is signed in and
-  // has not answered the setup offer on this device. Deliberate: the card offers
-  // guided setup and this line says what the feed is missing and how to fix it by
-  // hand, and suppressing one behind the other would mean reading the onboarded flag
-  // out here — which is localStorage, so the note would either be client-only or
-  // leave the empty panel below with nothing to say.
-  //
-  // `!signedOut` on top of needsFollows is about which page this is rather than
-  // whose payload: the shown feed saying signed-out is what puts the public hero
-  // and columns here instead of the viewer's feed, and a note about *their* follow
-  // list does not belong over that. Same condition the preamble beside it uses, and
-  // the empty panel is behind the same branch.
-  //
-  // Off while a search is on its way, like the column under it: needsFollows goes
-  // false once the search lands, so without this the note would paint over the
-  // feed's skeleton for the length of the read and then vanish.
+  // Above the grid when there are cards under it, and inside the empty panel when
+  // there are none, so the count is what tells the two apart. Off while a search
+  // is on its way, like the column under it, or the note would paint over the
+  // feed's skeleton and then vanish.
   const showFollowNote = Boolean(
     feed && !signedOut && !stale && needsFollows && feed.items.length > 0,
   )
@@ -355,12 +315,9 @@ function SignedInColumns({
       <YourFeed
         payload={feed}
         search={search}
-        // The unfiltered count as well, because an empty *located* feed has two
-        // causes and only one of them is the follow list: a viewer with saved or
-        // friends' events and a stored city those events are not in has a feed the
-        // location emptied, and the panel for that — "no events match these
-        // filters", with the way through to all events — is the one that says so.
-        // Where the shown feed is the unfiltered one the two counts are the same.
+        // The unfiltered count too: a viewer with events outside their stored
+        // city has a feed the location emptied, and the filtered panel's way
+        // through to all events is what that one needs.
         needsFollows={needsFollows && data.feed.items.length === 0}
       />
     )
@@ -407,19 +364,10 @@ function FeedPreamble({
   stale: boolean
 }) {
   const t = useTranslate()
-  // What the viewer asked for, not where they are (VEN-1098): `search` is the
-  // located filters, so hasActiveFilters here reported a stored city as a search —
-  // which printed "Filtering your feed." over the panel that says the feed is empty
-  // because the viewer follows nobody, and took the nudge away from the one
-  // audience it is for. Both of those are copy about what the viewer did, so both
-  // ask hasSearchFilters.
-  //
-  // The trade is that a viewer narrowed only by their stored city loses the count
-  // line entirely — feedScopeNote answers null for them — where they used to read
-  // "N events in your feed match these filters". Worth it: there are no filters on
-  // the bar for that sentence to be about, the location it means is the header
-  // control's own label, and the alternative is the line above contradicting the
-  // panel below it. A real search is unaffected.
+  // Both of these are copy about what the viewer did, so both ask about the
+  // search and not the stored city (VEN-1098): on hasActiveFilters, a located
+  // viewer read "Filtering your feed." over the panel saying their feed is empty
+  // because they follow nobody, and lost the nudge they are the audience for.
   const searched = hasSearchFilters(search)
   let note = feedScopeNote(t, friendsDegraded)
   if (stale) note = t('home.searchingFeed')
@@ -474,10 +422,8 @@ function useShownFeed(
 // payloads after mount. This is the whole signed-out document.
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
-  // The landing gate (VEN-1064), and since VEN-1098 this is the only half of the
-  // page that asks it: it reads localStorage alone, so there is nothing to wait for
-  // and nothing to switch it off for — a filtered `/` never reaches this component,
-  // because the loader forwards it to /events.
+  // The landing gate (VEN-1064), and since VEN-1098 the only half of the page
+  // that asks it.
   //
   // Both of its answers land here, and between them they are most of this page's
   // audience (VEN-1087): a visitor with nothing set up goes to /welcome, one who
@@ -584,11 +530,8 @@ function YourFeed({
 }: {
   payload: FeedPayload
   search: Filters
-  // Whether an empty feed here is the follow list's doing, and so whether the
-  // panel below should say so. Decided by the caller: the answer is off the
-  // unfiltered payload, which this component is not always handed, and the located
-  // filters this `search` is make "is the viewer searching" a question only the
-  // caller can answer.
+  // Whether an empty feed here is the follow list's doing. Decided by the
+  // caller, off the unfiltered payload this component is not always handed.
   needsFollows: boolean
 }) {
   const t = useTranslate()
@@ -628,37 +571,28 @@ function YourFeed({
           <p className="mt-1 text-sm">{t('common.refreshToTryAgain')}</p>
         </div>
       ) : items.length === 0 && needsFollows ? (
-        // Ahead of the filtered case on purpose (VEN-1098): `filtered` is true for
-        // every viewer with a stored location, so "no events in your feed match
-        // these filters" would be what a located viewer who follows nobody read —
-        // a cause they cannot act on, in place of the one they can. needsFollows is
-        // already false while they are searching, and false when the viewer had a
-        // feed the location emptied; both of those belong to the branch below.
-        //
-        // The friends hint goes with the sentence it replaced: a second line about
-        // what will show up here later competes with the one thing to do now.
+        // Ahead of the filtered case on purpose (VEN-1098): `filtered` is true
+        // for every located viewer, so one who follows nobody would read "no
+        // events match these filters" — a cause they cannot act on.
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
           <p>{t('home.nothingHereYet')}</p>
           <FollowNothingNote className="mt-1" />
         </div>
       ) : items.length === 0 && filtered ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          {/* "These filters" includes the stored location, which is why this
-              branch stays on hasActiveFilters where the copy above the grid does
-              not: this feed really is narrowed by it, the header control is where
-              it shows, and all events is the useful way out. */}
+          {/* On hasActiveFilters, unlike the copy above the grid: this feed
+              really is narrowed by the stored location, and all events is the
+              useful way out of it. */}
           <p>{t('home.noFilterMatches')}</p>
           {/* The link sits inside one sentence split across three catalog
               entries rather than being glued to a translated fragment — the
               clause order around a link is not the same in every language. */}
           <p className="mt-1 text-sm">
             {t('home.trySearchBefore')}{' '}
-            {/* The URL's half of these filters, not the located ones (VEN-1085):
-                router-core merges a Link's `search` into what it builds rather
-                than running the destination's validateSearch over it, so handing
-                it this subtree's `search` put `lat`/`lng`/`city` in a shareable
-                href. The location does not need carrying anyway — /events reads
-                the same store this page does. */}
+            {/* The URL's half only (VEN-1085): router-core merges a Link's
+                `search` in without running the destination's validateSearch
+                over it, so the located filters leak `lat`/`lng`/`city` into a
+                shareable href. /events reads the same store anyway. */}
             <Link
               to="/events"
               search={urlFilterPatch(search)}

@@ -307,11 +307,6 @@ function startForYouReads() {
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
     const { sessionPromise, savedPromise, scopedPromise } = startForYouReads()
-    // The viewer's account discovery picks used to be read here too, for the
-    // landing gate's signed-in half (VEN-1064). VEN-1098 took that gate away — a
-    // signed-in viewer lands on For You whatever is set up — so the page is one KV
-    // round trip lighter, and /welcome, which does render those picks, still reads
-    // them in its own payload.
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       // Scope resolution is shared with fetchActivity (VEN-869): the column shows

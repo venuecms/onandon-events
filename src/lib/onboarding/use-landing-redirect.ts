@@ -10,12 +10,8 @@
 // back would save them, but SSR already paints each one's pending state, so
 // the parent would have to reproduce all three to keep hydration identical.
 //
-// Only the signed-out half of `/` calls this (VEN-1098). The signed-in half
-// used to ask too, with the viewer's follow list and the account's picks, and
-// was bounced to /welcome when either was missing — so a logged-in viewer who
-// followed nobody never saw the page the app is supposed to open on. For You is
-// theirs now whatever is set up, and FollowNothingNote is the sentence that
-// replaced the bounce.
+// Only the signed-out half of `/` calls this (VEN-1098): a signed-in viewer
+// stays on For You and reads FollowNothingNote there instead.
 //
 // `replace`, so Back goes where the viewer came from rather than onto the page
 // that bounced them. `/` is in both nav rows and is the wordmark, so a bounced
@@ -37,9 +33,8 @@ import {
 
 export function useLandingRedirect(): void {
   const navigate = useNavigate()
-  // One decision per mount. A navigation in flight leaves this component
-  // mounted for a beat longer, and the effect re-runs whenever React re-runs
-  // it — without the latch, a second pass would queue a second navigation to
+  // One decision per mount: a navigation in flight leaves this component
+  // mounted for a beat longer, so a re-run would queue a second navigation to
   // the same place.
   const sent = useRef(false)
   useEffect(() => {

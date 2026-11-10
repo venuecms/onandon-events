@@ -171,32 +171,20 @@ export type SavedPicks = {
   interests: readonly string[]
 }
 
-// What the welcome gate is asked about, all of it read from this device: the
-// picks above, and whether the setup offer has been answered.
-//
-// Nothing about an account is in here any more (VEN-1098). The gate used to
-// weigh a signed-in viewer's follow list and the account's copy of the picks
-// too, and send them to /welcome when either was missing; For You is theirs
-// either way now, so only the signed-out landing page asks.
+// What the welcome gate is asked about, all of it read from this device. Only
+// the signed-out landing page asks (VEN-1098).
 export type WelcomeGate = SavedPicks & {
   // This device has been through onboarding, or dismissed it.
   onboarded: boolean
 }
 
 // Whether the landing page owes this visitor the setup screen rather than a
-// feed (VEN-1064). The nudge on `/` was the only route into onboarding, and a
-// visitor with nothing set up got a feed of whatever the index happened to
-// hold, with the offer to fix that as a dismissible card above it.
+// feed (VEN-1064).
 //
-// The onboarded flag short-circuits everything, and has to: finishing the
-// setup screen with no picks at all is allowed ("Show me events" over a blank
-// form), and dismissing the nudge is an answer rather than a snooze — so
-// without it a viewer who declined would be sent back here on every visit,
-// with the Back button landing them on the gate again. It is device state, so
-// the cost is one dismissal per browser.
-//
-// Past that flag, the picks on the device are the whole question: signed out
-// there is nothing else that could make the feed theirs.
+// The onboarded flag short-circuits everything, and has to: finishing the setup
+// screen with no picks at all is allowed, and dismissing the nudge is an answer
+// rather than a snooze — so without it a viewer who declined would be sent back
+// here on every visit.
 export function needsWelcome(gate: WelcomeGate): boolean {
   if (gate.onboarded) return false
   return gate.region === null && gate.interests.length === 0
@@ -205,27 +193,13 @@ export function needsWelcome(gate: WelcomeGate): boolean {
 // Where the signed-out landing page belongs for this device, or null to stay on
 // it.
 //
-// Only the signed-out half of `/` asks (VEN-1098). A signed-in viewer lands on
-// For You and stays there, follows or none — the page says what an empty feed
-// means in place, which is a sentence they can act on without losing the feed
-// they came for.
+// An onboarded visitor goes to the listing (VEN-1087): For You is composed from
+// an account's follows and saves, so signed out there is nothing to compose it
+// from, and the listing can still be about the location they picked.
 //
-// A visitor who has been through onboarding is the awkward case: For You is
-// composed from an account's follows and saves, so there is nothing to compose
-// it from, and the listing is the page that can still be about them — every
-// event around the location they picked, which the location store carries
-// rather than the URL.
-//
-// The two rules are ordered, not combined: setup if it is still owed, the
-// listing if it is settled with no feed behind it. A viewer with picks who
-// never finished or dismissed the setup screen stays on the hero.
-//
-// Keyed on the onboarded flag rather than on the picks, deliberately: the flag
-// means "this device has answered the offer", and finishing the screen with a
-// blank form is allowed, so picks would strand the viewer this rule exists
-// for. Dismissing the nudge therefore counts, and takes effect on their next
-// arrival — the gate is an effect over the device, not a localStorage
-// subscription, so the write does not move the page out from under them.
+// Keyed on the onboarded flag rather than on the picks, deliberately: finishing
+// the screen with a blank form is allowed, so picks would strand the viewer this
+// rule exists for.
 export type LandingRedirect = '/welcome' | '/events'
 
 export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {

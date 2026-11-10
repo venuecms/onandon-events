@@ -97,17 +97,10 @@ export function hasActiveFilters(f: EventFilters): boolean {
   )
 }
 
-// Whether these filters record something the viewer went looking *for*, as opposed
-// to only the place they told the app they are in (VEN-1098).
-//
-// Every feed reads its filters located, so since VEN-1085 hasActiveFilters above
-// answers yes for every viewer with a stored selection — which is the right answer
-// to "is this feed narrowed" and the wrong one to "is this viewer searching". Copy
-// about setup keys on this one: /welcome's region step writes that store, so a page
-// that hid such copy from a located viewer would hide it from almost everyone who
-// has been through onboarding.
-//
-// Through urlFilterPatch, so the two cannot drift on which keys are the location's.
+// Whether the viewer went looking *for* something, as opposed to only telling the
+// app where they are. Feeds read their filters located (VEN-1085), so
+// hasActiveFilters above answers yes for every viewer with a stored city — the
+// right answer to "is this feed narrowed", the wrong one for copy about setup.
 export function hasSearchFilters(f: EventFilters): boolean {
   return hasActiveFilters(urlFilterPatch(f))
 }

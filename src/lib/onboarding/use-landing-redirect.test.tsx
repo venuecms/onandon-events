@@ -26,11 +26,9 @@ import type { Root } from 'react-dom/client'
 // welcome nudge — an anchor rather than null, because the Button it sits in
 // clones its child through a Slot.
 //
-// A fresh wrapper per call rather than the mock itself, so the hook's one
-// dependency changes on every render and the effect really re-runs. Without
-// that, the latch below has nothing to be tested against: a stable `navigate`
-// makes React skip the effect, and "decides once" would pass on a hook that
-// had no latch at all.
+// A fresh wrapper per call, so the hook's one dependency changes and the effect
+// really re-runs — on a stable `navigate` React skips it and "decides once"
+// would pass with no latch at all.
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   useNavigate:
@@ -164,9 +162,6 @@ describe('useLandingRedirect', () => {
   })
 
   it('decides once, however often the effect behind it re-runs', () => {
-    // A navigation in flight leaves this component mounted for a beat longer,
-    // and StrictMode runs the effect twice — so without the latch a second
-    // pass queues a second navigation to the same place.
     render(<Gate />)
     act(() => root?.render(<Gate />))
     act(() => root?.render(<Gate />))

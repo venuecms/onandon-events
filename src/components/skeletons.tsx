@@ -17,7 +17,9 @@ import {
 } from '#/lib/layout'
 import { MAX_SUGGESTIONS } from '#/lib/onboarding/suggestions'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 import type { ReactNode } from 'react'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // What a page body looks like before it has arrived (VEN-996): a client
 // navigation whose loader hasn't resolved or whose route chunk is still
@@ -49,13 +51,19 @@ function Placeholder({
   className,
   children,
 }: {
-  label: string
+  // The key for what is loading, not the words (VEN-1096): these are
+  // module-level components rendered by route `pendingComponent`s, and
+  // `PlainMessageKey` is what lets the label be translated here at render.
+  label: PlainMessageKey
   className?: string
   children: ReactNode
 }) {
+  const t = useTranslate()
   return (
     <div role="status" aria-busy="true">
-      <span className="sr-only">Loading {label}</span>
+      <span className="sr-only">
+        {t('skeleton.loading', { what: t(label) })}
+      </span>
       <div aria-hidden className={className}>
         {children}
       </div>
@@ -72,12 +80,15 @@ function PanelPlaceholder({
   label,
   children,
 }: {
-  label: string
+  label: PlainMessageKey
   children: ReactNode
 }) {
+  const t = useTranslate()
   return (
     <>
-      <span className="sr-only">Loading {label}</span>
+      <span className="sr-only">
+        {t('skeleton.loading', { what: t(label) })}
+      </span>
       <div aria-hidden>{children}</div>
     </>
   )
@@ -157,7 +168,7 @@ function FilterBar() {
 
 export function EventGridSkeleton({ count = 12 }: { count?: number }) {
   return (
-    <Placeholder label="events">
+    <Placeholder label="skeleton.events">
       <Cards count={count} />
     </Placeholder>
   )
@@ -168,7 +179,7 @@ export function EventGridSkeleton({ count = 12 }: { count?: number }) {
 // the scroll height and bounces the footer.
 export function AgendaSkeleton({ days = 4 }: { days?: number }) {
   return (
-    <Placeholder label="your saved events" className="flex flex-col gap-6">
+    <Placeholder label="skeleton.savedEvents" className="flex flex-col gap-6">
       {Array.from({ length: days }, (_, d) => (
         <div key={d} className={AGENDA_COLUMNS}>
           <Bar className="h-6 w-20" />
@@ -200,7 +211,7 @@ export function TextLinesSkeleton({ widths }: { widths: string[] }) {
 // page and back down when the real one arrives.
 export function FeedSkeleton() {
   return (
-    <Placeholder label="events" className="flex flex-col gap-8">
+    <Placeholder label="skeleton.events" className="flex flex-col gap-8">
       <Bar className="mt-2 h-4 w-64" />
       <FilterBar />
       <div className="flex flex-col gap-10">
@@ -230,7 +241,7 @@ export function ForYouSkeleton({
   follows?: boolean
 } = {}) {
   return (
-    <Placeholder label="your feed" className="flex flex-col gap-8">
+    <Placeholder label="skeleton.feed" className="flex flex-col gap-8">
       <Bar className="h-4 w-72" />
       <div className={LANDING_COLUMNS}>
         <FeedColumnBars />
@@ -255,7 +266,7 @@ export function ForYouSkeleton({
 
 export function FeedColumnSkeleton() {
   return (
-    <Placeholder label="your feed">
+    <Placeholder label="skeleton.feed">
       <FeedColumnBars />
     </Placeholder>
   )
@@ -313,7 +324,7 @@ function ActivityColumnBars({ rows }: { rows: number }) {
 // reproduces the heading too.
 export function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <Placeholder label="activity">
+    <Placeholder label="skeleton.activity">
       <ActivityColumnBars rows={rows} />
     </Placeholder>
   )
@@ -329,7 +340,7 @@ export function ActivityItemsSkeleton({
   rows?: number
 }) {
   return (
-    <PanelPlaceholder label="activity">
+    <PanelPlaceholder label="skeleton.activity">
       <ActivityRowBars rows={rows} />
     </PanelPlaceholder>
   )
@@ -435,7 +446,7 @@ export function FollowSuggestionsSkeleton({
   follows?: boolean
 }) {
   return (
-    <PanelPlaceholder label="follow suggestions">
+    <PanelPlaceholder label="skeleton.followSuggestions">
       <FollowSuggestionBars rows={rows} follows={follows} />
     </PanelPlaceholder>
   )
@@ -446,7 +457,7 @@ export function FollowSuggestionsSkeleton({
 // small chip, not the large one.
 export function TopicCloudSkeleton() {
   return (
-    <PanelPlaceholder label="topics">
+    <PanelPlaceholder label="skeleton.topics">
       <TopicCloudBars chip="h-5" />
     </PanelPlaceholder>
   )
@@ -458,7 +469,7 @@ export function TopicCloudSkeleton() {
 // placeholder of any other height moves everything on the page twice.
 export function MapSkeleton() {
   return (
-    <Placeholder label="map" className="flex flex-col gap-6">
+    <Placeholder label="skeleton.map" className="flex flex-col gap-6">
       <div className="flex flex-col gap-1 pt-2">
         <Bar className="h-8 w-28" />
         <Bar className="h-5 w-64" />
@@ -475,7 +486,10 @@ export function MapSkeleton() {
 // when the content arrives (VEN-1037).
 export function EventDetailSkeleton() {
   return (
-    <Placeholder label="event" className="flex w-full flex-col gap-10 py-4">
+    <Placeholder
+      label="skeleton.event"
+      className="flex w-full flex-col gap-10 py-4"
+    >
       <Bar className="h-4 w-24" />
       {/* Same rhythm as the real header (VEN-1044): gap-4, a 24px
           when-and-where line (text-lg is pinned at 24px), and the pill
@@ -514,7 +528,7 @@ export function EventDetailSkeleton() {
 // the swap and grow back.
 export function VenueSkeleton() {
   return (
-    <Placeholder label="venue" className="flex flex-col gap-8">
+    <Placeholder label="skeleton.venue" className="flex flex-col gap-8">
       <div className="flex items-center gap-4">
         <Bar className="size-20 rounded-full" />
         <div className="flex flex-col gap-2">
@@ -540,7 +554,7 @@ export function PanelSkeleton({
   label,
   width = 'max-w-sm',
 }: {
-  label: string
+  label: PlainMessageKey
   width?: string
 }) {
   return (
@@ -562,7 +576,7 @@ export function PanelSkeleton({
 // its own (src/lib/route-streaming.test.ts requires one).
 export function PageSkeleton() {
   return (
-    <Placeholder label="page" className="flex flex-col gap-8">
+    <Placeholder label="skeleton.page" className="flex flex-col gap-8">
       <Bar className="mt-2 h-8 w-48" />
       <Cards count={8} />
     </Placeholder>

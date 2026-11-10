@@ -44,6 +44,15 @@ const FILTER_KIND_KEY = {
   mode: 'filters.kind.mode',
 } as const satisfies Record<FilterKind, PlainMessageKey>
 
+// One removable chip: which filter it belongs to, the value it shows, and the
+// patch that takes it back off.
+type FacetChip = {
+  key: string
+  kind: FilterKind
+  value: string
+  patch: Partial<Filters>
+}
+
 // One chip for a single-valued filter, or none when it isn't set. Returns a
 // list so the callers can spread it inline beside the tags. The patch is
 // spelled out per name rather than built from a computed key, which would
@@ -51,7 +60,7 @@ const FILTER_KIND_KEY = {
 function singleChip(
   name: 'artist' | 'location' | 'mode',
   value: string | undefined,
-): { key: string; kind: FilterKind; value: string; patch: Partial<Filters> }[] {
+): FacetChip[] {
   if (value === undefined) return []
   const patch: Partial<Filters> =
     name === 'artist'
@@ -157,11 +166,11 @@ export function EventFilters({
     // another push would merge `q` into a search object that is about to be
     // replaced — after Clear, that resurrects every filter just dropped.
     if (next === lastAppliedQ.current) return
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       lastAppliedQ.current = next
       applyRef.current({ q: query })
     }, 300)
-    return () => clearTimeout(t)
+    return () => clearTimeout(timer)
   }, [query, search.q])
 
   // When the URL changes under us (back/forward navigation, a shared link),
@@ -187,10 +196,10 @@ export function EventFilters({
   //
   // Derived during render rather than held in state: the URL is the source of
   // truth, and a copy here could disagree with it after a back navigation.
-  const facetChips = [
-    ...(search.tag ?? []).map((tag) => ({
+  const facetChips: FacetChip[] = [
+    ...(search.tag ?? []).map((tag): FacetChip => ({
       key: `tag:${tag}`,
-      kind: 'tag' as FilterKind,
+      kind: 'tag',
       value: tag,
       // Through toggleTag so removing the last one leaves the param absent
       // rather than an empty list, which is what keeps the URL clean and

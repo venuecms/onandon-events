@@ -10,6 +10,7 @@ import { useEffect } from 'react'
 
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { Analytics } from '../components/analytics'
+import { LanguagePicker } from '../components/language-picker'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
 import { SmashMode } from '../components/smash-mode'
@@ -201,7 +202,10 @@ function RootLayout() {
           BOTTOM_NAV_CLEARANCE,
         )}
       >
-        <p>{t('footer.tagline', { brand: BRAND_NAME })}</p>
+        {/* First in the footer, ahead of the prose: for a viewer who cannot
+            read the page it is the most useful thing on it. */}
+        <LanguagePicker />
+        <p className="mt-4">{t('footer.tagline', { brand: BRAND_NAME })}</p>
         <p>
           <a
             href="https://venuecms.com"

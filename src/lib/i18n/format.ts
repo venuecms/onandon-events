@@ -64,7 +64,11 @@ export function interpolate(
 ): string {
   if (params === undefined) return template
   return template.replace(PLACEHOLDER, (match, name: string) => {
-    const value = params[name]
+    // Indexed access is typed as always-present but is not: `params` is keyed
+    // by the placeholders of the *English* message, so a translation with a
+    // name English doesn't have reads a missing key here.
+    const values: Partial<Record<string, string | number>> = params
+    const value = values[name]
     return value === undefined ? match : String(value)
   })
 }

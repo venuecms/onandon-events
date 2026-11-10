@@ -243,6 +243,10 @@ export const sv = {
   'location.body':
     'Det fungerar bäst om du delar din plats. Platsdata delas inte utanför din webbläsare och används bara för att söka efter evenemang i närheten. Vi sparar den inte på våra servrar, och bara din webbläsare har behörighet att komma åt den.',
   'location.permissionNote': 'Din webbläsare frågar om behörighet härnäst.',
+  'location.waiting': 'Väntar på din webbläsare…',
+  'location.share': 'Dela min plats',
+  'publisher.listedBy': 'Evenemang listat av',
+  'publisher.via': 'via',
 
   'when.today': 'Idag',
   'when.thisWeek': 'Denna vecka',
@@ -275,6 +279,8 @@ export const sv = {
   },
   'activityLine.count.posted': { one: '{count} skrev', other: '{count} skrev' },
 
+  'skeleton.signIn': 'inloggning',
+  'skeleton.loading': 'Laddar {what}',
   'skeleton.events': 'evenemang',
   'skeleton.savedEvents': 'dina sparade evenemang',
   'skeleton.feed': 'ditt flöde',

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
+import { useTranslate } from '#/lib/i18n/context'
 
 // Tail of an infinitely-paged list, shared by the index feed and the venue
 // page: an intersection sentinel that starts the next fetch before the viewer
@@ -21,6 +22,7 @@ export function InfinitePager({
   // react-query's own fetchNextPage, narrowed to the one option used here.
   fetchNextPage: (opts?: { cancelRefetch?: boolean }) => unknown
 }) {
+  const t = useTranslate()
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const el = sentinelRef.current
@@ -52,13 +54,13 @@ export function InfinitePager({
   if (failed && hasNextPage) {
     return (
       <p className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-        Couldn’t load more events.
+        {t('event.loadMoreError')}
         <button
           type="button"
           onClick={() => fetchNextPage()}
           className="underline underline-offset-2 hover:text-foreground"
         >
-          Retry
+          {t('common.retry')}
         </button>
       </p>
     )

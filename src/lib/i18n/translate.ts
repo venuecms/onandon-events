@@ -6,18 +6,20 @@ import { DEFAULT_LOCALE } from './locales'
 import { CATALOGS, en } from './messages'
 import type { Locale } from './locales'
 import type { MessageKey } from './messages'
-import type { ParamsArg } from './message'
+import type { Message, ParamsArg } from './message'
 
 /** The params a given key needs, as a tuple — empty for a key with none. */
-export type TranslateArgs<K extends MessageKey> = ParamsArg<(typeof en)[K]>
+export type TranslateArgs<TKey extends MessageKey> = ParamsArg<
+  (typeof en)[TKey]
+>
 
 /**
  * A bound translator: the shape components receive, so a call site names the
  * key and its params and never the locale.
  */
-export type Translator = <K extends MessageKey>(
-  key: K,
-  ...args: TranslateArgs<K>
+export type Translator = <TKey extends MessageKey>(
+  key: TKey,
+  ...args: TranslateArgs<TKey>
 ) => string
 
 /**
@@ -29,12 +31,16 @@ export type Translator = <K extends MessageKey>(
  * between a missing string and a blank space on the page, and the key itself is
  * a worse thing to render than English copy.
  */
-export function translate<K extends MessageKey>(
+export function translate<TKey extends MessageKey>(
   locale: Locale,
-  key: K,
-  ...args: TranslateArgs<K>
+  key: TKey,
+  ...args: TranslateArgs<TKey>
 ): string {
-  const message = CATALOGS[locale][key] ?? en[key]
+  // Typed as partial on purpose, which is also what makes the `??` below
+  // meaningful rather than dead: the catalog types guarantee the key is there,
+  // but this is the belt for a catalog that ever stops being hand-written TS.
+  const catalog: Partial<Record<MessageKey, Message>> = CATALOGS[locale]
+  const message = catalog[key] ?? en[key]
   // `args` is a tuple whose shape depends on `K`, which no signature can also
   // express as a value the body reads generically. Narrowed to exactly what
   // `formatMessage` accepts rather than widened to `any`: every params object

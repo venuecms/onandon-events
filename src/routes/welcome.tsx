@@ -109,7 +109,7 @@ export const Route = createFileRoute('/welcome')({
 })
 
 function WelcomePending() {
-  return <PanelSkeleton label="onboarding" width="max-w-2xl" />
+  return <PanelSkeleton label="skeleton.onboarding" width="max-w-2xl" />
 }
 
 // The gate the payload arrives through. Split out so the body below keeps its hooks

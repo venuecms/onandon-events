@@ -7,6 +7,7 @@ import {
 } from '#/lib/display'
 import { isDid } from '#/lib/url'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 import type { EventVenueLine } from '#/lib/venues/profile'
 
 // "Event listed by FRIM via VenueCMS". A VenueCMS site with no atproto account
@@ -30,6 +31,7 @@ export function PublisherCredit({
   did: string
   venue: EventVenueLine
 }) {
+  const t = useTranslate()
   if (!isDid(did)) return null
   // Whether anything in the sentence leads somewhere: the account's link, or
   // the "Venue page" fallback a page that knows neither name gets. The glyph
@@ -59,7 +61,7 @@ export function PublisherCredit({
       ) : null}
       {venue.name || venue.account ? (
         <>
-          Event listed by{' '}
+          {t('publisher.listedBy')}{' '}
           {venue.name ? (
             <span className="font-semibold text-foreground">{venue.name}</span>
           ) : null}
@@ -67,7 +69,7 @@ export function PublisherCredit({
               missing: a venue with its own account collapses to one name
               (VEN-1027), and a repo the appview cannot resolve has no label
               at all — a bare DID is not one. */}
-          {venue.name && venue.account ? ' via ' : null}
+          {venue.name && venue.account ? ` ${t('publisher.via')} ` : null}
           {venue.account ? (
             <Link
               to="/venues/$did"
@@ -86,7 +88,7 @@ export function PublisherCredit({
         // Neither name: the DID is all this page has, and a DID is not a
         // credit. Name the destination instead.
         <Link to="/venues/$did" params={{ did }} className={MUTED_LINK_CLASS}>
-          Venue page
+          {t('venue.page')}
         </Link>
       )}
     </span>

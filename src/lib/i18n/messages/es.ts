@@ -262,6 +262,10 @@ export const es = {
   'location.body':
     'Esto funciona mejor si compartes tu ubicación. Los datos de ubicación no se comparten fuera de tu navegador y solo se usan para buscar eventos cercanos. No los guardamos en nuestros servidores, y solo tu navegador tiene permiso para acceder a ellos.',
   'location.permissionNote': 'Tu navegador te pedirá permiso a continuación.',
+  'location.waiting': 'Esperando a tu navegador…',
+  'location.share': 'Compartir mi ubicación',
+  'publisher.listedBy': 'Evento publicado por',
+  'publisher.via': 'vía',
 
   'when.today': 'Hoy',
   'when.thisWeek': 'Esta semana',
@@ -321,6 +325,8 @@ export const es = {
     other: '{count} publicaron',
   },
 
+  'skeleton.signIn': 'inicio de sesión',
+  'skeleton.loading': 'Cargando {what}',
   'skeleton.events': 'eventos',
   'skeleton.savedEvents': 'tus eventos guardados',
   'skeleton.feed': 'tu feed',

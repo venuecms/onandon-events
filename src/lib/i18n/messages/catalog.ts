@@ -1,7 +1,7 @@
 // What "a complete translation" means, as a type. Kept apart from `index.ts`
 // so each locale file can import the shape without importing its siblings.
 
-import { en } from './en'
+import type { en } from './en'
 import type { Message, ParamNames, PluralMessage } from '../message'
 
 /** Every message key the app can ask for. */
@@ -24,7 +24,7 @@ export type PlainMessageKey = {
 }[MessageKey]
 
 /** The English entry for a key — the literal type the param types read. */
-export type SourceMessage<K extends MessageKey> = (typeof en)[K]
+export type SourceMessage<TKey extends MessageKey> = (typeof en)[TKey]
 
 /**
  * A translation of the English catalog.

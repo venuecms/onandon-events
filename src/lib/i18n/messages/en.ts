@@ -286,6 +286,10 @@ export const en = {
   'location.body':
     'This works best if you share your location. Location data is not shared outside of your browser and is only used to search for events nearby. We don’t keep it on our servers, and only your browser has permission to access it.',
   'location.permissionNote': 'Your browser will ask for permission next.',
+  'location.waiting': 'Waiting for your browser…',
+  'location.share': 'Share my location',
+  'publisher.listedBy': 'Event listed by',
+  'publisher.via': 'via',
 
   // -------------------------------------------------------- when groups
   // The feed's section headings and the agenda's undated bucket (lib/display).
@@ -326,6 +330,8 @@ export const en = {
 
   // ----------------------------------------------------- loading labels
   // The skeletons' accessible names, which say what is loading.
+  'skeleton.signIn': 'sign in',
+  'skeleton.loading': 'Loading {what}',
   'skeleton.events': 'events',
   'skeleton.savedEvents': 'your saved events',
   'skeleton.feed': 'your feed',

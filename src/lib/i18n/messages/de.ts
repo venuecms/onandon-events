@@ -255,6 +255,10 @@ export const de = {
     'Das funktioniert am besten, wenn du deinen Standort teilst. Standortdaten werden nicht außerhalb deines Browsers geteilt und nur zur Suche nach Veranstaltungen in der Nähe verwendet. Wir speichern sie nicht auf unseren Servern, und nur dein Browser hat die Berechtigung, darauf zuzugreifen.',
   'location.permissionNote':
     'Dein Browser fragt als Nächstes nach der Berechtigung.',
+  'location.waiting': 'Warte auf deinen Browser…',
+  'location.share': 'Meinen Standort teilen',
+  'publisher.listedBy': 'Veranstaltung gelistet von',
+  'publisher.via': 'über',
 
   'when.today': 'Heute',
   'when.thisWeek': 'Diese Woche',
@@ -287,6 +291,8 @@ export const de = {
     other: '{count} haben gepostet',
   },
 
+  'skeleton.signIn': 'Anmeldung',
+  'skeleton.loading': 'Lädt {what}',
   'skeleton.events': 'Veranstaltungen',
   'skeleton.savedEvents': 'deine gespeicherten Veranstaltungen',
   'skeleton.feed': 'deinen Feed',

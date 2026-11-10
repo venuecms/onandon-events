@@ -95,6 +95,8 @@ describe('catalog parity', () => {
         'filters.kind.artist',
         // A product name, left as it is written everywhere.
         'calendar.googleCalendar',
+        // Swedish spells the preposition exactly as English does.
+        'publisher.via',
         // "Lineup" is the ordinary German word for a bill of performers; the
         // native alternatives ("Besetzung") read as theatre casting.
         'event.lineup',

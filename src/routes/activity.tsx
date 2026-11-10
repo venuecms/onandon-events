@@ -9,6 +9,7 @@ import { Suspense } from 'react'
 import { ActivityFeed } from '#/components/activity-feed'
 import { ActivitySkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
+import { useTranslate } from '#/lib/i18n/context'
 import { activityQuery } from '#/lib/activity/queries'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -83,11 +84,12 @@ function ActivityPending() {
 // when the route names an errorComponent — without one, a failed round trip
 // would unmount the app. The other three feed routes already had theirs.
 function ActivityError({ reset }: ErrorComponentProps) {
+  const t = useTranslate()
   const router = useRouter()
   return (
     <ActivityFrame>
       <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-        <p>Activity couldn’t be loaded right now.</p>
+        <p>{t('activity.loadError')}</p>
         <Button
           variant="outline"
           className="mt-4"
@@ -96,7 +98,7 @@ function ActivityError({ reset }: ErrorComponentProps) {
             reset()
           }}
         >
-          Try again
+          {t('common.tryAgain')}
         </Button>
       </div>
     </ActivityFrame>

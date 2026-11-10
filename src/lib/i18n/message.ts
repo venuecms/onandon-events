@@ -30,8 +30,8 @@ export type Message = string | PluralMessage
  * interpolates — a renamed placeholder becomes a compile error at every call
  * site instead of a literal `{city}` rendered on the page.
  */
-export type Placeholders<S extends string> =
-  S extends `${string}{${infer Name}}${infer Rest}`
+export type Placeholders<TText extends string> =
+  TText extends `${string}{${infer Name}}${infer Rest}`
     ? Name | Placeholders<Rest>
     : never
 
@@ -41,17 +41,17 @@ export type Placeholders<S extends string> =
  * form happens to print it — "Following" has no `{count}` in it but still
  * needs the number to know it is the plural form).
  */
-export type ParamNames<M extends Message> = M extends string
-  ? Placeholders<M>
-  : 'count' | Placeholders<Extract<M[keyof M], string>>
+export type ParamNames<TMessage extends Message> = TMessage extends string
+  ? Placeholders<TMessage>
+  : 'count' | Placeholders<Extract<TMessage[keyof TMessage], string>>
 
 /**
  * Placeholder names to the values they accept. `count` is a number because
  * `Intl.PluralRules` selects on one; everything else takes a number too, so
  * callers can pass a count through without stringifying it first.
  */
-export type ParamValues<Names extends string> = {
-  readonly [Name in Names]: Name extends 'count' ? number : string | number
+export type ParamValues<TNames extends string> = {
+  readonly [Name in TNames]: Name extends 'count' ? number : string | number
 }
 
 /**
@@ -61,6 +61,8 @@ export type ParamValues<Names extends string> = {
  * message that has none — is also an error, which is what keeps the catalog
  * and its call sites from drifting quietly.
  */
-export type ParamsArg<M extends Message> = [ParamNames<M>] extends [never]
+export type ParamsArg<TMessage extends Message> = [
+  ParamNames<TMessage>,
+] extends [never]
   ? []
-  : [params: ParamValues<ParamNames<M>>]
+  : [params: ParamValues<ParamNames<TMessage>>]

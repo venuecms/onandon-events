@@ -61,7 +61,7 @@ export const Route = createFileRoute('/login')({
 })
 
 function LoginPending() {
-  return <PanelSkeleton label="sign in" />
+  return <PanelSkeleton label="skeleton.signIn" />
 }
 
 const TYPEAHEAD_LISTBOX_ID = 'login-handle-suggestions'

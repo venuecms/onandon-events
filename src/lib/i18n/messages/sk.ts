@@ -269,6 +269,10 @@ export const sk = {
   'location.body':
     'Najlepšie to funguje, ak zdieľaš svoju polohu. Údaje o polohe sa nezdieľajú mimo tvojho prehliadača a používajú sa len na hľadanie podujatí v okolí. Neuchovávame ich na našich serveroch a prístup k nim má len tvoj prehliadač.',
   'location.permissionNote': 'Tvoj prehliadač sa ďalej spýta na povolenie.',
+  'location.waiting': 'Čaká sa na tvoj prehliadač…',
+  'location.share': 'Zdieľať moju polohu',
+  'publisher.listedBy': 'Podujatie uviedol',
+  'publisher.via': 'cez',
 
   'when.today': 'Dnes',
   'when.thisWeek': 'Tento týždeň',
@@ -337,6 +341,8 @@ export const sk = {
     other: '{count} napísalo',
   },
 
+  'skeleton.signIn': 'prihlásenie',
+  'skeleton.loading': 'Načítava sa {what}',
   'skeleton.events': 'podujatia',
   'skeleton.savedEvents': 'tvoje uložené podujatia',
   'skeleton.feed': 'tvoj feed',

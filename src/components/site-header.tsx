@@ -21,7 +21,6 @@ import { logout } from '#/lib/auth/functions'
 import { resetSessionQuery } from '#/lib/auth/session-query'
 import { BRAND_NAME } from '#/lib/brand'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
-import { LanguageMenuItem } from '#/components/language-menu-item'
 import { useTranslate } from '#/lib/i18n/context'
 import { clearLocationSelection } from '#/lib/events/location-selection'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
@@ -154,7 +153,6 @@ function AccountMenu({ user }: { user: SessionUser }) {
           </p>
         </div>
         <ThemeMenuItem />
-        <LanguageMenuItem />
         <SmashMenuItem onPicked={() => setMenuOpen(false)} />
         <Button
           variant="ghost"

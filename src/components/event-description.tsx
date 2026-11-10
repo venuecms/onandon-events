@@ -187,6 +187,7 @@ export function EventDescription({
           // `min-h-0` because a flex item's floor is its content, which for a long
           // description is the whole of it — without this the box would overrun the
           // cover instead of taking what is left of it.
+          clip === 'cover' && 'lg:min-h-0 lg:flex-1 lg:overflow-hidden',
           // The fixed cap, for prose with no cover to take a height from
           // (VEN-1065). A max-height and not a `-webkit-line-clamp`: the cut is the
           // same kind as the row cap's, so it carries the same fade and there is no

@@ -33,27 +33,24 @@ import { useOnceOnScreen } from '#/lib/use-once-on-screen'
 import type { ReactNode } from 'react'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 
-// The third column of For You (VEN-1032): Follow Suggestions over a
-// "Genres, Artforms & Topics" chip cloud, per the Riso-Style frames.
+// The third column of For You (VEN-1032): Follow Suggestions over a "Genres,
+// Artforms & Topics" chip cloud, per the Riso-Style frames.
 //
-// Everything here is secondary to the two columns beside it, and the whole
-// component is written around that. It fetches for itself after mount rather
-// than joining the landing page's loader — the same shape PublicActivityColumn
-// uses and for the same reason (VEN-978): the rail is `hidden xl:flex`, so
-// below 1280px it must cost nothing at all, and the reads behind it (claimed
-// venues ranked by distance, the index's top tags) are far too expensive to put
-// in front of a document that doesn't paint them. DISCOVERY_RAIL_MEDIA is what
-// makes that true of the fetches as well as of the paint.
+// Everything here is secondary to the two columns beside it. It fetches for itself
+// after mount rather than joining the landing page's loader — the same shape
+// PublicActivityColumn uses, and for the same reason (VEN-978): the rail is
+// `hidden xl:flex`, so below 1280px it must cost nothing at all, and
+// DISCOVERY_RAIL_MEDIA is what makes that true of the fetches as well as the paint.
 //
-// It also never reports a failure. A rail that cannot be loaded renders as no
-// rail: the page it is beside is complete without it, and "suggestions
-// couldn't be loaded" is an apology for something nobody asked for.
+// It also never reports a failure. A rail that cannot be loaded renders as no rail:
+// the page beside it is complete without it, and "suggestions couldn't be loaded"
+// is an apology for something nobody asked for.
 
 const NO_DIDS: ReadonlySet<string> = new Set()
 const NO_FOLLOWS: readonly string[] = []
 
-// The cloud as the personal feed drives it: that feed's own tags, selecting
-// filters on the page the rail is beside.
+// The cloud as the personal feed drives it: that feed's own tags, selecting filters
+// on the page the rail is beside.
 export type RailTopics = {
   tags: string[]
   activeTags: string[]
@@ -61,26 +58,24 @@ export type RailTopics = {
 }
 
 export function DiscoveryRail({
-  // Who is looking. It keys the cached payload — which carries this
-  // viewer's follow list and saved picks, and would otherwise outlive a
-  // logout into the next viewer's session — and it is what says whether the
-  // rows carry a follow pill at all. Signed out they do not: a pill could
-  // only report a write that is going to be refused, and the venue name
-  // beside it already links to a page whose follow control explains that.
+  // Who is looking. It keys the cached payload — which carries this viewer's follow
+  // list and saved picks, and would otherwise outlive a logout into the next
+  // viewer's session — and it is what says whether the rows carry a follow pill at
+  // all. Signed out they do not: a pill could only report a write that is going to
+  // be refused.
   viewerDid,
-  // The viewer's follows as the *feed* knows them, so a venue followed
-  // during onboarding — or from this rail a moment ago — is not offered here
-  // again; both writes reach that payload through patchFollowedVenues. The
-  // discovery payload carries its own copy too, and the two are unioned
-  // rather than one chosen: that one is the account's state at fetch time,
-  // this one is the tab's state now, and neither is a superset of the other.
-  // Optional, with a hoisted
-  // empty default, because pages without a feed payload (the signed-out
-  // landing, the event page) have nothing to pass — and an inline `[]`
-  // there would be a new array every render under the suggestion memo.
+  // The viewer's follows as the *feed* knows them, so a venue followed during
+  // onboarding — or from this rail a moment ago — is not offered here again. The
+  // discovery payload carries its own copy too, and the two are unioned rather than
+  // one chosen: that one is the account's state at fetch time, this one is the tab's
+  // state now, and neither is a superset of the other.
+  //
+  // Optional, with a hoisted empty default, because pages without a feed payload
+  // have nothing to pass — and an inline `[]` would be a new array every render
+  // under the suggestion memo.
   followedDids = NO_FOLLOWS,
-  // Absent signed out, where there is no feed to take tags from or to filter:
-  // the cloud is then the index's top tags, linking on to All Events.
+  // Absent signed out, where there is no feed to take tags from or to filter: the
+  // cloud is then the index's top tags, linking on to All Events.
   topics,
 }: {
   viewerDid: string | null
@@ -89,18 +84,16 @@ export function DiscoveryRail({
 }) {
   const queryClient = useQueryClient()
   // The gate that makes "costs nothing below xl" true rather than a comment:
-  // `hidden xl:flex` stops the rail being *painted*, not being mounted, so
-  // without this a phone would pay the onboarding read for a column it never
-  // sees — exactly the waste activity/column.ts exists to avoid. `false`
-  // when the viewport cannot be observed at all, the opposite of that
-  // column's guess, because the two are not the same bet: that column is the
-  // only thing on a signed-out landing page, where an empty one is the page
-  // failing, and this is a third column of suggestions nobody asked for.
+  // `hidden xl:flex` stops the rail being *painted*, not being mounted, so without
+  // this a phone would pay the onboarding read for a column it never sees. `false`
+  // when the viewport cannot be observed at all, the opposite of the activity
+  // column's guess: that column is the only thing on a signed-out landing page,
+  // where an empty one is the page failing, and this is a third column nobody asked
+  // for.
   const onScreen = useMediaQuery(DISCOVERY_RAIL_MEDIA, false)
-  // Latched, for the same reason the activity column's gate is (VEN-978):
-  // without the latch, dragging a window back and forth across 1280px
-  // re-pays a 1000-event scan and an appview label fan-out on every
-  // crossing, uncapped. See useOnceOnScreen.
+  // Latched, for the same reason the activity column's gate is (VEN-978): without
+  // it, dragging a window back and forth across 1280px re-pays a 1000-event scan
+  // and an appview label fan-out on every crossing, uncapped.
   const screened = useOnceOnScreen(onScreen)
   const enabled = screened === true
   const { data, fetchStatus: topicsFetch } = useQuery({
@@ -108,8 +101,7 @@ export function DiscoveryRail({
     enabled,
   })
   // The region this device picked. Read once per mount, since it is part of the
-  // query key below and the rows must not change under the viewer. Picking a
-  // region happens on /welcome, so coming back here is a new mount. Nothing is
+  // query key below and the rows must not change under the viewer. Nothing is
   // painted from it until the fetch lands, so hydration has nothing to compare.
   const [region] = useState(() => readRegion())
   const { data: candidates, fetchStatus: suggestionsFetch } = useQuery({
@@ -120,9 +112,9 @@ export function DiscoveryRail({
   // Venues followed or unfollowed from this rail's own pills. See below.
   const [usedHere, setUsedHere] = useState<ReadonlySet<string>>(NO_DIDS)
 
-  // The same write the feed's cards make, through the same helper: a follow
-  // from either surface has to reach both cached payloads, or the other one
-  // keeps offering the venue for the rest of its window.
+  // The same write the feed's cards make, through the same helper: a follow from
+  // either surface has to reach both cached payloads, or the other one keeps
+  // offering the venue for the rest of its window.
   const onFollowingChange = useCallback(
     (did: string, following: boolean) => {
       setUsedHere((used) => (used.has(did) ? used : new Set(used).add(did)))
@@ -131,19 +123,16 @@ export function DiscoveryRail({
     [queryClient, viewerDid],
   )
 
-  // The suggestion filter's "already followed" set, and it moves while the rail
-  // is on screen — including under the rail's own clicks, since a pill here
-  // patches the feed payload and that comes straight back in as `followedDids`.
-  // So the set alone would take a row out from under the click that made it,
-  // and `usedHere` is what holds it in place: the row stays and says Following,
-  // because a row that vanished under the click could not be undone and every
-  // row below it would jump.
+  // The suggestion filter's "already followed" set, and it moves while the rail is
+  // on screen — including under the rail's own clicks, since a pill here patches the
+  // feed payload and that comes straight back in as `followedDids`. So the set alone
+  // would take a row out from under the click that made it, and `usedHere` is what
+  // holds it in place: a row that vanished under the click could not be undone and
+  // every row below it would jump.
   //
-  // A venue that turns up followed any other way — the payload's fetch-time
-  // copy, an onboarding pass on /welcome — is not in `usedHere` and does drop
-  // out, and the next row moves up. It is an account the viewer already
-  // follows, so it is no longer a suggestion; the read sends more rows than are
-  // shown to cover it.
+  // A venue that turns up followed any other way is not in `usedHere` and does drop
+  // out — it is an account the viewer already follows, so it is no longer a
+  // suggestion, and the read sends more rows than are shown to cover it.
   const live = useMemo(
     () => new Set([...followedDids, ...(data?.followedDids ?? [])]),
     [followedDids, data],
@@ -158,56 +147,37 @@ export function DiscoveryRail({
   const publicTags = data?.interestOptions.map((option) => option.value) ?? []
   const hasTopics = (topics?.tags ?? publicTags).length > 0
 
-  // What each panel is still waiting for (VEN-1076). The rail used to paint
-  // nothing at all until its reads landed, so both panels appeared from
-  // nowhere — on every page that draws it, since the reads are after mount
-  // behind DISCOVERY_RAIL_MEDIA and so are the whole of its first paint.
+  // What each panel is still waiting for (VEN-1076). The rail used to paint nothing
+  // at all until its reads landed, so both panels appeared from nowhere on every
+  // page that draws it.
   //
-  // Per panel, not per rail: the two reads land separately, and a signed-in
-  // viewer's chip cloud comes off the feed payload with nothing left to wait
-  // for — so one combined gate would hold a panel that is ready.
+  // Per panel, not per rail: the two reads land separately, and a signed-in viewer's
+  // chip cloud comes off the feed payload with nothing left to wait for.
   //
-  // `fetchStatus` and not `data === undefined` alone, the field
-  // useActivityColumn reads for the same reason: this rail reports no failure
-  // by design — a rail that cannot be loaded renders as no rail — so a read
-  // that failed outright has to fall through to that rather than to a
-  // placeholder nothing will ever replace. Only 'idle' means it has been
-  // answered as far as it is going to be; 'paused' (offline, or a retry whose
-  // backoff elapsed unfocused) is something still owed.
+  // `fetchStatus` and not `data === undefined` alone, the field useActivityColumn
+  // reads for the same reason: this rail reports no failure by design, so a read
+  // that failed outright has to fall through to "no rail" rather than to a
+  // placeholder nothing will ever replace. Only 'idle' means it has been answered as
+  // far as it is going to be; 'paused' is something still owed.
   //
-  // A viewport that isn't known yet counts as waiting, which is the one place
-  // the stand-in and the fetch gate part company. matchMedia is read in an
-  // effect, so `screened` is null for the SSR pass and for the render the
-  // page hydrates through — and a rail that waited for it would blank for a
-  // painted frame in between ForYouSkeleton's stand-in for this track and its
-  // own. The gate exists to stop the *fetch*, and this starts none: below xl
-  // the aside is `hidden` outright, so the markup is bytes nobody is shown,
-  // and past it the skeleton is what the column is about to hold anyway.
+  // A viewport that isn't known yet counts as waiting, which is the one place the
+  // stand-in and the fetch gate part company: matchMedia is read in an effect, so a
+  // rail that waited for it would blank for a painted frame between ForYouSkeleton's
+  // stand-in for this track and its own. This starts no fetch, which is all the gate
+  // is there to stop.
+  //
   // Each flag leads with its own entry being empty — not with the read being
-  // unfinished, and not with the *panel* being empty, both of which are
-  // different questions:
+  // unfinished, and not with the *panel* being empty. A warm entry is in hand on the
+  // first render whether or not the observer is enabled; a background re-read
+  // (refetchOnReconnect is on) runs with the entry in hand, so gating on the fetch
+  // would take a panel the viewer is reading away; and gating on the panel would put
+  // a placeholder into a rail that had correctly resolved to no rail at all. Keyed
+  // by viewer, so a sign-out that re-runs the loaders without unmounting is stood in
+  // for.
   //
-  //  - A warm entry is in hand on the first render whether or not the
-  //    observer is enabled, so a stand-in gated on the wait alone would hide
-  //    a panel that is ready — on every return to `/` inside
-  //    DISCOVERY_STALE_TIME, and on the second rail of a `/` → event-page
-  //    navigation.
-  //  - A background re-read — refetchOnReconnect is on — runs with the entry
-  //    in hand. Gated on the fetch alone it would take a panel the viewer is
-  //    reading away and give it back.
-  //  - Gated on the *panel* being empty rather than the entry, the same
-  //    re-read would put a six-row placeholder into a rail that had correctly
-  //    resolved to no rail at all — every suggestion already followed — and
-  //    then take it away again.
-  //  - And keyed by viewer, so a sign-out that re-runs the loaders without
-  //    unmounting (router.invalidate) empties both entries and is stood in
-  //    for, rather than blanking the rail until the new reads land.
-  //
-  // The case this gives up is a degraded answer, which is present and empty
-  // and cached at staleTime 0: the next mount re-reads it with no stand-in,
-  // so a store that recovers between the two fills the rail from nowhere,
-  // once. The alternatives above all cost a placeholder in a column that is
-  // meant to be empty, which happens far more often than a store outage ends.
+  // The case this gives up is a degraded answer, present and empty and cached at
+  // staleTime 0: the next mount re-reads it with no stand-in, so a store that
+  // recovers between the two fills the rail from nowhere, once.
   const waitingOnViewport = screened === null
   const suggestionsPending =
     candidates === undefined &&
@@ -217,14 +187,14 @@ export function DiscoveryRail({
     data === undefined &&
     (waitingOnViewport || (enabled && topicsFetch !== 'idle'))
 
-  // Assembled in statements rather than nested ternaries in the JSX: each
-  // panel has three states and the reason for each needs a comment, which
-  // prettier rewrites into nonsense inside a conditional expression.
+  // Assembled in statements rather than nested ternaries in the JSX: each panel has
+  // three states and the reason for each needs a comment, which prettier rewrites
+  // into nonsense inside a conditional expression.
   let suggestionsPanel = null
   if (suggestionsPending) {
-    // `follows` for the same reason the rows below take `following`: signed
-    // out there is no pill, and reserving one would snap every name and city
-    // in the panel narrower when the rows land.
+    // `follows` for the same reason the rows below take `following`: signed out
+    // there is no pill, and reserving one would snap every name and city in the
+    // panel narrower when the rows land.
     suggestionsPanel = (
       <FollowSuggestionsSkeleton follows={viewerDid !== null} />
     )
@@ -242,9 +212,8 @@ export function DiscoveryRail({
   if (topicsPending) {
     topicCloud = <TopicCloudSkeleton />
   } else if (hasTopics) {
-    // The feed's own tags where there is a feed, selecting filters on the
-    // page beside the rail; the index's top tags otherwise, linking on to
-    // All Events.
+    // The feed's own tags where there is a feed, selecting filters on the page
+    // beside the rail; the index's top tags otherwise, linking on to All Events.
     topicCloud = topics ? (
       <FeedTopics topics={topics} />
     ) : (
@@ -256,18 +225,16 @@ export function DiscoveryRail({
     )
   }
 
-  // Nothing to draw and nothing on its way: below xl, where the reads never
-  // ran, and for a viewer they answered with no rows and no tags. A heading
-  // over nothing is worse than no rail, which is the rule the whole component
-  // is written to.
+  // Nothing to draw and nothing on its way: below xl, where the reads never ran,
+  // and for a viewer they answered with no rows and no tags. A heading over nothing
+  // is worse than no rail, which is the rule the whole component is written to.
   if (suggestionsPanel === null && topicCloud === null) return null
 
   return (
-    // `xl:`, matching LANDING_COLUMNS' third track exactly: a rail that
-    // painted at a width the grid has no column for would land under the
-    // feed as a full-width block. From #/lib/layout since VEN-1076, because
-    // the For You skeleton reserves this track and has to hide it at the same
-    // width (src/lib/layout.test.ts holds the two together).
+    // `xl:`, matching LANDING_COLUMNS' third track exactly: a rail that painted at
+    // a width the grid has no column for would land under the feed as a full-width
+    // block. From #/lib/layout since VEN-1076, because the For You skeleton reserves
+    // this track and has to hide it at the same width.
     <aside className={DISCOVERY_RAIL_ASIDE}>
       {suggestionsPanel}
       {topicCloud}
@@ -304,11 +271,11 @@ function FeedTopics({ topics }: { topics: RailTopics }) {
   )
 }
 
-// Not closable, where the frames drew a ✕ on it (VEN-1062). Nothing brought
-// the panel back: the rail is `hidden xl:flex` and fetches its own rows, so a
-// dismissal lasted until the next mount of a column the viewer has no way to
-// remount on purpose — the app's only discovery surface retired on the
-// strength of one "not these", with no control left saying so.
+// Not closable, where the frames drew a ✕ on it (VEN-1062). Nothing brought the
+// panel back: the rail is `hidden xl:flex` and fetches its own rows, so a dismissal
+// lasted until the next mount of a column the viewer has no way to remount on
+// purpose — the app's only discovery surface retired on the strength of one "not
+// these".
 function FollowSuggestions({
   suggestions,
   following,
@@ -316,7 +283,6 @@ function FollowSuggestions({
 }: {
   suggestions: FollowSuggestion[]
   // Which of these the viewer follows *now*. null signed out: no pills at all.
-  // See DiscoveryRail.
   following: ReadonlySet<string> | null
   onFollowingChange: (did: string, following: boolean) => void
 }) {
@@ -369,9 +335,9 @@ function FollowSuggestions({
                   {following ? (
                     <FollowButton
                       did={suggestion.did}
-                      // A rail row *is* a publisher — loadVenueLabels titles
-                      // it from the repo — so here the name beside it is the
-                      // right subject, unlike on a card.
+                      // A rail row *is* a publisher — loadVenueLabels titles it
+                      // from the repo — so here the name beside it is the right
+                      // subject, unlike on a card.
                       subject={label}
                       following={following.has(suggestion.did)}
                       onFollowingChange={onFollowingChange}
@@ -395,10 +361,10 @@ function FollowSuggestions({
   )
 }
 
-// The frames' "Genres, Artforms & Topics" chip cloud. Published tags rather
-// than a fixed taxonomy: see DiscoveryRail's `topics` for whose. (The heading names three kinds of thing; atproto
-// calendar records carry one undifferentiated tag list, so one cloud is all
-// there is to draw. See atproto-record-tags-standard.)
+// The frames' "Genres, Artforms & Topics" chip cloud. Published tags rather than a
+// fixed taxonomy: see DiscoveryRail's `topics` for whose. The heading names three
+// kinds of thing, but atproto calendar records carry one undifferentiated tag list,
+// so one cloud is all there is to draw.
 function TopicCloud({
   children,
   footer,

@@ -433,44 +433,28 @@ export async function pgDeleteEvent(db: DbConn, uri: string): Promise<void> {
   )
 }
 
-// Retention (VEN-972 stage 4): one DELETE on the ingest horizon. orderTsSql is
-// the same clock the JS ingest gate admits by and every reader's horizonClause
-// filters by, so the store's horizon enforcers cannot disagree. Everything else
-// the redis trim did has no job here — no capacity pass or rev invalidation, no
-// rescore of stale scores, no index bookkeeping. Idempotent, and re-run every
-// sweep with a fresh cutoff, so a failed run heals on the next one. One unbatched
-// statement is safe by construction: the horizon bounds the whole table to ~a
-// month of events, so even the worst backlog is a one-table sweep.
+// One DELETE on the ingest horizon. orderTsSql is the same clock the JS ingest
+// gate admits by and every reader's horizonClause filters by, so the horizon
+// enforcers cannot disagree. Idempotent and re-run every sweep with a fresh
+// cutoff, and unbatched safely: the horizon bounds the table to ~a month.
 //
-// The sidecar reclaim is scoped to the rows this DELETE killed — the
-// pgDeleteEvent rule, not a global orphan sweep: a sidecar that arrived ahead of
-// its event must survive the trim, because the cursor has already passed it and
-// the repo's rev-skip means no later walk is guaranteed to re-credit it.
+// The sidecar reclaim is scoped to the rows this DELETE killed rather than
+// being a global orphan sweep, because a sidecar that arrived ahead of its
+// event must survive — the cursor has passed it and the rev-skip means no
+// later walk is guaranteed to re-credit it.
 //
-// One statement, unlike pgDeleteEvent's two. The snapshot problem is the same, but
-// the trim's predicate is total (the coalesce bottoms out at 'epoch'), so every
-// row in the snapshot is strictly behind the cutoff or at/after it, and the guard
-// inverts: "no twin at or after the cutoff" IS "no surviving twin". That inversion
-// is what buys atomicity — the reclaim is dead-pair-scoped, so a separate extras
-// statement dying after the events DELETE committed would leave stranded sidecars
-// sitting until the age sweep below reached them. The reasoning also leans on the
-// ingest lease: the only writers that touch the time columns run inside it. The
-// lease can lapse (forceReplay proceeds leaseless when redis cannot answer the SET
-// NX), and a racing walk could then lose a shared sidecar — but that same walk
-// upserts the pair's extras right beside its events.
+// One statement, unlike pgDeleteEvent's two: the trim's predicate is total, so
+// "no twin at or after the cutoff" IS "no surviving twin", and that inversion
+// buys atomicity. A separate extras statement dying after the events DELETE
+// committed would strand sidecars until the age sweep below reached them.
 //
-// The second statement is the sidecar horizon: extras records carry no dates, so
-// no ingest gate bounds them, and a sidecar whose event never qualified for the
-// store is in neither the dead set nor pgDeleteEvent's path — without an age bound
-// the extras table grows monotonically forever. updated_at is the clock, so "older
-// than the horizon AND no event holds the pair" can only describe a sidecar whose
-// event has not existed for a full horizon window, far past the minutes-scale
-// pre-arrival correlation this reclaim must spare. The one accepted loss is the
-// cross-repo shape (repo A's extras targeting repo B's event, which the backfill
-// deliberately passes through): if B stays unwalked for a whole window, the sweep
-// takes A's sidecar and B's own walk cannot re-create it. Statement-split from the
-// CTE on purpose — it is globally idempotent, so it needs no atomicity with the
-// events DELETE.
+// The second statement is the sidecar horizon: extras carry no dates, so
+// without an age bound the table grows forever. "Older than the horizon AND no
+// event holds the pair" can only describe a sidecar whose event has not
+// existed for a full window, far past the minutes-scale pre-arrival
+// correlation this must spare. The accepted loss is the cross-repo shape — if
+// repo B stays unwalked for a window, A's sidecar goes and B cannot re-create
+// it. Split from the CTE because it is globally idempotent.
 export async function pgTrimEvents(
   db: DbConn,
   cutoffMs: number,

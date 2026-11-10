@@ -10,39 +10,26 @@ import { cn } from '#/lib/utils'
 import type { DescriptionClip } from '#/lib/display'
 import type { MdLinkFacet } from '#/lib/markdown'
 
-// The event page's description, capped to the cover beside it (VEN-1037): longer
-// prose stops at the image's bottom edge, and a "Read more" link on that same
-// edge expands it.
+// The description, capped to the cover beside it, with a "Read more" on the
+// image's bottom edge.
 //
-// The cap is CSS, not a measurement (VEN-1046). The prose is taken out of flow —
-// `absolute inset-0` inside the stretched grid cell the cover sizes
-// (EVENT_DETAIL_PROSE_CELL) — so it contributes no height of its own and the row
-// stays exactly as tall as the image. The first pass instead observed the image
-// with a ResizeObserver and turned its height into a -webkit-line-clamp count:
-// the server could only guess the cap, and every resize re-derived it from a
-// line-height read back out of the stylesheet.
+// The cap is CSS, not a measurement: the prose is out of flow (`absolute
+// inset-0` in the stretched cell the cover sizes), so it adds no height and
+// the row stays as tall as the image. A ResizeObserver turning the image's
+// height into a line-clamp count meant the server could only guess.
 //
-// Or, with no cover to take a height from, a fixed one (VEN-1065). The row cap is
-// the better of the two and stays the default — it cuts on an edge the design
-// already draws — but it needs a grid row the cover is reserving, and an event
-// with no record image falls back to an artist photo whose dimensions are
-// published nowhere. Such a hero is measured on load and promoted then, so what
-// the fixed cap really covers is the load itself. A reader sees the same fade and
-// the same Read more either way.
+// With no cover to take a height from, a fixed cap instead — an event with no
+// record image falls back to an artist photo whose dimensions are published
+// nowhere, and such a hero is measured on load and promoted then.
 //
-// Only from lg up, where the grid really has two columns: in the stacked mobile
-// flow the cover is above the prose, and capping to its height there would cut
-// the text to whatever the photo's aspect ratio happens to be. Every class below
-// is `lg:`-prefixed, so the stacked flow opts out of the lot without a media
-// query to keep in step with the breakpoint.
+// Only from lg up, where the grid has two columns: in the stacked mobile flow
+// the cover is above the prose, so capping to its height would cut the text to
+// the photo's aspect ratio. Every class below is `lg:`-prefixed, so the
+// stacked flow opts out without a media query to keep in step.
 //
-// The fixed cap keeps that breakpoint deliberately, even though it would work on
-// a phone unchanged: taking it off would cap a cover-less event's description on
-// a phone while a cover-bearing one beside it ran full length, for a reason
-// nothing on screen explains. Capping both on a phone is a decision about the
-// design rather than about this bug — tracked as VEN-1070, which is where the
-// number for a phone belongs too, since this column is ~267px at the breakpoint
-// and ~375px at max width and a phone's full-bleed column is wider than either.
+// The fixed cap keeps that breakpoint even though it would work on a phone, or
+// a cover-less event would cap while a cover-bearing one beside it ran full
+// length. Capping both on a phone is tracked as VEN-1070.
 export function EventDescription({
   source,
   facets,

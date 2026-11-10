@@ -181,38 +181,27 @@ export function addressLines(locations: EventLocation[]): AddressLine[] {
   })
 }
 
-// The place the event page's heading line names, beside the date and the time,
-// and the map it opens (VEN-1055).
+// The place the event page's heading line names, and the map it opens.
 //
-// The record's own location, not the publisher's venue. A VenueCMS site
-// publishing through the shared venuecms.com identity put the *listing site's*
-// name where a reader scanning the heading wants the room they are walking into.
-// The publisher now reads as the credit below the title, so this line is free to
-// answer "where".
+// The record's own location, not the publisher's venue: a site publishing
+// through the shared venuecms.com identity would otherwise put the listing
+// site's name where a reader wants the room they are walking into.
 //
-// A projection of addressLines rather than of `locations[]`, so "the first place
-// this record names" is a question with an answer and the heading cannot send a
-// viewer somewhere the block's [ map ] link does not. The first *named* line,
-// which is record order, so a named line with no map prints unlinked even when a
-// later line is mappable. The one shape that gets out of step is a record whose
-// first line is unnamed and whose second names somewhere else; no rule fixes
-// that without costing the case it is indistinguishable from, so it is left
-// half-right rather than every two-entry record left nameless.
+// A projection of addressLines rather than `locations[]`, so the heading cannot
+// send a viewer somewhere the block's [ map ] link does not. The first *named*
+// line in record order, so a named line with no map prints unlinked even when a
+// later one is mappable. A record whose first line is unnamed and whose second
+// names somewhere else is left half-right — it is indistinguishable from the
+// case any rule would cost.
 //
-// `fallbackName` is the sidecar's venue, and it backfills one case only:
-// `lines.length === 0`, a record that shows no address at all. The looser gate
-// this shipped with — "no line carries a name" — is the VEN-1055 bug: a record
-// locating its event by address alone has a place, just no name for it, and that
-// gate printed the publisher beside the time while the block below printed the
-// street.
+// `fallbackName` is the sidecar's venue, and backfills one case: a record that
+// shows no address at all. The looser "no line carries a name" gate was a bug,
+// since a record locating itself by address alone has a place and just no name
+// for it. The *raw* sidecar name, since the collapsed one is null whenever the
+// account label matches it — the commonest shape in the corpus.
 //
-// The *raw* sidecar name, deliberately: the one eventVenueLine has collapsed is
-// null whenever the account label matches it, which is the commonest shape in the
-// corpus and the case the fallback is most obviously right for.
-//
-// The fallback never carries a map. It is the publisher's venue — a promoter as
-// often as a building — and pinning it to a coordinate the record happens to
-// carry would claim it is that spot.
+// The fallback never carries a map: it is the publisher's venue, a promoter as
+// often as a building, and pinning it to a coordinate would claim it is there.
 export function headingPlace(
   lines: AddressLine[],
   fallbackName: string | null | undefined,

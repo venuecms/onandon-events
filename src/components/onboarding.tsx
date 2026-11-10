@@ -11,6 +11,7 @@ import {
 } from '#/lib/onboarding/first-run'
 import { toggleTag } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
+import { useTranslate } from '#/lib/i18n/context'
 
 // Both components read localStorage, so they render nothing until after
 // mount — SSR has no storage, and painting a guess first would either flash
@@ -20,6 +21,7 @@ import type { EventFilters } from '#/lib/events/types'
 // viewer finishes onboarding or dismisses it (both set the same flag — a
 // dismissal is an answer, not a snooze).
 export function WelcomeNudge() {
+  const t = useTranslate()
   const [visible, setVisible] = useState(false)
   useEffect(() => {
     setVisible(!isOnboarded())
@@ -38,20 +40,18 @@ export function WelcomeNudge() {
         aria-hidden
       />
       <div className="min-w-0 flex-1">
-        <p className="font-medium">New here?</p>
-        <p className="text-sm text-muted-foreground">
-          Pick your city and a starter pack of organizers to follow.
-        </p>
+        <p className="font-medium">{t('onboarding.newHere')}</p>
+        <p className="text-sm text-muted-foreground">{t('onboarding.nudge')}</p>
       </div>
       <Button className="shrink-0" asChild>
-        <Link to="/welcome">Get started</Link>
+        <Link to="/welcome">{t('common.getStarted')}</Link>
       </Button>
       <Button
         variant="ghost"
         size="icon"
         className="shrink-0"
         onClick={dismiss}
-        aria-label="Dismiss welcome"
+        aria-label={t('onboarding.dismiss')}
       >
         <XIcon className="size-4" aria-hidden />
       </Button>
@@ -68,6 +68,7 @@ export function InterestChips({
   tag?: string[]
   onApply: (patch: Partial<EventFilters>) => void
 }) {
+  const t = useTranslate()
   const [interests, setInterests] = useState<string[]>([])
   useEffect(() => {
     setInterests(readInterests())
@@ -80,7 +81,9 @@ export function InterestChips({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-muted-foreground">Your interests:</span>
+      <span className="text-sm text-muted-foreground">
+        {t('onboarding.yourInterests')}
+      </span>
       {interests.map((interest) => (
         <TagChipButton
           key={interest}

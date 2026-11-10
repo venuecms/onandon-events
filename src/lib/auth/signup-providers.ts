@@ -1,3 +1,5 @@
+import type { PlainMessageKey } from '#/lib/i18n/messages'
+
 // Hosts a viewer without an AT Protocol account can sign up with, offered on
 // the sign-in screen (VEN-1068). Any PDS account works here — OAuth login by
 // handle resolves the account's own host — so these are entry points, not a
@@ -7,8 +9,13 @@
 export interface SignupProvider {
   // Analytics label; the handle itself is never tracked.
   slug: string
+  // The host's own name, which is a brand and so is not translated.
   label: string
-  blurb: string
+  // The key for the one-line description, not the words (VEN-1096). This is a
+  // module-level constant evaluated at import time, before any viewer exists,
+  // so it cannot hold a translated string — the sign-in screen translates it
+  // at render. `PlainMessageKey` because these interpolate nothing.
+  blurbKey: PlainMessageKey
   url: string
 }
 
@@ -16,19 +23,19 @@ export const SIGNUP_PROVIDERS: readonly SignupProvider[] = [
   {
     slug: 'blacksky',
     label: 'Blacksky',
-    blurb: 'Community-run hosting by the Blacksky collective.',
+    blurbKey: 'signup.blacksky',
     url: 'https://blacksky.community/',
   },
   {
     slug: 'eurosky',
     label: 'Eurosky',
-    blurb: 'Accounts hosted in Europe by Eurosky.',
+    blurbKey: 'signup.eurosky',
     url: 'https://portal.eurosky.tech/create-account',
   },
   {
     slug: 'bluesky',
     label: 'Bluesky',
-    blurb: 'The Bluesky app’s own account host.',
+    blurbKey: 'signup.bluesky',
     url: 'https://bsky.app/',
   },
 ]

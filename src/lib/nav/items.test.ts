@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { toUrlFilters } from '#/lib/events/filter'
 import { BOTTOM_NAV, HEADER_NAV, SEARCH_AWARE_PATHS, tabSearch } from './items'
+import { en } from '#/lib/i18n/messages'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // VEN-990: the phone nav. The bottom bar is the only nav a phone gets — the
 // header's tab row hides below lg — so every destination that matters has to
@@ -10,12 +12,12 @@ describe('BOTTOM_NAV', () => {
     // For You is `/` (VEN-975), not the old /events listing. Search sits last
     // on both rows (VEN-1000): the listing is a search page, so it is the
     // row's end rather than a destination between the personal tabs.
-    expect(BOTTOM_NAV.map(({ to, label }) => ({ to, label }))).toEqual([
-      { to: '/', label: 'For You' },
-      { to: '/activity', label: 'Activity' },
-      { to: '/saved', label: 'Saved' },
-      { to: '/map', label: 'Map' },
-      { to: '/events', label: 'Search' },
+    expect(BOTTOM_NAV.map(({ to, labelKey }) => ({ to, labelKey }))).toEqual([
+      { to: '/', labelKey: 'nav.forYou' },
+      { to: '/activity', labelKey: 'nav.activity' },
+      { to: '/saved', labelKey: 'nav.saved' },
+      { to: '/map', labelKey: 'nav.map' },
+      { to: '/events', labelKey: 'nav.search' },
     ])
   })
 
@@ -30,15 +32,17 @@ describe('BOTTOM_NAV', () => {
   })
 
   it('drops the unwired Connections and Add Event tabs', () => {
-    const labels = BOTTOM_NAV.map((item) => item.label)
-    expect(labels).not.toContain('Connections')
-    expect(labels).not.toContain('Add Event')
+    const keys = BOTTOM_NAV.map((item) => item.labelKey)
+    expect(keys).not.toContain('nav.connections')
+    expect(keys).not.toContain('nav.addEvent')
   })
 
   it('points every tab at a real route', () => {
     for (const item of BOTTOM_NAV) {
       expect(item.to.startsWith('/')).toBe(true)
-      expect(item.label.length).toBeGreaterThan(0)
+      expect(item.labelKey.length).toBeGreaterThan(0)
+      // The key has to resolve, or the tab renders as a raw dotted string.
+      expect(en[item.labelKey]).toBeTypeOf('string')
     }
   })
 })
@@ -51,11 +55,11 @@ describe('HEADER_NAV', () => {
     // search box and its results, so it is Search now — and it moves to the
     // end of the row, after the viewer's own tabs. (The box was flanked by
     // facet pickers until VEN-1081 removed them.)
-    expect(HEADER_NAV.map(({ to, label }) => ({ to, label }))).toEqual([
-      { to: '/', label: 'For You' },
-      { to: '/saved', label: 'Saved' },
-      { to: '/map', label: 'Map' },
-      { to: '/events', label: 'Search' },
+    expect(HEADER_NAV.map(({ to, labelKey }) => ({ to, labelKey }))).toEqual([
+      { to: '/', labelKey: 'nav.forYou' },
+      { to: '/saved', labelKey: 'nav.saved' },
+      { to: '/map', labelKey: 'nav.map' },
+      { to: '/events', labelKey: 'nav.search' },
     ])
   })
 
@@ -63,10 +67,16 @@ describe('HEADER_NAV', () => {
     // The bottom bar has said "Search" since VEN-990 while the header said
     // "All Events" — one page, two names, which is the drift the shared model
     // exists to prevent.
-    const label = (row: ReadonlyArray<{ to: string; label: string }>) =>
-      row.find((item) => item.to === '/events')?.label
-    expect(label(HEADER_NAV)).toBe('Search')
-    expect(label(BOTTOM_NAV)).toBe(label(HEADER_NAV))
+    //
+    // Asserted over the message key since VEN-1096, which makes the invariant
+    // stronger rather than weaker: one key is one label in all five languages,
+    // where two rows holding equal English strings could still have been
+    // translated apart.
+    const key = (
+      row: ReadonlyArray<{ to: string; labelKey: PlainMessageKey }>,
+    ) => row.find((item) => item.to === '/events')?.labelKey
+    expect(key(HEADER_NAV)).toBe('nav.search')
+    expect(key(BOTTOM_NAV)).toBe(key(HEADER_NAV))
   })
 
   it('agrees with the bottom bar about where the shared tabs sit', () => {
@@ -87,7 +97,7 @@ describe('HEADER_NAV', () => {
     // It rendered as a muted `<span title="Coming soon">` outside the model
     // until VEN-1000, which is why membership is asserted here and the
     // absence of the placeholder is asserted over the header's source.
-    const saved = HEADER_NAV.find((item) => item.label === 'Saved')
+    const saved = HEADER_NAV.find((item) => item.labelKey === 'nav.saved')
     expect(saved?.to).toBe('/saved')
     expect(saved?.carriesSearch).toBe(false)
   })
@@ -136,9 +146,9 @@ describe('activeOptions', () => {
   })
 
   it('carries the exact flag through', () => {
-    const search = BOTTOM_NAV.find((item) => item.label === 'Search')
+    const search = BOTTOM_NAV.find((item) => item.labelKey === 'nav.search')
     expect(search?.activeOptions.exact).toBe(true)
-    const forYou = BOTTOM_NAV.find((item) => item.label === 'For You')
+    const forYou = BOTTOM_NAV.find((item) => item.labelKey === 'nav.forYou')
     expect(forYou?.activeOptions.exact).toBe(false)
   })
 })
@@ -147,7 +157,7 @@ describe('the Search tab', () => {
   // Both rows now, not the phone's alone: the header tab reads "Search" too
   // since VEN-1000, and the two rows render from one model.
   const tabs = [HEADER_NAV, BOTTOM_NAV].map((row) =>
-    row.find((item) => item.label === 'Search'),
+    row.find((item) => item.labelKey === 'nav.search'),
   )
 
   it('goes straight to the listing, not through the /search redirect', () => {
@@ -170,7 +180,7 @@ describe('the Search tab', () => {
 
 describe('the Saved tab', () => {
   const tabs = [HEADER_NAV, BOTTOM_NAV].map((row) =>
-    row.find((item) => item.label === 'Saved'),
+    row.find((item) => item.labelKey === 'nav.saved'),
   )
 
   it('is on both rows, pointing at /saved', () => {

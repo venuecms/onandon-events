@@ -14,7 +14,9 @@ import { venueProfileQuery } from '#/lib/venues/queries'
 import { safeHref } from '#/lib/url'
 import { cn } from '#/lib/utils'
 import { PRESENCE_FIELD_MAX } from '#/lib/venues/types'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { VenuePresence } from '#/lib/venues/types'
+import { useTranslate } from '#/lib/i18n/context'
 
 // The write behind every follow control: a component-local hope paints the
 // press at once, while `onFollowingChange` — and with it every shared copy
@@ -97,7 +99,12 @@ export function FollowVenueControl({
   following,
   onFollowingChange,
   unresolved = false,
-  hint = 'Sign in to follow this venue',
+  // `undefined` means "use the default hint", `null` means "the caller
+  // renders its own" (VEN-1096). It used to be a default parameter holding
+  // the English words, which a translated default cannot be — a default is
+  // evaluated before `t` exists in this scope. The two absent-ish values are
+  // what keep `hint={null}` meaning what it meant.
+  hint,
   pill = false,
 }: {
   did: string
@@ -108,6 +115,8 @@ export function FollowVenueControl({
   hint?: string | null
   pill?: boolean
 }) {
+  const t = useTranslate()
+  const hintText = hint === undefined ? t('venue.signInToFollow') : hint
   const queryClient = useQueryClient()
   const {
     pending,
@@ -147,7 +156,9 @@ export function FollowVenueControl({
           // "Following"/"Following this venue", "Follow"/"Follow this venue"
           // — which is what keeps voice control able to match what is on
           // screen (WCAG 2.5.3).
-          aria-label={shown ? 'Following this venue' : 'Follow this venue'}
+          aria-label={
+            shown ? t('venue.followingThisVenue') : t('venue.followThisVenue')
+          }
           onClick={toggle}
         >
           <UserPlus className="size-4" aria-hidden />
@@ -160,15 +171,15 @@ export function FollowVenueControl({
               above stays "this venue" instead of borrowing a name from the
               sentence beside it. It pairs with "Following" the way every
               other follow control in the app does. */}
-          {shown ? 'Following' : 'Follow'}
+          {shown ? t('venue.following') : t('venue.follow')}
         </Button>
-        {!signedIn && hint ? (
-          <span className="text-sm text-muted-foreground">{hint}</span>
+        {!signedIn && hintText ? (
+          <span className="text-sm text-muted-foreground">{hintText}</span>
         ) : null}
       </div>
       {failed ? (
         <span className="text-sm text-destructive">
-          Could not update your followed venues. Try again.
+          {t('venue.followError')}
         </span>
       ) : null}
     </div>
@@ -228,6 +239,7 @@ export function FollowButton({
   // one, so a single callback serves the whole rail.
   onFollowingChange: (did: string, following: boolean) => void
 }) {
+  const t = useTranslate()
   const {
     pending,
     failed,
@@ -243,7 +255,11 @@ export function FollowButton({
         !shown && 'bg-transparent',
       )}
       aria-pressed={shown}
-      aria-label={`${shown ? 'Unfollow' : 'Follow'} ${subject}`}
+      aria-label={
+        shown
+          ? t('venue.unfollowAction', { subject })
+          : t('venue.followAction', { subject })
+      }
       // `aria-disabled` and a guard in the handler, not the `disabled`
       // attribute. A disabled element is not focusable, so disabling the
       // button a keyboard viewer just pressed blurs it to <body> — they lose
@@ -255,11 +271,9 @@ export function FollowButton({
         if (pending) return
         void toggle()
       }}
-      title={
-        failed ? 'Could not update your followed venues. Try again.' : undefined
-      }
+      title={failed ? t('venue.followError') : undefined}
     >
-      {shown ? 'Following' : 'Follow'}
+      {shown ? t('venue.following') : t('venue.follow')}
     </Button>
   )
 }
@@ -303,6 +317,7 @@ export function VenueClaimForm({
   did: string
   initialPresence: VenuePresence | null
 }) {
+  const t = useTranslate()
   const router = useRouter()
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
@@ -312,7 +327,8 @@ export function VenueClaimForm({
   )
   const [url, setUrl] = useState(initialPresence?.url ?? '')
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The key, not the sentence — see lib/curation/use-save-toggle.ts.
+  const [errorKey, setErrorKey] = useState<PlainMessageKey | null>(null)
 
   const claimed = initialPresence !== null
   const allBlank = !name.trim() && !description.trim() && !url.trim()
@@ -323,11 +339,11 @@ export function VenueClaimForm({
     // stay on the server and anything that reaches the catch below is an
     // infrastructure failure, not something to echo verbatim.
     if (url.trim() && !safeHref(url.trim())) {
-      setError('The link must be an http(s) URL.')
+      setErrorKey('venue.linkMustBeHttp')
       return
     }
     setPending(true)
-    setError(null)
+    setErrorKey(null)
     try {
       const saved = await submitVenueClaim({
         data: { did, name, description, url },
@@ -349,7 +365,7 @@ export function VenueClaimForm({
       setUrl(url.trim())
       setEditing(false)
     } catch {
-      setError('Could not save your venue page. Try again.')
+      setErrorKey('venue.saveError')
     } finally {
       setPending(false)
     }
@@ -361,7 +377,7 @@ export function VenueClaimForm({
     setName(initialPresence?.name ?? '')
     setDescription(initialPresence?.description ?? '')
     setUrl(initialPresence?.url ?? '')
-    setError(null)
+    setErrorKey(null)
     setEditing(false)
   }
 
@@ -370,12 +386,10 @@ export function VenueClaimForm({
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 p-3">
         <BadgeCheck className="size-4 text-muted-foreground" aria-hidden />
         <span className="text-sm text-muted-foreground">
-          {claimed
-            ? 'This is your venue — you manage this page.'
-            : 'This is your account. Claim this page to introduce your venue.'}
+          {claimed ? t('venue.yoursManage') : t('venue.yoursClaim')}
         </span>
         <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-          {claimed ? 'Edit venue page' : 'Claim this venue'}
+          {claimed ? t('venue.editPage') : t('venue.claimThis')}
         </Button>
       </div>
     )
@@ -387,31 +401,31 @@ export function VenueClaimForm({
       className="flex max-w-md flex-col gap-3 rounded-lg border border-border/60 p-4"
     >
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-muted-foreground">Venue name</span>
+        <span className="text-muted-foreground">{t('venue.nameLabel')}</span>
         <Input
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={PRESENCE_FIELD_MAX.name}
-          placeholder="How the venue presents itself"
+          placeholder={t('venue.namePlaceholder')}
         />
       </label>
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-muted-foreground">About</span>
+        <span className="text-muted-foreground">{t('venue.aboutLabel')}</span>
         <Textarea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           maxLength={PRESENCE_FIELD_MAX.description}
           rows={3}
-          placeholder="A short introduction"
+          placeholder={t('venue.aboutPlaceholder')}
         />
       </label>
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-muted-foreground">Link</span>
+        <span className="text-muted-foreground">{t('venue.linkLabel')}</span>
         <Input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           maxLength={PRESENCE_FIELD_MAX.url}
-          placeholder="https://…"
+          placeholder={t('venue.linkPlaceholder')}
           inputMode="url"
         />
       </label>
@@ -419,7 +433,7 @@ export function VenueClaimForm({
         {/* An all-blank claim is rejected server-side (it would un-claim the
             page); disabling here explains that before a round trip. */}
         <Button size="sm" type="submit" disabled={pending || allBlank}>
-          {claimed ? 'Save' : 'Claim venue'}
+          {claimed ? t('curation.save') : t('venue.claimVenue')}
         </Button>
         <Button
           size="sm"
@@ -428,15 +442,17 @@ export function VenueClaimForm({
           disabled={pending}
           onClick={cancel}
         >
-          Cancel
+          {t('common.cancel')}
         </Button>
         {allBlank ? (
           <span className="text-sm text-muted-foreground">
-            Add a name, about, or link.
+            {t('venue.claimEmpty')}
           </span>
         ) : null}
       </div>
-      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+      {errorKey ? (
+        <span className="text-sm text-destructive">{t(errorKey)}</span>
+      ) : null}
     </form>
   )
 }

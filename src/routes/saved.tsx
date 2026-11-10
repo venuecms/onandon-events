@@ -13,6 +13,7 @@ import { AgendaSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { BRAND_NAME } from '#/lib/brand'
 import { agendaDays, agendaUpcomingFirst } from '#/lib/display'
+import { useLocale, useTranslate } from '#/lib/i18n/context'
 import { savedQuery } from '#/lib/curation/queries'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -59,9 +60,12 @@ export const Route = createFileRoute('/saved')({
 // error states so the heading stays put and a navigation here lands on a page
 // that already says where it is.
 function SavedFrame({ children }: { children: ReactNode }) {
+  const t = useTranslate()
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="font-display text-3xl font-bold tracking-tight">Saved</h1>
+      <h1 className="font-display text-3xl font-bold tracking-tight">
+        {t('saved.title')}
+      </h1>
       {children}
     </div>
   )
@@ -83,11 +87,12 @@ function SavedPending() {
 // the route has no CatchBoundary at all and a rejection thrown from render
 // would unmount the app.
 function SavedError({ reset }: ErrorComponentProps) {
+  const t = useTranslate()
   const router = useRouter()
   return (
     <SavedFrame>
       <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-        <p>Your saved events couldn’t be loaded right now.</p>
+        <p>{t('saved.loadError')}</p>
         <Button
           variant="outline"
           className="mt-4"
@@ -96,7 +101,7 @@ function SavedError({ reset }: ErrorComponentProps) {
             reset()
           }}
         >
-          Try again
+          {t('common.tryAgain')}
         </Button>
       </div>
     </SavedFrame>
@@ -123,48 +128,40 @@ function SavedPage() {
 }
 
 function SignedOutSaved() {
+  const t = useTranslate()
   return (
     <div className="flex flex-col items-start gap-4 rounded-lg border border-dashed p-12">
-      <p className="text-muted-foreground">
-        Sign in to see the events you’ve saved.
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Saving an event writes a bookmark to your own atproto repo, so your list
-        travels with your account.
-      </p>
+      <p className="text-muted-foreground">{t('saved.signInPrompt')}</p>
+      <p className="text-sm text-muted-foreground">{t('saved.signInBody')}</p>
       <Button asChild>
         {/* Back here afterwards rather than to `/`, which is the whole point
             of having clicked Saved. The login route's sanitizer keeps this
             honest. */}
         <Link to="/login" search={{ returnTo: '/saved' }}>
-          Sign in
+          {t('common.signIn')}
         </Link>
       </Button>
     </div>
   )
 }
 
+// Both notes are catalog entries read in the component — they were
+// module-level template literals, built at import time before any viewer
+// exists. Both interpolate `{brand}`, so the site name still comes from
+// lib/brand.ts rather than being spelled out five times.
+//
 // What the page says instead of a count when the bookmark walk stopped at its
-// page cap. Both of this page's claims — "every event you've saved" and an
+// page cap: both of this page's claims — "every event you've saved" and an
 // exact shortfall — are about the whole collection, and on a prefix neither is
 // something the payload knows.
-const TRUNCATED = `Your bookmark list is longer than ${BRAND_NAME} reads in one go, so some saved events may be missing.`
-
-// One wording for the shortfall, said in two places: as the whole answer when
-// nothing resolved, and as a footnote when something did.
 //
-// "isn't in the index" rather than "is no longer available", because the count
-// cannot tell the two causes apart and only one of them is a disappearance.
-// An event bookmark resolves to nothing either because the event aged past the
-// serving horizon, or because this app never indexed that repo at all — a viewer
-// arriving from Smoke Signal with a collection of its bookmarks is in the
-// second case, and "no longer available" would tell them their events had been
-// lost rather than that this index has not got to them.
-function shortfall(unavailable: number): string {
-  return unavailable === 1
-    ? `1 saved event isn’t in the ${BRAND_NAME} index.`
-    : `${unavailable} saved events aren’t in the ${BRAND_NAME} index.`
-}
+// The shortfall is one wording said in two places: the whole answer when
+// nothing resolved, and a footnote when something did. "isn't in the index"
+// rather than "is no longer available", because the count cannot tell the two
+// causes apart and only one of them is a disappearance — an event bookmark
+// resolves to nothing either because the event aged past the serving horizon,
+// or because this app never indexed that repo at all, and a viewer arriving
+// from Smoke Signal with a collection of its bookmarks is in the second case.
 
 // The payload half, so the suspend happens below the heading rather than
 // instead of it.
@@ -174,7 +171,14 @@ function SavedList({ viewerDid }: { viewerDid: string }) {
 }
 
 function SavedBody({ payload }: { payload: SavedPayload }) {
+  const t = useTranslate()
+  const locale = useLocale()
   const { signedIn, did, items, unavailable, complete, degraded } = payload
+  const truncated = t('saved.truncated', { brand: BRAND_NAME })
+  const shortfallNote = t('saved.unavailable', {
+    count: unavailable,
+    brand: BRAND_NAME,
+  })
   const timeZone = useViewerTimeZone()
   // A day-keyed agenda rather than the card grid every browsing feed uses
   // (VEN-1032): this is the viewer's own list, read to plan around, and the
@@ -197,8 +201,13 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
   // there — the card grid this replaced printed the full date on every card.
   const days = useMemo(() => {
     const now = new Date()
-    return agendaDays(agendaUpcomingFirst(items, now, timeZone), timeZone, now)
-  }, [items, timeZone])
+    return agendaDays(
+      locale,
+      agendaUpcomingFirst(items, now, timeZone),
+      timeZone,
+      now,
+    )
+  }, [locale, items, timeZone])
   const claimedNames = useMemo(
     () => new Map(payload.claimedVenues.map((v) => [v.did, v.name])),
     [payload.claimedVenues],
@@ -214,8 +223,8 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
   if (degraded) {
     return (
       <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-        <p>Your saved events couldn’t be loaded right now.</p>
-        <p className="mt-1 text-sm">Refresh to try again.</p>
+        <p>{t('saved.loadError')}</p>
+        <p className="mt-1 text-sm">{t('common.refreshToTryAgain')}</p>
       </div>
     )
   }
@@ -230,9 +239,7 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
         {/* "Every" is a claim, and it is only true when the walk reached the
             end of the viewer's bookmark collection. */}
         <p className="text-sm text-muted-foreground">
-          {complete
-            ? 'Every event you’ve saved, soonest first.'
-            : 'Your most recently saved events, soonest first.'}
+          {complete ? t('saved.scopeComplete') : t('saved.scopePrefix')}
         </p>
         {did && items.length > 0 ? <CalendarExport did={did} /> : null}
       </section>
@@ -247,24 +254,26 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
               worth saying in every case, though, so it stays below whichever
               headline ran rather than belonging to one of them. */}
           {!complete ? (
-            <p>{TRUNCATED}</p>
+            <p>{truncated}</p>
           ) : unavailable > 0 ? (
             <>
-              <p>{shortfall(unavailable)}</p>
+              <p>{shortfallNote}</p>
               <p className="mt-1 text-sm">
-                Events drop out once they are long past, and {BRAND_NAME} only
-                indexes repos it has discovered.
+                {t('saved.emptyWhy', { brand: BRAND_NAME })}
               </p>
             </>
           ) : (
-            <p>Nothing saved yet.</p>
+            <p>{t('saved.empty')}</p>
           )}
+          {/* One sentence with the link inside it, built from the
+              catalog's own {before}/{link}/{after} split rather than from
+              three JSX children — see the note on saved.emptyHowBefore. */}
           <p className="mt-1 text-sm">
-            Open any{' '}
+            {t('saved.emptyHowBefore')}{' '}
             <Link to="/events" className="underline underline-offset-4">
-              event
+              {t('saved.emptyHowLink')}
             </Link>{' '}
-            and tap Save to keep it here.
+            {t('saved.emptyHowAfter')}
           </p>
         </div>
       ) : (
@@ -286,7 +295,7 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
           be two hedges where one is the point. */}
       {items.length > 0 && (!complete || unavailable > 0) ? (
         <p className="text-sm text-muted-foreground">
-          {complete ? shortfall(unavailable) : TRUNCATED}
+          {complete ? shortfallNote : truncated}
         </p>
       ) : null}
     </div>

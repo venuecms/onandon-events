@@ -5,6 +5,7 @@ import {
   formatTimeRange,
   venueLine,
 } from '#/lib/display'
+import { DEFAULT_LOCALE } from '#/lib/i18n/locales'
 import { DAY_MS, hasTimeOfDay, hasZoneDesignator } from '#/lib/events/parse'
 import { markdownToPlainText } from '#/lib/markdown'
 import type { CardEvent, VenueEvent } from '#/lib/events/types'
@@ -160,13 +161,19 @@ function stampOf(value: string | undefined): Stamp | null {
   // cost the subscriber the whole feed.
   if (Number.isNaN(shifted.getTime())) return null
   const local = shifted.toISOString()
-  const day = formatDateLine(local, 'UTC')
+  // Pinned to DEFAULT_LOCALE: the feed is a public artifact at a URL with no
+  // locale in it, cached by the response cache and again by every subscriber's
+  // reader, so a per-request language would be served to every other
+  // subscriber. Per-language feeds would need a locale in the path.
+  const day = formatDateLine(DEFAULT_LOCALE, local, 'UTC')
   if (!day) return null
   return {
     day,
     // formatTimeRange with no end is the start label alone, in the 24h form the
     // rest of the app prints.
-    time: hasTimeOfDay(value) ? formatTimeRange(local, undefined, 'UTC') : null,
+    time: hasTimeOfDay(value)
+      ? formatTimeRange(DEFAULT_LOCALE, local, undefined, 'UTC')
+      : null,
     label: zoneLabel(offset),
     ms,
   }
@@ -248,7 +255,7 @@ function itemDescription(event: RssEvent, opts: RssOptions): string | null {
     // First, because a cancelled show is the one thing a subscriber has to read
     // before the rest of the item. Upper-cased here rather than by a stylesheet, as
     // the event page prints it: a feed item carries no CSS of its own.
-    eventStatusNote(event.status)?.toUpperCase() ?? null,
+    eventStatusNote(DEFAULT_LOCALE, event.status)?.toUpperCase() ?? null,
     eventWhenText(event),
     venueLine(event, claimed).label,
     prose ? prose : null,

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { XIcon } from 'lucide-react'
 import { EventWhen, TagChip } from '#/components/event-chrome'
+import { useTranslate } from '#/lib/i18n/context'
 import type { MapPin } from '#/lib/map/points'
 
 // What a pin opens. A card rather than a maplibre popup: a pin can hold a
@@ -20,6 +21,7 @@ export function MapPinCard({
   timeZone: string
   onClose: () => void
 }) {
+  const t = useTranslate()
   const venue = pin.events[0].venue
   // Sized off the wrapper, which spans the map: `w-full` capped by a max
   // width, and `max-h-full` rather than a percentage. Percentages need a
@@ -30,23 +32,21 @@ export function MapPinCard({
     <div
       className="pointer-events-auto flex max-h-full w-full max-w-[22rem] flex-col overflow-hidden rounded-lg bg-card/95 ring-1 ring-border backdrop-blur"
       role="dialog"
-      aria-label={venue ?? 'Events at this location'}
+      aria-label={venue ?? t('map.eventsAtLocation')}
     >
       <div className="flex items-start gap-2 border-b border-border/60 p-3">
         <div className="min-w-0 flex-1">
           <p className="truncate font-display text-sm font-bold">
-            {venue ?? 'This location'}
+            {venue ?? t('map.thisLocationTitle')}
           </p>
           <p className="text-xs text-muted-foreground">
-            {pin.events.length === 1
-              ? '1 event'
-              : `${pin.events.length} events`}
+            {t('map.pinEvents', { count: pin.events.length })}
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close"
+          aria-label={t('common.close')}
           className="rounded-full p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
         >
           <XIcon className="size-4" aria-hidden />

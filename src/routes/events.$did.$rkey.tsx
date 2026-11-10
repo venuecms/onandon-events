@@ -30,6 +30,7 @@ import {
   formatTimeRange,
   upcomingEvents,
 } from '#/lib/display'
+import { useLocale, useTranslate } from '#/lib/i18n/context'
 import {
   COLUMN_TITLE,
   EVENT_DETAIL_COLUMNS,
@@ -89,6 +90,8 @@ export const Route = createFileRoute('/events/$did/$rkey')({
 })
 
 function EventDetail() {
+  const t = useTranslate()
+  const locale = useLocale()
   const { did, rkey } = Route.useParams()
   // Who is looking, from the session the root loader already resolved for the
   // header — so the viewer-state query is keyed per viewer and a signed-out visitor
@@ -104,7 +107,7 @@ function EventDetail() {
   // Which venue put this on, and which account published it — named separately
   // only when they are really two things (VEN-1027).
   const venue = eventVenueLine(event.venueName, venueLabel)
-  const statusNote = eventStatusNote(event.status)
+  const statusNote = eventStatusNote(locale, event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead blob
   // falls back to an artist image rather than a broken hero. Memoized for its
   // identity rather than its cost: the hero's measurement reads the chain, so a
@@ -243,12 +246,17 @@ function EventDetail() {
   const lines = addressLines(event.locations)
   // The heading's when-and-where line, per the frame. Mixed case, where the cards
   // keep the uppercase editorial line.
-  const dateTitle = formatDateTitle(event.startsAt, timeZone)
-  const timeRange = formatTimeRange(event.startsAt, event.endsAt, timeZone)
-  const startClock = formatClock(event.startsAt, timeZone)
+  const dateTitle = formatDateTitle(locale, event.startsAt, timeZone)
+  const timeRange = formatTimeRange(
+    locale,
+    event.startsAt,
+    event.endsAt,
+    timeZone,
+  )
+  const startClock = formatClock(locale, event.startsAt, timeZone)
   // Not a bare clock: a multi-day event's end line spells its date out, the same
   // safeguard the heading's range applies (see formatEndTime).
-  const endTime = formatEndTime(event.startsAt, event.endsAt, timeZone)
+  const endTime = formatEndTime(locale, event.startsAt, event.endsAt, timeZone)
   // The place on the heading line: the location this record names, and the map it
   // opens (VEN-1055). It used to be the *publisher's* venue, which answered "who
   // listed this" — a question the credit row below now answers in full. So the two
@@ -318,7 +326,7 @@ function EventDetail() {
           className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" aria-hidden />
-          Events
+          {t('event.breadcrumb')}
         </Link>
       </div>
 
@@ -479,7 +487,7 @@ function EventDetail() {
                 <FactsColumn>
                   {startClock ? (
                     <p className="text-muted-foreground">
-                      start time:{' '}
+                      {t('event.startTime')}{' '}
                       <span className="font-bold text-foreground">
                         {startClock}
                       </span>
@@ -487,7 +495,7 @@ function EventDetail() {
                   ) : null}
                   {endTime ? (
                     <p className="text-muted-foreground">
-                      end time:{' '}
+                      {t('event.endTime')}{' '}
                       <span className="font-bold text-foreground">
                         {endTime}
                       </span>
@@ -541,7 +549,7 @@ function EventDetail() {
               colour where the frame shows an ink name with a red arrow. */}
               {artists.length ? (
                 <section
-                  aria-label="Lineup"
+                  aria-label={t('event.lineup')}
                   className="flex flex-wrap gap-x-4 gap-y-1.5"
                 >
                   {artists.map((a) => {
@@ -573,8 +581,8 @@ function EventDetail() {
               ) : null}
               {event.tags.length ? (
                 <div className="flex flex-wrap gap-1">
-                  {event.tags.map((t) => (
-                    <TagChipLink key={t} tag={t} />
+                  {event.tags.map((tag) => (
+                    <TagChipLink key={tag} tag={tag} />
                   ))}
                 </div>
               ) : null}
@@ -682,6 +690,7 @@ function MoreEventsFromAccount({
   excludeUri: string
   timeZone: string
 }) {
+  const t = useTranslate()
   const { data, isError } = useQuery(
     venueEventsPreviewQuery(did, MORE_EVENTS_PAGE),
   )
@@ -694,12 +703,17 @@ function MoreEventsFromAccount({
       ).slice(0, MORE_EVENTS_LIMIT),
     [data, excludeUri, timeZone],
   )
-  const name = title ?? 'this account'
+  const name = title ?? t('event.thisAccount')
+  // Hoisted out of the JSX (VEN-1096). Both of these carry `name`, which is an
+  // account title straight off a record with no length cap, and
+  // layout-overflow.test.ts registers such a site by the source text of the
+  // expression rendering it — a `t(...)` call in children position would
+  // re-break that guard on every signature change. A name does not move.
+  const heading = t('event.moreEventsFrom', { name })
+  const allEventsLabel = t('event.allEventsFrom', { name })
   return (
     <section className="flex flex-col gap-4">
-      <h2 className={cn(COLUMN_TITLE, 'wrap-anywhere')}>
-        More events from {name}
-      </h2>
+      <h2 className={cn(COLUMN_TITLE, 'wrap-anywhere')}>{heading}</h2>
       {/* Nothing under the title while the read is in flight — the note is
           an answer, and painting it before one exists would flash "no other
           events" at every account that has plenty. A failed round trip says
@@ -714,20 +728,18 @@ function MoreEventsFromAccount({
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No other upcoming events from this account.
+            {t('event.moreFromAccount')}
           </p>
         )
       ) : isError ? (
-        <p className="text-sm text-muted-foreground">
-          Events couldn’t be loaded right now.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('event.loadError')}</p>
       ) : null}
       <Link
         to="/venues/$did"
         params={{ did }}
         className="self-start text-sm font-semibold wrap-anywhere hover:underline"
       >
-        All events from {name}
+        {allEventsLabel}
       </Link>
     </section>
   )

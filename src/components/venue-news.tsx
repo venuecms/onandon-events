@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { formatTimeAgo } from '#/lib/display'
+import { useLocale, useTranslate } from '#/lib/i18n/context'
 import { COLUMN_TITLE } from '#/lib/layout'
 import { bskyPostUrl } from '#/lib/posts/types'
 import { venueNewsQuery } from '#/lib/venues/queries'
@@ -66,26 +67,27 @@ export function VenueNewsPanel({
   // guarantees that — a useMemo is a hint React may discard. The server
   // render and the hydration render still each take their own reading,
   // which is why the timestamps below carry suppressHydrationWarning.
+  const t = useTranslate()
   const [mounted] = useState(() => now ?? new Date())
   return (
-    <section aria-label="News" className="flex flex-col gap-4">
-      <h2 className={COLUMN_TITLE}>News</h2>
+    <section aria-label={t('news.title')} className="flex flex-col gap-4">
+      <h2 className={COLUMN_TITLE}>{t('news.title')}</h2>
       {degraded ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          <p>News couldn’t be loaded right now.</p>
-          <p className="mt-1">Refresh to try again.</p>
+          <p>{t('news.loadError')}</p>
+          <p className="mt-1">{t('common.refreshToTryAgain')}</p>
         </div>
       ) : pending ? (
         // Ahead of the empty state while the read is in flight, for the same
         // reason as the activity column: "no posts" is a claim the page
         // cannot make yet.
-        <p className="px-1 text-sm text-muted-foreground">Loading news…</p>
+        <p className="px-1 text-sm text-muted-foreground">
+          {t('news.loading')}
+        </p>
       ) : posts.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          <p>No posts yet.</p>
-          <p className="mt-1">
-            When {name} posts on Bluesky, it shows up here.
-          </p>
+          <p>{t('news.empty')}</p>
+          <p className="mt-1">{t('news.emptyWhy', { name })}</p>
         </div>
       ) : (
         <ol className="flex flex-col gap-5">
@@ -116,7 +118,9 @@ function VenueNewsItem({
   now: Date
 }) {
   const href = bskyPostUrl(post.uri)
-  const ago = formatTimeAgo(post.createdAt, now)
+  const t = useTranslate()
+  const locale = useLocale()
+  const ago = formatTimeAgo(locale, post.createdAt, now)
   return (
     <li className="relative isolate flex flex-col gap-3 rounded-[2px] bg-foreground/5 p-4">
       {/* The activity cards' panel veil, at the same weight — see the note
@@ -162,8 +166,8 @@ function VenueNewsItem({
             suppressHydrationWarning
             className="shrink-0 text-xs tracking-[0.08em] uppercase text-muted-foreground after:absolute after:inset-0 after:content-['']"
           >
-            {ago ?? 'view post'}
-            <span className="sr-only"> — view post on Bluesky</span>
+            {ago ?? t('news.viewPost')}
+            <span className="sr-only"> {t('news.viewOnBluesky')}</span>
           </a>
         ) : (
           <span

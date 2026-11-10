@@ -10,6 +10,7 @@ import {
   explicitRadiusKm,
   hasGeoCoords,
 } from '#/lib/events/filter'
+import { useTranslate } from '#/lib/i18n/context'
 import type { EventFilters } from '#/lib/events/types'
 
 // The search radius, sitting in the header beside the location it sizes
@@ -26,6 +27,7 @@ export function RadiusSelect({
   search: EventFilters
   onChange: (km: number) => void
 }) {
+  const t = useTranslate()
   if (!hasGeoCoords(search)) return null
 
   // The display value goes through effectiveRadiusKm so a missing or
@@ -46,7 +48,7 @@ export function RadiusSelect({
       onValueChange={(radius) => onChange(Number(radius))}
     >
       <SelectTrigger
-        aria-label={`Search radius: ${radiusKm} km`}
+        aria-label={t('filters.radiusLabel', { radius: radiusKm })}
         size="sm"
         // Restyled to sit in the header row like the location trigger beside
         // it: borderless, the row's own type size, no field chrome. The last
@@ -88,7 +90,7 @@ export function RadiusSelect({
       <SelectContent position="popper" align="end">
         {RADIUS_OPTIONS.map((r) => (
           <SelectItem key={r} value={String(r)}>
-            Within {r} km
+            {t('filters.radiusOption', { radius: r })}
           </SelectItem>
         ))}
       </SelectContent>

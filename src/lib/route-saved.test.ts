@@ -107,9 +107,11 @@ describe('the Saved agenda', () => {
     // from any year, and the grid it replaced printed the full date on every
     // card. It was dropped once already, silently.
     // Whitespace-normalised, so prettier rewrapping the call is not a
-    // failure; the last argument is what this is about.
+    // failure; the last argument is what this is about. `locale` leads since
+    // VEN-1096 — the gutter's weekday is translated, so agendaDays needs the
+    // viewer's language as well as their zone.
     expect(source.replace(/\s+/g, ' ')).toMatch(
-      /agendaDays\(agendaUpcomingFirst\(.*?\), timeZone, now\)/,
+      /agendaDays\( locale, agendaUpcomingFirst\(.*?\), timeZone, now, \)/,
     )
   })
 })

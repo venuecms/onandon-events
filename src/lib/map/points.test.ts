@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultTranslator as t } from '#/lib/i18n/translate'
 import {
   cameraFitKey,
   pinKey,
@@ -277,12 +278,12 @@ describe('toMapEventsPayload', () => {
 describe('pinLabel', () => {
   it('names the event and venue for a lone pin', () => {
     const [pin] = toMapPins(toMapPoints([berghain]))
-    expect(pinLabel(pin)).toBe('Berlin Noise Night, Berghain, Berlin, DE')
+    expect(pinLabel(t, pin)).toBe('Berlin Noise Night, Berghain, Berlin, DE')
   })
 
   it('counts the events for a shared pin', () => {
     const [pin] = toMapPins(toMapPoints([berghain, berghainLater]))
-    expect(pinLabel(pin)).toBe('2 events at Berghain, Berlin, DE')
+    expect(pinLabel(t, pin)).toBe('2 events at Berghain, Berlin, DE')
   })
 
   it('stays readable when the record names no venue', () => {
@@ -292,7 +293,7 @@ describe('pinLabel', () => {
       locations: [{ latitude: '52.4', longitude: '13.1' }],
     })
     const [pin] = toMapPins(toMapPoints([anonymous]))
-    expect(pinLabel(pin)).toBe('Secret Show')
+    expect(pinLabel(t, pin)).toBe('Secret Show')
   })
 })
 

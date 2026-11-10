@@ -16,12 +16,13 @@ import {
   handleTypeaheadQuery,
   normalizeHandleQuery,
 } from '#/lib/auth/handle-typeahead'
-import { isLoginErrorCode, LOGIN_ERROR_MESSAGES } from '#/lib/auth/login-errors'
+import { isLoginErrorCode, LOGIN_ERROR_KEYS } from '#/lib/auth/login-errors'
 import { sanitizeReturnTo } from '#/lib/auth/return-to'
 import { SIGNUP_PROVIDERS } from '#/lib/auth/signup-providers'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import type { HandleSuggestion } from '#/lib/auth/handle-typeahead'
 import type { LoginErrorCode } from '#/lib/auth/login-errors'
+import { useTranslate } from '#/lib/i18n/context'
 
 interface LoginSearch {
   error?: LoginErrorCode
@@ -61,7 +62,7 @@ export const Route = createFileRoute('/login')({
 })
 
 function LoginPending() {
-  return <PanelSkeleton label="sign in" />
+  return <PanelSkeleton label="skeleton.signIn" />
 }
 
 const TYPEAHEAD_LISTBOX_ID = 'login-handle-suggestions'
@@ -71,6 +72,7 @@ const TYPEAHEAD_LISTBOX_ID = 'login-handle-suggestions'
 const NO_SUGGESTIONS: HandleSuggestion[] = []
 
 function Login() {
+  const t = useTranslate()
   const { error: searchError, returnTo } = Route.useSearch()
   const [handle, setHandle] = useState('')
   const [formError, setFormError] = useState<LoginErrorCode | null>(null)
@@ -78,7 +80,7 @@ function Login() {
   const [submitting, setSubmitting] = useState(false)
 
   const errorKey = formError ?? (staleSearchError ? null : searchError) ?? null
-  const errorMessage = errorKey ? LOGIN_ERROR_MESSAGES[errorKey] : null
+  const errorMessage = errorKey ? t(LOGIN_ERROR_KEYS[errorKey]) : null
 
   // The handle autocomplete (VEN-1068), the combobox most AT Protocol sign-in
   // forms have: typing searches the public appview for matching accounts, and
@@ -226,12 +228,9 @@ function Login() {
     <div className="mx-auto max-w-sm pt-12">
       <div className="rounded-2xl border border-border/60 bg-card p-6 shadow-sm">
         <h1 className="font-display text-xl font-bold tracking-tight">
-          Sign in
+          {t('login.title')}
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Use your Bluesky or AT Protocol handle. You&apos;ll be sent to your
-          account host to approve the sign-in.
-        </p>
+        <p className="mt-1 text-sm text-muted-foreground">{t('login.body')}</p>
         <form className="mt-5 space-y-3" onSubmit={handleSubmit}>
           <div className="relative">
             <AtSign
@@ -240,7 +239,7 @@ function Login() {
             />
             <Input
               className="pl-8"
-              placeholder="handle.bsky.social"
+              placeholder={t('login.handlePlaceholder')}
               value={handle}
               onChange={(changeEvent) => {
                 setHandle(changeEvent.target.value)
@@ -292,10 +291,10 @@ function Login() {
             {submitting ? (
               <>
                 <Loader2 className="size-4 animate-spin" aria-hidden />
-                Redirecting…
+                {t('login.redirecting')}
               </>
             ) : (
-              'Continue'
+              t('login.continue')
             )}
           </Button>
         </form>
@@ -304,10 +303,9 @@ function Login() {
             to get one (VEN-1068). External links: each host runs its own
             signup, and the new handle comes back to this same form. */}
         <div className="mt-6 border-t border-border/60 pt-5">
-          <p className="text-sm font-medium">New to the network?</p>
+          <p className="text-sm font-medium">{t('login.newToNetwork')}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Create a free account with one of these hosts, then sign in here
-            with your new handle.
+            {t('login.newToNetworkBody')}
           </p>
           <div className="mt-3 flex flex-col gap-2">
             {SIGNUP_PROVIDERS.map((provider) => (
@@ -328,7 +326,7 @@ function Login() {
                     {provider.label}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {provider.blurb}
+                    {t(provider.blurbKey)}
                   </span>
                 </span>
                 <ExternalLink

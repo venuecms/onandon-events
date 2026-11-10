@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
 import { cardFaces, cardPhrase } from '#/lib/activity/display'
 import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
+import { useTranslate } from '#/lib/i18n/context'
 import { ACTIVITY_CARD_SURFACE, COLUMN_TITLE } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { ActivityItem } from '#/lib/activity/types'
@@ -38,17 +39,21 @@ export function ActivityFeed({
   degraded?: boolean
   pending?: boolean
 }) {
+  const t = useTranslate()
   return (
-    <section aria-label="Activity feed" className="flex flex-col gap-4">
+    <section
+      aria-label={t('activity.feedLabel')}
+      className="flex flex-col gap-4"
+    >
       {/* No ✕ beside it (VEN-1062): dismissing the column wrote a collapsed
           state to the device, and nothing on a page without the column could
           undo that. */}
-      <h2 className={COLUMN_TITLE}>Activity Feed</h2>
+      <h2 className={COLUMN_TITLE}>{t('activity.columnTitle')}</h2>
 
       {degraded ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          <p>Activity couldn’t be loaded right now.</p>
-          <p className="mt-1">Refresh to try again.</p>
+          <p>{t('activity.loadError')}</p>
+          <p className="mt-1">{t('common.refreshToTryAgain')}</p>
         </div>
       ) : pending ? (
         // Ahead of the empty state, which would otherwise claim there is no
@@ -56,11 +61,11 @@ export function ActivityFeed({
         <ActivityItemsSkeleton />
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          <p>No activity yet.</p>
+          <p>{t('activity.empty')}</p>
           <p className="mt-1">
             {signedIn
-              ? 'When people you follow — or anyone at your followed venues’ events — are going or interested, it shows up here.'
-              : 'When people are going to or interested in events, it shows up here.'}
+              ? t('activity.emptySignedIn')
+              : t('activity.emptySignedOut')}
           </p>
         </div>
       ) : (
@@ -88,6 +93,12 @@ function ActivityFeedItem({
   item: ActivityItem
   timeZone: string
 }) {
+  const t = useTranslate()
+  // Hoisted rather than called in the JSX (VEN-1096): layout-overflow.test.ts
+  // registers this site by the source text of the expression that renders it,
+  // so a call in children position re-breaks that guard every time the
+  // helper's signature moves. A name does not move.
+  const phrase = cardPhrase(t, item.lines)
   return (
     // The box is shared with the skeleton row standing in for it, so a
     // resolving column cannot snap from one shape to another; `relative
@@ -110,7 +121,7 @@ function ActivityFeedItem({
         {/* Carries a display name or handle on a one-person card, so it is
             user text too. */}
         <p className="min-w-0 flex-1 font-display text-base leading-[normal] font-bold wrap-anywhere">
-          {cardPhrase(item.lines)}
+          {phrase}
         </p>
       </div>
       {/* Someone's own words, so a pasted URL is one unbreakable token — and

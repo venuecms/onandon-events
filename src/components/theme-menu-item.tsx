@@ -10,6 +10,7 @@ import {
   setInk,
 } from '#/lib/theme/theme'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 
 const MIN_READABLE_CONTRAST = 4.5
 
@@ -17,6 +18,7 @@ const MIN_READABLE_CONTRAST = 4.5
 // place of black. Reads the current theme on open rather than on render, so the
 // server-rendered header never depends on it.
 export function ThemeMenuItem() {
+  const t = useTranslate()
   const inputId = useId()
   const switchId = useId()
   const [open, setOpen] = useState(false)
@@ -47,13 +49,13 @@ export function ThemeMenuItem() {
         }}
       >
         <Palette className="size-4" aria-hidden />
-        Theme
+        {t('theme.label')}
       </Button>
       {open ? (
         <div className="flex flex-col gap-2 px-2 py-1.5">
           <div className="flex h-8 items-center justify-between gap-2">
             <label htmlFor={switchId} className="text-sm">
-              Dark mode
+              {t('theme.darkMode')}
             </label>
             <button
               id={switchId}
@@ -84,7 +86,7 @@ export function ThemeMenuItem() {
               className="h-8 w-10 shrink-0 cursor-pointer rounded-md border border-input bg-transparent p-0.5"
             />
             <label htmlFor={inputId} className="min-w-0 flex-1 text-sm">
-              Foreground
+              {t('theme.foreground')}
             </label>
             <Button
               variant="ghost"
@@ -92,12 +94,12 @@ export function ThemeMenuItem() {
               disabled={ink === null}
               onClick={() => chooseInk(null)}
             >
-              Reset
+              {t('theme.reset')}
             </Button>
           </div>
           {ink && paperContrast(ink, dark) < MIN_READABLE_CONTRAST ? (
             <p className="text-xs text-muted-foreground">
-              Text is hard to read in this colour.
+              {t('theme.lowContrast')}
             </p>
           ) : null}
         </div>

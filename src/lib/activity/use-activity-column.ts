@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslate } from '#/lib/i18n/context'
 import { useMediaQuery } from '#/lib/use-media-query'
 import { useEverTrue, useOnceOnScreen } from '#/lib/use-once-on-screen'
 import {
@@ -32,6 +33,7 @@ export function useActivityColumn<TKey extends readonly unknown[]>(
     queryKey: TKey
   },
 ): ActivityColumnState {
+  const t = useTranslate()
   // `true` where the breakpoint can't be observed at all: a column CSS is
   // painting must not sit empty forever because matchMedia was denied. See
   // useMediaQuery — the cost of guessing wrong is one read for a column the
@@ -73,7 +75,7 @@ export function useActivityColumn<TKey extends readonly unknown[]>(
   // visit with "Loading activity…" — including the cache hits this is here
   // to keep quiet.
   const waited = useEverTrue(reading)
-  const status = waited ? activityColumnStatus(reading, payload) : ''
+  const status = waited ? activityColumnStatus(t, reading, payload) : ''
   // What the column should *draw*, which is a wider question than whether a
   // read is in flight (VEN-1076). The viewport is read in an effect, so
   // `screened` is null for the SSR pass and for the render the page hydrates

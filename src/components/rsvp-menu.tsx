@@ -19,16 +19,23 @@ import {
   viewerEventStateQuery,
 } from '#/lib/viewer/queries'
 import { withRsvp } from '#/lib/viewer/state'
+import { useTranslate } from '#/lib/i18n/context'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 
+// The three statuses, carrying the *key* for each label rather than the words
+// (VEN-1096). Module-level, so it is built before any viewer exists and could
+// not hold a translated string — the component translates each row as it
+// renders it, and `rsvp.label` takes the already-translated word so the pill's
+// accessible name matches what is on screen.
 const OPTIONS: Array<{
   status: RsvpStatus
-  label: string
+  labelKey: PlainMessageKey
   Icon: typeof Check
 }> = [
-  { status: 'going', label: 'Going', Icon: Check },
-  { status: 'interested', label: 'Interested', Icon: Star },
-  { status: 'notgoing', label: "Can't go", Icon: X },
+  { status: 'going', labelKey: 'rsvp.going', Icon: Check },
+  { status: 'interested', labelKey: 'rsvp.interested', Icon: Star },
+  { status: 'notgoing', labelKey: 'rsvp.notGoing', Icon: X },
 ]
 
 // One dropdown pill carrying the viewer's status, per the Event Page frame
@@ -43,6 +50,7 @@ export function RsvpMenu({
   rkey: string
   viewerDid: string | null
 }) {
+  const t = useTranslate()
   const queryClient = useQueryClient()
   // Fetched here rather than awaited by the route loader, so the page paints
   // without waiting on the viewer's own PDS (VEN-861). CurationButtons asks
@@ -50,7 +58,9 @@ export function RsvpMenu({
   const options = viewerEventStateQuery(viewerDid, { did, rkey })
   const { data, isError, isFetching } = useQuery(options)
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The key, not the sentence, so a language switch retranslates it — see the
+  // note in lib/curation/use-save-toggle.ts.
+  const [errorKey, setErrorKey] = useState<PlainMessageKey | null>(null)
   // The in-flight selection's label, painted immediately and local to this
   // menu (VEN-1047): the shared entry moves only once the server confirms.
   // Status only — a fuller hope would carry fields (an rkey, a degraded
@@ -78,7 +88,7 @@ export function RsvpMenu({
     // so `rsvp` is an answer here; the guard is belt and braces.
     if (pending || rsvp === undefined) return
     setPending(true)
-    setError(null)
+    setErrorKey(null)
     try {
       // The hope is local to this menu; the shared entry (which
       // CurationButtons also reads) moves only on the server's answer. A
@@ -113,10 +123,10 @@ export function RsvpMenu({
       if (result.ok) {
         track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
       } else {
-        setError('Could not save your RSVP. Try again.')
+        setErrorKey('rsvp.saveError')
       }
     } catch {
-      setError('Could not save your RSVP. Try again.')
+      setErrorKey('rsvp.saveError')
     } finally {
       setPending(false)
     }
@@ -137,11 +147,10 @@ export function RsvpMenu({
   // still in flight is just briefly inert, and react-query keeps the last
   // value through a failed refetch — a menu driven by a usable value must
   // not carry an error line.
-  const note =
-    error ??
-    (unresolved && (rsvp !== undefined || isError)
-      ? 'Could not load your RSVP.'
-      : null)
+  const noteKey =
+    errorKey ??
+    (unresolved && (rsvp !== undefined || isError) ? 'rsvp.loadError' : null)
+  const note = noteKey === null ? null : t(noteKey)
   // Something exists to clear. Every producer sets a status and its rkey
   // together, so the rkey alone covers both a recognized status and a
   // foreign record carrying an unrecognized one.
@@ -163,12 +172,16 @@ export function RsvpMenu({
               size="pill"
               disabled={inert}
               aria-disabled={disabled}
-              aria-label={active ? `RSVP: ${active.label}` : 'RSVP'}
+              aria-label={
+                active
+                  ? t('rsvp.label', { status: t(active.labelKey) })
+                  : t('rsvp.rsvp')
+              }
             >
               {ActiveIcon ? (
                 <ActiveIcon className="size-4" aria-hidden />
               ) : null}
-              {active?.label ?? 'RSVP'}
+              {active ? t(active.labelKey) : t('rsvp.rsvp')}
               <ChevronDown className="size-4 opacity-50" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
@@ -181,10 +194,10 @@ export function RsvpMenu({
                 if (next && next.status !== status) void select(next.status)
               }}
             >
-              {OPTIONS.map(({ status: s, label, Icon }) => (
+              {OPTIONS.map(({ status: s, labelKey, Icon }) => (
                 <DropdownMenuRadioItem key={s} value={s}>
                   <Icon className="size-4" aria-hidden />
-                  {label}
+                  {t(labelKey)}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -192,14 +205,16 @@ export function RsvpMenu({
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => void select(null)}>
-                  Clear RSVP
+                  {t('rsvp.clear')}
                 </DropdownMenuItem>
               </>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
         {!signedIn ? (
-          <span className="text-sm text-muted-foreground">Sign in to RSVP</span>
+          <span className="text-sm text-muted-foreground">
+            {t('rsvp.signIn')}
+          </span>
         ) : null}
       </div>
       {note ? <span className="text-sm text-destructive">{note}</span> : null}

@@ -1,4 +1,5 @@
 import { MUTED_LINK_CLASS, NAME_LINK_CLASS } from '#/lib/display'
+import { useTranslate } from '#/lib/i18n/context'
 import { mapHref, opensInNewTab } from '#/lib/map/links'
 import { useMapPlatform } from '#/lib/use-map-platform'
 import { cn } from '#/lib/utils'
@@ -62,6 +63,7 @@ function MapAnchor({
 // locator tiles). The destination is the device's own map program on a
 // phone, Google Maps on a desktop — see lib/map/links.ts.
 export function MapLink({ target }: { target: MapTarget }) {
+  const t = useTranslate()
   return (
     <MapAnchor
       destination={target}
@@ -70,14 +72,14 @@ export function MapLink({ target }: { target: MapTarget }) {
       // while the visible text stays the frame's bracket link — and nothing
       // in it is selectable address text, whose copying-by-hand is what
       // VEN-1005 exists to replace.
-      label={`${target.label} — open in maps`}
+      label={t('map.openInMaps', { label: target.label })}
       // The muted register it shares with the page's credit link, plus
       // `self-start` so a flex column does not stretch the anchor across
       // the page width and make the blank space beside the brackets a map
       // link.
       className={cn(MUTED_LINK_CLASS, 'self-start')}
     >
-      [ map ]
+      {t('map.linkLabel')}
     </MapAnchor>
   )
 }
@@ -107,6 +109,7 @@ export function MapPlaceLink({
   name: string
   target: MapTarget | null
 }) {
+  const t = useTranslate()
   if (!target) return <span className="wrap-anywhere">{name}</span>
   return (
     <MapAnchor
@@ -115,7 +118,7 @@ export function MapPlaceLink({
       // the whole joined address, and an accessible name that does not
       // contain the words on screen is one voice control cannot match. The
       // address is read out by the block below, whose own link leads with it.
-      label={`${name} — open in maps`}
+      label={t('map.openInMaps', { label: name })}
       className={NAME_LINK_CLASS}
     >
       {name}

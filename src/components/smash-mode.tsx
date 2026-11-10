@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SmashStage } from '#/lib/smash/stage'
 import { stopSmashing, useSmashing } from '#/lib/smash/store'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 
 // Smash mode (VEN-1067): the page as a photograph, and every click takes a
 // piece of it off and throws it. The pieces are small and they come to rest
@@ -23,6 +24,7 @@ export function SmashMode() {
 }
 
 function SmashStageView() {
+  const t = useTranslate()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const stageRef = useRef<SmashStage | null>(null)
   const [ready, setReady] = useState(false)
@@ -104,7 +106,7 @@ function SmashStageView() {
         onClick={() => stopSmashing()}
         className="absolute top-4 right-4 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white ring-1 ring-white/25 backdrop-blur transition hover:bg-white/20 focus-visible:ring-[3px] focus-visible:ring-white/60"
       >
-        Stop smashing
+        {t('smash.stop')}
         <span className="ml-2 text-white/60" aria-hidden>
           Esc
         </span>

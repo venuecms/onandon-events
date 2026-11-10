@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslate } from '#/lib/i18n/context'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // One geolocation flow for every "near me" button (the feed's filter bar,
 // the welcome screen's region step), so the capability check, the error
@@ -20,8 +22,11 @@ export function useLocateMe(
   // region choice supersedes the "near me" flow.
   cancelLocate: () => void
 } {
+  const t = useTranslate()
   const [locating, setLocating] = useState(false)
-  const [geoError, setGeoError] = useState<string | null>(null)
+  // The key rather than the sentence, so a language switch retranslates it —
+  // see the same note in lib/curation/use-save-toggle.ts.
+  const [geoErrorKey, setGeoErrorKey] = useState<PlainMessageKey | null>(null)
 
   // Through a ref so an inline callback from the caller doesn't need to be
   // stable across renders to reach the one position response.
@@ -42,13 +47,13 @@ export function useLocateMe(
 
   function locateMe() {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      setGeoError('Location is not available in this browser.')
+      setGeoErrorKey('location.unavailable')
       return
     }
     const request = ++requestRef.current
     const live = () => requestRef.current === request
     setLocating(true)
-    setGeoError(null)
+    setGeoErrorKey(null)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         if (!live()) return
@@ -58,7 +63,7 @@ export function useLocateMe(
       () => {
         if (!live()) return
         setLocating(false)
-        setGeoError('Could not get your location — check browser permissions.')
+        setGeoErrorKey('location.denied')
       },
       { maximumAge: 60_000, timeout: 10_000 },
     )
@@ -67,8 +72,13 @@ export function useLocateMe(
   const cancelLocate = useCallback(() => {
     requestRef.current++
     setLocating(false)
-    setGeoError(null)
+    setGeoErrorKey(null)
   }, [])
 
-  return { locateMe, locating, geoError, cancelLocate }
+  return {
+    locateMe,
+    locating,
+    geoError: geoErrorKey === null ? null : t(geoErrorKey),
+    cancelLocate,
+  }
 }

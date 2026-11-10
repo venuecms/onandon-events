@@ -1,3 +1,4 @@
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { LeanEvent } from '#/lib/events/types'
 
 // A starter pack is curated as a *rule*, not a list of DIDs: the index is an
@@ -7,8 +8,15 @@ import type { LeanEvent } from '#/lib/events/types'
 // static curation of themes, live curation of membership (VEN-850).
 export type StarterPackDef = {
   slug: string
-  title: string
-  description: string
+  // Catalog keys, not words: resolved packs reach the client through
+  // fetchOnboarding, which is Redis-cached, so a translated title would be
+  // written into a shared cache under one viewer's language. A key is
+  // language-free — the payload caches once and the card translates it.
+  //
+  // Fields rather than derived from the slug, so a key greps to both the
+  // catalog entry and this definition.
+  titleKey: PlainMessageKey
+  descriptionKey: PlainMessageKey
   // A venue qualifies through events carrying ANY of these tags
   // (case-insensitive). Combined with `city` as AND when both are set.
   tags?: readonly string[]
@@ -32,8 +40,8 @@ export type StarterPackVenue = {
 
 export type ResolvedStarterPack = {
   slug: string
-  title: string
-  description: string
+  titleKey: PlainMessageKey
+  descriptionKey: PlainMessageKey
   venues: StarterPackVenue[]
 }
 
@@ -47,31 +55,31 @@ export const MAX_PACK_VENUES = 5
 export const STARTER_PACKS: readonly StarterPackDef[] = [
   {
     slug: 'most-active',
-    title: 'Most active organizers',
-    description: 'The busiest event publishers on the network right now.',
+    titleKey: 'pack.most-active.title',
+    descriptionKey: 'pack.most-active.description',
   },
   {
     slug: 'music',
-    title: 'Music & live sound',
-    description: 'Concerts, club nights, and venues that put sound first.',
+    titleKey: 'pack.music.title',
+    descriptionKey: 'pack.music.description',
     tags: ['music', 'concert', 'live music', 'livemusic', 'dj', 'jazz', 'club'],
   },
   {
     slug: 'art',
-    title: 'Art & exhibitions',
-    description: 'Galleries, openings, and screenings worth leaving home for.',
+    titleKey: 'pack.art.title',
+    descriptionKey: 'pack.art.description',
     tags: ['art', 'exhibition', 'gallery', 'opening', 'film', 'screening'],
   },
   {
     slug: 'workshops',
-    title: 'Workshops & classes',
-    description: 'Learn something — courses, classes, and hands-on sessions.',
+    titleKey: 'pack.workshops.title',
+    descriptionKey: 'pack.workshops.description',
     tags: ['workshop', 'class', 'course', 'education', 'talk', 'lecture'],
   },
   {
     slug: 'community',
-    title: 'Community & wellness',
-    description: 'Meetups, movement, and gatherings that keep a scene alive.',
+    titleKey: 'pack.community.title',
+    descriptionKey: 'pack.community.description',
     tags: ['community', 'meetup', 'yoga', 'meditation', 'wellness', 'social'],
   },
 ]

@@ -180,9 +180,10 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             `shrink-0` because the row is a flex container and a phone has
             nothing to spare: left to itself the rings would squash into an
             ellipse before the words gave up a pixel. The words stay
-            breakable — "Venue Events" has a space to wrap at, and the fixed
-            bottom bar below lg is measured against whatever the widest
-            unbreakable run on the page is (VEN-990).
+            breakable — the name has spaces to wrap at, and the fixed bottom
+            bar below lg is measured against whatever the widest unbreakable
+            run on the page is (VEN-990). Since VEN-1095 the name is short
+            enough that it should not come to that on any real width.
 
             `text-base` is the scale's `text-md` step — 16px; this theme
             spells it Tailwind's way rather than declaring a second name for

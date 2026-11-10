@@ -625,15 +625,45 @@ describe('the landing columns’ top edge', () => {
   })
 
   it('names the components that actually sit in that track', () => {
-    // The allowlist above is only as good as this: both of these are what the
-    // page assigns to the grid's first cell, and a third one arriving there
-    // would otherwise be exempt from the rule by being unknown to it.
-    const source = readFileSync(resolve(SRC, 'routes', 'index.tsx'), 'utf8')
-    for (const name of FEED_TRACK) {
-      expect(source).toMatch(new RegExp(`feedColumn = \\(?\\s*<${name}\\b`))
+    // The allowlist above is only as good as this: whatever the page puts in the
+    // grid's first cell is in the feed track, and one arriving there unknown to
+    // FEED_TRACK would be skipped by the walk above — green suite, 40px back.
+    //
+    // Read off the grids rather than off the `feedColumn` variable: the page
+    // builds two of them, and SignedOutLanding renders PublicFeedColumn into the
+    // cell directly instead of through that variable, so a guard that only knew
+    // the assignment form could not see the signed-out page's track at all.
+    const source = parse(resolve(SRC, 'routes', 'index.tsx'))
+    const grids: ts.JsxElement[] = []
+    eachNode(source, (node) => {
+      if (!ts.isJsxElement(node)) return
+      if (classNameOf(node.openingElement)?.getText() === 'LANDING_COLUMNS') {
+        grids.push(node)
+      }
+    })
+    // Both of them — the signed-in grid and SignedOutLanding's.
+    expect(grids).toHaveLength(2)
+    const inTrack = new Set<string>()
+    for (const grid of grids) {
+      const cell = grid.children.find((child) => {
+        if (ts.isJsxText(child)) return !child.containsOnlyTriviaWhiteSpaces
+        // `{/* … */}` is an expression holding nothing.
+        if (ts.isJsxExpression(child)) return child.expression !== undefined
+        return true
+      })
+      expect(cell, 'a LANDING_COLUMNS grid with no first cell').toBeTruthy()
+      const names = trackComponents(source, cell as ts.JsxChild)
+      expect(
+        names.length,
+        `unreadable first cell: ${cell?.getText()}`,
+      ).toBeGreaterThan(0)
+      for (const name of names) inTrack.add(name)
     }
-    expect(source.match(/feedColumn = \(?\s*<(\w+)/g)?.length).toBe(
-      FEED_TRACK.size + 1, // plus the skeleton it starts out as
+    // The skeleton is in the track too, and is the one thing there that paints no
+    // empty panel of its own — it stands in for the column before it has decided
+    // which state it is in.
+    expect([...inTrack].sort()).toEqual(
+      [...FEED_TRACK, 'FeedColumnSkeleton'].sort(),
     )
   })
 })
@@ -651,6 +681,52 @@ const TITLED_COLUMN_BARS = new Set([
   'TopicCloudBars',
   'NewsColumnBars',
 ])
+
+/** The component name an element is, if it is one. */
+function componentName(node: ts.Node): string | undefined {
+  if (ts.isJsxElement(node)) return node.openingElement.tagName.getText()
+  if (ts.isJsxSelfClosingElement(node)) return node.tagName.getText()
+  return undefined
+}
+
+/**
+ * Every component that can end up in a grid cell. Usually just the one written
+ * there, but a cell can also be `{feedColumn}` — a variable the page assigns a
+ * different column to per state, and all of those are in the track.
+ */
+function trackComponents(source: ts.SourceFile, cell: ts.JsxChild): string[] {
+  const written = componentName(cell)
+  if (written) return [written]
+  if (!ts.isJsxExpression(cell) || !cell.expression) return []
+  const held = cell.expression
+  if (!ts.isIdentifier(held)) return []
+  const names: string[] = []
+  eachNode(source, (node) => {
+    // The declaration and every later assignment to it.
+    let assigned: ts.Expression | undefined
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === held.text
+    ) {
+      assigned = node.initializer
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left) &&
+      node.left.text === held.text
+    ) {
+      assigned = node.right
+    }
+    if (!assigned) return
+    const value = ts.isParenthesizedExpression(assigned)
+      ? assigned.expression
+      : assigned
+    const name = componentName(value)
+    if (name) names.push(name)
+  })
+  return names
+}
 
 /**
  * Whether a `className` expression puts COLUMN_TITLE on the element — written

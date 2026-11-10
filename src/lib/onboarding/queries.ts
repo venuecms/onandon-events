@@ -4,29 +4,20 @@ import type { SavedRegion } from './first-run'
 import type { OnboardingPayload } from './functions'
 import type { FollowSuggestionsPayload } from './suggestions'
 
-// The onboarding payload as a cached query (VEN-1032) — the entry behind
-// both the discovery rail on For You and the /welcome screen.
+// The entry behind both the discovery rail on For You and /welcome.
 //
-// One entry for the two, rather than the rail getting its own: this read
-// resolves the starter packs against a 1000-event slice of the index and
-// fans out to the appview for every pack venue's label, and the two
-// surfaces are a hover apart (the feed's onboarding nudge links to
-// /welcome, and the router preloads on intent). Two independent paths to it
-// meant a desktop visit to `/` plus one hover paid for all of that twice.
+// One entry for the two: this read resolves the starter packs against a
+// 1000-event index slice and fans out to the appview for every pack venue's
+// label, and the two surfaces are a hover apart, so independent paths meant
+// paying for all of that twice.
 //
-// The rail reaches it through useQuery after mount rather than through the
-// landing page's loader — it is `hidden xl:flex`, so below 1280px it must
-// cost nothing at all; /welcome reaches it through its loader, where the
-// payload is the page.
+// The rail reaches it through useQuery after mount rather than the landing
+// loader, since it is `hidden xl:flex` and must cost nothing below 1280px.
 //
-// Keyed by viewer, like forYouQuery and activityQuery and for the same
-// reason: most of this payload is public (the resolved packs, the index's
-// top tags) but `followedDids`, `prefs` and `signedIn` are not, and nothing
-// in this app clears the query cache — signing out is a client-side
-// `router.invalidate()`. A single shared entry would hand the next viewer
-// the previous one's follow graph, and go on filtering the suggestions by
-// it for the whole staleTime below. The cost is a cold entry per account in
-// a browser, which is one.
+// Keyed by viewer because `followedDids`, `prefs` and `signedIn` are not
+// public and nothing here clears the query cache — signing out is a
+// client-side `router.invalidate()`, so a shared entry would hand the next
+// viewer the previous one's follow graph for the whole staleTime.
 // Exported for the write that has to reach whichever viewer's entry is
 // cached — see patchFollowedVenues.
 export const DISCOVERY_QUERY_PREFIX = ['discovery'] as const

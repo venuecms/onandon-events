@@ -1,30 +1,20 @@
 import { EARTH_RADIUS_KM, locationCoords } from './filter'
 import type { EventLocation } from './types'
 
-// Grid-cell spatial index for the feed's "near me" filter.
+// Grid-cell spatial index for the feed's "near me" filter, which turns the
+// narrowing into a set lookup: every coordinate-bearing location is a member
+// of its cell, and a radius search unions the cells its circle touches.
 //
-// The geo filter is "some location of this event is within `radius` km of
-// (lat, lng)", by haversine — a predicate only decidable from an event's
-// payload, which is what used to force every candidate to be read just to
-// serve one page. The grid turns the *narrowing* into a set lookup: every
-// coordinate-bearing location is a member of the cell it falls in, and a
-// radius search unions the cells its circle touches.
+// The covering is a strict superset of the circle, so candidates are
+// re-verified against the real haversine predicate. That is the point: the
+// index only has to be conservative, so it can never change which events a
+// filter matches and no second notion of "near" enters the codebase.
 //
-// The covering is a strict superset of the circle — a square grid cannot
-// tile a disc — so candidates are re-verified with the real haversine
-// predicate before anything is returned. That is the point, not a
-// shortcoming: the index only has to be *conservative*, so it can never
-// change which events a filter matches, and no second notion of "near"
-// enters the codebase.
-//
-// Which is also why this is not redis GEOADD/GEOSEARCH. GEOSEARCH is exact,
-// but exact in its own geodesic (a sphere of 6372.797 km) rather than
-// haversineKm's (6371 km), so the feed and the map view — which still
-// filters in memory — would disagree about events sitting within ~0.03% of
-// the radius, invisibly and only at the boundary. And GEOADD *rejects*
-// latitudes past the Mercator limit of ±85.05°, so an arctic record would
-// fail the write pipeline it rode in on rather than merely widening a
-// search.
+// Which is why this is not redis GEOSEARCH: it is exact in its own geodesic
+// (6372.797 km) rather than haversineKm's (6371 km), so the feed and the
+// in-memory map view would disagree at the boundary. GEOADD also rejects
+// latitudes past ±85.05°, failing the write pipeline an arctic record rode in
+// on rather than merely widening a search.
 
 // Cell side in degrees. A degree of latitude is ~111 km, so a 1° cell holds
 // the default 50 km search in a handful of cells per axis while keeping the

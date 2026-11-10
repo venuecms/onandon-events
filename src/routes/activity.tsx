@@ -18,39 +18,25 @@ import type { ReactNode } from 'react'
 // same feed as the For You middle column; this standalone page keeps it a
 // first-class destination on small screens.
 export const Route = createFileRoute('/activity')({
-  // Primed, not returned, so the tap that follows the preload is a cache read
-  // and returning to the tab paints immediately — see activityQuery. The
-  // viewer, which keys the entry, comes from the root match's session; the
-  // ordering that costs is spelled out on /'s loader.
+  // Primed, not returned, so the tap after a preload is a cache read.
   //
-  // Not awaited, since VEN-996. This is the heaviest read in the app — a
-  // cold-store sweep, the activity log, the viewer's bookmark walk, a Bluesky
-  // follow walk and two appview fetches — and awaiting it here held the whole
-  // SSR response behind it. Now the heading below flushes with the shell and
-  // ActivityBody suspends on the same entry, which router-ssr-query streams
-  // in over the same connection when it resolves.
+  // Not awaited: this is the heaviest read in the app, and awaiting it held
+  // the whole SSR response behind it. The heading flushes with the shell and
+  // ActivityBody suspends on the same entry, which router-ssr-query streams in
+  // over the same connection.
   //
-  // prefetchQuery, not fetchQuery: a promise that resolves with the payload is
-  // the thing you await, and holding one here would be the blocking version
-  // with extra steps. prefetchQuery *is* fetchQuery with the result and the
-  // rejection dropped, so every staleTime and invalidation rule fetchQuery was
-  // chosen for still applies (VEN-860) — the hover and the tap after it are
-  // still one read — and the rejection being dropped is safe because
-  // ActivityBody reads the same entry and surfaces the failure to
-  // ActivityError below. Without this leg the hover would warm nothing: a
-  // preload runs the loader without ever rendering the component.
+  // prefetchQuery, not fetchQuery: holding an awaitable promise here would be
+  // the blocking version with extra steps. It is fetchQuery with the result
+  // and rejection dropped, so every staleTime and invalidation rule still
+  // applies, and dropping the rejection is safe because ActivityBody reads the
+  // same entry and surfaces the failure.
   //
-  // One trade comes with not awaiting, and it is worth naming: the two
-  // answers activityQuery refuses to keep (a degraded payload, one scoped to
-  // the wrong viewer — both staleTime 0) are *present* in the entry, and
-  // useSuspenseQuery suspends only on an empty one. So a navigation back here
-  // now paints that answer for the length of one read before the re-read
-  // corrects it, where the awaited loader used to wait it out. Gating the
-  // render on `isFetching` looks like the fix and is not: staleTime 0 also
-  // means refetchOnMount fires at hydration, so it would replace a perfectly
-  // good SSR render with a skeleton on every degraded first document, which
-  // is both worse and far more common. Stale-while-revalidate is the honest
-  // answer, and it is what the rest of the app does.
+  // The trade: the two answers activityQuery refuses to keep (degraded, or
+  // scoped to the wrong viewer) are *present* in the entry, and
+  // useSuspenseQuery suspends only on an empty one, so a navigation back
+  // paints that answer for one read. Gating on `isFetching` is not the fix —
+  // staleTime 0 means refetchOnMount fires at hydration, so it would replace a
+  // good SSR render with a skeleton on every degraded first document.
   // Awaited here rather than in root beforeLoad, so only the routes that
   // need the viewer wait for the read (VEN-1047 follow-up); the activity
   // read is scoped by the viewer, so it could not have started sooner.

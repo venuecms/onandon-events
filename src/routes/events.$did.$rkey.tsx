@@ -55,29 +55,26 @@ export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
     const ref = { did: params.did, rkey: params.rkey }
     // Only the public half, and only through the shared query cache, so the
-    // router's preload-on-intent and the navigation that follows it are one
-    // fetch (see eventDetailQuery). The viewer's own RSVP/curation state is
-    // deliberately not awaited here: it reads the viewer's PDS — a third
-    // party with nothing to do with this page's content — which used to put
-    // a round trip in front of every click on an event card. The controls
-    // fetch it themselves after mount (VEN-861).
+    // router's preload-on-intent and the navigation that follows it are one fetch
+    // (see eventDetailQuery). The viewer's own RSVP/curation state is deliberately
+    // not awaited: it reads the viewer's PDS, which used to put a round trip in
+    // front of every click on an event card. The controls fetch it after mount
+    // (VEN-861).
     //
-    // The venue link's label has to describe the DID it points at: since
-    // network discovery the publishing repo may be an aggregator carrying many
-    // venues' events, where this event's own location names one venue but
-    // /venues/$did is the aggregator's page (VEN-844).
+    // The venue link's label has to describe the DID it points at: since network
+    // discovery the publishing repo may be an aggregator carrying many venues'
+    // events, where this event's own location names one venue (VEN-844).
     //
-    // Primed, not returned: the component reads this out of the query cache,
-    // and returning it here would serialize the event into the SSR payload a
-    // second time alongside the dehydrated query (same reason the index
-    // route's loader returns nothing). A missing event rejects with
-    // EventNotFoundError rather than resolving to null, so the 404 is never
-    // cached as a successful answer.
-    // Still awaited, where the feed routes stopped (VEN-996). This one can
-    // answer notFound(), which is a decision about *which* page this is:
-    // streaming it would mean committing to the event page, flushing a 200
-    // and a frame, and then replacing the lot with a 404. The read it waits
-    // for is a point lookup plus one appview round trip, not a feed sweep.
+    // Primed, not returned: the component reads this out of the query cache, and
+    // returning it here would serialize the event into the SSR payload a second
+    // time alongside the dehydrated query. A missing event rejects with
+    // EventNotFoundError rather than resolving to null, so the 404 is never cached
+    // as a successful answer.
+    //
+    // Still awaited, where the feed routes stopped (VEN-996): this one can answer
+    // notFound(), and streaming it would mean flushing a 200 and a frame and then
+    // replacing the lot with a 404. The read is a point lookup plus one appview
+    // round trip, not a feed sweep.
     try {
       await context.queryClient.ensureQueryData(eventDetailQuery(ref))
     } catch (err: unknown) {
@@ -86,16 +83,16 @@ export const Route = createFileRoute('/events/$did/$rkey')({
     }
   },
   component: EventDetail,
-  // So the click on a card is acknowledged at once instead of leaving the
-  // feed on screen for the length of that lookup.
+  // So the click on a card is acknowledged at once instead of leaving the feed on
+  // screen for the length of that lookup.
   pendingComponent: EventDetailSkeleton,
 })
 
 function EventDetail() {
   const { did, rkey } = Route.useParams()
-  // Who is looking, from the session the root loader already resolved for
-  // the header — so the viewer-state query is keyed per viewer and a signed
-  // out visitor never pays for it at all.
+  // Who is looking, from the session the root loader already resolved for the
+  // header — so the viewer-state query is keyed per viewer and a signed-out visitor
+  // never pays for it at all.
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   // The loader already awaited this query, so it is a cache read, not a fetch.
   const { event, venueLabel } = useSuspenseQuery(
@@ -104,26 +101,22 @@ function EventDetail() {
   const timeZone = useViewerTimeZone()
   // Already ordered by toArtists() at ingestion time.
   const artists = event.artists ?? []
-  // Which venue put this on, and which account published it — named
-  // separately only when they are really two things (VEN-1027).
+  // Which venue put this on, and which account published it — named separately
+  // only when they are really two things (VEN-1027).
   const venue = eventVenueLine(event.venueName, venueLabel)
   const statusNote = eventStatusNote(event.status)
-  // Same candidate chain as EventCard; step down on load errors so a dead
-  // blob falls back to an artist image instead of a broken hero. Memoized
-  // for its identity rather than for its cost — the hero's measurement
-  // reads the chain, so a fresh array every render would re-run that
-  // effect every render (VEN-1065).
+  // Same candidate chain as EventCard; step down on load errors so a dead blob
+  // falls back to an artist image rather than a broken hero. Memoized for its
+  // identity rather than its cost: the hero's measurement reads the chain, so a
+  // fresh array every render would re-run that effect every render (VEN-1065).
   const covers = useMemo(
     () => eventCoverCandidates(event, 'feed_fullsize'),
     [event],
   )
-  // The body's state, tagged with the event it belongs to: this component
-  // instance survives param-only navigations, so event B must neither start
-  // at the index event A's dead blob pushed it to nor open already expanded
-  // because A's description was. Every field decides layout — the candidate
-  // and its size decide which cap the description gets (VEN-1037,
-  // VEN-1046, VEN-1065), and expanding takes it off — so they are one
-  // update.
+  // The body's state, tagged with the event it belongs to: this component instance
+  // survives param-only navigations, so event B must neither start at the index
+  // event A's dead blob pushed it to nor open already expanded because A's
+  // description was. Every field decides layout, so they are one update.
   const [body, setBody] = useState<{
     uri: string
     coverIndex: number
@@ -146,21 +139,20 @@ function EventDetail() {
       fits: false,
     })
   }
-  // The candidate plus whatever its own load taught us about a size it
-  // never declared, which is how an artist-image fallback comes to carry
-  // the row cap at all (VEN-1065). One object for the element and for the
-  // cap, so the two cannot disagree about which image is on screen.
+  // The candidate plus whatever its own load taught us about a size it never
+  // declared, which is how an artist-image fallback comes to carry the row cap at
+  // all (VEN-1065). One object for the element and for the cap, so the two cannot
+  // disagree about which image is on screen.
   const cover = coverWithLoadedSize(
     covers.at(body.coverIndex),
     body.coverIndex,
     body.coverSize,
   )
   const coverEl = useRef<HTMLImageElement | null>(null)
-  // Step past a candidate that cannot be drawn, so a dead blob falls back
-  // to an artist image rather than leaving a broken hero. Guarded on the
-  // index it was decided about, because two callers can report the same
-  // failure — React's onError and the mount check below — and an ungarded
-  // increment would let them skip the candidate behind it.
+  // Step past a candidate that cannot be drawn, so a dead blob falls back to an
+  // artist image. Guarded on the index it was decided about, because two callers
+  // can report the same failure — React's onError and the mount check below — and
+  // an unguarded increment would let them skip the candidate behind it.
   const stepDownCover = useCallback((index: number) => {
     setBody((b) =>
       b.coverIndex === index
@@ -173,33 +165,27 @@ function EventDetail() {
         : b,
     )
   }, [])
-  // The one measurement path, taken from the element itself: what a cover
-  // that declared no dimensions turns out to be, which is what promotes the
-  // description's fixed cap to the row cap (VEN-1065). coverSizeOnLoad
-  // answers null for every load there is nothing to record about, so both
-  // callers can fire for one load without a second render.
+  // The one measurement path, taken from the element itself: what a cover that
+  // declared no dimensions turns out to be, which is what promotes the
+  // description's fixed cap to the row cap (VEN-1065). coverSizeOnLoad answers null
+  // for every load there is nothing to record about, so both callers can fire for
+  // one load without a second render.
   //
-  // `fits` is deliberately left alone, unlike on a step down the chain. A
-  // verdict taken against the fixed cap does not carry over to the row one
-  // — the row can be the shorter of the two at a narrow window — so there
-  // is an argument for releasing it, and it costs more than it buys: prose
-  // that fits *both* caps would reshape the whole body into its split form,
-  // re-measure, find it still fits and reshape back, which is two layout
-  // jumps and a fade flash at LCP for a description nothing cuts. That is
-  // the common case on a cover-less event, where most descriptions are
-  // short. The case it would buy is the narrow band that fits 32rem but
-  // overruns the row, which ends as a few lines of prose past the image's
-  // bottom edge — static, mild, and exactly how the page read before
-  // VEN-1046. Neither is VEN-1065's complaint: a 5,000-character programme
-  // never measures out as fitting, so the promotion reaches it either way.
+  // `fits` is deliberately left alone, unlike on a step down the chain. Releasing
+  // it would make prose that fits *both* caps reshape the whole body into its split
+  // form, re-measure, find it still fits and reshape back — two layout jumps and a
+  // fade flash at LCP for a description nothing cuts, which is the common case on a
+  // cover-less event. What it would buy is the narrow band that fits 32rem but
+  // overruns the row, and that ends as a few static lines past the image's bottom
+  // edge, exactly how the page read before VEN-1046.
   const measureCover = useCallback(
     (image: HTMLImageElement, index: number) => {
       setBody((b) => {
-        // The index the load was answering, not whichever one the state has
-        // reached since — `stepDownCover` guards the same way. This
-        // component instance survives param-only navigations and keeps the
-        // one <img>, so without the guard a load queued for event A could
-        // record A's pixels against B's first candidate.
+        // The index the load was answering, not whichever one the state has reached
+        // since — `stepDownCover` guards the same way. This component instance
+        // survives param-only navigations and keeps the one <img>, so without the
+        // guard a load queued for event A could record A's pixels against B's first
+        // candidate.
         if (b.coverIndex !== index) return b
         const size = coverSizeOnLoad({
           cover: covers.at(index),
@@ -212,34 +198,27 @@ function EventDetail() {
     },
     [covers],
   )
-  // What a settled hero means for the chain, asked in one place so that a
-  // load reaching the element before React was listening and one reaching
-  // it after cannot be read two different ways.
+  // What a settled hero means for the chain, asked in one place so a load reaching
+  // the element before React was listening and one reaching it after cannot be read
+  // two different ways.
   const onCoverSettled = useCallback(
     (image: HTMLImageElement, index: number) => {
-      // Settled for the image it is showing *now*. `complete` goes false
-      // the moment `src` changes, so this is what stops a load event queued
-      // against the previous candidate — or the previous event's hero, on a
-      // param-only navigation that reuses this element — from being read as
-      // a verdict about the current one.
+      // Settled for the image it is showing *now*. `complete` goes false the moment
+      // `src` changes, so this is what stops a load event queued against the
+      // previous candidate — or the previous event's hero, on a param-only
+      // navigation that reuses this element — being read as a verdict about the
+      // current one.
       if (!image.complete) return
-      // No pixels is no hero, and the chain steps past it exactly as it
-      // does on an error. Usually that is a request that failed: the
-      // element reached a settled state with no image in it, and `w-full`
-      // over that paints a strip of nothing.
+      // No pixels is no hero, and the chain steps past it exactly as it does on an
+      // error. Usually that is a request that failed: the element reached a settled
+      // state with no image in it.
       //
-      // Not only that, though, and the difference is not worth a branch. A
-      // vector with no intrinsic size — percentage dimensions and no
-      // viewBox — is spec'd to report 0 here, where Blink instead reports
-      // the 300×150 default sizing, so UAs disagree about whether such an
-      // artist image is a measurement or a blank. Both answers are fine
-      // because neither is a cover: the 0 steps on to the next artist photo
-      // and the 300×150 caps the description to a default box nothing chose.
-      // What matters is that one rule produces whichever, rather than the
+      // Not only that, though, and the difference is not worth a branch. A vector
+      // with no intrinsic size is spec'd to report 0 here, where Blink reports the
+      // 300×150 default sizing, so UAs disagree about whether such an artist image
+      // is a measurement or a blank. Both answers are fine because neither is a
+      // cover; what matters is that one rule produces whichever, rather than the
       // page behaving differently by which side of hydration the load fell.
-      //
-      // coverSizeOnLoad reads the same 0 as "no measurement to record",
-      // which is this judgement from the other side: no size here to cap to.
       if (!image.naturalWidth || !image.naturalHeight) {
         stepDownCover(index)
         return
@@ -248,81 +227,63 @@ function EventDetail() {
     },
     [measureCover, stepDownCover],
   )
-  // And what it did before React was listening. An eager, high priority
-  // image in the server's own markup routinely settles before hydration on
-  // a fast connection, and the event it fired went into a document with no
-  // handler on it — React replays no such thing, for either outcome, so
-  // without this a hero that won that race is never read at all: its size
-  // never promotes the cap, and its failure never steps down the chain.
-  // Asked again whenever the chain moves to a candidate the browser may
-  // already hold in cache.
+  // And what it did before React was listening. An eager, high-priority image in
+  // the server's own markup routinely settles before hydration on a fast
+  // connection, and the event it fired went into a document with no handler on it —
+  // React replays no such thing, for either outcome, so without this a hero that
+  // won that race is never read at all. Asked again whenever the chain moves to a
+  // candidate the browser may already hold in cache.
   useEffect(() => {
     const image = coverEl.current
     if (image?.complete) onCoverSettled(image, body.coverIndex)
   }, [onCoverSettled, body.coverIndex])
-  // One traversal of the fold for the facts row. The locator maps that used
-  // to share it are gone: the frame draws no map on this page, just the
-  // [ map ] link out of it (VEN-1044).
+  // One traversal of the fold for the facts row. The locator maps that used to
+  // share it are gone: the frame draws no map on this page, just the [ map ] link
+  // out of it (VEN-1044).
   const lines = addressLines(event.locations)
-  // The heading's when-and-where line, per the frame: "Saturday 4 July 2026
-  // 20:00–23:00 Fylkingen Black Box". Mixed case where the cards keep the
-  // uppercase editorial line.
+  // The heading's when-and-where line, per the frame. Mixed case, where the cards
+  // keep the uppercase editorial line.
   const dateTitle = formatDateTitle(event.startsAt, timeZone)
   const timeRange = formatTimeRange(event.startsAt, event.endsAt, timeZone)
   const startClock = formatClock(event.startsAt, timeZone)
-  // Not a bare clock: a multi-day event's end line spells its date out, the
-  // same safeguard the heading's range applies (see formatEndTime).
+  // Not a bare clock: a multi-day event's end line spells its date out, the same
+  // safeguard the heading's range applies (see formatEndTime).
   const endTime = formatEndTime(event.startsAt, event.endsAt, timeZone)
-  // The place on the heading line: the location this record names, and the
-  // map it opens (VEN-1055). It used to be the *publisher's* venue — "FRIM"
-  // beside the time on an event held in Timmermansgården — which answered
-  // "who listed this", a question the credit row below now answers in full.
-  // So the two lines have one job each: this one is where, that one is who.
+  // The place on the heading line: the location this record names, and the map it
+  // opens (VEN-1055). It used to be the *publisher's* venue, which answered "who
+  // listed this" — a question the credit row below now answers in full. So the two
+  // lines have one job each: this one is where, that one is who.
   //
-  // Deliberately without the sameVenue collapse this line used to run its
-  // name through (VEN-1027). That collapse existed because both lines named
-  // the same thing — the publisher's venue — so a venue publishing its own
-  // events printed it twice and the heading was dropped. They no longer name
-  // the same thing: a venue that hosts its own events now reads "Fylkingen"
-  // up here, linked to a map, and "Event listed by Fylkingen" below, linked
-  // to its page. That is one name twice over, and it is the point — the
-  // issue asks for the location beside the time *and* for it to open the
-  // map, and collapsing would withhold both from every venue whose account
-  // shares its name, which is most of the corpus.
+  // Deliberately without the sameVenue collapse this line used to run its name
+  // through (VEN-1027). That collapse existed because both lines named the same
+  // thing; they no longer do, so a venue hosting its own events reads "Fylkingen"
+  // up here linked to a map and "Event listed by Fylkingen" below linked to its
+  // page. Collapsing would withhold both from every venue whose account shares its
+  // name, which is most of the corpus.
   //
-  // So the fallback is the sidecar's raw venue name, not `venue.name` —
-  // that one is null exactly when the account label matches it, which is the
-  // same collapse by another route and would empty this line for a venue
-  // publishing its own events.
+  // So the fallback is the sidecar's raw venue name, not `venue.name` — that one is
+  // null exactly when the account label matches it, which is the same collapse by
+  // another route.
   const place = headingPlace(lines, event.venueName)
 
-  // Trimmed, because Markdown draws no container for whitespace-only prose
-  // (and `toEvent` keeps the record's string verbatim): a cell held open
-  // for a description that renders nothing is an empty grid track with the
-  // body's row gap above it.
+  // Trimmed, because Markdown draws no container for whitespace-only prose: a cell
+  // held open for a description that renders nothing is an empty grid track with
+  // the body's row gap above it.
   const description = event.description?.trim() ? event.description : null
-  // Which cap is holding the description back right now — decided here and
-  // not inside the component that draws the prose, because the body's
-  // layout turns on the answer too. Prose to cap as well as a cover to cap
-  // it to: splitting the rows for a description that isn't there would
-  // leave the narrow column's first row empty and start the lineup at the
-  // cover's bottom edge.
+  // Which cap is holding the description back right now — decided here and not
+  // inside the component that draws the prose, because the body's layout turns on
+  // the answer too. Prose to cap as well as a cover to cap it to: splitting the
+  // rows for a description that isn't there would leave the narrow column's first
+  // row empty and start the lineup at the cover's bottom edge.
   //
-  // And a cap that is actually holding something back. A portrait poster
-  // makes that first row most of a screen tall, so a description short
-  // enough to fit inside it would leave the lineup stranded at the image's
-  // bottom edge under a column of nothing — for a clip hiding not one
-  // word. No measurement can set `fits` back (EventDescription only
-  // measures while the clip is on, so the answer cannot flap), which also
-  // means a description found to fit stays uncapped if the window is later
-  // narrowed: it runs its full height there instead, which is what it was
-  // already doing.
+  // And a cap that is actually holding something back. A portrait poster makes that
+  // first row most of a screen tall, so a description short enough to fit inside it
+  // would leave the lineup stranded under a column of nothing, for a clip hiding
+  // not one word. No measurement can set `fits` back, so the answer cannot flap.
   //
-  // One thing releases it, and it is not a measurement: a step down the
-  // candidate chain, which invalidates the verdict rather than
-  // contradicting it — it was taken against a cover this page no longer
-  // shows. A promotion to the row cap deliberately does not; see
-  // measureCover.
+  // One thing releases it, and it is not a measurement: a step down the candidate
+  // chain, which invalidates the verdict rather than contradicting it. A promotion
+  // to the row cap deliberately does not; see measureCover.
   const clip = descriptionClip({
     hasDescription: description !== null,
     cover,
@@ -330,13 +291,12 @@ function EventDetail() {
     fits: body.fits,
   })
   const hasFacts = Boolean(lines.length || startClock || endTime)
-  // Which of the body's two shapes to lay out in — see eventDetailCells.
-  // The row cap alone, not any cap: it is the one that takes the prose out
-  // of flow, so it is the one the rest of the body has to make room for
-  // (VEN-1065). The fixed cap keeps its own height and the plain shape.
+  // Which of the body's two shapes to lay out in — see eventDetailCells. The row
+  // cap alone, not any cap: it is the one that takes the prose out of flow, so it
+  // is the one the rest of the body has to make room for (VEN-1065).
   const cells = eventDetailCells(clip === 'cover')
-  // Stable, so it is not a fresh dependency on every render of this route —
-  // the effect that calls it re-runs on identity.
+  // Stable, so it is not a fresh dependency on every render of this route — the
+  // effect that calls it re-runs on identity.
   const onMeasured = useCallback((overflowing: boolean) => {
     setBody((b) => (b.fits === !overflowing ? b : { ...b, fits: !overflowing }))
   }, [])
@@ -453,19 +413,14 @@ function EventDetail() {
         <div className={cells.media}>
           {cover ? (
             // The photograph, in colour, unprinted. The first pass carried the
-            // cards' riso register up here — monochrome and grained — on the
-            // reasoning that the largest cover in the app should match the grid
-            // it was opened from. That is backwards: the grid's grey *is* a
-            // treatment, applied because ink sits on top of a card, and this
-            // cover has nothing printed over it. The card now reveals its photo
-            // in colour on hover (see COVER_PHOTO), so the page it opens is
-            // where that photo was going anyway.
+            // cards' riso register up here, on the reasoning that the largest cover
+            // in the app should match the grid it was opened from. That is
+            // backwards: the grid's grey *is* a treatment, applied because ink sits
+            // on top of a card, and this cover has nothing printed over it.
             //
-            // Square corners still, which is the theme rather than the
-            // treatment, and no wrapper: the grain layer was the only reason
-            // this needed one — and it is now the one thing in flow in the
-            // grid's first row, which is how it comes to size the description
-            // beside it.
+            // No wrapper: the grain layer was the only reason this needed one — and
+            // it is now the one thing in flow in the grid's first row, which is how
+            // it comes to size the description beside it.
             <img
               src={cover.url}
               alt={cover.alt}
@@ -668,10 +623,9 @@ function EventDetail() {
         {isDid(event.did) ? (
           <MoreEventsFromAccount
             did={event.did}
-            // The account's resolved label only, never the venue the sidecar
-            // names: this column lists the whole publishing repo, and titling
-            // it after one of the many venues an aggregator carries is the
-            // VEN-844 mismatch. The fallback is deliberately generic.
+            // The account's resolved label only, never the venue the sidecar names:
+            // this column lists the whole publishing repo, and titling it after one
+            // of the many venues an aggregator carries is the VEN-844 mismatch.
             title={venue.account ?? undefined}
             excludeUri={event.uri}
             timeZone={timeZone}
@@ -693,15 +647,13 @@ function EventDetail() {
   )
 }
 
-// One of the frame's annotated facts columns: the red ↘ leading, the
-// content stacked beside it. The shell is one spelling so the arrow's
-// weight and the gap ladder cannot drift between the where and when
-// columns — and whichever column the frame adds next (its accessibility
-// info has no record field yet) starts from the same one.
+// One of the frame's annotated facts columns: the red ↘ leading, the content
+// stacked beside it. One spelling, so the arrow's weight and the gap ladder cannot
+// drift between the where and when columns.
 function FactsColumn({ children }: { children: ReactNode }) {
   return (
-    // items-baseline: the arrow is an icon now, and baseline alignment is
-    // what seats its box on the first text line the way the glyph sat.
+    // items-baseline: the arrow is an icon now, and baseline alignment is what
+    // seats its box on the first text line the way the glyph sat.
     <div className="flex items-baseline gap-2 text-sm">
       <AnnotationArrow />
       <div className="flex flex-col gap-1">{children}</div>
@@ -709,16 +661,16 @@ function FactsColumn({ children }: { children: ReactNode }) {
   )
 }
 
-// The frames draw two cards; four keeps the column the same height as the
-// activity feed beside it without turning this into the venue page.
+// The frames draw two cards; four keeps the column the same height as the activity
+// feed beside it without turning this into the venue page.
 const MORE_EVENTS_LIMIT = 4
-// One bounded page to find them in. The page is upcoming-first (bucket 0 in
-// the by-time order), so a small page covers everything the column can
-// show; 12 leaves room for the event above and a few just-past stragglers.
+// One bounded page to find them in. The page is upcoming-first, so a small page
+// covers everything the column can show; 12 leaves room for the event above and a
+// few just-past stragglers.
 const MORE_EVENTS_PAGE = 12
 
-// The account's other upcoming events, bottom-left per the frame — a
-// teaser, not the archive, which stays on the venue page behind the link.
+// The account's other upcoming events, bottom-left per the frame — a teaser, not
+// the archive, which stays on the venue page behind the link.
 function MoreEventsFromAccount({
   did,
   title,
@@ -781,12 +733,11 @@ function MoreEventsFromAccount({
   )
 }
 
-// The activity feed, narrowed to this event's account (VEN-1037): the
-// account's own activity for every viewer alike, through the server-scoped
-// read (see fetchAccountActivity — a viewer-scoped payload filtered down to
-// one venue would show a signed-in viewer less than a signed-out one). The
-// gate, the latch and the degrade fold are the landing page's, through
-// useActivityColumn, so the column behaves the same on both pages.
+// The activity feed, narrowed to this event's account (VEN-1037): the account's own
+// activity for every viewer alike, through the server-scoped read — a viewer-scoped
+// payload filtered down to one venue would show a signed-in viewer less than a
+// signed-out one. The gate, the latch and the degrade fold are the landing page's,
+// through useActivityColumn.
 function AccountActivityColumn({
   accountDid,
   viewerDid,

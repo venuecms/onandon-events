@@ -79,38 +79,25 @@ function filterParamEntries(search: Filters): [string, string | number][] {
   })
 }
 
-// The one filter layer, shared by the event list and the map so the two can
-// never drift in what they offer or how they normalize it. The component owns
-// only the search box's transient state; the filters are the route's, and it
-// hands down `onApply` bound to its own navigate.
+// The one filter layer, shared by the event list and the map so the two cannot
+// drift. The component owns only the search box's transient state; the filters
+// are the route's, and it hands down `onApply` bound to its own navigate.
 //
 // `search` is the *located* filter set — the URL's params plus the stored
-// location (VEN-1085) — which is why the one filter this bar clears is
-// cleared by writing a store rather than by patching a param. Where to
-// search, and the radius that sizes it, is picked in the header's CityFilter;
-// this bar only names what that picked in its summary line and offers the way
-// out of it.
+// location — which is why the filter this bar clears is cleared by writing a
+// store rather than patching a param. Where to search is picked in the
+// header's CityFilter; this bar only names it and offers the way out.
 //
-// The one control is the text box. It had tag and artist pickers too until
-// VEN-1081, which was a duplicate way to ask: `q` runs against a haystack that
-// already holds tags and artist names (see eventTokens), so typing a genre or
-// a performer finds the same events the picker would have filtered to, without
-// the user having to guess which of the two inputs owns which word. Tags are
-// still worth *offering* where there is room to browse them, which is the For
-// You tag cloud (DiscoveryRail's FeedTopics), not a 44-wide pill in this row.
+// The text box is the only control. Tag and artist pickers were a duplicate
+// way to ask: `q` runs against a haystack that already holds tags and artist
+// names, so typing a genre finds the same events without the user guessing
+// which input owns which word. `?tag=`/`?artist=` still narrow the feed, so
+// the For You tag cloud and shared links keep working, and the chips below
+// take whichever is set back off.
 //
-// Setting those filters is what went away, not carrying them: `?tag=`/`?artist=`
-// still narrow the feed, so the cloud and shared links keep working, and the
-// chips below name whichever is set and take it back off on its own.
-//
-// The box is also the only *button* left here. Search went because the box
-// searches as you type, so pressing it only ever re-asked the question
-// already answered — and Clear went with it: the query comes off the box's
-// own leading icon now, which turns from a magnifying glass into an X once
-// there is something to clear. What that X does not do is reset the rest,
-// which is what Clear did. It lives inside the box, so it owns what is typed
-// into the box; every other filter has its own way off — a chip each for
-// tag, artist, location and mode, the line below for the geo triple.
+// Clearing the query comes off the box's leading icon, which turns into an X.
+// It does not reset the rest: it lives inside the box, so it owns what is
+// typed there, and every other filter has its own way off.
 export function EventFilters({
   search,
   onApply,

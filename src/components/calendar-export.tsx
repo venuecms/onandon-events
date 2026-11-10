@@ -2,31 +2,20 @@ import { useEffect, useState } from 'react'
 import { CalendarPlusIcon } from 'lucide-react'
 import { cn } from '#/lib/utils'
 
-// "Add these events to your iCal or Google Calendar" (Saved view, App View
-// v0). Both links point calendar apps at the public /api/calendar.ics feed:
-// webcal:// opens the system calendar's subscribe flow, and Google Calendar
-// takes the same URL via its add-by-URL cid parameter.
+// Points calendar apps at the public /api/calendar.ics feed: webcal:// opens
+// the system subscribe flow, and Google Calendar takes the same URL via its
+// add-by-URL cid parameter.
 //
-// Shared by For You and the Saved page (VEN-1000). The feed itself is the
-// viewer's saved events — selectSavedEvents over their bookmark collection —
-// so the Saved page is the one where "these events" is exactly what the
-// subscription contains.
+// Origin comes from the browser after mount — the subscription URL has to
+// match the host the viewer is on, and reading window during SSR would
+// mismatch hydration.
 //
-// Origin comes from the browser after mount: the subscription URL has to match
-// whatever host the viewer is on, and reading window during SSR would mismatch
-// hydration.
+// `compact` is the frames' treatment beside a section heading, which has
+// already said which events these are.
 //
-// `compact` is the frames' treatment of the same line (VEN-1032): on a
-// section heading it is a quiet right-hand note with no icon and no "these
-// events", because the heading it sits beside has already said which events
-// those are. The full sentence stays wherever the line has to stand on its
-// own.
-//
-// `rss` adds the third subscription target, /api/feed.xml (VEN-1077), and is
-// For You's alone rather than the default: that feed is the For You feed —
-// saved events *and* followed venues — so offering it on the Saved page would
-// put a link to a wider list under a heading that has just promised the
-// narrower one.
+// `rss` adds /api/feed.xml and is For You's alone rather than the default:
+// that feed is saved events *and* followed venues, so offering it on the Saved
+// page would link a wider list under a heading promising the narrower one.
 export function CalendarExport({
   did,
   compact = false,

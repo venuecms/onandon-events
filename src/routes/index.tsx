@@ -52,54 +52,40 @@ import type { FeedPayload } from '#/lib/curation/functions'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
 export const Route = createFileRoute('/')({
-  // For You is the landing page, for everyone: signed in it is the personal
-  // feed, signed out the hero beside the public activity column. No cookie
-  // read decides that any more (VEN-975) — the page answers both.
+  // For You is the landing page, for everyone: signed in the personal feed, signed
+  // out the hero beside the public activity column. No cookie read decides that
+  // any more (VEN-975).
   //
   // Filters are URL params here as on /events, answered from the viewer's own
-  // feed. A signed-out viewer has no feed, so a filtered URL carries on to
-  // /events.
+  // feed. A signed-out viewer has no feed, so a filtered URL carries on to /events.
   validateSearch: toUrlFilters,
   loaderDeps: ({ search }) => search,
-  // Two redirects live here, and a legacy link can want both — so the
-  // location comes off as a *value* first and whichever redirect fires
-  // carries the stripped search, rather than one of them bouncing off the
-  // other (VEN-1085).
+  // Two redirects live here, and a legacy link can want both — so the location
+  // comes off as a *value* first and whichever redirect fires carries the stripped
+  // search, rather than one of them bouncing off the other (VEN-1085).
   //
-  //  - A filtered `/` for a signed-out viewer forwards to All Events, the
-  //    only feed that can answer it (`/` was All Events until VEN-975, and
-  //    links outlive the move). The viewer is in context since the session
-  //    moved into root beforeLoad (VEN-1047 follow-up). Params that aren't
-  //    filters (`?utm_source=`) ride along, which is what the whole search
-  //    object is passed for.
-  //
-  //    A legacy link whose only filter *was* the location counts as asking
-  //    for the feed too, even though the coordinates do not survive the hop:
-  //    it was written to point at a list of events, and the signed-out `/` is
-  //    a hero with no list on it.
+  //  - A filtered `/` for a signed-out viewer forwards to All Events, the only feed
+  //    that can answer it (`/` was All Events until VEN-975, and links outlive the
+  //    move). Params that aren't filters ride along, which is what the whole search
+  //    object is passed for. A legacy link whose only filter *was* the location
+  //    counts as asking for the feed too, even though the coordinates do not
+  //    survive the hop: the signed-out `/` is a hero with no list on it.
   //  - Anything else carrying a location is scrubbed in place.
   //
-  // Both redirects `replace`, and so does the one the failed session read
-  // takes: every URL that reaches one of them is a URL this route will not
-  // display, so a history entry for it is a Back that bounces straight
-  // forward again — with, on a legacy link, the coordinates back in the
-  // address bar on the way through.
+  // All of them `replace`, including the one the failed session read takes: every
+  // URL that reaches one is a URL this route will not display, so a history entry
+  // for it is a Back that bounces straight forward again.
   beforeLoad: async ({ context, location }) => {
     const scrubbed = scrubbedSearch(location.search)
-    // /events and /map scrub before their session read; this one cannot,
-    // because *where* a located legacy link goes depends on whether anyone is
-    // signed in. That leaves one way out of here that reaches neither
-    // redirect — the read failing — and it would render the error component
-    // on the URL exactly as it arrived, coordinates and all.
+    // /events and /map scrub before their session read; this one cannot, because
+    // *where* a located legacy link goes depends on whether anyone is signed in.
+    // That leaves one way out of here that reaches neither redirect — the read
+    // failing — which would render the error component on the URL exactly as it
+    // arrived, coordinates and all.
     //
-    // So a located link that cannot be told whose feed to answer with goes
-    // where it goes for a viewer we cannot identify: All Events, which
-    // answers it for anyone. Not the scrubbed `/`, which would be a quieter
-    // bug than the one it fixes — stripping the coordinates takes the link's
-    // only evidence that it asked for a *list* with it, and the retry would
-    // land on the hero instead. That route never awaits the session and
-    // carries its own boundary, so a read still failing there is a feed with
-    // a signed-out header, not an error page.
+    // So it goes where it goes for a viewer we cannot identify: All Events, which
+    // answers it for anyone. Not the scrubbed `/`, where stripping the coordinates
+    // would take the link's only evidence that it asked for a *list* with it.
     const user = await context.userPromise.catch((error: unknown) => {
       if (scrubbed === null) throw error
       throw redirect({ to: '/events', search: scrubbed, replace: true })
@@ -118,37 +104,26 @@ export const Route = createFileRoute('/')({
     }
     return { user }
   },
-  // Primed, not returned: the component reads this out of the query cache, so
-  // the hover that preloads this route and the click that follows it are one
-  // fetch, and coming back to the tab paints from cache (see forYouQuery).
-  // Returning it here would serialize the payload into the SSR response a
-  // second time alongside the dehydrated query.
+  // Primed, not returned: the component reads this out of the query cache, so the
+  // hover that preloads this route and the click that follows it are one fetch (see
+  // forYouQuery). Returning it here would serialize the payload into the SSR
+  // response a second time alongside the dehydrated query.
   //
-  // Not awaited, since VEN-996: SignedInColumns suspends on the same entry
-  // under its own boundary, so the shell and the two-column frame flush with
-  // the skeleton in them and router-ssr-query streams the feed in behind
-  // them. Signed in that keeps the heaviest read the document is made of off
-  // first byte; signed out nothing is fetched at all (VEN-978) — the hero
-  // needs no payload, the public feed under it reads after mount, and the
-  // activity column beside it is `hidden lg:block` *and* gated on a
-  // preference read after mount, so the SSR pass emits an empty aside
-  // whatever the loader does.
+  // Not awaited, since VEN-996: SignedInColumns suspends on the same entry under
+  // its own boundary, so the shell and the two-column frame flush with the skeleton
+  // in them. Signed out nothing is fetched at all (VEN-978) — the hero needs no
+  // payload, and the activity column beside it is `hidden lg:block` *and* gated on
+  // a preference read after mount.
   //
   // prefetchQuery rather than ensureQueryData or fetchQuery: it consults the
-  // staleTime and the invalidation ensureQueryData would ignore — a save must
-  // not paint the pre-write feed, and the answers forYouQuery refuses to keep
-  // must not stick (see forYouQuery) — while still joining a hover's fetch
-  // already in flight, so the preload is one read with the click after it.
-  // The result and the rejection are dropped on purpose: the read that
-  // renders is SignedInColumns', and it surfaces to ForYouError.
+  // staleTime and the invalidation ensureQueryData would ignore, while still
+  // joining a hover's fetch already in flight. The result and the rejection are
+  // dropped on purpose — the read that renders is SignedInColumns'.
   //
-  // The filtered entry is primed beside the unfiltered one — the bar, the
-  // topics and the columns read the whole feed while the list reads the
-  // filtered slice — under the located filters, which is the entry the list
-  // suspends on: the stored selection is read from the request's cookie here
-  // and from document.cookie in the component, so the two agree and a return
-  // visit's first document streams the feed it will actually show
-  // (VEN-1085).
+  // The filtered entry is primed beside the unfiltered one, under the located
+  // filters, which is the entry the list suspends on: the stored selection is read
+  // from the request's cookie here and from document.cookie in the component, so
+  // the two agree (VEN-1085).
   loader: ({ context, deps }) => {
     const viewerDid = context.user?.did ?? null
     if (viewerDid === null) return
@@ -161,31 +136,29 @@ export const Route = createFileRoute('/')({
     }
   },
   component: ForYou,
-  // Reached while this route's own component chunk downloads — the loader
-  // doesn't wait for the payload. Nothing on the signed-out half of this page
-  // holds the document, so the feed is the only thing that can be waiting and
-  // its skeleton is the right guess.
+  // Reached while this route's own component chunk downloads — the loader doesn't
+  // wait for the payload. Nothing on the signed-out half of this page holds the
+  // document, so the feed is the only thing that can be waiting.
   pendingComponent: ForYouPending,
   errorComponent: ForYouError,
 })
 
-// The skeleton, told which page it is standing in for. The rail's track is
-// drawn differently for a viewer with a feed (VEN-1076), and whichever of the
-// two halves below renders next paints its own stand-in for that column — so
-// guessing here would be a jump between two placeholders.
+// The skeleton, told which page it is standing in for: the rail's track is drawn
+// differently for a viewer with a feed (VEN-1076), so guessing here would be a
+// jump between two placeholders.
 //
-// Off the root match, like ForYou itself: the session is resolved before any
-// child match is, so it is in hand while this one is still pending. Optional
-// chained, so the worst a missing match could do is read as signed out.
+// Off the root match, like ForYou itself — the session is resolved before any
+// child match is. Optional chained, so the worst a missing match could do is read
+// as signed out.
 function ForYouPending() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   return <ForYouSkeleton follows={viewerDid !== null} />
 }
 
 // A rejected fetchForYou (the round trip itself failing — the payload's own
-// failures come back as `degraded` and render in place) would otherwise hit
-// the router's default error box on the landing page: there is no root
-// boundary above this. /events keeps its own for the same reason.
+// failures come back as `degraded` and render in place) would otherwise hit the
+// router's default error box: there is no root boundary above this. /events keeps
+// its own for the same reason.
 function ForYouError({ reset }: ErrorComponentProps) {
   const router = useRouter()
   return (
@@ -206,11 +179,9 @@ function ForYouError({ reset }: ErrorComponentProps) {
 }
 
 // Two components under one route, split on the viewer rather than branching
-// inside one: only the signed-in half has a payload the document is made of,
-// and a single component calling useSuspenseQuery would put that read back on
-// the SSR path for the signed-out visitor whatever the loader did (VEN-978).
-// Nothing else in here reads the session, so the branch is the first and only
-// hook-relevant decision.
+// inside one: only the signed-in half has a payload the document is made of, and a
+// single component calling useSuspenseQuery would put that read back on the SSR
+// path for the signed-out visitor whatever the loader did (VEN-978).
 function ForYou() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   return viewerDid === null ? (
@@ -220,32 +191,26 @@ function ForYou() {
   )
 }
 
-// The boundary the loader's read lands in. Its fallback is laid out on the
-// same grid as the thing it replaces, so the columns beside it do not move
-// when the feed arrives.
+// The boundary the loader's read lands in. Its fallback is laid out on the same
+// grid as the thing it replaces, so the columns beside it do not move when the
+// feed arrives.
 //
-// The filter bar is outside it, as on /map and /events: a suspended boundary
-// hides its subtree and drops the caret out of the search box. It used to read
-// the same entry the columns suspend on, through a non-suspense observer
-// gated on hydration, to stock its facet pickers; with those gone (VEN-1081)
-// it reads nothing at all and renders the same on both sides of hydration.
+// The filter bar is outside it, as on /map and /events: a suspended boundary hides
+// its subtree and drops the caret out of the search box.
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   const search = Route.useSearch()
   // What this feed is read under: these filters, searched where the stored
-  // selection says (VEN-1085). A location picked in the header arrives as a
-  // store change rather than a navigation — see useLocatedFilters.
+  // selection says (VEN-1085). A location picked in the header arrives as a store
+  // change rather than a navigation — see useLocatedFilters.
   const filters = useLocatedFilters(search)
   const navigate = useNavigate({ from: Route.fullPath })
   // Only the URL's half of a patch reaches the URL (VEN-1085): a patch of the
-  // location alone — the summary line's Clear location — has already changed
-  // the filters by writing the store, and navigating for it would be a round
-  // trip to the same address.
+  // location alone has already changed the filters by writing the store, and
+  // navigating for it would be a round trip to the same address.
   //
-  // `prev` goes through the same sieve, because it is not the validated
-  // search: the router hands over the raw params merged with the validated
-  // ones, so a geo param that reached this URL some other way would be
-  // re-emitted by the next thing the viewer typed. Everything else survives,
-  // `?utm_source=` included.
+  // `prev` goes through the same sieve, because it is not the validated search:
+  // the router hands over the raw params merged with the validated ones, so a geo
+  // param that reached this URL some other way would be re-emitted.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
       const urlHalf = urlFilterPatch(patch)
@@ -259,16 +224,13 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
     },
     [navigate],
   )
-  // On the located filters, not the raw search: an `events filtered` event
-  // reports where as well as what, and the location is no longer in the URL
-  // this navigate patches.
+  // On the located filters, not the raw search: an `events filtered` event reports
+  // where as well as what, and the location is no longer in the URL this patches.
   const { apply } = useTrackedFilters(filters, navigateApply)
   const [typing, setTyping] = useState(false)
   // The bar reads nothing from the feed since VEN-1081: it used to take this
-  // feed's tags and artists as its pickers' options, behind a hydration gate
-  // so server and first client render agreed. The tags are still offered —
-  // by the rail's tag cloud below, off the same payload — but as a cloud
-  // rather than a dropdown, and the search box covers both without options.
+  // feed's tags and artists as its pickers' options. The tags are still offered, by
+  // the rail's cloud below, and the search box covers both without options.
   return (
     <div className="flex flex-col gap-8">
       <EventFilters
@@ -300,9 +262,9 @@ function SignedInColumns({
   typing: boolean
   onApply: (patch: Partial<Filters>) => void
 }) {
-  // Suspends while the loader's read is in flight — which on a cold document
-  // is always, since the loader no longer awaits it (VEN-996). Inside the
-  // query's window this is still a cache read and paints at once.
+  // Suspends while the loader's read is in flight — which on a cold document is
+  // always, since the loader no longer awaits it (VEN-996). Inside the query's
+  // window this is a cache read and paints at once.
   const { data } = useSuspenseQuery(forYouQuery(viewerDid))
   const timeZone = useViewerTimeZone()
   const { feed, stale: reading } = useShownFeed(viewerDid, search, data.feed)
@@ -310,30 +272,26 @@ function SignedInColumns({
   const stale = reading || typing
   // Still by payload, not by the DID above: forYouQuery can answer signed-out
   // under a signed-in key when session restore degrades (it refuses to *cache*
-  // that, not to return it), and the page must then say what it actually knows.
+  // that, not to return it), and the page must say what it actually knows.
   const signedOut = feed?.signedIn === false
-  // The landing gate (VEN-1064). Off the unfiltered payload, which is what
-  // the viewer's own setup is a property of, and switched off wherever the
-  // answer would be a guess: a degraded feed carries no follow list, and a
-  // payload that came back signed-out is not this viewer's. Filters in force
-  // call it off entirely — those are search parameters, and a shared link has
-  // to land on what it points at. A stored location is among them, as the
-  // location restored onto the URL was before it (VEN-1085): a viewer who has
-  // already told the app where to search has answered the question /welcome's
-  // region step would ask them.
+  // The landing gate (VEN-1064). Off the unfiltered payload, which is what the
+  // viewer's own setup is a property of, and switched off wherever the answer would
+  // be a guess: a degraded feed carries no follow list, and a payload that came
+  // back signed-out is not this viewer's. Filters in force call it off entirely — a
+  // shared link has to land on what it points at. A stored location counts among
+  // them (VEN-1085): a viewer who has told the app where to search has answered
+  // what /welcome's region step would ask.
   //
-  // Only /welcome is reachable from here: the gate's other destination is for
-  // a viewer with no feed, and this half of the page is the feed. A payload
-  // that came back signed-out is the one case that could look like one, and
-  // `enabled` already covers it — see below.
+  // Only /welcome is reachable from here: the gate's other destination is for a
+  // viewer with no feed, and this half of the page is the feed.
   useLandingRedirect({
     signedIn: true,
     followedDids: data.feed.followedDids,
     prefs: data.prefs,
     enabled: !signedOut && !data.feed.degraded && !hasActiveFilters(search),
   })
-  // Off the unfiltered entry, so filtering by a tag doesn't take the others
-  // away, and the way out of it, with the cards it hid.
+  // Off the unfiltered entry, so filtering by a tag doesn't take the others away,
+  // and the way out of it, with the cards it hid.
   const topics = {
     tags: data.topics,
     activeTags: search.tag ?? [],
@@ -372,8 +330,8 @@ function SignedInColumns({
   )
 }
 
-// What is about the feed as a whole. Above the grid rather than in the feed's
-// column, so "Today" lines up with the other two columns' titles.
+// Above the grid rather than in the feed's column, so "Today" lines up with the
+// other two columns' titles.
 function FeedPreamble({
   itemCount,
   friendsDegraded,
@@ -409,12 +367,10 @@ function FeedPreamble({
 // What the feed column shows for these filters. Not suspending, so the columns
 // beside it stay put while a search reads; the caller swaps just the feed column
 // for its skeleton while `stale`. The last shown feed is kept for the payload
-// fields the page reads around that column (who is signed in, the preamble).
-// Undefined only on a filtered document's first paint, where nothing has been
-// shown yet.
+// fields the page reads around that column. Undefined only on a filtered
+// document's first paint.
 //
-// Gated on hydration because the server rendered without this entry, whatever has
-// streamed into the cache since.
+// Gated on hydration because the server rendered without this entry.
 function useShownFeed(
   viewerDid: string,
   search: Filters,
@@ -441,25 +397,20 @@ function useShownFeed(
 // payloads after mount. This is the whole signed-out document.
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
-  // The landing gate (VEN-1064). Signed out it is localStorage alone, so
-  // there is nothing to wait for and nothing to switch it off for: a filtered
-  // `/` never reaches this component — the loader forwards it to /events,
-  // which is the only feed that can answer one without a viewer.
+  // The landing gate (VEN-1064). Signed out it is localStorage alone, so there is
+  // nothing to wait for and nothing to switch it off for: a filtered `/` never
+  // reaches this component — the loader forwards it to /events.
   //
-  // Both of its answers land here, and between them they are most of this
-  // page's audience (VEN-1087): a visitor with nothing set up goes to
-  // /welcome, one who has been through it goes to the listing. What is left on
-  // the hero is a viewer part-way through setup, with the nudge that is their
-  // way back into it.
+  // Both of its answers land here, and between them they are most of this page's
+  // audience (VEN-1087): a visitor with nothing set up goes to /welcome, one who
+  // has been through it goes to the listing. What is left on the hero is a viewer
+  // part-way through setup, with the nudge that is their way back into it.
   //
-  // A signed-in viewer whose session read degraded reaches this component too
-  // — getCurrentUser answers an unreachable store with null, so they are
-  // signed out as far as every page is concerned — and is bounced like anyone
-  // else. Nothing here can tell that apart from a viewer who simply has no
-  // account, and the listing is no worse an answer for them than the hero was:
-  // the repair is the header's Sign in, which rides every page. (The degraded
-  // *payload* is a different case and does have a signal; SignedInColumns
-  // switches the gate off for it.)
+  // A signed-in viewer whose session read degraded reaches this component too —
+  // getCurrentUser answers an unreachable store with null — and is bounced like
+  // anyone else. Nothing here can tell that apart from having no account, and the
+  // repair is the header's Sign in, which rides every page. (The degraded *payload*
+  // does have a signal; SignedInColumns switches the gate off for it.)
   useLandingRedirect({ signedIn: false })
   return (
     <div className="flex flex-col gap-8">
@@ -519,8 +470,7 @@ function PublicFeedColumn({ timeZone }: { timeZone: string }) {
   )
 }
 
-// Signed in: the payload arrived with the feed, in fetchForYou's one round
-// trip.
+// Signed in: the payload arrived with the feed, in fetchForYou's one round trip.
 function ActivityColumn({
   payload,
   timeZone,
@@ -531,20 +481,16 @@ function ActivityColumn({
   return <ActivityAside payload={payload} timeZone={timeZone} />
 }
 
-// Signed out: the column asks for itself, through the shared state machine
-// (see useActivityColumn — the viewport gate, the latch and the degrade fold
-// live there now, shared with the event page's account column).
+// Signed out: the column asks for itself, through the shared state machine (see
+// useActivityColumn — the viewport gate, the latch and the degrade fold live
+// there, shared with the event page's account column).
 //
 // Through activityQuery rather than forYouQuery, which answers both columns
 // elsewhere on this page: an ActivityPayload is the whole of what this column
-// wants, and signed out that is exactly what fetchForYou returns too — its
-// feed half is empty by construction (`items: signedIn ? composeFeed(…) : []`)
-// — so the two reads do the same work, and the one keyed `activity` is the
-// honest name for it. The entry is shared with /activity, which is worth
-// little in practice: the bottom nav that links there is `lg:hidden`, so
-// outside a typed URL or a resize across the breakpoint, the two regimes
-// never overlap. Keying it `for-you` would be a second entry holding the same
-// bytes for no reason, not a saving lost.
+// wants, and signed out that is exactly what fetchForYou returns too — its feed
+// half is empty by construction — so the entry keyed `activity` is the honest name
+// for it. Sharing it with /activity is worth little in practice: the bottom nav
+// that links there is `lg:hidden`, so the two regimes rarely overlap.
 function PublicActivityColumn({ timeZone }: { timeZone: string }) {
   const column = useActivityColumn(activityQuery(null))
   return (
@@ -567,8 +513,8 @@ function YourFeed({
   const filtered = hasActiveFilters(search)
   const { did, items, degraded, friendsDegraded } = payload
 
-  // Reason badges render per card, so grouping works on the bare events and
-  // the reasons are joined back by uri.
+  // Reason badges render per card, so grouping works on the bare events and the
+  // reasons are joined back by uri.
   const reasonsByUri = useMemo(
     () => new Map(items.map((i: FeedEvent) => [i.event.uri, i.reasons])),
     [items],
@@ -577,12 +523,10 @@ function YourFeed({
     () => new Map(payload.claimedVenues.map((v) => [v.did, v.name])),
     [payload.claimedVenues],
   )
-  // `payload.followedDids` is still read on this page — the discovery rail
-  // takes it so it does not suggest a venue the feed already follows — but
-  // no longer here: the cards dropped their FOLLOW pill in VEN-1055, and
-  // with it the only follow a viewer could make without leaving For You. The
-  // patch-the-cached-payload dance that kept a pill's state across a remount
-  // went with it; the rail still does it for its own control.
+  // `payload.followedDids` is still read on this page — the discovery rail takes it
+  // so it does not suggest a venue the feed already follows — but no longer here:
+  // the cards dropped their FOLLOW pill in VEN-1055, and the
+  // patch-the-cached-payload dance that kept its state across a remount went too.
   const timeZone = useViewerTimeZone()
   const sections = useMemo(
     () =>
@@ -631,8 +575,8 @@ function YourFeed({
         <EventSections
           sections={sections}
           timeZone={timeZone}
-          // Two across, not EVENT_GRID's three: this grid sits in one track
-          // of a three-column page. See LANDING_FEED_GRID.
+          // Two across, not EVENT_GRID's three: this grid sits in one track of a
+          // three-column page. See LANDING_FEED_GRID.
           gridClassName={LANDING_FEED_GRID}
           headingAside={
             did ? <CalendarExport did={did} compact rss /> : undefined
@@ -666,16 +610,13 @@ function filteredFeedNote(count: number): string {
 }
 
 // Signed-out hero per the For You frame, across all three columns. It needs no
-// payload, which keeps the heaviest read in the app off the front door's SSR
-// path (VEN-978): the columns under it are public and fetch for themselves after
-// mount instead of being awaited here.
+// payload, which keeps the heaviest read in the app off the front door's SSR path
+// (VEN-978): the columns under it fetch for themselves after mount.
 //
-// The nudge rides above the hero rather than only on the signed-in feed:
-// this is the page a first-time visitor lands on now, and onboarding is
-// exactly what it offers them — it worked signed out all along (the picks
-// go to the device, and /welcome finishes into the filtered All Events
-// feed), so hiding it here would leave it reachable only from a tab they
-// have no reason to open first.
+// The nudge rides above the hero rather than only on the signed-in feed: this is
+// the page a first-time visitor lands on now, and onboarding worked signed out all
+// along (the picks go to the device), so hiding it here would leave it reachable
+// only from a tab they have no reason to open first.
 function SignedOutHero() {
   return (
     <div className="flex flex-col gap-6">

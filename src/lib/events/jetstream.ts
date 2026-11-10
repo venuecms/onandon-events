@@ -58,42 +58,22 @@ const HISTORY_DAYS = envNumber(process.env.JETSTREAM_HISTORY_DAYS, 30)
 const MAX_LOOKBACK_DAYS = envNumber(process.env.JETSTREAM_MAX_LOOKBACK_DAYS, 30)
 const REPLAY_MS = envNumber(process.env.JETSTREAM_REPLAY_MS, 55_000)
 const IDLE_MS = envNumber(process.env.JETSTREAM_IDLE_MS, 20_000)
-// How long after the cron run starts the listRecords sweep may still pick up
-// new repos. The route's maxDuration is 300s (nitro.config.ts) and a run that
-// outlives it is killed wholesale — losing the trim, the feed-index pass, and
-// the status JSON the cron log depends on. 210s leaves the later legs their
-// room after the ~55s replay and ~45s posts budgets.
+// A run that outlives the route's 300s maxDuration is killed wholesale, losing
+// the trim, the feed-index pass and the status JSON. 210s leaves the later legs
+// room after the replay budgets.
 const SWEEP_DEADLINE_MS = envNumber(
   process.env.BACKFILL_SWEEP_DEADLINE_MS,
   210_000,
 )
-// The posts replay gets its own budget and cursor: app.bsky.feed.post is
-// the firehose's biggest collection, so sharing the event replay's cursor
-// would let post volume starve event history behind the shared hard timer.
-// The lookback is minutes, not days — post items are news, the replay
-// window is their backfill (like RSVPs), and a deep cold-start cursor
-// would spend whole cron runs replaying old posts at throttled speed while
-// fresh ones never surface. Within the lookback an interrupted run
-// converges (the cursor records how far the stream actually got, and
-// filtered socket throughput far exceeds the network's real-time post
-// rate); a gap *longer* than the lookback is abandoned by design — the
-// cursor clamps forward and that window's posts never surface, the same
-// trade the event replay makes at day scale, accepted here because posts
-// have no listRecords backfill to recover through and stale "X posted
-// about" items are not worth a multi-run catch-up crawl.
+// Its own budget and cursor, because app.bsky.feed.post is the firehose's
+// biggest collection and would otherwise starve event history. The lookback is
+// minutes: a longer gap is abandoned, since posts have no listRecords backfill.
 const POST_REPLAY_MS = envNumber(process.env.POST_REPLAY_MS, 45_000)
 const POST_LOOKBACK_MIN = envNumber(process.env.POST_LOOKBACK_MIN, 60)
 const REFRESH_MS = envNumber(process.env.JETSTREAM_REFRESH_MS, 60_000)
-// Cross-instance lease held for one cron run, so a pipeline that outlives its
-// own invocation cannot be overlapped by the next tick. There is no release —
-// the TTL is the contract — which pins it to the deployment config: it must
-// cover the whole run (/api/cron/replay has maxDuration 300 in
-// nitro.config.ts, so a shorter TTL would leave the run's tail unleased and
-// invite exactly the overlap ingestThenTrim forbids) and it must not outlast
-// the cron interval (*/5 in vercel.json, so a wedged lease expires by the
-// next tick instead of skipping ticks forever). Those bound it from both
-// sides at 300s. A run that genuinely uses its full budget may make the next
-// tick stand down; that is the intended outcome, not a stall.
+// Cross-instance lease for one cron run. There is no release — the TTL is the
+// contract — so it must cover the whole run (maxDuration 300) without
+// outlasting the cron interval (*/5), which pins it at 300s from both sides.
 const INGEST_LEASE_MS = envNumber(process.env.INGEST_LEASE_MS, 300_000)
 
 type Replay = { promise: Promise<void>; startedAt: number }
@@ -106,13 +86,9 @@ function setInflight(r: Replay | null) {
   ;(globalThis as G)[replayKey] = r ?? undefined
 }
 
-// Choose the replay cursor (ms). Resume from the last recorded position, but
-// never begin more than `maxLookbackDays` in the past. Jetstream throttles
-// historical backfill (it replays the whole network's identity/account events
-// alongside our sparse commits, ~hours of event-time per run), so an unbounded
-// gap — a cold start or a long outage — would take days to reach the live edge
-// and newly-created events would never surface. Capping the lookback trades
-// deep history for freshness; on a cold start we begin `historyDays` back.
+// Never resume more than `maxLookbackDays` back: jetstream throttles
+// historical backfill, so an unbounded gap takes days to reach the live edge
+// and new events never surface. Cold starts begin `historyDays` back.
 export function computeReplayCursorMs(
   storedMs: number | null,
   nowMs: number,
@@ -124,8 +100,8 @@ export function computeReplayCursorMs(
   return Math.min(Math.max(base, floor), nowMs)
 }
 
-// Per-process cache of DIDs already persisted this lifetime, so a busy repo
-// doesn't issue a redis write on every single commit.
+// DIDs already persisted this process lifetime, so a busy repo doesn't issue a
+// redis write on every commit.
 const registeredRepos = new Set<string>()
 function rememberRepo(did: string) {
   if (registeredRepos.has(did)) return
@@ -133,13 +109,9 @@ function rememberRepo(did: string) {
   void addKnownRepo(did).catch(() => undefined)
 }
 
-// Single-flight guards so overlapping cold-load / stale-refresh / cron triggers
-// don't run duplicate concurrent backfills (mirrors the replay() inflight guard).
-// The staleness guard matters for the same reason it does on replay(): the map
-// is module-scoped, so a sweep abandoned by awaitWithBudget and then frozen by
-// the end of its invocation leaves an entry that will never settle. Joining it
-// unbounded would hang the pipeline's backfill stage for the whole run and
-// never reach the trim.
+// Single-flight guards against duplicate backfills. The staleness guard
+// matters because the map is module-scoped: a sweep frozen by the end of its
+// invocation leaves an entry that never settles, and joining it would hang.
 const backfillInflight = new Map<
   string,
   { promise: Promise<void>; startedAt: number }
@@ -166,26 +138,16 @@ function singleFlightBackfill(
   return entry.promise
 }
 
-// Retention-independent sync via listRecords (fast plain HTTP, unlike a firehose
-// replay): ask the relay for every repo on the network holding our event
-// collections (no predefined DIDs needed), then backfill the due slice of the
-// known-repo set — batched, so each run stays inside serverless limits.
-// Every sweep — cold first-paint (small batchSize) or cron (full) — shares
-// one single-flight key: sync stamps are written per-repo as each finishes,
-// so two concurrent sweeps would select and re-pull the same stalest slice.
-// A joiner may get back an in-flight sweep of a different size; the remaining
-// backlog drains on the next trigger. An explicit batchSize of 0 means sweep
-// nothing (hence the undefined check, not truthiness).
+// Retention-independent sync via listRecords. Every sweep shares one
+// single-flight key, since sync stamps are per repo and two concurrent sweeps
+// would re-pull the same stalest slice. An explicit batchSize of 0 means sweep
+// nothing, hence the undefined check rather than truthiness.
 function runBackfill(batchSize?: number, deadlineMs?: number): Promise<void> {
   return singleFlightBackfill('all', async () => {
     await registerSeedDids().catch(() => undefined)
-    // The deadline covers discovery too: its relay walk is due essentially
-    // every cron tick, and an unguarded slow relay could burn the whole
-    // function budget before the repo sweep ever consulted its deadline.
+    // The deadline covers discovery too: its relay walk is due nearly every
+    // tick, and an unguarded slow relay could burn the whole function budget.
     await discoverReposIfDue({ deadlineMs })
-    // Explicit undefined and absent are equivalent downstream (default
-    // parameter for batchSize, `!== undefined` guards for deadlineMs), so no
-    // conditional spread is needed.
     await backfillDueRepos({ batchSize, deadlineMs }).catch(() => undefined)
   })
 }
@@ -203,10 +165,9 @@ export type JetstreamMessage = {
   }
 }
 
-// Store writers the commit dispatch goes through, injectable so the mapping
-// from firehose commits to store mutations is unit-testable without a socket.
-// `typeof` ties each signature to store.ts (same convention as BackfillDeps),
-// so a store signature change is a compile error here, not silent drift.
+// Injectable so the mapping is testable without a socket. `typeof` ties each
+// signature to store.ts, so a change there is a compile error rather than
+// silent drift.
 export type CommitWriters = {
   upsertEvent: typeof upsertEvent
   deleteEvent: typeof deleteEvent
@@ -235,11 +196,8 @@ const storeWriters: CommitWriters = {
   rememberRepo,
 }
 
-// Map a firehose RSVP commit onto the store write, or null when it can't
-// feed the log: no parseable status (parseRsvpStatus shares the liberal
-// read the viewer path uses), or a subject outside the configured event
-// collections (RSVPs can reference any record; only calendar events are
-// ever indexed here).
+// Null when the commit can't feed the log: no parseable status, or a subject
+// outside the configured event collections (RSVPs can reference any record).
 export function toRsvpUpsert(
   did: string,
   rkey: string,
@@ -264,11 +222,8 @@ export function toRsvpUpsert(
   }
 }
 
-// Map a single jetstream message onto the event store: calendar-event
-// creates/updates upsert the parsed record, deletes remove it, and the
-// com.venuecms.event.extras sidecar maintains its own keys. Returns the store
-// write to await, or null when the message needs no write. `collections`
-// is injectable so tests don't depend on the env-derived module state.
+// Returns the store write to await, or null when the message needs none.
+// `collections` is injectable so tests don't depend on env-derived state.
 export function applyCommit(
   msg: JetstreamMessage,
   writers: CommitWriters = storeWriters,
@@ -279,10 +234,9 @@ export function applyCommit(
   const c = msg.commit
   if (!c || !c.collection || !msg.did || !c.rkey) return null
 
-  // Venue presence records flow through the same firehose, so the public
-  // mirror self-heals: edits and deletes made from any atproto client land
-  // here, and the claim-time write in submitVenueClaim is just the
-  // read-your-writes fast path. Only the fixed self rkey is a presence.
+  // Presence records flow through the same firehose, so the mirror self-heals
+  // and submitVenueClaim's write is only the read-your-writes fast path. Only
+  // the fixed self rkey is a presence.
   if (c.collection === VENUE_PROFILE_COLLECTION) {
     if (c.rkey !== VENUE_PROFILE_RKEY) return null
     writers.rememberRepo(msg.did)
@@ -295,16 +249,10 @@ export function applyCommit(
     return null
   }
 
-  // Posts feed the activity log only, and arrive on their own socket at
-  // firehose scale, so this branch is the volume filter the design hangs
-  // on: a create whose embed doesn't quote one of our event collections —
-  // the overwhelming steady state — returns null after pure string work,
-  // never touching the store. Updates are the one exception: an edit that
-  // dropped its event quote must clear the stale item (app.bsky treats
-  // posts as immutable, but the repo layer allows puts). Deletes carry no
-  // body, so they can't be filtered here; the store bounds them to one
-  // point read against the post ref. No rememberRepo — the actor is a
-  // user, not an event repo (same reasoning as RSVPs below).
+  // The volume filter: posts arrive at firehose scale, and a create whose
+  // embed quotes no event collection returns null after pure string work. An
+  // update is the exception — an edit that dropped its quote must clear the
+  // stale item. No rememberRepo: the actor is a user, not an event repo.
   if (c.collection === POST_COLLECTION) {
     if (c.operation === 'delete') {
       return writers.deletePostActivity(msg.did, c.rkey)
@@ -325,9 +273,8 @@ export function applyCommit(
     })
   }
 
-  // RSVPs feed the activity log only. The actor is a user, not an event
-  // repo, so no rememberRepo: backfill walking RSVP-only repos would find
-  // no events, and the log is news — the replay window is its backfill.
+  // RSVPs feed the activity log only. No rememberRepo — the actor is a user, not
+  // an event repo, and backfilling an RSVP-only repo would find no events.
   if (c.collection === RSVP_COLLECTION) {
     if (c.operation === 'delete') {
       return writers.deleteRsvpActivity(msg.did, c.rkey)
@@ -335,11 +282,8 @@ export function applyCommit(
     if (c.operation !== 'create' && c.operation !== 'update') return null
     const rsvp = toRsvpUpsert(msg.did, c.rkey, c.record ?? {}, collections)
     if (!rsvp) {
-      // A record this parse can't use still expresses the actor's latest
-      // intent — an update retargeted off an event, or a status token from
-      // a newer lexicon. Clear whatever the old version put in the log
-      // rather than leaving a stale "going" item; with nothing stored this
-      // is a no-op.
+      // An unparseable record still expresses the actor's latest intent, so
+      // clear what the old version logged rather than leave a stale "going".
       return writers.deleteRsvpActivity(msg.did, c.rkey)
     }
     return writers.upsertRsvpActivity(rsvp)
@@ -348,26 +292,17 @@ export function applyCommit(
   const isExtras = c.collection === EXTRAS_COLLECTION
   if (!isExtras && !collections.has(c.collection)) return null
 
-  // Discover the repo so later runs backfill its full history directly via
-  // listRecords — the firehose only carries this commit once, and drops it
-  // after ~24h, but the repo keeps publishing.
+  // Discover the repo so later runs backfill its full history via listRecords —
+  // the firehose carries this commit once and drops it after ~24h.
   writers.rememberRepo(msg.did)
   const record = c.record ?? {}
 
   if (isExtras) {
-    // Sidecar record carrying artists for a calendar event. Extras are keyed
-    // by (did, rkey) — the `event` strong ref's pair when present, otherwise
-    // the sidecar's own — so a commit maps to exactly one store key with no
-    // store read, which is what keeps the dispatch synchronous and
-    // order-independent: the firehose delivers no ordering guarantee between
-    // a sidecar and the event it describes, and the read-time join picks the
-    // key up from the event's own (did, rkey) whichever collection it lands
-    // in. Deletes have no record body, so they resolve to the same same-rkey
-    // home a ref-less upsert used; an `event` ref naming any *other* (did,
-    // rkey) escapes its own delete. That asymmetry is a known trade: the
-    // only live publisher (venue-platform) refs its own repo on the same
-    // rkey, where the two resolutions agree. A malformed at:// ref resolves
-    // to no target at all (see extrasTarget) and the commit is dropped.
+    // Keyed by (did, rkey) so a commit maps to one store key with no read,
+    // which keeps dispatch order-independent — the firehose gives no ordering
+    // guarantee between a sidecar and its event. Deletes carry no body, so an
+    // `event` ref naming any *other* pair escapes its own delete: a known
+    // trade, since the only live publisher refs its own repo on the same rkey.
     const target = extrasTarget(msg.did, c.rkey, record)
     if (!target) return null
     if (c.operation === 'delete') {
@@ -386,38 +321,30 @@ export function applyCommit(
   if (c.operation !== 'create' && c.operation !== 'update') return null
   const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record)
   if (!event) return null
-  // Same ingest horizon as the backfill: a replayed commit is recent, but the
-  // event it carries can be dated years back and must not bypass the cap.
+  // A replayed commit is recent, but the event it carries can be dated years
+  // back and must not bypass the backfill's cap.
   if (withinIngestHorizon(event, cutoffMs)) {
     return writers.upsertEvent(event)
   }
   if (c.operation === 'update') {
-    // An update that moved an indexed event behind the cutoff (date
-    // correction, re-dated old copy) must converge: keeping the stale
-    // indexed version would serve a wrong future-dated event until trim
-    // ages its score out. Evict instead of silently skipping. Gated-out
-    // *creates* are skipped without eviction — a historical replay walks
-    // a record's early versions in order, and deleting on an old
-    // out-of-horizon create would clobber the newer in-horizon version
-    // the backfill has already indexed, hours before the replay reaches
-    // the correcting update.
+    // An update that moved an indexed event behind the cutoff must converge,
+    // or the stale version serves a wrong future date until the trim ages it
+    // out. Gated-out *creates* are skipped without eviction: a historical
+    // replay walks early versions in order, and deleting on one would clobber
+    // the newer in-horizon version the backfill already indexed.
     return writers.deleteEvent(uri)
   }
   return null
 }
 
-// Bounded first-paint sweep for a cold store, so the first page view shows
-// network events even where the cron has never run (e.g. preview deploys).
-// Seeds sort into the head of the batch, so no separate seeds pass is needed.
-// The batch caps repo count; the budget caps wall-clock — a cold view must
-// render after COLD_SWEEP_BUDGET_MS even if a PDS crawls or the view joined
-// an in-flight full sweep, which keeps running in the background.
+// So a first page view shows network events where the cron has never run, e.g.
+// preview deploys. The batch caps repo count and the budget caps wall-clock,
+// so a cold view still renders if a PDS crawls.
 const COLD_BACKFILL_BATCH = envNumber(process.env.COLD_BACKFILL_BATCH, 12)
 const COLD_SWEEP_BUDGET_MS = envNumber(process.env.COLD_SWEEP_BUDGET_MS, 8_000)
 
-// Exported for request paths that fire a store write after their canonical
-// (PDS) write has landed: the mirror may be slow during a Postgres brownout,
-// and a user-facing response must not wait out a database timeout for a
+// For request paths that fire a store write after their canonical (PDS) write
+// has landed: a user-facing response must not wait out a database timeout for a
 // write that heals on its own.
 export async function awaitWithBudget(
   promise: Promise<unknown>,
@@ -434,7 +361,6 @@ export async function awaitWithBudget(
   }
 }
 
-// One source of the subscribe URL shape for every socket leg.
 function buildUrl(collections: string[], cursorUs: number): string {
   const params = collections
     .map((c) => `wantedCollections=${encodeURIComponent(c)}`)
@@ -442,10 +368,9 @@ function buildUrl(collections: string[], cursorUs: number): string {
   return `wss://${JETSTREAM_HOST}/subscribe?${params}&cursor=${cursorUs}`
 }
 
-// Cheap time_us extraction for messages the parse filter skips: the cursor
-// must still advance past them or the next run re-streams what this one
-// deliberately ignored. Jetstream emits machine-generated JSON with this
-// exact key, so a regex read is reliable where a full parse is waste.
+// The cursor must advance past skipped messages too, or the next run
+// re-streams what this one ignored. Jetstream emits machine JSON with this
+// exact key, so a regex read is reliable.
 const TIME_US_RE = /"time_us"\s*:\s*(\d+)/
 
 export function readTimeUs(text: string): number {
@@ -455,24 +380,18 @@ export function readTimeUs(text: string): number {
   return Number.isFinite(t) ? t : 0
 }
 
-// One bounded jetstream socket run: apply each commit, then on any natural
-// end (budget, idle, live edge) record how far the stream actually got —
-// as ms, the unit every cursor meta key stores — so the next run resumes
-// there. Socket errors/closures resolve without recording: progress since
-// the last successful run is replayed again rather than skipped.
+// On any natural end (budget, idle, live edge) record how far the stream got.
+// Socket errors resolve without recording, so progress since the last
+// successful run is replayed again rather than skipped.
 type SocketRun = {
   url: string
   budgetMs: number
-  // Stop once the stream's own clock passes this instant (µs). The event
-  // collections go quiet and end on idle, but the posts firehose never
-  // idles — reaching "now" is its only natural end, and without this
-  // every steady-state run would burn its full budget streaming live
-  // posts. Optional rather than a zero sentinel: "absent" must not be
-  // representable as a timestamp.
+  // The event collections go quiet and end on idle, but the posts firehose
+  // never does — reaching "now" is its only natural end. Optional rather than
+  // a zero sentinel, so "absent" is not representable as a timestamp.
   liveEdgeUs?: number
-  // Return true to skip JSON.parse (and apply) for a raw message. The
-  // posts leg lives on this: parsing the whole network's post payloads to
-  // find the handful quoting an event would spend the budget on CPU.
+  // Return true to skip JSON.parse for a raw message. The posts leg lives on
+  // this, since parsing the whole network's posts spends the budget on CPU.
   skipParse?: (text: string) => boolean
   apply: (msg: JetstreamMessage) => Promise<void> | null
   record: (endMs: number) => Promise<void>
@@ -490,39 +409,27 @@ export function runSocket(opts: SocketRun): Promise<void> {
 
     let lastMessageAt = Date.now()
     let latestTimeUs = 0
-    // Single-fire gate. Without it the live-edge exit is a mess of races:
-    // every message still buffered behind the first finish(true) re-fires
-    // it (re-running the cursor write), the ws 'close' that follows our own
-    // close() races a stop(false) against the in-flight stop(true) — and
-    // whichever resolves first ends the run, possibly before the cursor
-    // write was awaited. Set synchronously before any await, it also
-    // freezes the pending set, so the Promise.allSettled drain below is a
-    // complete snapshot rather than racing late arrivals.
+    // Single-fire gate: without it every message buffered behind the first
+    // finish(true) re-fires it, and the ws 'close' following our own close()
+    // races a stop(false) against the in-flight stop(true). Set before any
+    // await, it also freezes `pending` so the drain below is a full snapshot.
     let stopped = false
     const pending: Promise<unknown>[] = []
     const stop = async (record: boolean) => {
       if (stopped) return
       stopped = true
-      // stop() is fired as `void stop(…)`, so nothing in here may throw: an
-      // escaping rejection both goes unhandled and leaves the run promise
-      // pending forever. The production shape of that was a redis OOM
-      // failing the cursor write — every cron run then burned to the
-      // platform's 300s kill with the memory-freeing trim leg never reached.
-      // resolve() is the try's last statement and every failure funnels into
-      // the catch's reject(), so the promise settles exactly once on every
-      // path. A failed run settles as REJECTED, so the pipeline reports
-      // failed.replay/failed.postReplay instead of a clean run.
+      // stop() is fired as `void stop(…)`, so nothing here may throw: an
+      // escaping rejection goes unhandled and leaves the run promise pending
+      // forever. In production that was a redis OOM failing the cursor write,
+      // burning every cron run to the 300s kill with the trim never reached.
       try {
         try {
           ws.close()
         } catch {
           /* ignore */
         }
-        // Every write's outcome, not just the cursor's: a commit whose store
-        // write failed is NOT covered, and recording the cursor past it would
-        // skip it forever — posts have no listRecords backfill to heal from.
-        // Failed writes end the run like a socket error: cursor stays put,
-        // the window re-replays next run, and the failure is visible.
+        // Recording the cursor past a commit whose store write failed would
+        // skip it forever, and posts have no listRecords backfill to heal it.
         const written = await Promise.all(pending)
         const lost = written.filter((ok) => !ok).length
         if (lost > 0) {
@@ -570,9 +477,8 @@ export function runSocket(opts: SocketRun): Promise<void> {
         if (typeof msg.time_us === 'number' && msg.time_us > latestTimeUs) {
           latestTimeUs = msg.time_us
         }
-        // Outcome-mapped immediately (never pushed raw): a rejected promise
-        // sitting in `pending` without a handler until the stop() drain would
-        // fire the process-level unhandledRejection hook in the meantime.
+        // Outcome-mapped immediately: a rejected promise sitting unhandled in
+        // `pending` until the drain fires the unhandledRejection hook.
         const write = opts.apply(msg)
         if (write)
           pending.push(
@@ -602,8 +508,8 @@ async function runReplay(): Promise<void> {
     HISTORY_DAYS,
     MAX_LOOKBACK_DAYS,
   )
-  // Same ingest horizon as the backfill: a replayed commit is recent, but the
-  // event it carries can be dated years back and must not bypass the cap.
+  // A replayed commit is recent, but the event it carries can be dated years
+  // back and must not bypass the backfill's cap.
   const cutoffMs = ingestCutoffMs(nowMs)
 
   await runSocket({
@@ -625,16 +531,10 @@ async function runReplay(): Promise<void> {
   })
 }
 
-// Raw-text filter for the posts socket. Only creates are ever skipped —
-// they are the firehose's bulk, and a create matters only if it quotes one
-// of our event collections, whose NSID then appears verbatim in the embed
-// uri (probed behind a single cheap check for the record-embed type that
-// both quote shapes share). Deletes (no body to inspect), updates (an edit
-// that *dropped* its event quote must still clear the stale item), and
-// anything unrecognized all parse. Keying the skip on the create marker
-// also makes wire-format drift fail open: if jetstream ever reserializes
-// the envelope, the filter degrades to parsing everything instead of
-// silently discarding deletes.
+// Only creates are skipped: they are the firehose's bulk, and one matters only
+// if it quotes an event collection, whose NSID appears verbatim in the embed
+// uri. Keying the skip on the create marker makes wire-format drift fail open
+// — the filter degrades to parsing everything rather than dropping deletes.
 export function shouldSkipPostMessage(
   text: string,
   collections: Iterable<string> = COLLECTION_SET,
@@ -647,27 +547,20 @@ export function shouldSkipPostMessage(
   return true
 }
 
-// The posts leg of the replay: its own socket, cursor and budget (see
-// POST_REPLAY_MS above for why it can't share the event replay's). Runs
-// only inside the leased cron pipeline, which is also its overlap
-// exclusion — unlike replay() there is no page-driven caller to guard
-// against, so it carries no inflight slot of its own.
+// Its own socket, cursor and budget. Runs only inside the leased cron
+// pipeline, which is its overlap exclusion, so it carries no inflight slot.
 //
-// Deletes are collected rather than applied inline: the socket sees every
-// post delete on the network, and probing each with its own serialized
-// redis read would hold the pipeline far past the socket budget on a deep
-// window (see deletePostActivities). The flush runs inside record — after
-// the upsert drain, before the cursor write — so a cursor only ever
-// advances past deletes that actually landed; on an error exit neither
-// happens and the window replays.
+// Deletes are collected rather than applied inline, since probing each with
+// its own serialized redis read would hold the pipeline past the socket budget.
+// The flush runs before the cursor write, so a cursor only advances past
+// deletes that landed.
 async function runPostReplay(): Promise<void> {
   const raw = await getMeta('lastPostReplayEnd')
   const parsed = raw ? Number(raw) : NaN
   const storedMs = Number.isFinite(parsed) ? parsed : null
   const nowMs = Date.now()
-  // Minutes-scale lookback, clamped in ms directly — posts deliberately
-  // have no analogue of the event replay's day-scale history/lookback
-  // distinction.
+  // Minutes-scale lookback: posts have no analogue of the event replay's
+  // day-scale history/lookback distinction.
   const floorMs = nowMs - POST_LOOKBACK_MIN * 60_000
   const cursorMs = Math.min(Math.max(storedMs ?? floorMs, floorMs), nowMs)
   const deletes: PostRef[] = []
@@ -676,12 +569,9 @@ async function runPostReplay(): Promise<void> {
     deletePostActivity: async (actor, rkey) => {
       deletes.push({ actor, rkey })
     },
-    // Deferring deletes reorders them after every upsert in the window, so
-    // a later commit for the same record must cancel the queued delete —
-    // otherwise a quote-dropping edit (or a delete) followed by a
-    // re-quoting commit would have its restored entry flushed away at the
-    // end. Commits arrive in firehose order, so "later upsert wins" is
-    // exactly the record's true final state.
+    // Deferring reorders deletes after every upsert in the window, so a later
+    // commit for the same record must cancel the queued delete or have its
+    // restored entry flushed away at the end.
     upsertPostActivity: (input) => {
       for (let i = deletes.length - 1; i >= 0; i--) {
         if (
@@ -699,9 +589,8 @@ async function runPostReplay(): Promise<void> {
     budgetMs: POST_REPLAY_MS,
     liveEdgeUs: nowMs * 1000,
     skipParse: shouldSkipPostMessage,
-    // cutoffMs only gates the event-record branch, which this socket's
-    // messages never reach; the posted entries' own ordering clamp lives
-    // in derivePostActivity.
+    // cutoffMs only gates the event-record branch, which this socket's messages
+    // never reach; the posted entries' ordering clamp lives in derivePostActivity.
     apply: (msg) => applyCommit(msg, writers, COLLECTION_SET, 0),
     record: async (endMs) => {
       await deletePostActivities(deletes)
@@ -710,13 +599,9 @@ async function runPostReplay(): Promise<void> {
   })
 }
 
-// A replay promise can outlive the invocation that created it: the guard lives
-// on globalThis, and a serverless function frozen mid-replay leaves behind a
-// promise that will never settle in the next invocation that finds it. Since
-// the trim and the cron's own response now await this, an unchecked handoff
-// would hang them forever — hence the staleness check `startedAt` exists for.
-// The window is the replay's own hard cap plus margin, so a genuinely running
-// replay is always joined rather than duplicated.
+// The guard lives on globalThis, so a function frozen mid-replay leaves a
+// promise that never settles. The window is the replay's hard cap plus margin,
+// so a genuinely running replay is joined rather than duplicated.
 const REPLAY_STALE_MS = REPLAY_MS * 2
 
 export function canJoinReplay(
@@ -730,26 +615,20 @@ export function canJoinReplay(
 function replay(nowMs: number = Date.now()): Promise<void> {
   const existing = getInflight()
   if (existing && canJoinReplay(existing.startedAt, nowMs)) {
-    // Joined, but never awaited unbounded: the staleness check only rules out
-    // a promise that was *registered* long ago, not one registered moments ago
-    // by an invocation that then froze. Capping the join at the replay's own
-    // deadline means the sweep and the trim still run — the pipeline degrades
-    // to "no new firehose data this tick" instead of burning the whole run.
+    // Never awaited unbounded: the staleness check rules out a promise
+    // registered long ago, not one registered moments ago by an invocation
+    // that then froze. Capping the join keeps the sweep and the trim running.
     const remaining = existing.startedAt + REPLAY_STALE_MS - nowMs
-    // A joined replay's failure is still this caller's failure: raced
-    // directly, the rejection propagates to the joiner instead of being
-    // swallowed by awaitWithBudget's internal catch — while a budget expiry
-    // still resolves (the joined run is not known to have failed, just to be
-    // slow), with the eventual rejection absorbed by that same catch.
+    // Raced directly rather than swallowed by awaitWithBudget's catch, since a
+    // joined replay's failure is this caller's too. A budget expiry still
+    // resolves: a slow run is not a known-failed one.
     return Promise.race([
       existing.promise,
       awaitWithBudget(existing.promise, Math.max(1, remaining)),
     ])
   }
-  // Clear the slot only if it still holds *this* replay. A superseded one can
-  // settle long after its successor registered, and a blind reset would erase
-  // the live entry — letting a third replay start alongside it, and letting a
-  // walk overlap a replay that ingestThenTrim believes has finished.
+  // Only if the slot still holds *this* replay: a superseded one can settle
+  // after its successor registered, and a blind reset erases the live entry.
   const promise: Promise<void> = runReplay().finally(() => {
     if (getInflight()?.promise === promise) setInflight(null)
   })
@@ -757,35 +636,21 @@ function replay(nowMs: number = Date.now()): Promise<void> {
   return promise
 }
 
-// Replay, then backfill, then trim — strictly ordered, and each step matters.
+// Replay, then backfill, then trim — strictly ordered, and the order matters.
 //
-// The replay cannot overlap the backfill: it applies historical commits in
-// order and is cut off by a hard timer mid-history, so for any record edited
+// The replay is cut off by a hard timer mid-history, so for any record edited
 // after that cutoff it writes an *older* version than the listRecords walk
-// reads. Sequencing the walk last makes it authoritative. Overlapping them
-// makes the winner arbitrary, and the rev-skip then stamps the repo as fully
-// covered — so unlike before the skip existed, a stale payload would never
-// heal on a later resync. The replay is the cheap half of the cron anyway
-// (~55s mostly idle on a socket); correctness is worth the wall-clock.
+// reads. Sequencing the walk last makes it authoritative; overlapped, the
+// rev-skip pins the stale payload rather than healing it.
 //
-// The trim cannot overlap either writer: its capacity pass clears the evicted
-// repos' cached revs, and a sweep worker finishing afterwards re-stamps the
-// rev it just cleared from a pre-trim snapshot, resurrecting a "fully
-// covered" claim over events the trim dropped. Its age pass is unsafe in the
-// other direction too, acting on a pre-upsert read of events a concurrent
-// walk may have just corrected.
+// The trim's capacity pass clears the evicted repos' cached revs, so a sweep
+// worker finishing afterwards would re-stamp a rev from a pre-trim snapshot.
 //
-// A failing stage never aborts the ones after it — a dead socket must not
-// cost the cron its listRecords sweep — but each failure is reported back so
-// callers (the cron endpoint) can surface a broken pipeline instead of
-// answering ok.
-//
-// The collaborators are injectable so the ordering is testable without a
-// live socket.
+// A failing stage never aborts the ones after it, but each failure is reported
+// so the cron endpoint surfaces a broken pipeline instead of answering ok.
 export type IngestFailures = {
-  // The write-probe preflight: set when the store refuses writes outright
-  // (e.g. redis at maxmemory) and the run stood down instead of burning the
-  // function budget on legs that cannot land.
+  // The write-probe preflight: set when the store refuses writes outright and
+  // the run stood down instead of burning the budget on legs that cannot land.
   store?: string
   replay?: string
   postReplay?: string
@@ -794,25 +659,21 @@ export type IngestFailures = {
 }
 
 function reason(err: unknown): string {
-  // Never '': every failure sentinel downstream is `string | undefined`
-  // checked by presence-as-truthiness, and an empty-message Error reading as
-  // "no failure" would silently defeat the write-probe stand-down.
+  // Never '': downstream sentinels are checked by truthiness, so an
+  // empty-message Error would read as "no failure".
   const msg = err instanceof Error ? err.message : String(err)
   return msg || 'unknown-error'
 }
 
-// "Failure as string | undefined": undefined on success, reason(err) on
-// rejection. The single spelling of the probe/leg-failure contract — hand-
-// ordering .then(onSuccess, onFailure) at each site invites a transposition
-// that compiles cleanly and reports success as failure.
+// undefined on success, reason(err) on rejection. One spelling of it, since
+// hand-ordering .then(onSuccess, onFailure) at each site invites a
+// transposition that compiles cleanly and reports success as failure.
 function failureOf(p: Promise<unknown>): Promise<string | undefined> {
   return p.then(() => undefined, reason)
 }
 
-// A deps object, not positional parameters: these share the exact
-// signature, and transposing two of them would compile cleanly while
-// silently reordering pipeline legs — the one hazard this function exists
-// to rule out.
+// A deps object, not positional parameters: these share the exact signature, and
+// transposing two would compile cleanly while silently reordering pipeline legs.
 export type IngestDeps = {
   replayFn?: () => Promise<void>
   postReplayFn?: () => Promise<void>
@@ -833,28 +694,20 @@ export async function ingestThenTrim(
   await backfillFn().catch((err: unknown) => {
     failed.backfill = reason(err)
   })
-  // The posts leg runs after the backfill on purpose: a post upsert is
-  // gated on its quoted event existing in the store, and unlike RSVPs
-  // (which re-fire on status changes) a dropped post has no second chance
-  // once the cursor passes it — posts have no listRecords backfill. Events
-  // the replay just discovered are indexed by the walk above before their
-  // quoting posts are judged. It is a writer too, so it stays inside the
-  // lease and ahead of the trim.
+  // After the backfill on purpose: a post upsert is gated on its quoted event
+  // existing, and a dropped post gets no second chance once the cursor passes.
+  // It is a writer too, so it stays inside the lease and ahead of the trim.
   await postReplayFn().catch((err: unknown) => {
     failed.postReplay = reason(err)
   })
-  // Last, and inside the lease: it deletes, so it must see the state the
-  // writers above leave behind. The redis keyspace's two index-repair legs
-  // (rebuildFeedIndex, migrateExtrasKeys) used to follow; both went with the
-  // hand-rolled indexes they healed (VEN-980) — Postgres maintains its own.
+  // Last, and inside the lease: it deletes, so it must see the state the writers
+  // above leave behind.
   await trimFn().catch((err: unknown) => {
     failed.trim = reason(err)
   })
   return failed
 }
 
-// Collaborators of the page-driven refresh, injectable so the decision is
-// testable without a live jetstream socket.
 export type RefreshDeps = {
   getMetaFn?: typeof getMeta
   setMetaFn?: typeof setMeta
@@ -862,59 +715,38 @@ export type RefreshDeps = {
   leaseHeldFn?: typeof isIngestLeaseHeld
   backfillFn?: (batchSize?: number, deadlineMs?: number) => Promise<void>
   nowMs?: number
-  // The fresh-verdict memo's home (see FRESHNESS_MEMO). Injectable through
-  // the same seam as every other effect here, so a test with its own clock
-  // brings its own memo instead of inheriting another test's verdict.
+  // Injectable so a test with its own clock brings its own memo instead of
+  // inheriting another test's verdict (see FRESHNESS_MEMO).
   memo?: FreshnessMemo
 }
 
-// Ingestion is the cron's job (/api/cron/replay, the only route with a 300s
-// maxDuration). A page render gets the platform default — roughly 15s — which
-// is not enough for a ~55s replay, so a page must never start one: the
-// function would die mid-socket having done partial, out-of-order writes, and
-// with the rev-skip in place an out-of-order write is pinned rather than
-// healed on the next resync.
+// A page render gets roughly 15s against the cron's 300s, so it must never
+// start a replay: the function would die mid-socket having made partial,
+// out-of-order writes, which the rev-skip pins rather than heals.
 //
-// What a page still does is the cold-store first paint: a *bounded*
-// listRecords sweep, at most once per REFRESH_MS, so a deploy with no cron
-// history renders a populated feed instead of an empty one. That is safe where
-// a replay is not — the walk writes each repo's authoritative current state,
-// so two overlapping walks converge, and being cut off early just leaves work
-// for the next trigger. It is skipped while the cron holds the ingest lease,
-// because a walk landing inside the cron's replay window would be overwritten
-// by that replay's older record versions.
+// It does a bounded listRecords sweep instead, at most once per REFRESH_MS.
+// That is safe where a replay is not, since the walk writes each repo's
+// authoritative current state and overlapping walks converge.
 //
-// Deliberately NOT single-flighted here, though one render now reaches this
-// from more than one server fn (the venue page's profile and events halves
-// resolve in the same loader's Promise.all — VEN-862). The gates are
-// read-then-act, so two concurrent callers can both pass them, but the thing
-// that would actually cost something — the sweep — is already collapsed one
-// level down by runBackfill's singleFlightBackfill('all'). What duplicates is
-// a few meta GETs. Wrapping a shared promise around this instead buys those
-// back at the price of a module-scoped promise that can wedge every SSR read
-// path, and of joiners silently inheriting another caller's refresh failure,
-// which is how fetchForYou decides `degraded`.
-// The last fresh verdict, as "fresh until": within the window a read (or
-// this process's own stamp) proved, re-reading lastRefreshedAt can only
-// answer fresh again, so the read is skipped (VEN-1047). This is the meta
-// round trip that used to lead *every* SSR read path — fetchEvents, both
-// For You fns, the event lookup — serially, ahead of all their other work.
-// The default memo object is per-process module state, like migrateOnce's
-// settled promise: another instance can only move the stamp forward, so a
-// memoized verdict can never claim freshness the store would deny.
+// Deliberately NOT single-flighted even though one render reaches it from more
+// than one server fn: the gates are read-then-act, but the sweep itself is
+// already collapsed by runBackfill's singleFlightBackfill('all').
+
+// "Fresh until": within a window a read already proved, re-reading
+// lastRefreshedAt can only answer fresh again. Per-process state is safe
+// because another instance can only move the stamp forward, so a memoized
+// verdict never claims freshness the store would deny.
 export type FreshnessMemo = { freshUntilMs: number }
 
 const FRESHNESS_MEMO: FreshnessMemo = { freshUntilMs: 0 }
 
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
-  // Through setMeta, like the cron probe: the freshness stamp must land in
-  // the store the staleness read above consults, or the stamp-before-sweep
-  // rate limit breaks and every stale render pays the cold sweep. A pg
-  // failure here is one a pg-serving render already ate at the read step.
+  // The stamp must land in the store the staleness read above consults, or the
+  // rate limit breaks and every stale render pays the cold sweep.
   const writeMeta = deps.setMetaFn ?? setMeta
-  // This gate decides whether the store the sweep would REFILL is empty, so
-  // it has to count the store the sweep writes into — the same one.
+  // This gate decides whether the store the sweep would refill is empty, so it
+  // has to count the store the sweep writes into.
   const count = deps.countEventsFn ?? countEvents
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
@@ -924,64 +756,44 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   if (nowMs < memo.freshUntilMs) return
   const lastRefreshedRaw = await readMeta('lastRefreshedAt')
   const lastRefreshed = lastRefreshedRaw ? Number(lastRefreshedRaw) : 0
-  // Nothing to do, and nothing to measure: the coldness probe below is a round
-  // trip of its own, so it stays behind this gate — the fresh case is every
-  // SSR render in steady state.
+  // The coldness probe below is a round trip of its own, so it stays behind this
+  // gate — the fresh case is every SSR render in steady state.
   if (nowMs - lastRefreshed <= REFRESH_MS) {
-    // Clamped to this process's own clock: the stamp comes from another
-    // machine, and taking a skewed-forward stamp at face value would extend
-    // the memoized window by the skew. The worst a memoized verdict can be
-    // is REFRESH_MS behind a store that was emptied mid-window — the same
-    // staleness the stamp itself already allows.
+    // Clamped to this process's clock: the stamp comes from another machine,
+    // and a skewed-forward one would extend the memoized window by the skew.
     memo.freshUntilMs = Math.min(lastRefreshed, nowMs) + REFRESH_MS
     return
   }
 
-  // Only an *empty* store pays this inline. The sweep blocks the render, so
-  // running it for a warm-but-stale store would put its budget on the TTFB of
-  // every SSR path that outlived the refresh window (fetchEvents, the map,
-  // getVenueEventsPage) in exchange for a batch of repos the cron is already
-  // sweeping. An empty feed is worth 8s; a populated one is
-  // not. The cost: an environment where the cron never runs stops advancing
-  // once this batch lands, and has to be driven by hitting /api/cron/replay.
+  // Only an *empty* store pays this inline, since the sweep blocks the render:
+  // for a warm-but-stale store it would charge its budget to the TTFB of every
+  // SSR path past the refresh window, for repos the cron already sweeps. The
+  // cost is that an environment without the cron stops advancing here.
   if ((await count()) !== 0) return
   if (await leaseHeld().catch(() => true)) return
 
-  // Stamp before sweeping, not after: this is the rate limit on re-paying the
-  // budget, and a sweep that fails or gets cut off must not let the next view
-  // pay it again immediately. The memo mirrors the stamp only when the write
-  // actually landed: a failed write left no cross-instance rate limit, and
-  // memoizing anyway would make this process the one place that *stops*
-  // retrying — the next render's re-read is the recovery path the old
-  // per-call read provided, and it still costs just the one meta read.
+  // Before sweeping, not after: this is the rate limit on re-paying the
+  // budget. The memo mirrors the stamp only when the write landed, since a
+  // failed write leaves no cross-instance limit for other processes.
   await writeMeta('lastRefreshedAt', String(nowMs))
     .then(() => {
       memo.freshUntilMs = nowMs + REFRESH_MS
     })
     .catch(() => undefined)
-  // The cooperative deadline travels with the sweep itself, not just this
-  // await: awaitWithBudget only stops the render from waiting — the
-  // abandoned sweep keeps running (or freezes with the lambda) and becomes
-  // the in-flight entry a later cron run joins. Without a deadline of its
-  // own, that inherited sweep is unbounded and can hold the joiner to the
-  // platform kill; with one, it winds down within a page of resuming.
-  // Date.now(), NOT nowMs: the sweep compares its deadline against the real
-  // clock, so an injected scheduling clock even slightly in the past would
-  // pre-expire the deadline and silently turn the cold sweep into a no-op —
-  // behind a freshness stamp that then blocks the retry.
+  // The deadline travels with the sweep: awaitWithBudget only stops the render
+  // waiting, and the abandoned sweep keeps running as the entry a later cron
+  // run joins. Date.now(), NOT nowMs — the sweep compares against the real
+  // clock, so an injected clock slightly in the past pre-expires it and turns
+  // this into a no-op behind a freshness stamp that blocks the retry.
   await awaitWithBudget(
     backfill(COLD_BACKFILL_BATCH, Date.now() + COLD_SWEEP_BUDGET_MS),
     COLD_SWEEP_BUDGET_MS,
   )
 }
 
-// The social-activity log behind the freshness gate, as one chain: the
-// cold-start sweep is what populates the log a fresh deploy would otherwise
-// read as empty, so every reader of the log queues behind ensureFresh — and
-// encoding that here keeps a future caller from importing loadSocialActivity
-// bare and reading the empty log the comment above warns about. Lives here
-// rather than beside loadSocialActivity because the store module must stay
-// importable without this one (jetstream already imports the store).
+// The cold-start sweep is what populates a log a fresh deploy would otherwise
+// read as empty. Here rather than beside loadSocialActivity, because the store
+// module must stay importable without this one.
 export async function freshSocialActivity(): Promise<
   Awaited<ReturnType<typeof loadSocialActivity>>
 > {
@@ -989,11 +801,8 @@ export async function freshSocialActivity(): Promise<
   return loadSocialActivity()
 }
 
-// Which URIs one repo published, with the same freshness guarantee — the
-// venue page's identity read. URIs, no payloads: it answers both "is this a
-// venue this app knows" and "what do its events name it" (for a repo small
-// enough to decide), which is why the venue page gets them in one read
-// rather than asking once per question (VEN-862).
+// URIs, no payloads: one read answers both "is this a venue this app knows" and
+// "what do its events name it", rather than asking once per question (VEN-862).
 export async function getEventUrisByDid(
   did: string,
   opts: { limit?: number } = {},
@@ -1003,10 +812,7 @@ export async function getEventUrisByDid(
   return byDid.get(did) ?? []
 }
 
-// One page of a repo's events — the venue page's read, reading only the rows
-// it returns (VEN-862). One path, like the feed: the scan fallback existed
-// for a redis feed index that could be mid-backfill and went with it
-// (VEN-980).
+// One page of a repo's events, reading only the rows it returns (VEN-862).
 export async function getVenueEventsPage(
   did: string,
   opts: { cursor?: string | null; limit?: number },
@@ -1016,22 +822,16 @@ export async function getVenueEventsPage(
   return loadVenueEventsPage(did, opts, nowMs)
 }
 
-// Injectable collaborators for forceReplay, so the preflight/stand-down
-// behavior is testable without a socket or a real store. The pipeline legs
-// ride the same IngestDeps that ingestThenTrim takes.
+// Injectable collaborators for forceReplay, so the preflight and stand-down are
+// testable without a socket or a real store.
 export type ForceReplayDeps = IngestDeps & {
-  // Derived from RefreshDeps, not re-declared: ONE injectable backfill shape
-  // module-wide, enforced by the type system. A hand-copied deadline-only
-  // signature here would let `backfillFn: runBackfill` typecheck via
-  // parameter bivariance and silently feed the epoch-ms deadline into the
-  // batchSize slot: an unbounded, deadline-less sweep — the exact regression
-  // this deadline exists to prevent.
+  // Derived from RefreshDeps, not re-declared: a hand-copied deadline-only
+  // signature here would let `backfillFn: runBackfill` typecheck via parameter
+  // bivariance and feed the epoch-ms deadline into the batchSize slot.
   backfillFn?: RefreshDeps['backfillFn']
-  // Only the write probe goes through this, and it defaults to setMeta —
-  // the SERVING store's meta writer: Postgres under a database, the redis
-  // leg without one. The probe must test the store the pipeline is about to
-  // write into; pinning it to the redis-only writer would let a Postgres
-  // outage pass preflight and burn the whole cron budget on doomed writes.
+  // The probe must test the store the pipeline is about to write into; pinning
+  // it to the redis-only writer would let a Postgres outage pass preflight and
+  // burn the whole cron budget on doomed writes.
   setMetaFn?: typeof setMeta
 }
 
@@ -1043,11 +843,9 @@ export type ForceReplayResult = {
   collections: string[]
   failed?: IngestFailures
   skipped?: string
-  // Set when the write-probe preflight failed but the trim freed enough
-  // memory for the retry to pass: the run proceeded (ok can be true), but a
-  // store thrashing at its maxmemory boundary must still show up in the cron
-  // log — waiting for the heal to stop working would surface it at the worst
-  // possible moment.
+  // Set when the write probe failed but the trim freed enough memory for the
+  // retry to pass: the run proceeded, but a store thrashing at its maxmemory
+  // boundary must still show up in the cron log.
   healed?: string
 }
 
@@ -1058,10 +856,9 @@ export async function forceReplay(
   const trimFn = deps.trimFn ?? trimStore
   const backfillFn = deps.backfillFn ?? runBackfill
   const started = Date.now()
-  // One builder for every exit so the report shape cannot drift between
-  // paths — and so a store that flaps after the pipeline ran degrades the
-  // count/cursor fields instead of throwing away the per-leg failure detail
-  // this report exists to carry.
+  // One builder for every exit so the report shape cannot drift between paths,
+  // and so a store that flaps after the pipeline ran degrades the count/cursor
+  // fields instead of discarding the per-leg failure detail.
   const report = async (
     ok: boolean,
     cursorMs: number | null,
@@ -1070,23 +867,18 @@ export async function forceReplay(
     ok,
     ranMs: Date.now() - started,
     cursorMs,
-    // The store's count: the one log a human reads must describe the store
-    // the pipeline actually fed.
+    // The one log a human reads must describe the store the pipeline fed.
     eventCount: await countEvents().catch(() => 0),
     collections: [...COLLECTIONS, EXTRAS_COLLECTION],
     ...extra,
   })
-  // Hold the pipeline lease for the whole run: a pipeline that outlives its
-  // own invocation would otherwise be overlapped by the next tick. Standing
-  // down because another run owns it is a normal outcome, not a failure (ok
-  // stays true), but it is reported so the cron log distinguishes it from a
-  // run that actually ingested. A lease the store could not answer for is
-  // *not* treated as held — that would turn a redis outage into a silent,
-  // permanent stand-down; the run proceeds and its real failures surface.
-  // Only a lease this run actually acquired is released at the end: under
-  // 'error' (an OOM store rejects SET NX without saying whether a holder is
-  // live) a DEL could clobber a concurrent pipeline's lease and invite the
-  // writer/trim overlap the lease exists to prevent.
+  // Hold the pipeline lease for the whole run, since a pipeline can outlive its
+  // own invocation. Standing down because another run owns it is a normal
+  // outcome, not a failure, but it is reported so the cron log can tell it from
+  // a run that actually ingested. A lease the store could not answer for is
+  // *not* treated as held — that would turn a redis outage into a permanent
+  // silent stand-down. Only a lease this run acquired is released: under 'error'
+  // a DEL could clobber a concurrent pipeline's lease.
   const lease = await acquireIngestLease(INGEST_LEASE_MS)
   if (lease === 'held') {
     return report(true, null, { skipped: 'ingest-in-progress' })
@@ -1095,16 +887,11 @@ export async function forceReplay(
     if (lease === 'acquired') await releaseIngestLease()
   }
   // Stamp the freshness window now that this run owns the pipeline, so a page
-  // render doesn't pay a cold first-paint sweep underneath it (the stamp
-  // otherwise only lands when the replay ends). The stamp doubles as a write
-  // probe of the store, because a store that rejects writes dooms every
-  // ingest leg, and without this gate the run would burn its whole function
-  // budget writing nothing, with the status JSON (the only place failures
-  // surface) killed along with it. The preflight's self-heal stays: a failed
-  // probe runs the trim first and retries once; a store that still refuses
-  // stands down loudly and fast. Trade accepted: a transient blip at tick
-  // start costs the whole tick (reported, and healed by the next */5 tick)
-  // — a loud lost tick beats weeks of silent ones.
+  // render doesn't pay a cold first-paint sweep underneath it. The stamp doubles
+  // as a write probe: a store that rejects writes dooms every ingest leg, and
+  // without this gate the run would burn its whole budget writing nothing, with
+  // the status JSON killed along with it. A failed probe runs the trim first and
+  // retries once; a store that still refuses stands down loudly and fast.
   const probe = () => failureOf(writeMeta('lastRefreshedAt', String(started)))
   const storeFailed = await probe()
   let healed: string | undefined
@@ -1119,23 +906,17 @@ export async function forceReplay(
     }
     healed = storeFailed
   }
-  // Firehose replay tracks the live edge and discovers repos; the direct
-  // listRecords backfill guarantees each known repo's full history is present
-  // regardless of firehose timing/retention. The two are independent — the
-  // backfill's due-selection reads the known-repo set up front, so repos the
-  // replay discovers wait for the next cron tick either way. The order is
-  // load-bearing (see ingestThenTrim): the walk must land after the replay.
-  // The sweep gets a wall-clock deadline so a backlogged walk can never push
-  // the run past the platform's maxDuration — a killed run loses its trim
-  // and status report, which is strictly worse than a shorter sweep
-  // (unwalked repos stay stalest and lead the next batch anyway).
+  // The firehose replay tracks the live edge and discovers repos; the listRecords
+  // backfill guarantees each known repo's full history regardless of firehose
+  // retention. The order is load-bearing (see ingestThenTrim). The sweep's
+  // wall-clock deadline keeps a backlogged walk from pushing the run past the
+  // platform's maxDuration — a killed run loses its trim and status report.
   const failed = await ingestThenTrim(
     () => backfillFn(undefined, started + SWEEP_DEADLINE_MS),
     deps,
   )
-  // Hand the lease back immediately rather than letting the TTL run: a run
-  // that finishes in 70s must not make the next tick stand down for the
-  // remaining 230s.
+  // Hand the lease back immediately rather than letting the TTL run: a run that
+  // finishes in 70s must not make the next tick stand down for the remaining 230s.
   await releaseLease()
   const cursor = await getMeta('lastReplayEnd').catch(() => null)
   const anyFailed = Object.keys(failed).length > 0

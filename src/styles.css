@@ -6,23 +6,11 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Authentic Sans, self-hosted from github.com/authenticbusiness/authentic-sans
- * (WTFPL, files in public/fonts). The release ships one .otf per weight rather
- * than a variable font, and the numeric names are the designer's own width
- * grades, not CSS weights — the mapping below is read from each file's
- * usWeightClass (60=300, 90=400, 130=600, 150=700), not guessed.
+ * Authentic Sans (WTFPL, public/fonts). The file names are the designer's width
+ * grades, not CSS weights; the mapping below is each file's usWeightClass.
  *
- * .otf and not .woff2 on purpose: the faces are 13-15KB each as shipped, which
- * is already smaller than a typical subsetted woff2, so compressing them would
- * buy ~20KB total in exchange for a font build step and a generated binary in
- * the repo.
- *
- * The free release carries 164 glyphs and is missing å Å æ Æ ß (verified by
- * reading the cmap). Those fall through to the next family in the stack, so
- * the fallback is Helvetica/Arial rather than a serif — a Swedish or Danish
- * venue name renders with one substituted letter instead of one in a visibly
- * different genre. Fixing it properly means licensing Authentic Sans Pro,
- * which is what the upstream README advises for accented characters.
+ * The free release is missing å Å æ Æ ß, which fall through to Helvetica/Arial.
+ * Fixing it means licensing Authentic Sans Pro.
  */
 @font-face {
   font-family: 'Authentic Sans';
@@ -38,11 +26,8 @@
   font-style: normal;
   font-display: swap;
 }
-/* 500–600, not 600: the release has no 500, and `font-medium` is on 17
-   surfaces here (nav labels, button text, the card date line, artist chips).
-   Declared as 600 alone, every one of them silently renders the 400 face —
-   measured identical at 216px in headless Chrome. The range hands 500 to the
-   next real face up instead, which is what the frames show. */
+/* 500–600, not 600: the release has no 500, so `font-medium` surfaces silently
+   render the 400 face. The range hands 500 to this one instead. */
 @font-face {
   font-family: 'Authentic Sans';
   src: url('/fonts/authentic-sans-130.otf') format('opentype');
@@ -59,75 +44,41 @@
 }
 
 /*
- * App View v0 "Riso-Style" design language (Figma qLe1c31KFfH8QFAepDtYPz,
- * node 282-4983). Single light theme: near-white paper with a printed grain,
- * warm near-black ink, flat grey panels, square corners, and a palette of
- * deep riso inks for the tag chips. Every value here was sampled off the
- * frames rather than eyeballed — see ven1030-riso-design.md in the agent
- * memory for the capture recipe.
+ * "Riso-Style" design language (Figma qLe1c31KFfH8QFAepDtYPz, node 282-4983).
+ * Every value here was sampled off the frames rather than eyeballed.
  */
 :root {
   /*
-   * The two sources. Every grey below is a mix of these, and nothing else in
-   * the stylesheet states one — so moving --foreground moves the whole scale
-   * with it, which is what lets :root[data-ink] be a single declaration and
-   * what VEN-1038 was about. A theme needs both: a grey is ink diluted by
-   * paper, and neither one on its own says how far.
+   * The two sources. Every grey below is a mix of these and nothing else, so
+   * moving --foreground moves the whole scale — which is what lets
+   * :root[data-ink] be a single declaration. Each percentage reproduces the
+   * literal the Figma frames sample, named in a comment beside it.
    *
-   * The percentages are not round numbers chosen for tidiness. Each one
-   * reproduces the value the Figma frames sample, to within a level or two
-   * per channel — the mixes are a restatement of the sampled palette, not a
-   * new one. The sampled literal is named in a comment beside each.
-   *
-   * No hand-written fallback for browsers without `color-mix()`, which is a
-   * deliberate call and not an oversight. Lightning CSS compiles each of
-   * these into the plain declaration plus an `@supports (color: color-mix(in
-   * lab, red, red))` override, and the plain value it synthesises is the
-   * mix's *first argument* — so without color-mix, `--card` reads as
-   * `var(--foreground)`. That looks alarming until you grep the built CSS:
-   * Tailwind v4 emits the identical shape for every `/opacity` utility, 108
-   * times, so `bg-foreground/5` on the activity panel already falls back to
-   * *solid* ink and `from-background/85` to a solid wash. A page missing
-   * color-mix is already unreadable for reasons that have nothing to do with
-   * this block, and Tailwind v4's supported range (Chrome 111+, Safari 16.4+,
-   * Firefox 128+) is wholly above color-mix in any case. Declaring literals
-   * here would fix 7 of 115 cases while restoring exactly the duplicated grey
-   * scale this change exists to remove.
+   * No color-mix() fallback on purpose: Lightning CSS falls back to the mix's
+   * first argument, so --card would read as var(--foreground). Tailwind v4
+   * already emits that same shape 108 times for its /opacity utilities, so a
+   * browser without color-mix is unreadable here regardless.
    */
   --paper: #fafafa;
-  /* The raised paper, and the second of the two the ink is diluted by. A
-     panel that sits *above* the page cannot be a mix of ink into --paper —
-     ink only ever darkens — so the lift needs a stock of its own to come
-     out of. Only --surface draws on it. */
+  /* Ink only ever darkens, so a panel above the page needs its own stock to
+     lift out of. Only --surface draws on it. */
   --paper-raised: #fff;
-  /* The ink as shipped, and the one colour on the page the viewer's ink
-     picker does not move: :root[data-ink] overrides --foreground, so anything
-     that has to stay put has to be written against this instead.
-     Only the grain is (VEN-1043). A speckle that follows a chosen ink stops
-     reading as print and starts reading as a coloured wash over the paper —
-     a riso's texture comes off the drum and the paper, not off whichever
-     colour is loaded. It still inverts between the modes, because in dark
-     mode a near-black speckle on near-black paper is no speckle at all. */
+  /* The one colour the viewer's ink picker does not move, since
+     :root[data-ink] overrides --foreground. Only the grain uses it: a speckle
+     that follows a chosen ink reads as a coloured wash, not as print. */
   --ink-default: #1c1c17;
   --foreground: var(--ink-default);
 
-  /* The ink printed *over* a photograph — the inverted header on a revealed
-     cover, the outline of a FOLLOW pill on one. Its own token rather than
-     `white` so it carries the paper's warmth instead of a clinical #fff, and
-     so the two call sites in event-card.tsx name a theme colour. Unlike every
-     other paper token this one does not invert; see .dark. */
+  /* Ink printed over a photograph. Its own token rather than `white` so it
+     carries the paper's warmth. Unlike every other paper token it does not
+     invert; see .dark. */
   --print-paper: var(--paper);
 
   --background: var(--paper);
-  /* The raised panel: the neutral tag chip (display.ts) and the face pile's
-     avatar outlines, both of which sit on an ink-tinted card. Mixed off
-     --paper-raised rather than --paper, because its job is to read lighter
-     than the card under it, not lighter than the page.
-     Only 2%, so it still reads as white — but 2% of the ink and not none,
-     which is the difference between a chip that follows a chosen ink and a
-     pure-neutral white one stranded on a faintly coloured card. Nothing in a
-     riso print is paper-white anyway. Dark mode has nowhere brighter to go
-     and lifts toward the ink instead; see .dark. */
+  /* Mixed off --paper-raised, not --paper: its job is to read lighter than
+     the card under it, not lighter than the page. 2% of the ink rather than
+     none, so it follows a chosen ink instead of stranding a pure white chip
+     on a tinted card. Dark mode lifts toward the ink instead; see .dark. */
   --surface: color-mix(in srgb, var(--foreground) 2%, var(--paper-raised));
 
   --card: color-mix(in srgb, var(--foreground) 6%, var(--paper)); /* #ededed */
@@ -145,63 +96,30 @@
   --secondary-foreground: var(--foreground);
   --accent-foreground: var(--foreground);
 
-  /* The frames sample at #7b7b7b, which is 4.06:1 on this paper — under AA
-     for the body text it is actually used for (venue lines, date lines, the
-     activity feed's secondary row). Diluted only as far as it still clears
-     4.5:1 against --card as well as --background, because most of its uses
-     are inside a panel. Against the paper alone a thinner mix would have
-     done, and would have been under AA everywhere the text actually lives.
-
-     67%, and the number is set by the grain rather than by the bare pair.
-     The grain lays ink over the text *and* the panel under it, which costs
-     this pair more than it costs the paper, and on a panel it lands twice:
-     body::before over everything, and the panel's own pass over the fill
-     alone. At 65% this was already the tightest pair in the theme with about
-     0.02 of margin over AA, which an opacity nudge would have spent with the
-     suite still green.
-
-     At 67%, measured as rendered against the tile and the layer opacities
-     VEN-1043 fitted to the design: 4.59:1 on --card at the 5th percentile of
-     stroke positions, 4.69:1 at the median, and 4.42:1 in the single worst
-     3px window. The same percentage serves dark mode (5.64:1 on the card at
-     p05) — one number for both, since a mix toward a dark paper darkens by
-     itself.
+  /* The frames sample #7b7b7b, which is 4.06:1 on this paper — under AA for
+     the body text it is used for. Set against --card rather than --paper,
+     since most of its uses are inside a panel, and the percentage is pinned
+     by the grain: the texture lands twice on a panel, costing this pair more
+     than it costs the paper. At 67%, measured as rendered, 4.59:1 on --card
+     at p05 of stroke positions and 4.42:1 in the worst 3px window.
 
      theme.test.ts asserts the composited figure at p05, not the token pair,
-     and that assertion is what pins the grain's opacities — the panel layers
-     first, which trip it at 0.24 against body::before's 0.34. */
+     and that assertion is what pins the grain's opacities. */
   --muted-foreground: color-mix(in srgb, var(--foreground) 67%, var(--paper));
-  /* The verified tick beside a venue name (VEN-1032) — the one blue in an
-     otherwise inkless theme, and the only token here that is not the colour
-     the frames draw. They sample at #3fadd8, which is 2.46:1 on the paper
-     and 2.19:1 on the card: a tick is a graphical object carrying meaning,
-     so WCAG 1.4.11 wants 3:1 against whatever is behind it, and the sampled
-     cyan clears neither. Darkened until it does on both (3.53:1 on the
-     paper, 3.14:1 on the card) while staying recognisably that blue. The
-     check inside it is drawn in --background, which is the same 3.53:1
-     against the disc.
-
-     The frames' own second blue — the deeper #002be9 on the follow rail's
-     ticks — is not a second token. The two are the same mark at two sizes,
-     and a rail that verified venues in a different colour from the feed
-     would read as a different claim. */
+  /* Not the colour the frames draw: they sample #3fadd8, which is 2.46:1 on
+     the paper and clears neither surface against WCAG 1.4.11's 3:1 for a
+     graphical object. Darkened until it does on both (3.53:1 paper, 3.14:1
+     card). The frames' deeper #002be9 on the follow rail is deliberately not
+     a second token — the same mark at two sizes. */
   --verified: #1f8fbb;
-  /* The second ink: the red the frames highlight the link arrows with
-     (VEN-1044) — the ↗ on an outbound link, the ↘ on a lineup artist. An
-     absolute hex and not a mix, deliberately: the whole point of the token
-     is that it does *not* follow a viewer's chosen ink. Provisional until
-     the frame value is read off the node itself; set the way --verified's
-     was, a riso red darkened until a graphical object clears WCAG 1.4.11's
-     3:1 on every surface the links land on — 4.07:1 on the paper, 3.63:1 on
-     the card. */
+  /* The second ink, on link arrows. An absolute hex and not a mix on purpose:
+     it must not follow a viewer's chosen ink. Darkened until it clears WCAG
+     1.4.11's 3:1 on every surface — 4.07:1 paper, 3.63:1 card. */
   --highlight: #FF4646;
   --destructive: #9e1b1b;
   --destructive-foreground: #fdeaea;
-  /* Thinned ink rather than a grey, so an edge over a photograph stays an
-     edge — these mix into `transparent` and not into the paper, which is the
-     difference between a line that darkens what is under it and one that
-     paints a pale grey over it. Previously spelled rgba(28, 28, 23, …), the
-     same colours. */
+  /* Mixed into `transparent`, not into the paper, so an edge over a
+     photograph darkens what is under it instead of painting grey over it. */
   --border: color-mix(in srgb, var(--foreground) 18%, transparent);
   --input: color-mix(in srgb, var(--foreground) 30%, transparent);
   --ring: color-mix(in srgb, var(--foreground) 45%, transparent);
@@ -221,44 +139,24 @@
 }
 
 .dark {
-  /* Dark mode, toggled from the account menu (src/lib/theme/theme.ts).
-     Only the two sources and the non-grey colours that take a dark value of
-     their own are restated: every mix in :root is written against var(--foreground) and
-     var(--paper), so swapping those two inverts the whole scale here. The
-     mixes used to be spelled out a second time in this block, which is how
-     the light and dark greys drifted apart in the first place. */
+  /* Only the two sources and the colours taking a dark value of their own are
+     restated: every mix in :root is written against them, so swapping the two
+     inverts the whole scale. */
   color-scheme: dark;
   --paper: #141412;
   --ink-default: #ecece6;
-  /* --foreground is deliberately not restated. On <html> it does not need to
-     be: :root spells it `var(--ink-default)`, and a declaration's var() is
-     substituted against the element the declaration lands on, which is this
-     same element — so overriding the source above is enough.
-
-     The only thing restating it would change is a `.dark`-scoped *subtree*,
-     and there it would do harm rather than good. This block is the only part
-     of the theme that is not root-only by accident: every derived token
-     (--background, --card, the greys) is declared once in :root, substituted
-     there, and inherited by a subtree as a finished literal, so a
-     `<div class="dark">` keeps light --background and light --card no matter
-     what this block says. Verified in Chrome. Flipping --foreground to the
-     light ink on top of that is near-white text on near-white paper; leaving
-     it inherited keeps the subtree merely light instead of unreadable.
-     Dark mode belongs on <html>, which is where theme.ts puts it. */
-  /* The one paper that does not invert. A cover revealed in full colour is a
-     photograph in both modes, and ink printed over it has to stay light — the
-     dark paper here would put near-black text on a photograph. */
+  /* --foreground is deliberately not restated: overriding the source above is
+     enough on <html>, and restating it would make a `.dark`-scoped subtree
+     near-white text on the light --background it still inherits. */
+  /* Does not invert: a revealed cover is a photograph in both modes, so ink
+     printed over it has to stay light. */
   --print-paper: #fafafa;
-  /* The one token that cannot be shared. Light mode raises a panel by taking
-     the ink out of the paper; here there is no lighter paper, so a raised
-     panel is the card — ink mixed in rather than out. */
+  /* No lighter paper here, so a raised panel is the card — ink mixed in
+     rather than out. */
   --surface: var(--card);
   --verified: #5ab8de;
-  /* Toward orange rather than a plain lightening: dark --destructive is the
-     salmon #e8706a, and a highlight lifted straight off the light red lands
-     a few levels from it — an "opens externally" mark reading as a danger
-     one. The warmth keeps the two reds apart while staying the same ink as
-     the light mode's #e0402e. */
+  /* Toward orange rather than a plain lightening, which would land a few
+     levels from dark --destructive and read as a danger mark. */
   --highlight: #f2603f;
   --destructive: #e8706a;
   --chart-1: #7fb0f5;
@@ -275,19 +173,9 @@
 
 :root[data-ink] {
   /*
-   * A viewer's chosen ink colour (src/lib/theme/theme.ts), in either mode.
-   *
-   * One declaration, because the ink is the source: --card, --popover,
-   * --secondary, --muted-foreground, --border, --input, --ring and the
-   * sidebar's copies of them are all written as mixes of --foreground, and a
-   * custom property that references another resolves against whatever the
-   * element it is read on declares. So this re-derives the entire scale.
-   *
-   * This block used to restate fourteen of those tokens by hand and left the
-   * panel greys neutral, which meant a viewer who chose a blue ink got blue
-   * text on grey panels — the panels were the one thing that did not follow.
-   * They follow now: a 6% mix of a blue ink is a faintly blue panel, which is
-   * what a second run through the press actually looks like.
+   * A viewer's chosen ink, in either mode. One declaration re-derives the
+   * whole scale, since every grey is a mix of --foreground and a custom
+   * property resolves against the element it is read on.
    */
   --foreground: var(--ink);
 }
@@ -300,23 +188,12 @@
   --font-weight-bold: 500;
 
   /*
-   * The type scale, read off the four bound variables on the design node
-   * (`get_variable_defs` on 282:4983) rather than measured off the render:
+   * Read off the design node's bound variables, not measured off the render.
+   * `text-lg` takes the design's 24 over Tailwind's 18px, so the class means
+   * what the design calls it.
    *
-   *   text-2XL  40/48   AUTHENTIC Sans 150 (700)  letterSpacing 0
-   *   text-lg   24      AUTHENTIC Sans 150 (700)  letterSpacing 0
-   *   text-md   16      AUTHENTIC Sans 150 (700)  letterSpacing 0
-   *   text-xs   10      AUTHENTIC Sans 90  (400)  letterSpacing 2%
-   *
-   * `text-lg` takes the design's value over Tailwind's 18px, so the class means
-   * what the design calls it. `hero` and `meta` are added under names of their
-   * own. 16 already lands on Tailwind's `text-base`, and redeclaring it would
-   * give every call site two spellings of one size.
-   *
-   * letterSpacing in Figma is a percentage of the size, so the 2 on the
-   * 10px step is 0.2px — 0.02em, not the 0.08em the first pass used. At
-   * 0.08em the date line sets about 4x looser than the frames and the card
-   * header wraps a word earlier at narrow widths.
+   * Figma letterSpacing is a percentage of the size, so the 10px step's 2 is
+   * 0.02em — not the 0.08em a first pass used, which set 4x looser.
    */
   --text-lg: 24px;
   --text-lg--line-height: 1;
@@ -352,31 +229,20 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  /* The whole ladder is square. In the Riso-Style frames nothing with a
-     straight edge is rounded — not the cards, not the panels behind the
-     activity feed and the follow rail, not the Follow buttons, not the
-     search field. Every step is pinned rather than derived from --radius,
-     including 2xl, because a derived ladder off a zero base either goes
-     negative or quietly keeps the old corners (the first pass at this set
-     --radius: 0.25rem and left sm/md/lg/xl at exactly the values they had).
+  /* Nothing with a straight edge is rounded in the frames. Every step is
+     pinned rather than derived from --radius, because a derived ladder off a
+     zero base either goes negative or quietly keeps the old corners.
 
-     `rounded-full` is not on this ladder, so it had to be taken off the
-     controls by hand — the whole filter row, every Button, the search field
-     were literal pills and a square ladder does not reach them. What still
-     carries it is what is actually round: the avatar and its focus ring,
-     the icon-only action buttons, and — per the Event Page frame — the
-     event page's control pills, which get it through buttonVariants'
-     `pill` size rather than ad hoc (VEN-1044). */
+     `rounded-full` is not on this ladder and had to come off the controls by
+     hand; what still carries it is what is actually round — avatars, the
+     icon-only buttons, and the event page's pills via buttonVariants. */
   --radius-sm: 0;
   --radius-md: 0;
   --radius-lg: 0;
   --radius-xl: 0;
   --radius-2xl: 0;
-  /* The one visible corner in the frames. Sampling the render put this at
-     ~3px; reading the node off the Figma MCP server says the chip is
-     `rounded-[4px]` exactly, so this is the design's number rather than an
-     estimate of it. (The card itself reads `rounded-[1px]` — kept at 0
-     above, since a single pixel of radius is not a corner anyone sees.) */
+  /* The one visible corner in the frames, read off the node rather than
+     sampled. (The card reads `rounded-[1px]`, kept at 0 above.) */
   --radius-chip: 4px;
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -389,89 +255,37 @@
 }
 
 /*
- * The printed grain. One tile for the page and for the photo treatment on
- * cards, so the page and the covers share a single grain rather than each
- * inventing one.
+ * The printed grain, one tile shared by the page and the covers.
  *
- * A mask and not an image. The tile decides *where* ink lands;
- * `background-color` decides *which* ink, which is what lets the speckle
- * invert between the two modes without a second tile. It takes
- * --ink-default and deliberately not --foreground, so the ink picker does
- * not tint it; the note on that token says why.
+ * A mask and not an image: the tile decides where ink lands and
+ * `background-color` which ink, which is what inverts the speckle between
+ * modes without a second tile. --ink-default, not --foreground, so the ink
+ * picker does not tint it.
  *
- * Every number below is fitted to the design rather than argued for
- * (VEN-1043). The App View frame the grain was asked to match — node
- * 282-4983 — exports at 1:1, so its flat page background is a direct sample
- * of the grain the design actually prints. Over the 18k clean 16px patches
- * in it, on bare paper of 251, it measures mean 244.87 and a standard
- * deviation of 3.71, running down to 228 and never above the bare paper. The
- * ink it lays is neutral to three decimal places — R, G and B correlate at
- * 1.000 — and at 8x it reads as a dense, fine, slightly woven texture.
+ * Every number is fitted to the design frame, which exports at 1:1 so its
+ * flat background samples the grain directly: mean 244.87 and deviation 3.71
+ * on bare paper of 251, ink on all but ~1.4% of pixels. Deviation against
+ * mean is the figure that matters — the design sits at 0.61, and this tile's
+ * transfer (slope 0.669, intercept -0.209, alpha clamped at 0) lands 0.605.
+ * The clamp leaves 6.9% of the tile bare, giving the same one-sided tail.
  *
- * Two things follow, and the second is the one that cost VEN-1038 a round.
- *
- * The strength: 3.71 levels of deviation. What shipped before this measured
- * 13.8, which is not a near miss but a different material — a coarse spatter
- * where the design has a fine tooth. So this is a retune *down*, and the
- * floor in theme.test.ts came down with it. It is still three times the
- * VEN-1030 tile that was reported as invisible, which measured 1.3.
- *
- * The shape: not specks. VEN-1038 read the first tile's failure as a cloud
- * that needed clipping into discrete grains, and the tile it produced was
- * 75% bare paper with hard 1px dots on it. The design is the opposite — ink
- * on all but ~1.4% of its pixels, a unimodal distribution peaking at 4
- * levels of ink and tailing off to 23. Deviation against mean is what
- * separates the two readings, and the design sits at 0.61 where the clipped
- * tile sat at 2.15. The first tile was not wrong in kind; it was six times
- * too weak in a kind that was roughly right.
- *
- * So: `fractalNoise`, three octaves, through a shallow linear transfer
- * (slope 0.669, intercept -0.209, alpha clamped at 0). That lands mean
- * 0.1254 against a deviation of 0.0759 — a ratio of 0.605 against the
- * design's 0.606 — and leaves 6.9% of the tile bare, which is where the
- * clamp bites and is what gives the composited distribution the same
- * one-sided tail the design has. At the page's 0.22 it composites to mean
- * 243.87 and deviation 3.71 on our #fafafa, against the design's 244.87 and
- * 3.71 on its 251.
- *
- * `baseFrequency` is the other half of the look and not a free parameter;
- * 0.55 is fitted too. It is set by how far one pixel of the design's grain
- * predicts the next: 0.042 across and 0.217 down, a weave rather than
- * anything isotropic, which no `feTurbulence` reproduces either way. 0.55
- * over three octaves splits them at 0.158 and 0.149. 0.9 — what shipped —
- * comes out *anti*-correlated at -0.10, finer than the design and harsher
- * for it, and dropping an order of magnitude to 0.05 leaves every amplitude
- * number here unchanged while printing 20px clouds. theme.test.ts asserts
- * the scale separately for that reason.
- *
- * scripts/grain-render.ts measures the tile and theme.test.ts holds it to
- * both a floor and a ceiling, because neither a unit test nor a screenshot
- * review caught a grain that was too faint to see, and the round after that
- * overshot it by 3.7x with every assertion green.
+ * `baseFrequency` is fitted too, against how far one pixel predicts the next
+ * (0.042 across, 0.217 down — a weave no feTurbulence reproduces). 0.55 over
+ * three octaves splits them at 0.158 and 0.149; 0.9 comes out
+ * anti-correlated, and 0.05 prints 20px clouds with every amplitude number
+ * here unchanged. theme.test.ts asserts the scale separately for that reason,
+ * and holds the strength to both a floor and a ceiling: a tile too faint to
+ * see and one 3.7x too strong both passed with every other assertion green.
  */
 @utility riso-grain {
   /*
-   * Worth knowing before editing this: the ink below is a sheet of solid
-   * --ink-default, and only the mask makes it a speckle. If the mask ever
-   * goes away this does not fade — it paints the whole viewport under 22%
-   * ink at z-index 2147483647, and every card under 6-22%. The
-   * `background-image` form it replaces could only fail to nothing.
-   *
-   * There is deliberately no `@supports (mask-image: …)` guard, because it
-   * does not survive the build: Lightning CSS resolves feature queries
-   * against the target browsers and strips this one as always-true, so the
-   * declaration ships unconditional either way. That it can strip it is also
-   * the answer — every browser in range masks, so the unsupported case is
-   * not reachable, the same argument as the color-mix fallback in :root.
-   *
-   * What no feature query could have covered is a mask that is supported but
-   * never fetched — a CSP whose img-src omits data:, images turned off in
-   * Firefox, a content blocker stripping data: URLs — which leaves the used
-   * value `none` and the sheet opaque. There is no CSP in this repo today;
-   * if one is added, this layer is the first thing to check. The honest
-   * trade is that an ink that inverts with the mode has to come from a
-   * property that paints on its own, so no arrangement of these two
-   * declarations both reads --ink-default and fails to nothing.
+   * The ink below is a sheet of solid --ink-default and only the mask makes it
+   * a speckle, so this fails *opaque*, not to nothing: a mask that is
+   * supported but never fetched (a CSP omitting data:, images off in Firefox)
+   * paints the whole viewport under 22% ink. No `@supports` guard helps —
+   * Lightning CSS strips it as always-true — and an ink that inverts with the
+   * mode has to come from a property that paints on its own. If a CSP is ever
+   * added here, this layer is the first thing to check.
    */
   background-color: var(--ink-default);
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.669' intercept='-0.209'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
@@ -496,61 +310,29 @@ body {
   color: var(--foreground);
   background-color: var(--background);
   font-family: var(--font-sans);
-  /* Not the guard against a sideways-scrolling page, which is what it looks
-     like: measured on production with this rule in place, one unbreakable
-     string still left the document 451px wide on a 390px viewport and the
-     `fixed` bottom bar 451px with it (VEN-990). `hidden` suppresses the
-     scrollbar but still leaves a scrollable overflow area to pan into, which
-     is what a thumb finds. The guards that do hold are wrappable text and
-     <main>'s `overflow-x-clip` in __root.tsx — `clip` creates no scroll area
-     at all. Not on `html`: that stops the scroll but kills the sticky
-     header, also measured. */
+  /* Not the guard it looks like: `hidden` suppresses the scrollbar but still
+     leaves a scrollable area a thumb can pan, measured at 451px wide on a
+     390px viewport. What holds is <main>'s `overflow-x-clip` in __root.tsx.
+     Not on `html`, which stops the scroll but kills the sticky header. */
   overflow-x: hidden;
-  /* The content's side of `viewport-fit=cover` (VEN-1079, lib/safe-area.ts).
-     The document covers the display so the bottom tab bar can reach the
-     bottom of the phone, which also means the sticky header, <main> and the
-     footer run the full width of a viewport that now includes whatever the
-     chrome used to keep them out of — a notch, in landscape, on the side the
-     page sets its text against. Inline only: the top inset is 0 both in a tab
-     and in a standalone window, where `apple-mobile-web-app-status-bar-style:
-     default` keeps the status bar opaque and above the web view (see
-     pwa/manifest.ts), so a padding there would be a gap on every device.
-
-     Here rather than on each of the three, and not a substitute for the
-     paddings the tab bar carries itself: that bar is `fixed`, which resolves
-     against the initial containing block, so a padding on body does not move
-     it. */
+  /* The content's side of `viewport-fit=cover` (lib/safe-area.ts). Inline
+     only: the top inset is 0 in both a tab and a standalone window, so a
+     padding there would be a gap on every device. Does not cover the tab bar,
+     which is `fixed` and resolves against the initial containing block. */
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* The grain over the whole site: everything on the page is printed, text and
-   photographs included. A fixed pseudo-element rather than a background on
-   `body` so it does not scroll against the content or repaint on every scroll
-   frame. On top of every layer, popovers and dialogs too, and out of the way of
-   every click. No blend mode, which would repaint the page beneath it.
+/* Fixed rather than a background on `body` so it does not scroll against the
+   content or repaint per frame. Above every layer, popovers included, and out
+   of the way of every click. No blend mode, which would repaint beneath it.
 
-   0.22, which is where VEN-1038 left it and is now the number the tile was
-   fitted around rather than the other way up. The App View frame prints 6.13
-   levels of ink on its page and swings 3.71 about that; at this opacity the
-   tile above composites to 6.13 and 3.71 on our paper. Either number could
-   have been reached by moving this instead, and the tile is the better knob:
-   a panel and a cover each run their own layer off the same tile, so a
-   change here moves only the page while a change there moves all three
-   together.
-
-   It is still the one number here that trades against legibility, but it is
-   no longer the tight one. The veil thins the paper under every line of
-   text, and --muted-foreground on a card is the tightest pair in the theme —
-   a card prints this layer *and* its own, so the card is veiled twice where
-   the text on it is veiled once. Measured by raising each against the
-   assertions in theme.test.ts, the veiled-AA check trips at 0.34 for this
-   layer and at 0.24 for the panels, and the veil ceiling not until about
-   0.42. So AA still binds, but it binds on the panel layers in
-   event-card.tsx and activity-feed.tsx, which went *up* to 0.18 in VEN-1043
-   to match the extra ink the design puts on a panel. Anything that wants
-   more speckle across the whole page still belongs in this number. */
+   0.22 is the opacity the tile was fitted around, not a free knob: a panel and
+   a cover each run their own layer off the same tile, so changing this moves
+   only the page. It trades against legibility — the veiled-AA assertions in
+   theme.test.ts trip at 0.34 here and at 0.24 on the panel layers, so AA binds
+   on the panels rather than on this. */
 body::before {
   content: '';
   position: fixed;
@@ -567,10 +349,8 @@ body::before {
   }
 }
 
-/* Square, like everything else with a straight edge. Not just a matching
-   number: this rule is unlayered, so it beats any `rounded-*` utility a
-   component puts on the same element — markdown.tsx's inline-code class had
-   a corner that could never have taken effect either way. */
+/* Unlayered, so the `border-radius: 0` here beats any `rounded-*` utility a
+   component puts on the same element. */
 code {
   font-size: 0.9em;
   border: 1px solid var(--border);

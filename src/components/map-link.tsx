@@ -5,35 +5,23 @@ import { cn } from '#/lib/utils'
 import type { ReactNode } from 'react'
 import type { MapTarget } from '#/lib/map/links'
 
-// Where a map link goes, and whether it opens a tab — one spelling, shared by
-// the two shapes the event page draws (VEN-1055): the frame's [ map ] link
-// under an address block, and the place name on the heading line. Every
-// sentence below is a decision that is the same for both, and two copies of
-// it would drift.
+// Where a map link goes and whether it opens a tab, shared by the frame's
+// [ map ] link and the place name on the heading line.
 //
-// A component rather than a hook, so the caller that has nothing to link —
-// MapPlaceLink, where a record can name a place it cannot locate — simply
+// A component rather than a hook, so the caller with nothing to link simply
 // does not render it. A hook behind that branch would read `useMapPlatform`
-// on some renders and not others, and `target` really does come and go under
-// one component instance: the router reuses this subtree across param-only
-// navigations.
+// on some renders and not others, and `target` does come and go under one
+// instance — the router reuses this subtree across param-only navigations.
 //
 // The platform is null until hydration, and the two readings of that differ,
 // which is why the hook reports it rather than defaulting.
 //
-// The destination falls back to Google Maps, a plain https link that works on
-// every platform and the right thing to be stuck with if hydration never
-// arrives.
-//
-// The new tab does not, and must not: it belongs to a desktop, where the
-// destination really is a web page and the event page should survive it. Both
-// phone platforms hand the navigation to an app instead — iOS through the
-// maps.apple.com universal link, Android through Google Maps' verified
-// google.com/maps app link — so a tab opened for one is a tab the viewer
-// comes back to empty. Defaulting here would put `target="_blank"` in the SSR
-// markup every phone receives, and a tap before hydration on a cold
-// share-link open leaves exactly that. The cost the other way is a desktop
-// tap in that same window navigating in place, which the back button undoes.
+// The destination falls back to Google Maps, a plain https link that works
+// everywhere if hydration never arrives. The new tab must not: both phone
+// platforms hand the navigation to an app, so a tab opened for one is a tab
+// the viewer comes back to empty, and defaulting would put `target="_blank"`
+// in the SSR markup every phone receives. The cost the other way is a desktop
+// tap navigating in place, which Back undoes.
 function MapAnchor({
   destination,
   label,

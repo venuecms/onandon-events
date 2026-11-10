@@ -10,26 +10,23 @@ import type {
 import type { CardEvent } from '#/lib/events/types'
 import type { ActorProfile } from '#/lib/venues/types'
 
-// One page of the feed, in cards — cut AFTER scoping (see
-// resolveScopedActivity) so a network-wide burst can't starve a follower's
-// page, and by cards rather than entries since VEN-1017 grouped them (see
-// cutActivityPage). Small enough to hydrate in one MGET, and doubling as the
-// point at which the page stops opening new cards to spare the appview
-// profile lookups.
+// One page of the feed, in cards — cut AFTER scoping (see resolveScopedActivity)
+// so a network-wide burst can't starve a follower's page, and by cards rather than
+// entries since VEN-1017 grouped them. Also the point at which the page stops
+// opening new cards to spare the appview profile lookups.
 export const ACTIVITY_LIMIT = 80
 
-// The viewer's follow graph, as the activity feed scopes by it (VEN-869):
-// an entry stays when its event's publisher is a venue the viewer follows
-// here, or its actor is someone they follow on Bluesky. The resolution
-// seam (resolveScopedActivity) adds the viewer to actorDids — they follow
-// themself — and signed-out viewers never reach this filter at all.
+// The viewer's follow graph, as the activity feed scopes by it (VEN-869): an
+// entry stays when its event's publisher is a venue the viewer follows here, or
+// its actor is someone they follow on Bluesky. resolveScopedActivity adds the
+// viewer to actorDids, and signed-out viewers never reach this filter.
 export type ActivityScope = {
   venueDids: ReadonlySet<string>
   actorDids: ReadonlySet<string>
 }
 
-// The feed shows what people are doing — going, interested, posting
-// (VEN-869): a signed-in viewer's page narrows to their follow graph.
+// The feed shows what people are doing — going, interested, posting (VEN-869);
+// a signed-in viewer's page narrows to their follow graph.
 export function scopeActivity(
   entries: ActivityEntry[],
   scope: ActivityScope,
@@ -41,32 +38,28 @@ export function scopeActivity(
   })
 }
 
-// Which family a kind belongs to decides what a card is: rsvp kinds share
-// one card per event, while posts get a card each, so an actor's post never
-// swallows their RSVP or vice versa. A Record so the compiler forces every
-// new kind to pick a family here.
+// Which family a kind belongs to decides what a card is: rsvp kinds share one card
+// per event, while posts get a card each, so an actor's post never swallows their
+// RSVP. A Record so the compiler forces every new kind to pick a family.
 const ACTIVITY_FAMILY: Record<ActivityKind, 'rsvp' | 'post'> = {
   going: 'rsvp',
   interested: 'rsvp',
   posted: 'post',
 }
 
-// Which card an entry belongs to — and, because it is unique per card, the
-// React key the column renders it under. One function so the grouping and
-// the rendering cannot drift into two answers.
+// Which card an entry belongs to — and, because it is unique per card, the React
+// key the column renders it under. One function, so the grouping and the rendering
+// cannot drift into two answers.
 //
-// RSVPs collapse per event however many people are in them (VEN-1017): one
-// card lists everyone going or interested, where a card each repeated the
-// same quoted event down the column. Posts stay per (event, actor) — each
-// post carries its own words — and an actor's second post about one event
-// replaces their first.
+// RSVPs collapse per event however many people are in them (VEN-1017): one card
+// lists everyone going or interested. Posts stay per (event, actor) — each post
+// carries its own words — and an actor's second post about one event replaces
+// their first.
 //
-// Keyed by the event's (did, rkey), not its uri: the store can hold one
-// record under two collection variants, so two entries naming the same event
-// under different collections are one card — exactly as composeSaved refuses
-// to show that event twice. An unparseable uri keeps itself as its own key,
-// which costs nothing: joinActivity drops it anyway, since no stored event
-// answers to it.
+// Keyed by the event's (did, rkey), not its uri: the store can hold one record
+// under two collection variants, so two entries naming the same event under
+// different collections are one card. An unparseable uri keeps itself as its own
+// key, which costs nothing — joinActivity drops it anyway.
 export function activitySubject(entry: ActivityEntry): string {
   const ref = parseAtUri(entry.uri)
   const event = ref ? refKey(ref.did, ref.rkey) : entry.uri
@@ -75,32 +68,23 @@ export function activitySubject(entry: ActivityEntry): string {
     : `post ${event} ${entry.actor}`
 }
 
-// One page of entries, cut so the column gets `cards` cards rather than
-// `cards` entries. Grouping made the difference matter: an event the viewer's
-// whole follow graph is going to used to fill a page with itself, and after
-// VEN-1017 that is one card — so a cut counting entries answers a burst with
-// a near-empty column, which is the starvation scope.ts cuts after scoping to
-// avoid.
+// One page of entries, cut so the column gets `cards` cards rather than `cards`
+// entries. Grouping made the difference matter: an event the viewer's whole follow
+// graph is going to used to fill a page with itself, and after VEN-1017 that is
+// one card — so a cut counting entries answers a burst with a near-empty column.
 //
-// Cards are the only budget here, and every entry belonging to an admitted
-// card is admitted however many there are. That is affordable because an
-// entry costs nothing by itself: loadSocialActivity already holds the whole
-// log in memory, these are hydrated by a point read per distinct *event*, and
-// counting the people on a card is arithmetic. What a page actually spends is
-// appview profile lookups and payload bytes, and neither is bounded here —
-// see activityActorDids, which bounds the names a page resolves, and
-// CARD_NAME_SLOTS, which bounds what joinActivity attaches. Separating those
-// is what lets a card hold 400 RSVPs, report all 400, and still resolve only a
-// few profiles.
+// Cards are the only budget, and every entry belonging to an admitted card is
+// admitted however many there are. An entry costs nothing by itself:
+// loadSocialActivity already holds the whole log in memory, these are hydrated by
+// a point read per distinct *event*, and counting the people on a card is
+// arithmetic. What a page actually spends is appview profile lookups and payload
+// bytes — see activityActorDids and CARD_NAME_SLOTS, which bound those. That
+// separation is what lets a card hold 400 RSVPs, report all 400, and still resolve
+// only a few profiles.
 //
-// Strictly more than the entry slice this replaced, never less: the first
-// `cards` entries can't exhaust a card budget they can only spend one at a
-// time, so everything the old cut kept is here, plus the entries behind it
-// that only add people to those cards.
-//
-// `continue`, not `break`: an entry past the budget can still belong to a
-// card already open, and dropping it would not shorten that card's list —
-// it would make the card *understate* it.
+// Strictly more than the entry slice this replaced, never less. `continue`, not
+// `break`: an entry past the budget can still belong to a card already open, and
+// dropping it would make that card *understate* its list.
 export function cutActivityPage(
   entries: ActivityEntry[],
   cards: number,
@@ -118,37 +102,31 @@ export function cutActivityPage(
   return out
 }
 
-// How many of a card's people it carries resolved identities for. A card shows
-// at most MAX_NAMES faces and counts the rest, so it needs only enough to fill
-// that — with one spare for a DID the appview couldn't resolve, which has no
-// face to show and would otherwise cost the card one.
+// How many of a card's people it carries resolved identities for. A card shows at
+// most MAX_NAMES faces and counts the rest, plus one spare for a DID the appview
+// couldn't resolve, which has no face to show.
 //
-// This is the cap on what a card *attaches*, not on what it *counts*: the
-// total comes off every entry, so "400 going…" is exact while only a few
-// profiles were ever fetched or serialized. Without it, one
-// popular event would pull hundreds of ActorProfiles — description and avatar
-// included — through the appview and into the landing page's HTML to show
-// two faces.
+// This caps what a card *attaches*, not what it *counts*: the total comes off
+// every entry, so "400 going…" is exact while only a few profiles were ever
+// fetched. Without it one popular event would pull hundreds of ActorProfiles —
+// description and avatar included — into the landing page's HTML to show two faces.
 export const CARD_NAME_SLOTS = MAX_NAMES + 1
 
-// Where a kind's line sits on a grouped card. Fixed rather than taken from
-// the log, so the stronger signal always leads and the order can't flip with
-// whoever RSVPed most recently.
+// Where a kind's line sits on a grouped card. Fixed rather than taken from the
+// log, so the stronger signal always leads and the order can't flip with whoever
+// RSVPed most recently.
 const KIND_RANK: Record<ActivityKind, number> = {
   going: 0,
   interested: 1,
   posted: 2,
 }
 
-// One card as the page will render it, before any of it is hydrated: which
-// people are on which line, and which of them get a name.
+// One card as the page will render it, before any of it is hydrated: which people
+// are on which line, and which of them get a name.
 //
-// This exists so there is exactly one answer to "who gets a slot". The join
-// and the profile fetch both need it, and they run at different times —
-// profiles are resolved in parallel with the store read, before the join has
-// an event to attach anything to — so the rule used to be written twice and
-// held together by a test. Now it is computed twice from one function, which
-// is cheap (a walk over a log already in memory) and cannot disagree.
+// This exists so there is exactly one answer to "who gets a slot". The join and
+// the profile fetch both need it and run at different times, so the rule used to
+// be written twice and held together by a test.
 type PlannedLine = { kind: ActivityKind; dids: string[]; total: number }
 type PlannedCard = {
   subject: string
@@ -156,44 +134,37 @@ type PlannedCard = {
   lines: PlannedLine[]
 }
 
-// Whose names a card should spend its slots on first, when it has more
-// people than slots.
+// Whose names a card should spend its slots on first, when it has more people than
+// slots.
 export type ActivityNamePriority = {
-  // The viewer, ahead of everyone: before grouping their own RSVP was a card
-  // with their own name on it, and a card that drops them into "and 4
-  // others" has lost the one person it can be sure the viewer cares about.
-  // Ahead of friends and not merely among them, because a card with four
-  // friends on it would otherwise push the viewer out of the last slot.
+  // The viewer, ahead of everyone: a card that drops them into "and 4 others" has
+  // lost the one person it can be sure the viewer cares about. Ahead of friends and
+  // not merely among them, or four friends would push them out of the last slot.
   viewerDid?: string
-  // The viewer's Bluesky follows among this page's actors
-  // (ScopedActivity.friendDids).
+  // The viewer's Bluesky follows among this page's actors (ScopedActivity.friendDids).
   //
-  // Known gap, and it is upstream rather than here: that set is resolved only
-  // for actors the venue leg didn't already admit, so on an event published
-  // by a followed venue it is empty — exactly the card where strangers and
-  // friends mix, and so exactly where this ordering would earn the most.
-  // Widening it means asking getRelationships about every actor in the log on
-  // every signed-in page view, which is the appview budget VEN-869 spent the
-  // serialization in resolveScopedActivity to avoid; feed.test.ts pins the
-  // gap, and reversing that trade is its own change.
+  // Known gap, and it is upstream rather than here: that set is resolved only for
+  // actors the venue leg didn't already admit, so on an event published by a
+  // followed venue it is empty — exactly the card where strangers and friends mix,
+  // and so where this ordering would earn the most. Widening it means asking
+  // getRelationships about every actor in the log on every signed-in page view,
+  // which is the appview budget VEN-869 avoided; feed.test.ts pins the gap.
   friendDids?: ReadonlySet<string>
 }
 
 // Group a page's entries into cards and hand out each card's name slots.
 //
-// An actor appears once per card, under the newest kind they hold, and lines
-// sit in KIND_RANK order. Both of those are the log's own order; the slot
-// allocation is not, and the two ways it departs from recency are the point:
+// An actor appears once per card, under the newest kind they hold, and lines sit in
+// KIND_RANK order. The slot allocation departs from recency in two ways, and both
+// are the point:
 //
-//  - Priority first (see ActivityNamePriority). Allocating purely by recency
-//    lets five strangers who RSVPed after the viewer — or after someone they
-//    follow — push that name into "and 3 others", on a feature built to
-//    surface it.
+//  - Priority first (see ActivityNamePriority). Allocating purely by recency lets
+//    five strangers who RSVPed after the viewer push that name into "and 3
+//    others", on a feature built to surface it.
 //  - Every line that has people gets a slot before any line gets a second.
-//    The budget is per card because the cost is, but spending it in entry
-//    order let four RSVPs take all four slots and leave the interested line
-//    rendering "Someone" for an actor whose name was there to print —
-//    indistinguishable from an appview failure.
+//    Spending the budget in entry order let four RSVPs take all four slots and
+//    leave the interested line rendering "Someone" for an actor whose name was
+//    there to print — indistinguishable from an appview failure.
 export function planActivityCards(
   entries: ActivityEntry[],
   priority: ActivityNamePriority = {},
@@ -224,9 +195,8 @@ export function planActivityCards(
     const kinds = [...draft.byKind.entries()].sort(
       ([a], [b]) => KIND_RANK[a] - KIND_RANK[b],
     )
-    // The viewer, then friends, then everyone else, keeping log order within
-    // each group — so the names a card prints lead with the people the viewer
-    // knows, and a stranger's later RSVP can't displace them.
+    // The viewer, then friends, then everyone else, keeping log order within each
+    // group, so a stranger's later RSVP can't displace the people the viewer knows.
     const rank = (did: string): number => {
       if (did === priority.viewerDid) return 0
       return priority.friendDids?.has(did) ? 1 : 2
@@ -257,18 +227,14 @@ export function planActivityCards(
 //
 // Two rules, in this order:
 //
-//  1. Every line with people gets one. A line left with none renders
-//     "Someone is interested in:" over an actor whose name was in hand, which
-//     reads as an appview failure rather than as a budget.
+//  1. Every line with people gets one. A line left with none renders "Someone is
+//     interested in:" over an actor whose name was in hand, which reads as an
+//     appview failure rather than as a budget.
 //  2. The rest go to the best-ranked person still unnamed, *across* lines.
-//     Splitting the remainder by line position instead let four strangers on
-//     the going line take slots ahead of three friends on the interested one
-//     — counting a friend rather than naming them, on a card whose whole
-//     purpose is to name them.
+//     Splitting the remainder by line position let four strangers on the going line
+//     take slots ahead of three friends on the interested one.
 //
-// No per-line cap beyond the budget, so a single-line card keeps the whole
-// thing — including the spare past MAX_NAMES that covers a DID the appview
-// can't resolve.
+// No per-line cap beyond the budget, so a single-line card keeps the whole thing.
 function shareSlots(
   lines: string[][],
   rank: (did: string) => number,
@@ -282,13 +248,13 @@ function shareSlots(
     }
   }
   while (left > 0) {
-    // The line whose next person is the best one left. Earlier lines win
-    // ties, so the order is stable and `going` leads at equal rank.
+    // The line whose next person is the best one left. Earlier lines win ties, so
+    // the order is stable and `going` leads at equal rank.
     let best = -1
     for (let i = 0; i < lines.length; i += 1) {
-      // By length, not by an undefined check: index access isn't typed as
-      // optional here, so comparing the element to undefined reads as dead
-      // code to the compiler while still being the real bound.
+      // By length, not by an undefined check: index access isn't typed as optional
+      // here, so comparing the element to undefined reads as dead code to the
+      // compiler while still being the real bound.
       if (given[i] >= lines[i].length) continue
       const next = rank(lines[i][given[i]])
       if (best === -1 || next < rank(lines[best][given[best]])) best = i
@@ -300,24 +266,22 @@ function shareSlots(
   return given
 }
 
-// Hydrate log entries against the store's events, grouped into cards.
-// Entries whose event is missing are dropped. Entries arrive newest-first
-// from loadSocialActivity, so a card lands at the position of its newest
-// entry, and within a card an actor is listed once under the newest kind
-// they hold — a going→interested flip is one name on one line, never two
-// rows with two separate entries for one person.
+// Hydrate log entries against the store's events, grouped into cards. Entries
+// whose event is missing are dropped. Entries arrive newest-first, so a card lands
+// at the position of its newest entry, and within a card an actor is listed once
+// under the newest kind they hold — a going→interested flip is one name on one
+// line, never two rows for one person.
 export function joinActivity(
   entries: ActivityEntry[],
   events: CardEvent[],
   { priority, actorProfiles }: JoinActivityParts,
 ): ActivityItem[] {
-  // Events by (did, rkey), the identity the card is keyed on — not by uri.
-  // A card groups entries naming either collection variant of one record, so
-  // an exact-uri lookup would keep the entries naming the variant the store
-  // holds and drop the rest *out of the same card*: its total would come up
-  // short, and the slots activityActorDids spent on the dropped actors would
-  // leave the card attaching someone nobody fetched a name for. First wins,
-  // matching composeFeed's dedupe, so which variant a card shows is stable.
+  // Events by (did, rkey), the identity the card is keyed on — not by uri. A card
+  // groups entries naming either collection variant of one record, so an exact-uri
+  // lookup would drop the rest *out of the same card*: its total would come up
+  // short, and the slots activityActorDids spent on the dropped actors would name
+  // nobody. First wins, matching composeFeed's dedupe, so which variant a card
+  // shows is stable.
   const byRef = new Map<string, CardEvent>()
   for (const event of events) {
     const ref = refKey(event.did, event.rkey)
@@ -336,13 +300,11 @@ export function joinActivity(
       lines: card.lines.map((line) => ({
         kind: line.kind,
         total: line.total,
-        // Only the people this card can print, and only as many as it will:
-        // an actor whose DID the appview didn't resolve has no name to show,
-        // so attaching them would serialize a row that only ever joins the
-        // count — which `total` already covers. The slot
-        // allocation asks about one more than MAX_NAMES precisely so an
-        // unresolved DID costs the card nothing here; past that the extra is
-        // bytes nobody reads.
+        // Only the people this card can print, and only as many as it will: an
+        // actor whose DID the appview didn't resolve has no name to show, so
+        // attaching them would serialize a row that only ever joins the count. The
+        // slot allocation asks about one more than MAX_NAMES precisely so that
+        // costs the card nothing here.
         actors: line.dids
           .map((did) => ({
             did,
@@ -356,22 +318,21 @@ export function joinActivity(
   return items
 }
 
-// Everything the join needs besides the entries and the events it hydrates
-// them against. An object rather than a positional list because `priority` is
-// easy to drop silently in one, and dropping it demotes the viewer's friends
-// out of the names their cards print.
+// Everything the join needs besides the entries and the events it hydrates them
+// against. An object rather than a positional list because `priority` is easy to
+// drop silently in one, and dropping it demotes the viewer's friends out of the
+// names their cards print.
 export type JoinActivityParts = {
   // Whose names a crowded card spends its slots on. Must match what
-  // activityActorDids was given, or a card attaches an actor nobody fetched a
-  // name for — one value passed to both, never two.
+  // activityActorDids was given, or a card attaches an actor nobody fetched a name
+  // for — one value passed to both, never two.
   priority?: ActivityNamePriority
   actorProfiles?: ReadonlyMap<string, ActorProfile>
 }
 
-// The fields a card prints off a resolved profile, dropping the description
-// (see ActivityActorProfile). Null stays null — an actor the
-// appview couldn't resolve — and so does a profile that carries neither field,
-// since there is no name in it to print either way.
+// The fields a card prints off a resolved profile, dropping the description. Null
+// stays null — an actor the appview couldn't resolve — and so does a profile that
+// carries neither field, since there is no name in it to print either way.
 function cardProfile(
   profile: ActorProfile | undefined,
 ): ActivityActorProfile | null {
@@ -380,25 +341,23 @@ function cardProfile(
   if (profile.handle !== undefined) name.handle = profile.handle
   if (profile.displayName !== undefined) name.displayName = profile.displayName
   if (profile.avatar !== undefined) name.avatar = profile.avatar
-  // A profile that resolved with neither — an avatar only, say — carries no
-  // name to print, so it is the same thing as unresolved. Returning `{}` would
-  // put a third state on ActivityActor.profile that reads as "resolved" to
-  // anything checking the field for truthiness.
+  // A profile that resolved with neither — an avatar only, say — carries no name to
+  // print, so it is the same thing as unresolved. Returning `{}` would put a third
+  // state on ActivityActor.profile that reads as "resolved" to anything checking
+  // the field for truthiness.
   return name.handle === undefined && name.displayName === undefined
     ? null
     : name
 }
 
-// The events a page of activity says the viewer's friends acted on, as the
-// uris the log recorded them under — what the For You feed adds to saved
-// events and followed venues (VEN-1017). Deduped, because several friends
-// going to one event is one feed card.
+// The events a page of activity says the viewer's friends acted on, as the uris the
+// log recorded them under — what the For You feed adds to saved events and followed
+// venues (VEN-1017). Deduped, because several friends going to one event is one
+// feed card.
 //
-// Every activity kind counts, not RSVPs alone: a friend posting about an
-// event is them bringing it to the viewer's attention, which is the same
-// reason to put it in the feed. The caller supplies the friends
-// (ScopedActivity.friendDids), which never includes the viewer — their own
-// RSVP is not friend activity.
+// Every activity kind counts, not RSVPs alone: a friend posting about an event is
+// them bringing it to the viewer's attention. The caller supplies the friends,
+// which never includes the viewer — their own RSVP is not friend activity.
 export function friendActivityUris(
   entries: ActivityEntry[],
   friendDids: Iterable<string>,
@@ -411,34 +370,27 @@ export function friendActivityUris(
   return [...uris]
 }
 
-// The actor DIDs a page of entries needs resolved, batched into getProfiles
-// round trips of 25.
+// The actor DIDs a page of entries needs resolved, batched into getProfiles round
+// trips of 25.
 //
-// Not every actor on the page: only the first CARD_NAME_SLOTS distinct actors
-// of each card, which is everything joinActivity will attach and everything a
-// phrase can print. Since VEN-1017 a card holds all its RSVPs — that is what
-// makes its count exact — so asking about all of them would let one popular
-// event spend the page's entire appview budget to show a handful of faces.
+// Not every actor on the page: only the first CARD_NAME_SLOTS distinct actors of
+// each card, which is everything joinActivity will attach and everything a phrase
+// can print. Since VEN-1017 a card holds all its RSVPs — that is what makes its
+// count exact — so asking about all of them would let one popular event spend the
+// page's entire appview budget to show a handful of faces.
 //
-// `max` is a hard ceiling behind that, and it is deliberately the product of
-// the two caps — a full page of full cards — so it cannot bind: a page that
-// ran out of budget mid-column would render its later cards nameless, where
-// before grouping every row named its actor. It exists to bound the worst
-// case explicitly, and to keep bounding it if one of those two constants is
-// ever raised without the other.
+// `max` is a hard ceiling behind that, deliberately the product of the two caps —
+// a full page of full cards — so it cannot bind: a page that ran out of budget
+// mid-column would render its later cards nameless. It exists to bound the worst
+// case explicitly, and to keep bounding it if one of those constants is raised
+// without the other. That worst case is 400 profiles in 16 getProfiles requests,
+// which is what fetchActorProfiles' pool width is sized against; typical is far
+// below it, because a typical card has one or two people.
 //
-// So the real worst case is a page of 80 cards each spending every slot: 400
-// profiles, 16 getProfiles requests — which is the number fetchActorProfiles'
-// pool width is sized against, a couple of rounds rather than sixteen
-// simultaneous sockets.
-// Typical is far below it, because a typical card has one or two people; the
-// ceiling is the shape of the bound, not the usual bill.
-//
-// A card that does fall past it keeps its exact total and renders as "7
-// people are going to:": actorList prefers the names it has and counts the
-// rest, so an unresolved actor degrades a phrase instead of breaking it.
-// Walked in card order either way, so the names a viewer reads first are the
-// ones that resolve.
+// A card that does fall past it keeps its exact total and renders as "7 people are
+// going to:": actorList prefers the names it has and counts the rest. Walked in
+// card order either way, so the names a viewer reads first are the ones that
+// resolve.
 export function activityActorDids(
   entries: ActivityEntry[],
   priority: ActivityNamePriority = {},

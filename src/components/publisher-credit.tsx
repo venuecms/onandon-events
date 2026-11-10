@@ -9,41 +9,20 @@ import { isDid } from '#/lib/url'
 import { cn } from '#/lib/utils'
 import type { EventVenueLine } from '#/lib/venues/profile'
 
-// The frame's publisher credit, in the event page's control row — who listed
-// this event, with the follow and save pills right beside it, since what
-// those act on is the publisher (VEN-1044).
+// "Event listed by FRIM via VenueCMS". A VenueCMS site with no atproto account
+// publishes through the shared venuecms.com identity, so naming only the
+// account left the site that listed the event off the page entirely. The
+// sentence renders on *either* name, since gating on the account alone would
+// drop the site for a repo the appview cannot label.
 //
-// "Event listed by FRIM via VenueCMS" (VEN-1055). A VenueCMS site with no
-// atproto account of its own publishes through the shared venuecms.com
-// identity, so this read "Event listed by VenueCMS" and the site that
-// actually listed the event was named nowhere on the page. Both names now,
-// in the app's site-via-account phrasing — and with the heading line now
-// answering "where" instead (see headingPlace), this is where the publisher
-// is named for any record that locates itself, which is nearly all of them.
-// So the sentence renders on *either* name rather than only on a resolved
-// account: gated on the account alone, a repo the appview cannot label would
-// leave "FRIM" off the page entirely.
+// Only the account is a link: /venues/$did is the *publishing repo's* page,
+// and the repo may be an aggregator carrying many venues' events, so link text
+// naming one venue would point a name at a page about something else. A DID
+// failing the isDid gate gets no link at all — the venue route 404s those.
 //
-// Only the account is a link, and that is the VEN-844 rule rather than a
-// layout choice: /venues/$did is the *publishing repo's* page, titled after
-// whatever that repo resolves to, and the repo may be an aggregator carrying
-// many venues' events. Link text naming one of those venues would point a
-// name at a page about something else — which is why eventVenueLine
-// documents its `name` as not-a-link. So the venue is credited in plain
-// text, "via" hands over, and the anchor is the account alone, whose name is
-// what the page on the other side is titled with.
-//
-// Nothing at all for a DID that fails the shared isDid charset gate: the
-// venue route 404s those, so there is no destination to disagree with. That
-// strands nobody, and neither does the account-less sentence below — the
-// event page's "All events from …" column links the same DID under the same
-// gate.
-//
-// Its own component, rather than ninety lines inside the route, because the
-// sentence is the thing worth testing and a route behind a loader, a server
-// fn and a suspending query cannot be rendered in a test. Here the spacing,
-// the link's extent and the glyph's gate are all read off real markup
-// instead of asserted about the source (see publisher-credit.test.tsx).
+// Its own component because the sentence is the thing worth testing, and a
+// route behind a loader, a server fn and a suspending query cannot be
+// rendered in a test.
 export function PublisherCredit({
   did,
   venue,

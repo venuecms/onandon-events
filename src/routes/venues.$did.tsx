@@ -18,7 +18,7 @@ import {
   whenSections,
 } from '#/lib/display'
 import { addressLines } from '#/lib/map/links'
-import { VENUE_COLUMNS, VENUE_FEED_GRID } from '#/lib/layout'
+import { FEED_EMPTY_PANEL, VENUE_COLUMNS, VENUE_FEED_GRID } from '#/lib/layout'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -247,7 +247,7 @@ function VenuePage() {
               and "no events from this venue" is the wrong thing to say while
               the next one is in flight. */}
           {events.length === 0 && !hasNextPage ? (
-            <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+            <div className={FEED_EMPTY_PANEL}>
               <p>{t('venue.noEvents')}</p>
             </div>
           ) : (

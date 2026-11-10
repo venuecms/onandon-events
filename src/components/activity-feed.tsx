@@ -7,7 +7,11 @@ import { cardFaces, cardPhrase } from '#/lib/activity/display'
 import { activitySubject } from '#/lib/activity/feed'
 import { locationLabel } from '#/lib/display'
 import { useTranslate } from '#/lib/i18n/context'
-import { ACTIVITY_CARD_SURFACE, COLUMN_TITLE } from '#/lib/layout'
+import {
+  ACTIVITY_CARD_SURFACE,
+  COLUMN_TITLE,
+  COLUMN_TITLE_GAP,
+} from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { ActivityItem } from '#/lib/activity/types'
 
@@ -43,7 +47,7 @@ export function ActivityFeed({
   return (
     <section
       aria-label={t('activity.feedLabel')}
-      className="flex flex-col gap-4"
+      className={`flex flex-col ${COLUMN_TITLE_GAP}`}
     >
       {/* No ✕ beside it (VEN-1062): dismissing the column wrote a collapsed
           state to the device, and nothing on a page without the column could

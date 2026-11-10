@@ -73,6 +73,35 @@ export const LANDING_COLUMNS = `${VENUE_COLUMNS} xl:grid-cols-[minmax(0,1fr)_300
 // step (see styles.css).
 export const COLUMN_TITLE = 'font-display text-lg font-bold'
 
+// The space under that heading, before the panel it names. One value for the same
+// reason the title is one value: the columns stand side by side, so a gap that is
+// 16px in one of them and 12px in the next puts their panels' top edges on two
+// different lines — which is how the rail sat 4px above the Activity column until
+// VEN-1099. src/lib/layout.test.ts holds every COLUMN_TITLE to it.
+export const COLUMN_TITLE_GAP = 'gap-4'
+
+// What the feed track wears in place of the title row the columns beside it always
+// have. The feed's own headings are the day sections inside it ("Today",
+// "Tomorrow"), so a feed with no cards has nothing above its panel at all, and the
+// "Nothing here yet." box rode a title's worth higher than the two beside it
+// (VEN-1099).
+//
+// 40px is that title row exactly: COLUMN_TITLE's 24px line box (`--text-lg` at
+// `--text-lg--line-height: 1`) plus COLUMN_TITLE_GAP's 16px. The arithmetic is in
+// src/lib/layout.test.ts, so moving either half moves this with it rather than
+// leaving a number nobody can source. `lg:`, the width VENUE_COLUMNS and
+// LANDING_COLUMNS both become grids at: below it the columns stack and there is
+// nothing to line up with, so the offset would be dead space over the panel.
+export const TITLELESS_COLUMN_OFFSET = 'lg:mt-10'
+
+// The dashed box a feed track paints instead of its events, under the offset above:
+// the landing page's five empty states and the venue page's "no events from this
+// venue", which sits in the same first track beside the News rail's title and rode
+// the same 40px high. Here rather than written out at each branch, because what the
+// offset is for is only legible once — and a sixth empty case copied from the fifth
+// is exactly how one of them would come to sit 40px off the others again.
+export const FEED_EMPTY_PANEL = `${TITLELESS_COLUMN_OFFSET} rounded-lg border border-dashed p-12 text-center text-muted-foreground`
+
 // The two side columns' own visibility, which is a third place each breakpoint is
 // written: LANDING_COLUMNS grows the track, a media query below gates the fetch,
 // and these hide the aside. Here rather than in the components because the For You

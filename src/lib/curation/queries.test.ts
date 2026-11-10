@@ -49,7 +49,6 @@ const payload: ForYouPayload = {
   activity: { signedIn: true, items: [], degraded: false },
   modes: [],
   topics: [],
-  artists: [],
   prefs: null,
 }
 

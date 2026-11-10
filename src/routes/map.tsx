@@ -18,7 +18,6 @@ import { MapPinCard } from '#/components/map-pin-card'
 import { MapSkeleton, TextLinesSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import {
-  facetsState,
   geoFilterPatch,
   hasActiveFilters,
   toEventFilters,
@@ -141,11 +140,12 @@ function MapPage() {
     ...mapEventsQuery(viewerDid, search),
     placeholderData: keepPreviousData,
   })
-  // What the filter bar is allowed to know during the hydration render — see
-  // the same line on /events. The map below is unaffected: it is ClientOnly,
-  // so it has no server markup to disagree with.
+  // Held off the hydration render, so the needs-location note below is absent
+  // from the SSR markup and the first client render agrees with it. It used to
+  // gate the filter bar's facet pickers as well, until VEN-1081 reduced the
+  // bar to the search box. The map itself is unaffected either way: it is
+  // ClientOnly, so it has no server markup to disagree with.
   const hydrated = useHydrated()
-  const barData = hydrated ? data : undefined
   const timeZone = useViewerTimeZone()
   // The open pin, tagged with the filter state it was opened under. Derived
   // rather than reset by an effect: a pin filtered away and then brought back
@@ -163,19 +163,11 @@ function MapPage() {
     },
     [navigate],
   )
-  const navigateClear = useCallback(
-    () => void navigate({ search: {} }),
-    [navigate],
-  )
   // Wrapped so filter use is reported once per real change (VEN-1003). Every
   // control that narrows this feed takes these, not the raw navigate above —
   // that is what keeps the reporting from depending on which control was
   // used. See useTrackedFilters.
-  const { apply, clear } = useTrackedFilters(
-    search,
-    navigateApply,
-    navigateClear,
-  )
+  const { apply } = useTrackedFilters(search, navigateApply)
 
   // Not a tracked filter change, because the viewer did not pick a filter, and
   // `replace` so Back doesn't land on the prompt again. The check runs against
@@ -252,9 +244,7 @@ function MapPage() {
 
       <EventFilters
         search={search}
-        facets={facetsState(barData?.total)}
         onApply={apply}
-        onClear={clear}
         onTypingChange={setTyping}
       />
 

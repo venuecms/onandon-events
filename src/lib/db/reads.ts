@@ -1046,56 +1046,6 @@ export async function pgLoadTagsInScope(
   return rows.map((r) => r.tag)
 }
 
-// The artists across the same scope, most credited first, for the feed's artist
-// picker. By the merged-artists rule, as the artist filter is: a sidecar's lineup
-// replaces the record's. Display spelling comes from the JSON, since artist_names
-// is lowercased. Folded here rather than in SQL because SQL lower() only folds
-// what the database locale does, and the filter's identity is JS's toLowerCase.
-export async function pgLoadArtistsInScope(
-  db: DbConn,
-  scope: { dids: string[]; uris: string[] },
-  limit: number,
-  cutoffMs: number,
-): Promise<string[]> {
-  const dids = cleanDids(scope.dids)
-  const uris = [...new Set(scope.uris)].filter((u) => !hasNul(u))
-  if (!dids.length && !uris.length) return []
-  const sql: SqlParams = { params: [] }
-  const horizon = horizonClause(sql, cutoffMs)
-  const didsParam = push(sql, dids)
-  const urisParam = push(sql, uris)
-  const { rows } = await db.query<{ name: string; events: number }>(
-    `select btrim(a.entry->>'name') as name, count(distinct e.uri)::int as events
-     from events e
-     ${EXTRAS_JOIN}
-     cross join lateral jsonb_array_elements(
-       case
-         when x.artists is not null and jsonb_array_length(x.artists) > 0
-           then x.artists
-         when jsonb_typeof(e.payload->'artists') = 'array'
-           then e.payload->'artists'
-         else '[]'::jsonb
-       end) as a(entry)
-     where ${horizon}
-       and (e.did = any(${didsParam}::text[]) or e.uri = any(${urisParam}::text[]))
-       and jsonb_typeof(a.entry->'name') = 'string'
-       and btrim(a.entry->>'name') <> ''
-     group by 1`,
-    sql.params,
-  )
-  const byName = new Map<string, { name: string; events: number }>()
-  for (const { name, events } of rows) {
-    const key = name.toLowerCase()
-    const found = byName.get(key)
-    if (found) found.events += events
-    else byName.set(key, { name, events })
-  }
-  return [...byName.values()]
-    .sort((a, b) => b.events - a.events || (a.name < b.name ? -1 : 1))
-    .slice(0, limit)
-    .map((artist) => artist.name)
-}
-
 /**
  * Which of these repos hold a venue sidecar (com.venuecms.event.extras) —
  * the gate the signed-in Follow Suggestions apply, asked about a set rather

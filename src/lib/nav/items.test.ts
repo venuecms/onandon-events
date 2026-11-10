@@ -48,8 +48,9 @@ describe('HEADER_NAV', () => {
   // that reads right in the markup and takes the viewer somewhere wrong.
   it('runs For You · Saved · Map · Search, with Search last', () => {
     // VEN-1000: "All Events" was a misnomer for a page whose whole body is a
-    // search box, five facet pickers and their results, so it is Search now —
-    // and it moves to the end of the row, after the viewer's own tabs.
+    // search box and its results, so it is Search now — and it moves to the
+    // end of the row, after the viewer's own tabs. (The box was flanked by
+    // facet pickers until VEN-1081 removed them.)
     expect(HEADER_NAV.map(({ to, label }) => ({ to, label }))).toEqual([
       { to: '/', label: 'For You' },
       { to: '/saved', label: 'Saved' },

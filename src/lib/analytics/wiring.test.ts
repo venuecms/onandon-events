@@ -41,12 +41,16 @@ describe('filter reporting', () => {
       const applied = [...source.matchAll(/onApply=\{(\w+)\}/g)].map(
         (m) => m[1],
       )
-      const cleared = [...source.matchAll(/onClear=\{(\w+)\}/g)].map(
-        (m) => m[1],
-      )
       expect(applied.length, path).toBeGreaterThan(0)
       expect([...new Set(applied)], path).toEqual(['apply'])
-      expect([...new Set(cleared)], path).toEqual(['clear'])
+      // There is no onClear on these routes since VEN-1081 took the filter
+      // bar's Clear button out: every filter comes off its own chip now, and
+      // a chip is a patch. The rule stays in force for a control that gets
+      // one back — asserted per match rather than over the whole list, which
+      // would read as "this route must pass none".
+      for (const name of source.matchAll(/onClear=\{(\w+)\}/g)) {
+        expect(name[1], path).toBe('clear')
+      }
     }
   })
 

@@ -1,8 +1,4 @@
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useSuspenseInfiniteQuery,
-} from '@tanstack/react-query'
+import { useSuspenseInfiniteQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { Suspense, useCallback, useMemo, useState } from 'react'
 import { EventFilters } from '#/components/event-filters'
@@ -16,14 +12,9 @@ import {
 } from '#/components/skeletons'
 import { whenSections } from '#/lib/display'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
-import { useHydrated } from '#/lib/use-hydrated'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
-import {
-  facetsState,
-  hasActiveFilters,
-  toEventFilters,
-} from '#/lib/events/filter'
+import { hasActiveFilters, toEventFilters } from '#/lib/events/filter'
 import { locationRestoreBeforeLoad } from '#/lib/events/location-restore'
 import { dedupeByUri } from '#/lib/events/page'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
@@ -122,10 +113,10 @@ function AllEventsPending() {
 // search box — and the router's search params live in an external store, so
 // `startTransition` cannot defer that update and keep the old tree on screen
 // (measured: the fallback paints and the input loses focus either way). The
-// filter bar is therefore outside, reading the same cache entry through a
-// second, non-suspense observer. It costs no extra fetch, and its only
-// visible concession is that the facet pickers fill into a row that is
-// already there rather than arriving with it.
+// filter bar is therefore outside. It used to read the same cache entry
+// through a second, non-suspense observer to shape its facet pickers; with
+// those gone (VEN-1081) it reads nothing at all, so being outside the
+// boundary now costs neither a fetch nor a concession.
 //
 // The summary line is inside, because "0 events aggregated from the open
 // social web" is a false statement rather than an empty one, and it is a
@@ -134,29 +125,12 @@ function AllEvents() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const [typing, setTyping] = useState(false)
-  // The facets, from the first page the boundary below is suspended on. Both
-  // observers read one entry, so whichever renders first starts the fetch and
-  // the other joins it.
-  //
-  // keepPreviousData, because this half of the page is the half that must not
-  // move: without it a filter change leaves this observer with no data for
-  // the new key, the bar drops back to its pending state for the length of
-  // the read, and the mode filter the viewer just set is unclearable from its
-  // own control until it lands. Observer-level, so the entry the boundary
-  // suspends on is untouched.
-  const { data } = useInfiniteQuery({
-    ...eventsInfiniteQuery(search),
-    placeholderData: keepPreviousData,
-  })
-  // Held to the server's answer for the hydration render: the facet pickers
-  // are Radix popovers, so the SSR pass emits placeholders for them (the
-  // payload they are shaped by is still streaming) — and the query cache is
-  // hydrated before React renders, so without this the first client render
-  // would produce five comboboxes where the markup has five placeholders and
-  // React would discard the whole tree. Nothing is lost by the wait: these
-  // controls need JS to open at all, and the pre-hydration path this page
-  // does support is the form above, which is unaffected.
-  const first = useHydrated() ? data?.pages[0] : undefined
+  // No read of the feed up here any more (VEN-1081). This component used to
+  // run a second observer on the first page purely to shape the filter bar's
+  // facet pickers — and with it a hydration gate, because the pickers are
+  // Radix popovers whose SSR markup was placeholders. The bar is now the
+  // search box, which needs nothing from the page, so the only observer left
+  // is the one the Suspense boundary below suspends on.
 
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
@@ -166,19 +140,11 @@ function AllEvents() {
     },
     [navigate],
   )
-  const navigateClear = useCallback(
-    () => void navigate({ search: {} }),
-    [navigate],
-  )
   // Wrapped so filter use is reported once per real change (VEN-1003). Every
   // control that narrows this feed takes these, not the raw navigate above —
   // that is what keeps the reporting from depending on which control was
   // used. See useTrackedFilters.
-  const { apply, clear } = useTrackedFilters(
-    search,
-    navigateApply,
-    navigateClear,
-  )
+  const { apply } = useTrackedFilters(search, navigateApply)
 
   return (
     <div className="flex flex-col gap-8">
@@ -196,9 +162,7 @@ function AllEvents() {
 
       <EventFilters
         search={search}
-        facets={facetsState(first?.total)}
         onApply={apply}
-        onClear={clear}
         onTypingChange={setTyping}
       />
 

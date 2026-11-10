@@ -26,10 +26,16 @@ import type { EventFilters } from '#/lib/events/types'
 // The returned `apply`/`clear` are stable as long as the route's own
 // callbacks are (they are `useCallback`s over `navigate`), so they can be
 // handed to memoized children.
+//
+// `onClear` is optional because the reset-everything button went with the
+// filter bar's Search button (VEN-1081): on the feed routes every filter now
+// comes off its own chip, which is a patch, so there is nothing there for a
+// clear callback to do. The location control still clears — the geo triple is
+// one filter in three params — and is the only caller that passes one.
 export function useTrackedFilters(
   search: EventFilters,
   onApply: (patch: Partial<EventFilters>) => void,
-  onClear: () => void,
+  onClear?: () => void,
 ): {
   apply: (patch: Partial<EventFilters>) => void
   clear: () => void
@@ -59,7 +65,7 @@ export function useTrackedFilters(
 
   const clear = useCallback(() => {
     request({ kind: 'clear' })
-    onClear()
+    onClear?.()
   }, [onClear, request])
 
   // Keyed on a signature of the filters rather than on `search`, so an

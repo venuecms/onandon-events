@@ -10,6 +10,7 @@ import {
   explicitRadiusKm,
   facetValueMatches,
   hasActiveFilters,
+  hasSearchFilters,
   locationCoords,
   tagParam,
   toEventFilters,
@@ -261,6 +262,34 @@ describe('hasActiveFilters', () => {
 
   it('ignores a radius with no coordinates to apply it to', () => {
     expect(hasActiveFilters(toEventFilters({ radius: 25 }))).toBe(false)
+  })
+})
+
+// VEN-1098. The feeds read their filters located (VEN-1085), so the stored
+// selection is inside the object every surface asks hasActiveFilters about — and
+// copy about the viewer's own setup must not vanish the moment they pick a city,
+// which is a step /welcome itself walks them through.
+describe('hasSearchFilters', () => {
+  const BERLIN = { lat: 52.52, lng: 13.405, radius: 25, city: 'Berlin' }
+
+  it('reads a stored location as no search at all', () => {
+    const located = toEventFilters(BERLIN)
+    expect(hasSearchFilters(located)).toBe(false)
+    // The difference from hasActiveFilters, in one place: that one is right that
+    // this feed is narrowed, and this one is right that nobody searched for it.
+    expect(hasActiveFilters(located)).toBe(true)
+  })
+
+  it('is true for what the viewer actually typed or picked', () => {
+    for (const key of ['q', 'location', 'mode', 'tag', 'artist']) {
+      expect(hasSearchFilters(toEventFilters({ ...BERLIN, [key]: 'x' }))).toBe(
+        true,
+      )
+    }
+  })
+
+  it('is false for an unfiltered feed', () => {
+    expect(hasSearchFilters(toEventFilters({}))).toBe(false)
   })
 })
 

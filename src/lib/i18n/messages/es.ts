@@ -223,6 +223,10 @@ export const es = {
     'Elige tu ciudad y un pack inicial de organizadores a los que seguir.',
   'onboarding.dismiss': 'Descartar la bienvenida',
   'onboarding.yourInterests': 'Tus intereses:',
+  'onboarding.followNothingBefore':
+    'Todavía no sigues a ninguna organización — encuentra algunas en la',
+  'onboarding.followNothingLink': 'página de búsqueda',
+  'onboarding.followNothingAfter': 'y sus eventos aparecerán aquí',
   'pack.most-active.title': 'Organizadores más activos',
   'pack.most-active.description':
     'Los publicadores de eventos más activos de la red ahora mismo.',

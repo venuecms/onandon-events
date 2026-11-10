@@ -7,9 +7,7 @@ import {
 } from '#/lib/activity/feed'
 import { resolveScopedActivity } from '#/lib/activity/scope'
 import { fetchActorProfiles } from '#/lib/venues/appview'
-import { getAuthKv } from '#/lib/auth/oauth'
 import { getSession } from '#/lib/auth/session'
-import { readDiscoveryPrefs } from '#/lib/onboarding/prefs'
 import { cache } from '#/lib/cache'
 import { detach, isObject } from '#/lib/utils'
 import { toEventFilters } from '#/lib/events/filter'
@@ -41,7 +39,6 @@ import {
   savedCandidateUris,
 } from './feed'
 import { composeSaved } from './saved'
-import type { DiscoveryPrefs } from '#/lib/onboarding/prefs'
 import type { FeedEvent } from './feed'
 import type { CardEvent } from '#/lib/events/types'
 
@@ -261,16 +258,6 @@ export type ForYouPayload = {
   // Read for themselves, because `feed.items` stops at each venue's soonest
   // events. Empty signed out or if the read failed, which only hides the cloud.
   topics: string[]
-  // Discovery picks saved to the account, for the landing page's first-run gate
-  // (VEN-1064): a signed-in viewer on a fresh device has empty localStorage. null
-  // signed out, never saved, or when the read failed — the gate treats null as "no
-  // account picks", so the failure mode is one extra trip through setup.
-  //
-  // Existence only, not contents: nothing invalidates this copy when /welcome
-  // saves, and the gate survives that staleness only because markOnboarded()'s
-  // device flag short-circuits needsWelcome first. A consumer that *renders* this
-  // copy needs the invalidation first.
-  prefs: DiscoveryPrefs | null
 }
 
 // Every read the For You pair can start before anything else resolves, started
@@ -320,14 +307,11 @@ function startForYouReads() {
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
     const { sessionPromise, savedPromise, scopedPromise } = startForYouReads()
-    // The gate's account prefs (see ForYouPayload.prefs) need only the session, so
-    // the KV read starts the moment the restore resolves and overlaps the store
-    // reads. It degrades alone: a flaky KV answers null, never a failed feed.
-    const prefsPromise: Promise<DiscoveryPrefs | null> = sessionPromise
-      .then((session) =>
-        session ? readDiscoveryPrefs(getAuthKv(), session.did) : null,
-      )
-      .catch(() => null)
+    // The viewer's account discovery picks used to be read here too, for the
+    // landing gate's signed-in half (VEN-1064). VEN-1098 took that gate away — a
+    // signed-in viewer lands on For You whatever is set up — so the page is one KV
+    // round trip lighter, and /welcome, which does render those picks, still reads
+    // them in its own payload.
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       // Scope resolution is shared with fetchActivity (VEN-869): the column shows
@@ -372,7 +356,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // about: a card that renders unverified and sprouts a tick a round trip later
       // is worse than one that never had it.
       const claimCandidates = claimCandidateDids(feedScope)
-      const [byUri, byRepo, actorProfiles, claimable, modes, topics, prefs] =
+      const [byUri, byRepo, actorProfiles, claimable, modes, topics] =
         await Promise.all([
           loadCardEventsByUris([
             ...entries.map((e) => e.uri),
@@ -404,7 +388,6 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           session
             ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
             : [],
-          prefsPromise,
         ])
       const events = dedupeByUri([...byUri, ...byRepo])
       const items = signedIn
@@ -430,7 +413,6 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       return {
         modes,
         topics,
-        prefs,
         feed: {
           signedIn,
           did: session?.did,
@@ -462,7 +444,6 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       return {
         modes: [],
         topics: [],
-        prefs: null,
         // friendsDegraded false, not true: the feed has nothing at all here, and
         // `degraded` is what the page renders for that — a narrowing note under a
         // "couldn't be loaded" panel would report the smaller of two failures.

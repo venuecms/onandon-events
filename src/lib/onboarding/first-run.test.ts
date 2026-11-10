@@ -190,88 +190,25 @@ describe('clearSavedPicks', () => {
   })
 })
 
+// VEN-1098 narrowed this to the device alone: it used to weigh a signed-in
+// viewer's follow list and the account's copy of the picks too, and send them to
+// setup when either was missing. For You is theirs either way now, so nothing
+// asks the gate about an account and there is no account half left to test.
 describe('needsWelcome', () => {
   const BERLIN = { lat: 52.52, lng: 13.405 }
   const blank: WelcomeGate = {
-    signedIn: false,
     onboarded: false,
     region: null,
     interests: [],
   }
 
-  describe('signed out', () => {
-    it('sends a visitor with nothing on the device to the setup screen', () => {
-      expect(needsWelcome(blank)).toBe(true)
-    })
-
-    it('leaves a visitor who picked a region or an interest alone', () => {
-      expect(needsWelcome({ ...blank, region: BERLIN })).toBe(false)
-      expect(needsWelcome({ ...blank, interests: ['jazz'] })).toBe(false)
-    })
-
-    it('ignores the account half, which signed out is nobody else’s', () => {
-      // A shared browser's previous viewer is signed out of, not out of
-      // existence: clearSavedPicks empties the device on the way out, and a
-      // leftover payload must not stand in for picks this visitor made.
-      expect(
-        needsWelcome({
-          ...blank,
-          followedDids: ['did:plc:venue'],
-          accountPicks: { region: BERLIN, interests: ['jazz'] },
-        }),
-      ).toBe(true)
-    })
+  it('sends a visitor with nothing on the device to the setup screen', () => {
+    expect(needsWelcome(blank)).toBe(true)
   })
 
-  describe('signed in', () => {
-    const signedIn: WelcomeGate = {
-      ...blank,
-      signedIn: true,
-      followedDids: [],
-      accountPicks: null,
-    }
-
-    it('sends a viewer with no follows and no picks to the setup screen', () => {
-      expect(needsWelcome(signedIn)).toBe(true)
-    })
-
-    it('still sends one who follows nobody, picks or not', () => {
-      // Either leg missing is enough: a region with no follows is a feed with
-      // nothing in it, and follows with no region is a feed about nowhere.
-      expect(needsWelcome({ ...signedIn, region: BERLIN })).toBe(true)
-      expect(
-        needsWelcome({ ...signedIn, followedDids: ['did:plc:venue'] }),
-      ).toBe(true)
-    })
-
-    it('leaves a viewer with both legs set up alone', () => {
-      expect(
-        needsWelcome({
-          ...signedIn,
-          region: BERLIN,
-          followedDids: ['did:plc:venue'],
-        }),
-      ).toBe(false)
-    })
-
-    it('counts the account’s copy of the picks, so a new browser passes', () => {
-      // The whole reason the account holds them: the device this viewer is on
-      // has never seen the setup screen, and their picks are not device state.
-      expect(
-        needsWelcome({
-          ...signedIn,
-          followedDids: ['did:plc:venue'],
-          accountPicks: { region: BERLIN, interests: [] },
-        }),
-      ).toBe(false)
-      expect(
-        needsWelcome({
-          ...signedIn,
-          followedDids: ['did:plc:venue'],
-          accountPicks: { region: null, interests: ['jazz'] },
-        }),
-      ).toBe(false)
-    })
+  it('leaves a visitor who picked a region or an interest alone', () => {
+    expect(needsWelcome({ ...blank, region: BERLIN })).toBe(false)
+    expect(needsWelcome({ ...blank, interests: ['jazz'] })).toBe(false)
   })
 
   it('takes the onboarded flag as the final answer', () => {
@@ -279,33 +216,27 @@ describe('needsWelcome', () => {
     // without this a viewer who declined would meet the gate on every visit —
     // and Back off /welcome would land them on it again.
     expect(needsWelcome({ ...blank, onboarded: true })).toBe(false)
-    expect(
-      needsWelcome({
-        ...blank,
-        signedIn: true,
-        onboarded: true,
-        followedDids: [],
-        accountPicks: null,
-      }),
-    ).toBe(false)
   })
 })
 
-// VEN-1087: the gate above answers "does this viewer still need setting up".
-// This one answers the question the landing page actually has, which has a
-// third outcome — a signed-out viewer who has been through onboarding is done
-// with /welcome *and* has no feed to show, so neither of the old two answers
-// was right for them.
+// VEN-1087: the gate above answers "does this device still need setting up".
+// This one answers the question the signed-out landing page actually has, which
+// has a third outcome — a visitor who has been through onboarding is done with
+// /welcome *and* has no feed to show, so neither of the old two answers was
+// right for them.
+//
+// Only that page asks. A signed-in viewer is never bounced off `/` (VEN-1098):
+// For You is theirs, follows or none, and route-landing.test.ts holds the claim
+// that the signed-in half of the route asks nothing here.
 describe('landingRedirect', () => {
   const BERLIN = { lat: 52.52, lng: 13.405 }
   const blank: WelcomeGate = {
-    signedIn: false,
     onboarded: false,
     region: null,
     interests: [],
   }
 
-  it('sends a signed-out viewer who has onboarded to the listing', () => {
+  it('sends a visitor who has onboarded to the listing', () => {
     // The page they would otherwise land on is the hero and its three public
     // columns: no feed of their own, because a feed needs an account to
     // compose one from, and no offer of setup either, because they have
@@ -318,13 +249,13 @@ describe('landingRedirect', () => {
     )
   })
 
-  it('still sends a signed-out viewer with an empty device to setup first', () => {
+  it('still sends a visitor with an empty device to setup first', () => {
     // Order matters: /welcome is the answer for a viewer who has not been
     // through it, whatever this rule would say next.
     expect(landingRedirect(blank)).toBe('/welcome')
   })
 
-  it('leaves a signed-out viewer who has picks but never onboarded on the page', () => {
+  it('leaves a visitor who has picks but never onboarded on the page', () => {
     // One way to be this viewer: /welcome writes each pick as it is made, so
     // leaving that screen through a pack's venue link — rather than through
     // "Show me events", which sets the flag — is a device with picks on it
@@ -337,31 +268,6 @@ describe('landingRedirect', () => {
     // setup screen.)
     expect(landingRedirect({ ...blank, region: BERLIN })).toBeNull()
     expect(landingRedirect({ ...blank, interests: ['jazz'] })).toBeNull()
-  })
-
-  it('never redirects a signed-in viewer off their own feed', () => {
-    // For You is theirs, set up or not — and an onboarded one is exactly who
-    // it was composed for.
-    const signedIn: WelcomeGate = {
-      ...blank,
-      signedIn: true,
-      onboarded: true,
-      followedDids: ['did:plc:venue'],
-      accountPicks: { region: BERLIN, interests: [] },
-    }
-    expect(landingRedirect(signedIn)).toBeNull()
-    expect(landingRedirect({ ...signedIn, followedDids: [] })).toBeNull()
-  })
-
-  it('still sends a signed-in viewer with nothing set up to the setup screen', () => {
-    expect(
-      landingRedirect({
-        ...blank,
-        signedIn: true,
-        followedDids: [],
-        accountPicks: null,
-      }),
-    ).toBe('/welcome')
   })
 })
 

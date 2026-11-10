@@ -229,37 +229,79 @@ describe('the landing page', () => {
   })
 
   // VEN-1064: the nudge was the whole of the first run. A visitor with nothing
-  // set up now gets the setup screen itself, and both halves of the page have to
-  // ask, because each learns the answer somewhere else — signed out it is
-  // localStorage, signed in the payload's follow list and the account's picks.
+  // set up now gets the setup screen itself.
   //
   // VEN-1087 gave it a second destination, for the viewer signed out and already
-  // through onboarding. Which answer each half can reach is what is held here;
-  // the destinations are landingRedirect's, and first-run.test.ts owns them.
+  // through onboarding; VEN-1098 took the signed-in half away. Which half asks is
+  // what is held here; the destinations are landingRedirect's, and
+  // first-run.test.ts owns them.
   describe('the landing gate', () => {
-    it('is asked on both halves of the page', () => {
+    // VEN-1098. The signed-in half used to ask with the follow list and the
+    // account's picks, and a viewer missing either was sent to /welcome — so
+    // someone who had just signed in and followed nobody never landed on For You
+    // at all. Enforced by *not asking* rather than by a rule that answers "stay":
+    // an unreachable branch is not a guarantee, and this is the only file that can
+    // see the difference.
+    it('is asked on the signed-out half only', () => {
       const source = read('routes', 'index.tsx')
       expect(component(source, 'SignedOutLanding')).toContain(
-        'useLandingRedirect({ signedIn: false })',
+        'useLandingRedirect()',
       )
-      const columns = component(source, 'SignedInColumns')
-      expect(columns).toContain('useLandingRedirect({')
-      // Off the unfiltered payload — the viewer's own setup is a property of
-      // their feed, not of the search they ran over it.
-      expect(columns).toContain('followedDids: data.feed.followedDids')
-      expect(columns).toContain('prefs: data.prefs')
+      expect(component(source, 'SignedInColumns')).not.toContain(
+        'useLandingRedirect',
+      )
+      // One call in the file, so a third caller cannot creep in unseen. The
+      // import carries no `(` and is not counted.
+      expect(source.match(/useLandingRedirect\(/g)).toHaveLength(1)
     })
 
-    it('is switched off wherever the answer would be a guess', () => {
-      // A degraded payload carries no follow list, so "follows nobody" would be
-      // the read's failure and not the viewer's state; a payload that came back
-      // signed-out is somebody else's; and filters in force already say what the
-      // viewer came for.
-      expect(
-        component(read('routes', 'index.tsx'), 'SignedInColumns'),
-      ).toContain(
-        'enabled: !signedOut && !data.feed.degraded && !hasActiveFilters(search)',
+    it('says what the empty feed is missing instead of bouncing them', () => {
+      // What replaced the bounce: the note, and the four clauses that decide
+      // whether it is true. The first three are the old gate's `enabled`, for the
+      // same reasons — a signed-out payload is somebody else's, and a degraded one
+      // carries no follow list so "nobody" would be the read's failure — and all
+      // three come off `data.feed`, the unfiltered payload, because the viewer's
+      // own setup is a property of their feed and not of the search they ran over
+      // it. Whose payload it is included: the filtered entry is its own read, so
+      // taking that clause off the shown feed would let the two disagree.
+      const columns = component(read('routes', 'index.tsx'), 'SignedInColumns')
+      expect(columns).toMatch(
+        /const needsFollows =\s+data\.feed\.signedIn &&\s+!data\.feed\.degraded &&\s+data\.feed\.followedDids\.length === 0 &&\s+!hasSearchFilters\(search\)/,
       )
+      // And the panel takes it with the unfiltered count beside it: an empty
+      // *located* feed has a second cause, and a viewer whose saved or friends'
+      // events fall outside their stored city is owed the filtered panel's way
+      // through to all events rather than a sentence about their follow list.
+      expect(columns).toContain(
+        'needsFollows={needsFollows && data.feed.items.length === 0}',
+      )
+      expect(read('components', 'onboarding.tsx')).toContain(
+        'export function FollowNothingNote',
+      )
+    })
+
+    it('does not read a stored location as a search the note defers to', () => {
+      // The fourth clause, and the trap in it: this subtree's `search` is the
+      // *located* filters, so on hasActiveFilters — which everything else here
+      // rightly asks — the note would never render for anyone who has picked a
+      // city, a step /welcome walks them through. filter.test.ts owns the
+      // distinction between the two; this is the call site that has to make it.
+      const columns = component(read('routes', 'index.tsx'), 'SignedInColumns')
+      expect(columns).toContain('!hasSearchFilters(search)')
+      expect(columns).not.toMatch(/needsFollows =[\s\S]*?!hasActiveFilters/)
+    })
+
+    it('puts the follow panel ahead of the filtered one', () => {
+      // Same trap one level down: a located viewer's empty feed hits
+      // `items.length === 0 && filtered` first, and "no events match these
+      // filters" names a cause they cannot act on. needsFollows is already false
+      // while they are searching, so the branch below still owns that case.
+      const feed = component(read('routes', 'index.tsx'), 'YourFeed')
+      const follow = feed.indexOf('items.length === 0 && needsFollows')
+      const filtered = feed.indexOf('items.length === 0 && filtered')
+      expect(follow).toBeGreaterThan(-1)
+      expect(filtered).toBeGreaterThan(-1)
+      expect(follow).toBeLessThan(filtered)
     })
 
     it('leaves the nudge in place for viewers the gate lets through', () => {

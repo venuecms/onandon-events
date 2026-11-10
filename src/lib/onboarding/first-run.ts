@@ -171,19 +171,19 @@ export type SavedPicks = {
   interests: readonly string[]
 }
 
-// What the welcome gate is asked about. The device half is always known (the
-// three localStorage reads above); the account half is the viewer's own
-// payload, and is ignored signed out, where there is no account to read.
+// What the welcome gate is asked about, all of it read from this device: the
+// picks above, and whether the setup offer has been answered.
+//
+// Nothing about an account is in here any more (VEN-1098). The gate used to
+// weigh a signed-in viewer's follow list and the account's copy of the picks
+// too, and send them to /welcome when either was missing; For You is theirs
+// either way now, so only the signed-out landing page asks.
 export type WelcomeGate = SavedPicks & {
-  signedIn: boolean
   // This device has been through onboarding, or dismissed it.
   onboarded: boolean
-  // The repos the viewer follows, and the account's copy of the picks.
-  followedDids?: readonly string[]
-  accountPicks?: SavedPicks | null
 }
 
-// Whether the landing page owes this viewer the setup screen rather than a
+// Whether the landing page owes this visitor the setup screen rather than a
 // feed (VEN-1064). The nudge on `/` was the only route into onboarding, and a
 // visitor with nothing set up got a feed of whatever the index happened to
 // hold, with the offer to fix that as a dismissible card above it.
@@ -195,34 +195,26 @@ export type WelcomeGate = SavedPicks & {
 // with the Back button landing them on the gate again. It is device state, so
 // the cost is one dismissal per browser.
 //
-// Signed out, the picks on the device are the whole question: there is nothing
-// else that could make the feed theirs.
-//
-// Signed in, both of the things For You is composed from count, and either one
-// missing is enough — a viewer following nobody has an empty feed whatever
-// region they picked, and a viewer with no region gets one that is not about
-// anywhere. The account's copy of the picks answers alongside the device's, so
-// a viewer who set up on another browser is not sent back through it here.
+// Past that flag, the picks on the device are the whole question: signed out
+// there is nothing else that could make the feed theirs.
 export function needsWelcome(gate: WelcomeGate): boolean {
   if (gate.onboarded) return false
-  const onDevice = hasPicks(gate)
-  if (!gate.signedIn) return !onDevice
-  const picked = onDevice || hasPicks(gate.accountPicks)
-  return !picked || (gate.followedDids?.length ?? 0) === 0
+  return gate.region === null && gate.interests.length === 0
 }
 
-function hasPicks(picks: SavedPicks | null | undefined): boolean {
-  if (!picks) return false
-  return picks.region !== null || picks.interests.length > 0
-}
-
-// Where the landing page belongs for this viewer, or null to stay on it.
+// Where the signed-out landing page belongs for this device, or null to stay on
+// it.
 //
-// A signed-out viewer who has been through onboarding is the awkward case: For
-// You is composed from an account's follows and saves, so there is nothing to
-// compose it from, and the listing is the page that can still be about them —
-// every event around the location they picked, which the location store
-// carries rather than the URL.
+// Only the signed-out half of `/` asks (VEN-1098). A signed-in viewer lands on
+// For You and stays there, follows or none — the page says what an empty feed
+// means in place, which is a sentence they can act on without losing the feed
+// they came for.
+//
+// A visitor who has been through onboarding is the awkward case: For You is
+// composed from an account's follows and saves, so there is nothing to compose
+// it from, and the listing is the page that can still be about them — every
+// event around the location they picked, which the location store carries
+// rather than the URL.
 //
 // The two rules are ordered, not combined: setup if it is still owed, the
 // listing if it is settled with no feed behind it. A viewer with picks who
@@ -232,13 +224,13 @@ function hasPicks(picks: SavedPicks | null | undefined): boolean {
 // means "this device has answered the offer", and finishing the screen with a
 // blank form is allowed, so picks would strand the viewer this rule exists
 // for. Dismissing the nudge therefore counts, and takes effect on their next
-// arrival — the gate is an effect over the payload, not a localStorage
+// arrival — the gate is an effect over the device, not a localStorage
 // subscription, so the write does not move the page out from under them.
 export type LandingRedirect = '/welcome' | '/events'
 
 export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
   if (needsWelcome(gate)) return '/welcome'
-  if (!gate.signedIn && gate.onboarded) return '/events'
+  if (gate.onboarded) return '/events'
   return null
 }
 

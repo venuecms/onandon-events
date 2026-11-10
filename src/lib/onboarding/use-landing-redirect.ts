@@ -1,14 +1,21 @@
 // The wiring for landingRedirect's answer. Not a loader redirect, where a gate
-// like this belongs, because half of what it reads is localStorage and the
-// server has none — so it runs after mount and the viewer arrives on the
-// landing page for a moment. Holding the document instead would put a blank
-// page in front of every visitor to smooth the arrival of the bounced ones.
+// like this belongs, because what it reads is localStorage and the server has
+// none — so it runs after mount and the visitor arrives on the landing page for
+// a moment. Holding the document instead would put a blank page in front of
+// every visitor to smooth the arrival of the bounced ones.
 //
 // That costs reads as well as paint: signed out the loader fetches nothing, so
 // all three columns under the hero start their own reads in this effect's
 // commit and a bounced visit abandons every one. Holding just those columns
 // back would save them, but SSR already paints each one's pending state, so
 // the parent would have to reproduce all three to keep hydration identical.
+//
+// Only the signed-out half of `/` calls this (VEN-1098). The signed-in half
+// used to ask too, with the viewer's follow list and the account's picks, and
+// was bounced to /welcome when either was missing — so a logged-in viewer who
+// followed nobody never saw the page the app is supposed to open on. For You is
+// theirs now whatever is set up, and FollowNothingNote is the sentence that
+// replaced the bounce.
 //
 // `replace`, so Back goes where the viewer came from rather than onto the page
 // that bounced them. `/` is in both nav rows and is the wordmark, so a bounced
@@ -27,44 +34,23 @@ import {
   readInterests,
   readRegion,
 } from './first-run'
-import type { SavedPicks } from './first-run'
 
-export function useLandingRedirect({
-  signedIn,
-  followedDids,
-  prefs,
-  enabled = true,
-}: {
-  signedIn: boolean
-  // The account half, from the viewer's own payload. Signed out there is none
-  // to read, and landingRedirect ignores both.
-  followedDids?: readonly string[]
-  prefs?: SavedPicks | null
-  // False where the caller knows the gate cannot be answered honestly — a
-  // degraded payload (no follow list, so "follows nobody" would be a guess),
-  // or a session that came back as nobody — and where it should not be asked
-  // at all, which is a URL carrying filters: those *are* search parameters,
-  // and a shared link must land on what it points at.
-  enabled?: boolean
-}): void {
+export function useLandingRedirect(): void {
   const navigate = useNavigate()
-  // One decision per mount. The effect re-runs whenever the payload behind it
-  // changes, and a navigation in flight leaves this component mounted for a
-  // beat longer — without the latch, a second render would queue a second
-  // navigation to the same place.
+  // One decision per mount. A navigation in flight leaves this component
+  // mounted for a beat longer, and the effect re-runs whenever React re-runs
+  // it — without the latch, a second pass would queue a second navigation to
+  // the same place.
   const sent = useRef(false)
   useEffect(() => {
-    if (!enabled || sent.current) return
+    if (sent.current) return
     const to = landingRedirect({
-      signedIn,
       onboarded: isOnboarded(),
       region: readRegion(),
       interests: readInterests(),
-      followedDids,
-      accountPicks: prefs,
     })
     if (to === null) return
     sent.current = true
     void navigate({ to, replace: true })
-  }, [enabled, signedIn, followedDids, prefs, navigate])
+  }, [navigate])
 }

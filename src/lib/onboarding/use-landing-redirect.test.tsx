@@ -3,7 +3,7 @@
 // landingRedirect is covered as a pure function in first-run.test.ts; what
 // this suite is for is the wiring around it, which is where the gate can go
 // wrong in ways types cannot see: a decision taken before the device can be
-// read, one taken twice, or one taken for a payload that said not to.
+// read, or one taken twice.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -25,9 +25,18 @@ import type { Root } from 'react-dom/client'
 // this hook. `Link` comes with it for the one case that renders the real
 // welcome nudge — an anchor rather than null, because the Button it sits in
 // clones its child through a Slot.
+//
+// A fresh wrapper per call rather than the mock itself, so the hook's one
+// dependency changes on every render and the effect really re-runs. Without
+// that, the latch below has nothing to be tested against: a stable `navigate`
+// makes React skip the effect, and "decides once" would pass on a hook that
+// had no latch at all.
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => navigate,
+  useNavigate:
+    () =>
+    (...args: unknown[]) =>
+      navigate(...args),
   Link: ({ children }: { children?: ReactNode }) => <a href="#">{children}</a>,
 }))
 
@@ -83,10 +92,8 @@ function render(element: ReactElement): void {
   act(() => root?.render(element))
 }
 
-type Props = Parameters<typeof useLandingRedirect>[0]
-
-function Gate(props: Props) {
-  useLandingRedirect(props)
+function Gate() {
+  useLandingRedirect()
   return null
 }
 
@@ -101,15 +108,15 @@ function sentTo(path: string): boolean {
 }
 
 describe('useLandingRedirect', () => {
-  it('sends a signed-out visitor with an empty device to the setup screen', () => {
-    render(<Gate signedIn={false} />)
+  it('sends a visitor with an empty device to the setup screen', () => {
+    render(<Gate />)
     expect(sentTo('/welcome')).toBe(true)
     expect(navigate).toHaveBeenCalledTimes(1)
   })
 
   it('leaves a device that already holds a region alone', () => {
     saveRegion(BERLIN)
-    render(<Gate signedIn={false} />)
+    render(<Gate />)
     expect(navigate).not.toHaveBeenCalled()
   })
 
@@ -117,9 +124,9 @@ describe('useLandingRedirect', () => {
   // left a signed-out viewer who had finished onboarding on a page that
   // cannot be about them — a feed needs an account to compose one from, and
   // the setup offer above it is one they have already answered.
-  it('sends a signed-out device that has been through onboarding to the listing', () => {
+  it('sends a device that has been through onboarding to the listing', () => {
     markOnboarded()
-    render(<Gate signedIn={false} />)
+    render(<Gate />)
     expect(sentTo('/events')).toBe(true)
     expect(navigate).toHaveBeenCalledTimes(1)
   })
@@ -142,14 +149,8 @@ describe('useLandingRedirect', () => {
     ).not.toBeNull()
     act(() => void (dismiss as HTMLButtonElement).click())
 
-    render(<Gate signedIn={false} />)
+    render(<Gate />)
     expect(sentTo('/events')).toBe(true)
-  })
-
-  it('leaves an onboarded viewer who is signed in on their feed', () => {
-    markOnboarded()
-    render(<Gate signedIn={true} followedDids={['did:plc:venue']} />)
-    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('takes no decision during render, where the server shares the pass', () => {
@@ -158,48 +159,17 @@ describe('useLandingRedirect', () => {
     // the two passes, and on the server it would answer "needed" for every
     // visitor. react-dom/server runs the render and not the effects, so a
     // clean pass here is the whole claim.
-    expect(renderToStaticMarkup(<Gate signedIn={false} />)).toBe('')
+    expect(renderToStaticMarkup(<Gate />)).toBe('')
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it('decides once, however often the payload behind it re-renders', () => {
-    render(<Gate signedIn={true} followedDids={[]} prefs={null} />)
-    act(() =>
-      root?.render(
-        <Gate
-          signedIn={true}
-          followedDids={[]}
-          prefs={{ region: null, interests: [] }}
-        />,
-      ),
-    )
-    act(() =>
-      root?.render(<Gate signedIn={true} followedDids={[]} prefs={null} />),
-    )
+  it('decides once, however often the effect behind it re-runs', () => {
+    // A navigation in flight leaves this component mounted for a beat longer,
+    // and StrictMode runs the effect twice — so without the latch a second
+    // pass queues a second navigation to the same place.
+    render(<Gate />)
+    act(() => root?.render(<Gate />))
+    act(() => root?.render(<Gate />))
     expect(navigate).toHaveBeenCalledTimes(1)
-  })
-
-  it('asks nothing while disabled, and asks once it is enabled', () => {
-    render(
-      <Gate signedIn={true} followedDids={[]} prefs={null} enabled={false} />,
-    )
-    expect(navigate).not.toHaveBeenCalled()
-    act(() =>
-      root?.render(
-        <Gate signedIn={true} followedDids={[]} prefs={null} enabled={true} />,
-      ),
-    )
-    expect(sentTo('/welcome')).toBe(true)
-  })
-
-  it('counts the account’s picks and follows, not just the device’s', () => {
-    render(
-      <Gate
-        signedIn={true}
-        followedDids={['did:plc:venue']}
-        prefs={{ region: BERLIN, interests: [] }}
-      />,
-    )
-    expect(navigate).not.toHaveBeenCalled()
   })
 })

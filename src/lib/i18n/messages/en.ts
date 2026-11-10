@@ -233,6 +233,13 @@ export const en = {
     'Pick your city and a starter pack of organizers to follow.',
   'onboarding.dismiss': 'Dismiss welcome',
   'onboarding.yourInterests': 'Your interests:',
+  // FollowNothingNote, split at the <Link> in the sentence's middle the same way
+  // the feed's other linked sentences are. The sentence-final period stays in the
+  // JSX — the same mark in all five languages.
+  'onboarding.followNothingBefore':
+    'You’re not following any organizations yet — find some on the',
+  'onboarding.followNothingLink': 'search page',
+  'onboarding.followNothingAfter': 'and their events show up here',
   // Starter packs reach the client through a Redis-cached server fn, so they
   // must not be translated there: one locale's render would be served to every
   // other. The pack's stable `slug` is the key and the card translates it.

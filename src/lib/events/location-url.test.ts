@@ -144,6 +144,19 @@ describe('the location never reaches a URL (VEN-1085)', () => {
     expect(offenders).toEqual([])
   })
 
+  it('hands a Link the URL half of the located filters, not all of them', () => {
+    // The hole in the scan above: it reads the *keys* inside a `search={…}`, so a
+    // pre-built object carrying the location passes it. For You's "try the same
+    // search across all events" was exactly that — the component's `search` is the
+    // located filters, and router-core merges a Link's search into the location it
+    // builds rather than running the destination's validateSearch over it, so the
+    // href came out with `lat`/`lng`/`city` on it. The location needs no carrying:
+    // /events reads the same store.
+    expect(withoutComments(read('routes', 'index.tsx'))).toMatch(
+      /<Link\s+to="\/events"\s+search=\{urlFilterPatch\(search\)\}/,
+    )
+  })
+
   it('keeps the geo params out of the filter bar’s hidden inputs', () => {
     // A pre-hydration submit is a native GET that rebuilds the query string
     // from this form's named controls. The bar is handed the *located*

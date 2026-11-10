@@ -220,6 +220,10 @@ export const de = {
     'Wähle deine Stadt und ein Starter-Paket von Veranstaltern, denen du folgen möchtest.',
   'onboarding.dismiss': 'Begrüßung ausblenden',
   'onboarding.yourInterests': 'Deine Interessen:',
+  'onboarding.followNothingBefore':
+    'Du folgst noch keinen Organisationen — finde welche auf der',
+  'onboarding.followNothingLink': 'Suchseite',
+  'onboarding.followNothingAfter': 'und ihre Veranstaltungen erscheinen hier',
   'pack.most-active.title': 'Aktivste Veranstalter',
   'pack.most-active.description':
     'Die aktivsten Veranstaltungs-Publisher im Netzwerk aktuell.',

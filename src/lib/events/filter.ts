@@ -97,6 +97,21 @@ export function hasActiveFilters(f: EventFilters): boolean {
   )
 }
 
+// Whether these filters record something the viewer went looking *for*, as opposed
+// to only the place they told the app they are in (VEN-1098).
+//
+// Every feed reads its filters located, so since VEN-1085 hasActiveFilters above
+// answers yes for every viewer with a stored selection — which is the right answer
+// to "is this feed narrowed" and the wrong one to "is this viewer searching". Copy
+// about setup keys on this one: /welcome's region step writes that store, so a page
+// that hid such copy from a located viewer would hide it from almost everyone who
+// has been through onboarding.
+//
+// Through urlFilterPatch, so the two cannot drift on which keys are the location's.
+export function hasSearchFilters(f: EventFilters): boolean {
+  return hasActiveFilters(urlFilterPatch(f))
+}
+
 // Whether a URL asks for a filtered feed. `/` was All Events until For You took the
 // landing slot (VEN-975), and links to `/?tag=drone` outlive the move. For You
 // answers them for a signed-in viewer, but a signed-out one sees the hero there, so

@@ -8,18 +8,13 @@ import type { LeanEvent } from '#/lib/events/types'
 // static curation of themes, live curation of membership (VEN-850).
 export type StarterPackDef = {
   slug: string
-  // The pack's editorial copy as catalog keys, not words (VEN-1096).
+  // Catalog keys, not words: resolved packs reach the client through
+  // fetchOnboarding, which is Redis-cached, so a translated title would be
+  // written into a shared cache under one viewer's language. A key is
+  // language-free — the payload caches once and the card translates it.
   //
-  // They had to stop being strings. Resolved packs reach the client through
-  // fetchOnboarding, which is Redis-cached (lib/onboarding/functions.ts) — so
-  // a translated title baked into that payload would be written into a shared
-  // cache under one viewer's language and then served to every other. A key
-  // is language-free: the payload caches once and the card translates it.
-  //
-  // Fields rather than something derived from the slug, which keeps the pair
-  // total without a lookup table and keeps them greppable — searching for
-  // 'pack.music.title' finds the catalog entry and this definition together.
-  // Same shape as SignupProvider.blurbKey and the nav rows' labelKey.
+  // Fields rather than derived from the slug, so a key greps to both the
+  // catalog entry and this definition.
   titleKey: PlainMessageKey
   descriptionKey: PlainMessageKey
   // A venue qualifies through events carrying ANY of these tags

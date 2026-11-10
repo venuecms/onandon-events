@@ -1,28 +1,18 @@
-// The English catalog, and the source of truth for the whole i18n layer
-// (VEN-1096): `MessageKey` is `keyof typeof en`, and every other catalog is
-// typed as "exactly these keys, with a plural object wherever this one has a
-// plural object". So a key added here is a type error in sv/de/es/sk until it
-// is translated, a key removed here is an error in each of them until it is
-// dropped, and a string that quietly becomes count-varying cannot leave four
-// languages behind on the singular.
+// The English catalog, and the source of truth for the i18n layer:
+// `MessageKey` is `keyof typeof en`, and every other catalog is typed as
+// "exactly these keys, with a plural object wherever this one has one".
 //
-// Flat dotted keys rather than nested objects: the placeholder types read the
-// message literal out of `(typeof en)[K]`, which one level of indexing gives
-// for free, and a dotted key greps as one token — `grep "'home.heroTitle'"`
-// finds the catalog entry and its call site together.
+// Flat dotted keys rather than nested objects, so the placeholder types can
+// read the message literal out of `(typeof en)[K]` and a key greps as one
+// token alongside its call site.
 //
-// Copy is carried over verbatim from the components it came out of, typographic
-// punctuation included (’ not ', — not --). The migration's job was to move
-// these strings, not to re-edit them.
-//
-// `as const` is what preserves the string literals the placeholder types are
-// derived from; `satisfies` without it would widen every value to `string` and
-// silently turn `translate`'s params into `Record<never, …>`.
+// `as const` preserves the string literals the placeholder types derive from;
+// `satisfies` alone would widen every value to `string` and turn `translate`'s
+// params into `Record<never, …>`.
 export const en = {
   // ---------------------------------------------------------------- common
   // Copy that appears on more than one surface. A string used once lives with
-  // its surface instead, so the shared set stays small enough that reusing an
-  // entry is a real decision rather than a coincidence of wording.
+  // its surface instead, so reusing an entry stays a real decision.
   'common.tryAgain': 'Try again',
   'common.retry': 'Retry',
   'common.refreshToTryAgain': 'Refresh to try again.',
@@ -243,11 +233,9 @@ export const en = {
     'Pick your city and a starter pack of organizers to follow.',
   'onboarding.dismiss': 'Dismiss welcome',
   'onboarding.yourInterests': 'Your interests:',
-  // Starter packs are editorial copy that reaches the client through a
-  // Redis-cached server fn (lib/onboarding/functions.ts), so it must not be
-  // translated on the server: one locale's render would be cached and served
-  // to every other. The pack's stable `slug` is the key instead, and the card
-  // translates it here — which also keeps the cache locale-free.
+  // Starter packs reach the client through a Redis-cached server fn, so they
+  // must not be translated there: one locale's render would be served to every
+  // other. The pack's stable `slug` is the key and the card translates it.
   'pack.most-active.title': 'Most active organizers',
   'pack.most-active.description':
     'The busiest event publishers on the network right now.',
@@ -296,9 +284,7 @@ export const en = {
   'when.dateTbc': 'Date TBC',
 
   // ----------------------------------------------------------- time ago
-  // The News rail's recency line. One count-varying entry per unit rather than
-  // a shared "{count} {unit} ago": the unit noun inflects with the number in
-  // Slovak, so a separately translated unit cannot be glued onto a number.
+  // The News rail's recency line, one entry per unit — see lib/display.ts.
   'timeAgo.justNow': 'just now',
   'timeAgo.min': { one: '{count} min ago', other: '{count} mins ago' },
   'timeAgo.hour': { one: '{count} hour ago', other: '{count} hours ago' },
@@ -344,12 +330,12 @@ export const en = {
   'curation.save': 'Save',
   'curation.saved': 'Saved',
 
-  // --------------------------------------------------- map (additions)
+  // ------------------------------------------------- map (pin and scope)
   'map.eventsAtLocation': 'Events at this location',
   'map.thisLocationTitle': 'This location',
-  // Lowercase: this one is interpolated mid-sentence into map.pinAtLocation,
-  // where the other is a heading. Several languages also need a different
-  // case form in that position, which is the other reason they are two keys.
+  // Lowercase: interpolated mid-sentence into map.pinAtLocation, where the
+  // other is a heading. Several languages also need a different case form
+  // there, which is the other reason these are two keys.
   'map.thisLocation': 'this location',
   'map.pinAtLocation': {
     one: '{count} event at {where}',
@@ -364,8 +350,8 @@ export const en = {
     one: '{label} matches these filters.',
     other: '{label} match these filters.',
   },
-  // The eight coverage sentences, one key per case. Written out in full rather
-  // than assembled from a noun and a count — see the note in lib/map/coverage.ts.
+  // The eight coverage sentences, one key per case rather than assembled from
+  // a noun and a count — see lib/map/coverage.ts.
   'map.coverage.noneMatch': 'No events match these filters.',
   'common.indexEmpty': 'No events in the index yet — check back soon.',
   'map.coverage.noCoordsFiltered': {
@@ -384,12 +370,8 @@ export const en = {
     one: 'The one event is on the map.',
     other: 'All {count} events are on the map.',
   },
-  // `count` is the *plotted* number here, not the matched total, because the
-  // verb agrees with it: "1 of 5 matching events has", "9 of 40 … have". The
-  // first version selected on the total, so German and Spanish printed a
-  // plural verb for a single plotted event and Slovak a singular one for
-  // several — and the `one` form was unreachable, since the total is always
-  // 2 or more by the time this branch runs.
+  // `count` is the *plotted* number, not the matched total, because the verb
+  // agrees with it: "1 of 5 matching events has", "9 of 40 … have".
   'map.coverage.someFiltered': {
     one: '{count} of {total} matching events has map coordinates.',
     other: '{count} of {total} matching events have map coordinates.',
@@ -399,7 +381,7 @@ export const en = {
     other: '{count} of {total} events have map coordinates.',
   },
 
-  // --------------------------------------------- activity (additions)
+  // ------------------------------------------------- activity (counts)
   'activity.emptySignedIn':
     'When people you follow — or anyone at your followed venues’ events — are going or interested, it shows up here.',
   'activity.emptySignedOut':
@@ -411,13 +393,12 @@ export const en = {
     other: 'Activity loaded, {count} items.',
   },
 
-  // ---------------------------------------------- filters (additions)
+  // ------------------------------------------- filters (radius, cities)
   'filters.radiusOption': 'Within {radius} km',
   'filters.citiesSearching': 'Searching…',
   'filters.citiesNoMatches': 'No matches.',
 
-  // ----------------------------------------------------- second pass keys
-  // Copy that had no key at all before the body surfaces were wired up.
+  // ------------------------------------------------------- page bodies
   'calendar.or': 'or',
   'login.continue': 'Continue',
 
@@ -434,16 +415,9 @@ export const en = {
     'Events you saved and venues you follow. Friend activity couldn’t be loaded right now.',
   'home.friendsHint':
     ' — events your Bluesky friends are going to show up here too',
-  // One sentence with a link in the middle, split at the link. Two entries
-  // rather than one with a placeholder, because a placeholder can only carry a
-  // string and the middle of this sentence is a React <Link>. A translator can
-  // still move the clause order within each half, which is what matters.
-  //
-  // The sentence-final period is not a third entry: it stays in the JSX, the
-  // same way cardPhrase keeps its ", " join out of the catalog. It is the same
-  // mark in all five languages, and a catalog holding '.' five times would be
-  // five rows nobody can translate — which the "is actually translated" check
-  // in parity.test.ts would then have to be taught to ignore.
+  // One sentence split at a link in its middle: a placeholder can only carry a
+  // string, and that middle is a React <Link>. The sentence-final period stays
+  // in the JSX — the same mark in all five languages.
   'home.trySearchBefore': 'Try the same search across',
   'home.buildFeedBefore': 'Save an event or follow a venue from any',
   'home.buildFeedAfter': 'to build your feed',
@@ -471,10 +445,9 @@ export const en = {
   'signup.eurosky': 'Accounts hosted in Europe by Eurosky.',
   'signup.bluesky': 'The Bluesky app’s own account host.',
 
-  // The follow button's own words, kept apart from home.scopeFollowing and
-  // welcome.following even though English spells all three "Following": this
-  // pair is a *control* whose two states a language may inflect differently
-  // from the feed badge that merely reports the same fact.
+  // Kept apart from home.scopeFollowing and welcome.following even though
+  // English spells all three "Following": this pair is a control, whose states
+  // a language may inflect differently from a badge reporting the same fact.
   'venue.follow': 'Follow',
   'venue.following': 'Following',
   'venue.followThisVenue': 'Follow this venue',
@@ -492,7 +465,7 @@ export const en = {
   'event.endTime': 'end time:',
   'rsvp.saveError': 'Could not save your RSVP. Try again.',
   'rsvp.loadError': 'Could not load your RSVP.',
-  // ------------------------------------------------- review follow-ups
+  // ------------------------------- controls, failures and document head
   'filters.nearMe': 'Near Me',
   'filters.anywhere': 'Anywhere',
   'rsvp.rsvp': 'RSVP',

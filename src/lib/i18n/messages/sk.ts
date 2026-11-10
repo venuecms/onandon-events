@@ -9,10 +9,9 @@
 //   other everything else    0 and 5+ → 5 podujatí
 //
 // So every count-varying entry below spells out all four. `many` is reachable
-// only for a fractional count, which no counter in this app produces today —
-// it is filled in correctly anyway rather than aliased to `other`, because the
-// day something does divide a count (an average, a rating) the wrong case
-// would appear with nothing in the type system to catch it.
+// only for a fractional count, which nothing in this app produces today — it
+// is filled in correctly anyway, because the day something divides a count the
+// wrong case would appear with nothing in the type system to catch it.
 //
 // "Podujatie" rather than "udalosť" for an event: the latter is an occurrence
 // in general, where this app lists things people attend. Informal "ty"
@@ -357,7 +356,7 @@ export const sk = {
   'curation.save': 'Uložiť',
   'curation.saved': 'Uložené',
 
-  // --------------------------------------------------- map (additions)
+  // ------------------------------------------------- map (pin and scope)
   'map.eventsAtLocation': 'Podujatia na tomto mieste',
   'map.thisLocationTitle': 'Toto miesto',
   // Locative, because map.pinAtLocation interpolates it after "na".
@@ -422,7 +421,7 @@ export const sk = {
     other: '{count} z {total} podujatí má súradnice na mape.',
   },
 
-  // --------------------------------------------- activity (additions)
+  // ------------------------------------------------- activity (counts)
   'activity.emptySignedIn':
     'Keď sa ľudia, ktorých sleduješ — alebo ktokoľvek na podujatiach tvojich sledovaných miest — zúčastnia alebo o podujatie prejavia záujem, zobrazí sa to tu.',
   'activity.emptySignedOut':
@@ -436,12 +435,12 @@ export const sk = {
     other: 'Aktivita načítaná, {count} položiek.',
   },
 
-  // ---------------------------------------------- filters (additions)
+  // ------------------------------------------- filters (radius, cities)
   'filters.radiusOption': 'Do {radius} km',
   'filters.citiesSearching': 'Hľadá sa…',
   'filters.citiesNoMatches': 'Žiadne výsledky.',
 
-  // ----------------------------------------------------- second pass keys
+  // ------------------------------------------------------- page bodies
   'calendar.or': 'alebo',
   'login.continue': 'Pokračovať',
 
@@ -503,7 +502,7 @@ export const sk = {
   'event.endTime': 'koniec:',
   'rsvp.saveError': 'Tvoju účasť sa nepodarilo uložiť. Skús to znova.',
   'rsvp.loadError': 'Tvoju účasť sa nepodarilo načítať.',
-  // ------------------------------------------------- review follow-ups
+  // ------------------------------- controls, failures and document head
   'filters.nearMe': 'V mojom okolí',
   'filters.anywhere': 'Kdekoľvek',
   'rsvp.rsvp': 'Účasť',

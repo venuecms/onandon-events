@@ -7,22 +7,15 @@ import { LanguagePicker } from '#/components/language-picker'
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '#/lib/i18n/locales'
 import { SRC } from '#/test/source-scan'
 
-// VEN-1096 review follow-up. The picker announces itself as a radiogroup, and
-// an earlier revision implemented none of what that promises: every button
-// took its own tab stop and the arrow keys a reader then pressed scrolled the
-// page. A broken ARIA contract is worse than no ARIA — the announcement is
-// what tells someone the keys should work.
+// The picker announces itself as a radiogroup, which is a promise about the
+// keyboard: one tab stop, arrows that move and select.
 //
-// A QueryClientProvider is needed here, unlike in the other component suites
-// that stand their subject up bare. Reading a locale needs no query — that is
-// the whole point of the context in lib/i18n/context.tsx — but this component
-// *writes* one, and `setViewerLocale` goes through the cache so the server's
-// answer and the viewer's pick live in the same place.
+// Needs a QueryClientProvider, unlike the other component suites that stand
+// their subject up bare — this component *writes* a locale, and
+// `setViewerLocale` goes through the cache.
 //
 // The keyboard behaviour is asserted against the source, since a static render
-// has no focus to move: the contract is "the tab stop roves and there is a
-// handler for the arrows", and those are visible in the markup and the module
-// respectively.
+// has no focus to move.
 
 function markup(): string {
   return renderToStaticMarkup(

@@ -214,14 +214,12 @@ export function cameraFitKey(
 // A marker's accessible name. Markers are real buttons, and "1" or "4" is
 // not a usable label for a screen reader, so the pin says what is there.
 //
-// Takes the translator (VEN-1096) rather than reaching for one: this is called
-// from an effect in event-map.tsx that writes `aria-label` onto maplibre's own
-// DOM, outside React's tree entirely, so there is no render to read a context
-// from — the component passes the `t` it already holds.
+// Takes the translator rather than reaching for one: this runs in an effect
+// that writes `aria-label` onto maplibre's own DOM, outside React's tree, so
+// there is no render to read a context from.
 //
-// The one-event-with-a-venue case stays a template here: "name, venue" is
-// punctuation between two record values, with no word of ours in it to
-// translate.
+// The one-event-with-a-venue case stays a template: "name, venue" is
+// punctuation between two record values, with no word of ours in it.
 export function pinLabel(t: Translator, pin: MapPin): string {
   const [first] = pin.events
   if (pin.events.length === 1) {

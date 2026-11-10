@@ -75,18 +75,14 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   // repaired entry) renders consistently. Converging over two passes is the
   // accepted cost of never blocking child loaders on a session re-read.
   //
-  // The viewer's language is primed here too (VEN-1096), and *not returned*:
-  // router-ssr-query dehydrates every query a loader resolved into the
-  // streamed document, so the one read of the request headers on the server is
-  // the only one anybody pays for — the client reads the dehydrated entry and
-  // never makes the RPC. The shell reads it off that entry and puts it on the
-  // context every translated component reads, which is also how `<html lang>`
-  // gets it — somewhere no loader data goes.
+  // The viewer's language is primed here too, and *not returned*:
+  // router-ssr-query dehydrates it into the streamed document, so the server's
+  // one header read is all anybody pays for. The shell reads it off that entry
+  // onto the context, which is also how `<html lang>` gets it — somewhere no
+  // loader data goes.
   //
-  // Started before the session read and awaited after it, so the two overlap:
-  // this one is a header parse with no I/O behind it, and the point of the
-  // ordering is that it cannot add its latency to a document that is already
-  // waiting on the session.
+  // Started before the session read and awaited after, so a header parse with
+  // no I/O behind it cannot add latency to a document already waiting.
   loader: async ({ context }) => {
     const locale = context.queryClient.ensureQueryData(localeQuery())
     const user =
@@ -112,16 +108,11 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         name: 'viewport',
         content: VIEWPORT_CONTENT,
       },
-      // The title and the description are NOT here (VEN-1096). `head` is a
-      // route option with no access to the query cache, so it cannot see the
-      // locale the loader primed — a title built here is English in every
-      // language, which is the tab and the search snippet for a page whose
-      // body is Swedish. The shell renders both instead, where `locale` is in
-      // hand; React hoists a `<title>`/`<meta>` rendered there into <head>,
-      // and HeadContent no longer emits a competing pair.
-      //
-      // The PWA manifest keeps the English constants on purpose: it is a
-      // static artifact at a URL with no locale in it, like the RSS feed.
+      // The title and description are NOT here: `head` is a route option with
+      // no access to the query cache, so it cannot see the locale the loader
+      // primed. The shell renders both, where `locale` is in hand, and React
+      // hoists them into <head>. The PWA manifest keeps the English constants
+      // — it is a static artifact at a URL with no locale in it.
       //
       // Everything a home screen reads: the standalone hints, the label
       // under the icon, the status bar, the chrome tint (VEN-1016). iOS
@@ -150,9 +141,8 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 })
 
 function RootError({ error, reset }: ErrorComponentProps) {
-  // Off the locale context, which defaults to English — this boundary has to
-  // be able to render when the loader that primes the locale is the very thing
-  // that failed.
+  // Off the locale context, which defaults to English: this boundary has to
+  // render when the loader that primes the locale is what failed.
   const t = useTranslate()
   useEffect(() => {
     // TanStack owns route/render errors before the browser's global handlers
@@ -229,18 +219,13 @@ function RootLayout() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   // `lang` has to be the language the prose below actually is, or a screen
-  // reader announces Swedish copy with English phonetics and a crawler indexes
-  // the page as English (VEN-1096). The locale is resolved on the server from
-  // the viewer's cookie or Accept-Language and dehydrated into this document,
-  // so this is the same value the body is rendered with and hydration agrees.
-  //
-  // Read from the query entry here and handed down as a context value, so no
-  // other component needs a QueryClientProvider just to render a string (see
-  // lib/i18n/context.tsx). Reachable here because router-ssr-query installs
-  // that provider as the router's `Wrap`, which is outside the shell.
+  // reader announces Swedish copy with English phonetics. Read from the query
+  // entry here and handed down as a context value, so no other component
+  // needs a QueryClientProvider to render a string — reachable here because
+  // router-ssr-query installs that provider outside the shell.
   const locale = useResolvedLocale()
-  // The shell is outside LocaleProvider (it renders it), so it builds its own
-  // translator from the locale it just resolved.
+  // The shell renders LocaleProvider, so it is outside it and builds its own
+  // translator.
   const t = translatorFor(locale)
   return (
     // The inline script marks <html> with the viewer's theme before React
@@ -249,19 +234,14 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
-        {/* The one part of <head> that is copy, so the one part the route's
-            own `head` option cannot build — see the note there. The brand
-            name is interpolated rather than translated: it is a product. */}
+        {/* The one part of <head> that is copy — see the note on `head`. The
+            brand name is interpolated, not translated: it is a product. */}
         <title>{`${BRAND_NAME} — ${t('meta.tagline')}`}</title>
         <meta name="description" content={t('meta.description')} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        {/* The provider wraps everything that renders copy, which since
-            VEN-1096 includes SmashMode's overlay — its "Stop smashing"
-            button sat outside and rendered in English beside a translated
-            menu row. Analytics and the devtools draw no copy of their own,
-            but there is no reason to leave them out and a real cost to
-            anything that lands here later being outside it by default. */}
+        {/* Wraps everything, so anything added here later is inside it by
+            default — SmashMode's overlay sat outside and stayed English. */}
         <LocaleProvider locale={locale}>
           {children}
           {/* Renders nothing; starts cookieless PostHog after hydration

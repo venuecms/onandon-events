@@ -11,39 +11,28 @@ import type { CardEvent, EventLocation } from '#/lib/events/types'
 // after mount (see useViewerTimeZone), which keeps server and hydration output
 // identical without suppressHydrationWarning.
 //
-// The display formatters also take the viewer's locale (VEN-1096). Everything
-// here used to be pinned to 'en-GB', which is how a fully translated page went
-// on printing "SATURDAY 4 JULY 2026" above a Swedish card — a weekday and a
-// month name are copy, and they are the copy that appears on literally every
-// event in the app. Intl has the names for all five languages already; the
-// only thing missing was asking it for the right ones.
+// The display formatters also take the viewer's locale (VEN-1096) — a weekday
+// and a month name are copy, and they appear on every event in the app.
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>()
 
-// The tag the *key* formatter is pinned to, which is deliberately not the
-// viewer's.
-//
-// `dayKey` does not print a language; it produces a sortable YYYY-MM-DD string
-// that the grouping logic compares and splits. That is a parsing contract, so
-// it needs one fixed, known output shape — 'en-GB' gives `dd/mm/yyyy`, which
-// dayKey reverses into ISO. Letting the viewer's locale reach it would be a
-// silent correctness bug rather than a cosmetic one: Swedish already formats
-// as `2026-11-10` and Slovak as `10. 11. 2026`, so the split would yield a
-// different key per language and the feed's day grouping would come apart.
+// What `dayKey` is pinned to, deliberately not the viewer's locale: it is a
+// sortable key the grouping logic parses, so it needs one fixed output shape.
+// 'en-GB' gives `dd/mm/yyyy`, which dayKey reverses into ISO. Swedish already
+// formats as `2026-11-10` and Slovak as `10. 11. 2026`, so a viewer locale
+// here would split one day into two.
 const KEY_TAG = 'en-GB'
 
 function cachedFormatter(
   // A BCP-47 tag, not a `Locale`: callers pass `intlTag(locale)` for display
-  // and KEY_TAG for identity, and those are different kinds of thing.
+  // and KEY_TAG for identity.
   locale: string,
   options: Intl.DateTimeFormatOptions,
   timeZone: string | undefined,
   cacheKey: string,
 ): Intl.DateTimeFormat {
-  // The locale is part of the cache key now. Without it the first language to
-  // render a given shape would answer every other language from the cache —
-  // which is the bug this whole change is about, reintroduced one level down
-  // and much harder to see.
+  // The locale belongs in the cache key, or the first language to render a
+  // given shape answers every other language from the cache.
   const key = `${cacheKey}|${locale}|${timeZone ?? 'local'}`
   let fmt = formatterCache.get(key)
   if (!fmt) {
@@ -62,11 +51,9 @@ function parseDate(iso: string | undefined): Date | null {
 // The card's uppercase date line: formatDateTitle with the register applied, so
 // the event page's heading and the card grid cannot drift (VEN-1037).
 //
-// `toUpperCase` without a locale argument on purpose. The locale-aware
-// `toLocaleUpperCase` differs from it in exactly one way that matters here —
-// Turkish dotless uppercase i — and this app ships no Turkish; meanwhile
-// passing a BCP-47 tag Intl accepts but `toLocaleUpperCase` does not would
-// throw. German ß uppercasing to SS is the same in both.
+// `toUpperCase`, not `toLocaleUpperCase`: the two differ only on Turkish
+// dotless i, which this app ships no catalog for, and a tag Intl accepts but
+// `toLocaleUpperCase` does not would throw.
 export function formatDateLine(
   locale: Locale,
   iso: string | undefined,
@@ -91,9 +78,7 @@ export function formatDateTitle(
       'dateline',
     )
       .format(d)
-      // Dropped because en-GB writes "Saturday, 4 July 2026" and the frames
-      // print no comma. Harmless in the other four, none of which puts one
-      // there — and a stray comma is a thing to remove in any language.
+      // en-GB writes "Saturday, 4 July 2026" and the frames print no comma.
       .replaceAll(',', '')
   )
 }
@@ -103,10 +88,9 @@ export function formatDateTitle(
 //
 // A month is a twelfth of a year rather than 30 days, or the band just under a
 // year prints a unit that should have rolled over (364 days reads as 12 months).
-// One catalog key per unit rather than a shared "{count} {unit} ago" with the
-// unit translated separately: in Slovak the noun inflects with the number
-// ("1 hodinu" / "2 hodiny" / "5 hodín"), so a unit word cannot be glued onto a
-// number and still be grammatical. Each key carries its own plural forms.
+// One key per unit rather than a shared "{count} {unit} ago": in Slovak the
+// noun inflects with the number ("1 hodinu" / "2 hodiny" / "5 hodín"), so a
+// unit word cannot be glued onto a number and stay grammatical.
 const DAY_AGO_MS = 86_400_000
 const TIME_AGO_STEPS: Array<{ ms: number; key: TimeAgoKey }> = [
   { ms: 60_000, key: 'timeAgo.min' },
@@ -117,10 +101,8 @@ const TIME_AGO_STEPS: Array<{ ms: number; key: TimeAgoKey }> = [
   { ms: 365 * DAY_AGO_MS, key: 'timeAgo.year' },
 ]
 
-// Narrowed to the count-varying recency keys, so a step added here must point
-// at a message that actually takes a `{count}` — a plain key would be a type
-// error at the `translate(locale, step.key, { count: n })` below rather than a
-// message rendered with its number dropped.
+// Narrowed to the count-varying recency keys, so a step pointing at a message
+// that takes no `{count}` is a type error rather than a dropped number.
 type TimeAgoKey =
   | 'timeAgo.min'
   | 'timeAgo.hour'
@@ -148,9 +130,8 @@ export function formatTimeAgo(
   return translate(locale, 'timeAgo.justNow')
 }
 
-// `hour12: false` is kept across every language: the frames print a 24-hour
-// clock, and four of the five locales here use one natively anyway. Passing
-// the locale still matters for the separator and the digits.
+// `hour12: false` across every language, because the frames print a 24-hour
+// clock. The locale still matters for the separator and the digits.
 function formatTime(locale: Locale, d: Date, timeZone?: string): string {
   return cachedFormatter(
     intlTag(locale),
@@ -220,10 +201,8 @@ export function formatEndTime(
 
 // ISO-style YYYY-MM-DD keys compare lexicographically.
 //
-// Pinned to KEY_TAG and takes no viewer locale: this is an identity, not a
-// label. See the note on KEY_TAG — the `split('/')` below only holds for a
-// `dd/mm/yyyy` locale, and day grouping comparing keys from two different
-// languages would silently split one day into two.
+// Pinned to KEY_TAG: this is an identity, not a label, and the `split('/')`
+// below only holds for a `dd/mm/yyyy` locale.
 export function dayKey(d: Date, timeZone?: string): string {
   return cachedFormatter(
     KEY_TAG,
@@ -244,19 +223,13 @@ export type WhenGroups = {
   past: CardEvent[]
 }
 
-// A section carries the *key* for its heading, not the heading (VEN-1096).
+// A section carries the key for its heading, not the heading: these are built
+// inside reads that go through the public response cache (lib/cache.ts), where
+// a translated string would be served to every other language.
 //
-// Two reasons it is a key and not a translated string. The honest one: these
-// sections are built on the server inside reads that go through the public
-// response cache (lib/cache.ts), and a translated heading baked into a cached
-// payload would be served to every other language — the one i18n mistake this
-// codebase cannot make. The second: `whenSections` is pure and heavily tested,
-// and a key keeps it that way.
-//
-// `PlainMessageKey` rather than `MessageKey`: these four headings interpolate
-// nothing, and narrowing to the no-params keys is what lets the component
-// render `t(section.titleKey)` without the type system demanding the union of
-// every placeholder in the catalog.
+// `PlainMessageKey` narrows to the no-params keys, so the component can render
+// `t(section.titleKey)` without the type system demanding every placeholder in
+// the catalog.
 export type WhenSection = { titleKey: PlainMessageKey; items: CardEvent[] }
 
 // Fixed titles in fixed order with empty buckets dropped, so a renamed or added
@@ -267,9 +240,8 @@ export function whenSections(
   timeZone?: string,
 ): WhenSection[] {
   const groups = groupByWhen(events, now, timeZone)
-  // Annotated rather than inferred: without it the array literal widens
-  // `titleKey` to `string`, which is not a `PlainMessageKey` and so is not a
-  // `WhenSection`.
+  // Annotated rather than inferred, or the array literal widens `titleKey` to
+  // `string`.
   const sections: WhenSection[] = [
     { titleKey: 'when.today', items: groups.today },
     { titleKey: 'when.thisWeek', items: groups.thisWeek },
@@ -304,10 +276,9 @@ export function formatAgendaDay(
   timeZone?: string,
   now?: Date,
 ): string {
-  // The one translated part: the weekday abbreviation. The trailing period
-  // several languages add ("tis.", "Di.") is stripped, because the numbers
-  // after it already carry periods as separators and "tis. 10.9" reads as
-  // three fragments.
+  // The trailing period several languages add ("tis.", "Di.") is stripped —
+  // the numbers after it already use periods, and "tis. 10.9" reads as three
+  // fragments.
   const weekday = cachedFormatter(
     intlTag(locale),
     { weekday: 'short' },
@@ -316,11 +287,9 @@ export function formatAgendaDay(
   )
     .format(d)
     .replace(/\.$/, '')
-  // Read off `dayKey` rather than formatted again. dayKey is already a
-  // fixed-shape YYYY-MM-DD in the right zone, so this needs no second
-  // formatter and no `split('/')` that depends on a locale's date order —
-  // which is what the previous version did, and what would have produced
-  // "tis 2026.11" the moment the viewer's locale reached it.
+  // Read off `dayKey`, which is already fixed-shape YYYY-MM-DD in the right
+  // zone, rather than a second formatter whose `split('/')` would depend on
+  // the locale's date order.
   const [year, month, day] = dayKey(d, timeZone).split('-')
   // Compared through dayKey so "which year" is asked in the viewer's zone; on 1
   // January a UTC-keyed comparison puts half the world's today in last year.
@@ -331,9 +300,8 @@ export function formatAgendaDay(
 }
 
 // Events reach this group because the record carried no `startsAt` at all.
-// The undated bucket's gutter label, as a key. Exported because display.test.ts
-// and the agenda component both name this bucket, and a key is the one form of
-// it that is the same in every language.
+// A key rather than a string, because display.test.ts and the agenda component
+// both name this bucket.
 export const AGENDA_UNDATED_KEY = 'when.dateTbc' as const
 
 /**
@@ -433,24 +401,14 @@ export function groupByWhen(
 
 // Only the default confirmed state stays quiet; the lexicon's other statuses
 // are information the viewer needs.
-// The lexicon's status values, to the key each is said with (VEN-1096). The
-// token used to be rendered raw, so a cancelled event printed "cancelled" —
-// uppercased by CSS into "CANCELLED" — above an otherwise fully translated
-// page. `scheduled` is absent because it is the normal case and says nothing.
+// The lexicon's status values, to the key each is said with. `scheduled` is
+// absent because it is the normal case. A publisher can extend the lexicon, so
+// an unrecognised token prints as written — a bug report on the page, where
+// null would drop the one line saying an event is off.
 //
-// A record can carry a status outside this set: `status` is a string in the
-// lexicon and other publishers extend it. Such a token falls through to being
-// printed as it is written, which is the same trade `interpolate` makes for an
-// unknown placeholder — the raw value on the page is a bug report, where
-// returning null would silently drop the one line saying an event is off.
-// A Map, not an object literal. `note` comes out of a record on somebody
-// else's PDS, so indexing a plain object with it reaches Object.prototype: a
-// status of `…#toString` resolved to the *function* rather than to undefined,
-// and the raw-token fallback below then returned a non-string — which threw
-// "Objects are not valid as a React child" on the event page and
-// `toUpperCase is not a function` out of /api/feed.xml. `isLoginErrorCode`
-// guards the same shape with Object.hasOwn; a Map has no prototype chain to
-// fall through to at all.
+// A Map, not an object literal: `note` comes off somebody else's PDS, so
+// indexing a plain object with `…#toString` resolves to the function rather
+// than undefined and the fallback below returns a non-string.
 const STATUS_KEYS = new Map<string, PlainMessageKey>([
   ['cancelled', 'eventStatus.cancelled'],
   ['postponed', 'eventStatus.postponed'],

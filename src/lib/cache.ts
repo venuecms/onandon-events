@@ -30,13 +30,10 @@ const MEMORY_MAX_ENTRIES = 200
 
 // Bump when a cached payload's shape changes incompatibly.
 //
-// v2 (VEN-1096): the `onboarding` payload's starter packs carry `titleKey` and
+// v2: the `onboarding` payload's starter packs carry `titleKey` and
 // `descriptionKey` where they used to carry `title` and `description`. Without
-// a bump, an entry written by the previous deploy stays servable for its TTL
-// and the welcome screen reads `pack.titleKey` as undefined — which `translate`
-// then looks up in the catalog and renders nothing for. One version covers
-// every type because the key is shared; an entry under v1 is simply never read
-// again and expires on its own.
+// a bump, an entry from the previous deploy stays servable for its TTL and the
+// welcome screen reads `pack.titleKey` as undefined.
 const CACHE_VERSION = 'v2'
 
 export type CacheType =

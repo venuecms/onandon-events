@@ -1,9 +1,8 @@
-// VEN-1096: the two things that happen between a catalog entry and the page.
+// The two things that happen between a catalog entry and the page.
 //
-// The plural cases are the reason this goes through `Intl.PluralRules` rather
-// than a count check: Slovak distinguishes 1 / 2–4 / fractions / everything
-// else, so the `n === 1 ? singular : plural` that serves English silently
-// produces wrong Slovak for the commonest counts on the page.
+// Slovak is why selection goes through `Intl.PluralRules` rather than a count
+// check: it distinguishes 1 / 2–4 / fractions / everything else, so
+// `n === 1 ? singular : plural` is wrong for the commonest counts on the page.
 import { describe, expect, it } from 'vitest'
 import { formatMessage, interpolate, selectPlural } from './format'
 import type { PluralMessage } from './message'
@@ -138,9 +137,8 @@ describe('formatMessage', () => {
   })
 })
 
-// VEN-1096 review follow-up: an interpolated number is grouped for the
-// viewer's language. The events listing prints the whole index total, which is
-// five digits on a real index — `String(n)` gave every language "12345".
+// The events listing prints the whole index total, five digits on a real
+// index, so an interpolated number is grouped for the viewer's language.
 describe('interpolate: numbers', () => {
   it('groups a number the way the locale does', () => {
     const template = '{count} events'

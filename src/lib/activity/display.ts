@@ -58,13 +58,10 @@ export function cardFaces(lines: readonly ActivityLine[]): {
   return { faces, more: people > faces.length }
 }
 
-// A line's kind to the key for each of the two shapes it can print in
-// (VEN-1096). The whole clause is one entry — `'{who} is going…'`, not a name
-// glued to a translated "is going" — because the verb is not the only thing
-// that moves: Spanish and German put the copula and the participle in
-// different places relative to the subject, and a language with no copula at
-// all has nothing to glue. The count forms carry their own `{count}` for the
-// same reason.
+// A line's kind to the key for each of the two shapes it can print in. The
+// whole clause is one entry — `'{who} is going…'`, not a name glued to a
+// translated "is going" — because Spanish and German put the copula and the
+// participle in different places relative to the subject.
 const SOLO_KEY = {
   going: 'activityLine.solo.going',
   interested: 'activityLine.solo.interested',

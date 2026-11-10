@@ -1,13 +1,7 @@
-// VEN-1096: the two properties the React layer has to have.
-//
-// The first is ordinary: inside the provider, components render the provided
-// language. The second is the one that shaped the design — a component outside
-// the provider renders English instead of throwing. That is what keeps
-// translation from becoming a data dependency: the page skeletons are asserted
-// by rendering them with `react-dom/server` and nothing else, and several
-// component suites deliberately stand their subject up alone. Reading the
-// locale through `useQuery` here (an earlier cut of this) made every one of
-// them fail with "No QueryClient set".
+// The two properties the React layer has to have: inside the provider,
+// components render the provided language; outside it they render English
+// instead of throwing. The second is what keeps translation from becoming a
+// data dependency — several component suites stand their subject up bare.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { LocaleProvider, useLocale, useTranslate } from './context'

@@ -1,7 +1,6 @@
-// VEN-1096: which language a request gets. The precedence (explicit pick >
-// browser preference > English) is the part that decides whether a viewer can
-// override their browser at all, so each rung is asserted on its own as well
-// as against the one above it.
+// Which language a request gets. The precedence (explicit pick > browser
+// preference > English) decides whether a viewer can override their browser at
+// all, so each rung is asserted on its own and against the one above it.
 import { describe, expect, it } from 'vitest'
 import {
   LOCALE_COOKIE,
@@ -150,8 +149,6 @@ describe('localeCookie', () => {
   })
 })
 
-// VEN-1096 review follow-ups: two readings of a real header that the first
-// version got wrong, both found by reading the RFCs rather than by a failure.
 describe('header and cookie edge cases', () => {
   it('reads an uppercase q, which RFC 9110 makes legal', () => {
     // Parameter names are case-insensitive. Matching only `q=` read `Q=0.1`

@@ -22,16 +22,13 @@ export const SEARCH_AWARE_PATHS = ['/events', '/map'] as const
 export interface NavDestination {
   to: NavPath
   /**
-   * The message key for this tab's label, not the label (VEN-1096). This model
-   * is a module-level constant, evaluated once at import — long before any
-   * viewer's locale is known — so it cannot hold translated copy. The two rows
-   * that render it call `useTranslate` themselves, which also keeps the
-   * "header and bottom bar cannot disagree" invariant intact: they still share
-   * one list, and now one key per entry as well.
+   * The message key for this tab's label, not the label. This model is a
+   * module-level constant, evaluated at import long before any viewer's locale
+   * is known, so it cannot hold translated copy — the two rows that render it
+   * call `useTranslate` themselves and still share one list.
    *
-   * `PlainMessageKey` rather than `MessageKey`: a tab label takes no params,
-   * and saying so is what lets the rows call `t(item.labelKey)` at all — a key
-   * typed as the whole catalog would demand every placeholder in it.
+   * `PlainMessageKey` because a tab label takes no params, which is what lets
+   * the rows call `t(item.labelKey)` at all.
    */
   labelKey: PlainMessageKey
   /** Rendered by the bottom tab bar; the header row is labels only. */

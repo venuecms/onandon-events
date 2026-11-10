@@ -274,13 +274,12 @@ export function urlFilterPatch(
 
 /**
  * What the top bar's location control is showing, as a case rather than a
- * string (VEN-1096).
+ * string.
  *
- * It used to return the words, and the header then compared them against
- * `NEAR_ME_LABEL` to pick its icon — so translating the words would have
- * silently changed which icon a non-English viewer got. Returning the case
- * fixes both halves at once: the component translates `nearMe`/`anywhere`
- * itself and reads the branch off `kind`, which no language can move.
+ * It used to return the words and the header compared them against
+ * `NEAR_ME_LABEL` to pick its icon, so translating them would have changed
+ * which icon a non-English viewer got. The component now translates
+ * `nearMe`/`anywhere` and branches on `kind`, which no language can move.
  *
  * `city` stays a string because it is a record value, not copy.
  */

@@ -8,13 +8,10 @@
 // "Venue" is rendered "organizador": as in the other catalogs, what the app
 // calls a venue is the account that publishes the events.
 //
-// Every count-varying entry carries a `many` form as well as `one`/`other`:
 // CLDR gives Spanish a `many` category, selected for exact millions. It reads
-// the same as `other` here because these counts render as plain integers
-// ("2000000 eventos") rather than in compact notation, where Spanish would want
-// "2 millones de eventos" — a different string, not a different plural form. It
-// is spelled out rather than left to fall back to `other` so that the day a
-// count is formatted compactly, the form to change is already here.
+// the same as `other` here because these counts render as plain integers, not
+// in compact notation ("2 millones de eventos") — spelled out anyway so the
+// form is already here the day a count is formatted compactly.
 import type { LocaleCatalog } from './catalog'
 
 export const es = {
@@ -338,7 +335,7 @@ export const es = {
   'curation.save': 'Guardar',
   'curation.saved': 'Guardado',
 
-  // --------------------------------------------------- map (additions)
+  // ------------------------------------------------- map (pin and scope)
   'map.eventsAtLocation': 'Eventos en esta ubicación',
   'map.thisLocationTitle': 'Esta ubicación',
   'map.thisLocation': 'esta ubicación',
@@ -393,7 +390,7 @@ export const es = {
     other: '{count} de {total} eventos tienen coordenadas de mapa.',
   },
 
-  // --------------------------------------------- activity (additions)
+  // ------------------------------------------------- activity (counts)
   'activity.emptySignedIn':
     'Cuando las personas que sigues — o cualquiera en los eventos de los lugares que sigues — van o están interesadas, aparece aquí.',
   'activity.emptySignedOut':
@@ -406,12 +403,12 @@ export const es = {
     other: 'Actividad cargada, {count} elementos.',
   },
 
-  // ---------------------------------------------- filters (additions)
+  // ------------------------------------------- filters (radius, cities)
   'filters.radiusOption': 'Dentro de {radius} km',
   'filters.citiesSearching': 'Buscando…',
   'filters.citiesNoMatches': 'Sin resultados.',
 
-  // ----------------------------------------------------- second pass keys
+  // ------------------------------------------------------- page bodies
   'calendar.or': 'o',
   'login.continue': 'Continuar',
 
@@ -475,7 +472,7 @@ export const es = {
   'event.endTime': 'hora de fin:',
   'rsvp.saveError': 'No se pudo guardar tu confirmación. Inténtalo de nuevo.',
   'rsvp.loadError': 'No se pudo cargar tu confirmación.',
-  // ------------------------------------------------- review follow-ups
+  // ------------------------------- controls, failures and document head
   'filters.nearMe': 'Cerca de mí',
   'filters.anywhere': 'En cualquier lugar',
   'rsvp.rsvp': 'Confirmación',

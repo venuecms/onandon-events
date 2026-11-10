@@ -161,16 +161,10 @@ function stampOf(value: string | undefined): Stamp | null {
   // cost the subscriber the whole feed.
   if (Number.isNaN(shifted.getTime())) return null
   const local = shifted.toISOString()
-  // Pinned to DEFAULT_LOCALE rather than following the viewer (VEN-1096).
-  //
-  // The feed is a public artifact at a URL with no locale in it, served
-  // through the response cache and then cached again by every subscriber's
-  // reader. A per-request language here would be written into that shared
-  // cache and handed to every other subscriber — the one i18n mistake this
-  // codebase guards hardest against (see lib/cache.ts). An RSS feed is also
-  // not a page: there is no viewer in scope when a reader polls it hours
-  // later. If per-language feeds are ever wanted, the way to do it is a
-  // locale in the feed's path, so each one caches under its own key.
+  // Pinned to DEFAULT_LOCALE: the feed is a public artifact at a URL with no
+  // locale in it, cached by the response cache and again by every subscriber's
+  // reader, so a per-request language would be served to every other
+  // subscriber. Per-language feeds would need a locale in the path.
   const day = formatDateLine(DEFAULT_LOCALE, local, 'UTC')
   if (!day) return null
   return {

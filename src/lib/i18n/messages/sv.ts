@@ -293,7 +293,7 @@ export const sv = {
   'curation.save': 'Spara',
   'curation.saved': 'Sparad',
 
-  // --------------------------------------------------- map (additions)
+  // ------------------------------------------------- map (pin and scope)
   'map.eventsAtLocation': 'Evenemang på den här platsen',
   'map.thisLocationTitle': 'Den här platsen',
   'map.thisLocation': 'den här platsen',
@@ -338,7 +338,7 @@ export const sv = {
     other: '{count} av {total} evenemang har kartkoordinater.',
   },
 
-  // --------------------------------------------- activity (additions)
+  // ------------------------------------------------- activity (counts)
   'activity.emptySignedIn':
     'När personer du följer — eller någon på dina följda platsers evenemang — ska gå eller är intresserade visas det här.',
   'activity.emptySignedOut':
@@ -350,12 +350,12 @@ export const sv = {
     other: 'Aktivitet laddad, {count} poster.',
   },
 
-  // ---------------------------------------------- filters (additions)
+  // ------------------------------------------- filters (radius, cities)
   'filters.radiusOption': 'Inom {radius} km',
   'filters.citiesSearching': 'Söker…',
   'filters.citiesNoMatches': 'Inga träffar.',
 
-  // ----------------------------------------------------- second pass keys
+  // ------------------------------------------------------- page bodies
   'calendar.or': 'eller',
   'login.continue': 'Fortsätt',
 
@@ -414,7 +414,7 @@ export const sv = {
   'event.endTime': 'sluttid:',
   'rsvp.saveError': 'Kunde inte spara din anmälan. Försök igen.',
   'rsvp.loadError': 'Kunde inte ladda din anmälan.',
-  // ------------------------------------------------- review follow-ups
+  // ------------------------------- controls, failures and document head
   'filters.nearMe': 'Nära mig',
   'filters.anywhere': 'Överallt',
   'rsvp.rsvp': 'Anmälan',

@@ -145,12 +145,10 @@ function SignedOutSaved() {
   )
 }
 
-// Both of this page's notes were module-level template literals, which is
-// exactly what a translated string cannot be: they are built at import time,
-// before any viewer exists. They are catalog entries read in the component now
-// — `saved.truncated` and the count-varying `saved.unavailable`, both of which
-// interpolate `{brand}` so the site name still comes from lib/brand.ts rather
-// than being spelled out five times.
+// Both notes are catalog entries read in the component — they were
+// module-level template literals, built at import time before any viewer
+// exists. Both interpolate `{brand}`, so the site name still comes from
+// lib/brand.ts rather than being spelled out five times.
 //
 // What the page says instead of a count when the bookmark walk stopped at its
 // page cap: both of this page's claims — "every event you've saved" and an

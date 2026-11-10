@@ -1,14 +1,7 @@
-// VEN-1096: the catalog invariants the type system cannot state.
-//
-// `LocaleCatalog` already guarantees that every locale has every key and keeps
-// plural keys plural (see the drift cases in translate.test.ts). What it cannot
-// see is what is *inside* a translated string — so a Swedish entry that dropped
-// `{brand}`, or a German one that invented `{city}`, would typecheck and then
-// render a sentence with a hole in it, or a literal `{city}` on the page.
-//
-// It also cannot know which plural categories a language actually uses. Slovak
-// needs four and the others two, and an entry missing one of its language's
-// categories silently falls back to `other` — correct English, wrong Slovak.
+// The catalog invariants the type system cannot state. `LocaleCatalog` already
+// guarantees every locale has every key and keeps plural keys plural; what it
+// cannot see is what is *inside* a translated string, or which plural
+// categories a language actually uses.
 import { describe, expect, it } from 'vitest'
 import { CATALOGS, en } from './index'
 import { SUPPORTED_LOCALES } from '../locales'
@@ -36,31 +29,22 @@ function placeholdersOf(message: Message): Set<string> {
 }
 
 /**
- * Every plural form of a message, by its category — or the one unnamed form of
- * a plain string.
- *
- * `Object.entries` rather than a category list, because the point of the
- * per-form check below is to look at whatever forms the catalog actually
- * wrote, including ones its language does not select.
+ * Every plural form of a message by its category, or the one unnamed form of a
+ * plain string. `Object.entries` rather than a category list, so the check
+ * below sees whatever forms the catalog wrote.
  */
 function formsOf(message: Message): Array<[string, string]> {
   return typeof message === 'string' ? [['', message]] : Object.entries(message)
 }
 
 /**
- * The English form a translated form is held to.
+ * The English form a translated form is held to: its own category where
+ * English has one, `other` otherwise — which is what Slovak's `few`/`many` are,
+ * further splits of the plural English writes as `other`.
  *
- * Its own category where English has one, and `other` otherwise — which is
- * what Slovak's `few`/`many` and Spanish's `many` are: further splits of the
- * general plural English writes as `other`. `other` is mandatory on every
- * plural entry, so this always finds something.
- *
- * It matters because English itself varies between forms on purpose: the map's
- * coverage sentences read "The one matching event publishes no map
- * coordinates" in the singular, spelling the number as a word, and carry
- * `{count}` only in the plural. A rule demanding every form interpolate the
- * same names would flag that correct copy — and a rule comparing only the
- * union of forms is the hole this is here to close.
+ * Per-category because English itself varies between forms on purpose: the
+ * map's coverage sentences spell the number as a word in the singular and
+ * carry `{count}` only in the plural.
  */
 function englishForm(message: Message, category: string): string {
   if (typeof message === 'string') return message
@@ -91,13 +75,9 @@ describe('catalog parity', () => {
       expect(Object.keys(catalog).sort()).toEqual([...KEYS].sort())
     })
 
-    // Per *form*, not across the union of them (VEN-1096 review follow-up).
-    // The union check below cannot see a single form that dropped its
-    // `{count}`: the other forms still carry the name, so the message's
-    // placeholder set is unchanged and the suite stays green — while Slovak's
-    // `few`, the form 2, 3 and 4 select, renders with no number in it. Every
-    // form of one message interpolates the same names by construction, since
-    // one call site supplies the params for all of them.
+    // Per *form*, not across the union: the union check below cannot see one
+    // form that dropped its `{count}`, since the others still carry the name
+    // — while Slovak's `few` renders with no number in it.
     it('interpolates the same placeholders in every plural form', () => {
       const mismatched: string[] = []
       for (const key of KEYS) {
@@ -128,9 +108,8 @@ describe('catalog parity', () => {
       expect(mismatched).toEqual([])
     })
 
-    // A plural entry that omits a category its own language selects would be
-    // served the `other` form for that category — the exact bug this layer
-    // exists to prevent, and invisible to anyone who doesn't read the language.
+    // An entry omitting a category its language selects falls back to `other`
+    // — invisible to anyone who doesn't read the language.
     it('covers every plural category its language selects', () => {
       const incomplete: string[] = []
       const categories = categoriesOf(locale)
@@ -143,10 +122,9 @@ describe('catalog parity', () => {
       expect(incomplete).toEqual([])
     })
 
-    // Catches an entry left as a copy of the English while the rest of the file
-    // was translated. Keys whose copy is legitimately identical across
-    // languages (brand names, "iCal", "RSS", a bare URL placeholder) are listed
-    // explicitly so the check can stay strict about everything else.
+    // Catches an entry left as a copy of the English. Keys legitimately
+    // identical across languages are listed explicitly, so the check can stay
+    // strict about everything else.
     it('is actually translated', () => {
       if (locale === 'en') return
       const SHARED = new Set<MessageKey>([

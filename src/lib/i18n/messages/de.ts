@@ -309,7 +309,7 @@ export const de = {
   'curation.save': 'Speichern',
   'curation.saved': 'Gespeichert',
 
-  // --------------------------------------------------- map (additions)
+  // ------------------------------------------------- map (pin and scope)
   'map.eventsAtLocation': 'Veranstaltungen an diesem Ort',
   'map.thisLocationTitle': 'Dieser Ort',
   // Dative, because map.pinAtLocation interpolates it after "an".
@@ -359,7 +359,7 @@ export const de = {
     other: '{count} von {total} Veranstaltungen haben Kartenkoordinaten.',
   },
 
-  // --------------------------------------------- activity (additions)
+  // ------------------------------------------------- activity (counts)
   'activity.emptySignedIn':
     'Wenn Personen, denen du folgst — oder jemand bei Veranstaltungen deiner gefolgten Orte — hingehen oder interessiert sind, erscheint das hier.',
   'activity.emptySignedOut':
@@ -371,12 +371,12 @@ export const de = {
     other: 'Aktivität geladen, {count} Einträge.',
   },
 
-  // ---------------------------------------------- filters (additions)
+  // ------------------------------------------- filters (radius, cities)
   'filters.radiusOption': 'Innerhalb von {radius} km',
   'filters.citiesSearching': 'Suche…',
   'filters.citiesNoMatches': 'Keine Treffer.',
 
-  // ----------------------------------------------------- second pass keys
+  // ------------------------------------------------------- page bodies
   'calendar.or': 'oder',
   'login.continue': 'Weiter',
 
@@ -441,7 +441,7 @@ export const de = {
   'rsvp.saveError':
     'Deine Zusage konnte nicht gespeichert werden. Versuche es erneut.',
   'rsvp.loadError': 'Deine Zusage konnte nicht geladen werden.',
-  // ------------------------------------------------- review follow-ups
+  // ------------------------------- controls, failures and document head
   'filters.nearMe': 'In meiner Nähe',
   'filters.anywhere': 'Überall',
   'rsvp.rsvp': 'Zusage',

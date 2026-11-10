@@ -22,19 +22,12 @@ export type StartLoginResult =
   | { ok: false; error: Exclude<LoginErrorCode, 'oauth'> }
 
 /**
- * Each failure's catalog key, not its words (VEN-1096).
+ * Each failure's catalog key, not its words.
  *
  * The codes travel between the server fn, the `?error=` redirect and the form,
- * so the *code* is the wire format and this is only how the form finds the
- * sentence for it — which is why the copy could move to the catalog without
- * touching anything that produces a code.
- *
- * The wording behind each key is still chosen with care, and the reasons live
- * with the copy in messages/en.ts: `unavailable` is deliberately not about the
- * handle (blaming the spelling sent people re-typing a correct handle
- * indefinitely, VEN-856), and `start-failed` neither sends them back to the
- * spelling nor promises that waiting fixes it, because nothing here can tell a
- * misconfigured identity from a host that is merely down.
+ * so the code is the wire format and this is only how the form finds the
+ * sentence for it. The reasons behind each wording live with the copy in
+ * messages/en.ts.
  */
 export const LOGIN_ERROR_KEYS: Record<LoginErrorCode, PlainMessageKey> = {
   'invalid-handle': 'login.error.invalidHandle',

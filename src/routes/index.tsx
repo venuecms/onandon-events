@@ -705,10 +705,10 @@ function FeedReasons({ reasons }: { reasons: FeedReason[] }) {
           {t('home.scopeFollowing')}
         </span>
       ) : null}
-      {/* Why a friend's activity put this card here (VEN-1017). "Friends"
-          rather than "Friends going": the reason covers interest and posts
-          too, and the activity column beside it is where the badge's detail
-          — who, and which of the three — actually lives. */}
+      {/* Why someone the viewer follows put this card here (VEN-1017,
+          VEN-1086). "Friends" rather than "Friends going": the reason covers
+          interest, posts, and events a friend is putting on themselves. The
+          activity column beside it carries the detail. */}
       {reasons.includes('friends') ? (
         <span className="inline-flex items-center gap-1">
           <UsersIcon className="size-3" aria-hidden />

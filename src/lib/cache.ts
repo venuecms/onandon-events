@@ -38,6 +38,7 @@ const CACHE_VERSION = 'v2'
 
 export type CacheType =
   | 'event'
+  | 'eventPublishers'
   | 'facetOptions'
   | 'feedPage'
   | 'followCandidates'

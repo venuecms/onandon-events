@@ -395,9 +395,9 @@ export const de = {
   'home.searchingFeed': 'Dein Feed wird durchsucht…',
   'home.filtering': 'Dein Feed wird gefiltert.',
   'home.friendsDegraded':
-    'Gespeicherte Veranstaltungen und Orte, denen du folgst. Die Aktivität von Freunden konnte gerade nicht geladen werden.',
+    'Ein Teil davon, was deine Freunde vorhaben, konnte gerade nicht geladen werden.',
   'home.friendsHint':
-    ' — Veranstaltungen, zu denen deine Bluesky-Freunde gehen, erscheinen auch hier',
+    ' — Veranstaltungen, zu denen deine Bluesky-Freunde gehen oder die sie veranstalten, erscheinen auch hier',
   'home.trySearchBefore': 'Probiere die gleiche Suche in',
   'home.buildFeedBefore':
     'Speichere eine Veranstaltung oder folge einem Ort von einer beliebigen',

@@ -90,7 +90,16 @@ export function interpolate(
 // cached the way the plural rules above are.
 const numberFormats = new Map<Locale, Intl.NumberFormat>()
 
-function formatNumber(locale: Locale, value: number): string {
+/**
+ * One number, grouped for the locale.
+ *
+ * Exported because `interpolate` is not the only place a number reaches a
+ * sentence: the events listing builds "24+" for an inexact count and the map's
+ * scope note passes a count it also prints, and both were handing `translate`
+ * a *string* — which `interpolate` leaves verbatim by design, so the grouping
+ * was skipped for exactly the five-digit totals that need it.
+ */
+export function formatNumber(locale: Locale, value: number): string {
   // Not finite: `Intl` renders NaN as "NaN" and Infinity as "∞", and neither
   // is a thing to print in a sentence. The raw form is no better but it is at
   // least what every other language in this app would have shown.

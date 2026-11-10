@@ -261,7 +261,7 @@ function itemDescription(event: RssEvent, opts: RssOptions): string | null {
     // First, because a cancelled show is the one thing a subscriber has to read
     // before the rest of the item. Upper-cased here rather than by a stylesheet, as
     // the event page prints it: a feed item carries no CSS of its own.
-    eventStatusNote(event.status)?.toUpperCase() ?? null,
+    eventStatusNote(DEFAULT_LOCALE, event.status)?.toUpperCase() ?? null,
     eventWhenText(event),
     venueLine(event, claimed).label,
     prose ? prose : null,

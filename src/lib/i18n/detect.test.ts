@@ -137,3 +137,36 @@ describe('localeCookie', () => {
     expect(localeFromCookies(localeCookie('es').split(';')[0])).toBe('es')
   })
 })
+
+// VEN-1096 review follow-ups: two readings of a real header that the first
+// version got wrong, both found by reading the RFCs rather than by a failure.
+describe('header and cookie edge cases', () => {
+  it('reads an uppercase q, which RFC 9110 makes legal', () => {
+    // Parameter names are case-insensitive. Matching only `q=` read `Q=0.1`
+    // as "no q given" and so as q=1, which inverted the stated preference and
+    // served the language the viewer had down-weighted.
+    expect(localeFromAcceptLanguage('de;Q=0.1, en;Q=0.9')).toBe('en')
+    expect(localeFromAcceptLanguage('de;q=0.1, en;q=0.9')).toBe('en')
+    expect(localeFromAcceptLanguage('sv;Q=0')).toBeNull()
+  })
+
+  it('looks past a duplicate cookie that holds no usable pick', () => {
+    // Two cookies of one name arrive when they were set under different Path
+    // or Domain scopes. RFC 6265 gives the server no ordering to trust, so
+    // the first *usable* value is the best available reading — where stopping
+    // at the first pair let a stale value mask the real pick behind it.
+    expect(localeFromCookies('venue-locale=xx; venue-locale=sv')).toBe('sv')
+    expect(localeFromCookies('venue-locale=sv; venue-locale=xx')).toBe('sv')
+    // Still null when none of them is usable.
+    expect(localeFromCookies('venue-locale=xx; venue-locale=zz')).toBeNull()
+  })
+
+  it('survives a cookie a hand has edited into invalid percent-escapes', () => {
+    // decodeURIComponent throws URIError on these; thrown from the request
+    // path it would take the document down instead of falling through.
+    expect(localeFromCookies('venue-locale=%E0%A4%A')).toBeNull()
+    expect(localeFromCookies('venue-locale=%')).toBeNull()
+    // And a correctly escaped value still decodes.
+    expect(localeFromCookies('venue-locale=%73%76')).toBe('sv')
+  })
+})

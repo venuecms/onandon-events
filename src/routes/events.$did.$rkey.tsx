@@ -107,7 +107,7 @@ function EventDetail() {
   // Which venue put this on, and which account published it — named separately
   // only when they are really two things (VEN-1027).
   const venue = eventVenueLine(event.venueName, venueLabel)
-  const statusNote = eventStatusNote(event.status)
+  const statusNote = eventStatusNote(locale, event.status)
   // Same candidate chain as EventCard; step down on load errors so a dead blob
   // falls back to an artist image rather than a broken hero. Memoized for its
   // identity rather than its cost: the hero's measurement reads the chain, so a

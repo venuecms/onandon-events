@@ -86,7 +86,14 @@ export function localeFromCookies(
     // A tampered or stale value (a locale we have since dropped) is treated as
     // no pick at all, so it falls through to the header instead of pinning the
     // viewer to a catalog that no longer exists.
-    return isLocale(value) ? value : null
+    //
+    // `continue`, not `return null`: a header can carry the same cookie name
+    // twice when two were set under different Path or Domain scopes, and
+    // returning on the first pair let a stale `venue-locale=xx` mask the real
+    // pick sitting right behind it. Scanning on takes the first *usable* one,
+    // which is the best reading available — RFC 6265 gives no ordering a
+    // server can rely on to pick "the right" duplicate.
+    if (isLocale(value)) return value
   }
   return null
 }
@@ -109,9 +116,14 @@ export function localeFromAcceptLanguage(
     .split(',')
     .map((part, index) => {
       const [tag, ...params] = part.trim().split(';')
+      // `q` matched case-insensitively: RFC 9110 makes parameter names
+      // case-insensitive, so `de;Q=0.1` is a legal way to say what
+      // `de;q=0.1` says. Matching only the lowercase form read `Q=0.1` as no
+      // q at all and so as q=1 — which inverted the viewer's stated order and
+      // handed them the language they had down-weighted.
       const q = params
         .map((p) => p.trim())
-        .find((p) => p.startsWith('q='))
+        .find((p) => p.toLowerCase().startsWith('q='))
         ?.slice(2)
       const quality = q === undefined ? 1 : Number.parseFloat(q)
       return {

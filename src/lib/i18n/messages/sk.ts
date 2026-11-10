@@ -516,4 +516,8 @@ export const sk = {
   'meta.tagline': 'podujatia v otvorenom sociálnom webe',
   'meta.description':
     'Objavuj, hľadaj a sleduj podujatia zverejnené na AT Protocol.',
+  'eventStatus.cancelled': 'zrušené',
+  'eventStatus.postponed': 'odložené',
+  'eventStatus.planned': 'plánované',
+  'eventStatus.rescheduled': 'presunuté',
 } satisfies LocaleCatalog

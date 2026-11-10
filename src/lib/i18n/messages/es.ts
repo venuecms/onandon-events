@@ -490,4 +490,8 @@ export const es = {
   'meta.tagline': 'eventos por toda la web social abierta',
   'meta.description':
     'Descubre, busca y sigue eventos publicados en el AT Protocol.',
+  'eventStatus.cancelled': 'cancelado',
+  'eventStatus.postponed': 'aplazado',
+  'eventStatus.planned': 'previsto',
+  'eventStatus.rescheduled': 'reprogramado',
 } satisfies LocaleCatalog

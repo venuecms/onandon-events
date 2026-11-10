@@ -27,7 +27,8 @@ import { dedupeByUri } from '#/lib/events/page'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { EventFilters as Filters } from '#/lib/events/types'
-import { useTranslate } from '#/lib/i18n/context'
+import { useLocale, useTranslate } from '#/lib/i18n/context'
+import { formatNumber } from '#/lib/i18n/format'
 
 // All Events: the whole index, and the only route that owns the filter params
 // (/map reads the same ones, and carries them across when the viewer switches
@@ -213,6 +214,7 @@ function AllEvents() {
 // them in the layout and must not be inside either.
 function FeedSummary({ search }: { search: Filters }) {
   const t = useTranslate()
+  const locale = useLocale()
   const { data } = useSuspenseInfiniteQuery(eventsInfiniteQuery(search))
   // Summary fields are only present on the first (cursor-less) page, and a
   // suspense query always has one.
@@ -221,7 +223,12 @@ function FeedSummary({ search }: { search: Filters }) {
   // because the rest would have cost a payload read each (see
   // EventsPayload.matchedExact). "24+ match" is honest; "24 match" would not
   // be.
-  const matchedLabel = matchedExact ? `${matched}` : `${matched}+`
+  // Grouped for the locale either way. `matchedExact` is in fact true for
+  // every Postgres read today, so the plain branch is the common case and not
+  // the "24+" one — which is the branch that was printing an ungrouped total.
+  const matchedLabel = matchedExact
+    ? formatNumber(locale, matched)
+    : `${formatNumber(locale, matched)}+`
   return (
     <p className="text-sm text-muted-foreground">
       {/* `?? 0` because `total` is optional on the payload. It is always

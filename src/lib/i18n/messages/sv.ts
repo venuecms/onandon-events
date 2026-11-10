@@ -429,4 +429,8 @@ export const sv = {
   'meta.tagline': 'evenemang över det öppna sociala nätet',
   'meta.description':
     'Upptäck, sök och följ evenemang som publiceras på AT Protocol.',
+  'eventStatus.cancelled': 'inställt',
+  'eventStatus.postponed': 'uppskjutet',
+  'eventStatus.planned': 'planerat',
+  'eventStatus.rescheduled': 'ombokat',
 } satisfies LocaleCatalog

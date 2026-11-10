@@ -499,4 +499,9 @@ export const en = {
   'meta.tagline': 'events across the open social web',
   'meta.description':
     'Discover, search, and follow events published on the AT Protocol.',
+  // The lexicon's event statuses, said rather than printed as the raw token.
+  'eventStatus.cancelled': 'cancelled',
+  'eventStatus.postponed': 'postponed',
+  'eventStatus.planned': 'planned',
+  'eventStatus.rescheduled': 'rescheduled',
 } as const

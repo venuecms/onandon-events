@@ -153,19 +153,19 @@ describe('groupByWhen', () => {
 
 describe('eventStatusNote', () => {
   it('stays quiet for missing or default statuses', () => {
-    expect(eventStatusNote(undefined)).toBeNull()
+    expect(eventStatusNote('en', undefined)).toBeNull()
     expect(
-      eventStatusNote('community.lexicon.calendar.event#scheduled'),
+      eventStatusNote('en', 'community.lexicon.calendar.event#scheduled'),
     ).toBeNull()
   })
 
   it('surfaces noteworthy statuses including planned', () => {
-    expect(eventStatusNote('community.lexicon.calendar.event#cancelled')).toBe(
-      'cancelled',
-    )
-    expect(eventStatusNote('community.lexicon.calendar.event#planned')).toBe(
-      'planned',
-    )
+    expect(
+      eventStatusNote('en', 'community.lexicon.calendar.event#cancelled'),
+    ).toBe('cancelled')
+    expect(
+      eventStatusNote('en', 'community.lexicon.calendar.event#planned'),
+    ).toBe('planned')
   })
 })
 

@@ -220,8 +220,8 @@ export function formatEndTime(
 
 // ISO-style YYYY-MM-DD keys compare lexicographically.
 //
-// Pinned to KEY_LOCALE and takes no viewer locale: this is an identity, not a
-// label. See the note on KEY_LOCALE — the `split('/')` below only holds for a
+// Pinned to KEY_TAG and takes no viewer locale: this is an identity, not a
+// label. See the note on KEY_TAG — the `split('/')` below only holds for a
 // `dd/mm/yyyy` locale, and day grouping comparing keys from two different
 // languages would silently split one day into two.
 export function dayKey(d: Date, timeZone?: string): string {
@@ -433,11 +433,32 @@ export function groupByWhen(
 
 // Only the default confirmed state stays quiet; the lexicon's other statuses
 // are information the viewer needs.
-export function eventStatusNote(status: string | undefined): string | null {
+// The lexicon's status values, to the key each is said with (VEN-1096). The
+// token used to be rendered raw, so a cancelled event printed "cancelled" —
+// uppercased by CSS into "CANCELLED" — above an otherwise fully translated
+// page. `scheduled` is absent because it is the normal case and says nothing.
+//
+// A record can carry a status outside this set: `status` is a string in the
+// lexicon and other publishers extend it. Such a token falls through to being
+// printed as it is written, which is the same trade `interpolate` makes for an
+// unknown placeholder — the raw value on the page is a bug report, where
+// returning null would silently drop the one line saying an event is off.
+const STATUS_KEYS: Partial<Record<string, PlainMessageKey>> = {
+  cancelled: 'eventStatus.cancelled',
+  postponed: 'eventStatus.postponed',
+  planned: 'eventStatus.planned',
+  rescheduled: 'eventStatus.rescheduled',
+}
+
+export function eventStatusNote(
+  locale: Locale,
+  status: string | undefined,
+): string | null {
   if (!status) return null
   const note = status.split('#').pop()
   if (!note || note === 'scheduled') return null
-  return note
+  const key = STATUS_KEYS[note]
+  return key === undefined ? note : translate(locale, key)
 }
 
 // Chip palette sampled off the "Genres, Artforms & Topics" block of the

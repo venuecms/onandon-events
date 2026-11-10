@@ -453,4 +453,8 @@ export const de = {
   'meta.tagline': 'Veranstaltungen im offenen Social Web',
   'meta.description':
     'Entdecke, suche und folge Veranstaltungen, die im AT Protocol veröffentlicht werden.',
+  'eventStatus.cancelled': 'abgesagt',
+  'eventStatus.postponed': 'verschoben',
+  'eventStatus.planned': 'geplant',
+  'eventStatus.rescheduled': 'neu angesetzt',
 } satisfies LocaleCatalog

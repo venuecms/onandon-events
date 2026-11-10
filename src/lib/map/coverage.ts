@@ -46,9 +46,13 @@ export function mapScopeNote(
   // number here, but the events listing passes "24+" as the label off an
   // inexact count — so the two are separate params in the catalog rather than
   // one, and this is the caller that makes them agree.
+  //
+  // Passed as a *number*, not `String(matched)`: interpolate leaves a string
+  // param verbatim and groups a numeric one, so stringifying here printed
+  // "12345 matchar" beside a correctly grouped "12 345 evenemang".
   return `${scopeSentence} ${t('common.matchesFilters', {
     count: matched,
-    label: String(matched),
+    label: matched,
   })}`
 }
 

@@ -46,15 +46,41 @@ function brandTag(html: string): string {
   return match[0]
 }
 
+// Tags out, then the handful of entities React writes, so this compares what
+// a viewer reads rather than how it is encoded. The ampersand is why: since
+// VEN-1095 the name holds one, React escapes it to `&amp;`, and a strip that
+// stopped at tags would be asserting the markup instead of the words. The
+// other four are here because having an un-escaper that only knows the
+// character this file happens to need is how the next one gets missed.
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  '#x27': "'",
+}
+
 function text(html: string): string {
-  return html.replace(/<[^>]*>/g, '').trim()
+  return html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|#x27);/g, (_, name: string) => ENTITIES[name])
+    .trim()
 }
 
 describe('site header brand', () => {
   const html = renderToStaticMarkup(<SiteHeader user={null} />)
 
-  it('titles the app Venue Events', () => {
+  it('titles the app with the shared product name', () => {
     expect(text(brandLink(html))).toBe(BRAND_NAME)
+  })
+
+  it('un-escapes what React escaped rather than matching the markup', () => {
+    // The negative control for the helper above. Without the entity pass the
+    // assertion over it still "passed" for every name without punctuation,
+    // and would have started comparing `On &amp; On` to `On & On` the moment
+    // one arrived. Pinned so a later simplification back to a tag strip fails
+    // here and not only in the brand assertion.
+    expect(text('<span>On &amp; On</span>')).toBe('On & On')
   })
 
   it('says nothing about the old name anywhere in the bar', () => {

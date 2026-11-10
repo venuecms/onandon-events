@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Venue Events",
-  "short_name": "Venue",
+  "name": "On & On",
+  "short_name": "On & On",
   "description": "Discover, search, and follow events published on the AT Protocol.",
   "start_url": "/",
   "scope": "/",

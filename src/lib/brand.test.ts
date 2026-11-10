@@ -2,17 +2,24 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { BRAND_NAME, BRAND_SHORT_NAME, BRAND_SLUG } from '#/lib/brand'
+import {
+  BRAND_NAME,
+  BRAND_SHORT_NAME,
+  BRAND_SLUG,
+  LAUNCHER_LABEL_BUDGET,
+  shortName,
+} from '#/lib/brand'
 
 const SRC = resolve(__dirname, '..')
 
-// VEN-1015 renamed the product from atoll.events to Venue Events. The rename
-// is only done if it reached every surface a viewer can read, and those are
-// scattered: the header, the document title, the footer, the onboarding
-// heading, the consent screen their PDS renders from our OAuth metadata, the
-// calendar file their calendar program imports, the install dialog and home
-// screen label, and the Saved page's account of what the index holds. A
-// screenshot of the header proves one of eight.
+// VEN-1015 renamed the product from atoll.events to Venue Events, and VEN-1095
+// renamed it again to On & On. A rename is only done if it reached every
+// surface a viewer can read, and those are scattered: the header, the document
+// title, the footer, the onboarding heading, the consent screen their PDS
+// renders from our OAuth metadata, the calendar file their calendar program
+// imports, the install dialog and home screen label, and the Saved page's
+// account of what the index holds. A screenshot of the header proves one of
+// eight.
 //
 // Treat `SURFACES` below as the count, not this sentence — the list is
 // executable and this is prose, and the Saved page is here because the prose
@@ -138,12 +145,20 @@ const IDENTIFIERS_ONLY = [
 ]
 
 // Any capitalisation of the name that a hardcode would plausibly carry.
-// Not a case-insensitive match: the two words also occur as ordinary prose
-// — `lib/venues/functions.ts` throws "invalid venue events request" — and a
-// guard that cannot tell a sentence from a brand gets an allowlist entry
-// that hides the next real one. A capital V is the signal; everything after
-// it is forgiving, so "Venue events" and "VENUE EVENTS" are still caught.
-const SECOND_SPELLING = /\b(?:Venue|VENUE) +(?:Events|events|EVENTS)\b/
+// Case-insensitive, which the previous name could not afford to be: "venue
+// events" is also an ordinary noun phrase — `lib/venues/functions.ts` throws
+// "invalid venue events request" — so that guard needed a capital V to tell a
+// sentence from a brand. The ampersand does that job here on its own. English
+// writes the adverbial form "on and on"; "on & on" in a string is the product
+// every time, so nothing is given up by catching every casing of it.
+const SECOND_SPELLING = /\bon +& +on\b/i
+
+// And the name VEN-1095 replaced, which unlike `atoll` survives nowhere: it
+// was never an identifier, only words on a screen, so there is nothing outside
+// this repo holding it and no reason for a literal to keep it. Capital V for
+// the reason the pattern above no longer needs one — the lowercase prose
+// phrase is still in `lib/venues/functions.ts` and is not a leftover.
+const PREVIOUS_SPELLING = /\b(?:Venue|VENUE) +(?:Events|events|EVENTS)\b/
 
 // Where the name is allowed to reach a viewer. Each must read it from
 // brand.ts rather than spell it, which is what makes the scan above cover
@@ -180,6 +195,10 @@ describe('product name', () => {
     expect(spelling(/\batoll\b/i)).toEqual(IDENTIFIERS_ONLY)
   })
 
+  it('leaves the name it replaced behind nowhere', () => {
+    expect(spelling(PREVIOUS_SPELLING)).toEqual([])
+  })
+
   it.each(SURFACES)('%s reads the shared name', (surface) => {
     expect(readsBrand(join(SRC, surface))).toBe(true)
   })
@@ -193,24 +212,37 @@ describe('product name', () => {
   })
 
   it('reads as a product name, not a hostname', () => {
-    expect(BRAND_NAME).toBe('Venue Events')
+    expect(BRAND_NAME).toBe('On & On')
   })
 
   it('fits under a home screen icon', () => {
     // The budget the derivation in brand.ts is for, asserted rather than
-    // described. `BRAND_NAME.split(' ')[0]` is only a short name while the
-    // first word is short: rename the product to something one word long
-    // and the derivation returns the whole thing, which a launcher then
-    // truncates with an ellipsis of its own choosing.
-    expect(BRAND_SHORT_NAME.length).toBeLessThanOrEqual(12)
-    expect(BRAND_SHORT_NAME).not.toContain(' ')
-    // And it has to still be the product: an abbreviation nobody chose
-    // would be worse than the truncation.
+    // described.
+    expect(BRAND_SHORT_NAME.length).toBeLessThanOrEqual(LAUNCHER_LABEL_BUDGET)
+    // And it has to still be the product: an abbreviation nobody chose would
+    // be worse than the truncation it avoids. A prefix rather than equality,
+    // because the derivation falls back to the first word for a name too long
+    // to fit — which is the case this product was in until VEN-1095.
     expect(BRAND_NAME.startsWith(BRAND_SHORT_NAME)).toBe(true)
   })
 
+  it('goes under the icon whole while the name is short enough', () => {
+    // The branch the current name actually takes, pinned separately so a
+    // rename that silently starts truncating fails here rather than passing
+    // the prefix check above. "On" alone is not the product.
+    expect(BRAND_SHORT_NAME).toBe(BRAND_NAME)
+  })
+
+  it('falls back to the first word for a name that would not fit', () => {
+    // The other branch, which no constant exercises now that the name is
+    // seven characters. Without this the fallback is unreachable code that
+    // only a future rename would run, and only in production.
+    expect(shortName('Venue Events')).toBe('Venue')
+    expect(shortName('On & On')).toBe('On & On')
+  })
+
   it('carries into a filename without anything a header has to quote', () => {
-    expect(BRAND_SLUG).toBe('venue-events')
+    expect(BRAND_SLUG).toBe('on-on')
     expect(BRAND_SLUG).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   })
 })

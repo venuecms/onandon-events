@@ -40,15 +40,12 @@ import {
   stylesSource,
 } from '#/test/theme'
 
-// VEN-1030 inverted the theme from the near-black App View v0 one to paper and
-// ink. An inversion is where contrast quietly dies — every colour chosen to sit
-// on #131c1c now sits on #fafafa — so what these hold is what no screenshot
-// review would catch.
+// The theme was inverted from near-black to paper and ink, which is where
+// contrast quietly dies: every colour chosen to sit on #131c1c now sits on
+// #fafafa. These hold what no screenshot review would catch.
 
 const PUBLIC = resolve(__dirname, '../../public')
 
-// The surfaces text and marks actually land on. One list, so no test holds a
-// hand-copied set that goes stale when a surface is added.
 const SURFACES = ['background', 'card', 'muted', 'popover'] as const
 
 // Captured whole and split: matching the optional `lo hi` range as a group gives
@@ -79,9 +76,8 @@ describe('the Riso-Style theme', () => {
   it('keeps body text and muted text readable on the paper', () => {
     const paper = cssToken('background')
     expect(contrast(cssToken('foreground'), paper)).toBeGreaterThanOrEqual(4.5)
-    // Muted text is still text, so AA for body size rather than the 3:1 that
-    // would let a decorative grey through — and against the card as well as the
-    // paper, since most of what wears it sits inside a panel.
+    // Muted text is still text: AA for body size, not the 3:1 that would let a
+    // decorative grey through, and against the card as well as the paper.
     for (const surface of SURFACES) {
       expect(
         contrast(cssToken('muted-foreground'), cssToken(surface)),
@@ -91,9 +87,8 @@ describe('the Riso-Style theme', () => {
     expect(contrast(cssToken('foreground'), cssToken('card'))).toBeGreaterThan(
       4.5,
     )
-    // Panels have to separate from the paper without becoming a second
-    // background. Deliberately a narrow band, which is also why anything relying
-    // on the fill alone to mark its edge needs a border; see EVENT_CARD_SURFACE.
+    // Panels separate from the paper without becoming a second background. A
+    // narrow band on purpose, so a fill alone cannot mark an edge.
     expect(contrast(cssToken('card'), paper)).toBeLessThan(1.3)
     expect(cssToken('card')).not.toBe(paper)
   })
@@ -105,15 +100,11 @@ describe('the Riso-Style theme', () => {
   })
 
   it('keeps the graphical accents visible as marks, in both modes', () => {
-    // Marks that carry meaning in a colour of their own: the verified tick
-    // (VEN-1032) and the link arrows' red (VEN-1044). Both are graphical
-    // objects, so WCAG 1.4.11's 3:1 is the bar, not 4.5:1 — and these tokens are
-    // deliberately darker than the frames' sampled #3fadd8, which clears it on
-    // nothing.
+    // Graphical objects, so WCAG 1.4.11's 3:1 is the bar, not 4.5:1. Both
+    // tokens are darker than the frames' samples, which clear it on nothing.
     for (const token of ['verified', 'highlight'] as const) {
-      // Each accent restates a dark value of its own: cssToken falls back to
-      // :root, so without this, deleting the .dark line would leave every
-      // contrast assertion green while dark mode printed the light colour.
+      // cssToken falls back to :root, so without this a deleted .dark line
+      // would leave every contrast assertion green on the light colour.
       expect(
         cssToken(token, 'dark'),
         `--${token} needs its own .dark value`,
@@ -141,14 +132,9 @@ describe('the Riso-Style theme', () => {
   })
 
   it('sends every link arrow through the highlight, not the ink', () => {
-    // Two arrow marks, one rule: the ↗ inside the shared outbound-link anchor and
-    // the lineup's ↘ both print in the second ink. Left to currentColor they
-    // inherit the viewer's own ink, which is what VEN-1044 was.
-    //
-    // Found through the parser, not a text grep: the constant's name also appears
-    // in import lines and comments. The credit glyph is excluded by shape — it
-    // sits inline in PublisherCredit's muted sentence, not inside an element
-    // carrying EXTERNAL_LINK_CLASS.
+    // Both arrow marks print in the second ink; left to currentColor they
+    // inherit the viewer's own. Found through the parser rather than a grep,
+    // since the constant's name also appears in imports and comments.
     const KNOWN = new Map([
       ['EXTERNAL_LINK_CLASS', EXTERNAL_LINK_CLASS],
       ['EXTERNAL_LINK_GLYPH_CLASS', EXTERNAL_LINK_GLYPH_CLASS],
@@ -164,8 +150,6 @@ describe('the Riso-Style theme', () => {
         )
       )
     }
-    // One spelling of the JSX element probe; a second hand-rolled copy per mark
-    // is how one rots.
     const jsxElement = (node: ts.Node): Element | null =>
       ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)
         ? node
@@ -192,13 +176,12 @@ describe('the Riso-Style theme', () => {
           arrows++
           if (!inHighlight(source, element)) offenders.push(`${where}: ↗`)
         }
-        // The ↘ mark by its one icon name, deliberately not every lucide Arrow*:
-        // the back link's ArrowLeft is navigation chrome and prints muted.
+        // One icon name, not every lucide Arrow*: the back link's ArrowLeft is
+        // navigation chrome and prints muted.
         if (element && tag === 'ArrowDownRight') {
           arrows++
           if (!inHighlight(source, element)) offenders.push(`${where}: ↘`)
         }
-        // A bare ↘ typed back into JSX is the same mark outside the component.
         if (ts.isJsxText(node) && node.text.trim() === '↘') {
           arrows++
           if (!inHighlight(source, owningElement(node)))
@@ -225,7 +208,6 @@ describe('the Riso-Style theme', () => {
         'fixture',
       ).offenders,
     ).toEqual(['fixture: ↘'])
-    // And that the credit glyph's shape is not its business.
     expect(
       inkArrows(
         parseText(
@@ -244,15 +226,13 @@ describe('the Riso-Style theme', () => {
     }
     expect(offenders).toEqual([])
     // If the arrows moved into a shape this walk cannot see, the guard has
-    // stopped checking anything. Three: an ↗ in each of the two routes, and
-    // AnnotationArrow's one ArrowDownRight (event-chrome.tsx).
+    // stopped checking anything.
     expect(arrows).toBeGreaterThanOrEqual(3)
   })
 
   it('prints every tag chip legibly, in both directions', () => {
     for (const entry of TAG_CHIP_CLASSES) {
       const { bg, fg } = chipColors(entry)
-      // The chip's own label.
       expect(contrast(fg, bg), `${entry} label`).toBeGreaterThanOrEqual(4.5)
       // And the chip against the page it is printed on: a chip whose ink is near
       // the paper reads as a floating label, not a block.
@@ -282,35 +262,28 @@ describe('the Riso-Style theme', () => {
   })
 
   it('squares every step of the radius ladder', () => {
-    // The frames round nothing with a straight edge, and `rounded-lg` is on two
-    // dozen elements, so the ladder is where that is decided rather than each
-    // call site. Pinned values rather than `calc()` off a base.
+    // The frames round nothing with a straight edge, so the ladder decides it
+    // rather than each call site. Pinned rather than `calc()` off a base.
     const css = stylesSource()
     for (const step of ['sm', 'md', 'lg', 'xl', '2xl']) {
       const value = css.match(new RegExp(`--radius-${step}:\\s*([^;]+);`))?.[1]
       expect(value, `--radius-${step} is not pinned`).toBeDefined()
       expect(Number.parseFloat(value as string), `--radius-${step}`).toBe(0)
     }
-    // The one exception the frames do draw, so a blanket zero cannot silently
-    // swallow it. 4px exactly: the chip node reads `rounded-[4px]` off the Figma
-    // MCP server, where sampling the render had said ~3px.
+    // The one exception the frames draw, so a blanket zero cannot silently
+    // swallow it. 4px read off the node, where sampling had said ~3px.
     expect(css.match(/--radius-chip:\s*([^;]+);/)?.[1]?.trim()).toBe('4px')
   })
 })
 
-// VEN-1038: there was no grain anywhere on the site, and the greys did not
-// follow the ink.
 /** Every `riso-grain` layer a component mounts, with its opacity. */
 type GrainLayer = { classes: string; opacity: number; overPhoto: boolean }
 
 /**
- * Every shipped source file in the app, comments stripped.
- *
- * `.ts` as well as `.tsx`: a class string hoisted into a constant is the
- * established shape here, so a sweep of components alone would miss a grain
- * layer. Test files and helpers are out, and have to be — `src/test/theme.ts`
- * names the utility in a regex and in an error message, and the count below
- * would read them as two layers.
+ * Every shipped source file in the app, comments stripped. `.ts` as well as
+ * `.tsx`, since a class string hoisted into a constant is the shape here.
+ * Helpers are excluded: `src/test/theme.ts` names the utility in a regex and
+ * an error message, which the count below would read as two layers.
  */
 const COMPONENT_SOURCES: string[] = readdirSync(resolve(__dirname, '..'), {
   recursive: true,
@@ -324,19 +297,16 @@ const COMPONENT_SOURCES: string[] = readdirSync(resolve(__dirname, '..'), {
   )
   .map((entry) =>
     readFileSync(resolve(__dirname, '..', entry), 'utf8')
-      // Comments go first so the count below cannot be fooled by prose. Line
-      // comments only when they start a line, so a `https://` in a string does
-      // not take the rest of it with them.
+      // Line comments only when they start a line, so a `https://` in a
+      // string does not take the rest of it with them.
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, ''),
   )
 
 /**
- * The two shapes a className is written in here, one capture group each.
- *
- * Two patterns rather than one alternation: an alternation leaves whichever group
- * did not match undefined while TypeScript types every group as a string, so the
- * `??` that picks between them is a lie the compiler cannot see.
+ * The two shapes a className is written in here, one capture group each. Two
+ * patterns rather than an alternation, which leaves the unmatched group
+ * undefined while TypeScript types every group as a string.
  */
 const CLASS_ATTRIBUTE = [
   /className="([^"]*)"/g,
@@ -344,11 +314,10 @@ const CLASS_ATTRIBUTE = [
 ]
 
 /**
- * Every `riso-grain` layer in the app, found rather than listed — a hand-kept
- * list fails open in the direction that matters: a new panel with its own grain
- * under its text would go unmodelled by the veiled-AA guard below and nothing
- * would be red. The test that counts these against the raw source is what keeps
- * the finding honest, since the matching above only knows two shapes.
+ * Found rather than listed: a hand-kept list fails open, leaving a new panel's
+ * grain unmodelled by the veiled-AA guard below with nothing red. The count
+ * against raw source is what keeps this honest, since the matching above knows
+ * only two shapes.
  */
 const GRAIN_LAYERS: GrainLayer[] = COMPONENT_SOURCES.flatMap((source) =>
   CLASS_ATTRIBUTE.flatMap((pattern) =>
@@ -385,22 +354,18 @@ describe('the riso grain', () => {
   const PAGE = ruleOpacity('body::before')
 
   it('accounts for every grain layer the app mounts', () => {
-    // GRAIN_LAYERS matches `className=` in two shapes, so on its own it fails
-    // open: a layer written in some third form is simply not seen, and the AA
-    // guard below then models a page with less grain than it has. Counting the
-    // parsed list against itself cannot catch that, so the count comes from the
-    // raw source — where comments are already stripped, which is what makes a
-    // bare occurrence count mean something.
+    // GRAIN_LAYERS knows two shapes, so a layer written a third way is unseen
+    // and the AA guard below models less grain than the page has. The count
+    // comes from raw source because the parsed list cannot catch that.
     const mentions = COMPONENT_SOURCES.reduce(
       (total, source) => total + (source.match(/\briso-grain\b/g)?.length ?? 0),
       0,
     )
     expect(GRAIN_LAYERS, 'riso-grain layers parsed').toHaveLength(mentions)
 
-    // The same hole on the other side of the wall: the utility can equally be
-    // reached from the stylesheet, as `body::before` does. That one is modelled
-    // by name as PAGE; a second `@apply riso-grain` would not be, and the margin
-    // is small enough to matter — the binding pair clears AA by 0.09.
+    // The utility can also be reached from the stylesheet. `body::before` is
+    // modelled by name as PAGE; a second `@apply riso-grain` would not be, and
+    // the binding pair clears AA by only 0.09.
     const applied = stylesSource().match(/@apply riso-grain\b/g) ?? []
     expect(
       applied,
@@ -411,9 +376,8 @@ describe('the riso grain', () => {
       'the one applied layer is the page layer the guard models',
     ).toContain('@apply riso-grain')
 
-    // Pinned to what the app has today, so adding a panel is a deliberate edit
-    // here rather than a silent widening. Four: the event card's photo and header
-    // passes, the activity card, and the venue News card (VEN-1075).
+    // Pinned, so adding a panel is a deliberate edit here rather than a silent
+    // widening.
     expect(mentions, 'riso-grain layers in src/').toBe(4)
     expect(GRAIN_LAYERS.filter((l) => l.overPhoto)).toHaveLength(1)
     expect(PANEL_GRAIN, 'panel riso-grain layers').toHaveLength(3)
@@ -423,10 +387,9 @@ describe('the riso grain', () => {
     }
   })
 
-  // How far one layer of grain moves a pixel of paper, in 0-255 levels: the
-  // distance between paper and ink times the share of the ink the layer lays
-  // down. Read off the tokens rather than written down, or moving the ink would
-  // quietly rescale both the floor below and the ceiling under it.
+  // How far one layer moves a pixel of paper, in 0-255 levels. Read off the
+  // tokens rather than written down, or moving the ink would quietly rescale
+  // both the floor and the ceiling below.
   const level = (hex: string): number => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
     return 0.299 * r + 0.587 * g + 0.114 * b
@@ -436,15 +399,13 @@ describe('the riso grain', () => {
   const INK_RANGE = level(cssToken('paper')) - level(cssToken('ink-default'))
 
   it('lays down the speckle the design prints, and no more', () => {
-    // Bounded on both sides, because the grain has been wrong in both
-    // directions. VEN-1030's tile composited to 1.3 levels of movement out of
-    // 255 and read as a flat page; VEN-1038's answer composited to 13.8 and
-    // passed the one-sided floor by a factor of three.
+    // Bounded on both sides, because the grain has been wrong in both: one
+    // tile composited to 1.3 levels out of 255 and read as a flat page,
+    // another to 13.8 and passed a one-sided floor by three times.
     //
-    // The App View frame at node 282-4983 exports at 1:1, so its page background
-    // is a direct sample of the grain the design prints: over the 18k clean 16px
-    // patches in it the deviation is 3.71 levels, which is the target this tile
-    // lands on. 3 and 6 are bounds rather than a tolerance.
+    // The design frame exports at 1:1, so its page background samples the
+    // grain directly: 3.71 levels of deviation. 3 and 6 are bounds, not a
+    // tolerance.
     const spread = INK_RANGE * PAGE * tile.deviation
     expect(spread, 'levels of grain on the paper').toBeGreaterThan(3)
     expect(spread, 'levels of grain on the paper').toBeLessThan(6)
@@ -452,16 +413,13 @@ describe('the riso grain', () => {
 
   it('spends its opacity on speckle rather than on dimming the paper', () => {
     // Raw fractal noise is a cloud centred on half opacity, so most of what it
-    // paints is a flat veil and only the variation around it reads as grain —
-    // turning that up far enough to see would have cost an opacity of 1.4. What
-    // keeps this tile out of that trap is the linear transfer pulling the cloud
-    // down until the clamp at zero bites, so deviation against mean is what
-    // measures it.
+    // paints is a flat veil; seeing it would have cost an opacity of 1.4. The
+    // linear transfer pulls the cloud down until the clamp at zero bites, so
+    // deviation against mean is what measures it.
     //
-    // 0.5 and not higher even though this tile reads 0.605, because the design is
-    // the ceiling as much as the floor: the same frame puts the grain's ratio at
-    // 0.606, and VEN-1038's clipped tile sat at 2.15 — a sparse spatter, which is
-    // a different material rather than a better-tuned version of this one.
+    // 0.5 rather than this tile's 0.605, since the design is the ceiling too:
+    // the frame puts the ratio at 0.606 and a clipped tile sat at 2.15, which
+    // is a different material rather than a better-tuned one.
     expect(tile.deviation / tile.mean, 'speckle against veil').toBeGreaterThan(
       0.5,
     )
@@ -472,9 +430,9 @@ describe('the riso grain', () => {
   })
 
   it('prints the grain in the default ink, which the picker cannot tint', () => {
-    // VEN-1043. Wired to --foreground the grain read as a coloured wash over the
-    // paper rather than as print, so the speckle comes off --ink-default. Both
-    // modes still get their own, or a near-black speckle sits on near-black paper.
+    // Wired to --foreground the grain read as a coloured wash rather than as
+    // print, so the speckle comes off --ink-default. Both modes still need
+    // their own, or a near-black speckle sits on near-black paper.
     const utility = stylesSource().match(/@utility riso-grain \{([\s\S]*?)\n\}/)
     expect(utility?.[1]).toContain('mask-image:')
     expect(utility?.[1]).toMatch(/background-color:[^;]*var\(--ink-default\)/)
@@ -483,9 +441,8 @@ describe('the riso grain', () => {
       'the grain must not follow the chosen ink',
     ).not.toMatch(/background-color:[^;]*var\(--foreground\)/)
 
-    // The assertion that holds the behaviour rather than the spelling above: the
-    // picker's one declaration has to miss this token, since --ink-default is the
-    // source --foreground is derived from.
+    // The picker's one declaration has to miss this token, since --ink-default
+    // is the source --foreground is derived from.
     const picker = stylesSource().match(/:root\[data-ink\] \{([\s\S]*?)\n\}/)
     expect(picker?.[1], 'the chosen-ink block').toBeDefined()
     expect(picker?.[1]).not.toContain('--ink-default:')
@@ -496,25 +453,19 @@ describe('the riso grain', () => {
       cssToken('ink-default', 'dark'),
     )
 
-    // The tile has to be colourless for any of this to mean anything: a mask
-    // reads alpha, so any RGB in it is at best ignored and at worst a grey
-    // someone later mistakes for the grain's colour.
+    // A mask reads alpha, so any RGB in the tile is at best ignored and at
+    // worst a grey someone later mistakes for the grain's colour.
     expect(grainMask()).toMatch(
       /values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/,
     )
   })
 
   it('prints a continuous tooth rather than a dither of hard specks', () => {
-    // The shape of the noise, which a mean/deviation pair cannot see: two tiles
-    // can carry the same pair and print entirely different materials.
-    //
-    // This ran the other way round until VEN-1043 could open the Figma. VEN-1038
-    // read the first tile's invisibility as a cloud needing clipping into
-    // discrete grains and clipped hard, holding the tile to *under* 25% partial
-    // pixels. The design does the opposite: on node 282-4983 ink lands on all but
-    // ~1.4% of pixels and the distribution is unimodal — a fine continuous tooth,
-    // not a spatter. So the bound is inverted, and kept loose on the bare side,
-    // where 25% is roughly where it stops being a tooth.
+    // The shape of the noise, which a mean/deviation pair cannot see: two
+    // tiles can carry the same pair and print different materials. This bound
+    // used to run the other way, holding the tile *under* 25% partial pixels;
+    // the design does the opposite, ink on all but ~1.4% of pixels in a
+    // unimodal distribution. 25% is roughly where a tooth stops being one.
     const { pixels, width, height } = grainTile(grainMask())
     let partial = 0
     let bare = 0
@@ -533,15 +484,11 @@ describe('the riso grain', () => {
   })
 
   it('keeps the specks the size of a speck', () => {
-    // Pins `baseFrequency`, which every number above is blind to: at 0.05 this
-    // same tile measures the same mean, deviation and partial share — passing
-    // every assertion above — while printing 20px clouds across the page. What
-    // separates them is whether a pixel predicts its neighbour: this tile reads
-    // 0.158, 20px clouds read 0.96.
-    //
-    // 0.25 is looser than it looks, and VEN-1043 spent the headroom
-    // deliberately: the design's own grain is a weave rather than anything
-    // isotropic (0.042 across, 0.217 down on node 282-4983).
+    // Pins `baseFrequency`, which every number above is blind to: at 0.05 the
+    // tile measures the same mean, deviation and partial share while printing
+    // 20px clouds. What separates them is whether a pixel predicts its
+    // neighbour — 0.158 here, 0.96 for clouds. The bound stays loose because
+    // the design's grain is a weave (0.042 across, 0.217 down).
     expect(
       grainNeighbourCorrelation(grainTile(grainMask())),
       'how much one pixel of grain predicts the next',
@@ -549,10 +496,9 @@ describe('the riso grain', () => {
   })
 
   it('paints the tile at the size it was rasterised for', () => {
-    // The hole the assertion above leaves open: it pins the noise against the
-    // tile's *own* pixel grid, and `mask-size` is what maps that grid onto the
-    // page — so `mask-size: 540px` prints the same measurements at three times
-    // the scale, which is blotches.
+    // The assertion above pins the noise against the tile's own pixel grid,
+    // and `mask-size` maps that grid onto the page: `mask-size: 540px` prints
+    // the same measurements at three times the scale, which is blotches.
     const utility = stylesSource().match(
       /@utility riso-grain \{([\s\S]*?)\n\}/,
     )?.[1]
@@ -571,49 +517,36 @@ describe('the riso grain', () => {
   })
 
   it('leaves body text clearing AA through the veil it prints over', () => {
-    // The assertion the AA checks above cannot make: they measure the tokens, and
-    // nobody reads the tokens. body::before lays ink over the text *and* the
-    // surface under it, and because the veil is ink it costs a dark-on-light pair
-    // more than it costs the paper alone — so the rendered ratio is always below
-    // the one a token pair reports. This is what makes the grain's opacity an
-    // accessibility decision rather than a visual one.
+    // The AA checks above measure the tokens, and nobody reads the tokens:
+    // body::before lays ink over the text *and* the surface under it, and
+    // because the veil is ink it costs a dark-on-light pair more than the
+    // paper alone. The rendered ratio is always below the token pair's, which
+    // is what makes the grain's opacity an accessibility decision.
     //
-    // The pair that binds is light --muted-foreground on --card: 4.59 against the
-    // 4.5 floor. Which layer binds changed in VEN-1043 — the panels at 0.18 are
-    // now the tight ones and the page's 0.22 has half as much again in hand,
-    // the opposite of VEN-1038, where panels were cut to 0.06 to buy the page
-    // room. Panels veil the surface without veiling the text on it, which is why
-    // they bind first at a smaller number.
+    // The binding pair is light --muted-foreground on --card at 4.59 against
+    // the 4.5 floor. The panel layers bind first despite being the smaller
+    // number, since a panel veils the surface without veiling its text.
     //
-    // Measured over a 3px window — about a stroke of body text — rather than over
-    // the page: compositing the mean models a veil that is nowhere in particular,
-    // and the per-pixel maximum one no reader perceives. That makes 3px a real
-    // limit rather than a hidden one: at 1px this pair reads 4.36, so what is
-    // asserted covers the 14-16px text it is tuned for and not --text-meta at
-    // 10px.
+    // Measured over a 3px window — about a stroke of body text — so this
+    // covers the 14-16px text it is tuned for and not --text-meta at 10px,
+    // which reads 4.36.
     //
-    // And measured as a distribution of *ratios* rather than at a quantile of the
-    // veil: more ink over dark text raises its contrast against a lighter
-    // surface, so the heaviest veil is the text's best case and the surface's
-    // worst, and a worst case built from each one's own quantile is a pairing that
-    // never occurs. Both come off the same position on the tile, and the assertion
-    // is on the 5th percentile of what that produces.
+    // A distribution of *ratios* rather than a quantile of the veil: the
+    // heaviest veil is the text's best case and the surface's worst, so a
+    // worst case built from each one's own quantile never occurs. Both come
+    // off the same tile position, asserted at the 5th percentile.
     //
-    // A panel takes two passes and the page one: a panel's own layer sits at
-    // `-z-10`, behind the content, and never prints over a glyph, where
-    // body::before is fixed above every layer. The panel opacities are read off
-    // the components rather than restated here, because the whole failure mode is
-    // the two drifting — and the heaviest of them only, since they are
-    // alternatives rather than a stack.
+    // A panel takes two passes and the page one, since a panel's layer sits at
+    // `-z-10` and never prints over a glyph. Panel opacities are read off the
+    // components, because the failure mode is the two drifting, and only the
+    // heaviest — they are alternatives rather than a stack.
     const tilePixels = grainTile(grainMask())
     const page = { opacity: PAGE, offset: [0, 0] as [number, number] }
     const pageField = grainStrokeField(tilePixels, [page], 3)
 
-    // The panel's layer against the page's at a spread of relative alignments,
-    // worst one wins. The page's layer is fixed to the viewport and a panel's is
-    // anchored to the panel, so every offset is reachable — and near register is
-    // the bad case, the two speckles correlating and the darkest windows getting
-    // darker, which is why (0,0), (1,0) and (2,2) are in here.
+    // Worst alignment wins: the page's layer is fixed to the viewport and a
+    // panel's to the panel, so every offset is reachable. Near register is the
+    // bad case — the speckles correlate and the darkest windows darken.
     const panelFields = (
       [
         [0, 0],
@@ -658,10 +591,9 @@ describe('the riso grain', () => {
     ): number =>
       Math.min(...fields.map((f) => atAlignment(ink, text, surface, f)))
 
-    // Since VEN-1043 the veil prints in --ink-default, not whatever the viewer
-    // picked, which makes this the worst case rather than an approximation: a
-    // chosen ink is held to contrast with the paper (theme/theme.ts), so none
-    // lays down a heavier veil than the default.
+    // The veil prints in --ink-default, not the viewer's pick, which makes
+    // this the worst case: a chosen ink is held to contrast with the paper, so
+    // none lays down a heavier veil than the default.
     for (const mode of ['light', 'dark'] as const) {
       const ink = cssToken('ink-default', mode)
       for (const surface of SURFACES) {
@@ -700,7 +632,6 @@ describe('the riso grain', () => {
     // A grain that scrolls with the content reads as a texture printed on the
     // screen rather than the page, and repaints every frame.
     expect(rule).toContain('inset: 0')
-    // And it comes off a printed page, where the paper supplies its own.
     expect(css).toMatch(/@media print \{\s*body::before \{\s*display: none;/)
   })
 })
@@ -711,8 +642,6 @@ describe('the theme greys', () => {
   const ANCHORS = new Set([
     'paper',
     'paper-raised',
-    // --foreground is now an alias of this rather than a literal, so it is held
-    // to the same derivation rule as every grey below it.
     'ink-default',
     'verified',
     'highlight',
@@ -744,10 +673,9 @@ describe('the theme greys', () => {
   }
 
   it('moves every grey when the ink moves, in one declaration', () => {
-    // The point of the restructure: the picker sets --ink and nothing else
-    // (src/lib/theme/theme.ts), so every grey has to fall out of that. The block
-    // used to restate fourteen tokens by hand and still left the panel greys
-    // neutral, so a chosen ink gave coloured text on grey panels.
+    // The picker sets --ink and nothing else, so every grey has to fall out of
+    // that. Restating tokens by hand left the panel greys neutral, which gave
+    // a chosen ink coloured text on grey panels.
     const block = stylesSource().match(
       /:root\[data-ink\] \{([\s\S]*?)\n\}/,
     )?.[1]
@@ -757,16 +685,14 @@ describe('the theme greys', () => {
     )
     expect(declared).toEqual(['foreground'])
 
-    // And the greys that have to follow really are written against it, so the
-    // single declaration above actually reaches them.
     for (const name of ['card', 'popover', 'secondary', 'muted-foreground']) {
       expect(cssTokenSource(name), `--${name}`).toContain('var(--foreground)')
     }
   })
 
   it('keeps dark mode readable on the same mixes', () => {
-    // Dark mode now shares every percentage with light mode rather than restating
-    // the greys, so the contrast its own literals used to assert is asserted here.
+    // Dark mode shares every percentage with light rather than restating the
+    // greys, so the contrast its own literals used to assert is asserted here.
     const ink = cssToken('foreground', 'dark')
     expect(luminance(ink), 'dark mode prints light on dark').toBeGreaterThan(
       0.8,
@@ -785,7 +711,6 @@ describe('the theme greys', () => {
         `dark foreground on --${surface}`,
       ).toBeGreaterThanOrEqual(4.5)
     }
-    // The same narrow band light mode holds to.
     expect(
       contrast(cssToken('card', 'dark'), cssToken('background', 'dark')),
     ).toBeLessThan(1.3)
@@ -793,13 +718,10 @@ describe('the theme greys', () => {
   })
 
   it('reproduces the sampled palette the frames were read off', () => {
-    // The mixes restate VEN-1030's sampled values rather than being a new
-    // palette, so they are held to the hexes they replaced within the rounding a
-    // percentage can land on.
-    //
-    // --muted-foreground is deliberately out and never could be in: it is the one
-    // grey chosen by contrast rather than by sampling, and the veiled-contrast
-    // test above governs it. --verified is out for the same reason.
+    // The mixes restate the sampled palette rather than inventing one, so they
+    // are held to the hexes they replaced within a percentage's rounding.
+    // --muted-foreground and --verified are out: both are chosen by contrast
+    // rather than by sampling, and the veiled-contrast test governs them.
     const SAMPLED: Record<string, string> = {
       background: '#fafafa',
       foreground: '#1c1c17',
@@ -810,14 +732,11 @@ describe('the theme greys', () => {
     for (const [name, sampled] of Object.entries(SAMPLED)) {
       const got = cssToken(name)
       const where = `--${name} is ${got}, sampled ${sampled}`
-      // Lightness is held tight, because that is what a palette *is*.
       expect(Math.abs(luminance(got) - luminance(sampled)), where).toBeLessThan(
         0.02,
       )
-      // Hue is held loosely, and deliberately: the frames sample these greys
-      // perfectly neutral, but the ink they are mixed from is warm, so a shade of
-      // it cannot be neutral and should not be. The drift lands on blue in
-      // proportion to how much ink the mix carries.
+      // Hue is held loosely on purpose: the frames sample these greys neutral,
+      // but the ink they are mixed from is warm, so a shade of it cannot be.
       const channels = (hex: string) =>
         [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
       const drift = channels(got).map((v, i) =>
@@ -828,9 +747,8 @@ describe('the theme greys', () => {
   })
 
   it('keeps the ink printed over a photograph light in both modes', () => {
-    // --print-paper is the inverted header on a revealed cover, and the single
-    // paper that must not follow dark mode: the dark paper there would print
-    // near-black text on a photograph.
+    // The single paper that must not follow dark mode: the dark paper would
+    // print near-black text on a photograph.
     for (const mode of ['light', 'dark'] as const) {
       expect(
         luminance(cssToken('print-paper', mode)),
@@ -841,9 +759,8 @@ describe('the theme greys', () => {
 })
 
 describe('the type scale', () => {
-  // The four type steps are bound variables on the design node, so unlike the
-  // colours they are exact rather than measured. These assert the three that
-  // needed tokens of their own.
+  // Bound variables on the design node, so unlike the colours these are exact
+  // rather than measured.
   const css = stylesSource()
 
   it('sets text-lg at the design 24px at 100%, not at Tailwind 18px', () => {
@@ -869,12 +786,9 @@ describe('the type scale', () => {
   })
 
   it('never sets a heading larger than the hero', () => {
-    // The day headings were at text-4xl/sm:text-5xl — 36/48px against a 40px
-    // hero, so the page's largest type was a section label. The design sets them
-    // at 24px. Guarding the ordering rather than the literal class, since the
-    // failure is "a heading outgrew the hero". Comments stripped first, for the
-    // reason cssToken strips them: the note explaining this names the class it
-    // moved away from.
+    // Guards the ordering rather than a literal class, since the failure is
+    // "a heading outgrew the hero". Comments stripped first, because the note
+    // explaining this names the class it moved away from.
     const src = readFileSync(
       resolve(__dirname, '..', 'components', 'event-sections.tsx'),
       'utf8',
@@ -889,9 +803,8 @@ describe('the Authentic Sans faces', () => {
   const css = stylesSource()
 
   it('ships every weight the stylesheet declares', () => {
-    // A @font-face pointing at a file that is not in public/ fails silently: the
-    // browser uses the fallback and the page still looks like a page. The design
-    // is the typeface, so that is worth an assertion.
+    // A @font-face pointing at a missing file fails silently — the browser
+    // uses the fallback and the page still looks like a page.
     const srcs = [...css.matchAll(/url\('(\/fonts\/[^']+)'\)/g)].map(
       (m) => m[1],
     )
@@ -903,10 +816,10 @@ describe('the Authentic Sans faces', () => {
   })
 
   it('covers every font-weight the app actually asks for', () => {
-    // Tailwind's `font-medium` is 500 and the release has no 500 face. A weight
-    // with no face is not an error anywhere — the browser picks the nearest, so
-    // `font-medium` and the body text come out byte-identical and nobody notices.
-    // Each declared range is expanded so the gap shows up here instead.
+    // Tailwind's `font-medium` is 500 and the release has no 500 face. A
+    // missing weight is not an error anywhere: the browser picks the nearest,
+    // so `font-medium` and body text come out identical. Expanding each
+    // declared range makes the gap show up here instead.
     const covered = new Set<number>()
     for (const face of css.matchAll(FONT_WEIGHT)) {
       const [lo, hi] = weightRange(face[1])
@@ -919,10 +832,9 @@ describe('the Authentic Sans faces', () => {
   })
 
   it('declares each face at a weight the file itself can serve', () => {
-    // The release names its faces 60/90/130/150 — the designer's own grades, not
-    // CSS weights. Mapping them by eye would give the browser a weight the font
-    // does not claim, and synthetic bolding over a real bold only shows up on one
-    // platform.
+    // The file names are the designer's grades, not CSS weights. Mapping them
+    // by eye would claim a weight the font does not have, and synthetic
+    // bolding over a real bold shows up on only one platform.
     const faces = [...css.matchAll(/@font-face\s*\{([^}]+)\}/g)].map(
       (m) => m[1],
     )
@@ -951,10 +863,9 @@ describe('the Authentic Sans faces', () => {
   })
 
   it('falls back to a grotesque, not to a serif', () => {
-    // The free release carries 164 glyphs and no å Å æ Æ ß, so Nordic venue names
-    // *will* render one letter from the fallback family — and which family that is
-    // decides whether it reads as a slightly-off letter or a different typeface
-    // mid-word.
+    // The free release has no å Å æ Æ ß, so Nordic venue names will render one
+    // letter from the fallback; which family that is decides whether it reads
+    // as a slightly-off letter or a different typeface mid-word.
     const sans = css.match(/--font-sans:\s*([^;]+);/)?.[1] ?? ''
     expect(sans.startsWith("'Authentic Sans'")).toBe(true)
     expect(sans).toMatch(/Helvetica|Arial/)

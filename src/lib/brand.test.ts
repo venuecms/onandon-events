@@ -152,13 +152,24 @@ const IDENTIFIERS_ONLY = [
 // writes the adverbial form "on and on"; "on & on" in a string is the product
 // every time, so nothing is given up by catching every casing of it.
 //
-// The ampersand is also why the separator is `\s*` over an alternation rather
-// than the old ` +`. A hardcode of this name has spellings the old one could
-// not: `&amp;`, because the author was writing JSX prose and escaped it out of
-// habit; a non-breaking space, because the words were pasted out of the
-// design; and no space at all. Each of those renders as the product, and each
-// walked past a literal-space pattern. `\s` covers U+00A0, and `\s*` the rest.
-const SECOND_SPELLING = /\bon\s*(?:&amp;|&)\s*on\b/i
+// The ampersand is also why both halves of the separator are alternations
+// rather than the old ` +`. A hardcode of this name has spellings the old one
+// could not, and all of them render as the product:
+//
+//  - `&amp;`, because the author was writing JSX prose and escaped out of
+//    habit,
+//  - a non-breaking space, to keep the three words off two lines — as the
+//    U+00A0 character if the words were pasted out of the design, as `&nbsp;`
+//    if they were typed, which is the likelier of the two in JSX,
+//  - no space at all.
+//
+// Every one of them walked past a pattern of literal spaces around a literal
+// `&`. Erring wide is deliberate: this guard failing is a person reading a
+// diff, and this guard passing wrongly is a second spelling in production.
+// Nothing in the tree matches by accident today, and a sentence that one day
+// does — "later on & on the way" — is cheap to rephrase.
+const SEP = /(?:\s|&nbsp;)*/.source
+const SECOND_SPELLING = new RegExp(`\\bon${SEP}(?:&amp;|&)${SEP}on\\b`, 'i')
 
 // And the name VEN-1095 replaced, which unlike `atoll` survives nowhere: it
 // was never an identifier, only words on a screen, so there is nothing outside
@@ -218,6 +229,8 @@ describe('product name', () => {
       // Escaped rather than typed: a literal U+00A0 here is invisible in
       // review and the next reformat may quietly turn it back into a space.
       'On\u00a0&\u00a0On',
+      'On&nbsp;&amp;&nbsp;On', // the same intent, typed instead of pasted
+      'On&nbsp;&amp; On', // and half-applied, which is how it really arrives
       'On&On',
       'Welcome to On & On',
     ]) {

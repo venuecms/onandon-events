@@ -75,12 +75,19 @@ describe('site header brand', () => {
   })
 
   it('un-escapes what React escaped rather than matching the markup', () => {
-    // The negative control for the helper above. Without the entity pass the
-    // assertion over it still "passed" for every name without punctuation,
-    // and would have started comparing `On &amp; On` to `On & On` the moment
-    // one arrived. Pinned so a later simplification back to a tag strip fails
+    // The negative control for the helper above. Without the entity pass it
+    // still "passed" for every name without punctuation, and would have
+    // started comparing an escaped ampersand to a bare one the moment a name
+    // carried one. Pinned so a later simplification back to a tag strip fails
     // here and not only in the brand assertion.
-    expect(text('<span>On &amp; On</span>')).toBe('On & On')
+    //
+    // Deliberately not the product name: a fixture is a literal, brand.test.ts
+    // reads the name out of brand.ts precisely so no second copy exists, and a
+    // copy parked in a test file is the one its scan cannot see.
+    expect(text('<span>a &amp; b</span>')).toBe('a & b')
+    expect(text('<p>&lt;tag&gt; &quot;quoted&quot; &#x27;apos&#x27;</p>')).toBe(
+      '<tag> "quoted" \'apos\'',
+    )
   })
 
   it('says nothing about the old name anywhere in the bar', () => {

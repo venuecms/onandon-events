@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SearchIcon, XIcon } from 'lucide-react'
 import { Input } from '#/components/ui/input'
 import {
+  LOCATION_FILTER_KEYS,
   effectiveRadiusKm,
   geoClearPatch,
   hasGeoCoords,
@@ -52,8 +53,14 @@ function singleChip(
 // Derived from the object rather than a hand-kept list of names, so a filter
 // added later is carried through without anyone having to remember.
 //
+// The location is the one exception, and has to be: these filters carry it
+// (they are the located ones — see useLocatedFilters), the URL must not
+// (VEN-1085), and a hidden input is exactly how it would get there. It needs
+// no carrying anyway — it is in the store, which the page the submit lands on
+// reads for itself.
+//
 // The cast is the honest type: Object.entries drops `undefined` from the
-// value type of optional properties, but toEventFilters writes every key
+// value type of optional properties, but toUrlFilters writes every key
 // explicitly, so absent filters really do arrive as undefined at runtime.
 //
 // A list goes out as one entry per value, the repeated params a native submit
@@ -65,6 +72,7 @@ function filterParamEntries(search: Filters): [string, string | number][] {
   ][]
   return entries.flatMap(([name, value]): [string, string | number][] => {
     if (name === 'q' || value === undefined) return []
+    if ((LOCATION_FILTER_KEYS as readonly string[]).includes(name)) return []
     return Array.isArray(value)
       ? value.map((item): [string, string] => [name, item])
       : [[name, value]]
@@ -73,11 +81,15 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 
 // The one filter layer, shared by the event list and the map so the two can
 // never drift in what they offer or how they normalize it. The component owns
-// only the search box's transient state; the filters themselves live in the
-// URL, and the route hands down `onApply`/`onClear` bound to its own navigate.
-// Where to search — the location and the radius that sizes it — is the
-// header's CityFilter; this bar only names what that picked in its summary
-// line and offers the way out of it.
+// only the search box's transient state; the filters are the route's, and it
+// hands down `onApply` bound to its own navigate.
+//
+// `search` is the *located* filter set — the URL's params plus the stored
+// location (VEN-1085) — which is why the one filter this bar clears is
+// cleared by writing a store rather than by patching a param. Where to
+// search, and the radius that sizes it, is picked in the header's CityFilter;
+// this bar only names what that picked in its summary line and offers the way
+// out of it.
 //
 // The one control is the text box. It had tag and artist pickers too until
 // VEN-1081, which was a duplicate way to ask: `q` runs against a haystack that
@@ -180,7 +192,7 @@ export function EventFilters({
       value: tag,
       // Through toggleTag so removing the last one leaves the param absent
       // rather than an empty list, which is what keeps the URL clean and
-      // hasFilterParams honest about whether anything is still narrowing.
+      // hasActiveFilters honest about whether anything is still narrowing.
       patch: { tag: toggleTag(search.tag, tag) } satisfies Partial<Filters>,
     })),
     ...singleChip('artist', search.artist),
@@ -207,10 +219,14 @@ export function EventFilters({
     inputRef.current?.focus()
   }
 
+  // An explicit location clear is a selection of its own (VEN-1047): stored
+  // as Anywhere, which is what the feeds re-read through their subscription
+  // to the store — there is no location in the URL to patch (VEN-1085). It
+  // is still reported as the filter change it is, through the route's own
+  // apply, or this would be the one control on a feed that narrows the page
+  // and tells analytics nothing (urlFilterPatch is what keeps the patch from
+  // reaching the URL).
   function clearGeo() {
-    // An explicit location clear is a selection of its own (VEN-1047):
-    // stored as Anywhere, or the routes' beforeLoad restore would bounce
-    // the persisted city straight back onto the URL this just cleaned.
     saveLocationSelection({ kind: 'anywhere' })
     onApply(geoClearPatch())
   }
@@ -262,10 +278,11 @@ export function EventFilters({
         </div>
         {/* A submit before hydration is a native GET, which rebuilds the
             query string from this form's named controls alone — without
-            these, pressing Enter on /map?city=Berlin&lat=…&lng=… would land
-            on /map?q=… and silently drop the location. Read off `search`
-            rather than a list of param names, so a filter added later is
-            carried through here without anyone having to remember.
+            these, pressing Enter on /map?tag=drone would land on /map?q=…
+            and silently drop the tag. Read off `search` rather than a list of
+            param names, so a filter added later is carried through here
+            without anyone having to remember (the location excepted, which
+            must not reach a URL at all — see filterParamEntries).
             Still reachable with no submit button in the form: one field
             blocks implicit submission, so Enter in the box submits natively
             (two or more would do nothing at all). */}
@@ -314,10 +331,10 @@ export function EventFilters({
         </p>
       ) : null}
 
-      {/* `city` comes off the URL with no length cap, and Clear location is a
-          sibling flex item — unwrapped, a long value pushed the button out of
-          <main>, which now clips rather than scrolls, so the only way to undo
-          the filter went invisible. `flex-wrap` keeps it on screen even
+      {/* `city` is a stored string with no length cap, and Clear location is
+          a sibling flex item — unwrapped, a long value pushed the button out
+          of <main>, which now clips rather than scrolls, so the only way to
+          undo the filter went invisible. `flex-wrap` keeps it on screen even
           then. */}
       {geoActive ? (
         <p className="flex flex-wrap items-center gap-1 text-sm wrap-anywhere text-muted-foreground">

@@ -1,36 +1,35 @@
 // The stored location selection, read the same way on both sides of the SSR
-// boundary (VEN-1081).
+// boundary (VEN-1081, VEN-1085).
 //
-// The header's location control renders on every page, and on the ones whose
-// URL carries no location — /saved, /activity, an event page — the store is
-// the only thing that knows where the viewer is searching. Reading it after
-// mount would have been simpler, but it puts a visible "Anywhere" in the
-// server HTML of every one of those pages, which then flips to the city at
-// hydration: the exact flicker the persistence exists to prevent.
+// Since the location left the URL this is how every surface finds out where
+// the viewer is searching: the loader that primes a feed read, the component
+// that renders it, and the header control that labels it. Reading it after
+// mount would have been simpler, but it puts an unlocated feed and a visible
+// "Anywhere" in the server HTML of every page, which then flips at hydration
+// — and the feed read would be paid twice, once for each location.
 //
 // So: one call, synchronous on both sides, answering from the same cookie.
 // `createIsomorphicFn` picks the branch at build time, which is what keeps
 // `@tanstack/react-start/server` out of the client bundle — the same split
 // createServerFn applies to its handler, without the round trip, because
 // there is nothing here the client cannot read for itself.
-//
-// Not the route-context read the beforeLoad restore uses (fetchStoredLocation,
-// a server fn): that one is awaited, and root's beforeLoad is deliberately
-// free of awaits so no child loader waits behind it.
 
 import { createIsomorphicFn } from '@tanstack/react-start'
 import { getCookie } from '@tanstack/react-start/server'
 import {
   LOCATION_COOKIE,
   parseStoredLocation,
-  readLocationSelection,
+  readLocationCookie,
 } from './location-selection'
 import type { LocationSelection } from './location-selection'
 
-export const readStoredLocation = createIsomorphicFn()
-  .server((): LocationSelection | null => {
+// The raw cookie value. Unparsed on purpose: this is also the snapshot the
+// store hook subscribes to, and a string is comparable where a parsed
+// selection is a fresh object every time (see use-stored-location.ts).
+export const readStoredLocationCookie = createIsomorphicFn()
+  .server((): string | null => {
     try {
-      return parseStoredLocation(getCookie(LOCATION_COOKIE))
+      return getCookie(LOCATION_COOKIE) ?? null
     } catch {
       // No request in scope to read a cookie from. Every other failure to
       // reach the store degrades to "never chose" (see documentJar), and a
@@ -38,4 +37,8 @@ export const readStoredLocation = createIsomorphicFn()
       return null
     }
   })
-  .client((): LocationSelection | null => readLocationSelection())
+  .client((): string | null => readLocationCookie())
+
+export function readStoredLocation(): LocationSelection | null {
+  return parseStoredLocation(readStoredLocationCookie())
+}

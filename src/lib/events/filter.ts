@@ -46,17 +46,36 @@ export function toggleTag(
   return tagParam(rest.length === current.length ? [...current, tag] : rest)
 }
 
-// The single normalizer for filter params, shared by the route's
-// validateSearch and the server fn's validator. It lives here (not in
-// functions.ts) so client code can import it without dragging the redis
-// store into the browser bundle — see client-safe-imports.test.ts.
-export function toEventFilters(data: Record<string, unknown>): EventFilters {
+// Every key the location occupies in a filter set — which is also every
+// param name a URL written before VEN-1085 spread it across. `radius` among
+// them: it sizes a location, so on its own it is a number nothing applies.
+export const LOCATION_FILTER_KEYS = ['lat', 'lng', 'radius', 'city'] as const
+
+// The filters a URL is allowed to carry: what the viewer was looking *for*.
+// Where they were looking is not among them (VEN-1085) — coordinates in a
+// query string are a home address in every link that gets shared, and the
+// viewer's own device is the only place the app keeps them (see
+// location-selection.ts). This is every feed route's validateSearch, which is
+// what makes the geo params unreadable from a URL rather than merely unwritten
+// by our own navigations.
+export function toUrlFilters(data: Record<string, unknown>): EventFilters {
   return {
     q: cleanParam(data.q),
     location: cleanParam(data.location),
     mode: cleanParam(data.mode),
     tag: tagParam(data.tag),
     artist: cleanParam(data.artist),
+  }
+}
+
+// The whole filter set a feed read takes, URL half plus location, and the
+// normalizer for the server fn — which receives the location in its own RPC
+// payload, where it is nobody's to share. It lives here (not in functions.ts)
+// so client code can import it without dragging the redis store into the
+// browser bundle — see client-safe-imports.test.ts.
+export function toEventFilters(data: Record<string, unknown>): EventFilters {
+  return {
+    ...toUrlFilters(data),
     lat: numberParam(data.lat),
     lng: numberParam(data.lng),
     radius: numberParam(data.radius),
@@ -80,32 +99,22 @@ export function hasActiveFilters(f: EventFilters): boolean {
   )
 }
 
-// Whether the URL carries any filter param at all, narrowing or not. This is
-// the Clear button's question, and a wider one than hasActiveFilters: a
-// half-specified `?lat=52.5` or an orphaned `?radius=250` narrows nothing, so
-// the copy is right to call the feed unfiltered — but with no Clear button
-// offered the param rides along on every later navigation, and a stale radius
-// then silently resizes the next "Near me" search.
-export function hasFilterParams(f: EventFilters): boolean {
-  return (
-    hasActiveFilters(f) ||
-    f.lat !== undefined ||
-    f.lng !== undefined ||
-    f.radius !== undefined
-  )
-}
-
 // Whether a URL asks for a filtered feed. `/` was All Events until For You took
 // the landing slot (VEN-975), and links to `/?tag=drone` outlive the move. For
 // You answers them for a signed-in viewer, but a signed-out one sees the hero
 // there, so the link has to carry on to /events rather than land on a page that
 // ignores it.
 //
+// Through toUrlFilters, so a legacy link's `?lat=`/`?city=` is not a filter
+// here any more than it is anywhere else (VEN-1085): those params are read off
+// nothing and scrubbed on arrival, so forwarding a viewer for them would send
+// them to All Events to see exactly the unfiltered feed `/` already had.
+//
 // `unknown` on purpose: this reads the raw search of a URL anyone can type, on
 // the highest-traffic path in the app, where throwing is not an option.
 export function carriesFilterParams(search: unknown): boolean {
   if (typeof search !== 'object' || search === null) return false
-  return hasFilterParams(toEventFilters(search as Record<string, unknown>))
+  return hasActiveFilters(toUrlFilters(search as Record<string, unknown>))
 }
 
 // The radius actually applied, which is not always the one in the URL: the
@@ -215,9 +224,10 @@ export type FacetOption = {
   lng?: number
 }
 
-// Coordinates go into the URL at fixed precision — enough to place a venue
-// to ~10 m, short enough to keep a shared link readable, and stable enough
-// that a selected city can be recognized again from the params alone.
+// Coordinates are stored at fixed precision — enough to place a venue to
+// ~10 m, and stable enough that a selected city can be recognized again from
+// the coordinates alone, which is what lets the radius picker and the city
+// list compare a stored pick against the one in force.
 export function coordParam(n: number): number {
   return Number(n.toFixed(4))
 }
@@ -232,11 +242,11 @@ export function usableCoords(lat: number, lng: number): boolean {
   return !(lat === 0 && lng === 0)
 }
 
-// The geo filter triple exactly as the filter bar writes it, shared with the
-// welcome screen's region step so every surface that seeds a location into
-// the URL produces the same params. `city` is the display label travelling
-// with the coordinates; omitted (geolocation has no name), the explicit
-// undefined clears any stale label on merge.
+// The geo filter triple as every feed read takes it: the one shape for
+// "where", so the store's restore, the welcome screen's region step and the
+// map's own grant cannot drift in what they produce. `city` is the display
+// label travelling with the coordinates; omitted (geolocation has no name),
+// the explicit undefined clears any stale label on merge.
 export function geoFilterPatch(
   lat: number,
   lng: number,
@@ -245,24 +255,12 @@ export function geoFilterPatch(
   return { lat: coordParam(lat), lng: coordParam(lng), city }
 }
 
-// Only the location half of the filters, for the tab that keeps where the viewer
-// is searching but not what they searched there.
-export function locationFilters(data: Record<string, unknown>): EventFilters {
-  const { lat, lng, radius, city } = toEventFilters(data)
-  return { lat, lng, radius, city }
-}
-
-// Whether the URL already says where. A bare `city` (or a half-specified
-// coordinate) counts: cityFilterLabel names it and the clear controls offer
-// to drop it, so the restore must not paper over it and a clear of it must
-// persist like any other location clear (VEN-1047).
-export function hasLocationParams(f: EventFilters): boolean {
-  return f.lat !== undefined || f.lng !== undefined || Boolean(f.city)
-}
-
-// geoFilterPatch's clear-side counterpart: every control that drops the
-// location merges this one object, so none can forget a param. radius too —
-// it modifies a location that is no longer there.
+// geoFilterPatch's clear-side counterpart: the patch a location clear makes
+// to the filters, which every control that drops one reports, so none can
+// forget a key. It is not a URL patch — the keys live in the store
+// (VEN-1085), and urlFilterPatch is what keeps them out of a navigate — but
+// it is still the change the filters undergo, and that is what an
+// `events filtered` report is about.
 export function geoClearPatch(): {
   lat: undefined
   lng: undefined
@@ -270,6 +268,26 @@ export function geoClearPatch(): {
   city: undefined
 } {
   return { lat: undefined, lng: undefined, radius: undefined, city: undefined }
+}
+
+// What a navigate may take out of a filter patch: everything the URL owns.
+// The location is not among it, so a patch of the location alone leaves
+// nothing to navigate to — the store write has already changed the filters,
+// and the subscription to it is what tells the page (see useLocatedFilters).
+//
+// The gate that matters is validateSearch, which would drop these keys on the
+// way in regardless; this is the half that keeps them from being *written*,
+// so a geo patch cannot put a coordinate in the address bar for the length of
+// one navigation.
+export function urlFilterPatch(
+  patch: Partial<EventFilters>,
+): Partial<EventFilters> {
+  const kept: Partial<EventFilters> = {}
+  for (const [key, value] of Object.entries(patch)) {
+    if ((LOCATION_FILTER_KEYS as readonly string[]).includes(key)) continue
+    Object.assign(kept, { [key]: value })
+  }
+  return kept
 }
 
 export const NEAR_ME_LABEL = 'Near Me'

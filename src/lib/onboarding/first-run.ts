@@ -87,9 +87,9 @@ export function parseRegion(value: unknown): SavedRegion | null {
   if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
   if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
   if (!usableCoords(lat, lng)) return null
-  // coordParam keeps every copy of a region byte-identical to the URL form
-  // the filter bar writes, so a region read back from storage compares equal
-  // to the one that was picked.
+  // coordParam keeps every copy of a region byte-identical to the form every
+  // other store holds, so a region read back from storage compares equal to
+  // the one that was picked.
   const region: SavedRegion = { lat: coordParam(lat), lng: coordParam(lng) }
   if (typeof city === 'string') {
     const cleaned = cleanParam(city)
@@ -152,19 +152,15 @@ export function saveInterests(
   )
 }
 
-// Picks → All Events search params, for finish() and a signed-out viewer. The
-// city key is always present (explicitly
-// undefined when absent) for the same reason geoFilterPatch's is: spread
-// into a merge, it must clear a stale label rather than keep it.
-export function picksSearch(
-  region: SavedRegion | null,
-  tag?: string,
-): EventFilters {
-  const search: EventFilters = region
-    ? { lat: region.lat, lng: region.lng, city: region.city }
-    : {}
-  if (tag !== undefined) search.tag = [tag]
-  return search
+// Picks → All Events search params, for finish() and a signed-out viewer.
+//
+// The region is not among them any more (VEN-1085): onboarding writes it to
+// the location store on its way out (see the welcome screen's save effect),
+// and the feed it lands on reads the store. Putting it here as well would
+// have been the coordinates in a URL — the one place they must not be — and
+// the restore it leaned on is gone.
+export function picksSearch(tag?: string): EventFilters {
+  return tag === undefined ? {} : { tag: [tag] }
 }
 
 // The region/interests pair as both stores hold it: localStorage on this
@@ -218,6 +214,68 @@ export function needsWelcome(gate: WelcomeGate): boolean {
 function hasPicks(picks: SavedPicks | null | undefined): boolean {
   if (!picks) return false
   return picks.region !== null || picks.interests.length > 0
+}
+
+// Where the landing page belongs for this viewer, or null to stay on it.
+//
+// needsWelcome answers one half of that and used to be the whole of it, which
+// left a third case with nowhere to go (VEN-1087): a signed-out viewer who has
+// been through onboarding. For You is a feed composed out of an account's
+// follows and saves, so without one there is nothing to compose it from — what
+// that page is for them is the sign-in hero, with the first-run nudge above it
+// offering something they have already answered. The listing is the page that
+// can be about them: every event there is, around the location they picked,
+// which the location store carries (VEN-1085 took it out of the URL, so there
+// is nothing to pass here) and which the listing's own controls can change.
+//
+// Be straight about what the hop costs, because the hero is not a blank page.
+// SignedOutLanding puts three public columns under it — the index's first
+// page, the activity feed, and the discovery rail — and the listing replaces
+// all three with one of them, filterable. That is the trade this rule makes:
+// a page that cannot be personalised, carrying some of everything, for the one
+// page that answers "what is on near me" properly. The rail is the real loss,
+// and /welcome is still where its starter packs live.
+//
+// Signed in there is no second case: For You is theirs, set up or not.
+//
+// The two rules are ordered, not combined. Onboarded short-circuits
+// needsWelcome, so this reads as "setup if it is still owed, the listing if it
+// is settled and there is no feed behind it" — and a viewer who has picks but
+// never finished or dismissed the setup screen stays on the hero, where the
+// nudge is still the only route into it.
+//
+// Which makes every way the flag gets set a way into this rule, dismissing the
+// nudge included — and that is the intended reading, not an oversight. The
+// flag has meant "this device has answered the offer" since VEN-1064 (a blank
+// "Show me events" sets it, so picks cannot stand in for it), and a viewer who
+// closed the card has answered it. The cost is that the hero stops being the
+// signed-out landing page on that device: its pitch is gone, though the Sign
+// in it offers rides every page in the header. The gain is that the viewers
+// who said "not now" to setting up are the ones most likely to want a list of
+// events, which is what the hero was standing in front of.
+//
+// Dismissing does not take effect until their next arrival, though — the gate
+// is an effect over the payload behind it, not a subscription to localStorage,
+// so the write does not re-run it. Deliberate: a viewer who has just closed a
+// card is the worst moment to move the page out from under them.
+//
+// Not the viewer's picks instead of the flag, which is the obvious-looking
+// alternative: finishing the setup screen with a blank form is allowed, so
+// picks would strand exactly the viewer who went through onboarding and chose
+// nothing on the page this rule exists to take them off.
+//
+// The flag outliving a sign-out is the same reading from the other end
+// (clearSavedPicks empties the picks and keeps it, because it marks the device
+// and not the account): signing out on `/` now lands on the listing rather
+// than on the hero. Which is the right page for who they now are — the
+// header's Sign in is the confirmation that they left, and it is on every one
+// of them.
+export type LandingRedirect = '/welcome' | '/events'
+
+export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
+  if (needsWelcome(gate)) return '/welcome'
+  if (!gate.signedIn && gate.onboarded) return '/events'
+  return null
 }
 
 // Sign-out hygiene: the picks were just persisted to (or made on behalf of)

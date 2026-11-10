@@ -142,6 +142,26 @@ describe('cityOptionsForQuery', () => {
     ])
   })
 
+  // Since VEN-1085 a pick writes the store and nothing else, so a row that
+  // cannot be stored is a row that does nothing when pressed. collectCities
+  // averages a locality's event coordinates, which lands on the 0,0 sentinel
+  // when none of them carry any — and locationCoords range-checks nothing, so
+  // one bad record can put the average off the globe.
+  it('drops a store city it cannot place', () => {
+    const nowhere = { value: 'Gothenburg', count: 3, lat: 0, lng: 0 }
+    const offWorld = { value: 'Gothenburg', count: 3, lat: 999, lng: 11.97 }
+    const unplaced = { value: 'Gothenburg', count: 3 }
+    for (const option of [nowhere, offWorld, unplaced]) {
+      expect(
+        cityOptionsForQuery([option], 'goth', 20).map((o) => o.value),
+      ).toEqual([])
+    }
+    // The real one is still offered.
+    expect(
+      cityOptionsForQuery([gothenburg], 'goth', 20).map((o) => o.value),
+    ).toEqual(['Gothenburg'])
+  })
+
   it('offers the store’s own cities under the curated matches', () => {
     // 'g' prefixes no curated city — and, of the store's two, only
     // Gothenburg's own token.

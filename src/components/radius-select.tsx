@@ -59,7 +59,23 @@ export function RadiusSelect({
         // trigger's own chevron is full-strength ink.
         className="h-auto gap-1 rounded-lg border-none bg-transparent p-1 text-sm font-medium shadow-none data-[placeholder]:text-foreground [&_svg]:opacity-100 [&_svg:not([class*='text-'])]:text-current dark:bg-transparent dark:hover:bg-transparent"
       >
-        {radiusKm} km
+        {/* One flex item holding the whole label, with the unit inline
+            inside it. Not two items: the trigger's `gap-1` would then be
+            what separates them, which is a hair wider than the word space it
+            replaced and visibly retouches a control nobody asked to move.
+            Inside, the space belongs to the hidden element, so it leaves
+            with it rather than hanging off the number on a phone. */}
+        <span>
+          {radiusKm}
+          {/* Desktop only (VEN-1085 follow-up): on a phone this sits in a
+              header row beside a location label already truncated to 6rem,
+              and the unit is the one word in it that the number before it
+              implies. Dropped from the label alone — the accessible name
+              above still says km, because a screen reader has no width to
+              run out of and "Search radius: 50" is a count of something
+              rather than a distance. */}
+          <span className="hidden sm:inline"> km</span>
+        </span>
       </SelectTrigger>
       {/* Popper, not SelectContent's default item-aligned (VEN-1057).
           Item-aligned lays the list over the trigger by measuring the

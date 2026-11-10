@@ -64,19 +64,19 @@ vi.mock('#/lib/events/functions', () => ({
 }))
 // Its own suite (radius-select.test), and it needs layout to open.
 vi.mock('#/components/radius-select', () => ({ RadiusSelect: () => null }))
-// readStoredLocation is a createIsomorphicFn, whose branch is chosen at build
-// time by the Start vite plugin. Vitest does not run that plugin, and the
-// stub it falls back to resolves to the *server* branch — which would look
-// for a request cookie that does not exist in a jsdom run, and read every
-// stored selection below as "never chose". The client branch is what a
+// readStoredLocationCookie is a createIsomorphicFn, whose branch is chosen at
+// build time by the Start vite plugin. Vitest does not run that plugin, and
+// the stub it falls back to resolves to the *server* branch — which would
+// look for a request cookie that does not exist in a jsdom run, and read
+// every stored selection below as "never chose". The client branch is what a
 // browser runs and what these assertions are about, so it is wired up here
-// by hand. (Its one line is `readLocationSelection`, straight off
+// by hand. (Its one line is `readLocationCookie`, straight off
 // document.cookie — the same reader the writes below go through.)
 vi.mock('#/lib/events/stored-location', async () => {
   const actual = await vi.importActual<typeof LocationSelectionModule>(
     '#/lib/events/location-selection',
   )
-  return { readStoredLocation: () => actual.readLocationSelection() }
+  return { readStoredLocationCookie: () => actual.readLocationCookie() }
 })
 // PostHog, which has no business in a jsdom run. The wrapper is pass-through
 // by contract, so the control's own navigate is what the assertions read.
@@ -224,15 +224,44 @@ describe('the location explainer in the header control', () => {
       coords: typeof LOCATED
     }) => void
     act(() => onGrant({ coords: LOCATED }))
-    // Into the URL, through the control's own navigate…
-    expect(mocks.navigate).toHaveBeenCalledTimes(1)
-    const { search } = mocks.navigate.mock.calls[0][0]
-    expect(search({})).toMatchObject({ lat: 59.33, lng: 18.06 })
-    // …and into the cookie the routes restore from, so the next visit does
-    // not ask again.
-    expect(document.cookie).toContain(LOCATION_COOKIE)
+    // Into the cookie every filtered surface reads, and nowhere else: the
+    // coordinates of a grant are the sharpest thing this app knows about a
+    // viewer, and a URL is a thing people send each other (VEN-1085).
+    expect(readLocationSelection()).toEqual({
+      kind: 'near-me',
+      lat: 59.33,
+      lng: 18.06,
+    })
+    // Already on the feed this filters, so there is nowhere to go — the
+    // subscription to the store is what gets the location onto the page.
+    expect(mocks.navigate).not.toHaveBeenCalled()
     // Nothing left of the dialog to dismiss.
     expect(dialog()).toBeNull()
+  })
+
+  // The hop a pick made on a page without a feed of its own, with the one
+  // thing that must not ride along: the location.
+  it('takes a pick on another page to the feed, carrying no coordinates', () => {
+    mocks.location.pathname = '/saved'
+    mocks.location.search = { tag: ['drone'] }
+    render()
+    openPopover()
+    act(() => nearMeItem().click())
+    act(() => button(/share my location/i).click())
+    const onGrant = getCurrentPosition.mock.calls[0][0] as (position: {
+      coords: typeof LOCATED
+    }) => void
+    act(() => onGrant({ coords: LOCATED }))
+    expect(mocks.navigate).toHaveBeenCalledTimes(1)
+    const { to, search } = mocks.navigate.mock.calls[0][0]
+    expect(to).toBe('/events')
+    const next = search({ tag: ['drone'] })
+    expect(next).not.toHaveProperty('lat', 59.33)
+    expect(next.lat).toBeUndefined()
+    expect(next.lng).toBeUndefined()
+    expect(next.city).toBeUndefined()
+    // The URL's own filters still travel.
+    expect(next.tag).toEqual(['drone'])
   })
 
   it('asks once per device, not once per page view', () => {
@@ -268,17 +297,21 @@ describe('the location explainer in the header control', () => {
       render()
       act(() => button(/not now/i).click())
       expect(dialog()).toBeNull()
-      // The viewer types a tag filter: a new search object, so the arrival
-      // effect runs again.
-      act(() => {
-        mocks.location.search = { tag: ['drone'] }
-        root!.render(
-          <QueryClientProvider client={new QueryClient()}>
-            <CityFilter signedIn={false} />
-          </QueryClientProvider>,
-        )
-      })
-      expect(dialog()).toBeNull()
+      // The viewer walks to a page a location does not filter and back. This
+      // header is not remounted by a navigation, but the arrival effect does
+      // re-run — `asksHere` flips with the path — so without the in-memory
+      // guard the modal would be back.
+      for (const pathname of ['/saved', '/events']) {
+        act(() => {
+          mocks.location.pathname = pathname
+          root!.render(
+            <QueryClientProvider client={new QueryClient()}>
+              <CityFilter signedIn={false} />
+            </QueryClientProvider>,
+          )
+        })
+        expect(dialog()).toBeNull()
+      }
     } finally {
       Object.defineProperty(window, 'localStorage', {
         configurable: true,
@@ -300,10 +333,13 @@ describe('the location explainer in the header control', () => {
     expect(getCurrentPosition).not.toHaveBeenCalled()
   })
 
-  it('leaves a viewer who arrives on a located link alone', () => {
+  // A legacy link's coordinates are somebody else's, and they are scrubbed
+  // off the URL before this renders (VEN-1085) — so they answer nothing, and
+  // a viewer who has never chosen is still owed the ask.
+  it('still asks a viewer who arrives on a legacy located link', () => {
     mocks.location.search = { lat: 59.33, lng: 18.06 }
     render()
-    expect(dialog()).toBeNull()
+    expect(dialog()).not.toBeNull()
   })
 
   // An unprompted modal whose primary button navigates the viewer to /events
@@ -347,13 +383,13 @@ describe('the location explainer in the header control', () => {
   })
 })
 
-// VEN-1081: the stored location is restored by the beforeLoad of the three
-// routes it filters, so everywhere else the URL says nothing about where —
-// and this control, which reads the URL, said "Anywhere" on /saved, on
-// /activity and on an event page while the stored city was still filtering
-// every feed in the app. Switching tabs read as though the location had been
-// dropped, and switching back as though something had set it again.
-describe('the location in force on a page whose URL does not carry one', () => {
+// The store is the location (VEN-1081, VEN-1085): no URL carries one, so
+// this control reads the same answer on every page — which is what it took
+// two changes to arrive at. VEN-1081 was the half of it that stopped /saved,
+// /activity and an event page from reading "Anywhere" while a stored city was
+// filtering every feed in the app; this is the half that stopped the three
+// feed routes putting the coordinates in the address bar to do it.
+describe('the location in force, on every page', () => {
   function trigger() {
     const el = document.querySelector<HTMLElement>('[role="combobox"]')
     if (!el) throw new Error('no location trigger')
@@ -380,13 +416,15 @@ describe('the location in force on a page whose URL does not carry one', () => {
     },
   )
 
-  // The URL is the filter wherever it speaks: a shared link's city must not
-  // be relabelled as whatever this viewer happens to have stored.
-  it('lets the URL win when it says where', () => {
+  // The store wins over a URL that still carries a location, which only a
+  // link written before VEN-1085 can: the viewer's own feed is filtered by
+  // what they chose, so labelling it with a stranger's city would be a lie
+  // about the events underneath it.
+  it('ignores a location left in the URL by a legacy link', () => {
     storeStockholm()
     mocks.location.search = { lat: 55.6, lng: 13, city: 'Malmö' }
     render()
-    expect(trigger().getAttribute('aria-label')).toBe('Location: Malmö')
+    expect(trigger().getAttribute('aria-label')).toBe('Location: Stockholm')
   })
 
   // An explicit Anywhere is a choice, not an absence — the control is right
@@ -413,11 +451,43 @@ describe('the location in force on a page whose URL does not carry one', () => {
     // Stored as Anywhere, or the restore on the next feed would bounce the
     // cleared city straight back.
     expect(readLocationSelection()).toEqual({ kind: 'anywhere' })
+    // The clear takes the viewer to the feed it applies to, as a pick does,
+    // and the URL it lands on says nothing about where either way.
     expect(mocks.navigate).toHaveBeenCalledTimes(1)
-    expect(mocks.navigate.mock.calls[0][0].search({})).toMatchObject({
-      lat: undefined,
-      lng: undefined,
-      city: undefined,
-    })
+    // Not merely undefined: the geo keys are not part of a feed route's
+    // search at all any more, so they are absent from what it navigates to.
+    expect(
+      Object.keys(mocks.navigate.mock.calls[0][0].search({})),
+    ).not.toContain('lat')
+  })
+
+  // The control writes the store and nothing else: every navigate it makes
+  // is a route hop, and a hop that carried the location would put it back in
+  // the address bar — the whole of what VEN-1085 is about.
+  it('never navigates with a location, from any page', () => {
+    for (const pathname of ['/events', '/map', '/saved', '/']) {
+      mocks.location.pathname = pathname
+      render()
+      openPopover()
+      const city = [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
+      ].find((item) => !/near me/i.test(item.textContent))
+      if (!city) throw new Error('no city to pick')
+      act(() => city.click())
+      for (const [options] of mocks.navigate.mock.calls) {
+        const next = options.search({})
+        for (const name of ['lat', 'lng', 'radius', 'city']) {
+          expect(
+            next[name],
+            `${pathname} navigated with ${name}`,
+          ).toBeUndefined()
+        }
+      }
+      act(() => root?.unmount())
+      host?.remove()
+      root = null
+      host = null
+      mocks.navigate.mockClear()
+    }
   })
 })

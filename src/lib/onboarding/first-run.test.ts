@@ -6,6 +6,7 @@ import {
   markLocationPromptSeen,
   markOnboarded,
   clearSavedPicks,
+  landingRedirect,
   needsWelcome,
   parseRegion,
   readInterests,
@@ -287,6 +288,80 @@ describe('needsWelcome', () => {
         accountPicks: null,
       }),
     ).toBe(false)
+  })
+})
+
+// VEN-1087: the gate above answers "does this viewer still need setting up".
+// This one answers the question the landing page actually has, which has a
+// third outcome — a signed-out viewer who has been through onboarding is done
+// with /welcome *and* has no feed to show, so neither of the old two answers
+// was right for them.
+describe('landingRedirect', () => {
+  const BERLIN = { lat: 52.52, lng: 13.405 }
+  const blank: WelcomeGate = {
+    signedIn: false,
+    onboarded: false,
+    region: null,
+    interests: [],
+  }
+
+  it('sends a signed-out viewer who has onboarded to the listing', () => {
+    // The page they would otherwise land on is the hero and its three public
+    // columns: no feed of their own, because a feed needs an account to
+    // compose one from, and no offer of setup either, because they have
+    // already answered it. The listing is every event there is, around the
+    // location they picked (which the store holds, not the URL) and with the
+    // controls to change it.
+    expect(landingRedirect({ ...blank, onboarded: true })).toBe('/events')
+    expect(landingRedirect({ ...blank, onboarded: true, region: BERLIN })).toBe(
+      '/events',
+    )
+  })
+
+  it('still sends a signed-out viewer with an empty device to setup first', () => {
+    // Order matters: /welcome is the answer for a viewer who has not been
+    // through it, whatever this rule would say next.
+    expect(landingRedirect(blank)).toBe('/welcome')
+  })
+
+  it('leaves a signed-out viewer who has picks but never onboarded on the page', () => {
+    // One way to be this viewer: /welcome writes each pick as it is made, so
+    // leaving that screen through a pack's venue link — rather than through
+    // "Show me events", which sets the flag — is a device with picks on it
+    // and the offer still unanswered. needsWelcome lets them through, and the
+    // hero's nudge is the only route back into setup, so bouncing them to the
+    // listing would take it away from them.
+    //
+    // (The header's city picker does not make one: it writes the location
+    // cookie, not this region — saveRegion has a single caller, and it is the
+    // setup screen.)
+    expect(landingRedirect({ ...blank, region: BERLIN })).toBeNull()
+    expect(landingRedirect({ ...blank, interests: ['jazz'] })).toBeNull()
+  })
+
+  it('never redirects a signed-in viewer off their own feed', () => {
+    // For You is theirs, set up or not — and an onboarded one is exactly who
+    // it was composed for.
+    const signedIn: WelcomeGate = {
+      ...blank,
+      signedIn: true,
+      onboarded: true,
+      followedDids: ['did:plc:venue'],
+      accountPicks: { region: BERLIN, interests: [] },
+    }
+    expect(landingRedirect(signedIn)).toBeNull()
+    expect(landingRedirect({ ...signedIn, followedDids: [] })).toBeNull()
+  })
+
+  it('still sends a signed-in viewer with nothing set up to the setup screen', () => {
+    expect(
+      landingRedirect({
+        ...blank,
+        signedIn: true,
+        followedDids: [],
+        accountPicks: null,
+      }),
+    ).toBe('/welcome')
   })
 })
 

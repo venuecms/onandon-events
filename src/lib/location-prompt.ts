@@ -12,20 +12,18 @@
 // browser permission has no other way back to the prompt (the browser will
 // not re-ask on its own) and the explainer is where we say so.
 
-import { hasGeoCoords } from '#/lib/events/filter'
 import type { LocationSelection } from '#/lib/events/location-selection'
-import type { EventFilters } from '#/lib/events/types'
 
 export function shouldPromptForLocation({
   selection,
-  search,
   seen,
   asksHere,
 }: {
   // The persisted pick, or null for "never chose" — the distinction the
-  // location cookie exists to keep (an explicit Anywhere is an answer).
+  // location cookie exists to keep (an explicit Anywhere is an answer). Since
+  // VEN-1085 it is the whole of what the viewer has told us: a URL cannot
+  // carry a location, so there is no second place to check.
   selection: LocationSelection | null
-  search: EventFilters
   // Whether this device has been shown the explainer before.
   seen: boolean
   // Whether a location answered here filters the page the viewer is on
@@ -36,9 +34,5 @@ export function shouldPromptForLocation({
   // where the question means nothing.
   asksHere: boolean
 }): boolean {
-  if (!asksHere || seen || selection !== null) return false
-  // Through the shared gate rather than reading the pair here: a lone `?lat=`
-  // is not a location (it narrows nothing), so that viewer is looking at the
-  // unfiltered feed and the ask still holds.
-  return !hasGeoCoords(search)
+  return asksHere && !seen && selection === null
 }

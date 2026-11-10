@@ -1,4 +1,4 @@
-import { hasFilterParams, toEventFilters } from '#/lib/events/filter'
+import { hasActiveFilters, toEventFilters } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 
 // When to report an `events filtered` event, as a pure state machine.
@@ -60,15 +60,19 @@ export function searchSignature(search: EventFilters): string {
 // navigation inherits it. Matching the intent against the URL has no such
 // latch — a superseded intent simply stops matching.
 //
+// "The filters" are not only the URL's: the location lives in a store since
+// VEN-1085, and the routes hand this the merged set (see useLocatedFilters),
+// so a location pick resolves when the store says it landed.
+//
 // The patch is normalized first, because a control passes raw values
 // (`{ q: 'jaz ' }`, `{ mode: 'all' }`) while `search` has already been
-// through toEventFilters. Only the keys the patch set are compared; the rest
-// of the URL is free to differ.
+// through a normalizer. Only the keys the patch set are compared; the rest
+// of the filters are free to differ.
 export function intentLanded(
   intent: FilterIntent,
   search: EventFilters,
 ): boolean {
-  if (intent.kind === 'clear') return !hasFilterParams(search)
+  if (intent.kind === 'clear') return !hasActiveFilters(search)
   const normalized = toEventFilters(intent.patch)
   const keys = Object.keys(intent.patch) as Array<keyof EventFilters>
   // By value: a list of tags is a fresh array on each side.

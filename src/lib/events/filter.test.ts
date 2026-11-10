@@ -11,11 +11,10 @@ import {
   explicitRadiusKm,
   facetValueMatches,
   hasActiveFilters,
-  hasFilterParams,
   locationCoords,
-  locationFilters,
   tagParam,
   toEventFilters,
+  toUrlFilters,
   toggleTag,
 } from './filter'
 import type { VenueEvent } from './types'
@@ -266,20 +265,60 @@ describe('hasActiveFilters', () => {
   })
 })
 
-describe('hasFilterParams', () => {
-  it('matches hasActiveFilters on params that actually narrow', () => {
-    expect(hasFilterParams(toEventFilters({}))).toBe(false)
-    expect(hasFilterParams(toEventFilters({ tag: 'drone' }))).toBe(true)
-    expect(hasFilterParams(toEventFilters({ lat: 52.5, lng: 13.4 }))).toBe(true)
+describe('toUrlFilters', () => {
+  it('reads the filters a URL is allowed to carry', () => {
+    expect(
+      toUrlFilters({
+        q: ' jazz ',
+        location: 'Fylkingen',
+        mode: 'inperson',
+        tag: 'drone',
+        artist: 'Ellen Arkbro',
+      }),
+    ).toEqual({
+      q: 'jazz',
+      location: 'Fylkingen',
+      mode: 'inperson',
+      tag: ['drone'],
+      artist: 'Ellen Arkbro',
+    })
   })
 
-  it('also catches geo params left half-specified', () => {
-    // These narrow nothing, so the copy calls the feed unfiltered — but the
-    // Clear button still has to offer a way to get rid of them, or they ride
-    // along forever and resize the next "Near me" search.
-    expect(hasFilterParams(toEventFilters({ lat: 52.5 }))).toBe(true)
-    expect(hasFilterParams(toEventFilters({ lng: 13.4 }))).toBe(true)
-    expect(hasFilterParams(toEventFilters({ radius: 250 }))).toBe(true)
+  it('reads no location at all, whatever the URL says (VEN-1085)', () => {
+    // The whole point: a link cannot carry where its author was. Every geo
+    // param is absent from the result, so the routes that validate their
+    // search with this cannot filter by one.
+    const filters = toUrlFilters({
+      q: 'drone',
+      lat: 59.33,
+      lng: 18.06,
+      radius: 25,
+      city: 'Stockholm',
+    })
+    expect(filters).toEqual({
+      q: 'drone',
+      location: undefined,
+      mode: undefined,
+      tag: undefined,
+      artist: undefined,
+    })
+    expect(hasActiveFilters(filters)).toBe(true)
+    expect(hasActiveFilters(toUrlFilters({ lat: 59.33, lng: 18.06 }))).toBe(
+      false,
+    )
+  })
+
+  it('is the URL half of the full filter set the store reads', () => {
+    // Composition, not two normalizers to keep in step: whatever a URL may
+    // carry means the same thing in both.
+    const url = { q: 'jazz', tag: ['drone'], mode: 'inperson' }
+    expect(toEventFilters(url)).toEqual({
+      ...toUrlFilters(url),
+      lat: undefined,
+      lng: undefined,
+      radius: undefined,
+      city: undefined,
+    })
   })
 })
 
@@ -290,28 +329,32 @@ describe('carriesFilterParams', () => {
     // landing there would silently drop them.
     expect(carriesFilterParams({ tag: 'drone' })).toBe(true)
     // Params arrive off a URL as strings, so the question has to be asked of
-    // the normalized filters — `lat: '52.5'` is a filter.
-    expect(
-      carriesFilterParams({ lat: '52.5', lng: '13.4', radius: '25' }),
-    ).toBe(true)
+    // the normalized filters — `tag: '2026'` is a filter.
+    expect(carriesFilterParams({ q: ' 2026 ' })).toBe(true)
   })
 
   it('leaves the bare landing page alone', () => {
     expect(carriesFilterParams({})).toBe(false)
     // Params the feed has no opinion about are not a destination.
     expect(carriesFilterParams({ utm_source: 'bsky' })).toBe(false)
-    // Nor is a param that only looks like one: a coordinate that did not
-    // parse is no coordinate at all (toEventFilters drops it), and bouncing
-    // on it would strand the viewer on a feed they never asked for.
-    expect(carriesFilterParams({ lat: 'abc' })).toBe(false)
+    // Nor is a param that only looks like one: a value that did not parse is
+    // no filter at all (the normalizer drops it), and bouncing on it would
+    // strand the viewer on a feed they never asked for.
+    expect(carriesFilterParams({ tag: [] })).toBe(false)
   })
 
-  it('treats a param that narrows nothing as a destination anyway', () => {
-    // Same rule hasFilterParams encodes: an orphaned radius or a half
-    // -specified coordinate is still a deliberate All Events URL, and
-    // answering it with For You would lose the viewer's place.
-    expect(carriesFilterParams({ radius: 250 })).toBe(true)
-    expect(carriesFilterParams({ lat: 52.5 })).toBe(true)
+  it("is not a destination for a legacy link's location (VEN-1085)", () => {
+    // These used to forward: the geo params were filters, and `/` could not
+    // answer them. They are read off nothing now and scrubbed on arrival, so
+    // forwarding would send the viewer to All Events to see precisely the
+    // unfiltered feed `/` already had.
+    expect(
+      carriesFilterParams({ lat: 52.5, lng: 13.4, radius: 25, city: 'Berlin' }),
+    ).toBe(false)
+    // With a real filter beside it, the filter is still the reason to go.
+    expect(carriesFilterParams({ lat: 52.5, lng: 13.4, tag: 'drone' })).toBe(
+      true,
+    )
   })
 
   it('survives whatever the URL actually carries', () => {
@@ -395,21 +438,6 @@ describe('cityFilterRoute', () => {
   it('sends pages with no feed of their own to all events', () => {
     expect(cityFilterRoute('/saved', true)).toBe('/events')
     expect(cityFilterRoute('/venues/did:plc:a', false)).toBe('/events')
-  })
-})
-
-describe('locationFilters', () => {
-  it('keeps the location and drops the rest of the search', () => {
-    expect(
-      locationFilters({
-        q: 'jazz',
-        tag: 'music',
-        city: 'Stockholm',
-        lat: 59.3,
-        lng: 18.1,
-        radius: 25,
-      }),
-    ).toEqual({ city: 'Stockholm', lat: 59.3, lng: 18.1, radius: 25 })
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { locationFilters, toEventFilters } from '#/lib/events/filter'
+import { toUrlFilters } from '#/lib/events/filter'
 import { BOTTOM_NAV, HEADER_NAV, SEARCH_AWARE_PATHS, tabSearch } from './items'
 
 // VEN-990: the phone nav. The bottom bar is the only nav a phone gets — the
@@ -190,19 +190,18 @@ describe('tabSearch', () => {
   }
 
   it('carries the whole search between the search-aware tabs', () => {
-    expect(tabSearch(tab('/events'), true)).toBe(toEventFilters)
-    expect(tabSearch(tab('/map'), false)).toBe(toEventFilters)
+    expect(tabSearch(tab('/events'))).toBe(toUrlFilters)
+    expect(tabSearch(tab('/map'))).toBe(toUrlFilters)
   })
 
-  it('carries only the location to For You when signed in', () => {
-    expect(tabSearch(tab('/'), true)).toBe(locationFilters)
-  })
-
-  it('carries nothing to a signed-out For You, which would redirect a filtered link', () => {
-    expect(tabSearch(tab('/'), false)).toBeUndefined()
+  // For You carried the location params alone until VEN-1085, and only for a
+  // signed-in viewer. There is no location in a URL to carry now: it rides
+  // the store to every tab, including the ones that read no filters at all.
+  it('carries nothing to For You, whose location rides the store', () => {
+    expect(tabSearch(tab('/'))).toBeUndefined()
   })
 
   it('carries nothing to a tab with no feed to filter', () => {
-    expect(tabSearch(tab('/saved'), true)).toBeUndefined()
+    expect(tabSearch(tab('/saved'))).toBeUndefined()
   })
 })

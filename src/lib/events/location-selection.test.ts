@@ -3,7 +3,6 @@ import { geoFilterPatch } from './filter'
 import {
   LOCATION_COOKIE,
   clearLocationSelection,
-  effectiveLocationSearch,
   locationSelectionOfRegion,
   parseLocationSelection,
   parseStoredLocation,
@@ -12,6 +11,8 @@ import {
   saveLocationRadius,
   saveLocationSelection,
   storedLocationPatch,
+  subscribeToLocationSelection,
+  withStoredLocation,
 } from './location-selection'
 import type { CookieJar } from './location-selection'
 
@@ -276,9 +277,10 @@ describe('saveLocationRadius', () => {
     expect(readLocationSelection(empty)).toBeNull()
   })
 
-  // A shared link's location never writes the store, so a radius widened for
-  // it must not be grafted onto whatever different city the store holds — the
-  // next restore would come back with a circle the viewer never chose there.
+  // The picker is rendered from the store, so the two agree in the ordinary
+  // case. What they can disagree about is another tab, which shares this
+  // cookie and cannot tell this one it changed it — and a radius widened for
+  // Stockholm must not come to rest on the city that tab picked.
   it('refuses a radius sized for a location that is not the stored one', () => {
     const jar = memoryJar()
     saveLocationSelection(
@@ -379,12 +381,11 @@ describe('locationSelectionOfRegion', () => {
   })
 })
 
-// VEN-1081: the restore in beforeLoad only runs on the three routes a
-// location filters, so everywhere else — /saved, /activity, an event page,
-// or a direct visit to any of them — the URL says nothing about where and
-// the header control read "Anywhere" while a stored city was still in force
-// on every page that filters. This is what it reads instead.
-describe('the location in force where the URL does not say', () => {
+// Where the location comes from, now that a URL cannot carry one
+// (VEN-1085): every filtered surface — the loader that primes a feed read,
+// the component that renders it, the header control that labels it — asks
+// this, so all of them search the same place.
+describe('the location in force', () => {
   const STOCKHOLM = {
     kind: 'city',
     lat: 59.3293,
@@ -393,34 +394,34 @@ describe('the location in force where the URL does not say', () => {
   } as const
 
   it('folds the stored selection into a search that carries no location', () => {
-    expect(effectiveLocationSearch({ q: 'drone' }, STOCKHOLM)).toEqual({
+    expect(withStoredLocation({ q: 'drone' }, STOCKHOLM)).toEqual({
       q: 'drone',
       ...geoFilterPatch(59.3293, 18.0686, 'Stockholm'),
       radius: undefined,
     })
   })
 
-  // The URL wins wherever it speaks: a shared link's city must not be
-  // relabelled as whatever the viewer happens to have stored.
-  it('leaves a search that already says where alone', () => {
-    const search = { lat: 55.6, lng: 13, city: 'Malmö' }
-    expect(effectiveLocationSearch(search, STOCKHOLM)).toBe(search)
-  })
-
-  // A bare city is a location too (hasLocationParams' rule), and the stored
-  // coordinates belong to a different place.
-  it('counts a bare city in the URL as saying where', () => {
-    const search = { city: 'Malmö' }
-    expect(effectiveLocationSearch(search, STOCKHOLM)).toBe(search)
+  // There is no URL-wins case left to respect: toUrlFilters drops every geo
+  // param, so a search reaching here cannot say where. One that somehow did
+  // — a hand-built object, a caller passing the full filter set back in — is
+  // overruled by the store rather than quietly filtering by coordinates the
+  // viewer did not choose.
+  it('overrules a location that reached the search some other way', () => {
+    expect(
+      withStoredLocation({ lat: 55.6, lng: 13, city: 'Malmö' }, STOCKHOLM),
+    ).toEqual({
+      ...geoFilterPatch(59.3293, 18.0686, 'Stockholm'),
+      radius: undefined,
+    })
   })
 
   // Anywhere is a choice, and "never chose" is nothing to apply — in both
   // cases the control is right to read Anywhere.
   it('applies neither an explicit Anywhere nor an absent selection', () => {
-    expect(
-      effectiveLocationSearch({ q: 'drone' }, { kind: 'anywhere' }),
-    ).toEqual({ q: 'drone' })
-    expect(effectiveLocationSearch({ q: 'drone' }, null)).toEqual({
+    expect(withStoredLocation({ q: 'drone' }, { kind: 'anywhere' })).toEqual({
+      q: 'drone',
+    })
+    expect(withStoredLocation({ q: 'drone' }, null)).toEqual({
       q: 'drone',
     })
   })
@@ -428,8 +429,72 @@ describe('the location in force where the URL does not say', () => {
   // The radius rides along, so the picker beside the label offers the size
   // the stored location was last searched at rather than the default.
   it('carries the stored radius with the location it sizes', () => {
-    expect(
-      effectiveLocationSearch({}, { ...STOCKHOLM, radiusKm: 100 }).radius,
-    ).toBe(100)
+    expect(withStoredLocation({}, { ...STOCKHOLM, radiusKm: 100 }).radius).toBe(
+      100,
+    )
+  })
+})
+
+// Since the location left the URL (VEN-1085) a pick is not a navigation, so
+// nothing re-renders by itself: the store has to say when it changed. This is
+// the signal the header control, the feed and the map all hang off.
+describe('subscribing to the selection', () => {
+  it('announces every write and every clear', () => {
+    const jar = memoryJar()
+    let changes = 0
+    const stop = subscribeToLocationSelection(() => {
+      changes += 1
+    })
+
+    saveLocationSelection({ kind: 'anywhere' }, jar)
+    expect(changes).toBe(1)
+    saveLocationSelection(
+      { kind: 'city', lat: 59.3293, lng: 18.0686, city: 'Stockholm' },
+      jar,
+    )
+    expect(changes).toBe(2)
+    // Through saveLocationSelection, so the radius picker's write is heard
+    // like any other.
+    saveLocationRadius(100, { lat: 59.3293, lng: 18.0686 }, jar)
+    expect(changes).toBe(3)
+    clearLocationSelection(jar)
+    expect(changes).toBe(4)
+
+    stop()
+    saveLocationSelection({ kind: 'anywhere' }, jar)
+    expect(changes).toBe(4)
+  })
+
+  // A write the parse gate refuses stores nothing, so there is nothing to
+  // hear about — and a subscriber that re-read on it would find the previous
+  // selection and re-render for no reason.
+  it('says nothing when the write was refused', () => {
+    const jar = memoryJar()
+    let changes = 0
+    const stop = subscribeToLocationSelection(() => {
+      changes += 1
+    })
+    // 0,0 is the missing-coordinate sentinel, which usableCoords rejects.
+    saveLocationSelection({ kind: 'near-me', lat: 0, lng: 0 }, jar)
+    expect(readLocationSelection(jar)).toBeNull()
+    expect(changes).toBe(0)
+    stop()
+  })
+
+  // Every subscriber hears it, and one unsubscribing mid-announcement does
+  // not stop the rest from being told (the set is copied before the walk).
+  it('tells every subscriber once', () => {
+    const jar = memoryJar()
+    const heard: string[] = []
+    const stopA = subscribeToLocationSelection(() => {
+      heard.push('a')
+      stopA()
+    })
+    const stopB = subscribeToLocationSelection(() => heard.push('b'))
+    saveLocationSelection({ kind: 'anywhere' }, jar)
+    expect(heard).toEqual(['a', 'b'])
+    saveLocationSelection({ kind: 'anywhere' }, jar)
+    expect(heard).toEqual(['a', 'b', 'b'])
+    stopB()
   })
 })

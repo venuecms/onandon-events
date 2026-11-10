@@ -41,7 +41,7 @@ export function translate<TKey extends MessageKey>(
   // but this is the belt for a catalog that ever stops being hand-written TS.
   const catalog: Partial<Record<MessageKey, Message>> = CATALOGS[locale]
   const message = catalog[key] ?? en[key]
-  // `args` is a tuple whose shape depends on `K`, which no signature can also
+  // `args` is a tuple whose shape depends on `TKey`, which no signature can also
   // express as a value the body reads generically. Narrowed to exactly what
   // `formatMessage` accepts rather than widened to `any`: every params object
   // this can receive is a record of strings and numbers by construction.

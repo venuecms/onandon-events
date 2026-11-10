@@ -33,6 +33,7 @@ import {
   hasActiveFilters,
   toUrlFilters,
   toggleTag,
+  urlFilterPatch,
 } from '#/lib/events/filter'
 import { forYouFilteredQuery, forYouQuery } from '#/lib/curation/queries'
 import { scrubLocationParams } from '#/lib/events/location-params'
@@ -197,10 +198,16 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   // store change rather than a navigation — see useLocatedFilters.
   const filters = useLocatedFilters(search)
   const navigate = useNavigate({ from: Route.fullPath })
+  // Only the URL's half of a patch reaches the URL (VEN-1085): a patch of the
+  // location alone — the summary line's Clear location — has already changed
+  // the filters by writing the store, and navigating for it would be a
+  // round trip to the same address.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
+      const urlHalf = urlFilterPatch(patch)
+      if (Object.keys(urlHalf).length === 0) return
       void navigate({
-        search: (prev: Filters): Filters => ({ ...prev, ...patch }),
+        search: (prev: Filters): Filters => ({ ...prev, ...urlHalf }),
       })
     },
     [navigate],

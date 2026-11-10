@@ -1,8 +1,12 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LOCATION_PARAM_NAMES } from './location-params'
-import { toUrlFilters } from './filter'
+import {
+  LOCATION_FILTER_KEYS,
+  geoClearPatch,
+  toUrlFilters,
+  urlFilterPatch,
+} from './filter'
 
 // VEN-1085: the viewer's location must not reach a URL. A query string is the
 // one piece of app state people hand to each other — in a chat, a bookmark, a
@@ -76,7 +80,7 @@ describe('the location never reaches a URL (VEN-1085)', () => {
       radius: 25,
       city: 'Stockholm',
     })
-    for (const name of LOCATION_PARAM_NAMES) {
+    for (const name of LOCATION_FILTER_KEYS) {
       expect(Object.keys(filters)).not.toContain(name)
     }
   })
@@ -129,7 +133,7 @@ describe('the location never reaches a URL (VEN-1085)', () => {
       const source = withoutComments(read(file))
       for (const head of ['navigate(', 'redirect(', 'search={']) {
         for (const argument of callArguments(source, head)) {
-          for (const name of LOCATION_PARAM_NAMES) {
+          for (const name of LOCATION_FILTER_KEYS) {
             if (new RegExp(`\\b${name}\\s*:`).test(argument)) {
               offenders.push(`${file}: ${head}…${name}`)
             }
@@ -148,7 +152,25 @@ describe('the location never reaches a URL (VEN-1085)', () => {
     // entirely.
     const source = withoutComments(read('components', 'event-filters.tsx'))
     expect(source).toMatch(
-      /function filterParamEntries[\s\S]*?LOCATION_PARAM_NAMES/,
+      /function filterParamEntries[\s\S]*?LOCATION_FILTER_KEYS/,
     )
+  })
+
+  it('strips the location out of a patch before it reaches a navigate', () => {
+    // The belt beside validateSearch's braces: a control may well patch the
+    // location (the summary line's Clear location reports exactly that), and
+    // what must not happen is the patch being handed to a navigate, which
+    // would put a coordinate in the address bar for the length of one
+    // navigation even though the next read would drop it.
+    expect(urlFilterPatch({ q: 'drone', lat: 59.33, lng: 18.06 })).toEqual({
+      q: 'drone',
+    })
+    expect(Object.keys(urlFilterPatch(geoClearPatch()))).toEqual([])
+    // And every route's apply goes through it.
+    for (const name of ['index.tsx', 'events.index.tsx', 'map.tsx']) {
+      expect(withoutComments(read('routes', name))).toContain(
+        'urlFilterPatch(patch)',
+      )
+    }
   })
 })

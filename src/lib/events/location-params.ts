@@ -16,11 +16,7 @@
 // links in the first place.
 
 import { redirect } from '@tanstack/react-router'
-
-// Every param the location was ever spread across. `radius` among them: it
-// sizes a location that is no longer in the URL, so on its own it is a number
-// nothing applies.
-export const LOCATION_PARAM_NAMES = ['lat', 'lng', 'radius', 'city'] as const
+import { LOCATION_FILTER_KEYS } from './filter'
 
 // The raw search of a URL anyone can type, so `unknown` in and no throwing:
 // this runs on the highest-traffic paths in the app.
@@ -32,7 +28,7 @@ function rawSearchObject(rawSearch: unknown): Record<string, unknown> | null {
 export function hasLocationParams(rawSearch: unknown): boolean {
   const raw = rawSearchObject(rawSearch)
   if (raw === null) return false
-  return LOCATION_PARAM_NAMES.some((name) => raw[name] !== undefined)
+  return LOCATION_FILTER_KEYS.some((name) => raw[name] !== undefined)
 }
 
 // The same URL with the location params dropped and everything else kept —
@@ -46,7 +42,7 @@ export function withoutLocationParams(
   if (raw === null) return {}
   const kept: Record<string, unknown> = {}
   for (const [name, value] of Object.entries(raw)) {
-    if ((LOCATION_PARAM_NAMES as readonly string[]).includes(name)) continue
+    if ((LOCATION_FILTER_KEYS as readonly string[]).includes(name)) continue
     kept[name] = value
   }
   return kept

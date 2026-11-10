@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon, XIcon } from 'lucide-react'
 import { Input } from '#/components/ui/input'
-import { effectiveRadiusKm, hasGeoCoords, toggleTag } from '#/lib/events/filter'
-import { LOCATION_PARAM_NAMES } from '#/lib/events/location-params'
+import {
+  LOCATION_FILTER_KEYS,
+  effectiveRadiusKm,
+  geoClearPatch,
+  hasGeoCoords,
+  toggleTag,
+} from '#/lib/events/filter'
 import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
 import type { EventFilters as Filters } from '#/lib/events/types'
@@ -67,7 +72,7 @@ function filterParamEntries(search: Filters): [string, string | number][] {
   ][]
   return entries.flatMap(([name, value]): [string, string | number][] => {
     if (name === 'q' || value === undefined) return []
-    if ((LOCATION_PARAM_NAMES as readonly string[]).includes(name)) return []
+    if ((LOCATION_FILTER_KEYS as readonly string[]).includes(name)) return []
     return Array.isArray(value)
       ? value.map((item): [string, string] => [name, item])
       : [[name, value]]
@@ -210,12 +215,16 @@ export function EventFilters({
     inputRef.current?.focus()
   }
 
-  // The location lives in the store, not in these filters (VEN-1085), so
-  // dropping it is a write and not a patch: an explicit clear is a selection
-  // of its own (VEN-1047), stored as Anywhere, and the feeds re-read because
-  // they subscribe to the store.
+  // An explicit location clear is a selection of its own (VEN-1047): stored
+  // as Anywhere, which is what the feeds re-read through their subscription
+  // to the store — there is no location in the URL to patch (VEN-1085). It
+  // is still reported as the filter change it is, through the route's own
+  // apply, or this would be the one control on a feed that narrows the page
+  // and tells analytics nothing (urlFilterPatch is what keeps the patch from
+  // reaching the URL).
   function clearGeo() {
     saveLocationSelection({ kind: 'anywhere' })
+    onApply(geoClearPatch())
   }
 
   return (

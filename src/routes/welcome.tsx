@@ -267,10 +267,21 @@ function WelcomeBody({
 
   // Finishing lands the viewer where their picks apply. Signed in, the picks
   // are saved to the account (so they survive this device) and the
-  // destination is For You, the landing page. Signed out, the chosen region
-  // goes into the All Events URL (the same params the filter bar writes).
+  // destination is For You, the landing page. Signed out, the destination is
+  // All Events — with the region in the location store rather than in the
+  // URL it lands on (VEN-1085).
   function finish() {
     markOnboarded()
+    // The region this screen promised, committed to the store it is read
+    // from. The save effect above writes it as the viewer picks, but only
+    // when it *differs from the seed* — so a viewer whose stored region was
+    // seeded from localStorage while their location selection said Anywhere
+    // (a Clear location in the header leaves exactly that pair) would land
+    // on an unlocated feed under a screen reading "Starting around
+    // Gothenburg". This is the commit, so it does not ask what changed.
+    if (region !== null) {
+      saveLocationSelection(locationSelectionOfRegion(region))
+    }
     // The device's saved interests (the seed effect's mirror included) —
     // this screen can no longer produce them, only carry them.
     const interests = readInterests()

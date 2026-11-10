@@ -46,6 +46,11 @@ export function toggleTag(
   return tagParam(rest.length === current.length ? [...current, tag] : rest)
 }
 
+// Every key the location occupies in a filter set — which is also every
+// param name a URL written before VEN-1085 spread it across. `radius` among
+// them: it sizes a location, so on its own it is a number nothing applies.
+export const LOCATION_FILTER_KEYS = ['lat', 'lng', 'radius', 'city'] as const
+
 // The filters a URL is allowed to carry: what the viewer was looking *for*.
 // Where they were looking is not among them (VEN-1085) — coordinates in a
 // query string are a home address in every link that gets shared, and the
@@ -248,6 +253,41 @@ export function geoFilterPatch(
   city?: string,
 ): { lat: number; lng: number; city: string | undefined } {
   return { lat: coordParam(lat), lng: coordParam(lng), city }
+}
+
+// geoFilterPatch's clear-side counterpart: the patch a location clear makes
+// to the filters, which every control that drops one reports, so none can
+// forget a key. It is not a URL patch — the keys live in the store
+// (VEN-1085), and urlFilterPatch is what keeps them out of a navigate — but
+// it is still the change the filters undergo, and that is what an
+// `events filtered` report is about.
+export function geoClearPatch(): {
+  lat: undefined
+  lng: undefined
+  radius: undefined
+  city: undefined
+} {
+  return { lat: undefined, lng: undefined, radius: undefined, city: undefined }
+}
+
+// What a navigate may take out of a filter patch: everything the URL owns.
+// The location is not among it, so a patch of the location alone leaves
+// nothing to navigate to — the store write has already changed the filters,
+// and the subscription to it is what tells the page (see useLocatedFilters).
+//
+// The gate that matters is validateSearch, which would drop these keys on the
+// way in regardless; this is the half that keeps them from being *written*,
+// so a geo patch cannot put a coordinate in the address bar for the length of
+// one navigation.
+export function urlFilterPatch(
+  patch: Partial<EventFilters>,
+): Partial<EventFilters> {
+  const kept: Partial<EventFilters> = {}
+  for (const [key, value] of Object.entries(patch)) {
+    if ((LOCATION_FILTER_KEYS as readonly string[]).includes(key)) continue
+    Object.assign(kept, { [key]: value })
+  }
+  return kept
 }
 
 export const NEAR_ME_LABEL = 'Near Me'

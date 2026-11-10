@@ -14,7 +14,11 @@ import { whenSections } from '#/lib/display'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
-import { hasActiveFilters, toUrlFilters } from '#/lib/events/filter'
+import {
+  hasActiveFilters,
+  toUrlFilters,
+  urlFilterPatch,
+} from '#/lib/events/filter'
 import { locationParamScrub } from '#/lib/events/location-params'
 import { withStoredLocation } from '#/lib/events/location-selection'
 import { readStoredLocation } from '#/lib/events/stored-location'
@@ -146,10 +150,16 @@ function AllEvents() {
   // search box, which needs nothing from the page, so the only observer left
   // is the one the Suspense boundary below suspends on.
 
+  // Only the URL's half of a patch reaches the URL (VEN-1085): a patch of the
+  // location alone — the summary line's Clear location — has already changed
+  // the filters by writing the store, and navigating for it would be a
+  // round trip to the same address.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
+      const urlHalf = urlFilterPatch(patch)
+      if (Object.keys(urlHalf).length === 0) return
       void navigate({
-        search: (prev: Filters): Filters => ({ ...prev, ...patch }),
+        search: (prev: Filters): Filters => ({ ...prev, ...urlHalf }),
       })
     },
     [navigate],

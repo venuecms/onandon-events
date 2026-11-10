@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  LOCATION_PARAM_NAMES,
   hasLocationParams,
   locationParamScrub,
   scrubLocationParams,
   withoutLocationParams,
 } from './location-params'
+import { LOCATION_FILTER_KEYS } from './filter'
 
 // A thrown redirect, as the router hands it to the route: it carries the
 // destination and the search on `options`.
@@ -23,11 +23,11 @@ function thrownBy(run: () => void): ThrownRedirect | null {
 }
 
 describe('location params in a URL (VEN-1085)', () => {
-  it('names every param the location was spread across', () => {
-    // Including `radius`, which sizes a location that is no longer there: on
-    // its own it is a number nothing applies, and left behind it would
-    // silently resize whatever the store restores.
-    expect([...LOCATION_PARAM_NAMES]).toEqual(['lat', 'lng', 'radius', 'city'])
+  it('reads the same key list the filters use', () => {
+    // One list for both halves of the rule: the keys a filter set holds the
+    // location in are the params a URL held it in, so a key added to one
+    // cannot be forgotten by the other.
+    expect([...LOCATION_FILTER_KEYS]).toEqual(['lat', 'lng', 'radius', 'city'])
   })
 
   it('recognizes a legacy link by any one of them', () => {

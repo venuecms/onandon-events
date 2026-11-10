@@ -146,25 +146,26 @@ describe('the landing page', () => {
     // the root route's context (VEN-1047 follow-up): a signed-in viewer keeps
     // the URL and gets their own feed filtered.
     expect(source).toMatch(
-      /if \(user === null\) \{[\s\S]*?throw redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
+      /user === null && carriesFilterParams\(location\.search\)[\s\S]*?throw redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
     )
   })
 
-  it('restores the persisted location before the loader runs, like /events and /map', () => {
-    // The whole point of knowing the viewer in beforeLoad (VEN-1047
-    // follow-up): the first and only fetch is the located one, SSR document
-    // and client navigation alike. The header effect this replaces restored
-    // *after* hydration, so every return visit paid the feed read twice and
-    // swapped the list under the viewer.
+  it('reads the persisted location without putting it in the URL', () => {
+    // VEN-1085. This route used to *restore* the stored location by
+    // redirecting to it, which is how one viewer's coordinates ended up in
+    // every link they shared. The filters are merged instead — in beforeLoad
+    // there is only the scrub, which takes a legacy link's coordinates off
+    // the address bar.
     const source = read('routes', 'index.tsx')
     expect(source).toMatch(/^\s*beforeLoad:/m)
-    // Through the shared core, not a hand-rolled copy of its body — the
-    // helper's whole point is that the restore paths cannot drift.
-    expect(source).toContain(
-      "restoreStoredLocation('/', search, location.search)",
-    )
-    // And the effect is gone from the header control — one restore path, not
-    // two racing.
+    expect(source).toContain("scrubLocationParams('/', location.search)")
+    expect(source).not.toContain('restoreStoredLocation')
+    // Primed under the located filters, so the first document streams the
+    // feed the component will suspend on rather than an unlocated one it
+    // re-reads after hydration.
+    expect(source).toContain('withStoredLocation(deps, readStoredLocation())')
+    // And the control that writes the location navigates with none of it:
+    // the restore effect it used to carry is gone, and so is the patch.
     expect(read('components', 'city-filter.tsx')).not.toContain(
       'storedLocationPatch',
     )
@@ -241,13 +242,13 @@ describe('the landing page', () => {
     it('is switched off wherever the answer would be a guess', () => {
       // A degraded payload carries no follow list, so "follows nobody" would
       // be the read's failure and not the viewer's state; a payload that came
-      // back signed-out is somebody else's (see forYouQuery); and a URL with
-      // filters in it already carries search parameters, so a shared link has
-      // to land on what it points at rather than on onboarding.
+      // back signed-out is somebody else's (see forYouQuery); and filters in
+      // force already say what the viewer came for, so a shared link has to
+      // land on what it points at rather than on onboarding.
       expect(
         component(read('routes', 'index.tsx'), 'SignedInColumns'),
       ).toContain(
-        'enabled: !signedOut && !data.feed.degraded && !hasFilterParams(search)',
+        'enabled: !signedOut && !data.feed.degraded && !hasActiveFilters(search)',
       )
     })
 
@@ -594,7 +595,9 @@ describe('the landing page', () => {
     // reload, or a shared URL has to land back on the filtered feed.
     const source = read('routes', 'events.index.tsx')
     expect(source).toContain("createFileRoute('/events/')")
-    expect(source).toContain('validateSearch: toEventFilters')
+    // On toUrlFilters since VEN-1085: a URL may carry what the viewer
+    // searched for, never where they were.
+    expect(source).toContain('validateSearch: toUrlFilters')
     expect(source).toContain('eventsInfiniteQuery(')
   })
 
@@ -622,7 +625,7 @@ describe('the header nav', () => {
     // activeOptions, without which a filtered listing lights no tab at all.
     for (const file of ['site-header.tsx', 'mobile-nav.tsx']) {
       const source = read('components', file)
-      expect(source).toContain('search={tabSearch(item, ')
+      expect(source).toContain('search={tabSearch(item)')
       expect(source).toContain('activeOptions={item.activeOptions}')
     }
   })

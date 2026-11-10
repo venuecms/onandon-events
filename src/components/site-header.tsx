@@ -204,7 +204,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             <Link
               key={item.to}
               to={item.to}
-              search={tabSearch(item, user !== null)}
+              search={tabSearch(item)}
               activeOptions={item.activeOptions}
               className={TAB_CLASS}
               activeProps={{ className: TAB_ACTIVE_CLASS }}

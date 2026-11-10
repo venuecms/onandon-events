@@ -32,19 +32,17 @@ import {
   cityFilterRoute,
   cityKey,
   explicitRadiusKm,
-  geoClearPatch,
   geoFilterPatch,
-  toEventFilters,
+  toUrlFilters,
   usableCoords,
 } from '#/lib/events/filter'
 import {
-  effectiveLocationSearch,
   locationSelectionOfRegion,
-  readLocationSelection,
   saveLocationRadius,
   saveLocationSelection,
+  withStoredLocation,
 } from '#/lib/events/location-selection'
-import { readStoredLocation } from '#/lib/events/stored-location'
+import { useStoredLocation } from '#/lib/events/use-stored-location'
 import { shouldPromptForLocation } from '#/lib/location-prompt'
 import {
   locationPromptSeen,
@@ -65,18 +63,18 @@ const HIDDEN_ON = ['/login', '/welcome']
 // cities, which are untrusted strings.
 const NEAR_ME_VALUE = '__near_me__'
 
-// The top bar's location, and the only control that sets one: which city is being
-// searched, or Near Me — with the radius that sizes it beside it while one is in
-// force. The URL holds both, so anything else that writes the geo params (the
-// map's prompt, a shared link) shows up here with nothing to keep in sync.
+// The top bar's location, and the only control that sets one: which city is
+// being searched, or Near Me — with the radius that sizes it beside it while
+// one is in force. The store holds both (VEN-1085), so this control and every
+// feed in the app read one answer, on every page: this header outlives each
+// route, and the location filters the three that have a feed whether or not
+// the viewer is looking at one of them.
 //
-// Except where the URL holds neither. This header outlives every route, and
-// only three of them restore the stored selection onto their URL in
-// beforeLoad — so on /saved, on /activity, on an event page, this read
-// "Anywhere" while the stored city was still filtering every feed in the app
-// (VEN-1081). What it reports and ticks is `effective` for that reason: the
-// URL wherever it says where, the store otherwise. What it *writes* is still
-// the URL.
+// The store, and not the URL, because coordinates in a query string are in
+// every link the viewer shares. What that costs here is the one thing a
+// navigation used to do for free: a write is not a route change, so it is a
+// subscription to the store — useStoredLocation here, useLocatedFilters on
+// the routes — that re-renders this control and the feed under it.
 export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const router = useRouter()
   const pathname = useRouterState({
@@ -85,55 +83,50 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   const rawSearch = useRouterState({
     select: (state) => state.location.search,
   })
-  const search = useMemo(() => toEventFilters(rawSearch), [rawSearch])
+  const search = useMemo(() => toUrlFilters(rawSearch), [rawSearch])
 
-  // The stored selection, which is the location in force on every page whose
-  // URL does not carry one (VEN-1081) — the beforeLoad restore only runs on
-  // the three routes a location filters.
+  // The stored selection, subscribed to. The selection itself and not just
+  // the filters it produces, because this control is the one surface that has
+  // to tell "never chose" from an explicit Anywhere — see the consent gate
+  // below, which is the whole reason that distinction is stored.
   //
-  // Read during render, on both sides of the SSR boundary: readStoredLocation
-  // answers from the request's cookie on the server and document.cookie on
-  // the client, which is the same cookie, so the server HTML and the first
-  // client render agree. An after-mount read would have put "Anywhere" in the
-  // HTML of every page the URL is silent on and flipped it at hydration,
-  // which is the flicker the persistence exists to prevent.
-  //
-  // Keyed on `search`, so it re-reads once per navigation and not per render.
-  // That covers every write: this control is the only thing in the header
-  // that writes a selection, and each of its writes is followed by an apply.
-  const stored = useMemo(() => readStoredLocation(), [search])
-
-  // What this control reports and ticks: the URL wherever it says where, the
-  // stored selection otherwise. Deliberately not what it *writes* — the
-  // callbacks below patch the real search, because the URL is the thing
-  // being filtered, and the restore is what carries a stored location onto
-  // the feed the viewer lands on.
+  // Read during render on both sides of the SSR boundary — the cookie rides
+  // the request — so the server HTML and the first client render agree on the
+  // location, where an after-mount read would have put "Anywhere" in the HTML
+  // of every page and flipped it at hydration.
+  const stored = useStoredLocation()
+  // What this control reports and ticks, and what the feed under it is read
+  // under: the URL's filters, located by the store. The same merge
+  // useLocatedFilters performs for the routes — inlined only because the
+  // selection itself is wanted above.
   const effective = useMemo(
-    () => effectiveLocationSearch(search, stored),
+    () => withStoredLocation(search, stored),
     [search, stored],
   )
 
-  const navigateApply = useCallback(
-    (patch: Partial<EventFilters>) => {
-      void router.navigate({
-        to: cityFilterRoute(pathname, signedIn),
-        search: (prev: Record<string, unknown>): EventFilters => ({
-          ...toEventFilters(prev),
-          ...patch,
-        }),
-      })
-    },
-    [router, pathname, signedIn],
-  )
-  const clearLocation = useCallback(
-    () => navigateApply(geoClearPatch()),
-    [navigateApply],
-  )
+  // Where a location pick leaves the viewer: on the feed it filters. The pick
+  // itself has already gone into the store by the time this runs, so nothing
+  // about the location rides along — this is a route hop and nothing else,
+  // and on a page that already is that feed there is nothing to hop to. (The
+  // URL's own filters are kept: toUrlFilters off `prev` is the same object
+  // the route validated, minus anything that isn't a filter.)
+  const navigateApply = useCallback(() => {
+    const to = cityFilterRoute(pathname, signedIn)
+    if (to === pathname) return
+    void router.navigate({
+      to,
+      search: (prev: Record<string, unknown>): EventFilters =>
+        toUrlFilters(prev),
+    })
+  }, [router, pathname, signedIn])
   // Here rather than in a route: this control outlives every route it filters.
+  // On `effective`, because that is the filter state its applies change —
+  // the store is where the location lives, so an intent lands when the store
+  // says it did and not when a URL does.
   const { apply, clear } = useTrackedFilters(
-    search,
+    effective,
     navigateApply,
-    clearLocation,
+    navigateApply,
   )
 
   const [open, setOpen] = useState(false)
@@ -184,8 +177,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     if (askedThisSession.current) return
     if (
       !shouldPromptForLocation({
-        selection: readLocationSelection(),
-        search,
+        selection: stored,
         seen: locationPromptSeen(),
         asksHere,
       })
@@ -193,7 +185,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
       return
     }
     askForLocation()
-  }, [search, asksHere])
+  }, [stored, asksHere])
 
   // Opening it is what counts as asked, on either path: a viewer who read it
   // here and picked Near Me must not meet it again as an arrival modal, and
@@ -219,16 +211,15 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     setConsentOpen(false)
   }
 
-  // No landing restore effect here any more: every route the control filters
-  // — `/` included, since the session moved into root beforeLoad context —
-  // restores the persisted selection in its own beforeLoad, before its
-  // loader runs (see location-restore.ts).
+  // No landing restore effect here any more, and no beforeLoad redirect
+  // either (VEN-1085): the stored selection is merged into the filters every
+  // feed reads, so there is nothing to restore onto a URL.
 
   // Another control changed the location while the permission prompt was open:
   // a late grant must not overwrite that choice.
   useEffect(() => {
     cancelLocate()
-  }, [search.lat, search.lng, search.city, cancelLocate])
+  }, [effective.lat, effective.lng, effective.city, cancelLocate])
 
   // No effect pulling the popover open on a failure any more: the request can
   // only have started from the consent dialog, which is still up to report it
@@ -277,13 +268,11 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     if (typed !== '') return listed
     // The city in force leads the unqueried list when it isn't already in it
     // — otherwise a city the
-    // curated list doesn't name (typed, or arrived on a shared link) shows no
-    // tick anywhere and the control reads as though nothing is picked. Its
-    // coordinates come from the URL — or, where it carries none, from the
-    // stored selection, which is the location in force there — through the
+    // curated list doesn't name (typed once, or stored by an older version)
+    // shows no tick anywhere and the control reads as though nothing is
+    // picked. Its coordinates come from the stored selection, through the
     // same usableCoords gate saveLocationSelection applies: an option minted
-    // from `?lat=0&lng=0` would tick but silently fail to persist when
-    // picked.
+    // from a 0,0 entry would tick but silently fail to persist when picked.
     const { city, lat, lng } = effective
     if (!city || lat === undefined || lng === undefined) return listed
     if (!usableCoords(lat, lng)) return listed
@@ -299,8 +288,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
   function pickCity(option: FacetOption) {
     if (option.lat === undefined || option.lng === undefined) return
     cancelLocate()
-    // The radius in force survives a change of city, in the URL (the patch
-    // leaves the param alone) and in the store alike.
+    // The radius in force survives a change of city.
     saveLocationSelection({
       kind: 'city',
       lat: option.lat,
@@ -416,8 +404,9 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 className="flex w-full items-center gap-2 border-t px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
                 onClick={() => {
                   cancelLocate()
-                  // Anywhere is a choice of its own: stored, so the routes'
-                  // beforeLoad restore won't bounce the cleared city back.
+                  // Anywhere is a choice of its own, and stored as one: the
+                  // absence of an entry means "never chose", which is what
+                  // the consent explainer is gated on.
                   saveLocationSelection({ kind: 'anywhere' })
                   clear()
                   close()
@@ -436,23 +425,12 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
       <RadiusSelect
         search={effective}
         onChange={(km) => {
-          // Persisted first, applied second — same order as a city pick, so
-          // the navigation can't outrun the write. The coordinates in force
-          // go along: a radius sized for a shared link's location must not be
-          // grafted onto whatever different city the store holds.
-          saveLocationRadius(km, { lat: effective.lat, lng: effective.lng })
-          // The location goes onto the URL with the radius that sizes it. On
-          // a page the URL carries none — /saved, an event page — a radius
-          // alone would land on the feed unlocated and lean on the restore
-          // to put the place back, which is a second navigation to arrive at
-          // what this press already knew. Where the URL does carry one these
-          // are the values already in it.
-          apply({
-            lat: effective.lat,
-            lng: effective.lng,
-            city: effective.city,
-            radius: km,
-          })
+          // Persisted first, reported second — same order as a city pick, so
+          // the report cannot outrun the write it is about. The radius sizes
+          // whatever location the store holds, which is the one this picker
+          // was rendered from.
+          saveLocationRadius(km)
+          apply({ radius: km })
         }}
       />
       {/* Inside the control that owns every location write, so the grant it

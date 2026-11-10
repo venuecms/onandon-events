@@ -5,11 +5,10 @@ import type { LocationSelection } from '#/lib/events/location-selection'
 // Stockholm, at the precision geoFilterPatch writes.
 const LOCATED = { lat: 59.33, lng: 18.06 }
 
-// A viewer who has never been asked, has never chosen, and arrived on a URL
-// that says nothing about where to search: the one state the explainer is for.
+// A viewer who has never been asked and has never chosen, on a page a
+// location filters: the one state the explainer is for.
 const NEW_ARRIVAL = {
   selection: null,
-  search: {},
   seen: false,
   asksHere: true,
 }
@@ -35,23 +34,11 @@ describe('who gets the location explainer (VEN-1063)', () => {
     expect(shouldPromptForLocation({ ...NEW_ARRIVAL, selection })).toBe(false)
   })
 
-  // A shared link already says where to search, so there is nothing to ask
-  // for — even on a device that has never chosen, which is exactly the viewer
-  // a shared link arrives on.
-  it('stays out of the way of a link that carries a location', () => {
-    expect(
-      shouldPromptForLocation({ ...NEW_ARRIVAL, search: LOCATED }),
-    ).toBe(false)
-  })
-
-  // Half a geo pair narrows nothing (see hasActiveFilters), so the feed this
-  // viewer is looking at is the unfiltered one and the question still stands.
-  it.each([{ lat: LOCATED.lat }, { lng: LOCATED.lng }])(
-    'still asks on a half-specified %o',
-    (search) => {
-      expect(shouldPromptForLocation({ ...NEW_ARRIVAL, search })).toBe(true)
-    },
-  )
+  // It used to take the search as well, and a link carrying `?lat=` waved it
+  // off. A link cannot say where any more (VEN-1085) — the geo params are
+  // read off nothing and scrubbed on arrival — so the stored selection is
+  // the whole of what this asks about, and the viewer a shared link arrives
+  // on is owed the question like any other.
 
   // A location answered on an event page, /saved or /venues/<did> would
   // navigate the viewer to /events — off the page they followed a link to

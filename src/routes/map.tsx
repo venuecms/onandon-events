@@ -17,16 +17,15 @@ import { EventFilters } from '#/components/event-filters'
 import { MapPinCard } from '#/components/map-pin-card'
 import { MapSkeleton, TextLinesSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
-import {
-  geoFilterPatch,
-  hasActiveFilters,
-  toEventFilters,
-} from '#/lib/events/filter'
-import { restoreStoredLocation } from '#/lib/events/location-restore'
+import { hasActiveFilters, toUrlFilters } from '#/lib/events/filter'
+import { scrubLocationParams } from '#/lib/events/location-params'
 import {
   locationSelectionOfRegion,
   saveLocationSelection,
+  withStoredLocation,
 } from '#/lib/events/location-selection'
+import { readStoredLocation } from '#/lib/events/stored-location'
+import { useLocatedFilters } from '#/lib/events/use-stored-location'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { MAP_FRAME } from '#/lib/layout'
 import { mapCoverageNote, mapScopeNote } from '#/lib/map/coverage'
@@ -50,15 +49,16 @@ const COUNT_LINES = ['w-64', 'w-80']
 
 // Map view per App View v0's desktop nav. Filters come from the same URL
 // params and the same control bar as the event list, so switching between the
-// two keeps the query intact.
+// two keeps the query intact — and from the same stored location, so it keeps
+// where as well as what.
 export const Route = createFileRoute('/map')({
-  validateSearch: toEventFilters,
-  // Same persisted-location restore as /events (see there, VEN-1047).
-  // The restore first, so a redirecting document never waits on the session
-  // read it would throw away; the await after it costs nothing extra — the
-  // pin read below is keyed by the viewer and could not start sooner.
-  beforeLoad: async ({ context, search, location }) => {
-    await restoreStoredLocation('/map', search, location.search)
+  validateSearch: toUrlFilters,
+  // Same legacy-coordinate scrub as /events (see there, VEN-1085). Before the
+  // session read, so a redirecting document never waits on one it would throw
+  // away; the await after it costs nothing extra — the pin read below is
+  // keyed by the viewer and could not start sooner.
+  beforeLoad: async ({ context, location }) => {
+    scrubLocationParams('/map', location.search)
     return { user: await context.userPromise }
   },
   loaderDeps: ({ search }) => search,
@@ -76,9 +76,15 @@ export const Route = createFileRoute('/map')({
   // a rejection surfaces there, to MapError.
   // The viewer reads straight off context since the session moved into root
   // beforeLoad (VEN-1047 follow-up); the chain on the parent match is gone.
+  // Primed under the located filters, which is the entry MapCounts suspends
+  // on: the stored selection is read from the request's cookie here and from
+  // document.cookie in the component, so the two agree (VEN-1085).
   loader: ({ deps, context }) => {
     void context.queryClient.ensureQueryData(
-      mapEventsQuery(context.user?.did ?? null, deps),
+      mapEventsQuery(
+        context.user?.did ?? null,
+        withStoredLocation(deps, readStoredLocation()),
+      ),
     )
   },
   component: MapPage,
@@ -123,6 +129,10 @@ function MapError({ reset }: ErrorComponentProps) {
 // the text it replaces, so nothing below it moves when the counts land.
 function MapPage() {
   const search = Route.useSearch()
+  // What the pins are read under: these filters, searched where the stored
+  // selection says (VEN-1085). A location picked in the header arrives here
+  // as a store change rather than a navigation — see useLocatedFilters.
+  const filters = useLocatedFilters(search)
   const navigate = useNavigate({ from: Route.fullPath })
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   const [typing, setTyping] = useState(false)
@@ -137,7 +147,7 @@ function MapPage() {
   // hide that; nothing else does. Observer-level, so the entry MapCounts
   // suspends on is untouched.
   const { data, isPlaceholderData } = useQuery({
-    ...mapEventsQuery(viewerDid, search),
+    ...mapEventsQuery(viewerDid, filters),
     placeholderData: keepPreviousData,
   })
   // Held off the hydration render, so the needs-location note below is absent
@@ -167,40 +177,33 @@ function MapPage() {
   // control that narrows this feed takes these, not the raw navigate above —
   // that is what keeps the reporting from depending on which control was
   // used. See useTrackedFilters.
-  const { apply } = useTrackedFilters(search, navigateApply)
+  // On the located filters, not the raw search: an `events filtered` event
+  // reports where as well as what, and the location is no longer in the URL
+  // this navigate patches.
+  const { apply } = useTrackedFilters(filters, navigateApply)
 
-  // Not a tracked filter change, because the viewer did not pick a filter, and
-  // `replace` so Back doesn't land on the prompt again. The check runs against
-  // the current URL: a filter chosen while the browser prompt was open wins
-  // over a late grant.
+  // Not a tracked filter change, because the viewer did not pick a filter.
+  // The grant is a location selection like the header's Near Me, so it
+  // persists the same way (VEN-1047) and reaches this page's read through the
+  // store rather than through a navigation (VEN-1085) — which is also what
+  // retires the `replace` that used to keep the restored URL out of history.
+  //
+  // Gated on the filters in force, so a filter chosen while the browser
+  // prompt was open wins over a late grant.
+  //
+  // It used to carry a second gate, against overwriting an explicit
+  // Anywhere. That guarded the ambient ask-once effect VEN-1063 removed:
+  // with nothing locating unprompted any more, the only way here is a
+  // press of the button below, and a press *is* the viewer replacing their
+  // Anywhere.
   const { locateMe, locating, geoError } = useLocateMe((coords) => {
-    // The grant is a location selection like the header's Near Me, so it
-    // persists the same way (VEN-1047) — gated like the navigate below, so a
-    // filter chosen while the browser prompt was open still wins. (That gate
-    // reads this render's search where the navigate reads `prev`; the gap
-    // between them is one in-flight navigation wide.)
-    //
-    // It used to carry a second gate, against overwriting an explicit
-    // Anywhere. That guarded the ambient ask-once effect VEN-1063 removed:
-    // with nothing locating unprompted any more, the only way here is a
-    // press of the button below, and a press *is* the viewer replacing their
-    // Anywhere. Keeping the gate meant that press applied to the URL and
-    // persisted nothing, so the prompt came back on the next visit.
-    if (!hasActiveFilters(search)) {
-      saveLocationSelection(
-        locationSelectionOfRegion({
-          lat: coords.latitude,
-          lng: coords.longitude,
-        }),
-      )
-    }
-    void navigate({
-      replace: true,
-      search: (prev: Filters): Filters =>
-        hasActiveFilters(prev)
-          ? prev
-          : { ...prev, ...geoFilterPatch(coords.latitude, coords.longitude) },
-    })
+    if (hasActiveFilters(filters)) return
+    saveLocationSelection(
+      locationSelectionOfRegion({
+        lat: coords.latitude,
+        lng: coords.longitude,
+      }),
+    )
   })
   const needsLocation =
     hydrated && data?.scope === 'needs-location' && !isPlaceholderData
@@ -215,14 +218,17 @@ function MapPage() {
   // location gets the header's dialog on a first visit and LocationPrompt's
   // button below on every one after it, which is a press that says what it
   // will do. (A viewer who already granted permission does not reach either:
-  // their stored selection re-applies in beforeLoad, before this renders.)
+  // their stored selection is already in `filters`, so the pins are located
+  // and `needs-location` is not the scope.)
 
   const pins = data?.pins ?? []
   // Identity of the filter state, so the map refits its camera when the
-  // viewer changes what they asked for and not when a refetch shifts the
-  // data underneath them. Stable because validateSearch normalizes the
-  // params into a fixed key order.
-  const fitToken = useMemo(() => JSON.stringify(search), [search])
+  // viewer changes what they asked for — the location included, which is why
+  // this is the located filters and not the raw search — and not when a
+  // refetch shifts the data underneath them. Stable because validateSearch
+  // normalizes the params into a fixed key order and the stored location
+  // merges onto the end of it.
+  const fitToken = useMemo(() => JSON.stringify(filters), [filters])
   const selectedKey = selected?.token === fitToken ? selected.key : null
   // A filter change can drop the pin that was open; looking it up every
   // render means the card closes itself instead of needing an effect to
@@ -237,13 +243,13 @@ function MapPage() {
           <TextLinesSkeleton widths={COUNT_LINES} />
         ) : (
           <Suspense fallback={<TextLinesSkeleton widths={COUNT_LINES} />}>
-            <MapCounts viewerDid={viewerDid} search={search} />
+            <MapCounts viewerDid={viewerDid} search={filters} />
           </Suspense>
         )}
       </section>
 
       <EventFilters
-        search={search}
+        search={filters}
         onApply={apply}
         onTypingChange={setTyping}
       />

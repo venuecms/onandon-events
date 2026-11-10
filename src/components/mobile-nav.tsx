@@ -29,7 +29,7 @@ const ITEM_CLASS =
 // them. They pad against 0 everywhere there is no inset. The bar's own
 // height grows by the bottom one, which is why the footer's clearance is
 // stated next to them in lib/safe-area.ts rather than here.
-export function MobileNav({ signedIn }: { signedIn: boolean }) {
+export function MobileNav() {
   return (
     <nav
       aria-label="Primary"
@@ -46,7 +46,7 @@ export function MobileNav({ signedIn }: { signedIn: boolean }) {
         <Link
           key={item.to}
           to={item.to}
-          search={tabSearch(item, signedIn)}
+          search={tabSearch(item)}
           activeOptions={item.activeOptions}
           className={ITEM_CLASS}
         >

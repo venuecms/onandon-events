@@ -297,7 +297,7 @@ function WelcomeBody({
     // "Your interests" row offers the rest one tap away.
     void navigate({
       to: '/events',
-      search: picksSearch(region, interests.at(0)),
+      search: picksSearch(interests.at(0)),
     })
   }
 

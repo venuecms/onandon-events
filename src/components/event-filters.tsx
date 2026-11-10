@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon, XIcon } from 'lucide-react'
 import { Input } from '#/components/ui/input'
-import {
-  effectiveRadiusKm,
-  geoClearPatch,
-  hasGeoCoords,
-  toggleTag,
-} from '#/lib/events/filter'
+import { effectiveRadiusKm, hasGeoCoords, toggleTag } from '#/lib/events/filter'
+import { LOCATION_PARAM_NAMES } from '#/lib/events/location-params'
 import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
 import type { EventFilters as Filters } from '#/lib/events/types'
@@ -52,8 +48,14 @@ function singleChip(
 // Derived from the object rather than a hand-kept list of names, so a filter
 // added later is carried through without anyone having to remember.
 //
+// The location is the one exception, and has to be: these filters carry it
+// (they are the located ones — see useLocatedFilters), the URL must not
+// (VEN-1085), and a hidden input is exactly how it would get there. It needs
+// no carrying anyway — it is in the store, which the page the submit lands on
+// reads for itself.
+//
 // The cast is the honest type: Object.entries drops `undefined` from the
-// value type of optional properties, but toEventFilters writes every key
+// value type of optional properties, but toUrlFilters writes every key
 // explicitly, so absent filters really do arrive as undefined at runtime.
 //
 // A list goes out as one entry per value, the repeated params a native submit
@@ -65,6 +67,7 @@ function filterParamEntries(search: Filters): [string, string | number][] {
   ][]
   return entries.flatMap(([name, value]): [string, string | number][] => {
     if (name === 'q' || value === undefined) return []
+    if ((LOCATION_PARAM_NAMES as readonly string[]).includes(name)) return []
     return Array.isArray(value)
       ? value.map((item): [string, string] => [name, item])
       : [[name, value]]
@@ -207,12 +210,12 @@ export function EventFilters({
     inputRef.current?.focus()
   }
 
+  // The location lives in the store, not in these filters (VEN-1085), so
+  // dropping it is a write and not a patch: an explicit clear is a selection
+  // of its own (VEN-1047), stored as Anywhere, and the feeds re-read because
+  // they subscribe to the store.
   function clearGeo() {
-    // An explicit location clear is a selection of its own (VEN-1047):
-    // stored as Anywhere, or the routes' beforeLoad restore would bounce
-    // the persisted city straight back onto the URL this just cleaned.
     saveLocationSelection({ kind: 'anywhere' })
-    onApply(geoClearPatch())
   }
 
   return (
@@ -262,10 +265,11 @@ export function EventFilters({
         </div>
         {/* A submit before hydration is a native GET, which rebuilds the
             query string from this form's named controls alone — without
-            these, pressing Enter on /map?city=Berlin&lat=…&lng=… would land
-            on /map?q=… and silently drop the location. Read off `search`
-            rather than a list of param names, so a filter added later is
-            carried through here without anyone having to remember.
+            these, pressing Enter on /map?tag=drone would land on /map?q=…
+            and silently drop the tag. Read off `search` rather than a list of
+            param names, so a filter added later is carried through here
+            without anyone having to remember (the location excepted, which
+            must not reach a URL at all — see filterParamEntries).
             Still reachable with no submit button in the form: one field
             blocks implicit submission, so Enter in the box submits natively
             (two or more would do nothing at all). */}
@@ -314,10 +318,10 @@ export function EventFilters({
         </p>
       ) : null}
 
-      {/* `city` comes off the URL with no length cap, and Clear location is a
-          sibling flex item — unwrapped, a long value pushed the button out of
-          <main>, which now clips rather than scrolls, so the only way to undo
-          the filter went invisible. `flex-wrap` keeps it on screen even
+      {/* `city` is a stored string with no length cap, and Clear location is
+          a sibling flex item — unwrapped, a long value pushed the button out
+          of <main>, which now clips rather than scrolls, so the only way to
+          undo the filter went invisible. `flex-wrap` keeps it on screen even
           then. */}
       {geoActive ? (
         <p className="flex flex-wrap items-center gap-1 text-sm wrap-anywhere text-muted-foreground">

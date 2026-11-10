@@ -148,7 +148,14 @@ describe('the landing page', () => {
     // params that aren't filters (`?utm_source=`) included — minus the
     // location, which the same hop drops (VEN-1085).
     expect(source).toMatch(
-      /user === null && askedForAFeed[\s\S]*?throw redirect\(\{ to: '\/events', search: scrubbed \?\? location\.search \}\)/,
+      /user === null && askedForAFeed[\s\S]*?throw redirect\(\{\s*to: '\/events',\s*search: scrubbed \?\? location\.search,\s*replace: true,\s*\}\)/,
+    )
+    // `replace` for the same reason the scrub redirect uses it: this URL
+    // always forwards, so a history entry for it is one Back away from
+    // bouncing forward again — and when the forward is carrying a scrub, the
+    // entry left behind is one with the coordinates still on it.
+    expect(source.match(/throw redirect\(/g)?.length).toBe(
+      source.match(/replace: true/g)?.length,
     )
     // A legacy link whose only filter was the location asked for a feed too,
     // even though its coordinates do not survive the hop (VEN-1085) — the
@@ -176,6 +183,32 @@ describe('the landing page', () => {
     // the restore effect it used to carry is gone, and so is the patch.
     expect(read('components', 'city-filter.tsx')).not.toContain(
       'storedLocationPatch',
+    )
+  })
+
+  it('takes the coordinates off even when the session read fails', () => {
+    // This route is the one that cannot scrub before awaiting the viewer, the
+    // way /events and /map do: *where* a located legacy link goes depends on
+    // whether anyone is signed in, and the whole point of reading it as a
+    // value first is that the location comes off in that same hop. Which
+    // leaves one path out of beforeLoad that never reaches either redirect —
+    // a rejected session read — and it renders the error component on the URL
+    // as it arrived, coordinates and all. So the scrub is also what the
+    // failure does on its way past.
+    const source = read('routes', 'index.tsx')
+    // To All Events, not to a scrubbed `/`: the coordinates are the only
+    // thing a location-only legacy link has to say it wanted a *list*, so
+    // stripping them and staying would strand the retry on the hero — the
+    // same link lands on the feed whenever the session read works. All
+    // Events answers it whoever is looking, and is the one feed route that
+    // never awaits the session.
+    expect(source).toMatch(
+      /context\.userPromise\.catch\([\s\S]*?throw redirect\(\{ to: '\/events', search: scrubbed, replace: true \}\)/,
+    )
+    // And it rethrows, so a failure on an already-clean URL is still a
+    // failure rather than a redirect to itself.
+    expect(source).toMatch(
+      /catch\([\s\S]*?if \(scrubbed === null\) throw error/,
     )
   })
 

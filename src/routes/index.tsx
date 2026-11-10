@@ -78,13 +78,40 @@ export const Route = createFileRoute('/')({
   //    it was written to point at a list of events, and the signed-out `/` is
   //    a hero with no list on it.
   //  - Anything else carrying a location is scrubbed in place.
+  //
+  // Both redirects `replace`, and so does the one the failed session read
+  // takes: every URL that reaches one of them is a URL this route will not
+  // display, so a history entry for it is a Back that bounces straight
+  // forward again — with, on a legacy link, the coordinates back in the
+  // address bar on the way through.
   beforeLoad: async ({ context, location }) => {
     const scrubbed = scrubbedSearch(location.search)
-    const user = await context.userPromise
+    // /events and /map scrub before their session read; this one cannot,
+    // because *where* a located legacy link goes depends on whether anyone is
+    // signed in. That leaves one way out of here that reaches neither
+    // redirect — the read failing — and it would render the error component
+    // on the URL exactly as it arrived, coordinates and all.
+    //
+    // So a located link that cannot be told whose feed to answer with goes
+    // where it goes for a viewer we cannot identify: All Events, which
+    // answers it for anyone. Not the scrubbed `/`, which would be a quieter
+    // bug than the one it fixes — stripping the coordinates takes the link's
+    // only evidence that it asked for a *list* with it, and the retry would
+    // land on the hero instead. That route never awaits the session and
+    // carries its own boundary, so a read still failing there is a feed with
+    // a signed-out header, not an error page.
+    const user = await context.userPromise.catch((error: unknown) => {
+      if (scrubbed === null) throw error
+      throw redirect({ to: '/events', search: scrubbed, replace: true })
+    })
     const askedForAFeed =
       scrubbed !== null || carriesFilterParams(location.search)
     if (user === null && askedForAFeed) {
-      throw redirect({ to: '/events', search: scrubbed ?? location.search })
+      throw redirect({
+        to: '/events',
+        search: scrubbed ?? location.search,
+        replace: true,
+      })
     }
     if (scrubbed !== null) {
       throw redirect({ to: '/', search: scrubbed, replace: true })

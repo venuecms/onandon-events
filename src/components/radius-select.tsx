@@ -74,7 +74,7 @@ export function RadiusSelect({
               and the unit is the one word in it that the number before it
               implies. Dropped from the label alone — the accessible name
               above still says km, because a screen reader has no width to
-              run out of and "Search radius: 50" is a count of something
+              run out of and "Search radius: 100" is a count of something
               rather than a distance. */}
           <span className="hidden sm:inline"> km</span>
         </span>

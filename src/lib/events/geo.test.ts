@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { haversineKm } from './filter'
+import { DEFAULT_RADIUS_KM, haversineKm } from './filter'
 import { GEO_CELL_CAP, geoCellId, geoCellsOf, geoCoveringCells } from './geo'
 import type { EventLocation } from './types'
 
@@ -67,9 +67,14 @@ describe('geoCoveringCells', () => {
   })
 
   it('stays small for the radii a user actually picks', () => {
-    // The default 50 km search is the hot path; it must not union a plateful
-    // of keys to find a city's events.
-    expect(geoCoveringCells(52.5, 13.4, 50)?.length).toBeLessThanOrEqual(9)
+    // The default search is the hot path; it must not union a plateful of keys
+    // to find a city's events. Against the constant rather than a literal, so
+    // a later change to the default is measured here too — 100 km (VEN-1100)
+    // covers Berlin in 12 cells where 50 took 3, and the bound is the point at
+    // which narrowing stops paying, not today's count.
+    expect(
+      geoCoveringCells(52.5, 13.4, DEFAULT_RADIUS_KM)?.length,
+    ).toBeLessThanOrEqual(16)
   })
 
   it('declines a search too wide to narrow usefully', () => {

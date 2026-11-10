@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FACET_VALUE_MAX, filterProperties } from './events'
+import { DEFAULT_RADIUS_KM } from '#/lib/events/filter'
 
 describe('filterProperties', () => {
   it('reports an unfiltered feed as such', () => {
@@ -66,7 +67,7 @@ describe('filterProperties', () => {
     expect(filterProperties({ lat: 52.5, lng: 13.4, city: 'Berlin' })).toEqual({
       city: 'Berlin',
       geo: true,
-      radius_km: 50,
+      radius_km: DEFAULT_RADIUS_KM,
       filter_count: 1,
       has_query: false,
       query_length: 'none',

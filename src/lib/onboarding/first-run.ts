@@ -87,9 +87,9 @@ export function parseRegion(value: unknown): SavedRegion | null {
   if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
   if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
   if (!usableCoords(lat, lng)) return null
-  // coordParam keeps every copy of a region byte-identical to the URL form
-  // the filter bar writes, so a region read back from storage compares equal
-  // to the one that was picked.
+  // coordParam keeps every copy of a region byte-identical to the form every
+  // other store holds, so a region read back from storage compares equal to
+  // the one that was picked.
   const region: SavedRegion = { lat: coordParam(lat), lng: coordParam(lng) }
   if (typeof city === 'string') {
     const cleaned = cleanParam(city)
@@ -152,19 +152,15 @@ export function saveInterests(
   )
 }
 
-// Picks → All Events search params, for finish() and a signed-out viewer. The
-// city key is always present (explicitly
-// undefined when absent) for the same reason geoFilterPatch's is: spread
-// into a merge, it must clear a stale label rather than keep it.
-export function picksSearch(
-  region: SavedRegion | null,
-  tag?: string,
-): EventFilters {
-  const search: EventFilters = region
-    ? { lat: region.lat, lng: region.lng, city: region.city }
-    : {}
-  if (tag !== undefined) search.tag = [tag]
-  return search
+// Picks → All Events search params, for finish() and a signed-out viewer.
+//
+// The region is not among them any more (VEN-1085): onboarding writes it to
+// the location store on its way out (see the welcome screen's save effect),
+// and the feed it lands on reads the store. Putting it here as well would
+// have been the coordinates in a URL — the one place they must not be — and
+// the restore it leaned on is gone.
+export function picksSearch(tag?: string): EventFilters {
+  return tag === undefined ? {} : { tag: [tag] }
 }
 
 // The region/interests pair as both stores hold it: localStorage on this

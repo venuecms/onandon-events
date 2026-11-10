@@ -189,7 +189,7 @@ function RootLayout() {
           </a>
         </p>
       </footer>
-      <MobileNav signedIn={user !== null} />
+      <MobileNav />
     </>
   )
 }

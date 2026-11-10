@@ -270,12 +270,18 @@ describe('intentLanded', () => {
     ).toBe(true)
   })
 
-  it('reads Clear as landed only once no filter param remains', () => {
-    // hasFilterParams, not hasActiveFilters: Clear drops the params that
-    // narrow nothing too, so an orphaned `?radius=250` left behind means the
-    // clear has not landed yet.
+  it('reads Clear as landed only once no filter is left in force', () => {
     expect(intentLanded({ kind: 'clear' }, {})).toBe(true)
     expect(intentLanded({ kind: 'clear' }, { tag: ['jazz'] })).toBe(false)
-    expect(intentLanded({ kind: 'clear' }, { radius: 250 })).toBe(false)
+    // The location among them, which since VEN-1085 lands from the store
+    // rather than from a URL: the clear the control reports is a stored
+    // Anywhere, and until that is what the merged filters say, it has not.
+    expect(intentLanded({ kind: 'clear' }, { lat: 59.33, lng: 18.06 })).toBe(
+      false,
+    )
+    // A radius with nothing to size is not a filter in force — it cannot
+    // reach these filters on its own any more, since the store writes the
+    // whole triple or none of it.
+    expect(intentLanded({ kind: 'clear' }, { radius: 250 })).toBe(true)
   })
 })

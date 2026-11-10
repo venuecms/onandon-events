@@ -31,12 +31,15 @@ import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import {
   carriesFilterParams,
   hasActiveFilters,
-  hasFilterParams,
-  toEventFilters,
+  toUrlFilters,
   toggleTag,
+  urlFilterPatch,
 } from '#/lib/events/filter'
 import { forYouFilteredQuery, forYouQuery } from '#/lib/curation/queries'
-import { restoreStoredLocation } from '#/lib/events/location-restore'
+import { scrubbedSearch } from '#/lib/events/location-params'
+import { withStoredLocation } from '#/lib/events/location-selection'
+import { readStoredLocation } from '#/lib/events/stored-location'
+import { useLocatedFilters } from '#/lib/events/use-stored-location'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
 import { useWelcomeRedirect } from '#/lib/onboarding/use-welcome-redirect'
@@ -56,36 +59,63 @@ export const Route = createFileRoute('/')({
   // Filters are URL params here as on /events, answered from the viewer's own
   // feed. A signed-out viewer has no feed, so a filtered URL carries on to
   // /events.
-  validateSearch: toEventFilters,
+  validateSearch: toUrlFilters,
   loaderDeps: ({ search }) => search,
-  // The viewer is in context since the session moved into root beforeLoad
-  // (VEN-1047 follow-up), so both decisions that need it run before the
-  // loader:
+  // Two redirects live here, and a legacy link can want both — so the
+  // location comes off as a *value* first and whichever redirect fires
+  // carries the stripped search, rather than one of them bouncing off the
+  // other (VEN-1085).
   //
-  //  - A filtered `/` for a signed-out viewer forwards to All Events, the only
-  //    feed that can answer it (`/` was All Events until VEN-975, and links
-  //    outlive the move). By href, so the query string goes over as the router
-  //    parsed it and anything that isn't a filter (`?utm_source=`) survives.
-  //  - A location-less `/` for a signed-in viewer restores the persisted
-  //    location selection through the same restoreStoredLocation /events and
-  //    /map wire in whole: the redirect lands before the loader runs, so
-  //    the first and only fetch is the located one — SSR document and client
-  //    navigation alike. The header effect this replaces restored after
-  //    hydration, which rendered and fetched the unlocated feed first and
-  //    then swapped it under the viewer, paying the heaviest read in the app
-  //    twice per return visit. Behind the signed-in gate because signed out
-  //    there is nothing to restore onto: the hero ignores filters, and a
-  //    stored city must not turn the front door into a redirect to All
-  //    Events.
-  beforeLoad: async ({ context, search, location }) => {
-    const user = await context.userPromise
-    if (user === null) {
-      if (carriesFilterParams(location.search)) {
-        throw redirect({ href: `/events${location.searchStr}` })
-      }
-      return { user }
+  //  - A filtered `/` for a signed-out viewer forwards to All Events, the
+  //    only feed that can answer it (`/` was All Events until VEN-975, and
+  //    links outlive the move). The viewer is in context since the session
+  //    moved into root beforeLoad (VEN-1047 follow-up). Params that aren't
+  //    filters (`?utm_source=`) ride along, which is what the whole search
+  //    object is passed for.
+  //
+  //    A legacy link whose only filter *was* the location counts as asking
+  //    for the feed too, even though the coordinates do not survive the hop:
+  //    it was written to point at a list of events, and the signed-out `/` is
+  //    a hero with no list on it.
+  //  - Anything else carrying a location is scrubbed in place.
+  //
+  // Both redirects `replace`, and so does the one the failed session read
+  // takes: every URL that reaches one of them is a URL this route will not
+  // display, so a history entry for it is a Back that bounces straight
+  // forward again — with, on a legacy link, the coordinates back in the
+  // address bar on the way through.
+  beforeLoad: async ({ context, location }) => {
+    const scrubbed = scrubbedSearch(location.search)
+    // /events and /map scrub before their session read; this one cannot,
+    // because *where* a located legacy link goes depends on whether anyone is
+    // signed in. That leaves one way out of here that reaches neither
+    // redirect — the read failing — and it would render the error component
+    // on the URL exactly as it arrived, coordinates and all.
+    //
+    // So a located link that cannot be told whose feed to answer with goes
+    // where it goes for a viewer we cannot identify: All Events, which
+    // answers it for anyone. Not the scrubbed `/`, which would be a quieter
+    // bug than the one it fixes — stripping the coordinates takes the link's
+    // only evidence that it asked for a *list* with it, and the retry would
+    // land on the hero instead. That route never awaits the session and
+    // carries its own boundary, so a read still failing there is a feed with
+    // a signed-out header, not an error page.
+    const user = await context.userPromise.catch((error: unknown) => {
+      if (scrubbed === null) throw error
+      throw redirect({ to: '/events', search: scrubbed, replace: true })
+    })
+    const askedForAFeed =
+      scrubbed !== null || carriesFilterParams(location.search)
+    if (user === null && askedForAFeed) {
+      throw redirect({
+        to: '/events',
+        search: scrubbed ?? location.search,
+        replace: true,
+      })
     }
-    await restoreStoredLocation('/', search, location.search)
+    if (scrubbed !== null) {
+      throw redirect({ to: '/', search: scrubbed, replace: true })
+    }
     return { user }
   },
   // Primed, not returned: the component reads this out of the query cache, so
@@ -114,16 +144,19 @@ export const Route = createFileRoute('/')({
   //
   // The filtered entry is primed beside the unfiltered one — the bar, the
   // topics and the columns read the whole feed while the list reads the
-  // filtered slice — and a restored location arrives here as a filtered URL,
-  // so this is what makes a return visit's first document stream the feed it
-  // will actually show.
+  // filtered slice — under the located filters, which is the entry the list
+  // suspends on: the stored selection is read from the request's cookie here
+  // and from document.cookie in the component, so the two agree and a return
+  // visit's first document streams the feed it will actually show
+  // (VEN-1085).
   loader: ({ context, deps }) => {
     const viewerDid = context.user?.did ?? null
     if (viewerDid === null) return
     void context.queryClient.prefetchQuery(forYouQuery(viewerDid))
-    if (hasActiveFilters(deps)) {
+    const filters = withStoredLocation(deps, readStoredLocation())
+    if (hasActiveFilters(filters)) {
       void context.queryClient.prefetchQuery(
-        forYouFilteredQuery(viewerDid, deps),
+        forYouFilteredQuery(viewerDid, filters),
       )
     }
   },
@@ -198,16 +231,38 @@ function ForYou() {
 // it reads nothing at all and renders the same on both sides of hydration.
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   const search = Route.useSearch()
+  // What this feed is read under: these filters, searched where the stored
+  // selection says (VEN-1085). A location picked in the header arrives as a
+  // store change rather than a navigation — see useLocatedFilters.
+  const filters = useLocatedFilters(search)
   const navigate = useNavigate({ from: Route.fullPath })
+  // Only the URL's half of a patch reaches the URL (VEN-1085): a patch of the
+  // location alone — the summary line's Clear location — has already changed
+  // the filters by writing the store, and navigating for it would be a round
+  // trip to the same address.
+  //
+  // `prev` goes through the same sieve, because it is not the validated
+  // search: the router hands over the raw params merged with the validated
+  // ones, so a geo param that reached this URL some other way would be
+  // re-emitted by the next thing the viewer typed. Everything else survives,
+  // `?utm_source=` included.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
+      const urlHalf = urlFilterPatch(patch)
+      if (Object.keys(urlHalf).length === 0) return
       void navigate({
-        search: (prev: Filters): Filters => ({ ...prev, ...patch }),
+        search: (prev: Filters): Filters => ({
+          ...urlFilterPatch(prev),
+          ...urlHalf,
+        }),
       })
     },
     [navigate],
   )
-  const { apply } = useTrackedFilters(search, navigateApply)
+  // On the located filters, not the raw search: an `events filtered` event
+  // reports where as well as what, and the location is no longer in the URL
+  // this navigate patches.
+  const { apply } = useTrackedFilters(filters, navigateApply)
   const [typing, setTyping] = useState(false)
   // The bar reads nothing from the feed since VEN-1081: it used to take this
   // feed's tags and artists as its pickers' options, behind a hydration gate
@@ -217,7 +272,7 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   return (
     <div className="flex flex-col gap-8">
       <EventFilters
-        search={search}
+        search={filters}
         onApply={apply}
         onTypingChange={setTyping}
       />
@@ -225,7 +280,7 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
       <Suspense fallback={<ForYouSkeleton follows />}>
         <SignedInColumns
           viewerDid={viewerDid}
-          search={search}
+          search={filters}
           typing={typing}
           onApply={apply}
         />
@@ -260,14 +315,17 @@ function SignedInColumns({
   // The first-run gate (VEN-1064). Off the unfiltered payload, which is what
   // the viewer's own setup is a property of, and switched off wherever the
   // answer would be a guess: a degraded feed carries no follow list, and a
-  // payload that came back signed-out is not this viewer's. A URL with
-  // filters in it is not asked at all — those are search parameters, and a
-  // shared link has to land on what it points at.
+  // payload that came back signed-out is not this viewer's. Filters in force
+  // call it off entirely — those are search parameters, and a shared link has
+  // to land on what it points at. A stored location is among them, as the
+  // location restored onto the URL was before it (VEN-1085): a viewer who has
+  // already told the app where to search has answered the question /welcome's
+  // region step would ask them.
   useWelcomeRedirect({
     signedIn: true,
     followedDids: data.feed.followedDids,
     prefs: data.prefs,
-    enabled: !signedOut && !data.feed.degraded && !hasFilterParams(search),
+    enabled: !signedOut && !data.feed.degraded && !hasActiveFilters(search),
   })
   // Off the unfiltered entry, so filtering by a tag doesn't take the others
   // away, and the way out of it, with the cards it hid.

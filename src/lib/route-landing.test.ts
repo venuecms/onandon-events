@@ -144,29 +144,71 @@ describe('the landing page', () => {
     expect(source).toContain('carriesFilterParams(')
     // In beforeLoad, where the viewer is known since the session moved into
     // the root route's context (VEN-1047 follow-up): a signed-in viewer keeps
-    // the URL and gets their own feed filtered.
+    // the URL and gets their own feed filtered. The search goes over whole —
+    // params that aren't filters (`?utm_source=`) included — minus the
+    // location, which the same hop drops (VEN-1085).
     expect(source).toMatch(
-      /if \(user === null\) \{[\s\S]*?throw redirect\(\{ href: `\/events\$\{location\.searchStr\}` \}\)/,
+      /user === null && askedForAFeed[\s\S]*?throw redirect\(\{\s*to: '\/events',\s*search: scrubbed \?\? location\.search,\s*replace: true,\s*\}\)/,
+    )
+    // `replace` for the same reason the scrub redirect uses it: this URL
+    // always forwards, so a history entry for it is one Back away from
+    // bouncing forward again — and when the forward is carrying a scrub, the
+    // entry left behind is one with the coordinates still on it.
+    expect(source.match(/throw redirect\(/g)?.length).toBe(
+      source.match(/replace: true/g)?.length,
+    )
+    // A legacy link whose only filter was the location asked for a feed too,
+    // even though its coordinates do not survive the hop (VEN-1085) — the
+    // signed-out `/` is a hero with no list of events on it.
+    expect(source).toContain(
+      'scrubbed !== null || carriesFilterParams(location.search)',
     )
   })
 
-  it('restores the persisted location before the loader runs, like /events and /map', () => {
-    // The whole point of knowing the viewer in beforeLoad (VEN-1047
-    // follow-up): the first and only fetch is the located one, SSR document
-    // and client navigation alike. The header effect this replaces restored
-    // *after* hydration, so every return visit paid the feed read twice and
-    // swapped the list under the viewer.
+  it('reads the persisted location without putting it in the URL', () => {
+    // VEN-1085. This route used to *restore* the stored location by
+    // redirecting to it, which is how one viewer's coordinates ended up in
+    // every link they shared. The filters are merged instead — in beforeLoad
+    // there is only the scrub, which takes a legacy link's coordinates off
+    // the address bar.
     const source = read('routes', 'index.tsx')
     expect(source).toMatch(/^\s*beforeLoad:/m)
-    // Through the shared core, not a hand-rolled copy of its body — the
-    // helper's whole point is that the restore paths cannot drift.
-    expect(source).toContain(
-      "restoreStoredLocation('/', search, location.search)",
-    )
-    // And the effect is gone from the header control — one restore path, not
-    // two racing.
+    expect(source).toContain('scrubbedSearch(location.search)')
+    expect(source).not.toContain('restoreStoredLocation')
+    // Primed under the located filters, so the first document streams the
+    // feed the component will suspend on rather than an unlocated one it
+    // re-reads after hydration.
+    expect(source).toContain('withStoredLocation(deps, readStoredLocation())')
+    // And the control that writes the location navigates with none of it:
+    // the restore effect it used to carry is gone, and so is the patch.
     expect(read('components', 'city-filter.tsx')).not.toContain(
       'storedLocationPatch',
+    )
+  })
+
+  it('takes the coordinates off even when the session read fails', () => {
+    // This route is the one that cannot scrub before awaiting the viewer, the
+    // way /events and /map do: *where* a located legacy link goes depends on
+    // whether anyone is signed in, and the whole point of reading it as a
+    // value first is that the location comes off in that same hop. Which
+    // leaves one path out of beforeLoad that never reaches either redirect —
+    // a rejected session read — and it renders the error component on the URL
+    // as it arrived, coordinates and all. So the scrub is also what the
+    // failure does on its way past.
+    const source = read('routes', 'index.tsx')
+    // To All Events, not to a scrubbed `/`: the coordinates are the only
+    // thing a location-only legacy link has to say it wanted a *list*, so
+    // stripping them and staying would strand the retry on the hero — the
+    // same link lands on the feed whenever the session read works. All
+    // Events answers it whoever is looking, and is the one feed route that
+    // never awaits the session.
+    expect(source).toMatch(
+      /context\.userPromise\.catch\([\s\S]*?throw redirect\(\{ to: '\/events', search: scrubbed, replace: true \}\)/,
+    )
+    // And it rethrows, so a failure on an already-clean URL is still a
+    // failure rather than a redirect to itself.
+    expect(source).toMatch(
+      /catch\([\s\S]*?if \(scrubbed === null\) throw error/,
     )
   })
 
@@ -241,13 +283,13 @@ describe('the landing page', () => {
     it('is switched off wherever the answer would be a guess', () => {
       // A degraded payload carries no follow list, so "follows nobody" would
       // be the read's failure and not the viewer's state; a payload that came
-      // back signed-out is somebody else's (see forYouQuery); and a URL with
-      // filters in it already carries search parameters, so a shared link has
-      // to land on what it points at rather than on onboarding.
+      // back signed-out is somebody else's (see forYouQuery); and filters in
+      // force already say what the viewer came for, so a shared link has to
+      // land on what it points at rather than on onboarding.
       expect(
         component(read('routes', 'index.tsx'), 'SignedInColumns'),
       ).toContain(
-        'enabled: !signedOut && !data.feed.degraded && !hasFilterParams(search)',
+        'enabled: !signedOut && !data.feed.degraded && !hasActiveFilters(search)',
       )
     })
 
@@ -594,7 +636,9 @@ describe('the landing page', () => {
     // reload, or a shared URL has to land back on the filtered feed.
     const source = read('routes', 'events.index.tsx')
     expect(source).toContain("createFileRoute('/events/')")
-    expect(source).toContain('validateSearch: toEventFilters')
+    // On toUrlFilters since VEN-1085: a URL may carry what the viewer
+    // searched for, never where they were.
+    expect(source).toContain('validateSearch: toUrlFilters')
     expect(source).toContain('eventsInfiniteQuery(')
   })
 
@@ -622,7 +666,7 @@ describe('the header nav', () => {
     // activeOptions, without which a filtered listing lights no tab at all.
     for (const file of ['site-header.tsx', 'mobile-nav.tsx']) {
       const source = read('components', file)
-      expect(source).toContain('search={tabSearch(item, ')
+      expect(source).toContain('search={tabSearch(item)')
       expect(source).toContain('activeOptions={item.activeOptions}')
     }
   })

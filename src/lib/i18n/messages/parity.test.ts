@@ -18,16 +18,54 @@ import type { Message } from '../message'
 
 const KEYS = Object.keys(en) as MessageKey[]
 
+// The placeholder names in one string.
+function placeholdersIn(form: string): string[] {
+  return [...form.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)]
+    .map((match) => match[1])
+    .sort()
+}
+
 // The placeholder names in a message, across every plural form it has.
 function placeholdersOf(message: Message): Set<string> {
   const forms = typeof message === 'string' ? [message] : Object.values(message)
   const names = new Set<string>()
   for (const form of forms) {
-    for (const match of form.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)) {
-      names.add(match[1])
-    }
+    for (const name of placeholdersIn(form)) names.add(name)
   }
   return names
+}
+
+/**
+ * Every plural form of a message, by its category — or the one unnamed form of
+ * a plain string.
+ *
+ * `Object.entries` rather than a category list, because the point of the
+ * per-form check below is to look at whatever forms the catalog actually
+ * wrote, including ones its language does not select.
+ */
+function formsOf(message: Message): Array<[string, string]> {
+  return typeof message === 'string' ? [['', message]] : Object.entries(message)
+}
+
+/**
+ * The English form a translated form is held to.
+ *
+ * Its own category where English has one, and `other` otherwise — which is
+ * what Slovak's `few`/`many` and Spanish's `many` are: further splits of the
+ * general plural English writes as `other`. `other` is mandatory on every
+ * plural entry, so this always finds something.
+ *
+ * It matters because English itself varies between forms on purpose: the map's
+ * coverage sentences read "The one matching event publishes no map
+ * coordinates" in the singular, spelling the number as a word, and carry
+ * `{count}` only in the plural. A rule demanding every form interpolate the
+ * same names would flag that correct copy — and a rule comparing only the
+ * union of forms is the hole this is here to close.
+ */
+function englishForm(message: Message, category: string): string {
+  if (typeof message === 'string') return message
+  const forms: Partial<Record<string, string>> = message
+  return forms[category] ?? message.other
 }
 
 // The CLDR categories a language's rules can actually select, which is what a
@@ -51,6 +89,31 @@ describe('catalog parity', () => {
 
     it('has exactly the English keys', () => {
       expect(Object.keys(catalog).sort()).toEqual([...KEYS].sort())
+    })
+
+    // Per *form*, not across the union of them (VEN-1096 review follow-up).
+    // The union check below cannot see a single form that dropped its
+    // `{count}`: the other forms still carry the name, so the message's
+    // placeholder set is unchanged and the suite stays green — while Slovak's
+    // `few`, the form 2, 3 and 4 select, renders with no number in it. Every
+    // form of one message interpolates the same names by construction, since
+    // one call site supplies the params for all of them.
+    it('interpolates the same placeholders in every plural form', () => {
+      const mismatched: string[] = []
+      for (const key of KEYS) {
+        for (const [category, form] of formsOf(catalog[key])) {
+          const expected = placeholdersIn(englishForm(en[key], category)).join(
+            ',',
+          )
+          const actual = placeholdersIn(form).join(',')
+          if (actual !== expected) {
+            mismatched.push(
+              `${key}${category ? `.${category}` : ''}: expected [${expected}], got [${actual}]`,
+            )
+          }
+        }
+      }
+      expect(mismatched).toEqual([])
     })
 
     it('interpolates exactly the placeholders English does', () => {

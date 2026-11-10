@@ -443,12 +443,20 @@ export function groupByWhen(
 // printed as it is written, which is the same trade `interpolate` makes for an
 // unknown placeholder — the raw value on the page is a bug report, where
 // returning null would silently drop the one line saying an event is off.
-const STATUS_KEYS: Partial<Record<string, PlainMessageKey>> = {
-  cancelled: 'eventStatus.cancelled',
-  postponed: 'eventStatus.postponed',
-  planned: 'eventStatus.planned',
-  rescheduled: 'eventStatus.rescheduled',
-}
+// A Map, not an object literal. `note` comes out of a record on somebody
+// else's PDS, so indexing a plain object with it reaches Object.prototype: a
+// status of `…#toString` resolved to the *function* rather than to undefined,
+// and the raw-token fallback below then returned a non-string — which threw
+// "Objects are not valid as a React child" on the event page and
+// `toUpperCase is not a function` out of /api/feed.xml. `isLoginErrorCode`
+// guards the same shape with Object.hasOwn; a Map has no prototype chain to
+// fall through to at all.
+const STATUS_KEYS = new Map<string, PlainMessageKey>([
+  ['cancelled', 'eventStatus.cancelled'],
+  ['postponed', 'eventStatus.postponed'],
+  ['planned', 'eventStatus.planned'],
+  ['rescheduled', 'eventStatus.rescheduled'],
+])
 
 export function eventStatusNote(
   locale: Locale,
@@ -457,7 +465,7 @@ export function eventStatusNote(
   if (!status) return null
   const note = status.split('#').pop()
   if (!note || note === 'scheduled') return null
-  const key = STATUS_KEYS[note]
+  const key = STATUS_KEYS.get(note)
   return key === undefined ? note : translate(locale, key)
 }
 

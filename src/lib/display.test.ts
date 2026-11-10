@@ -1195,3 +1195,42 @@ describe('formatTimeAgo', () => {
     expect(formatTimeAgo('en', '', now)).toBeNull()
   })
 })
+
+// VEN-1096 review follow-up: `status` is an open string in the lexicon, so the
+// token after the `#` comes off somebody else's record. Looked up in a plain
+// object it reached Object.prototype — `#toString` resolved to the function
+// and this returned a non-string, which threw "Objects are not valid as a
+// React child" on the event page and `toUpperCase is not a function` out of
+// /api/feed.xml.
+describe('eventStatusNote: a status token off an untrusted record', () => {
+  it('returns a string for every inherited Object member name', () => {
+    for (const token of [
+      '__proto__',
+      'toString',
+      'constructor',
+      'hasOwnProperty',
+      'valueOf',
+      'prototype',
+    ]) {
+      const note = eventStatusNote(
+        'en',
+        `community.lexicon.calendar.event#${token}`,
+      )
+      expect(typeof note, token).toBe('string')
+      // Printed as written, which is the documented fallback for a status
+      // this app does not know.
+      expect(note, token).toBe(token)
+      // And the two things the callers do with it cannot throw.
+      expect(() => note?.toUpperCase()).not.toThrow()
+    }
+  })
+
+  it('still translates the statuses it does know', () => {
+    expect(
+      eventStatusNote('sv', 'community.lexicon.calendar.event#cancelled'),
+    ).toBe('inställt')
+    expect(
+      eventStatusNote('de', 'community.lexicon.calendar.event#postponed'),
+    ).toBe('verschoben')
+  })
+})

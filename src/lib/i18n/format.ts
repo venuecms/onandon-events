@@ -16,12 +16,18 @@ import type { Message, PluralMessage } from './message'
 // `Intl.PluralRules` construction dominates the cost of a selection, and a
 // feed render asks for the same locale's rules once per card. Keyed by locale
 // alone because every call uses the default (cardinal) options.
+//
+// Built from `intlTag`, like every other Intl call in this layer: the catalog
+// names English `en` while its conventions are `en-GB`, and a locale added
+// later may well be one whose region changes the rules — `pt` and `pt-PT`
+// disagree at n=0. Harmless for the five shipped today, wrong silently for
+// the sixth.
 const pluralRules = new Map<Locale, Intl.PluralRules>()
 
 function rulesFor(locale: Locale): Intl.PluralRules {
   const cached = pluralRules.get(locale)
   if (cached) return cached
-  const rules = new Intl.PluralRules(locale)
+  const rules = new Intl.PluralRules(intlTag(locale))
   pluralRules.set(locale, rules)
   return rules
 }

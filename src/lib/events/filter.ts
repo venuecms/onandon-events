@@ -97,6 +97,14 @@ export function hasActiveFilters(f: EventFilters): boolean {
   )
 }
 
+// Whether the viewer went looking *for* something, as opposed to only telling the
+// app where they are. Feeds read their filters located (VEN-1085), so
+// hasActiveFilters above answers yes for every viewer with a stored city — the
+// right answer to "is this feed narrowed", the wrong one for copy about setup.
+export function hasSearchFilters(f: EventFilters): boolean {
+  return hasActiveFilters(urlFilterPatch(f))
+}
+
 // Whether a URL asks for a filtered feed. `/` was All Events until For You took the
 // landing slot (VEN-975), and links to `/?tag=drone` outlive the move. For You
 // answers them for a signed-in viewer, but a signed-out one sees the hero there, so

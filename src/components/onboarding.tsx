@@ -10,12 +10,13 @@ import {
   tagKey,
 } from '#/lib/onboarding/first-run'
 import { toggleTag } from '#/lib/events/filter'
+import { cn } from '#/lib/utils'
 import type { EventFilters } from '#/lib/events/types'
 import { useTranslate } from '#/lib/i18n/context'
 
-// Both components read localStorage, so they render nothing until after
-// mount — SSR has no storage, and painting a guess first would either flash
-// the nudge at onboarded viewers or shift the layout when chips appear.
+// The nudge and the chips read localStorage, so they render nothing until
+// after mount — SSR has no storage, and painting a guess first would either
+// flash the nudge at onboarded viewers or shift the layout when chips appear.
 
 // First-run entry point into /welcome, shown on the main feed until the
 // viewer finishes onboarding or dismisses it (both set the same flag — a
@@ -56,6 +57,24 @@ export function WelcomeNudge() {
         <XIcon className="size-4" aria-hidden />
       </Button>
     </div>
+  )
+}
+
+// What For You says to a signed-in viewer who follows nobody (VEN-1098). To
+// /events, not the /search alias: that one redirects, pushing a history entry
+// the redirect then replaces.
+export function FollowNothingNote({ className }: { className?: string }) {
+  const t = useTranslate()
+  return (
+    <p className={cn('text-sm text-muted-foreground', className)}>
+      {/* One sentence split at the <Link>: the clause order around a link is
+          not the same in every language. */}
+      {t('onboarding.followNothingBefore')}{' '}
+      <Link to="/events" className="underline underline-offset-4">
+        {t('onboarding.followNothingLink')}
+      </Link>{' '}
+      {t('onboarding.followNothingAfter')}.
+    </p>
   )
 }
 

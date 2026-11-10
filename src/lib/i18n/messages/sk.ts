@@ -233,6 +233,10 @@ export const sk = {
     'Vyber si mesto a štartovací balíček organizátorov, ktorých chceš sledovať.',
   'onboarding.dismiss': 'Zavrieť uvítanie',
   'onboarding.yourInterests': 'Tvoje záujmy:',
+  'onboarding.followNothingBefore':
+    'Ešte nesleduješ žiadne organizácie — nájdi si nejaké na',
+  'onboarding.followNothingLink': 'stránke hľadania',
+  'onboarding.followNothingAfter': 'a ich podujatia sa zobrazia tu',
   'pack.most-active.title': 'Najaktívnejší organizátori',
   'pack.most-active.description':
     'Najaktívnejší vydavatelia podujatí v sieti práve teraz.',

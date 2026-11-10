@@ -20,7 +20,11 @@ import { CalendarExport } from '#/components/calendar-export'
 import { EventCard } from '#/components/event-card'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
-import { InterestChips, WelcomeNudge } from '#/components/onboarding'
+import {
+  FollowNothingNote,
+  InterestChips,
+  WelcomeNudge,
+} from '#/components/onboarding'
 import { FeedColumnSkeleton, ForYouSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { whenSections } from '#/lib/display'
@@ -32,6 +36,7 @@ import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import {
   carriesFilterParams,
   hasActiveFilters,
+  hasSearchFilters,
   toUrlFilters,
   toggleTag,
   urlFilterPatch,
@@ -277,22 +282,24 @@ function SignedInColumns({
   // under a signed-in key when session restore degrades (it refuses to *cache*
   // that, not to return it), and the page must say what it actually knows.
   const signedOut = feed?.signedIn === false
-  // The landing gate (VEN-1064). Off the unfiltered payload, which is what the
-  // viewer's own setup is a property of, and switched off wherever the answer would
-  // be a guess: a degraded feed carries no follow list, and a payload that came
-  // back signed-out is not this viewer's. Filters in force call it off entirely — a
-  // shared link has to land on what it points at. A stored location counts among
-  // them (VEN-1085): a viewer who has told the app where to search has answered
-  // what /welcome's region step would ask.
-  //
-  // Only /welcome is reachable from here: the gate's other destination is for a
-  // viewer with no feed, and this half of the page is the feed.
-  useLandingRedirect({
-    signedIn: true,
-    followedDids: data.feed.followedDids,
-    prefs: data.prefs,
-    enabled: !signedOut && !data.feed.degraded && !hasActiveFilters(search),
-  })
+  // The note that replaced the landing gate's bounce to /welcome (VEN-1098). All
+  // of it off `data.feed`, the *unfiltered* payload: the viewer's own setup is a
+  // property of their feed and not of the search they ran over it, and a degraded
+  // payload carries no follow list, so "nobody" would be the read's failure.
+  // hasSearchFilters and not hasActiveFilters because `search` here is located —
+  // otherwise the note never reaches a viewer who has picked a city.
+  const needsFollows =
+    data.feed.signedIn &&
+    !data.feed.degraded &&
+    data.feed.followedDids.length === 0 &&
+    !hasSearchFilters(search)
+  // Above the grid when there are cards under it, and inside the empty panel when
+  // there are none, so the count is what tells the two apart. Off while a search
+  // is on its way, like the column under it, or the note would paint over the
+  // feed's skeleton and then vanish.
+  const showFollowNote = Boolean(
+    feed && !signedOut && !stale && needsFollows && feed.items.length > 0,
+  )
   // Off the unfiltered entry, so filtering by a tag doesn't take the others away,
   // and the way out of it, with the cards it hid.
   const topics = {
@@ -304,7 +311,16 @@ function SignedInColumns({
   if (signedOut) {
     feedColumn = <PublicFeedColumn timeZone={timeZone} />
   } else if (feed && !stale) {
-    feedColumn = <YourFeed payload={feed} search={search} />
+    feedColumn = (
+      <YourFeed
+        payload={feed}
+        search={search}
+        // The unfiltered count too: a viewer with events outside their stored
+        // city has a feed the location emptied, and the filtered panel's way
+        // through to all events is what that one needs.
+        needsFollows={needsFollows && data.feed.items.length === 0}
+      />
+    )
   }
   return (
     <div className="flex flex-col gap-8">
@@ -317,6 +333,7 @@ function SignedInColumns({
           stale={stale}
         />
       ) : null}
+      {showFollowNote ? <FollowNothingNote /> : null}
       <div className={LANDING_COLUMNS}>
         {feedColumn}
         <ActivityColumn payload={data.activity} timeZone={timeZone} />
@@ -347,15 +364,19 @@ function FeedPreamble({
   stale: boolean
 }) {
   const t = useTranslate()
-  const filtered = hasActiveFilters(search)
+  // Both of these are copy about what the viewer did, so both ask about the
+  // search and not the stored city (VEN-1098): on hasActiveFilters, a located
+  // viewer read "Filtering your feed." over the panel saying their feed is empty
+  // because they follow nobody, and lost the nudge they are the audience for.
+  const searched = hasSearchFilters(search)
   let note = feedScopeNote(t, friendsDegraded)
   if (stale) note = t('home.searchingFeed')
-  else if (filtered) note = filteredFeedNote(t, itemCount)
+  else if (searched) note = filteredFeedNote(t, itemCount)
   return (
     <>
       {/* For You is the landing page, so the onboarding entry point must be
           reachable from here, not only from All Events. */}
-      {filtered ? null : <WelcomeNudge />}
+      {searched ? null : <WelcomeNudge />}
       {/* Stays mounted while empty: a live region has to exist before the
           text it announces does. */}
       <p
@@ -401,9 +422,8 @@ function useShownFeed(
 // payloads after mount. This is the whole signed-out document.
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
-  // The landing gate (VEN-1064). Signed out it is localStorage alone, so there is
-  // nothing to wait for and nothing to switch it off for: a filtered `/` never
-  // reaches this component — the loader forwards it to /events.
+  // The landing gate (VEN-1064), and since VEN-1098 the only half of the page
+  // that asks it.
   //
   // Both of its answers land here, and between them they are most of this page's
   // audience (VEN-1087): a visitor with nothing set up goes to /welcome, one who
@@ -413,9 +433,8 @@ function SignedOutLanding() {
   // A signed-in viewer whose session read degraded reaches this component too —
   // getCurrentUser answers an unreachable store with null — and is bounced like
   // anyone else. Nothing here can tell that apart from having no account, and the
-  // repair is the header's Sign in, which rides every page. (The degraded *payload*
-  // does have a signal; SignedInColumns switches the gate off for it.)
-  useLandingRedirect({ signedIn: false })
+  // repair is the header's Sign in, which rides every page.
+  useLandingRedirect()
   return (
     <div className="flex flex-col gap-8">
       <SignedOutHero />
@@ -507,9 +526,13 @@ function PublicActivityColumn({ timeZone }: { timeZone: string }) {
 function YourFeed({
   payload,
   search,
+  needsFollows,
 }: {
   payload: FeedPayload
   search: Filters
+  // Whether an empty feed here is the follow list's doing. Decided by the
+  // caller, off the unfiltered payload this component is not always handed.
+  needsFollows: boolean
 }) {
   const t = useTranslate()
   const filtered = hasActiveFilters(search)
@@ -547,17 +570,32 @@ function YourFeed({
           <p>{t('home.feedError')}</p>
           <p className="mt-1 text-sm">{t('common.refreshToTryAgain')}</p>
         </div>
+      ) : items.length === 0 && needsFollows ? (
+        // Ahead of the filtered case on purpose (VEN-1098): `filtered` is true
+        // for every located viewer, so one who follows nobody would read "no
+        // events match these filters" — a cause they cannot act on.
+        <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+          <p>{t('home.nothingHereYet')}</p>
+          <FollowNothingNote className="mt-1" />
+        </div>
       ) : items.length === 0 && filtered ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+          {/* On hasActiveFilters, unlike the copy above the grid: this feed
+              really is narrowed by the stored location, and all events is the
+              useful way out of it. */}
           <p>{t('home.noFilterMatches')}</p>
           {/* The link sits inside one sentence split across three catalog
               entries rather than being glued to a translated fragment — the
               clause order around a link is not the same in every language. */}
           <p className="mt-1 text-sm">
             {t('home.trySearchBefore')}{' '}
+            {/* The URL's half only (VEN-1085): router-core merges a Link's
+                `search` in without running the destination's validateSearch
+                over it, so the located filters leak `lat`/`lng`/`city` into a
+                shareable href. /events reads the same store anyway. */}
             <Link
               to="/events"
-              search={search}
+              search={urlFilterPatch(search)}
               className="underline underline-offset-4"
             >
               {t('home.allEvents')}

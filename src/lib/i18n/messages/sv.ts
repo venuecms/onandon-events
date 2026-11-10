@@ -208,6 +208,10 @@ export const sv = {
     'Välj din stad och ett startpaket med arrangörer att följa.',
   'onboarding.dismiss': 'Stäng välkomsthälsningen',
   'onboarding.yourInterests': 'Dina intressen:',
+  'onboarding.followNothingBefore':
+    'Du följer inga organisationer ännu — hitta några på',
+  'onboarding.followNothingLink': 'söksidan',
+  'onboarding.followNothingAfter': 'så visas deras evenemang här',
   'pack.most-active.title': 'Mest aktiva arrangörer',
   'pack.most-active.description':
     'De mest aktiva evenemangsutgivarna i nätverket just nu.',

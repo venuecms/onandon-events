@@ -156,6 +156,41 @@ describe('useLocatedFilters', () => {
   })
 })
 
+// The other tab. One cookie for the browser, not one per tab, and no event
+// fires when another tab writes it — so a tab left open would go on
+// filtering by the location it last read and flip at whatever unrelated
+// re-render came next. Coming back into view is when it re-reads.
+describe('a location another tab picked', () => {
+  // A write from outside this tab: straight to the cookie, with none of the
+  // in-process announcing a write through the store would do.
+  function otherTabPicks(selection: unknown) {
+    document.cookie = `atoll_location=${encodeURIComponent(
+      JSON.stringify(selection),
+    )}; path=/`
+  }
+
+  it('arrives when the tab is looked at again', () => {
+    saveLocationSelection(STOCKHOLM)
+    render(<Filters search={{}} />)
+    expect(container.textContent).toBe('Stockholm')
+
+    otherTabPicks({ kind: 'city', lat: 55.6, lng: 13, city: 'Malmö' })
+    expect(container.textContent).toBe('Stockholm')
+
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    expect(container.textContent).toBe('Malmö')
+  })
+
+  it('leaves the tab alone when nothing changed', () => {
+    saveLocationSelection(STOCKHOLM)
+    render(<Filters search={{}} />)
+    const before = renders.length
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(renders.length).toBe(before)
+  })
+})
+
 // A browser that will not keep a cookie — a sandboxed iframe, a profile set
 // to block site data. Before VEN-1085 a pick there still filtered the visit,
 // because it went onto the URL; the store is the only place it can go now, so

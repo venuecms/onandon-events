@@ -426,10 +426,10 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
         search={effective}
         onChange={(km) => {
           // Persisted first, reported second — same order as a city pick, so
-          // the report cannot outrun the write it is about. The radius sizes
-          // whatever location the store holds, which is the one this picker
-          // was rendered from.
-          saveLocationRadius(km)
+          // the report cannot outrun the write it is about. The coordinates
+          // in force go along: they are what the radius was sized for, and
+          // another tab may have moved the store since this render.
+          saveLocationRadius(km, { lat: effective.lat, lng: effective.lng })
           apply({ radius: km })
         }}
       />

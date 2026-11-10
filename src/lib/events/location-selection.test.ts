@@ -254,7 +254,7 @@ describe('saveLocationRadius', () => {
       { kind: 'city', lat: 59.3293, lng: 18.0686, city: 'Stockholm' },
       jar,
     )
-    saveLocationRadius(250, jar)
+    saveLocationRadius(250, { lat: 59.3293, lng: 18.0686 }, jar)
     expect(readLocationSelection(jar)).toEqual({
       kind: 'city',
       lat: 59.3293,
@@ -269,18 +269,19 @@ describe('saveLocationRadius', () => {
   it('leaves Anywhere and "never chose" alone', () => {
     const anywhere = memoryJar()
     saveLocationSelection({ kind: 'anywhere' }, anywhere)
-    saveLocationRadius(100, anywhere)
+    saveLocationRadius(100, { lat: 55.6, lng: 13 }, anywhere)
     expect(readLocationSelection(anywhere)).toEqual({ kind: 'anywhere' })
 
     const empty = memoryJar()
-    saveLocationRadius(100, empty)
+    saveLocationRadius(100, { lat: 55.6, lng: 13 }, empty)
     expect(readLocationSelection(empty)).toBeNull()
   })
 
-  // The radius sizes whichever location is stored, and since VEN-1085 that is
-  // the only location there is: the picker is rendered from these very
-  // coordinates, so there is no second place a stale pair could come from.
-  it('sizes the location the store holds, whatever was stored before', () => {
+  // The picker is rendered from the store, so the two agree in the ordinary
+  // case. What they can disagree about is another tab, which shares this
+  // cookie and cannot tell this one it changed it — and a radius widened for
+  // Stockholm must not come to rest on the city that tab picked.
+  it('refuses a radius sized for a location that is not the stored one', () => {
     const jar = memoryJar()
     saveLocationSelection(
       {
@@ -292,13 +293,13 @@ describe('saveLocationRadius', () => {
       },
       jar,
     )
-    saveLocationRadius(250, jar)
+    saveLocationRadius(250, { lat: 52.52, lng: 13.405 }, jar)
     expect(readLocationSelection(jar)).toEqual({
       kind: 'city',
       lat: 59.3293,
       lng: 18.0686,
       city: 'Stockholm',
-      radiusKm: 250,
+      radiusKm: 100,
     })
   })
 })
@@ -454,7 +455,7 @@ describe('subscribing to the selection', () => {
     expect(changes).toBe(2)
     // Through saveLocationSelection, so the radius picker's write is heard
     // like any other.
-    saveLocationRadius(100, jar)
+    saveLocationRadius(100, { lat: 59.3293, lng: 18.0686 }, jar)
     expect(changes).toBe(3)
     clearLocationSelection(jar)
     expect(changes).toBe(4)

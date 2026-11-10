@@ -212,11 +212,41 @@ export function readLocationSelection(
 // useSyncExternalStore (see use-stored-location.ts) and this module is
 // imported by server code that has no DOM to dispatch on.
 const watchers = new Set<() => void>()
+let stopWatchingDocument: (() => void) | null = null
 
 export function subscribeToLocationSelection(onChange: () => void): () => void {
   watchers.add(onChange)
+  if (stopWatchingDocument === null) stopWatchingDocument = watchDocument()
   return () => {
     watchers.delete(onChange)
+    if (watchers.size === 0) {
+      stopWatchingDocument?.()
+      stopWatchingDocument = null
+    }
+  }
+}
+
+// The other tab. This is one cookie for the browser, not one per tab, and no
+// event fires when another tab writes it (cookieStore's change event is
+// Chromium-only) — so a tab left open goes on filtering by the location it
+// last read and then flips at whatever unrelated re-render comes next.
+//
+// A tab coming back into view is when that matters and when it is cheap to
+// fix: re-reading then converges the two at the moment the viewer could
+// notice a difference. A re-read that finds the same value costs nothing —
+// the snapshot is a string, so React compares it and renders nothing.
+//
+// Attached on the first subscriber rather than at import, because this module
+// is in the server graph too (the loaders read the store through it) and
+// subscribing is something only React on the client does.
+function watchDocument(): () => void {
+  if (typeof document === 'undefined') return () => undefined
+  const reread = () => announceLocationChange()
+  document.addEventListener('visibilitychange', reread)
+  window.addEventListener('focus', reread)
+  return () => {
+    document.removeEventListener('visibilitychange', reread)
+    window.removeEventListener('focus', reread)
   }
 }
 
@@ -258,18 +288,25 @@ export function saveLocationSelection(
 }
 
 // The radius picker's write (VEN-1047 follow-up): the stored selection with
-// its radius replaced. It reads the location back out of the store rather
-// than taking one, because the store is now the only place a location can
-// come from (VEN-1085) — the picker is rendered from these very coordinates,
-// so a pair passed in could only ever be these. With nothing located stored
-// there is nothing the radius modifies, so Anywhere and "never chose" stay as
-// they are — a radius alone must never resurrect a cleared location.
+// its radius replaced — but only when the stored selection is the location
+// the radius was sized for. The picker is rendered from the store, so the two
+// agree in the ordinary case; what they can disagree about is another tab,
+// which shares this cookie and cannot tell this one it changed it. A radius
+// widened for Stockholm must not come to rest on the Lisbon the other tab
+// picked. The coordinates compare exactly, because both sides pass through
+// the same coordParam precision (see the parse gate).
+//
+// With nothing located stored there is nothing the radius modifies, so
+// Anywhere and "never chose" stay as they are — a radius alone must never
+// resurrect a cleared location.
 export function saveLocationRadius(
   radiusKm: number,
+  at: { lat: number | undefined; lng: number | undefined },
   jar: CookieJar | null = documentJar(),
 ): void {
   const selection = readLocationSelection(jar)
   if (selection === null || selection.kind === 'anywhere') return
+  if (selection.lat !== at.lat || selection.lng !== at.lng) return
   saveLocationSelection({ ...selection, radiusKm }, jar)
 }
 

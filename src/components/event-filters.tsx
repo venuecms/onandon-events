@@ -10,7 +10,9 @@ import {
 } from '#/lib/events/filter'
 import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
+import { useTranslate } from '#/lib/i18n/context'
 import type { EventFilters as Filters } from '#/lib/events/types'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // How much of a filter value a chip spells out. These come off the URL, which
 // `cleanParam` length-caps not at all — `?tag=<50k chars>` is a URL anyone can
@@ -30,6 +32,27 @@ function chipLabel(value: string): string {
     : value
 }
 
+// The filter kinds a chip can name, each with a message key of its own so the
+// accessible name reads "Remove tag filter drone" in the viewer's language
+// rather than splicing a raw URL param into translated copy (VEN-1096).
+type FilterKind = 'tag' | 'artist' | 'location' | 'mode'
+
+const FILTER_KIND_KEY = {
+  tag: 'filters.kind.tag',
+  artist: 'filters.kind.artist',
+  location: 'filters.kind.location',
+  mode: 'filters.kind.mode',
+} as const satisfies Record<FilterKind, PlainMessageKey>
+
+// One removable chip: which filter it belongs to, the value it shows, and the
+// patch that takes it back off.
+type FacetChip = {
+  key: string
+  kind: FilterKind
+  value: string
+  patch: Partial<Filters>
+}
+
 // One chip for a single-valued filter, or none when it isn't set. Returns a
 // list so the callers can spread it inline beside the tags. The patch is
 // spelled out per name rather than built from a computed key, which would
@@ -37,7 +60,7 @@ function chipLabel(value: string): string {
 function singleChip(
   name: 'artist' | 'location' | 'mode',
   value: string | undefined,
-): { key: string; kind: string; value: string; patch: Partial<Filters> }[] {
+): FacetChip[] {
   if (value === undefined) return []
   const patch: Partial<Filters> =
     name === 'artist'
@@ -110,6 +133,7 @@ export function EventFilters({
   // settled for its whole 300ms, so the route hides them from this instead.
   onTypingChange?: (typing: boolean) => void
 }) {
+  const t = useTranslate()
   const [query, setQuery] = useState(search.q ?? '')
   // Only so the clear press can hand focus back to the box it just emptied.
   const inputRef = useRef<HTMLInputElement>(null)
@@ -142,11 +166,11 @@ export function EventFilters({
     // another push would merge `q` into a search object that is about to be
     // replaced — after Clear, that resurrects every filter just dropped.
     if (next === lastAppliedQ.current) return
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       lastAppliedQ.current = next
       applyRef.current({ q: query })
     }, 300)
-    return () => clearTimeout(t)
+    return () => clearTimeout(timer)
   }, [query, search.q])
 
   // When the URL changes under us (back/forward navigation, a shared link),
@@ -172,8 +196,8 @@ export function EventFilters({
   //
   // Derived during render rather than held in state: the URL is the source of
   // truth, and a copy here could disagree with it after a back navigation.
-  const facetChips = [
-    ...(search.tag ?? []).map((tag) => ({
+  const facetChips: FacetChip[] = [
+    ...(search.tag ?? []).map((tag): FacetChip => ({
       key: `tag:${tag}`,
       kind: 'tag',
       value: tag,
@@ -205,6 +229,14 @@ export function EventFilters({
     // searching, so the cursor stays where the typing would go.
     inputRef.current?.focus()
   }
+
+  // The geo line as one value rather than inline in the JSX: the city is
+  // uncapped text off the store, and layout-overflow.test.ts registers the
+  // child expression that renders it by name to check it can still wrap.
+  const geoSummary = t('filters.showingWithin', {
+    radius: radiusKm,
+    place: search.city ?? t('filters.yourLocation'),
+  })
 
   // An explicit location clear is a selection of its own (VEN-1047): stored
   // as Anywhere, which is what the feeds re-read through their subscription
@@ -245,7 +277,7 @@ export function EventFilters({
             <button
               type="button"
               onClick={clearQuery}
-              aria-label="Clear search"
+              aria-label={t('filters.clearSearch')}
               className="absolute left-0 top-0 flex h-full w-9 items-center justify-center rounded-l-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <XIcon className="size-4" aria-hidden />
@@ -258,7 +290,7 @@ export function EventFilters({
               setQuery(e.target.value)
               onTypingChange?.(cleanParam(e.target.value) !== search.q)
             }}
-            placeholder="Search events, artists, places…"
+            placeholder={t('filters.searchPlaceholder')}
             className="border-transparent bg-secondary pl-9"
             name="q"
           />
@@ -308,7 +340,10 @@ export function EventFilters({
               // `?tag=online&mode=online` would otherwise be two buttons called
               // the same thing. The visible text is already beside the icon, so
               // the icon itself stays decorative.
-              aria-label={`Remove ${kind} filter ${chipLabel(value)}`}
+              aria-label={t('filters.removeFilter', {
+                kind: t(FILTER_KIND_KEY[kind]),
+                value: chipLabel(value),
+              })}
               className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
             >
               <XIcon className="size-3 shrink-0" aria-hidden />
@@ -325,15 +360,14 @@ export function EventFilters({
           then. */}
       {geoActive ? (
         <p className="flex flex-wrap items-center gap-1 text-sm wrap-anywhere text-muted-foreground">
-          Showing events within {radiusKm} km of{' '}
-          {search.city ?? 'your location'}.
+          {geoSummary}
           <button
             type="button"
             onClick={clearGeo}
             className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
           >
             <XIcon className="size-3" aria-hidden />
-            Clear location
+            {t('common.clearLocation')}
           </button>
         </p>
       ) : null}

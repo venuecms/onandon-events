@@ -24,6 +24,7 @@ import { InterestChips, WelcomeNudge } from '#/components/onboarding'
 import { FeedColumnSkeleton, ForYouSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { whenSections } from '#/lib/display'
+import { useTranslate } from '#/lib/i18n/context'
 import { LANDING_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { useHydrated } from '#/lib/use-hydrated'
@@ -48,6 +49,7 @@ import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
 import { feedEmptyHint, feedScopeNote } from '#/lib/curation/feed'
 import type { FeedEvent, FeedReason } from '#/lib/curation/feed'
+import type { Translator } from '#/lib/i18n/translate'
 import type { FeedPayload } from '#/lib/curation/functions'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
@@ -160,10 +162,11 @@ function ForYouPending() {
 // router's default error box: there is no root boundary above this. /events keeps
 // its own for the same reason.
 function ForYouError({ reset }: ErrorComponentProps) {
+  const t = useTranslate()
   const router = useRouter()
   return (
     <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-      <p>Your feed couldn’t be loaded right now.</p>
+      <p>{t('home.feedError')}</p>
       <Button
         variant="outline"
         className="mt-4"
@@ -172,7 +175,7 @@ function ForYouError({ reset }: ErrorComponentProps) {
           reset()
         }}
       >
-        Try again
+        {t('common.tryAgain')}
       </Button>
     </div>
   )
@@ -343,10 +346,11 @@ function FeedPreamble({
   search: Filters
   stale: boolean
 }) {
+  const t = useTranslate()
   const filtered = hasActiveFilters(search)
-  let note = feedScopeNote(friendsDegraded)
-  if (stale) note = 'Searching your feed…'
-  else if (filtered) note = filteredFeedNote(itemCount)
+  let note = feedScopeNote(t, friendsDegraded)
+  if (stale) note = t('home.searchingFeed')
+  else if (filtered) note = filteredFeedNote(t, itemCount)
   return (
     <>
       {/* For You is the landing page, so the onboarding entry point must be
@@ -438,6 +442,7 @@ const NO_FILTERS: Filters = {}
 // document's first byte. Unlike the activity column it is on screen at every
 // width, so a phone pays for it too.
 function PublicFeedColumn({ timeZone }: { timeZone: string }) {
+  const t = useTranslate()
   const { data, isPending } = useInfiniteQuery(eventsInfiniteQuery(NO_FILTERS))
   const events = data?.pages[0]?.events
   const sections = useMemo(
@@ -448,11 +453,7 @@ function PublicFeedColumn({ timeZone }: { timeZone: string }) {
   if (sections.length === 0) {
     return (
       <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-        <p>
-          {data
-            ? 'No upcoming events yet.'
-            : 'Events couldn’t be loaded right now.'}
-        </p>
+        <p>{data ? t('home.noUpcoming') : t('event.loadError')}</p>
       </div>
     )
   }
@@ -464,7 +465,7 @@ function PublicFeedColumn({ timeZone }: { timeZone: string }) {
         gridClassName={LANDING_FEED_GRID}
       />
       <Link to="/events" className="text-sm font-semibold hover:underline">
-        See all events
+        {t('home.seeAllEvents')}
       </Link>
     </div>
   )
@@ -510,6 +511,7 @@ function YourFeed({
   payload: FeedPayload
   search: Filters
 }) {
+  const t = useTranslate()
   const filtered = hasActiveFilters(search)
   const { did, items, degraded, friendsDegraded } = payload
 
@@ -542,33 +544,37 @@ function YourFeed({
     <div className="flex flex-col gap-8">
       {degraded ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          <p>Your feed couldn’t be loaded right now.</p>
-          <p className="mt-1 text-sm">Refresh to try again.</p>
+          <p>{t('home.feedError')}</p>
+          <p className="mt-1 text-sm">{t('common.refreshToTryAgain')}</p>
         </div>
       ) : items.length === 0 && filtered ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          <p>No events in your feed match these filters.</p>
+          <p>{t('home.noFilterMatches')}</p>
+          {/* The link sits inside one sentence split across three catalog
+              entries rather than being glued to a translated fragment — the
+              clause order around a link is not the same in every language. */}
           <p className="mt-1 text-sm">
-            Try the same search across{' '}
+            {t('home.trySearchBefore')}{' '}
             <Link
               to="/events"
               search={search}
               className="underline underline-offset-4"
             >
-              all events
+              {t('home.allEvents')}
             </Link>
             .
           </p>
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          <p>Nothing here yet.</p>
+          <p>{t('home.nothingHereYet')}</p>
           <p className="mt-1 text-sm">
-            Save an event or follow a venue from any{' '}
+            {t('home.buildFeedBefore')}{' '}
             <Link to="/events" className="underline underline-offset-4">
-              event page
+              {t('home.eventPage')}
             </Link>{' '}
-            to build your feed{feedEmptyHint(friendsDegraded)}.
+            {t('home.buildFeedAfter')}
+            {feedEmptyHint(t, friendsDegraded)}.
           </p>
         </div>
       ) : (
@@ -602,11 +608,9 @@ function YourFeed({
   )
 }
 
-function filteredFeedNote(count: number): string {
-  if (count === 0) return 'Filtering your feed.'
-  return count === 1
-    ? '1 event in your feed matches these filters.'
-    : `${count} events in your feed match these filters.`
+function filteredFeedNote(t: Translator, count: number): string {
+  if (count === 0) return t('home.filtering')
+  return t('home.filterMatches', { count })
 }
 
 // Signed-out hero per the For You frame, across all three columns. It needs no
@@ -618,6 +622,7 @@ function filteredFeedNote(count: number): string {
 // along (the picks go to the device), so hiding it here would leave it reachable
 // only from a tab they have no reason to open first.
 function SignedOutHero() {
+  const t = useTranslate()
   return (
     <div className="flex flex-col gap-6">
       <WelcomeNudge />
@@ -628,16 +633,12 @@ function SignedOutHero() {
             step below `sm` has no frame of its own — 40px over two lines
             is the widest this gets before the sidebar drops away. */}
         <h1 className="font-display text-3xl font-bold leading-tight sm:text-hero">
-          Find and share events with your friends.
+          {t('home.heroTitle')}
         </h1>
-        <p className="text-muted-foreground">
-          Login with an existing Bluesky, Venue or other ATproto account or
-          create a new account for tailored feeds, calendar subscriptions and
-          event reminders.
-        </p>
+        <p className="text-muted-foreground">{t('home.heroBody')}</p>
         <Button asChild>
           <Link to="/login" search={{ returnTo: '/' }}>
-            Sign in
+            {t('common.signIn')}
           </Link>
         </Button>
       </section>
@@ -646,19 +647,20 @@ function SignedOutHero() {
 }
 
 function FeedReasons({ reasons }: { reasons: FeedReason[] }) {
+  const t = useTranslate()
   if (reasons.length === 0) return null
   return (
     <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
       {reasons.includes('saved') ? (
         <span className="inline-flex items-center gap-1">
           <BookmarkIcon className="size-3 fill-current" aria-hidden />
-          Saved
+          {t('curation.saved')}
         </span>
       ) : null}
       {reasons.includes('following') ? (
         <span className="inline-flex items-center gap-1">
           <UserCheckIcon className="size-3" aria-hidden />
-          Following
+          {t('home.scopeFollowing')}
         </span>
       ) : null}
       {/* Why a friend's activity put this card here (VEN-1017). "Friends"
@@ -668,7 +670,7 @@ function FeedReasons({ reasons }: { reasons: FeedReason[] }) {
       {reasons.includes('friends') ? (
         <span className="inline-flex items-center gap-1">
           <UsersIcon className="size-3" aria-hidden />
-          Friends
+          {t('home.scopeFriends')}
         </span>
       ) : null}
     </div>

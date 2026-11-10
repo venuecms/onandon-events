@@ -3,12 +3,14 @@ import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import {
+  BRAND_DESCRIPTION,
   BRAND_NAME,
   BRAND_SHORT_NAME,
   BRAND_SLUG,
   LAUNCHER_LABEL_BUDGET,
   shortName,
 } from '#/lib/brand'
+import { en } from '#/lib/i18n/messages'
 
 const SRC = resolve(__dirname, '..')
 
@@ -300,5 +302,22 @@ describe('product name', () => {
   it('carries into a filename without anything a header has to quote', () => {
     expect(BRAND_SLUG).toBe('on-on')
     expect(BRAND_SLUG).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  })
+})
+
+// VEN-1096: the page description moved to the catalogs, so a Swedish document
+// gets a Swedish search snippet. BRAND_DESCRIPTION stayed for the PWA
+// manifest, which has no locale to read — leaving the same sentence written in
+// two places, which is the drift the constant was created to prevent in the
+// first place. This is the guard that keeps them one sentence.
+describe('the brand description and its catalog entry', () => {
+  it('say the same thing, so the page and the install dialog agree', () => {
+    expect(en['meta.description']).toBe(BRAND_DESCRIPTION)
+  })
+
+  it('names the app in the catalog tagline without repeating the brand', () => {
+    // The title is built as `${BRAND_NAME} — ${t('meta.tagline')}`, so a
+    // tagline that also carried the name would print it twice.
+    expect(en['meta.tagline']).not.toContain(BRAND_NAME)
   })
 })

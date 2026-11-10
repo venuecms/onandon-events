@@ -7,6 +7,7 @@ import {
   recoverClippedScroll,
 } from '#/lib/display'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 import type { DescriptionClip } from '#/lib/display'
 import type { MdLinkFacet } from '#/lib/markdown'
 
@@ -63,6 +64,7 @@ export function EventDescription({
   }>({ clip, overflowing: null })
   if (measured.clip !== clip) setMeasured({ clip, overflowing: null })
   const overflowing = measured.clip === clip ? measured.overflowing : null
+  const t = useTranslate()
   const proseRef = useRef<HTMLDivElement | null>(null)
   const clipped = clip !== 'none'
 
@@ -251,7 +253,7 @@ export function EventDescription({
           onClick={onExpand}
           className={cn(MUTED_LINK_CLASS, 'cursor-pointer self-start')}
         >
-          Read more
+          {t('common.readMore')}
         </button>
       ) : null}
     </div>

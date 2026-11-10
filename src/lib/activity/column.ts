@@ -1,3 +1,5 @@
+import type { Translator } from '#/lib/i18n/translate'
+
 // When the For You activity column is worth fetching for itself.
 //
 // Signed in it never is: fetchForYou answers the column and the personal feed
@@ -39,13 +41,18 @@ export function shouldFetchActivityColumn(onScreen: boolean | null): boolean {
 // or this is the first render. A live region that opens by announcing an idle
 // page is noise.
 export function activityColumnStatus(
+  t: Translator,
   pending: boolean,
   payload: { items: unknown[]; degraded: boolean } | undefined,
 ): string {
-  if (pending) return 'Loading activity…'
+  if (pending) return t('activity.statusLoading')
   if (payload === undefined) return ''
-  if (payload.degraded) return 'Activity couldn’t be loaded.'
+  if (payload.degraded) return t('activity.statusFailed')
   const { length } = payload.items
-  if (length === 0) return 'No activity yet.'
-  return `Activity loaded, ${length} ${length === 1 ? 'item' : 'items'}.`
+  if (length === 0) return t('activity.empty')
+  // Count-varying on the item count, which is the whole reason it is a
+  // catalog entry rather than a template: `length === 1 ? 'item' : 'items'`
+  // is the two-form assumption that is wrong in Slovak, where 2–4 takes a
+  // third form again.
+  return t('activity.statusLoaded', { count: length })
 }

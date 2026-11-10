@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { VerifiedTick } from '#/components/verified-tick'
 import { formatTimeRange, venueLine } from '#/lib/display'
+import { useLocale } from '#/lib/i18n/context'
 import { AGENDA_COLUMNS } from '#/lib/layout'
 import type { AgendaDay } from '#/lib/display'
 import type { CardEvent } from '#/lib/events/types'
@@ -87,12 +88,13 @@ function AgendaRow({
   // The same rule the card applies, from the same place: these two lists
   // show the same events, and two copies of "what names this venue" drifted
   // the first time they were written separately.
+  const locale = useLocale()
   const venue = venueLine(event, claimedName)
   // The gutter already carries the day, so the row only adds the time —
   // and only when the record has one. formatTimeRange spells out a date for
   // an end on a later day, which is exactly the case a day-keyed list would
   // otherwise hide.
-  const when = formatTimeRange(event.startsAt, event.endsAt, timeZone)
+  const when = formatTimeRange(locale, event.startsAt, event.endsAt, timeZone)
   return (
     <li className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
       <Link

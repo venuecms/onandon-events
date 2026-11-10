@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultTranslator as t } from '#/lib/i18n/translate'
 import { cardFaces, cardPhrase } from './display'
 import type { ActivityActor, ActivityKind } from './types'
 
@@ -95,30 +96,30 @@ describe('cardFaces', () => {
 
 describe('cardPhrase', () => {
   it('names one person', () => {
-    expect(cardPhrase([line('going', [ALICE])])).toBe('Alice is going…')
-    expect(cardPhrase([line('interested', [ALICE])])).toBe(
+    expect(cardPhrase(t, [line('going', [ALICE])])).toBe('Alice is going…')
+    expect(cardPhrase(t, [line('interested', [ALICE])])).toBe(
       'Alice is interested…',
     )
-    expect(cardPhrase([line('posted', [ALICE])])).toBe('Alice posted…')
+    expect(cardPhrase(t, [line('posted', [ALICE])])).toBe('Alice posted…')
   })
 
   it('falls back to Someone when one person has no resolved name', () => {
-    expect(cardPhrase([line('going', [], 1)])).toBe('Someone is going…')
+    expect(cardPhrase(t, [line('going', [], 1)])).toBe('Someone is going…')
   })
 
   it('counts more than one person, from the total', () => {
-    expect(cardPhrase([line('going', [ALICE, BOB], 44)])).toBe('44 going…')
+    expect(cardPhrase(t, [line('going', [ALICE, BOB], 44)])).toBe('44 going…')
   })
 
   it('counts each kind on a mixed card', () => {
     expect(
-      cardPhrase([line('going', [ALICE], 44), line('interested', [BOB], 3)]),
+      cardPhrase(t, [line('going', [ALICE], 44), line('interested', [BOB], 3)]),
     ).toBe('44 going, 3 interested…')
   })
 
   it('counts rather than names one person on each of two lines', () => {
     expect(
-      cardPhrase([line('going', [ALICE]), line('interested', [BOB])]),
+      cardPhrase(t, [line('going', [ALICE]), line('interested', [BOB])]),
     ).toBe('1 going, 1 interested…')
   })
 })

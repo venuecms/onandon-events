@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { isLoginErrorCode, LOGIN_ERROR_MESSAGES } from '#/lib/auth/login-errors'
+import { en } from '#/lib/i18n/messages'
+import { isLoginErrorCode, LOGIN_ERROR_KEYS } from '#/lib/auth/login-errors'
+
+// The copy moved to the catalog in VEN-1096, so these read the English entry
+// each code points at. What they are about is unchanged: which sentence a
+// failure gets, and that two of them do not blame the viewer's spelling.
+const LOGIN_ERROR_MESSAGES = Object.fromEntries(
+  Object.entries(LOGIN_ERROR_KEYS).map(([code, key]) => [code, en[key]]),
+) as Record<keyof typeof LOGIN_ERROR_KEYS, string>
 
 describe('isLoginErrorCode', () => {
   it('accepts every code that has a message', () => {
-    for (const code of Object.keys(LOGIN_ERROR_MESSAGES)) {
+    for (const code of Object.keys(LOGIN_ERROR_KEYS)) {
       expect(isLoginErrorCode(code)).toBe(true)
     }
   })

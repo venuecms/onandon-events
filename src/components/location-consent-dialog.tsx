@@ -6,6 +6,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '#/components/ui/dialog'
+import { useTranslate } from '#/lib/i18n/context'
 
 // The sentence in front of the browser's permission prompt (VEN-1063).
 //
@@ -32,19 +33,15 @@ export function LocationConsentDialog({
   onConfirm: () => void
   onDismiss: () => void
 }) {
+  const t = useTranslate()
   return (
     // Every other way out of a modal — Escape, the overlay, a swipe back — is
     // the same answer as Not now, so they all land on onDismiss rather than
     // leaving the flag unwritten and the dialog due to reappear.
     <Dialog open={open} onOpenChange={(next) => next || onDismiss()}>
       <DialogContent>
-        <DialogTitle>Find events near you</DialogTitle>
-        <DialogDescription>
-          This works best if you share your location. Location data is not
-          shared outside of your browser and is only used to search for events
-          nearby. We don’t keep it on our servers, and only your browser has
-          permission to access it.
-        </DialogDescription>
+        <DialogTitle>{t('location.title')}</DialogTitle>
+        <DialogDescription>{t('location.body')}</DialogDescription>
         {/* aria-live, because this is also where a denial is reported: the
             text changes under a viewer whose focus is still on the button
             they just pressed. */}
@@ -55,13 +52,13 @@ export function LocationConsentDialog({
             </span>
           ) : (
             <span className="text-muted-foreground">
-              Your browser will ask for permission next.
+              {t('location.permissionNote')}
             </span>
           )}
         </p>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={onDismiss}>
-            Not now
+            {t('common.notNow')}
           </Button>
           {/* Disabled while the browser's prompt is up: a second press would
               start a second request, and useLocateMe retires the first — so
@@ -74,10 +71,10 @@ export function LocationConsentDialog({
               <LocateFixedIcon aria-hidden />
             )}
             {locating
-              ? 'Waiting for your browser…'
+              ? t('location.waiting')
               : geoError
-                ? 'Try again'
-                : 'Share my location'}
+                ? t('common.tryAgain')
+                : t('location.share')}
           </Button>
         </div>
       </DialogContent>

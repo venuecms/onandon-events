@@ -38,8 +38,8 @@ function events(
 
 const MOST_ACTIVE: StarterPackDef = {
   slug: 'all',
-  title: 'All',
-  description: '',
+  titleKey: 'pack.music.title',
+  descriptionKey: 'pack.music.description',
 }
 
 // One pack's refs through the production entry point; a dropped (empty)
@@ -81,8 +81,8 @@ describe('resolvePacks', () => {
   it('matches tags case-insensitively, any-of', () => {
     const def: StarterPackDef = {
       slug: 'music',
-      title: 'Music',
-      description: '',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       tags: ['Music', 'concert'],
     }
     const all = [
@@ -97,8 +97,8 @@ describe('resolvePacks', () => {
   it('matches city against any location locality, case-insensitively', () => {
     const def: StarterPackDef = {
       slug: 'berlin',
-      title: 'Berlin',
-      description: '',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       city: 'Berlin',
     }
     const all = [
@@ -113,8 +113,8 @@ describe('resolvePacks', () => {
   it('requires both tag and city when a pack sets both', () => {
     const def: StarterPackDef = {
       slug: 'berlin-music',
-      title: 'Berlin music',
-      description: '',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       tags: ['music'],
       city: 'Berlin',
     }
@@ -132,8 +132,8 @@ describe('resolvePacks', () => {
   it('drops a pack nothing matches instead of returning it empty', () => {
     const def: StarterPackDef = {
       slug: 'nope',
-      title: 'Nope',
-      description: '',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       tags: ['does-not-exist'],
     }
     expect(resolvePacks(events('did:plc:v', 2), [def])).toEqual([])
@@ -143,8 +143,8 @@ describe('resolvePacks', () => {
     // A placeholder `tags: []` must not silently vanish the pack.
     const def: StarterPackDef = {
       slug: 'placeholder',
-      title: 'Placeholder',
-      description: '',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       tags: [],
     }
     expect(refsFor(events('did:plc:v', 1), def)).toEqual([
@@ -155,8 +155,8 @@ describe('resolvePacks', () => {
   it('resolves several packs in one call, each against its own selector', () => {
     const music: StarterPackDef = {
       slug: 'music',
-      title: 'Music',
-      description: '',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       tags: ['music'],
     }
     const all = [
@@ -227,8 +227,8 @@ describe('the sidecar gate in front of the packs (VEN-1046)', () => {
   it('drops a pack whose only venues have no sidecar, rather than showing it empty', () => {
     const music: StarterPackDef = {
       slug: 'music',
-      title: 'Music',
-      description: '',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       tags: ['music'],
     }
     const slice = [

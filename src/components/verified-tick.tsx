@@ -1,5 +1,6 @@
 import { CircleCheck } from 'lucide-react'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 
 /**
  * The blue tick beside a venue name (VEN-1032) — the Riso-Style frames draw
@@ -28,13 +29,14 @@ export function VerifiedTick({
   name: string
   className?: string
 }) {
+  const t = useTranslate()
   return (
     <CircleCheck
       // Not aria-hidden, and not a sibling <span className="sr-only">: the
       // tick is the only thing on the line carrying this fact, so dropping
       // it from the accessibility tree would drop the claim entirely.
       role="img"
-      aria-label={`${name} is a verified venue`}
+      aria-label={t('venue.verified', { name })}
       className={cn(
         'shrink-0 fill-verified stroke-background',
         'size-3.5',

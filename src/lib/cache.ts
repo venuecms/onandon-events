@@ -29,7 +29,12 @@ const MAX_REMOTE_ENTRY_BYTES = 128 * 1024
 const MEMORY_MAX_ENTRIES = 200
 
 // Bump when a cached payload's shape changes incompatibly.
-const CACHE_VERSION = 'v1'
+//
+// v2: the `onboarding` payload's starter packs carry `titleKey` and
+// `descriptionKey` where they used to carry `title` and `description`. Without
+// a bump, an entry from the previous deploy stays servable for its TTL and the
+// welcome screen reads `pack.titleKey` as undefined.
+const CACHE_VERSION = 'v2'
 
 export type CacheType =
   | 'event'

@@ -27,7 +27,6 @@ import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { CITY_PICKER_LIMIT, cityOptionsForQuery } from '#/lib/events/cities'
 import { fetchFacetOptions } from '#/lib/events/functions'
 import {
-  NEAR_ME_LABEL,
   cityFilterLabel,
   cityFilterRoute,
   cityKey,
@@ -52,6 +51,7 @@ import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import { useLocateMe } from '#/lib/use-locate-me'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 import type { FacetOption } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 
@@ -76,6 +76,7 @@ const NEAR_ME_VALUE = '__near_me__'
 // subscription to the store — useStoredLocation here, useLocatedFilters on
 // the routes — that re-renders this control and the feed under it.
 export function CityFilter({ signedIn }: { signedIn: boolean }) {
+  const t = useTranslate()
   const router = useRouter()
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -302,8 +303,17 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
 
   if (HIDDEN_ON.includes(pathname)) return null
 
-  const label = cityFilterLabel(effective)
-  const nearMe = label === NEAR_ME_LABEL
+  // The case, then the words for it (VEN-1096). `nearMe` is read off `kind`
+  // rather than off the rendered string, which is what keeps the tick and the
+  // icon right in every language.
+  const shown = cityFilterLabel(effective)
+  const nearMe = shown.kind === 'nearMe'
+  const label =
+    shown.kind === 'city'
+      ? shown.city
+      : shown.kind === 'nearMe'
+        ? t('filters.nearMe')
+        : t('filters.anywhere')
   const Icon = locating ? LoaderCircleIcon : GlobeIcon
 
   return (
@@ -317,7 +327,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
         <PopoverTrigger
           role="combobox"
           aria-expanded={open}
-          aria-label={`Location: ${label}`}
+          aria-label={t('filters.locationLabel', { label })}
           className="flex min-w-0 items-center gap-2 rounded-lg p-1 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <Icon
@@ -332,11 +342,13 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
             <CommandInput
               value={query}
               onValueChange={setQuery}
-              placeholder="Search cities…"
+              placeholder={t('filters.citiesPlaceholder')}
             />
             <CommandList className={cn(pending && 'opacity-60')}>
               <CommandEmpty>
-                {pending ? 'Searching…' : 'No matches.'}
+                {pending
+                  ? t('filters.citiesSearching')
+                  : t('filters.citiesNoMatches')}
               </CommandEmpty>
               {/* Only over the whole list: under a typed search it would hold the
                 default Enter highlight above the city being looked for. On the
@@ -350,7 +362,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 // the only place that says so and offers the retry.
                 <CommandItem value={NEAR_ME_VALUE} onSelect={askForLocation}>
                   <LocateFixedIcon aria-hidden />
-                  <span className="flex-1 truncate">{NEAR_ME_LABEL}</span>
+                  <span className="flex-1 truncate">{t('filters.nearMe')}</span>
                   <CheckIcon
                     className={cn(nearMe ? 'opacity-100' : 'opacity-0')}
                     aria-hidden
@@ -390,7 +402,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 className="border-t px-3 py-2 text-sm text-muted-foreground"
                 role="status"
               >
-                Couldn’t search cities — try again.
+                {t('filters.citiesError')}
               </p>
             ) : null}
             {/* No geolocation failure reported here any more: the request can
@@ -413,7 +425,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
                 }}
               >
                 <XIcon className="size-4" aria-hidden />
-                Clear location
+                {t('common.clearLocation')}
               </button>
             ) : null}
           </Command>

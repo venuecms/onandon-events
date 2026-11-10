@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { AtSign } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
+import { useTranslate } from '#/lib/i18n/context'
 import { cn } from '#/lib/utils'
 import type { HandleSuggestion } from '#/lib/auth/handle-typeahead'
 
@@ -28,6 +29,7 @@ export function HandleSuggestionList({
   stale: boolean
   onPick: (suggestion: HandleSuggestion) => void
 }) {
+  const t = useTranslate()
   // Eight rows overflow max-h-64, and the highlight is driven from the
   // input's keyboard rather than focus — so without this, arrowing past the
   // fold moves aria-activedescendant onto a row the viewer cannot see.
@@ -44,7 +46,7 @@ export function HandleSuggestionList({
       ref={listRef}
       id={listboxId}
       role="listbox"
-      aria-label="Matching accounts"
+      aria-label={t('login.matchingAccounts')}
       className={cn(
         'absolute inset-x-0 top-full z-10 mt-1 max-h-64 overflow-auto rounded-lg border border-border/60 bg-card py-1 shadow-md',
         stale && 'opacity-60',

@@ -154,8 +154,13 @@ describe('no user text can push the page wider than the viewport', () => {
       // them, which is also what lets the line break between words.
       ['components/publisher-credit.tsx', 'venue.name'],
       ['components/publisher-credit.tsx', 'venue.account'],
-      // The bottom column's account title.
-      ['routes/events.$did.$rkey.tsx', 'name'],
+      // The bottom column's account title, in both places it is printed —
+      // the heading and the "all events from" link. Translated since
+      // VEN-1096, so the uncapped title reaches the page inside a formatted
+      // sentence rather than as a child expression of its own; the component
+      // hoists each to a name so there is still one node to register.
+      ['routes/events.$did.$rkey.tsx', 'heading'],
+      ['routes/events.$did.$rkey.tsx', 'allEventsLabel'],
       // The address block straight out of the record (VEN-1044): the place
       // name in bold and the rows under it. The map link beside them prints
       // fixed text now — "[ map ]" — so it is no longer a site.
@@ -172,16 +177,21 @@ describe('no user text can push the page wider than the viewport', () => {
       // The activity feed: someone's own words, their name, and the event
       // they acted on. The phrase holds a display name on a one-person card.
       ['components/activity-feed.tsx', 'item.entry.text'],
-      ['components/activity-feed.tsx', 'cardPhrase(item.lines)'],
+      ['components/activity-feed.tsx', 'phrase'],
       ['components/activity-feed.tsx', 'event.name'],
       ['components/activity-feed.tsx', 'venue'],
       // The geo filter's city, straight off the URL with no length cap, and
       // sharing its row with the only control that clears the filter.
-      ['components/event-filters.tsx', "search.city ?? 'your location'"],
+      // Translated since VEN-1096, so the city reaches the page inside the
+      // formatted sentence rather than as a child expression of its own; the
+      // component hoists it to `geoSummary` so there is still one node to name.
+      ['components/event-filters.tsx', 'geoSummary'],
       // The onboarding surfaces, which read the same uncapped values: a
       // locality off a record and a saved interest.
       ['routes/welcome.tsx', 'option.value'],
-      ['routes/welcome.tsx', "region.city ?? 'your location'"],
+      // Same again for the welcome screen's "Starting around …", whose city
+      // is an uncapped locality off a record.
+      ['routes/welcome.tsx', 'startingAround'],
     ]
     const offenders: string[] = []
     const stale: string[] = []

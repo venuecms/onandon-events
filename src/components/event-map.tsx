@@ -14,6 +14,7 @@ import {
   MARKER_INTERACTIVE,
   MARKER_SELECTED,
 } from '#/lib/map/marker'
+import { useTranslate } from '#/lib/i18n/context'
 import { cameraFitKey, pinLabel, pinsBounds } from '#/lib/map/points'
 import {
   FALLBACK_CAMERA,
@@ -62,6 +63,11 @@ export default function EventMap({
   onSelect: (key: string | null) => void
   className?: string
 }) {
+  // The marker labels are written into maplibre's own DOM from the effect
+  // below, so `t` is read here and passed down rather than used in JSX. It is
+  // memoized on the locale (see useTranslate), which is what lets it sit in
+  // that effect's dependencies without rebuilding every marker each render.
+  const t = useTranslate()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   // The inner buttons by pin key, so selection restyles in place instead of
@@ -153,7 +159,7 @@ export default function EventMap({
         // Same coordinate, possibly a different number of events now.
         existing.textContent =
           pin.events.length > 1 ? String(pin.events.length) : ''
-        existing.setAttribute('aria-label', pinLabel(pin))
+        existing.setAttribute('aria-label', pinLabel(t, pin))
         continue
       }
       const element = document.createElement('div')
@@ -162,7 +168,7 @@ export default function EventMap({
       button.className = `${MARKER_BASE} ${MARKER_INTERACTIVE} ${MARKER_IDLE}`
       button.textContent =
         pin.events.length > 1 ? String(pin.events.length) : ''
-      button.setAttribute('aria-label', pinLabel(pin))
+      button.setAttribute('aria-label', pinLabel(t, pin))
       button.addEventListener('click', (event) => {
         // Keep it off the canvas: maplibre's own map-level click listener
         // would otherwise read this as a background click and deselect.
@@ -177,7 +183,7 @@ export default function EventMap({
       )
       buttons.set(pin.key, button)
     }
-  }, [pins])
+  }, [pins, t])
 
   // Frame the pins. Keyed on `fitToken` — what the viewer asked to see —
   // rather than on the pins themselves: the camera moves when they change a

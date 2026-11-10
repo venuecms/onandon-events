@@ -32,6 +32,7 @@ import { readStoredLocation } from '#/lib/events/stored-location'
 import { useLocatedFilters } from '#/lib/events/use-stored-location'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { MAP_FRAME } from '#/lib/layout'
+import { useTranslate } from '#/lib/i18n/context'
 import { mapCoverageNote, mapScopeNote } from '#/lib/map/coverage'
 import { mapEventsQuery } from '#/lib/map/queries'
 import { useHydrated } from '#/lib/use-hydrated'
@@ -91,10 +92,11 @@ export const Route = createFileRoute('/map')({
 })
 
 function MapError({ reset }: ErrorComponentProps) {
+  const t = useTranslate()
   const router = useRouter()
   return (
     <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-      <p>The map couldn’t be loaded right now.</p>
+      <p>{t('map.loadError')}</p>
       <Button
         variant="outline"
         className="mt-4"
@@ -103,7 +105,7 @@ function MapError({ reset }: ErrorComponentProps) {
           reset()
         }}
       >
-        Try again
+        {t('common.tryAgain')}
       </Button>
     </div>
   )
@@ -123,6 +125,7 @@ function MapError({ reset }: ErrorComponentProps) {
 // no extra fetch — and the fallback is the same two lines tall as the text it
 // replaces, so nothing below it moves when the counts land.
 function MapPage() {
+  const t = useTranslate()
   const search = Route.useSearch()
   // What the pins are read under: these filters, searched where the stored selection
   // says (VEN-1085). A location picked in the header arrives here as a store change
@@ -227,7 +230,9 @@ function MapPage() {
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-1 pt-2">
-        <h1 className="font-display text-3xl font-bold tracking-tight">Map</h1>
+        <h1 className="font-display text-3xl font-bold tracking-tight">
+          {t('map.title')}
+        </h1>
         {typing ? (
           <TextLinesSkeleton widths={COUNT_LINES} />
         ) : (
@@ -309,17 +314,18 @@ function MapCounts({
   viewerDid: string | null
   search: Filters
 }) {
+  const t = useTranslate()
   const { data } = useSuspenseQuery(mapEventsQuery(viewerDid, search))
   const filtered = hasActiveFilters(search)
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        {mapScopeNote(data, filtered)}
+        {mapScopeNote(t, data, filtered)}
       </p>
       <p className="text-sm text-muted-foreground">
         {data.scope === 'needs-location'
-          ? 'Share your location or pick a city to see what’s nearby.'
-          : mapCoverageNote(data, filtered)}
+          ? t('map.needsLocation')
+          : mapCoverageNote(t, data, filtered)}
       </p>
     </>
   )
@@ -336,17 +342,16 @@ function LocationPrompt({
   error: string | null
   onLocate: () => void
 }) {
+  const t = useTranslate()
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
       <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-lg border bg-card p-6 text-center shadow-sm">
-        <p className="font-semibold">
-          Share your location to see events nearby
-        </p>
+        <p className="font-semibold">{t('map.shareLocation')}</p>
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          {error ?? 'Or pick a city in the filters above.'}
+          {error ?? t('map.orPickCity')}
         </p>
         <Button onClick={onLocate} disabled={locating}>
-          {locating ? 'Finding you…' : 'Use my location'}
+          {locating ? t('map.findingYou') : t('map.useMyLocation')}
         </Button>
       </div>
     </div>
@@ -354,13 +359,14 @@ function LocationPrompt({
 }
 
 function MapPlaceholder() {
+  const t = useTranslate()
   return (
     <div className="flex size-full items-center justify-center bg-card">
       <LoaderCircleIcon
         className="size-6 animate-spin text-muted-foreground"
         aria-hidden
       />
-      <span className="sr-only">Loading map…</span>
+      <span className="sr-only">{t('map.loading')}</span>
     </div>
   )
 }

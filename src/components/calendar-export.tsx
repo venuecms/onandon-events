@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CalendarPlusIcon } from 'lucide-react'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 
 // Points calendar apps at the public /api/calendar.ics feed: webcal:// opens
 // the system subscribe flow, and Google Calendar takes the same URL via its
@@ -25,6 +26,7 @@ export function CalendarExport({
   compact?: boolean
   rss?: boolean
 }) {
+  const t = useTranslate()
   const [origin, setOrigin] = useState('')
   useEffect(() => setOrigin(window.location.origin), [])
   if (!origin) return null
@@ -40,30 +42,30 @@ export function CalendarExport({
       )}
     >
       {compact ? null : <CalendarPlusIcon className="size-3.5" aria-hidden />}
-      {compact ? 'Add to your ' : 'Add these events to your '}
+      {compact ? t('calendar.addToYour') : t('calendar.addTheseToYour')}
       {/* The comma lives inside the item it follows, not between two of them:
           this line is an inline *flex* row, so a separator of its own would
           be a flex item with a gap on each side — "iCal , Google Calendar". */}
       <span>
         <a href={webcalUrl} className="underline underline-offset-4">
-          iCal
+          {t('calendar.ical')}
         </a>
         {/* The list grows a third item, so iCal and Google Calendar stop
             being a pair: "iCal, Google Calendar or RSS". */}
         {rss ? ',' : null}
       </span>
-      {rss ? null : 'or'}
+      {rss ? null : t('calendar.or')}
       <a
         href={googleUrl}
         target="_blank"
         rel="noreferrer"
         className="underline underline-offset-4"
       >
-        Google Calendar
+        {t('calendar.googleCalendar')}
       </a>
       {rss ? (
         <>
-          or
+          {t('calendar.or')}
           <a
             href={`${origin}/api/feed.xml?did=${didParam}`}
             // The feed is a document, not a page: a reader takes the URL, and
@@ -75,7 +77,7 @@ export function CalendarExport({
             rel="noreferrer"
             className="underline underline-offset-4"
           >
-            {compact ? 'RSS' : 'RSS reader'}
+            {compact ? t('calendar.rss') : t('calendar.rssReader')}
           </a>
         </>
       ) : null}

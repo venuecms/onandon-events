@@ -1,5 +1,6 @@
 import { Hammer } from 'lucide-react'
 import { Button } from '#/components/ui/button'
+import { useTranslate } from '#/lib/i18n/context'
 import { startSmashing } from '#/lib/smash/store'
 
 // The way in (VEN-1067). One way only: once the mode is on, the overlay
@@ -16,6 +17,7 @@ import { startSmashing } from '#/lib/smash/store'
 // until the next click somewhere else — the row is answered, so the menu is
 // done.
 export function SmashMenuItem({ onPicked }: { onPicked?: () => void }) {
+  const t = useTranslate()
   return (
     <Button
       variant="ghost"
@@ -27,7 +29,7 @@ export function SmashMenuItem({ onPicked }: { onPicked?: () => void }) {
       }}
     >
       <Hammer className="size-4" aria-hidden />
-      Smash mode
+      {t('smash.mode')}
     </Button>
   )
 }

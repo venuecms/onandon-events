@@ -205,8 +205,10 @@ async function resolvePacksWithLabels(
   ])
   return resolved.map(({ def, refs }) => ({
     slug: def.slug,
-    title: def.title,
-    description: def.description,
+    // Keys, not words — this payload is Redis-cached and shared across
+    // languages. See StarterPackDef.
+    titleKey: def.titleKey,
+    descriptionKey: def.descriptionKey,
     venues: refs.map((ref): StarterPackVenue => ({
       ...ref,
       label: labels.get(ref.did) ?? null,

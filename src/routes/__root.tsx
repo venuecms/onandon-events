@@ -10,12 +10,13 @@ import { useEffect } from 'react'
 
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { Analytics } from '../components/analytics'
+import { LanguagePicker } from '../components/language-picker'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
 import { SmashMode } from '../components/smash-mode'
 import { captureException } from '../lib/analytics/client'
 import { sessionQuery } from '../lib/auth/session-query'
-import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from '../lib/brand'
+import { BRAND_NAME } from '../lib/brand'
 import { PWA_LINKS, PWA_META } from '../lib/pwa/manifest'
 import { BOTTOM_NAV_CLEARANCE, VIEWPORT_CONTENT } from '../lib/safe-area'
 import { cn } from '../lib/utils'
@@ -25,6 +26,13 @@ import appCss from '../styles.css?url'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { THEME_INIT_SCRIPT } from '#/lib/theme/theme'
+import { localeQuery } from '#/lib/i18n/queries'
+import {
+  LocaleProvider,
+  useResolvedLocale,
+  useTranslate,
+} from '#/lib/i18n/context'
+import { translatorFor } from '#/lib/i18n/translate'
 
 interface MyRouterContext {
   queryClient: QueryClient
@@ -66,9 +74,23 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   // against the old viewer — the next invalidate (or navigation off the
   // repaired entry) renders consistently. Converging over two passes is the
   // accepted cost of never blocking child loaders on a session re-read.
-  loader: ({ context }) => {
-    if (typeof document === 'undefined') return context.userPromise
-    return context.queryClient.fetchQuery({ ...sessionQuery(), staleTime: 0 })
+  //
+  // The viewer's language is primed here too, and *not returned*:
+  // router-ssr-query dehydrates it into the streamed document, so the server's
+  // one header read is all anybody pays for. The shell reads it off that entry
+  // onto the context, which is also how `<html lang>` gets it — somewhere no
+  // loader data goes.
+  //
+  // Started before the session read and awaited after, so a header parse with
+  // no I/O behind it cannot add latency to a document already waiting.
+  loader: async ({ context }) => {
+    const locale = context.queryClient.ensureQueryData(localeQuery())
+    const user =
+      typeof document === 'undefined'
+        ? context.userPromise
+        : context.queryClient.fetchQuery({ ...sessionQuery(), staleTime: 0 })
+    await locale
+    return user
   },
   errorComponent: RootError,
   staleTime: Infinity,
@@ -86,13 +108,12 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         name: 'viewport',
         content: VIEWPORT_CONTENT,
       },
-      {
-        title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
-      },
-      {
-        name: 'description',
-        content: BRAND_DESCRIPTION,
-      },
+      // The title and description are NOT here: `head` is a route option with
+      // no access to the query cache, so it cannot see the locale the loader
+      // primed. The shell renders both, where `locale` is in hand, and React
+      // hoists them into <head>. The PWA manifest keeps the English constants
+      // — it is a static artifact at a URL with no locale in it.
+      //
       // Everything a home screen reads: the standalone hints, the label
       // under the icon, the status bar, the chrome tint (VEN-1016). iOS
       // reads no manifest for any of it.
@@ -120,6 +141,9 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 })
 
 function RootError({ error, reset }: ErrorComponentProps) {
+  // Off the locale context, which defaults to English: this boundary has to
+  // render when the loader that primes the locale is what failed.
+  const t = useTranslate()
   useEffect(() => {
     // TanStack owns route/render errors before the browser's global handlers
     // can see them, so report them once from the framework boundary.
@@ -128,16 +152,14 @@ function RootError({ error, reset }: ErrorComponentProps) {
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-16 text-center sm:px-6">
-      <h1 className="text-2xl font-semibold">Something went wrong</h1>
-      <p className="mt-3 text-muted-foreground">
-        This page could not be loaded. Please try again.
-      </p>
+      <h1 className="text-2xl font-semibold">{t('error.title')}</h1>
+      <p className="mt-3 text-muted-foreground">{t('error.body')}</p>
       <button
         type="button"
         className="mt-6 rounded-md bg-primary px-4 py-2 text-primary-foreground"
         onClick={reset}
       >
-        Try again
+        {t('common.tryAgain')}
       </button>
     </main>
   )
@@ -145,6 +167,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
 
 function RootLayout() {
   const user = Route.useLoaderData()
+  const t = useTranslate()
   return (
     <>
       <SiteHeader user={user} />
@@ -174,10 +197,10 @@ function RootLayout() {
           BOTTOM_NAV_CLEARANCE,
         )}
       >
-        <p>
-          {BRAND_NAME} pulls together culture events via the decentralized AT
-          Protocol.
-        </p>
+        {/* First in the footer, ahead of the prose: for a viewer who cannot
+            read the page it is the most useful thing on it. */}
+        <LanguagePicker />
+        <p className="mt-4">{t('footer.tagline', { brand: BRAND_NAME })}</p>
         <p>
           <a
             href="https://venuecms.com"
@@ -185,7 +208,7 @@ function RootLayout() {
             rel="noreferrer"
             className="underline underline-offset-4"
           >
-            Built, maintained, and supported by Venue
+            {t('footer.builtBy')}
           </a>
         </p>
       </footer>
@@ -195,37 +218,54 @@ function RootLayout() {
 }
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  // `lang` has to be the language the prose below actually is, or a screen
+  // reader announces Swedish copy with English phonetics. Read from the query
+  // entry here and handed down as a context value, so no other component
+  // needs a QueryClientProvider to render a string — reachable here because
+  // router-ssr-query installs that provider outside the shell.
+  const locale = useResolvedLocale()
+  // The shell renders LocaleProvider, so it is outside it and builds its own
+  // translator.
+  const t = translatorFor(locale)
   return (
     // The inline script marks <html> with the viewer's theme before React
     // hydrates, which is the one difference the server can't know about.
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
+        {/* The one part of <head> that is copy — see the note on `head`. The
+            brand name is interpolated, not translated: it is a product. */}
+        <title>{`${BRAND_NAME} — ${t('meta.tagline')}`}</title>
+        <meta name="description" content={t('meta.description')} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        {children}
-        {/* Renders nothing; starts cookieless PostHog after hydration
-            (VEN-1003). In the shell rather than in RootLayout so it is
-            mounted once per document and never remounted by a navigation. */}
-        <Analytics />
-        {/* Renders nothing until someone turns it on from the account menu
-            (VEN-1067). In the shell for the same reason Analytics is: it
-            holds a canvas of the page, and a navigation remounting it would
-            take the page apart again. */}
-        <SmashMode />
-        <TanStackDevtools
-          config={{
-            position: 'bottom-right',
-          }}
-          plugins={[
-            {
-              name: 'Tanstack Router',
-              render: <TanStackRouterDevtoolsPanel />,
-            },
-            TanStackQueryDevtools,
-          ]}
-        />
+        {/* Wraps everything, so anything added here later is inside it by
+            default — SmashMode's overlay sat outside and stayed English. */}
+        <LocaleProvider locale={locale}>
+          {children}
+          {/* Renders nothing; starts cookieless PostHog after hydration
+              (VEN-1003). In the shell rather than in RootLayout so it is
+              mounted once per document and never remounted by a navigation. */}
+          <Analytics />
+          {/* Renders nothing until someone turns it on from the account menu
+              (VEN-1067). In the shell for the same reason Analytics is: it
+              holds a canvas of the page, and a navigation remounting it would
+              take the page apart again. */}
+          <SmashMode />
+          <TanStackDevtools
+            config={{
+              position: 'bottom-right',
+            }}
+            plugins={[
+              {
+                name: 'Tanstack Router',
+                render: <TanStackRouterDevtoolsPanel />,
+              },
+              TanStackQueryDevtools,
+            ]}
+          />
+        </LocaleProvider>
         <Scripts />
       </body>
     </html>

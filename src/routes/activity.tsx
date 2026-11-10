@@ -9,6 +9,7 @@ import { Suspense } from 'react'
 import { ActivityFeed } from '#/components/activity-feed'
 import { ActivitySkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
+import { useTranslate } from '#/lib/i18n/context'
 import { activityQuery } from '#/lib/activity/queries'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -55,10 +56,11 @@ export const Route = createFileRoute('/activity')({
 // the pending state so the heading is in the same place before and after,
 // and a navigation here lands on a page that already says where it is.
 function ActivityFrame({ children }: { children: ReactNode }) {
+  const t = useTranslate()
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
       <h1 className="font-display text-3xl font-bold tracking-tight">
-        Activity
+        {t('activity.title')}
       </h1>
       {children}
     </div>
@@ -83,11 +85,12 @@ function ActivityPending() {
 // when the route names an errorComponent — without one, a failed round trip
 // would unmount the app. The other three feed routes already had theirs.
 function ActivityError({ reset }: ErrorComponentProps) {
+  const t = useTranslate()
   const router = useRouter()
   return (
     <ActivityFrame>
       <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-        <p>Activity couldn’t be loaded right now.</p>
+        <p>{t('activity.loadError')}</p>
         <Button
           variant="outline"
           className="mt-4"
@@ -96,7 +99,7 @@ function ActivityError({ reset }: ErrorComponentProps) {
             reset()
           }}
         >
-          Try again
+          {t('common.tryAgain')}
         </Button>
       </div>
     </ActivityFrame>

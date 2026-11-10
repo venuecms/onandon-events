@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { BOTTOM_NAV, tabSearch } from '#/lib/nav/items'
 import { SAFE_AREA_BOTTOM, SAFE_AREA_INLINE } from '#/lib/safe-area'
 import { cn } from '#/lib/utils'
+import { useTranslate } from '#/lib/i18n/context'
 
 // Active color rides a data-status variant instead of activeProps: the
 // router concatenates className with activeProps.className, and the base
@@ -30,9 +31,10 @@ const ITEM_CLASS =
 // height grows by the bottom one, which is why the footer's clearance is
 // stated next to them in lib/safe-area.ts rather than here.
 export function MobileNav() {
+  const t = useTranslate()
   return (
     <nav
-      aria-label="Primary"
+      aria-label={t('nav.primary')}
       className={cn(
         'fixed inset-x-0 bottom-0 z-40 grid border-t border-border/60 bg-background/95 backdrop-blur lg:hidden',
         SAFE_AREA_BOTTOM,
@@ -51,7 +53,7 @@ export function MobileNav() {
           className={ITEM_CLASS}
         >
           <item.icon className="size-5" aria-hidden />
-          {item.label}
+          {t(item.labelKey)}
         </Link>
       ))}
     </nav>

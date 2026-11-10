@@ -3,6 +3,7 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { SRC, classNameOf, eachNode, parse } from '#/test/source-scan'
 import type { Element } from '#/test/source-scan'
+import { en } from '#/lib/i18n/messages'
 
 // VEN-1046, the two claims about the event page that can only be stated
 // about its source: where the link at the top of it goes, and that the body
@@ -49,11 +50,20 @@ function classesOf(element: Element): string {
  * words and a braced JSX comment among them are both left out — the words
  * are what a reader sees.
  */
+// The link's visible label, as it is written in the source.
+//
+// Reads `{…}` expressions as well as bare text, because since VEN-1096 the
+// label is a `t('event.breadcrumb')` call rather than the word "Events". The
+// expression's own source text is returned, which is what lets the caller
+// assert the key — the words behind it live in the catalog.
 function labelOf(element: Element): string {
   const wrapper = element.parent
   if (!ts.isJsxElement(wrapper)) return ''
   return wrapper.children
-    .filter(ts.isJsxText)
+    .filter(
+      (child): child is ts.JsxText | ts.JsxExpression =>
+        ts.isJsxText(child) || ts.isJsxExpression(child),
+    )
     .map((child) => child.getText().trim())
     .filter(Boolean)
     .join(' ')
@@ -85,7 +95,14 @@ describe('the link at the top of an event page', () => {
     // Plain "Events": the link lands on For You, so "All events" named a
     // listing it does not reach, and "For You" would name a feed a
     // signed-out visitor's first page has not got yet (VEN-1046).
-    expect(labelOf(back[0])).toBe('Events')
+    //
+    // Asserted as the catalog key rather than the word, since VEN-1096: this
+    // suite reads the route's source, where the label is now a `t(...)` call.
+    // The English behind the key is held by messages/en.ts, and that it is
+    // translated at all by messages/parity.test.ts — so what is worth pinning
+    // here is still the choice of *which* label, which the key names outright.
+    expect(labelOf(back[0])).toBe("{t('event.breadcrumb')}")
+    expect(en['event.breadcrumb']).toBe('Events')
   })
 })
 

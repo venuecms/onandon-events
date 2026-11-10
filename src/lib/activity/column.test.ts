@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { defaultTranslator as t } from '#/lib/i18n/translate'
 import { ACTIVITY_COLUMN_ASIDE } from '#/lib/layout'
 import {
   ACTIVITY_COLUMN_MEDIA,
@@ -37,7 +38,7 @@ describe('activityColumnStatus', () => {
   // Named for what every case below is about: an aside the viewer can see.
   // The column is always open since VEN-1062 — there is no ✕ to close it.
   const open = (pending: boolean, p?: ReturnType<typeof payload>) =>
-    activityColumnStatus(pending, p)
+    activityColumnStatus(t, pending, p)
 
   it('announces the wait', () => {
     expect(open(true)).toBe('Loading activity…')

@@ -1,3 +1,4 @@
+import type { Translator } from '#/lib/i18n/translate'
 import type { ActivityActor, ActivityLine } from './types'
 
 // How many faces a card's pile shows before the rest become an ellipsis circle.
@@ -57,31 +58,45 @@ export function cardFaces(lines: readonly ActivityLine[]): {
   return { faces, more: people > faces.length }
 }
 
-const SOLO_VERB = {
-  going: 'is going',
-  interested: 'is interested',
-  posted: 'posted',
+// A line's kind to the key for each of the two shapes it can print in. The
+// whole clause is one entry — `'{who} is going…'`, not a name glued to a
+// translated "is going" — because Spanish and German put the copula and the
+// participle in different places relative to the subject.
+const SOLO_KEY = {
+  going: 'activityLine.solo.going',
+  interested: 'activityLine.solo.interested',
+  posted: 'activityLine.solo.posted',
 } as const
 
-const COUNT_VERB = {
-  going: 'going',
-  interested: 'interested',
-  posted: 'posted',
+const COUNT_KEY = {
+  going: 'activityLine.count.going',
+  interested: 'activityLine.count.interested',
+  posted: 'activityLine.count.posted',
 } as const
 
 // The text beside the pile: "Elsa Bergman is going…" for one person, or
 // "44 going…" and "44 going, 3 interested…" for more. The faces say who, so a
 // card with many people counts them rather than spending the line on names.
-export function cardPhrase(lines: readonly ActivityLine[]): string {
+//
+// The ellipsis and the ", " between counts stay here rather than going into
+// the catalog: they are the shape of the list, not words, and every language
+// this ships joins a list the same way. The clauses either side of them are
+// translated.
+export function cardPhrase(
+  t: Translator,
+  lines: readonly ActivityLine[],
+): string {
   const present = lines.filter((line) => lineTotal(line) > 0)
   const people = present.reduce((sum, line) => sum + lineTotal(line), 0)
   if (people === 1) {
     const [line] = present
     const who = line.actors[0] ? actorName(line.actors[0]) : null
-    return `${who ?? 'Someone'} ${SOLO_VERB[line.kind]}…`
+    return t(SOLO_KEY[line.kind], {
+      who: who ?? t('activityLine.someone'),
+    })
   }
-  const counts = present.map(
-    (line) => `${lineTotal(line)} ${COUNT_VERB[line.kind]}`,
+  const counts = present.map((line) =>
+    t(COUNT_KEY[line.kind], { count: lineTotal(line) }),
   )
   return `${counts.join(', ')}…`
 }

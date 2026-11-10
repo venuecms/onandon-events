@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { toUrlFilters } from '#/lib/events/filter'
 import type { LucideIcon } from 'lucide-react'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // The primary nav lives in two places that must not drift: the header tab row
 // (lg and up) and the bottom tab bar (below lg). Both read this model.
@@ -20,7 +21,16 @@ export const SEARCH_AWARE_PATHS = ['/events', '/map'] as const
 
 export interface NavDestination {
   to: NavPath
-  label: string
+  /**
+   * The message key for this tab's label, not the label. This model is a
+   * module-level constant, evaluated at import long before any viewer's locale
+   * is known, so it cannot hold translated copy — the two rows that render it
+   * call `useTranslate` themselves and still share one list.
+   *
+   * `PlainMessageKey` because a tab label takes no params, which is what lets
+   * the rows call `t(item.labelKey)` at all.
+   */
+  labelKey: PlainMessageKey
   /** Rendered by the bottom tab bar; the header row is labels only. */
   icon: LucideIcon
   /**
@@ -50,13 +60,13 @@ export interface NavDestination {
 
 function destination<T extends NavPath>(
   to: T,
-  label: string,
+  labelKey: PlainMessageKey,
   icon: LucideIcon,
   options: { exact?: boolean } = {},
 ): NavDestination & { to: T } {
   return {
     to,
-    label,
+    labelKey,
     icon,
     carriesSearch: (SEARCH_AWARE_PATHS as ReadonlyArray<string>).includes(to),
     ...options,
@@ -100,10 +110,10 @@ export function tabSearch(item: NavDestination) {
 export const HEADER_NAV = [
   // For You leads: it is the landing page, so the first tab is also where the
   // brand word goes (VEN-975).
-  destination('/', 'For You', SparklesIcon),
-  destination('/saved', 'Saved', BookmarkIcon),
-  destination('/map', 'Map', MapIcon),
-  destination('/events', 'Search', SearchIcon, { exact: true }),
+  destination('/', 'nav.forYou', SparklesIcon),
+  destination('/saved', 'nav.saved', BookmarkIcon),
+  destination('/map', 'nav.map', MapIcon),
+  destination('/events', 'nav.search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>
 
 // Four real destinations, no placeholders: below lg this bar is the whole nav,
@@ -122,9 +132,9 @@ export const HEADER_NAV = [
 // unreachable on a phone. The order matches the header's, because this model
 // exists so the two rows cannot disagree.
 export const BOTTOM_NAV = [
-  destination('/', 'For You', SparklesIcon),
-  destination('/activity', 'Activity', BellIcon),
-  destination('/saved', 'Saved', BookmarkIcon),
-  destination('/map', 'Map', MapIcon),
-  destination('/events', 'Search', SearchIcon, { exact: true }),
+  destination('/', 'nav.forYou', SparklesIcon),
+  destination('/activity', 'nav.activity', BellIcon),
+  destination('/saved', 'nav.saved', BookmarkIcon),
+  destination('/map', 'nav.map', MapIcon),
+  destination('/events', 'nav.search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>

@@ -272,13 +272,25 @@ export function urlFilterPatch(
   return kept
 }
 
-export const NEAR_ME_LABEL = 'Near Me'
+/**
+ * What the top bar's location control is showing, as a case rather than a
+ * string.
+ *
+ * It used to return the words and the header compared them against
+ * `NEAR_ME_LABEL` to pick its icon, so translating them would have changed
+ * which icon a non-English viewer got. The component now translates
+ * `nearMe`/`anywhere` and branches on `kind`, which no language can move.
+ *
+ * `city` stays a string because it is a record value, not copy.
+ */
+export type CityFilterLabel =
+  { kind: 'city'; city: string } | { kind: 'nearMe' } | { kind: 'anywhere' }
 
-// What the top bar's location control says. Coordinates with no city name are
-// geolocation: geoFilterPatch only names a city that was picked.
-export function cityFilterLabel(f: EventFilters): string {
-  if (f.city) return f.city
-  return hasGeoCoords(f) ? NEAR_ME_LABEL : 'Anywhere'
+// Coordinates with no city name are geolocation: geoFilterPatch only names a
+// city that was picked.
+export function cityFilterLabel(f: EventFilters): CityFilterLabel {
+  if (f.city) return { kind: 'city', city: f.city }
+  return hasGeoCoords(f) ? { kind: 'nearMe' } : { kind: 'anywhere' }
 }
 
 // Where a location picked in the top bar is searched: the feed being looked at if

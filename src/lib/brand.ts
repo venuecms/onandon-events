@@ -17,15 +17,18 @@
  */
 export const BRAND_NAME = 'On & On'
 
-/** What the app is, in the one line a browser tab and a search result gets. */
-export const BRAND_TAGLINE = 'events across the open social web'
-
 /**
- * The sentence a search result and an install dialog both get.
+ * The sentence the install dialog gets.
  *
- * Here rather than in `__root.tsx` because the install dialog is a second
- * reader of it (VEN-1016), and a product described two ways is a product
- * described badly.
+ * The *page* description is `meta.description` in the catalogs, because a
+ * document in Swedish needs a Swedish search snippet (VEN-1096). This
+ * constant stays for the PWA manifest, which is a static artifact at a URL
+ * with no locale in it and so has one language to offer.
+ *
+ * The two therefore say the same thing twice, which is exactly the drift this
+ * constant's own docblock used to warn about — so brand.test.ts asserts they
+ * agree. The English catalog entry is the copy to edit; this is the copy that
+ * has to follow.
  */
 export const BRAND_DESCRIPTION =
   'Discover, search, and follow events published on the AT Protocol.'

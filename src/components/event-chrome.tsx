@@ -7,6 +7,7 @@ import {
   tagChipClass,
 } from '#/lib/display'
 import { toggleTag } from '#/lib/events/filter'
+import { useLocale } from '#/lib/i18n/context'
 import { cn } from '#/lib/utils'
 
 // Small shared pieces of the App View v0 event anatomy, used by both the
@@ -44,9 +45,10 @@ export function EventWhen({
   timeZone: string
   className?: string
 }) {
-  const dateLine = formatDateLine(startsAt, timeZone)
+  const locale = useLocale()
+  const dateLine = formatDateLine(locale, startsAt, timeZone)
   if (!dateLine) return null
-  const timeRange = formatTimeRange(startsAt, endsAt, timeZone)
+  const timeRange = formatTimeRange(locale, startsAt, endsAt, timeZone)
   return (
     <p
       className={cn(

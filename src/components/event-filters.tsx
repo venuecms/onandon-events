@@ -1,37 +1,50 @@
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon, XIcon } from 'lucide-react'
-import { FacetCombobox } from '#/components/facet-combobox'
-import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import {
   effectiveRadiusKm,
   geoClearPatch,
   hasGeoCoords,
-  hasFilterParams,
-  hasLocationParams,
   toggleTag,
 } from '#/lib/events/filter'
 import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
-import type { FacetsState } from '#/lib/events/filter'
 import type { EventFilters as Filters } from '#/lib/events/types'
 
-// The pickers' silhouette, at their own width (FacetCombobox's trigger is
-// `w-full sm:w-44`) so the row wraps exactly as it will once they are real. Decoration: the page's own skeleton does the
-// announcing, and a reader gains nothing from being told a filter bar is on
-// its way.
-function PendingFacets() {
-  return (
-    <>
-      {[0, 1].map((i) => (
-        <div
-          key={i}
-          aria-hidden
-          className="h-9 w-full animate-pulse bg-foreground/10 sm:w-44"
-        />
-      ))}
-    </>
-  )
+// How much of a filter value a chip spells out. These come off the URL, which
+// `cleanParam` length-caps not at all — `?tag=<50k chars>` is a URL anyone can
+// type, and the pickers these chips replace were bounded by their own trigger
+// (`truncate` inside `sm:w-44`). Trimmed in JS rather than by CSS alone so the
+// cap reaches the accessible name too: `wrap-anywhere` would keep a 50k-char
+// value on the page, just vertically, and hand the button a 50k-char label.
+const CHIP_LABEL_MAX = 80
+
+function chipLabel(value: string): string {
+  // By code points, not UTF-16 units, as in activity/derive.ts: cutting a
+  // surrogate pair in half leaves a lone surrogate, which renders as U+FFFD
+  // in the label and goes into the accessible name as one too.
+  const points = [...value]
+  return points.length > CHIP_LABEL_MAX
+    ? `${points.slice(0, CHIP_LABEL_MAX).join('')}…`
+    : value
+}
+
+// One chip for a single-valued filter, or none when it isn't set. Returns a
+// list so the callers can spread it inline beside the tags. The patch is
+// spelled out per name rather than built from a computed key, which would
+// need a cast to land back in Partial<Filters>.
+function singleChip(
+  name: 'artist' | 'location' | 'mode',
+  value: string | undefined,
+): { key: string; kind: string; value: string; patch: Partial<Filters> }[] {
+  if (value === undefined) return []
+  const patch: Partial<Filters> =
+    name === 'artist'
+      ? { artist: undefined }
+      : name === 'location'
+        ? { location: undefined }
+        : { mode: undefined }
+  return [{ key: name, kind: name, value, patch }]
 }
 
 // The set filter params the search form has to carry through a pre-hydration
@@ -65,29 +78,42 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 // Where to search — the location and the radius that sizes it — is the
 // header's CityFilter; this bar only names what that picked in its summary
 // line and offers the way out of it.
+//
+// The one control is the text box. It had tag and artist pickers too until
+// VEN-1081, which was a duplicate way to ask: `q` runs against a haystack that
+// already holds tags and artist names (see eventTokens), so typing a genre or
+// a performer finds the same events the picker would have filtered to, without
+// the user having to guess which of the two inputs owns which word. Tags are
+// still worth *offering* where there is room to browse them, which is the For
+// You tag cloud (DiscoveryRail's FeedTopics), not a 44-wide pill in this row.
+//
+// Setting those filters is what went away, not carrying them: `?tag=`/`?artist=`
+// still narrow the feed, so the cloud and shared links keep working, and the
+// chips below name whichever is set and take it back off on its own.
+//
+// The box is also the only *button* left here. Search went because the box
+// searches as you type, so pressing it only ever re-asked the question
+// already answered — and Clear went with it: the query comes off the box's
+// own leading icon now, which turns from a magnifying glass into an X once
+// there is something to clear. What that X does not do is reset the rest,
+// which is what Clear did. It lives inside the box, so it owns what is typed
+// into the box; every other filter has its own way off — a chip each for
+// tag, artist, location and mode, the line below for the geo triple.
 export function EventFilters({
   search,
-  facets,
-  feedOptions,
   onApply,
-  onClear,
   onTypingChange,
 }: {
   search: Filters
-  // Whether to offer the facet pickers at all, and whether that is settled
-  // yet — see FacetsState.
-  facets: FacetsState
-  // What the pickers list when the page has its own scope (For You's whole
-  // feed). Absent, they look values up across the index.
-  feedOptions?: { tag: string[]; artist: string[] }
   onApply: (patch: Partial<Filters>) => void
-  onClear: () => void
   // True from the keystroke that makes the box differ from the URL until the
   // URL catches up. The debounce below would otherwise leave the results looking
   // settled for its whole 300ms, so the route hides them from this instead.
   onTypingChange?: (typing: boolean) => void
 }) {
   const [query, setQuery] = useState(search.q ?? '')
+  // Only so the clear press can hand focus back to the box it just emptied.
+  const inputRef = useRef<HTMLInputElement>(null)
 
   const geoActive = hasGeoCoords(search)
   // The radius the feed actually applied, not the raw param — see
@@ -138,6 +164,49 @@ export function EventFilters({
     if (cleanParam(query) === search.q) onTypingChange?.(false)
   }, [query, search.q, onTypingChange])
 
+  // Every narrowing filter this bar carries but nothing else on the page
+  // names, as one list, so the markup below doesn't care that tags are a list
+  // and the rest single values. `q` is the box's own, and the geo triple has
+  // the summary line below; what is left is tag, artist, location and mode —
+  // none of which has a control any more, so without these a value off a
+  // shared link narrows the feed with nothing saying so.
+  //
+  // Derived during render rather than held in state: the URL is the source of
+  // truth, and a copy here could disagree with it after a back navigation.
+  const facetChips = [
+    ...(search.tag ?? []).map((tag) => ({
+      key: `tag:${tag}`,
+      kind: 'tag',
+      value: tag,
+      // Through toggleTag so removing the last one leaves the param absent
+      // rather than an empty list, which is what keeps the URL clean and
+      // hasFilterParams honest about whether anything is still narrowing.
+      patch: { tag: toggleTag(search.tag, tag) } satisfies Partial<Filters>,
+    })),
+    ...singleChip('artist', search.artist),
+    ...singleChip('location', search.location),
+    ...singleChip('mode', search.mode),
+  ]
+
+  // The leading icon's press. Applied at once rather than through the
+  // debounce — a press is not a keystroke, and nothing more is coming — with
+  // the cleared query recorded as already pushed, or 300ms later that timer
+  // wakes against a `search.q` this navigation has not replaced yet and puts
+  // the text straight back.
+  function clearQuery() {
+    setQuery('')
+    lastAppliedQ.current = undefined
+    // The box and the URL now disagree, exactly as they do mid-typing, so the
+    // route hides the stale results the same way instead of leaving them
+    // looking settled until the navigation lands. The effect above reports
+    // the gap closed when it does.
+    onTypingChange?.(true)
+    onApply({ q: undefined })
+    // Far more often the start of a different search than the end of
+    // searching, so the cursor stays where the typing would go.
+    inputRef.current?.focus()
+  }
+
   function clearGeo() {
     // An explicit location clear is a selection of its own (VEN-1047):
     // stored as Anywhere, or the routes' beforeLoad restore would bounce
@@ -156,11 +225,31 @@ export function EventFilters({
         }}
       >
         <div className="relative min-w-0 flex-1 sm:min-w-48">
-          <SearchIcon
-            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
+          {/* One slot, two things: the glass while the box is empty, the way
+              to empty it once it isn't. On `query` rather than `search.q`, so
+              it answers for what is in the box right now and not for what the
+              URL caught up to 300ms ago. Ahead of the input in the DOM
+              because that is where it sits on screen, which keeps the tab
+              order and the reading order the same thing. Sized to the whole
+              icon gutter, so the press target is the full height of the field
+              rather than the 16px glyph in the middle of it. */}
+          {query === '' ? (
+            <SearchIcon
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={clearQuery}
+              aria-label="Clear search"
+              className="absolute left-0 top-0 flex h-full w-9 items-center justify-center rounded-l-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <XIcon className="size-4" aria-hidden />
+            </button>
+          )}
           <Input
+            ref={inputRef}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -176,7 +265,10 @@ export function EventFilters({
             these, pressing Enter on /map?city=Berlin&lat=…&lng=… would land
             on /map?q=… and silently drop the location. Read off `search`
             rather than a list of param names, so a filter added later is
-            carried through here without anyone having to remember. */}
+            carried through here without anyone having to remember.
+            Still reachable with no submit button in the form: one field
+            blocks implicit submission, so Enter in the box submits natively
+            (two or more would do nothing at all). */}
         {filterParamEntries(search).map(([name, value]) => (
           <input
             key={`${name}=${value}`}
@@ -185,68 +277,42 @@ export function EventFilters({
             value={String(value)}
           />
         ))}
-        {/* An empty index has nothing to pick from (mirrors the old selects,
-            which hid themselves without options) — and until the first page
-            says which it is, the row holds their shape so nothing in it moves
-            when they arrive. */}
-        {facets === 'pending' ? <PendingFacets /> : null}
-        {facets === 'ready' ? (
-          <>
-            <FacetCombobox
-              facet="tag"
-              placeholder="Tag"
-              values={search.tag ?? []}
-              value={undefined}
-              options={feedOptions?.tag}
-              onSelect={(option) =>
-                onApply({
-                  tag: option ? toggleTag(search.tag, option.value) : undefined,
-                })
-              }
-            />
-            <FacetCombobox
-              facet="artist"
-              placeholder="Artist"
-              value={search.artist}
-              options={feedOptions?.artist}
-              onSelect={(option) => onApply({ artist: option?.value })}
-            />
-          </>
-        ) : null}
-        {hasFilterParams(search) ? (
-          <Button
-            // Inside the form now: an untyped button is a submit, and Enter in
-            // the search box would "click" it as the first one in the form.
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              // Reset the box synchronously, and record the cleared query as
-              // already pushed: the debounce above would otherwise see a
-              // stale `search.q` while this navigation is still in flight and
-              // schedule a patch that merges `q` back into the filters we are
-              // dropping.
-              setQuery('')
-              lastAppliedQ.current = undefined
-              // Clear drops the geo params with everything else, so when the
-              // URL carried any location — a full pair, a bare city, a
-              // half-specified coordinate — this is also a location clear,
-              // same rule as clearGeo. Without one there is nothing being
-              // cleared, and a stored city must survive an unrelated filter
-              // reset.
-              if (hasLocationParams(search)) {
-                saveLocationSelection({ kind: 'anywhere' })
-              }
-              onClear()
-            }}
-          >
-            <XIcon className="size-4" aria-hidden />
-            Clear
-          </Button>
-        ) : null}
-        <Button type="submit" className="sm:ml-auto">
-          Search
-        </Button>
       </form>
+
+      {/* The tag and artist filters, named and individually removable. The
+          pickers used to be where an active one showed (as the trigger's
+          summary) and where it came off (their "Clear tag" row), and with them
+          gone a `?tag=` off a shared link would otherwise narrow the feed with
+          nothing on the page saying so. These are now the only way off each —
+          Clear, which dropped the lot, went with the Search button.
+
+          Not a substitute picker: these appear only for a filter already set,
+          which is the same bargain the location line below strikes. The rail's
+          cloud is not that safety net — it ticks a tag it happens to list, and
+          deliberately hides one outside the feed's top-N (see visibleTopics).
+          Values are untrusted strings off the URL, so `wrap-anywhere` for the
+          same reason `city` needs it, and chipLabel for the length. */}
+      {facetChips.length > 0 ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground">
+          {facetChips.map(({ key, kind, value, patch }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onApply(patch)}
+              // The accessible name names the filter as well as the value: the
+              // chips sit in one row with nothing else distinguishing them, and
+              // `?tag=online&mode=online` would otherwise be two buttons called
+              // the same thing. The visible text is already beside the icon, so
+              // the icon itself stays decorative.
+              aria-label={`Remove ${kind} filter ${chipLabel(value)}`}
+              className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
+            >
+              <XIcon className="size-3 shrink-0" aria-hidden />
+              {chipLabel(value)}
+            </button>
+          ))}
+        </p>
+      ) : null}
 
       {/* `city` comes off the URL with no length cap, and Clear location is a
           sibling flex item — unwrapped, a long value pushed the button out of

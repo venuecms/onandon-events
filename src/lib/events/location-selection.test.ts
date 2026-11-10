@@ -3,6 +3,7 @@ import { geoFilterPatch } from './filter'
 import {
   LOCATION_COOKIE,
   clearLocationSelection,
+  effectiveLocationSearch,
   locationSelectionOfRegion,
   parseLocationSelection,
   parseStoredLocation,
@@ -375,5 +376,60 @@ describe('locationSelectionOfRegion', () => {
       lat: 55.6,
       lng: 13,
     })
+  })
+})
+
+// VEN-1081: the restore in beforeLoad only runs on the three routes a
+// location filters, so everywhere else — /saved, /activity, an event page,
+// or a direct visit to any of them — the URL says nothing about where and
+// the header control read "Anywhere" while a stored city was still in force
+// on every page that filters. This is what it reads instead.
+describe('the location in force where the URL does not say', () => {
+  const STOCKHOLM = {
+    kind: 'city',
+    lat: 59.3293,
+    lng: 18.0686,
+    city: 'Stockholm',
+  } as const
+
+  it('folds the stored selection into a search that carries no location', () => {
+    expect(effectiveLocationSearch({ q: 'drone' }, STOCKHOLM)).toEqual({
+      q: 'drone',
+      ...geoFilterPatch(59.3293, 18.0686, 'Stockholm'),
+      radius: undefined,
+    })
+  })
+
+  // The URL wins wherever it speaks: a shared link's city must not be
+  // relabelled as whatever the viewer happens to have stored.
+  it('leaves a search that already says where alone', () => {
+    const search = { lat: 55.6, lng: 13, city: 'Malmö' }
+    expect(effectiveLocationSearch(search, STOCKHOLM)).toBe(search)
+  })
+
+  // A bare city is a location too (hasLocationParams' rule), and the stored
+  // coordinates belong to a different place.
+  it('counts a bare city in the URL as saying where', () => {
+    const search = { city: 'Malmö' }
+    expect(effectiveLocationSearch(search, STOCKHOLM)).toBe(search)
+  })
+
+  // Anywhere is a choice, and "never chose" is nothing to apply — in both
+  // cases the control is right to read Anywhere.
+  it('applies neither an explicit Anywhere nor an absent selection', () => {
+    expect(
+      effectiveLocationSearch({ q: 'drone' }, { kind: 'anywhere' }),
+    ).toEqual({ q: 'drone' })
+    expect(effectiveLocationSearch({ q: 'drone' }, null)).toEqual({
+      q: 'drone',
+    })
+  })
+
+  // The radius rides along, so the picker beside the label offers the size
+  // the stored location was last searched at rather than the default.
+  it('carries the stored radius with the location it sizes', () => {
+    expect(
+      effectiveLocationSearch({}, { ...STOCKHOLM, radiusKm: 100 }).radius,
+    ).toBe(100)
   })
 })

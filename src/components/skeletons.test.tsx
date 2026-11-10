@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { EventFilters } from './event-filters'
 import {
   ActivityItemsSkeleton,
   ActivitySkeleton,
@@ -130,6 +131,28 @@ describe('page skeletons', () => {
     expect(
       (html.match(/data-slot="event-card-skeleton"/g) ?? []).length,
     ).toBeGreaterThanOrEqual(8)
+  })
+
+  // VEN-1081: the skeleton's filter row has to reserve what the bar fills and
+  // no more. It held two `sm:w-44` pills for the tag and artist pickers after
+  // those were removed, and on a phone the row is a column — so each phantom
+  // pill was a 36px band the feed dropped through once the real bar arrived,
+  // the same jump the silhouette exists to prevent, only upwards.
+  it('the feed skeleton reserves the filter row the real bar fills', () => {
+    const skeleton = renderToStaticMarkup(<FeedSkeleton />)
+    const bar = renderToStaticMarkup(
+      <EventFilters search={{}} onApply={() => {}} />,
+    )
+    // The pickers' trigger width is gone from both, and neither reserves it.
+    expect(bar).not.toContain('sm:w-44')
+    expect(skeleton).not.toContain('sm:w-44')
+    // The search box's own min-width, shared by the stand-in and the real one.
+    expect(bar).toContain('sm:min-w-48')
+    expect(skeleton).toContain('sm:min-w-48')
+    // And the Search button's pill went the same way when the button did:
+    // the bar is the box alone, so the row has one thing in it to reserve.
+    expect(bar).not.toContain('type="submit"')
+    expect(skeleton).not.toContain('sm:w-20')
   })
 
   it('the event page skeleton keeps the two-column body grid', () => {

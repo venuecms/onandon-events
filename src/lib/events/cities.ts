@@ -42,8 +42,8 @@ export const DEFAULT_CITIES: readonly DefaultCity[] = [
 export const CITY_PICKER_LIMIT = 20
 
 // `count` is 0 throughout: these were never scanned off events, and no
-// surface shows the number — the same convention matchingFacetOptions and
-// withSelectedOptions already follow for an option that wasn't counted.
+// surface shows the number — the standing convention for an option that
+// wasn't counted.
 function cityOption(city: DefaultCity): FacetOption {
   return { value: city.value, count: 0, lat: city.lat, lng: city.lng }
 }

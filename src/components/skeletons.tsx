@@ -174,15 +174,18 @@ function Section({
   )
 }
 
-// The filter control bar's silhouette. Its real height is what the grid
-// below it sits on, so leaving it out would move the whole feed.
+// The filter control bar's silhouette. Its real height is what the grid below
+// it sits on, so leaving it out would move the whole feed — and so would
+// reserving more of it than the bar actually fills. Two `sm:w-44` pills for
+// the tag and artist pickers came out with them in VEN-1081, and the `w-20`
+// one for the Search button went when the button did: on a phone the row is a
+// column, so each phantom pill was a 36px band the feed dropped through once
+// the real bar landed. What is left is what EventFilters renders
+// unconditionally, which is the search box alone.
 function FilterBar() {
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
       <Bar className="h-9 w-full sm:w-auto sm:min-w-48 sm:flex-1" />
-      <Bar className="h-9 w-full sm:w-44" />
-      <Bar className="h-9 w-full sm:w-44" />
-      <Bar className="h-9 w-full sm:w-20" />
     </div>
   )
 }

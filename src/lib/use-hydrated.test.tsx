@@ -1,8 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { useHydrated } from './use-hydrated'
-import { EventFilters } from '#/components/event-filters'
-import { facetsState } from '#/lib/events/filter'
 
 // The guard for a whole class of bug rather than for this hook's three lines
 // (VEN-996): a streamed page renders its chrome before its payload, so a
@@ -16,24 +14,12 @@ describe('useHydrated', () => {
     return <span>{String(useHydrated())}</span>
   }
 
+  // The filter bar used to be the illustration here, since its facet pickers
+  // were shaped by a streaming payload. VEN-1081 removed them, so the bar is
+  // the same in both renders and has nothing left to prove. The live
+  // consumers are the map (useMapPlatform, and the needs-location note) and
+  // For You's own payload-shaped chrome.
   it('is false in a server render', () => {
     expect(renderToStaticMarkup(<Probe />)).toBe('<span>false</span>')
-  })
-
-  // The consequence, stated where someone changing the filter bar will see
-  // it: an SSR pass that emits the pickers is a mismatch waiting to happen,
-  // because the server does not have a total to decide them by.
-  it('keeps the facet pickers out of the server render', () => {
-    const html = renderToStaticMarkup(
-      <EventFilters
-        search={{}}
-        facets={facetsState(undefined)}
-        onApply={() => {}}
-        onClear={() => {}}
-      />,
-    )
-    expect(html).not.toContain('Tag')
-    // The form is the half that does work before hydration, and it stays.
-    expect(html).toContain('name="q"')
   })
 })

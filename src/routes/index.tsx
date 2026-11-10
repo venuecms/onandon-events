@@ -30,7 +30,6 @@ import { useHydrated } from '#/lib/use-hydrated'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import {
   carriesFilterParams,
-  facetsState,
   hasActiveFilters,
   hasFilterParams,
   toEventFilters,
@@ -193,10 +192,10 @@ function ForYou() {
 // when the feed arrives.
 //
 // The filter bar is outside it, as on /map and /events: a suspended boundary
-// hides its subtree and drops the caret out of the search box. It reads the
-// same entry the columns suspend on, through a non-suspense observer, so this
-// costs no extra fetch; gated on hydration because the server rendered it with
-// nothing to go on (see /events).
+// hides its subtree and drops the caret out of the search box. It used to read
+// the same entry the columns suspend on, through a non-suspense observer
+// gated on hydration, to stock its facet pickers; with those gone (VEN-1081)
+// it reads nothing at all and renders the same on both sides of hydration.
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
@@ -208,32 +207,18 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
     },
     [navigate],
   )
-  const navigateClear = useCallback(
-    () => void navigate({ search: {} }),
-    [navigate],
-  )
-  const { apply, clear } = useTrackedFilters(
-    search,
-    navigateApply,
-    navigateClear,
-  )
+  const { apply } = useTrackedFilters(search, navigateApply)
   const [typing, setTyping] = useState(false)
-  const { data } = useQuery(forYouQuery(viewerDid))
-  const barData = useHydrated() ? data : undefined
+  // The bar reads nothing from the feed since VEN-1081: it used to take this
+  // feed's tags and artists as its pickers' options, behind a hydration gate
+  // so server and first client render agreed. The tags are still offered —
+  // by the rail's tag cloud below, off the same payload — but as a cloud
+  // rather than a dropdown, and the search box covers both without options.
   return (
     <div className="flex flex-col gap-8">
       <EventFilters
         search={search}
-        // The whole feed's size rather than the filtered one's: a filter that
-        // matches nothing must not take the pickers away.
-        facets={facetsState(barData?.feed.items.length)}
-        // The whole feed's, where the other pages look values up index-wide.
-        // Off the same hydration gate, so server and first client render agree.
-        feedOptions={
-          barData && { tag: barData.topics, artist: barData.artists }
-        }
         onApply={apply}
-        onClear={clear}
         onTypingChange={setTyping}
       />
       <InterestChips tag={search.tag} onApply={apply} />

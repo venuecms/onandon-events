@@ -81,11 +81,15 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 
 // The one filter layer, shared by the event list and the map so the two can
 // never drift in what they offer or how they normalize it. The component owns
-// only the search box's transient state; the filters themselves live in the
-// URL, and the route hands down `onApply`/`onClear` bound to its own navigate.
-// Where to search — the location and the radius that sizes it — is the
-// header's CityFilter; this bar only names what that picked in its summary
-// line and offers the way out of it.
+// only the search box's transient state; the filters are the route's, and it
+// hands down `onApply` bound to its own navigate.
+//
+// `search` is the *located* filter set — the URL's params plus the stored
+// location (VEN-1085) — which is why the one filter this bar clears is
+// cleared by writing a store rather than by patching a param. Where to
+// search, and the radius that sizes it, is picked in the header's CityFilter;
+// this bar only names what that picked in its summary line and offers the way
+// out of it.
 //
 // The one control is the text box. It had tag and artist pickers too until
 // VEN-1081, which was a duplicate way to ask: `q` runs against a haystack that
@@ -188,7 +192,7 @@ export function EventFilters({
       value: tag,
       // Through toggleTag so removing the last one leaves the param absent
       // rather than an empty list, which is what keeps the URL clean and
-      // hasFilterParams honest about whether anything is still narrowing.
+      // hasActiveFilters honest about whether anything is still narrowing.
       patch: { tag: toggleTag(search.tag, tag) } satisfies Partial<Filters>,
     })),
     ...singleChip('artist', search.artist),

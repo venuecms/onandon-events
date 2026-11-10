@@ -166,11 +166,13 @@ describe('the location never reaches a URL (VEN-1085)', () => {
       q: 'drone',
     })
     expect(Object.keys(urlFilterPatch(geoClearPatch()))).toEqual([])
-    // And every route's apply goes through it.
+    // And every route's apply goes through it — on the way in, and on the
+    // search it merges into, which is the raw params merged with the
+    // validated ones rather than the validated ones alone.
     for (const name of ['index.tsx', 'events.index.tsx', 'map.tsx']) {
-      expect(withoutComments(read('routes', name))).toContain(
-        'urlFilterPatch(patch)',
-      )
+      const source = withoutComments(read('routes', name))
+      expect(source, name).toContain('urlFilterPatch(patch)')
+      expect(source, name).toContain('...urlFilterPatch(prev)')
     }
   })
 })

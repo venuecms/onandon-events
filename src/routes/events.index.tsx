@@ -152,14 +152,23 @@ function AllEvents() {
 
   // Only the URL's half of a patch reaches the URL (VEN-1085): a patch of the
   // location alone — the summary line's Clear location — has already changed
-  // the filters by writing the store, and navigating for it would be a
-  // round trip to the same address.
+  // the filters by writing the store, and navigating for it would be a round
+  // trip to the same address.
+  //
+  // `prev` goes through the same sieve, because it is not the validated
+  // search: the router hands over the raw params merged with the validated
+  // ones, so a geo param that reached this URL some other way would be
+  // re-emitted by the next thing the viewer typed. Everything else survives,
+  // `?utm_source=` included.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
       const urlHalf = urlFilterPatch(patch)
       if (Object.keys(urlHalf).length === 0) return
       void navigate({
-        search: (prev: Filters): Filters => ({ ...prev, ...urlHalf }),
+        search: (prev: Filters): Filters => ({
+          ...urlFilterPatch(prev),
+          ...urlHalf,
+        }),
       })
     },
     [navigate],

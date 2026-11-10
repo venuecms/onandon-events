@@ -34,9 +34,9 @@
 
 import { explicitRadiusKm, geoFilterPatch } from '#/lib/events/filter'
 import { parseRegion } from '#/lib/onboarding/first-run'
-// Aliased as location-restore.ts aliases it: the analytics wiring guard
-// recognizes the component of the same name by its opening-tag spelling,
-// which a generic type position would otherwise reproduce.
+// Aliased as the routes alias it: the analytics wiring guard recognizes the
+// component of the same name by its opening-tag spelling, which a generic
+// type position would otherwise reproduce.
 import type { EventFilters as Filters } from '#/lib/events/types'
 
 // The underscore spelling is deliberate: cookie names take no colon, and the
@@ -137,7 +137,7 @@ function documentJar(): CookieJar | null {
 // hand-edited cookie, a stale schema), so anything that doesn't parse —
 // including coordinates parseRegion rejects — reads as "no selection" rather
 // than throwing or half-applying. Coordinates ride through parseRegion so
-// every stored copy is byte-identical to the URL form the filter bar writes.
+// every stored copy is byte-identical to the form a feed read takes.
 export function parseLocationSelection(
   value: unknown,
 ): LocationSelection | null {

@@ -221,11 +221,20 @@ function hasPicks(picks: SavedPicks | null | undefined): boolean {
 // needsWelcome answers one half of that and used to be the whole of it, which
 // left a third case with nowhere to go (VEN-1087): a signed-out viewer who has
 // been through onboarding. For You is a feed composed out of an account's
-// follows and saves, so without one there is no feed to compose — the page is
-// the sign-in hero, and the first-run nudge above it is an offer they have
-// already answered. The listing is what they came for: every event there is,
-// around the location they picked, which the location store carries for them
-// (VEN-1085 took it out of the URL, so there is nothing to pass here).
+// follows and saves, so without one there is nothing to compose it from — what
+// that page is for them is the sign-in hero, with the first-run nudge above it
+// offering something they have already answered. The listing is the page that
+// can be about them: every event there is, around the location they picked,
+// which the location store carries (VEN-1085 took it out of the URL, so there
+// is nothing to pass here) and which the listing's own controls can change.
+//
+// Be straight about what the hop costs, because the hero is not a blank page.
+// SignedOutLanding puts three public columns under it — the index's first
+// page, the activity feed, and the discovery rail — and the listing replaces
+// all three with one of them, filterable. That is the trade this rule makes:
+// a page that cannot be personalised, carrying some of everything, for the one
+// page that answers "what is on near me" properly. The rail is the real loss,
+// and /welcome is still where its starter packs live.
 //
 // Signed in there is no second case: For You is theirs, set up or not.
 //
@@ -243,7 +252,12 @@ function hasPicks(picks: SavedPicks | null | undefined): boolean {
 // signed-out landing page on that device: its pitch is gone, though the Sign
 // in it offers rides every page in the header. The gain is that the viewers
 // who said "not now" to setting up are the ones most likely to want a list of
-// events, which is what the hero was standing between them and.
+// events, which is what the hero was standing in front of.
+//
+// Dismissing does not take effect until their next arrival, though — the gate
+// is an effect over the payload behind it, not a subscription to localStorage,
+// so the write does not re-run it. Deliberate: a viewer who has just closed a
+// card is the worst moment to move the page out from under them.
 //
 // Not the viewer's picks instead of the flag, which is the obvious-looking
 // alternative: finishing the setup screen with a blank form is allowed, so

@@ -114,9 +114,9 @@ describe('useLandingRedirect', () => {
   })
 
   // VEN-1087. The old behaviour was to leave this device alone too, which
-  // left a signed-out viewer who had finished onboarding on the one page that
-  // has nothing for them: no feed without an account, and no offer of setup
-  // they have not already answered.
+  // left a signed-out viewer who had finished onboarding on a page that
+  // cannot be about them — a feed needs an account to compose one from, and
+  // the setup offer above it is one they have already answered.
   it('sends a signed-out device that has been through onboarding to the listing', () => {
     markOnboarded()
     render(<Gate signedIn={false} />)

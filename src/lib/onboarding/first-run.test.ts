@@ -306,10 +306,12 @@ describe('landingRedirect', () => {
   }
 
   it('sends a signed-out viewer who has onboarded to the listing', () => {
-    // The page they would otherwise land on is the hero: no feed, because a
-    // feed needs an account, and no offer of setup either, because they have
-    // already answered it. The listing is every event there is, filtered by
-    // the location they picked (which the store holds, not the URL).
+    // The page they would otherwise land on is the hero and its three public
+    // columns: no feed of their own, because a feed needs an account to
+    // compose one from, and no offer of setup either, because they have
+    // already answered it. The listing is every event there is, around the
+    // location they picked (which the store holds, not the URL) and with the
+    // controls to change it.
     expect(landingRedirect({ ...blank, onboarded: true })).toBe('/events')
     expect(landingRedirect({ ...blank, onboarded: true, region: BERLIN })).toBe(
       '/events',

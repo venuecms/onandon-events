@@ -13,30 +13,42 @@
 // arrival for the ones who get bounced (and would undo VEN-978/996 on the
 // way).
 //
-// The price is paid in reads as well as in paint: the columns under the hero
-// start their own after mount, in the commit this effect runs in, and a
-// bounced visit abandons them. The public feed column's is the worst of it —
+// The price is paid in reads as well as in paint: signed out the loader
+// fetches nothing (VEN-978), so all three columns under the hero start their
+// own reads after mount, in the commit this effect runs in, and a bounced
+// visit abandons every one of them. The public feed column's is the worst —
 // it reads the listing's first page unlocated, and the /events it hops to
 // reads that page under the stored location, so for the viewer who has one
 // (which /welcome writes on its way out) both are paid in full rather than
 // the second answering from the first.
 //
+// Holding just those columns back until this answers — as opposed to holding
+// the document, which is the rejected fix above — would save all three. It is
+// not free either: SSR already paints each column's own pending state, so the
+// parent would have to reproduce all three to keep the hydration pass
+// identical, DiscoveryRail's included, and they would drift. A read abandoned
+// after mount is the cheaper mistake, and it is only paid by the visitors
+// being bounced.
+//
 // `replace`, so Back goes where the viewer came from rather than onto the page
 // that bounced them; and the router's own history entry for `/` is not worth
 // keeping when nothing was ever shown on it. The cost is the one nav/items.ts
-// names for the /search alias: arriving here *from* the destination — the For
-// You tab, which is in both nav rows for every viewer — replaces the entry it
-// pushed, so Back lands on the same URL and appears to do nothing. The tab is
-// a nav-model decision rather than this gate's (VEN-1087 follow-up).
+// names for the /search alias, and it is worse here than there: `/` is in both
+// nav rows *and* is the wordmark, for every viewer, so a bounced one has three
+// controls that push an entry this replaces — each tap stacking another Back
+// press that leaves the URL where it was. Which of those controls should point
+// at `/` for a viewer who cannot stay there is a nav-model decision rather
+// than this gate's, and is tracked as a VEN-1087 follow-up.
 //
 // No `search`: the destination takes the viewer's picks from the stores that
 // hold them, and there is nothing on the URL worth carrying. Deliberately
 // unlike `/`'s own beforeLoad, which forwards the whole search object — that
 // one is answering a *legacy inbound link*, whose query string is the only
-// thing it has to go on, where this is an internal hop off a URL the landing
-// pageview has already been recorded for. Carrying `prev` across would also
-// re-emit anything that reached `/` some other way, and coordinates in the
-// address bar are what VEN-1085 was.
+// thing it has to go on, where this is an internal hop whose `/` pageview has
+// already been captured with whatever it arrived with (posthog captures
+// history changes, so the hop itself is two pageviews either way). Carrying
+// `prev` across would also re-emit anything that reached `/` some other way,
+// and coordinates in the address bar are what VEN-1085 was.
 
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'

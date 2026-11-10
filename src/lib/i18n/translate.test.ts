@@ -98,3 +98,29 @@ describe('translatorFor', () => {
     expect(defaultTranslator('nav.map')).toBe('Map')
   })
 })
+
+// VEN-1096 review follow-up: `translate` is typed so a bad key cannot reach
+// it, but keys also travel through *data* — a cached payload's `titleKey`, a
+// nav row's `labelKey` — and that data can be older than the build reading it.
+// Both shapes have to come back as a string a React child can be.
+describe('translate: a key that is not in the catalogs', () => {
+  // The generic signature is what these deliberately step around.
+  const loose = translate as (l: string, k: unknown) => string
+
+  it('renders the key for one this build has renamed away', () => {
+    expect(loose('sv', 'pack.gone.title')).toBe('pack.gone.title')
+  })
+
+  it('renders something rather than nothing for a missing key', () => {
+    // `t(pack.titleKey)` on a payload that carries no titleKey at all.
+    expect(loose('sv', undefined)).toBe('undefined')
+    expect(typeof loose('sv', undefined)).toBe('string')
+  })
+
+  it('never reaches Object.prototype for a key-shaped member name', () => {
+    for (const key of ['__proto__', 'toString', 'constructor', 'valueOf']) {
+      expect(typeof loose('sv', key), key).toBe('string')
+      expect(loose('sv', key), key).toBe(key)
+    }
+  })
+})

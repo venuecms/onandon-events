@@ -9,8 +9,8 @@ import {
   DISCOVERY_RAIL_MEDIA,
   EVENT_DETAIL_COLUMNS,
   EVENT_GRID,
+  FEED_EMPTY_PANEL,
   LANDING_COLUMNS,
-  LANDING_EMPTY_PANEL,
   LANDING_FEED_GRID,
   TITLELESS_COLUMN_OFFSET,
   VENUE_COLUMNS,
@@ -595,6 +595,35 @@ describe('the landing columns’ top edge', () => {
     expect([...found].sort()).toEqual([...FEED_TRACK].sort())
   })
 
+  it('is worn by the venue page’s empty feed too', () => {
+    // The same track on the other page that has one: VENUE_COLUMNS puts the feed
+    // in the first cell and the News rail in the second, and the rail carries a
+    // COLUMN_TITLE — so "no events from this venue" rode the same 40px high as
+    // the landing page's box. Separate from the walk above because the offset is
+    // a property of the track rather than of the landing route, and a guard that
+    // only ever reads index.tsx is how this one survived VEN-1099.
+    const source = parse(resolve(SRC, 'routes', 'venues.$did.tsx'))
+    const panels: string[] = []
+    eachNode(source, (node) => {
+      if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node))
+        return
+      const className = classNameOf(node)
+      if (!className) return
+      const classes = resolvedClasses(source, className, LENT).join(' ')
+      if (!classes.includes('border-dashed')) return
+      if (enclosingFunction(node) !== 'VenuePage') return
+      panels.push(classes)
+    })
+    expect(panels).toHaveLength(1)
+    expect(panels[0]).toContain(TITLELESS_COLUMN_OFFSET)
+    // And that the rail beside it really is the titled column this lines up
+    // with, rather than a second titleless one the offset would push off.
+    expect(VENUE_COLUMNS).toContain('lg:grid')
+    expect(
+      readFileSync(resolve(SRC, 'components', 'venue-news.tsx'), 'utf8'),
+    ).toContain('COLUMN_TITLE')
+  })
+
   it('names the components that actually sit in that track', () => {
     // The allowlist above is only as good as this: both of these are what the
     // page assigns to the grid's first cell, and a third one arriving there
@@ -620,6 +649,7 @@ const TITLED_COLUMN_BARS = new Set([
   'ActivityColumnBars',
   'FollowSuggestionBars',
   'TopicCloudBars',
+  'NewsColumnBars',
 ])
 
 /**
@@ -643,7 +673,7 @@ function wearsColumnTitle(className: ts.Node): boolean {
 const LENT = new Map([
   ['COLUMN_TITLE_GAP', COLUMN_TITLE_GAP],
   ['TITLELESS_COLUMN_OFFSET', TITLELESS_COLUMN_OFFSET],
-  ['LANDING_EMPTY_PANEL', LANDING_EMPTY_PANEL],
+  ['FEED_EMPTY_PANEL', FEED_EMPTY_PANEL],
 ])
 
 /** The name of the function a node is written inside. */

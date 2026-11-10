@@ -89,17 +89,18 @@ export const COLUMN_TITLE_GAP = 'gap-4'
 // 40px is that title row exactly: COLUMN_TITLE's 24px line box (`--text-lg` at
 // `--text-lg--line-height: 1`) plus COLUMN_TITLE_GAP's 16px. The arithmetic is in
 // src/lib/layout.test.ts, so moving either half moves this with it rather than
-// leaving a number nobody can source. `lg:`, the width LANDING_COLUMNS becomes a
-// grid at: below it the columns stack and there is nothing to line up with, so the
-// offset would be dead space over the panel.
+// leaving a number nobody can source. `lg:`, the width VENUE_COLUMNS and
+// LANDING_COLUMNS both become grids at: below it the columns stack and there is
+// nothing to line up with, so the offset would be dead space over the panel.
 export const TITLELESS_COLUMN_OFFSET = 'lg:mt-10'
 
-// The dashed box a column paints instead of its content, in the landing grid's feed
-// track: the look the page's other empty states wear, under the offset above. Here
-// rather than written out at each of the branches YourFeed has, because what the
-// offset is for is only legible once — and a fifth empty case copied from the
-// fourth is exactly how one of them would come to sit 40px off the others again.
-export const LANDING_EMPTY_PANEL = `${TITLELESS_COLUMN_OFFSET} rounded-lg border border-dashed p-12 text-center text-muted-foreground`
+// The dashed box a feed track paints instead of its events, under the offset above:
+// the landing page's five empty states and the venue page's "no events from this
+// venue", which sits in the same first track beside the News rail's title and rode
+// the same 40px high. Here rather than written out at each branch, because what the
+// offset is for is only legible once — and a sixth empty case copied from the fifth
+// is exactly how one of them would come to sit 40px off the others again.
+export const FEED_EMPTY_PANEL = `${TITLELESS_COLUMN_OFFSET} rounded-lg border border-dashed p-12 text-center text-muted-foreground`
 
 // The two side columns' own visibility, which is a third place each breakpoint is
 // written: LANDING_COLUMNS grows the track, a media query below gates the fetch,

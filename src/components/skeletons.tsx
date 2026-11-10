@@ -544,12 +544,22 @@ export function VenueSkeleton() {
       </div>
       <div className={VENUE_COLUMNS}>
         <Section count={6} gridClassName={VENUE_FEED_GRID} />
-        <div className="flex flex-col gap-4">
-          <Bar className="h-7 w-24" />
-          <Bar className="h-4 w-32" />
-        </div>
+        <NewsColumnBars />
       </div>
     </Placeholder>
+  )
+}
+
+// The News rail's heading over its first line. Its own component for the same
+// reason the other column bars are: `h-6` is COLUMN_TITLE's 24px, and the `h-7` it
+// stood at reserved 4px more than the real heading fills — enough to sit off the
+// feed's Section beside it and to drop when the real one lands.
+function NewsColumnBars() {
+  return (
+    <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
+      <Bar className="h-6 w-24" />
+      <Bar className="h-4 w-32" />
+    </div>
   )
 }
 

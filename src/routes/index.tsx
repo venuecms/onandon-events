@@ -31,7 +31,7 @@ import { whenSections } from '#/lib/display'
 import { useTranslate } from '#/lib/i18n/context'
 import {
   LANDING_COLUMNS,
-  LANDING_EMPTY_PANEL,
+  FEED_EMPTY_PANEL,
   LANDING_FEED_GRID,
 } from '#/lib/layout'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -475,7 +475,7 @@ function PublicFeedColumn({ timeZone }: { timeZone: string }) {
   if (isPending) return <FeedColumnSkeleton />
   if (sections.length === 0) {
     return (
-      <div className={LANDING_EMPTY_PANEL}>
+      <div className={FEED_EMPTY_PANEL}>
         <p>{data ? t('home.noUpcoming') : t('event.loadError')}</p>
       </div>
     )
@@ -570,7 +570,7 @@ function YourFeed({
   return (
     <div className="flex flex-col gap-8">
       {degraded ? (
-        <div className={LANDING_EMPTY_PANEL}>
+        <div className={FEED_EMPTY_PANEL}>
           <p>{t('home.feedError')}</p>
           <p className="mt-1 text-sm">{t('common.refreshToTryAgain')}</p>
         </div>
@@ -578,12 +578,12 @@ function YourFeed({
         // Ahead of the filtered case on purpose (VEN-1098): `filtered` is true
         // for every located viewer, so one who follows nobody would read "no
         // events match these filters" — a cause they cannot act on.
-        <div className={LANDING_EMPTY_PANEL}>
+        <div className={FEED_EMPTY_PANEL}>
           <p>{t('home.nothingHereYet')}</p>
           <FollowNothingNote className="mt-1" />
         </div>
       ) : items.length === 0 && filtered ? (
-        <div className={LANDING_EMPTY_PANEL}>
+        <div className={FEED_EMPTY_PANEL}>
           {/* On hasActiveFilters, unlike the copy above the grid: this feed
               really is narrowed by the stored location, and all events is the
               useful way out of it. */}
@@ -608,7 +608,7 @@ function YourFeed({
           </p>
         </div>
       ) : items.length === 0 ? (
-        <div className={LANDING_EMPTY_PANEL}>
+        <div className={FEED_EMPTY_PANEL}>
           <p>{t('home.nothingHereYet')}</p>
           <p className="mt-1 text-sm">
             {t('home.buildFeedBefore')}{' '}

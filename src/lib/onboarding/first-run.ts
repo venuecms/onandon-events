@@ -216,6 +216,32 @@ function hasPicks(picks: SavedPicks | null | undefined): boolean {
   return picks.region !== null || picks.interests.length > 0
 }
 
+// Where the landing page belongs for this viewer, or null to stay on it.
+//
+// needsWelcome answers one half of that and used to be the whole of it, which
+// left a third case with nowhere to go (VEN-1087): a signed-out viewer who has
+// been through onboarding. For You is a feed composed out of an account's
+// follows and saves, so without one there is no feed to compose — the page is
+// the sign-in hero, and the first-run nudge above it is an offer they have
+// already answered. The listing is what they came for: every event there is,
+// around the location they picked, which the location store carries for them
+// (VEN-1085 took it out of the URL, so there is nothing to pass here).
+//
+// Signed in there is no second case: For You is theirs, set up or not.
+//
+// The two rules are ordered, not combined. Onboarded short-circuits
+// needsWelcome, so this reads as "setup if it is still owed, the listing if it
+// is settled and there is no feed behind it" — and a viewer who has picks but
+// never finished or dismissed the setup screen stays on the hero, where the
+// nudge is still the only route into it.
+export type LandingRedirect = '/welcome' | '/events'
+
+export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
+  if (needsWelcome(gate)) return '/welcome'
+  if (!gate.signedIn && gate.onboarded) return '/events'
+  return null
+}
+
 // Sign-out hygiene: the picks were just persisted to (or made on behalf of)
 // the account that is leaving, and a shared browser's next viewer must not
 // inherit them — or worse, upload them to their own account from /welcome.

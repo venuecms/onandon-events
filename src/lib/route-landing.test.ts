@@ -266,14 +266,20 @@ describe('the landing page', () => {
   // to ask, because each learns the answer from somewhere else: signed out it
   // is localStorage alone, signed in it is the payload's follow list and the
   // account's picks beside it.
-  describe('the first-run gate', () => {
+  //
+  // VEN-1087 gave it a second destination, for the viewer the first rule had
+  // nowhere to send: signed out and already through onboarding, so neither the
+  // setup screen nor a feed is theirs. Which answer each of the two halves can
+  // reach is the thing worth holding here — the destinations themselves are
+  // landingRedirect's, and first-run.test.ts owns them.
+  describe('the landing gate', () => {
     it('is asked on both halves of the page', () => {
       const source = read('routes', 'index.tsx')
       expect(component(source, 'SignedOutLanding')).toContain(
-        'useWelcomeRedirect({ signedIn: false })',
+        'useLandingRedirect({ signedIn: false })',
       )
       const columns = component(source, 'SignedInColumns')
-      expect(columns).toContain('useWelcomeRedirect({')
+      expect(columns).toContain('useLandingRedirect({')
       // Off the unfiltered payload — the viewer's own setup is a property of
       // their feed, not of the search they ran over it.
       expect(columns).toContain('followedDids: data.feed.followedDids')
@@ -294,8 +300,13 @@ describe('the landing page', () => {
     })
 
     it('leaves the nudge in place for viewers the gate lets through', () => {
-      // The gate only fires for a viewer with nothing at all; one who picked a
-      // city on the listing but never went through onboarding keeps the card.
+      // Since VEN-1087 the signed-out viewers the gate lets through are one
+      // group: part-way through setup — a city picked on the listing, or the
+      // setup screen left through a venue link — with the onboarded flag still
+      // unset. The nudge is their way back in, and the only route there is, so
+      // a gate that bounced every signed-out visitor (which is the tempting
+      // reading of "For You does nothing for them") would make onboarding
+      // unreachable for exactly the people it is for.
       expect(read('components', 'onboarding.tsx')).toContain('isOnboarded()')
       expect(signedOutHero()).toContain('<WelcomeNudge />')
     })

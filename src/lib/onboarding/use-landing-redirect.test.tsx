@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
-// needsWelcome is covered as a pure function in first-run.test.ts; what this
-// suite is for is the wiring around it, which is where the gate can go wrong
-// in ways types cannot see: a decision taken before the device can be read,
-// one taken twice, or one taken for a payload that said not to.
+// landingRedirect is covered as a pure function in first-run.test.ts; what
+// this suite is for is the wiring around it, which is where the gate can go
+// wrong in ways types cannot see: a decision taken before the device can be
+// read, one taken twice, or one taken for a payload that said not to.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -28,7 +28,7 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
 }))
 
-const { useWelcomeRedirect } = await import('./use-welcome-redirect')
+const { useLandingRedirect } = await import('./use-landing-redirect')
 
 const BERLIN = { lat: 52.52, lng: 13.405 }
 
@@ -74,25 +74,27 @@ function render(element: ReactElement): void {
   act(() => root?.render(element))
 }
 
-type Props = Parameters<typeof useWelcomeRedirect>[0]
+type Props = Parameters<typeof useLandingRedirect>[0]
 
 function Gate(props: Props) {
-  useWelcomeRedirect(props)
+  useLandingRedirect(props)
   return null
 }
 
-function sentToWelcome(): boolean {
+// Replacing rather than pushing is part of every claim below, not a detail of
+// one: every URL that reaches this hook is one the landing page will not
+// display, so a history entry for it is a Back that bounces straight forward
+// again.
+function sentTo(path: string): boolean {
   return navigate.mock.calls.some(
-    ([arg]) => arg?.to === '/welcome' && arg?.replace === true,
+    ([arg]) => arg?.to === path && arg?.replace === true,
   )
 }
 
-describe('useWelcomeRedirect', () => {
+describe('useLandingRedirect', () => {
   it('sends a signed-out visitor with an empty device to the setup screen', () => {
     render(<Gate signedIn={false} />)
-    expect(sentToWelcome()).toBe(true)
-    // Replacing rather than pushing, so Back goes where the viewer came from
-    // instead of onto the page that bounced them.
+    expect(sentTo('/welcome')).toBe(true)
     expect(navigate).toHaveBeenCalledTimes(1)
   })
 
@@ -102,9 +104,20 @@ describe('useWelcomeRedirect', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it('leaves a device that has been through onboarding alone', () => {
+  // VEN-1087. The old behaviour was to leave this device alone too, which
+  // left a signed-out viewer who had finished onboarding on the one page that
+  // has nothing for them: no feed without an account, and no offer of setup
+  // they have not already answered.
+  it('sends a signed-out device that has been through onboarding to the listing', () => {
     markOnboarded()
     render(<Gate signedIn={false} />)
+    expect(sentTo('/events')).toBe(true)
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves an onboarded viewer who is signed in on their feed', () => {
+    markOnboarded()
+    render(<Gate signedIn={true} followedDids={['did:plc:venue']} />)
     expect(navigate).not.toHaveBeenCalled()
   })
 
@@ -145,7 +158,7 @@ describe('useWelcomeRedirect', () => {
         <Gate signedIn={true} followedDids={[]} prefs={null} enabled={true} />,
       ),
     )
-    expect(sentToWelcome()).toBe(true)
+    expect(sentTo('/welcome')).toBe(true)
   })
 
   it('counts the account’s picks and follows, not just the device’s', () => {

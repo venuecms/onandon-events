@@ -42,7 +42,7 @@ import { readStoredLocation } from '#/lib/events/stored-location'
 import { useLocatedFilters } from '#/lib/events/use-stored-location'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import { activityQuery } from '#/lib/activity/queries'
-import { useWelcomeRedirect } from '#/lib/onboarding/use-welcome-redirect'
+import { useLandingRedirect } from '#/lib/onboarding/use-landing-redirect'
 import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
@@ -312,7 +312,7 @@ function SignedInColumns({
   // under a signed-in key when session restore degrades (it refuses to *cache*
   // that, not to return it), and the page must then say what it actually knows.
   const signedOut = feed?.signedIn === false
-  // The first-run gate (VEN-1064). Off the unfiltered payload, which is what
+  // The landing gate (VEN-1064). Off the unfiltered payload, which is what
   // the viewer's own setup is a property of, and switched off wherever the
   // answer would be a guess: a degraded feed carries no follow list, and a
   // payload that came back signed-out is not this viewer's. Filters in force
@@ -321,7 +321,12 @@ function SignedInColumns({
   // location restored onto the URL was before it (VEN-1085): a viewer who has
   // already told the app where to search has answered the question /welcome's
   // region step would ask them.
-  useWelcomeRedirect({
+  //
+  // Only /welcome is reachable from here: the gate's other destination is for
+  // a viewer with no feed, and this half of the page is the feed. A payload
+  // that came back signed-out is the one case that could look like one, and
+  // `enabled` already covers it — see below.
+  useLandingRedirect({
     signedIn: true,
     followedDids: data.feed.followedDids,
     prefs: data.prefs,
@@ -436,11 +441,18 @@ function useShownFeed(
 // payloads after mount. This is the whole signed-out document.
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
-  // The first-run gate (VEN-1064). Signed out it is localStorage alone, so
+  // The landing gate (VEN-1064). Signed out it is localStorage alone, so
   // there is nothing to wait for and nothing to switch it off for: a filtered
   // `/` never reaches this component — the loader forwards it to /events,
   // which is the only feed that can answer one without a viewer.
-  useWelcomeRedirect({ signedIn: false })
+  //
+  // Both of its answers land here, and between them they are most of this
+  // page's audience (VEN-1087): a visitor with nothing set up goes to
+  // /welcome, one who has been through it goes to the listing. What is left on
+  // the hero is a viewer part-way through setup, with the nudge that is their
+  // way back into it — and a signed-in viewer whose session read degraded,
+  // whose hero comes from SignedInColumns above with the gate switched off.
+  useLandingRedirect({ signedIn: false })
   return (
     <div className="flex flex-col gap-8">
       <SignedOutHero />

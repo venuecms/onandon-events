@@ -1,15 +1,20 @@
-// The landing page's first-run gate (VEN-1064): a viewer with nothing set up
-// is sent to /welcome instead of a feed that cannot yet be about them. The
-// decision itself is needsWelcome's; this is the wiring, and the awkward part
-// of it is *when* the answer is knowable.
+// The landing page's gate: a viewer `/` cannot show a feed to is sent
+// somewhere it can. A viewer with nothing set up goes to /welcome (VEN-1064),
+// and a signed-out viewer who has already been through it goes to the listing
+// (VEN-1087) — the two answers are landingRedirect's, and this is the wiring.
+// The awkward part of it is *when* the answer is knowable.
 //
 // Not a loader redirect, which is where a gate like this belongs: half of what
 // it reads is localStorage, and the server has none. So it runs after mount,
 // and the document the viewer arrives on is the landing page — the hero or the
-// feed skeleton for a moment, then the setup screen. The alternative is
+// feed skeleton for a moment, then the page they were owed. The alternative is
 // holding the whole page on a storage read that only the client can do, which
 // would put a blank document in front of every visitor to buy a smoother
-// first run for the few who need it (and would undo VEN-978/996 on the way).
+// arrival for the ones who get bounced (and would undo VEN-978/996 on the
+// way). The columns under the hero start their own reads in the same commit
+// for the same reason, so a bounced visit pays for one of them; the public
+// feed column's entry is the listing's own first page, so on the /events hop
+// it is the read that lands rather than a wasted one.
 //
 // `replace`, so Back goes where the viewer came from rather than onto the page
 // that bounced them; and the router's own history entry for `/` is not worth
@@ -19,13 +24,13 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import {
   isOnboarded,
-  needsWelcome,
+  landingRedirect,
   readInterests,
   readRegion,
 } from './first-run'
 import type { SavedPicks } from './first-run'
 
-export function useWelcomeRedirect({
+export function useLandingRedirect({
   signedIn,
   followedDids,
   prefs,
@@ -33,7 +38,7 @@ export function useWelcomeRedirect({
 }: {
   signedIn: boolean
   // The account half, from the viewer's own payload. Signed out there is none
-  // to read, and needsWelcome ignores both.
+  // to read, and landingRedirect ignores both.
   followedDids?: readonly string[]
   prefs?: SavedPicks | null
   // False where the caller knows the gate cannot be answered honestly — a
@@ -51,7 +56,7 @@ export function useWelcomeRedirect({
   const sent = useRef(false)
   useEffect(() => {
     if (!enabled || sent.current) return
-    const needed = needsWelcome({
+    const to = landingRedirect({
       signedIn,
       onboarded: isOnboarded(),
       region: readRegion(),
@@ -59,8 +64,8 @@ export function useWelcomeRedirect({
       followedDids,
       accountPicks: prefs,
     })
-    if (!needed) return
+    if (to === null) return
     sent.current = true
-    void navigate({ to: '/welcome', replace: true })
+    void navigate({ to, replace: true })
   }, [enabled, signedIn, followedDids, prefs, navigate])
 }

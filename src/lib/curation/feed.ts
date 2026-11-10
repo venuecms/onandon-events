@@ -1,3 +1,4 @@
+import type { Translator } from '#/lib/i18n/translate'
 import {
   atUri,
   DAY_MS,
@@ -241,18 +242,17 @@ export function unfinished(
 //
 // Here rather than only in the activity column, because that column is `hidden
 // lg:block`: a viewer on a phone never sees its degraded panel.
-export function feedScopeNote(friendsDegraded: boolean): string | null {
-  return friendsDegraded
-    ? 'Events you saved and venues you follow. Friend activity couldn’t be loaded right now.'
-    : null
+export function feedScopeNote(
+  t: Translator,
+  friendsDegraded: boolean,
+): string | null {
+  return friendsDegraded ? t('home.friendsDegraded') : null
 }
 
 // How to fill an empty feed. Off the same flag as the note above, and for the reason
 // that flag exists: promising that friends' events "show up here too" under a line
 // that just said friend activity couldn't be loaded retracts itself, and below `lg`
 // those two sentences are the entire page.
-export function feedEmptyHint(friendsDegraded: boolean): string {
-  return friendsDegraded
-    ? ''
-    : ' — events your Bluesky friends are going to show up here too'
+export function feedEmptyHint(t: Translator, friendsDegraded: boolean): string {
+  return friendsDegraded ? '' : t('home.friendsHint')
 }

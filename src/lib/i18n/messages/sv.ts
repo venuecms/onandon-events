@@ -67,10 +67,6 @@ export const sv = {
   },
 
   'events.feedError': 'Flödet kunde inte läsas in just nu.',
-  'events.matchCount': {
-    one: '{count} evenemang matchar dessa filter.',
-    other: '{count} evenemang matchar dessa filter.',
-  },
 
   'event.breadcrumb': 'Evenemang',
   'event.lineup': 'Medverkande',
@@ -292,4 +288,130 @@ export const sv = {
   'skeleton.venue': 'arrangör',
   'skeleton.page': 'sida',
   'skeleton.onboarding': 'introduktion',
+
+  // ------------------------------------------------------------ curation
+  'curation.save': 'Spara',
+  'curation.saved': 'Sparad',
+
+  // --------------------------------------------------- map (additions)
+  'map.eventsAtLocation': 'Evenemang på den här platsen',
+  'map.thisLocationTitle': 'Den här platsen',
+  'map.thisLocation': 'den här platsen',
+  'map.pinAtLocation': {
+    one: '{count} evenemang på {where}',
+    other: '{count} evenemang på {where}',
+  },
+  'map.scope.followed': 'Evenemang från platser du följer.',
+  'common.aggregated': {
+    one: '{count} evenemang insamlat från det öppna sociala nätet.',
+    other: '{count} evenemang insamlade från det öppna sociala nätet.',
+  },
+  'common.matchesFilters': {
+    one: '{label} matchar dessa filter.',
+    other: '{label} matchar dessa filter.',
+  },
+  'map.coverage.noneMatch': 'Inga evenemang matchar dessa filter.',
+  'common.indexEmpty': 'Inga evenemang i indexet än — kom tillbaka snart.',
+  'map.coverage.noCoordsFiltered': {
+    one: 'Det enda matchande evenemanget publicerar inga kartkoordinater.',
+    other:
+      'Inget av de {count} matchande evenemangen publicerar kartkoordinater.',
+  },
+  'map.coverage.noCoords': {
+    one: 'Det enda evenemanget publicerar inga kartkoordinater.',
+    other: 'Inget av de {count} evenemangen publicerar kartkoordinater.',
+  },
+  'map.coverage.allFiltered': {
+    one: 'Det enda matchande evenemanget finns på kartan.',
+    other: 'Alla {count} matchande evenemang finns på kartan.',
+  },
+  'map.coverage.all': {
+    one: 'Det enda evenemanget finns på kartan.',
+    other: 'Alla {count} evenemang finns på kartan.',
+  },
+  'map.coverage.someFiltered': {
+    one: '{plotted} av {count} matchande evenemang har kartkoordinater.',
+    other: '{plotted} av {count} matchande evenemang har kartkoordinater.',
+  },
+  'map.coverage.some': {
+    one: '{plotted} av {count} evenemang har kartkoordinater.',
+    other: '{plotted} av {count} evenemang har kartkoordinater.',
+  },
+
+  // --------------------------------------------- activity (additions)
+  'activity.emptySignedIn':
+    'När personer du följer — eller någon på dina följda platsers evenemang — ska gå eller är intresserade visas det här.',
+  'activity.emptySignedOut':
+    'När personer ska gå på eller är intresserade av evenemang visas det här.',
+  'activity.statusLoading': 'Laddar aktivitet…',
+  'activity.statusFailed': 'Aktiviteten kunde inte laddas.',
+  'activity.statusLoaded': {
+    one: 'Aktivitet laddad, {count} post.',
+    other: 'Aktivitet laddad, {count} poster.',
+  },
+
+  // ---------------------------------------------- filters (additions)
+  'filters.radiusOption': 'Inom {radius} km',
+  'filters.citiesSearching': 'Söker…',
+  'filters.citiesNoMatches': 'Inga träffar.',
+
+  // ----------------------------------------------------- second pass keys
+  'calendar.or': 'eller',
+  'login.continue': 'Fortsätt',
+
+  'event.moreEventsFrom': 'Fler evenemang från {name}',
+  'event.allEventsFrom': 'Alla evenemang från {name}',
+
+  'events.lookingForMore': 'Letar efter fler evenemang…',
+  'events.noFilterMatches': 'Inga evenemang matchar dessa filter ännu.',
+
+  'home.noUpcoming': 'Inga kommande evenemang än.',
+  'home.searchingFeed': 'Söker i ditt flöde…',
+  'home.filtering': 'Filtrerar ditt flöde.',
+  'home.friendsDegraded':
+    'Evenemang du sparat och platser du följer. Vänners aktivitet kunde inte laddas just nu.',
+  'home.friendsHint':
+    ' — evenemang som dina Bluesky-vänner ska gå på visas också här',
+  'home.trySearchBefore': 'Prova samma sökning i',
+  'home.buildFeedBefore': 'Spara ett evenemang eller följ en plats från någon',
+  'home.buildFeedAfter': 'för att bygga ditt flöde',
+
+  'map.needsLocation':
+    'Dela din plats eller välj en stad för att se vad som finns i närheten.',
+  'map.orPickCity': 'Eller välj en stad i filtren ovan.',
+  'map.findingYou': 'Hittar dig…',
+  'map.useMyLocation': 'Använd min plats',
+
+  'news.viewPost': 'visa inlägg',
+  'news.emptyWhy': 'När {name} publicerar på Bluesky visas det här.',
+
+  'saved.scopeComplete': 'Alla evenemang du sparat, snarast först.',
+  'saved.scopePrefix': 'Dina senast sparade evenemang, snarast först.',
+  'saved.emptyWhy':
+    'Evenemang försvinner när de är länge sedan, och {brand} indexerar bara repon som hittats.',
+  'saved.emptyHowBefore': 'Öppna vilket',
+  'saved.emptyHowLink': 'evenemang',
+  'saved.emptyHowAfter': 'som helst och tryck Spara för att behålla det här.',
+
+  'signup.blacksky': 'Communitydriven hosting av kollektivet Blacksky.',
+  'signup.eurosky': 'Konton som driftas i Europa av Eurosky.',
+  'signup.bluesky': 'Bluesky-appens egen kontovärd.',
+
+  'venue.follow': 'Följ',
+  'venue.following': 'Följer',
+  'venue.followThisVenue': 'Följ den här platsen',
+  'venue.followingThisVenue': 'Följer den här platsen',
+  'venue.signInToFollow': 'Logga in för att följa den här platsen',
+  'venue.yoursManage': 'Det här är din plats — du hanterar den här sidan.',
+  'venue.yoursClaim':
+    'Det här är ditt konto. Gör anspråk på sidan för att presentera din plats.',
+  'venue.editPage': 'Redigera platssida',
+  'venue.claimThis': 'Gör anspråk på platsen',
+  'venue.claimVenue': 'Gör anspråk',
+  'venue.linkMustBeHttp': 'Länken måste vara en http(s)-adress.',
+  'venue.saveError': 'Kunde inte spara din platssida. Försök igen.',
+  'event.startTime': 'starttid:',
+  'event.endTime': 'sluttid:',
+  'rsvp.saveError': 'Kunde inte spara din anmälan. Försök igen.',
+  'rsvp.loadError': 'Kunde inte ladda din anmälan.',
 } satisfies LocaleCatalog

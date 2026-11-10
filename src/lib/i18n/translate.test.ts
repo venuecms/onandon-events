@@ -64,6 +64,10 @@ describe('translate', () => {
       followed: 1,
       total: 3,
       what: 'events',
+      // The newer placeholders: the map pin's venue, the inexact match label
+      // the events listing prints ("24+"), and the plotted-of-matched count.
+      where: 'Berghain',
+      plotted: 9,
     }
     for (const locale of SUPPORTED_LOCALES) {
       for (const key of Object.keys(CATALOGS[locale])) {

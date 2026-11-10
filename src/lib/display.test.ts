@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { translate } from '#/lib/i18n/translate'
 import {
-  AGENDA_UNDATED,
+  AGENDA_UNDATED_KEY,
   agendaDays,
   agendaUpcomingFirst,
   clipVerdict,
@@ -48,34 +49,35 @@ function event(overrides: Partial<VenueEvent>): VenueEvent {
 
 describe('formatDateLine', () => {
   it('returns null for missing or invalid input', () => {
-    expect(formatDateLine(undefined, 'UTC')).toBeNull()
-    expect(formatDateLine('not-a-date', 'UTC')).toBeNull()
+    expect(formatDateLine('en', undefined, 'UTC')).toBeNull()
+    expect(formatDateLine('en', 'not-a-date', 'UTC')).toBeNull()
   })
 
   it('formats as an uppercase editorial date line', () => {
-    expect(formatDateLine('2026-07-04T20:00:00.000Z', 'UTC')).toBe(
+    expect(formatDateLine('en', '2026-07-04T20:00:00.000Z', 'UTC')).toBe(
       'SATURDAY 4 JULY 2026',
     )
   })
 
   it('respects the time zone', () => {
     // 23:30Z on the 4th is already the 5th in Stockholm.
-    expect(formatDateLine('2026-07-04T23:30:00.000Z', 'Europe/Stockholm')).toBe(
-      'SUNDAY 5 JULY 2026',
-    )
+    expect(
+      formatDateLine('en', '2026-07-04T23:30:00.000Z', 'Europe/Stockholm'),
+    ).toBe('SUNDAY 5 JULY 2026')
   })
 })
 
 describe('formatTimeRange', () => {
   it('returns null without a start', () => {
-    expect(formatTimeRange(undefined, '2026-07-04T23:00:00.000Z', 'UTC')).toBe(
-      null,
-    )
+    expect(
+      formatTimeRange('en', undefined, '2026-07-04T23:00:00.000Z', 'UTC'),
+    ).toBe(null)
   })
 
   it('formats a same-day range with an en dash', () => {
     expect(
       formatTimeRange(
+        'en',
         '2026-07-04T20:00:00.000Z',
         '2026-07-04T23:00:00.000Z',
         'UTC',
@@ -84,20 +86,21 @@ describe('formatTimeRange', () => {
   })
 
   it('formats a lone start time', () => {
-    expect(formatTimeRange('2026-07-04T20:00:00.000Z', undefined, 'UTC')).toBe(
-      '20:00',
-    )
+    expect(
+      formatTimeRange('en', '2026-07-04T20:00:00.000Z', undefined, 'UTC'),
+    ).toBe('20:00')
   })
 
   it('ignores an invalid end', () => {
     expect(
-      formatTimeRange('2026-07-04T20:00:00.000Z', 'not-a-date', 'UTC'),
+      formatTimeRange('en', '2026-07-04T20:00:00.000Z', 'not-a-date', 'UTC'),
     ).toBe('20:00')
   })
 
   it('spells out the end date of a multi-day event', () => {
     expect(
       formatTimeRange(
+        'en',
         '2026-07-03T20:00:00.000Z',
         '2026-07-05T02:00:00.000Z',
         'UTC',
@@ -368,10 +371,13 @@ describe('whenSections', () => {
       now,
       'UTC',
     )
-    expect(sections.map((s) => s.title)).toEqual([
-      'Today',
-      'Upcoming',
-      'Earlier',
+    // Keys, not words, since VEN-1096: the section headings are translated by
+    // the component that renders them, which is what keeps whenSections usable
+    // from the cached server reads.
+    expect(sections.map((s) => s.titleKey)).toEqual([
+      'when.today',
+      'when.upcoming',
+      'when.earlier',
     ])
     expect(sections[0].items.map((e) => e.rkey)).toEqual(['today'])
     expect(sections[1].items.map((e) => e.rkey)).toEqual(['undated'])
@@ -404,6 +410,7 @@ describe('whenSections', () => {
 describe('agendaDays', () => {
   it('groups by calendar day in the viewer zone, keeping the caller order', () => {
     const days = agendaDays(
+      'en',
       [
         event({ rkey: 'a', startsAt: '2026-09-10T19:00:00Z' }),
         event({ rkey: 'b', startsAt: '2026-09-10T21:00:00Z' }),
@@ -418,6 +425,7 @@ describe('agendaDays', () => {
 
   it('labels the gutter as short weekday and day.month', () => {
     const [day] = agendaDays(
+      'en',
       [event({ startsAt: '2026-09-10T19:00:00Z' })],
       'UTC',
     )
@@ -428,14 +436,17 @@ describe('agendaDays', () => {
     // 23:30 UTC is already the next day in Stockholm, so the same record
     // belongs to a different row of the agenda for a viewer there.
     const events = [event({ startsAt: '2026-09-10T23:30:00Z' })]
-    expect(agendaDays(events, 'UTC')[0].key).toBe('2026-09-10')
-    expect(agendaDays(events, 'Europe/Stockholm')[0].key).toBe('2026-09-11')
+    expect(agendaDays('en', events, 'UTC')[0].key).toBe('2026-09-10')
+    expect(agendaDays('en', events, 'Europe/Stockholm')[0].key).toBe(
+      '2026-09-11',
+    )
   })
 
   it('folds a day the list revisits back into its first group', () => {
     // A list that is not sorted by day must not print the same date twice
     // with the rows split between them.
     const days = agendaDays(
+      'en',
       [
         event({ rkey: 'a', startsAt: '2026-09-10T19:00:00Z' }),
         event({ rkey: 'b', startsAt: '2026-09-11T19:00:00Z' }),
@@ -449,6 +460,7 @@ describe('agendaDays', () => {
 
   it('puts undated events last, under their own label', () => {
     const days = agendaDays(
+      'en',
       [
         event({ rkey: 'undated' }),
         event({ rkey: 'dated', startsAt: '2026-09-10T19:00:00Z' }),
@@ -456,13 +468,16 @@ describe('agendaDays', () => {
       ],
       'UTC',
     )
-    expect(days.map((d) => d.label)).toEqual(['Thu 10.9', AGENDA_UNDATED])
+    expect(days.map((d) => d.label)).toEqual([
+      'Thu 10.9',
+      translate('en', AGENDA_UNDATED_KEY),
+    ])
     expect(days[1].key).toBe('')
     expect(days[1].items.map((e) => e.rkey)).toEqual(['undated', 'unparseable'])
   })
 
   it('returns no days for no events', () => {
-    expect(agendaDays([], 'UTC')).toEqual([])
+    expect(agendaDays('en', [], 'UTC')).toEqual([])
   })
 })
 
@@ -580,7 +595,7 @@ describe('agendaUpcomingFirst', () => {
 describe('the agenda gutter and the year', () => {
   it('leaves the year off when the caller has no `now` to compare against', () => {
     // The frames' label, for a list that cannot reach another year.
-    expect(formatAgendaDay(new Date('2026-09-10T12:00:00Z'), 'UTC')).toBe(
+    expect(formatAgendaDay('en', new Date('2026-09-10T12:00:00Z'), 'UTC')).toBe(
       'Thu 10.9',
     )
   })
@@ -590,15 +605,15 @@ describe('the agenda gutter and the year', () => {
     // printed the full date on every card. A bare "10.9" there is ambiguous
     // by exactly the amount that matters.
     const now = new Date('2026-09-10T12:00:00Z')
-    expect(formatAgendaDay(new Date('2026-09-10T12:00:00Z'), 'UTC', now)).toBe(
-      'Thu 10.9',
-    )
-    expect(formatAgendaDay(new Date('2025-09-10T12:00:00Z'), 'UTC', now)).toBe(
-      'Wed 10.9.25',
-    )
-    expect(formatAgendaDay(new Date('2027-01-04T12:00:00Z'), 'UTC', now)).toBe(
-      'Mon 4.1.27',
-    )
+    expect(
+      formatAgendaDay('en', new Date('2026-09-10T12:00:00Z'), 'UTC', now),
+    ).toBe('Thu 10.9')
+    expect(
+      formatAgendaDay('en', new Date('2025-09-10T12:00:00Z'), 'UTC', now),
+    ).toBe('Wed 10.9.25')
+    expect(
+      formatAgendaDay('en', new Date('2027-01-04T12:00:00Z'), 'UTC', now),
+    ).toBe('Mon 4.1.27')
   })
 
   it('asks the year question in the viewer zone, not in UTC', () => {
@@ -606,65 +621,68 @@ describe('the agenda gutter and the year', () => {
     // comparison has to run in the same zone the label is formatted in.
     const now = new Date('2026-12-31T23:30:00Z')
     const day = new Date('2026-12-31T23:30:00Z')
-    expect(formatAgendaDay(day, 'Europe/Stockholm', now)).toBe('Fri 1.1')
-    expect(formatAgendaDay(day, 'UTC', now)).toBe('Thu 31.12')
+    expect(formatAgendaDay('en', day, 'Europe/Stockholm', now)).toBe('Fri 1.1')
+    expect(formatAgendaDay('en', day, 'UTC', now)).toBe('Thu 31.12')
   })
 
   it('reaches agendaDays’ labels without changing its grouping', () => {
     const now = new Date('2026-09-10T12:00:00Z')
     const events = [event({ startsAt: '2025-09-10T19:00:00Z' })]
-    expect(agendaDays(events, 'UTC', now)[0]).toMatchObject({
+    expect(agendaDays('en', events, 'UTC', now)[0]).toMatchObject({
       key: '2025-09-10',
       label: 'Wed 10.9.25',
     })
-    expect(agendaDays(events, 'UTC')[0].key).toBe('2025-09-10')
+    expect(agendaDays('en', events, 'UTC')[0].key).toBe('2025-09-10')
   })
 })
 
 describe('formatDateTitle', () => {
   it('returns null for missing or invalid input', () => {
-    expect(formatDateTitle(undefined, 'UTC')).toBeNull()
-    expect(formatDateTitle('not-a-date', 'UTC')).toBeNull()
+    expect(formatDateTitle('en', undefined, 'UTC')).toBeNull()
+    expect(formatDateTitle('en', 'not-a-date', 'UTC')).toBeNull()
   })
 
   it('formats the date line in mixed case for the event page heading', () => {
-    expect(formatDateTitle('2026-07-04T20:00:00.000Z', 'UTC')).toBe(
+    expect(formatDateTitle('en', '2026-07-04T20:00:00.000Z', 'UTC')).toBe(
       'Saturday 4 July 2026',
     )
   })
 
   it('respects the time zone', () => {
     expect(
-      formatDateTitle('2026-07-04T23:30:00.000Z', 'Europe/Stockholm'),
+      formatDateTitle('en', '2026-07-04T23:30:00.000Z', 'Europe/Stockholm'),
     ).toBe('Sunday 5 July 2026')
   })
 })
 
 describe('formatClock', () => {
   it('returns null for missing or invalid input', () => {
-    expect(formatClock(undefined, 'UTC')).toBeNull()
-    expect(formatClock('not-a-time', 'UTC')).toBeNull()
+    expect(formatClock('en', undefined, 'UTC')).toBeNull()
+    expect(formatClock('en', 'not-a-time', 'UTC')).toBeNull()
   })
 
   it('formats a single 24h time in the viewer zone', () => {
-    expect(formatClock('2026-07-04T18:00:00.000Z', 'UTC')).toBe('18:00')
-    expect(formatClock('2026-07-04T18:00:00.000Z', 'Europe/Stockholm')).toBe(
-      '20:00',
-    )
+    expect(formatClock('en', '2026-07-04T18:00:00.000Z', 'UTC')).toBe('18:00')
+    expect(
+      formatClock('en', '2026-07-04T18:00:00.000Z', 'Europe/Stockholm'),
+    ).toBe('20:00')
   })
 })
 
 describe('formatEndTime', () => {
   it('returns null for missing or invalid input', () => {
     expect(
-      formatEndTime('2026-07-04T20:00:00.000Z', undefined, 'UTC'),
+      formatEndTime('en', '2026-07-04T20:00:00.000Z', undefined, 'UTC'),
     ).toBeNull()
-    expect(formatEndTime('2026-07-04T20:00:00.000Z', 'nope', 'UTC')).toBeNull()
+    expect(
+      formatEndTime('en', '2026-07-04T20:00:00.000Z', 'nope', 'UTC'),
+    ).toBeNull()
   })
 
   it('is a bare clock when the event ends the night it starts', () => {
     expect(
       formatEndTime(
+        'en',
         '2026-07-04T20:00:00.000Z',
         '2026-07-04T23:00:00.000Z',
         'UTC',
@@ -675,6 +693,7 @@ describe('formatEndTime', () => {
   it('spells the date out for a multi-day end, like the heading range', () => {
     expect(
       formatEndTime(
+        'en',
         '2026-07-04T20:00:00.000Z',
         '2026-07-06T02:00:00.000Z',
         'UTC',
@@ -683,15 +702,16 @@ describe('formatEndTime', () => {
   })
 
   it('keeps the clock when there is no start to make a range of', () => {
-    expect(formatEndTime(undefined, '2026-07-06T02:00:00.000Z', 'UTC')).toBe(
-      '02:00',
-    )
+    expect(
+      formatEndTime('en', undefined, '2026-07-06T02:00:00.000Z', 'UTC'),
+    ).toBe('02:00')
   })
 
   it('compares days in the viewer zone, not UTC', () => {
     // 22:00Z–23:30Z is one UTC day but crosses midnight in Stockholm.
     expect(
       formatEndTime(
+        'en',
         '2026-07-04T21:00:00.000Z',
         '2026-07-04T23:30:00.000Z',
         'Europe/Stockholm',
@@ -1125,33 +1145,53 @@ describe('formatTimeAgo', () => {
   const now = new Date('2026-11-08T12:00:00.000Z')
 
   it('labels recency in the News rail’s units', () => {
-    expect(formatTimeAgo('2026-11-08T11:59:30.000Z', now)).toBe('just now')
-    expect(formatTimeAgo('2026-11-08T11:59:00.000Z', now)).toBe('1 min ago')
-    expect(formatTimeAgo('2026-11-08T11:48:00.000Z', now)).toBe('12 mins ago')
-    expect(formatTimeAgo('2026-11-08T09:00:00.000Z', now)).toBe('3 hours ago')
-    expect(formatTimeAgo('2026-11-06T12:00:00.000Z', now)).toBe('2 days ago')
-    expect(formatTimeAgo('2026-10-25T12:00:00.000Z', now)).toBe('2 weeks ago')
-    expect(formatTimeAgo('2026-08-08T12:00:00.000Z', now)).toBe('3 months ago')
-    expect(formatTimeAgo('2024-11-01T12:00:00.000Z', now)).toBe('2 years ago')
+    expect(formatTimeAgo('en', '2026-11-08T11:59:30.000Z', now)).toBe(
+      'just now',
+    )
+    expect(formatTimeAgo('en', '2026-11-08T11:59:00.000Z', now)).toBe(
+      '1 min ago',
+    )
+    expect(formatTimeAgo('en', '2026-11-08T11:48:00.000Z', now)).toBe(
+      '12 mins ago',
+    )
+    expect(formatTimeAgo('en', '2026-11-08T09:00:00.000Z', now)).toBe(
+      '3 hours ago',
+    )
+    expect(formatTimeAgo('en', '2026-11-06T12:00:00.000Z', now)).toBe(
+      '2 days ago',
+    )
+    expect(formatTimeAgo('en', '2026-10-25T12:00:00.000Z', now)).toBe(
+      '2 weeks ago',
+    )
+    expect(formatTimeAgo('en', '2026-08-08T12:00:00.000Z', now)).toBe(
+      '3 months ago',
+    )
+    expect(formatTimeAgo('en', '2024-11-01T12:00:00.000Z', now)).toBe(
+      '2 years ago',
+    )
   })
 
   it('never prints a count that should have rolled into the next unit', () => {
     // 362 days at 30-day months is "12 months ago" — a label no reading of
     // the ladder should produce. A month is a twelfth of the year instead.
-    expect(formatTimeAgo('2025-11-11T12:00:00.000Z', now)).toBe(
+    expect(formatTimeAgo('en', '2025-11-11T12:00:00.000Z', now)).toBe(
       '11 months ago',
     )
-    expect(formatTimeAgo('2025-11-07T12:00:00.000Z', now)).toBe('1 year ago')
+    expect(formatTimeAgo('en', '2025-11-07T12:00:00.000Z', now)).toBe(
+      '1 year ago',
+    )
   })
 
   it('calls a post from the future "just now" rather than counting back', () => {
     // Clock skew between the poster's device and this server is small and
     // common; a negative count would wear it on the card.
-    expect(formatTimeAgo('2026-11-08T12:02:00.000Z', now)).toBe('just now')
+    expect(formatTimeAgo('en', '2026-11-08T12:02:00.000Z', now)).toBe(
+      'just now',
+    )
   })
 
   it('refuses a timestamp it cannot parse', () => {
-    expect(formatTimeAgo('soon', now)).toBeNull()
-    expect(formatTimeAgo('', now)).toBeNull()
+    expect(formatTimeAgo('en', 'soon', now)).toBeNull()
+    expect(formatTimeAgo('en', '', now)).toBeNull()
   })
 })

@@ -24,6 +24,32 @@ export const LOCALE_NAMES: Record<Locale, string> = {
   sk: 'Slovenčina',
 }
 
+// The BCP-47 tag each locale is *formatted* with, which is not always the tag
+// it is named by (VEN-1096).
+//
+// Only `en` differs, and it matters: bare `en` resolves to US conventions, so
+// `Intl.DateTimeFormat('en', …)` writes "Saturday, July 4, 2026" where this
+// app has always printed "SATURDAY 4 JULY 2026". Day-month order is what the
+// Riso-Style frames set and what the other four languages here use anyway, so
+// en-GB is the English this site speaks. Picking it here rather than at each
+// call site keeps the choice in one place and out of the formatters.
+//
+// Region-neutral for the rest on purpose: `de` covers Germany, Austria and
+// Switzerland, whose date order agrees, and inventing `de-DE` would claim a
+// country the viewer never named.
+const INTL_TAGS: Record<Locale, string> = {
+  en: 'en-GB',
+  sv: 'sv',
+  de: 'de',
+  es: 'es',
+  sk: 'sk',
+}
+
+/** The tag to hand `Intl` for a locale. */
+export function intlTag(locale: Locale): string {
+  return INTL_TAGS[locale]
+}
+
 // The guard every untrusted locale string goes through: the cookie (which a
 // viewer can edit), the Accept-Language header, and the picker's own value on
 // its way back from the DOM.

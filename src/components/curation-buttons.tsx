@@ -3,6 +3,7 @@ import { Bookmark } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { FollowVenueControl } from '#/components/venue-actions'
 import { useSaveToggle } from '#/lib/curation/use-save-toggle'
+import { useTranslate } from '#/lib/i18n/context'
 import {
   patchViewerEventState,
   viewerEventStateQuery,
@@ -21,6 +22,7 @@ export function CurationButtons({
   rkey: string
   viewerDid: string | null
 }) {
+  const t = useTranslate()
   const queryClient = useQueryClient()
   // Same entry RsvpMenu reads, so the pair costs one request — and one
   // the page no longer waits on before painting (VEN-861).
@@ -56,7 +58,7 @@ export function CurationButtons({
   const note =
     error ??
     (unresolved && (curation !== undefined || isError)
-      ? 'Could not load your saved events.'
+      ? t('discovery.savedLoadError')
       : null)
 
   return (
@@ -91,11 +93,11 @@ export function CurationButtons({
             className={saved ? 'size-4 fill-current' : 'size-4'}
             aria-hidden
           />
-          {saved ? 'Saved' : 'Save'}
+          {saved ? t('curation.saved') : t('curation.save')}
         </Button>
         {!signedIn ? (
           <span className="text-sm text-muted-foreground">
-            Sign in to curate your feed
+            {t('discovery.signInToCurate')}
           </span>
         ) : null}
       </div>

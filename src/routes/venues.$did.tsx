@@ -29,6 +29,7 @@ import {
   venueProfileQuery,
 } from '#/lib/venues/queries'
 import { venueTitle } from '#/lib/venues/profile'
+import { useTranslate } from '#/lib/i18n/context'
 import type { VenuePageViewer } from '#/lib/venues/types'
 
 const SIGNED_OUT: VenuePageViewer = {
@@ -104,6 +105,7 @@ export const Route = createFileRoute('/venues/$did')({
 })
 
 function VenuePage() {
+  const t = useTranslate()
   const { did } = Route.useParams()
   const { viewer } = Route.useLoaderData()
   // The loader already awaited this query, so it is a cache read, not a fetch.
@@ -140,7 +142,9 @@ function VenuePage() {
   // Through the event page's own address machinery, so the venue header's
   // map target (coordinate agreement included) cannot drift from what an
   // event's address block would link.
-  const addressTarget = address ? (addressLines([address])[0]?.map ?? null) : null
+  const addressTarget = address
+    ? (addressLines([address])[0]?.map ?? null)
+    : null
   const sections = useMemo(
     () => whenSections(events, new Date(), timeZone),
     [events, timeZone],
@@ -154,7 +158,7 @@ function VenuePage() {
           className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground transition hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" aria-hidden />
-          All events
+          {t('venue.allEvents')}
         </Link>
       </div>
 
@@ -244,7 +248,7 @@ function VenuePage() {
               the next one is in flight. */}
           {events.length === 0 && !hasNextPage ? (
             <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-              <p>No events from this venue right now.</p>
+              <p>{t('venue.noEvents')}</p>
             </div>
           ) : (
             <EventSections

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultTranslator as t } from '#/lib/i18n/translate'
 import type { VenueEvent } from '#/lib/events/types'
 import { eventCollections } from '#/lib/events/parse'
 import {
@@ -293,9 +294,9 @@ describe('composeFeed', () => {
     ).toEqual([['friends']])
   })
   it('sorts by start time with saved winning ties', () => {
-    const t = '2026-10-05T20:00:00Z'
-    const fromVenue = event('venue', VENUE_A, t)
-    const saved = event('saved', VENUE_B, t)
+    const at = '2026-10-05T20:00:00Z'
+    const fromVenue = event('venue', VENUE_A, at)
+    const saved = event('saved', VENUE_B, at)
     const earlier = event('early', VENUE_A, '2026-10-04T20:00:00Z')
     const feed = composeFeed(
       [fromVenue, saved, earlier],
@@ -345,14 +346,14 @@ describe('composeFeed', () => {
 
 describe('feedScopeNote (VEN-1017)', () => {
   it('says nothing about a healthy feed', () => {
-    expect(feedScopeNote(false)).toBeNull()
+    expect(feedScopeNote(t, false)).toBeNull()
   })
 
   it('owns up to the missing friend leg rather than claiming it', () => {
     // The Bluesky walk failed. The feed still has the viewer's own two legs,
     // so it renders — but it must not go on describing a leg it dropped,
     // and on a phone this line is the only place that can say so.
-    const note = feedScopeNote(true)
+    const note = feedScopeNote(t, true)
     expect(note).toContain('Events you saved and venues you follow.')
     expect(note).toContain('Friend activity couldn’t be loaded')
     expect(note).not.toContain('what your friends are up to')
@@ -362,8 +363,8 @@ describe('feedScopeNote (VEN-1017)', () => {
     // The two lines render inches apart, and below lg they are the whole
     // page: "friend activity couldn't be loaded" over "friends' events show
     // up here too" retracts itself.
-    expect(feedEmptyHint(false)).toContain('Bluesky friends')
-    expect(feedEmptyHint(true)).toBe('')
+    expect(feedEmptyHint(t, false)).toContain('Bluesky friends')
+    expect(feedEmptyHint(t, true)).toBe('')
   })
 })
 

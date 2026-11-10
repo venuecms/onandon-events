@@ -90,10 +90,6 @@ export const en = {
 
   // ------------------------------------------------------- events listing
   'events.feedError': 'The feed couldn’t be loaded right now.',
-  'events.matchCount': {
-    one: '{count} event matches these filters.',
-    other: '{count} events match these filters.',
-  },
 
   // ---------------------------------------------------------- event page
   'event.breadcrumb': 'Events',
@@ -343,4 +339,151 @@ export const en = {
   'skeleton.venue': 'venue',
   'skeleton.page': 'page',
   'skeleton.onboarding': 'onboarding',
+
+  // ------------------------------------------------------------ curation
+  'curation.save': 'Save',
+  'curation.saved': 'Saved',
+
+  // --------------------------------------------------- map (additions)
+  'map.eventsAtLocation': 'Events at this location',
+  'map.thisLocationTitle': 'This location',
+  // Lowercase: this one is interpolated mid-sentence into map.pinAtLocation,
+  // where the other is a heading. Several languages also need a different
+  // case form in that position, which is the other reason they are two keys.
+  'map.thisLocation': 'this location',
+  'map.pinAtLocation': {
+    one: '{count} event at {where}',
+    other: '{count} events at {where}',
+  },
+  'map.scope.followed': 'Events from venues you follow.',
+  'common.aggregated': {
+    one: '{count} event aggregated from the open social web.',
+    other: '{count} events aggregated from the open social web.',
+  },
+  'common.matchesFilters': {
+    one: '{label} matches these filters.',
+    other: '{label} match these filters.',
+  },
+  // The eight coverage sentences, one key per case. Written out in full rather
+  // than assembled from a noun and a count — see the note in lib/map/coverage.ts.
+  'map.coverage.noneMatch': 'No events match these filters.',
+  'common.indexEmpty': 'No events in the index yet — check back soon.',
+  'map.coverage.noCoordsFiltered': {
+    one: 'The one matching event publishes no map coordinates.',
+    other: 'None of the {count} matching events publish map coordinates.',
+  },
+  'map.coverage.noCoords': {
+    one: 'The one event publishes no map coordinates.',
+    other: 'None of the {count} events publish map coordinates.',
+  },
+  'map.coverage.allFiltered': {
+    one: 'The one matching event is on the map.',
+    other: 'All {count} matching events are on the map.',
+  },
+  'map.coverage.all': {
+    one: 'The one event is on the map.',
+    other: 'All {count} events are on the map.',
+  },
+  'map.coverage.someFiltered': {
+    one: '{plotted} of {count} matching event has map coordinates.',
+    other: '{plotted} of {count} matching events have map coordinates.',
+  },
+  'map.coverage.some': {
+    one: '{plotted} of {count} event has map coordinates.',
+    other: '{plotted} of {count} events have map coordinates.',
+  },
+
+  // --------------------------------------------- activity (additions)
+  'activity.emptySignedIn':
+    'When people you follow — or anyone at your followed venues’ events — are going or interested, it shows up here.',
+  'activity.emptySignedOut':
+    'When people are going to or interested in events, it shows up here.',
+  'activity.statusLoading': 'Loading activity…',
+  'activity.statusFailed': 'Activity couldn’t be loaded.',
+  'activity.statusLoaded': {
+    one: 'Activity loaded, {count} item.',
+    other: 'Activity loaded, {count} items.',
+  },
+
+  // ---------------------------------------------- filters (additions)
+  'filters.radiusOption': 'Within {radius} km',
+  'filters.citiesSearching': 'Searching…',
+  'filters.citiesNoMatches': 'No matches.',
+
+  // ----------------------------------------------------- second pass keys
+  // Copy that had no key at all before the body surfaces were wired up.
+  'calendar.or': 'or',
+  'login.continue': 'Continue',
+
+  'event.moreEventsFrom': 'More events from {name}',
+  'event.allEventsFrom': 'All events from {name}',
+
+  'events.lookingForMore': 'Looking for more events…',
+  'events.noFilterMatches': 'No events match these filters yet.',
+
+  'home.noUpcoming': 'No upcoming events yet.',
+  'home.searchingFeed': 'Searching your feed…',
+  'home.filtering': 'Filtering your feed.',
+  'home.friendsDegraded':
+    'Events you saved and venues you follow. Friend activity couldn’t be loaded right now.',
+  'home.friendsHint':
+    ' — events your Bluesky friends are going to show up here too',
+  // One sentence with a link in the middle, split at the link. Two entries
+  // rather than one with a placeholder, because a placeholder can only carry a
+  // string and the middle of this sentence is a React <Link>. A translator can
+  // still move the clause order within each half, which is what matters.
+  //
+  // The sentence-final period is not a third entry: it stays in the JSX, the
+  // same way cardPhrase keeps its ", " join out of the catalog. It is the same
+  // mark in all five languages, and a catalog holding '.' five times would be
+  // five rows nobody can translate — which the "is actually translated" check
+  // in parity.test.ts would then have to be taught to ignore.
+  'home.trySearchBefore': 'Try the same search across',
+  'home.buildFeedBefore': 'Save an event or follow a venue from any',
+  'home.buildFeedAfter': 'to build your feed',
+
+  'map.needsLocation':
+    'Share your location or pick a city to see what’s nearby.',
+  'map.orPickCity': 'Or pick a city in the filters above.',
+  'map.findingYou': 'Finding you…',
+  'map.useMyLocation': 'Use my location',
+
+  'news.viewPost': 'view post',
+  'news.emptyWhy': 'When {name} posts on Bluesky, it shows up here.',
+
+  'saved.scopeComplete': 'Every event you’ve saved, soonest first.',
+  'saved.scopePrefix': 'Your most recently saved events, soonest first.',
+  'saved.emptyWhy':
+    'Events drop out once they are long past, and {brand} only indexes repos it has discovered.',
+  'saved.emptyHowBefore': 'Open any',
+  'saved.emptyHowLink': 'event',
+  'saved.emptyHowAfter': 'and tap Save to keep it here.',
+
+  // The sign-up hosts' one-line descriptions, keyed off the provider's slug —
+  // see SignupProvider.blurbKey.
+  'signup.blacksky': 'Community-run hosting by the Blacksky collective.',
+  'signup.eurosky': 'Accounts hosted in Europe by Eurosky.',
+  'signup.bluesky': 'The Bluesky app’s own account host.',
+
+  // The follow button's own words, kept apart from home.scopeFollowing and
+  // welcome.following even though English spells all three "Following": this
+  // pair is a *control* whose two states a language may inflect differently
+  // from the feed badge that merely reports the same fact.
+  'venue.follow': 'Follow',
+  'venue.following': 'Following',
+  'venue.followThisVenue': 'Follow this venue',
+  'venue.followingThisVenue': 'Following this venue',
+  'venue.signInToFollow': 'Sign in to follow this venue',
+  'venue.yoursManage': 'This is your venue — you manage this page.',
+  'venue.yoursClaim':
+    'This is your account. Claim this page to introduce your venue.',
+  'venue.editPage': 'Edit venue page',
+  'venue.claimThis': 'Claim this venue',
+  'venue.claimVenue': 'Claim venue',
+  'venue.linkMustBeHttp': 'The link must be an http(s) URL.',
+  'venue.saveError': 'Could not save your venue page. Try again.',
+  'event.startTime': 'start time:',
+  'event.endTime': 'end time:',
+  'rsvp.saveError': 'Could not save your RSVP. Try again.',
+  'rsvp.loadError': 'Could not load your RSVP.',
 } as const

@@ -52,6 +52,7 @@ import type { OnboardingPayload } from '#/lib/onboarding/functions'
 import type { SavedRegion } from '#/lib/onboarding/first-run'
 import type { FacetOption } from '#/lib/events/filter'
 import type { ResolvedStarterPack } from '#/lib/onboarding/packs'
+import { useTranslate } from '#/lib/i18n/context'
 
 // The server fn already degrades store failures into this shape; the catch here
 // covers the transport itself, so a network blip during the loader degrades the
@@ -134,6 +135,7 @@ function WelcomeBody({
   // pack follow is written back into the right one.
   viewerDid: string | null
 }) {
+  const t = useTranslate()
   const navigate = useNavigate()
   const router = useRouter()
 
@@ -285,16 +287,21 @@ function WelcomeBody({
     })
   }
 
+  // Hoisted out of the JSX (VEN-1096): the city is an uncapped record value,
+  // and layout-overflow.test.ts registers this site by the source text of the
+  // expression that renders it — so it needs one stable name rather than a
+  // `t(...)` call whose arguments move.
+  const startingAround = t('welcome.startingAround', {
+    city: region?.city ?? t('welcome.yourLocation'),
+  })
+
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-10 pt-4">
       <section className="flex flex-col gap-1">
         <h1 className="font-display text-2xl font-bold tracking-tight">
-          Welcome to {BRAND_NAME}
+          {t('welcome.title', { brand: BRAND_NAME })}
         </h1>
-        <p className="text-sm text-muted-foreground">
-          Events across the open social web. A couple of picks here and the feed
-          starts where you are.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('welcome.subtitle')}</p>
       </section>
 
       {/* A degraded payload empties the packs but the steps stay usable:
@@ -302,9 +309,9 @@ function WelcomeBody({
           the bundle. */}
       {payload.degraded ? (
         <div className="flex items-center justify-between gap-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          <p>Some setup options couldn’t be loaded right now.</p>
+          <p>{t('welcome.degraded')}</p>
           <Button variant="outline" onClick={() => void router.invalidate()}>
-            Try again
+            {t('common.tryAgain')}
           </Button>
         </div>
       ) : null}
@@ -320,17 +327,14 @@ function WelcomeBody({
             aria-hidden
           />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">
-              Have a Bluesky or AT Protocol account?
-            </p>
+            <p className="font-medium">{t('welcome.haveAccount')}</p>
             <p className="text-sm text-muted-foreground">
-              Sign in to save your picks to your account and follow venues —
-              you&apos;ll come right back here.
+              {t('welcome.signInBody')}
             </p>
           </div>
           <Button className="shrink-0" asChild>
             <Link to="/login" search={{ returnTo: '/welcome' }}>
-              Sign in
+              {t('common.signIn')}
             </Link>
           </Button>
         </section>
@@ -339,8 +343,8 @@ function WelcomeBody({
       <section className="flex flex-col gap-3">
         <StepHeading
           step={1}
-          title="Where are you?"
-          hint="Filters the feed to events around you."
+          title={t('welcome.stepLocationTitle')}
+          hint={t('welcome.stepLocationHint')}
         />
         <div className="flex flex-wrap items-center gap-2">
           {/* Through the explainer, not straight to the browser (VEN-1063).
@@ -357,7 +361,7 @@ function WelcomeBody({
             ) : (
               <LocateFixedIcon className="size-4" aria-hidden />
             )}
-            Near me
+            {t('welcome.nearMe')}
           </Button>
           {cityButtons.map((option) => (
             <Button
@@ -386,7 +390,7 @@ function WelcomeBody({
         {/* The twin of the geo chip on the listing — same uncapped city. */}
         {region ? (
           <p className="text-sm wrap-anywhere text-muted-foreground">
-            Starting around {region.city ?? 'your location'}.{' '}
+            {startingAround}{' '}
             <button
               type="button"
               className="underline underline-offset-2 hover:text-foreground"
@@ -395,7 +399,7 @@ function WelcomeBody({
                 setRegion(null)
               }}
             >
-              Clear
+              {t('common.clear')}
             </button>
           </p>
         ) : null}
@@ -414,8 +418,8 @@ function WelcomeBody({
       <section className="flex flex-col gap-3">
         <StepHeading
           step={2}
-          title="Starter packs"
-          hint="Follow a curated bundle of organizers in one tap."
+          title={t('welcome.stepPacksTitle')}
+          hint={t('welcome.stepPacksHint')}
         />
         {!payload.signedIn && payload.packs.length > 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -424,14 +428,14 @@ function WelcomeBody({
               search={{ returnTo: '/welcome' }}
               className="underline underline-offset-2 hover:text-foreground"
             >
-              Sign in
+              {t('common.signIn')}
             </Link>{' '}
-            to follow venues — your follows live in your own AT Protocol repo.
+            {t('welcome.signInToFollow')}
           </p>
         ) : null}
         {payload.packs.length === 0 && !payload.degraded ? (
           <p className="text-sm text-muted-foreground">
-            No curated packs yet — the index is still filling up.
+            {t('welcome.noPacks')}
           </p>
         ) : null}
         <div className="flex flex-col gap-3">
@@ -459,9 +463,9 @@ function WelcomeBody({
       </section>
 
       <div className="flex items-center gap-3 pb-10">
-        <Button onClick={finish}>Show me events</Button>
+        <Button onClick={finish}>{t('welcome.showMeEvents')}</Button>
         <p className="text-sm text-muted-foreground">
-          Everything here can be changed later from the feed.
+          {t('welcome.changeableLater')}
         </p>
       </div>
     </div>
@@ -520,6 +524,7 @@ function StarterPackCard({
   // Following without re-fetching the payload.
   onFollowed: (dids: string[]) => void
 }) {
+  const t = useTranslate()
   const queryClient = useQueryClient()
   // One linear mutation lifecycle; "done" is additionally derived from the shared
   // followed-set so an overlapping pack's follow can flip this card to Following
@@ -570,9 +575,9 @@ function StarterPackCard({
     <div className="rounded-2xl border border-border/60 bg-card p-4">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 className="font-display font-bold">{pack.title}</h3>
+          <h3 className="font-display font-bold">{t(pack.titleKey)}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {pack.description}
+            {t(pack.descriptionKey)}
           </p>
         </div>
         <Button
@@ -589,10 +594,13 @@ function StarterPackCard({
             <UserPlusIcon className="size-4" aria-hidden />
           )}
           {!done
-            ? `Follow all (${pack.venues.length})`
+            ? t('welcome.followAll', { count: pack.venues.length })
             : dropped > 0
-              ? `Followed ${pack.venues.length - dropped} of ${pack.venues.length}`
-              : 'Following'}
+              ? t('welcome.followedSome', {
+                  followed: pack.venues.length - dropped,
+                  total: pack.venues.length,
+                })
+              : t('welcome.following')}
         </Button>
       </div>
       <ul className="mt-3 flex flex-col gap-1">
@@ -609,20 +617,19 @@ function StarterPackCard({
               {venue.label ?? venue.did}
             </Link>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {venue.eventCount} {venue.eventCount === 1 ? 'event' : 'events'}
+              {t('welcome.venueEvents', { count: venue.eventCount })}
             </span>
           </li>
         ))}
       </ul>
       {state.k === 'error' ? (
         <p className="mt-2 text-sm text-destructive" role="alert">
-          Couldn’t follow this pack — try again.
+          {t('welcome.followError')}
         </p>
       ) : null}
       {dropped > 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          {dropped} of these {dropped === 1 ? 'venue is' : 'venues are'} no
-          longer in the index and {dropped === 1 ? 'was' : 'were'} skipped.
+          {t('welcome.droppedVenues', { count: dropped })}
         </p>
       ) : null}
     </div>

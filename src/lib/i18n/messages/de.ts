@@ -65,17 +65,14 @@ export const de = {
   },
 
   'events.feedError': 'Der Feed konnte gerade nicht geladen werden.',
-  'events.matchCount': {
-    one: '{count} Veranstaltung passt zu diesen Filtern.',
-    other: '{count} Veranstaltungen passen zu diesen Filtern.',
-  },
 
   'event.breadcrumb': 'Veranstaltungen',
   'event.lineup': 'Lineup',
   'event.moreFromAccount':
     'Keine weiteren anstehenden Veranstaltungen von diesem Konto.',
   'event.loadError': 'Veranstaltungen konnten gerade nicht geladen werden.',
-  'event.thisAccount': 'dieses Konto',
+  // Dative: both sentences that interpolate it put it after "von".
+  'event.thisAccount': 'diesem Konto',
   'event.loadMoreError':
     'Weitere Veranstaltungen konnten nicht geladen werden.',
 
@@ -304,4 +301,141 @@ export const de = {
   'skeleton.venue': 'Veranstalter',
   'skeleton.page': 'Seite',
   'skeleton.onboarding': 'Einführung',
+
+  // ------------------------------------------------------------ curation
+  'curation.save': 'Speichern',
+  'curation.saved': 'Gespeichert',
+
+  // --------------------------------------------------- map (additions)
+  'map.eventsAtLocation': 'Veranstaltungen an diesem Ort',
+  'map.thisLocationTitle': 'Dieser Ort',
+  // Dative, because map.pinAtLocation interpolates it after "an".
+  'map.thisLocation': 'diesem Ort',
+  'map.pinAtLocation': {
+    one: '{count} Veranstaltung an {where}',
+    other: '{count} Veranstaltungen an {where}',
+  },
+  'map.scope.followed': 'Veranstaltungen von Orten, denen du folgst.',
+  'common.aggregated': {
+    one: '{count} Veranstaltung aus dem offenen Social Web zusammengetragen.',
+    other:
+      '{count} Veranstaltungen aus dem offenen Social Web zusammengetragen.',
+  },
+  'common.matchesFilters': {
+    one: '{label} entspricht diesen Filtern.',
+    other: '{label} entsprechen diesen Filtern.',
+  },
+  'map.coverage.noneMatch': 'Keine Veranstaltungen entsprechen diesen Filtern.',
+  'common.indexEmpty':
+    'Noch keine Veranstaltungen im Index — schau bald wieder vorbei.',
+  'map.coverage.noCoordsFiltered': {
+    one: 'Die einzige passende Veranstaltung veröffentlicht keine Kartenkoordinaten.',
+    other:
+      'Keine der {count} passenden Veranstaltungen veröffentlicht Kartenkoordinaten.',
+  },
+  'map.coverage.noCoords': {
+    one: 'Die einzige Veranstaltung veröffentlicht keine Kartenkoordinaten.',
+    other:
+      'Keine der {count} Veranstaltungen veröffentlicht Kartenkoordinaten.',
+  },
+  'map.coverage.allFiltered': {
+    one: 'Die einzige passende Veranstaltung ist auf der Karte.',
+    other: 'Alle {count} passenden Veranstaltungen sind auf der Karte.',
+  },
+  'map.coverage.all': {
+    one: 'Die einzige Veranstaltung ist auf der Karte.',
+    other: 'Alle {count} Veranstaltungen sind auf der Karte.',
+  },
+  'map.coverage.someFiltered': {
+    one: '{plotted} von {count} passenden Veranstaltung hat Kartenkoordinaten.',
+    other:
+      '{plotted} von {count} passenden Veranstaltungen haben Kartenkoordinaten.',
+  },
+  'map.coverage.some': {
+    one: '{plotted} von {count} Veranstaltung hat Kartenkoordinaten.',
+    other: '{plotted} von {count} Veranstaltungen haben Kartenkoordinaten.',
+  },
+
+  // --------------------------------------------- activity (additions)
+  'activity.emptySignedIn':
+    'Wenn Personen, denen du folgst — oder jemand bei Veranstaltungen deiner gefolgten Orte — hingehen oder interessiert sind, erscheint das hier.',
+  'activity.emptySignedOut':
+    'Wenn Personen zu Veranstaltungen gehen oder daran interessiert sind, erscheint das hier.',
+  'activity.statusLoading': 'Aktivität wird geladen…',
+  'activity.statusFailed': 'Aktivität konnte nicht geladen werden.',
+  'activity.statusLoaded': {
+    one: 'Aktivität geladen, {count} Eintrag.',
+    other: 'Aktivität geladen, {count} Einträge.',
+  },
+
+  // ---------------------------------------------- filters (additions)
+  'filters.radiusOption': 'Innerhalb von {radius} km',
+  'filters.citiesSearching': 'Suche…',
+  'filters.citiesNoMatches': 'Keine Treffer.',
+
+  // ----------------------------------------------------- second pass keys
+  'calendar.or': 'oder',
+  'login.continue': 'Weiter',
+
+  'event.moreEventsFrom': 'Weitere Veranstaltungen von {name}',
+  'event.allEventsFrom': 'Alle Veranstaltungen von {name}',
+
+  'events.lookingForMore': 'Suche nach weiteren Veranstaltungen…',
+  'events.noFilterMatches':
+    'Noch keine Veranstaltungen entsprechen diesen Filtern.',
+
+  'home.noUpcoming': 'Noch keine bevorstehenden Veranstaltungen.',
+  'home.searchingFeed': 'Dein Feed wird durchsucht…',
+  'home.filtering': 'Dein Feed wird gefiltert.',
+  'home.friendsDegraded':
+    'Gespeicherte Veranstaltungen und Orte, denen du folgst. Die Aktivität von Freunden konnte gerade nicht geladen werden.',
+  'home.friendsHint':
+    ' — Veranstaltungen, zu denen deine Bluesky-Freunde gehen, erscheinen auch hier',
+  'home.trySearchBefore': 'Probiere die gleiche Suche in',
+  'home.buildFeedBefore':
+    'Speichere eine Veranstaltung oder folge einem Ort von einer beliebigen',
+  'home.buildFeedAfter': 'um deinen Feed aufzubauen',
+
+  'map.needsLocation':
+    'Teile deinen Standort oder wähle eine Stadt, um zu sehen, was in der Nähe ist.',
+  'map.orPickCity': 'Oder wähle oben in den Filtern eine Stadt.',
+  'map.findingYou': 'Du wirst gesucht…',
+  'map.useMyLocation': 'Meinen Standort verwenden',
+
+  'news.viewPost': 'Beitrag ansehen',
+  'news.emptyWhy': 'Wenn {name} auf Bluesky postet, erscheint das hier.',
+
+  'saved.scopeComplete':
+    'Alle von dir gespeicherten Veranstaltungen, die nächsten zuerst.',
+  'saved.scopePrefix':
+    'Deine zuletzt gespeicherten Veranstaltungen, die nächsten zuerst.',
+  'saved.emptyWhy':
+    'Veranstaltungen fallen heraus, wenn sie lange vorbei sind, und {brand} indexiert nur Repos, die es gefunden hat.',
+  'saved.emptyHowBefore': 'Öffne eine beliebige',
+  'saved.emptyHowLink': 'Veranstaltung',
+  'saved.emptyHowAfter': 'und tippe auf Speichern, um sie hier zu behalten.',
+
+  'signup.blacksky': 'Community-Hosting durch das Blacksky-Kollektiv.',
+  'signup.eurosky': 'Konten, die von Eurosky in Europa gehostet werden.',
+  'signup.bluesky': 'Der eigene Account-Host der Bluesky-App.',
+
+  'venue.follow': 'Folgen',
+  'venue.following': 'Folgt',
+  'venue.followThisVenue': 'Diesem Ort folgen',
+  'venue.followingThisVenue': 'Folgt diesem Ort',
+  'venue.signInToFollow': 'Anmelden, um diesem Ort zu folgen',
+  'venue.yoursManage': 'Das ist dein Ort — du verwaltest diese Seite.',
+  'venue.yoursClaim':
+    'Das ist dein Konto. Beanspruche diese Seite, um deinen Ort vorzustellen.',
+  'venue.editPage': 'Ortsseite bearbeiten',
+  'venue.claimThis': 'Diesen Ort beanspruchen',
+  'venue.claimVenue': 'Ort beanspruchen',
+  'venue.linkMustBeHttp': 'Der Link muss eine http(s)-URL sein.',
+  'venue.saveError':
+    'Deine Ortsseite konnte nicht gespeichert werden. Versuche es erneut.',
+  'event.startTime': 'Beginn:',
+  'event.endTime': 'Ende:',
+  'rsvp.saveError':
+    'Deine Zusage konnte nicht gespeichert werden. Versuche es erneut.',
+  'rsvp.loadError': 'Deine Zusage konnte nicht geladen werden.',
 } satisfies LocaleCatalog

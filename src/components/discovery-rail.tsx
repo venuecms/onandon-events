@@ -32,6 +32,7 @@ import { useMediaQuery } from '#/lib/use-media-query'
 import { useOnceOnScreen } from '#/lib/use-once-on-screen'
 import type { ReactNode } from 'react'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
+import { useTranslate } from '#/lib/i18n/context'
 
 // The third column of For You (VEN-1032): Follow Suggestions over a "Genres,
 // Artforms & Topics" chip cloud, per the Riso-Style frames.
@@ -233,6 +234,7 @@ export function DiscoveryRail({
 }
 
 function FeedTopics({ topics }: { topics: RailTopics }) {
+  const t = useTranslate()
   const [count, setCount] = useState(RAIL_TOPIC_PAGE)
   return (
     <TopicCloud
@@ -244,7 +246,7 @@ function FeedTopics({ topics }: { topics: RailTopics }) {
             className="self-start px-0 text-foreground"
             onClick={() => setCount((shown) => shown + RAIL_TOPIC_PAGE)}
           >
-            show more
+            {t('common.showMore')}
           </Button>
         ) : null
       }
@@ -253,7 +255,7 @@ function FeedTopics({ topics }: { topics: RailTopics }) {
         <TagChipButton
           key={tag}
           tag={tag}
-          active={topics.activeTags.some((t) => tagKey(t) === tagKey(tag))}
+          active={topics.activeTags.some((active) => tagKey(active) === tagKey(tag))}
           onClick={() => topics.onToggle(tag)}
         />
       ))}
@@ -276,9 +278,13 @@ function FollowSuggestions({
   following: ReadonlySet<string> | null
   onFollowingChange: (did: string, following: boolean) => void
 }) {
+  const t = useTranslate()
   return (
-    <section aria-label="Follow suggestions" className="flex flex-col gap-3">
-      <h2 className={COLUMN_TITLE}>Follow Suggestions</h2>
+    <section
+      aria-label={t('discovery.followSuggestionsLabel')}
+      className="flex flex-col gap-3"
+    >
+      <h2 className={COLUMN_TITLE}>{t('discovery.followSuggestions')}</h2>
       <Card className={RAIL_PANEL}>
         <CardContent>
           <ul className="flex flex-col gap-6">
@@ -343,7 +349,7 @@ function FollowSuggestions({
             on each — so this is a link to it rather than a second screen. */}
         <CardFooter className="justify-center">
           <Button variant="link" asChild className="text-foreground">
-            <Link to="/welcome">see all suggestions</Link>
+            <Link to="/welcome">{t('discovery.seeAllSuggestions')}</Link>
           </Button>
         </CardFooter>
       </Card>
@@ -362,12 +368,13 @@ function TopicCloud({
   children: ReactNode
   footer?: ReactNode
 }) {
+  const t = useTranslate()
   return (
     <section
-      aria-label="Genres, artforms and topics"
+      aria-label={t('discovery.topicsLabel')}
       className="flex flex-col gap-3"
     >
-      <h2 className={COLUMN_TITLE}>Genres, Artforms &amp; Topics</h2>
+      <h2 className={COLUMN_TITLE}>{t('discovery.topics')}</h2>
       <div className="flex flex-wrap gap-1.5">{children}</div>
       {footer}
     </section>

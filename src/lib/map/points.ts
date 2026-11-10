@@ -1,5 +1,6 @@
 import { haversineKm, locationCoords, usableCoords } from '#/lib/events/filter'
 import { locationLabel } from '#/lib/display'
+import type { Translator } from '#/lib/i18n/translate'
 import type { EventLocation, LeanEvent } from '#/lib/events/types'
 
 // Projection from stored events to map geometry. Pure and client-safe: the
@@ -212,13 +213,24 @@ export function cameraFitKey(
 
 // A marker's accessible name. Markers are real buttons, and "1" or "4" is
 // not a usable label for a screen reader, so the pin says what is there.
-export function pinLabel(pin: MapPin): string {
+//
+// Takes the translator (VEN-1096) rather than reaching for one: this is called
+// from an effect in event-map.tsx that writes `aria-label` onto maplibre's own
+// DOM, outside React's tree entirely, so there is no render to read a context
+// from — the component passes the `t` it already holds.
+//
+// The one-event-with-a-venue case stays a template here: "name, venue" is
+// punctuation between two record values, with no word of ours in it to
+// translate.
+export function pinLabel(t: Translator, pin: MapPin): string {
   const [first] = pin.events
-  const where = first.venue ?? 'this location'
   if (pin.events.length === 1) {
     return first.venue ? `${first.name}, ${first.venue}` : first.name
   }
-  return `${pin.events.length} events at ${where}`
+  return t('map.pinAtLocation', {
+    count: pin.events.length,
+    where: first.venue ?? t('map.thisLocation'),
+  })
 }
 
 // The box that frames every pin, for the initial camera fit. A single pin

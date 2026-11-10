@@ -27,6 +27,7 @@ import { dedupeByUri } from '#/lib/events/page'
 import { eventsInfiniteQuery } from '#/lib/events/queries'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { EventFilters as Filters } from '#/lib/events/types'
+import { useTranslate } from '#/lib/i18n/context'
 
 // All Events: the whole index, and the only route that owns the filter params
 // (/map reads the same ones, and carries them across when the viewer switches
@@ -80,10 +81,11 @@ const SUMMARY_LINE = ['w-64']
 // A failed page fetch rethrows out of useSuspenseInfiniteQuery; catch it at
 // the route boundary with a retry instead of the router's default stack dump.
 function FeedError({ reset }: ErrorComponentProps) {
+  const t = useTranslate()
   const router = useRouter()
   return (
     <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-      <p>The feed couldn’t be loaded right now.</p>
+      <p>{t('events.feedError')}</p>
       <Button
         variant="outline"
         className="mt-4"
@@ -92,7 +94,7 @@ function FeedError({ reset }: ErrorComponentProps) {
           reset()
         }}
       >
-        Try again
+        {t('common.tryAgain')}
       </Button>
     </div>
   )
@@ -210,6 +212,7 @@ function AllEvents() {
 // resolve together — separate boundaries because the filter bar sits between
 // them in the layout and must not be inside either.
 function FeedSummary({ search }: { search: Filters }) {
+  const t = useTranslate()
   const { data } = useSuspenseInfiniteQuery(eventsInfiniteQuery(search))
   // Summary fields are only present on the first (cursor-less) page, and a
   // suspense query always has one.
@@ -221,13 +224,22 @@ function FeedSummary({ search }: { search: Filters }) {
   const matchedLabel = matchedExact ? `${matched}` : `${matched}+`
   return (
     <p className="text-sm text-muted-foreground">
-      {total} events aggregated from the open social web.
-      {hasActiveFilters(search) ? ` ${matchedLabel} match these filters.` : ''}
+      {/* `?? 0` because `total` is optional on the payload. It is always
+          present on the first page in practice, which is the only page this
+          reads — but the previous version interpolated it bare into JSX,
+          where an absent total rendered as nothing and left " events
+          aggregated from the open social web." with a hole at the front.
+          Plural selection needs a number either way. */}
+      {t('common.aggregated', { count: total ?? 0 })}
+      {hasActiveFilters(search)
+        ? ` ${t('common.matchesFilters', { count: matched, label: matchedLabel })}`
+        : ''}
     </p>
   )
 }
 
 function EventResults({ search }: { search: Filters }) {
+  const t = useTranslate()
   // Suspense on the *first* page only, which is what useSuspenseInfiniteQuery
   // means here: it suspends while `data` is undefined and throws through
   // `defaultThrowOnError`, which is `data === undefined` — so a failed
@@ -268,10 +280,10 @@ function EventResults({ search }: { search: Filters }) {
               is a walk in progress, not an answer, so it must not read as
               one — the sentinel below is already fetching the next window. */}
           {hasNextPage
-            ? 'Looking for more events…'
+            ? t('events.lookingForMore')
             : hasFilters
-              ? 'No events match these filters yet.'
-              : 'No events in the index yet — check back soon.'}
+              ? t('events.noFilterMatches')
+              : t('common.indexEmpty')}
         </div>
       )}
 

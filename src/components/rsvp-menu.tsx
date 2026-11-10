@@ -19,6 +19,7 @@ import {
   viewerEventStateQuery,
 } from '#/lib/viewer/queries'
 import { withRsvp } from '#/lib/viewer/state'
+import { useTranslate } from '#/lib/i18n/context'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 
 const OPTIONS: Array<{
@@ -43,6 +44,7 @@ export function RsvpMenu({
   rkey: string
   viewerDid: string | null
 }) {
+  const t = useTranslate()
   const queryClient = useQueryClient()
   // Fetched here rather than awaited by the route loader, so the page paints
   // without waiting on the viewer's own PDS (VEN-861). CurationButtons asks
@@ -113,10 +115,10 @@ export function RsvpMenu({
       if (result.ok) {
         track('rsvp submitted', { did, rkey, status: target ?? 'cleared' })
       } else {
-        setError('Could not save your RSVP. Try again.')
+        setError(t('rsvp.saveError'))
       }
     } catch {
-      setError('Could not save your RSVP. Try again.')
+      setError(t('rsvp.saveError'))
     } finally {
       setPending(false)
     }
@@ -139,9 +141,7 @@ export function RsvpMenu({
   // not carry an error line.
   const note =
     error ??
-    (unresolved && (rsvp !== undefined || isError)
-      ? 'Could not load your RSVP.'
-      : null)
+    (unresolved && (rsvp !== undefined || isError) ? t('rsvp.loadError') : null)
   // Something exists to clear. Every producer sets a status and its rkey
   // together, so the rkey alone covers both a recognized status and a
   // foreign record carrying an unrecognized one.
@@ -163,7 +163,9 @@ export function RsvpMenu({
               size="pill"
               disabled={inert}
               aria-disabled={disabled}
-              aria-label={active ? `RSVP: ${active.label}` : 'RSVP'}
+              aria-label={
+                active ? t('rsvp.label', { status: active.label }) : 'RSVP'
+              }
             >
               {ActiveIcon ? (
                 <ActiveIcon className="size-4" aria-hidden />
@@ -192,14 +194,16 @@ export function RsvpMenu({
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => void select(null)}>
-                  Clear RSVP
+                  {t('rsvp.clear')}
                 </DropdownMenuItem>
               </>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
         {!signedIn ? (
-          <span className="text-sm text-muted-foreground">Sign in to RSVP</span>
+          <span className="text-sm text-muted-foreground">
+            {t('rsvp.signIn')}
+          </span>
         ) : null}
       </div>
       {note ? <span className="text-sm text-destructive">{note}</span> : null}

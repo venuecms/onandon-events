@@ -401,7 +401,7 @@ describe('the landing page', () => {
         'useActivityColumn',
       )
       expect(hook).toContain(
-        "const status = waited ? activityColumnStatus(reading, payload) : ''",
+        "const status = waited ? activityColumnStatus(t, reading, payload) : ''",
       )
       // And only after a wait, so a return visit inside the staleTime paints from
       // cache without narrating a count nobody waited for. Off the read rather

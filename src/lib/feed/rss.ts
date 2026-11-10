@@ -5,6 +5,7 @@ import {
   formatTimeRange,
   venueLine,
 } from '#/lib/display'
+import { DEFAULT_LOCALE } from '#/lib/i18n/locales'
 import { DAY_MS, hasTimeOfDay, hasZoneDesignator } from '#/lib/events/parse'
 import { markdownToPlainText } from '#/lib/markdown'
 import type { CardEvent, VenueEvent } from '#/lib/events/types'
@@ -160,13 +161,25 @@ function stampOf(value: string | undefined): Stamp | null {
   // cost the subscriber the whole feed.
   if (Number.isNaN(shifted.getTime())) return null
   const local = shifted.toISOString()
-  const day = formatDateLine(local, 'UTC')
+  // Pinned to DEFAULT_LOCALE rather than following the viewer (VEN-1096).
+  //
+  // The feed is a public artifact at a URL with no locale in it, served
+  // through the response cache and then cached again by every subscriber's
+  // reader. A per-request language here would be written into that shared
+  // cache and handed to every other subscriber — the one i18n mistake this
+  // codebase guards hardest against (see lib/cache.ts). An RSS feed is also
+  // not a page: there is no viewer in scope when a reader polls it hours
+  // later. If per-language feeds are ever wanted, the way to do it is a
+  // locale in the feed's path, so each one caches under its own key.
+  const day = formatDateLine(DEFAULT_LOCALE, local, 'UTC')
   if (!day) return null
   return {
     day,
     // formatTimeRange with no end is the start label alone, in the 24h form the
     // rest of the app prints.
-    time: hasTimeOfDay(value) ? formatTimeRange(local, undefined, 'UTC') : null,
+    time: hasTimeOfDay(value)
+      ? formatTimeRange(DEFAULT_LOCALE, local, undefined, 'UTC')
+      : null,
     label: zoneLabel(offset),
     ms,
   }

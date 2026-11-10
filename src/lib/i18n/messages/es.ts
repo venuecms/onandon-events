@@ -76,11 +76,6 @@ export const es = {
   },
 
   'events.feedError': 'No se pudo cargar el feed en este momento.',
-  'events.matchCount': {
-    one: '{count} evento coincide con estos filtros.',
-    many: '{count} eventos coinciden con estos filtros.',
-    other: '{count} eventos coinciden con estos filtros.',
-  },
 
   'event.breadcrumb': 'Eventos',
   'event.lineup': 'Cartel',
@@ -338,4 +333,146 @@ export const es = {
   'skeleton.venue': 'organizador',
   'skeleton.page': 'página',
   'skeleton.onboarding': 'introducción',
+
+  // ------------------------------------------------------------ curation
+  'curation.save': 'Guardar',
+  'curation.saved': 'Guardado',
+
+  // --------------------------------------------------- map (additions)
+  'map.eventsAtLocation': 'Eventos en esta ubicación',
+  'map.thisLocationTitle': 'Esta ubicación',
+  'map.thisLocation': 'esta ubicación',
+  'map.pinAtLocation': {
+    one: '{count} evento en {where}',
+    many: '{count} eventos en {where}',
+    other: '{count} eventos en {where}',
+  },
+  'map.scope.followed': 'Eventos de lugares que sigues.',
+  'common.aggregated': {
+    one: '{count} evento recopilado de la web social abierta.',
+    many: '{count} eventos recopilados de la web social abierta.',
+    other: '{count} eventos recopilados de la web social abierta.',
+  },
+  'common.matchesFilters': {
+    one: '{label} coincide con estos filtros.',
+    many: '{label} coinciden con estos filtros.',
+    other: '{label} coinciden con estos filtros.',
+  },
+  'map.coverage.noneMatch': 'Ningún evento coincide con estos filtros.',
+  'common.indexEmpty': 'Aún no hay eventos en el índice: vuelve pronto.',
+  'map.coverage.noCoordsFiltered': {
+    one: 'El único evento coincidente no publica coordenadas de mapa.',
+    many: 'Ninguno de los {count} eventos coincidentes publica coordenadas de mapa.',
+    other:
+      'Ninguno de los {count} eventos coincidentes publica coordenadas de mapa.',
+  },
+  'map.coverage.noCoords': {
+    one: 'El único evento no publica coordenadas de mapa.',
+    many: 'Ninguno de los {count} eventos publica coordenadas de mapa.',
+    other: 'Ninguno de los {count} eventos publica coordenadas de mapa.',
+  },
+  'map.coverage.allFiltered': {
+    one: 'El único evento coincidente está en el mapa.',
+    many: 'Los {count} eventos coincidentes están en el mapa.',
+    other: 'Los {count} eventos coincidentes están en el mapa.',
+  },
+  'map.coverage.all': {
+    one: 'El único evento está en el mapa.',
+    many: 'Los {count} eventos están en el mapa.',
+    other: 'Los {count} eventos están en el mapa.',
+  },
+  'map.coverage.someFiltered': {
+    one: '{plotted} de {count} evento coincidente tiene coordenadas de mapa.',
+    many: '{plotted} de {count} eventos coincidentes tienen coordenadas de mapa.',
+    other:
+      '{plotted} de {count} eventos coincidentes tienen coordenadas de mapa.',
+  },
+  'map.coverage.some': {
+    one: '{plotted} de {count} evento tiene coordenadas de mapa.',
+    many: '{plotted} de {count} eventos tienen coordenadas de mapa.',
+    other: '{plotted} de {count} eventos tienen coordenadas de mapa.',
+  },
+
+  // --------------------------------------------- activity (additions)
+  'activity.emptySignedIn':
+    'Cuando las personas que sigues — o cualquiera en los eventos de los lugares que sigues — van o están interesadas, aparece aquí.',
+  'activity.emptySignedOut':
+    'Cuando alguien va a eventos o está interesado en ellos, aparece aquí.',
+  'activity.statusLoading': 'Cargando actividad…',
+  'activity.statusFailed': 'No se pudo cargar la actividad.',
+  'activity.statusLoaded': {
+    one: 'Actividad cargada, {count} elemento.',
+    many: 'Actividad cargada, {count} elementos.',
+    other: 'Actividad cargada, {count} elementos.',
+  },
+
+  // ---------------------------------------------- filters (additions)
+  'filters.radiusOption': 'Dentro de {radius} km',
+  'filters.citiesSearching': 'Buscando…',
+  'filters.citiesNoMatches': 'Sin resultados.',
+
+  // ----------------------------------------------------- second pass keys
+  'calendar.or': 'o',
+  'login.continue': 'Continuar',
+
+  'event.moreEventsFrom': 'Más eventos de {name}',
+  'event.allEventsFrom': 'Todos los eventos de {name}',
+
+  'events.lookingForMore': 'Buscando más eventos…',
+  'events.noFilterMatches':
+    'Aún no hay eventos que coincidan con estos filtros.',
+
+  'home.noUpcoming': 'Aún no hay eventos próximos.',
+  'home.searchingFeed': 'Buscando en tu feed…',
+  'home.filtering': 'Filtrando tu feed.',
+  'home.friendsDegraded':
+    'Eventos que guardaste y lugares que sigues. No se pudo cargar la actividad de tus amigos ahora mismo.',
+  'home.friendsHint':
+    ' — los eventos a los que van tus amigos de Bluesky también aparecen aquí',
+  'home.trySearchBefore': 'Prueba la misma búsqueda en',
+  'home.buildFeedBefore': 'Guarda un evento o sigue un lugar desde cualquier',
+  'home.buildFeedAfter': 'para construir tu feed',
+
+  'map.needsLocation':
+    'Comparte tu ubicación o elige una ciudad para ver qué hay cerca.',
+  'map.orPickCity': 'O elige una ciudad en los filtros de arriba.',
+  'map.findingYou': 'Buscándote…',
+  'map.useMyLocation': 'Usar mi ubicación',
+
+  'news.viewPost': 'ver publicación',
+  'news.emptyWhy': 'Cuando {name} publique en Bluesky, aparecerá aquí.',
+
+  'saved.scopeComplete':
+    'Todos los eventos que guardaste, los próximos primero.',
+  'saved.scopePrefix':
+    'Tus eventos guardados más recientes, los próximos primero.',
+  'saved.emptyWhy':
+    'Los eventos desaparecen cuando ya pasaron hace mucho, y {brand} solo indexa los repos que ha descubierto.',
+  'saved.emptyHowBefore': 'Abre cualquier',
+  'saved.emptyHowLink': 'evento',
+  'saved.emptyHowAfter': 'y toca Guardar para conservarlo aquí.',
+
+  'signup.blacksky':
+    'Alojamiento gestionado por la comunidad del colectivo Blacksky.',
+  'signup.eurosky': 'Cuentas alojadas en Europa por Eurosky.',
+  'signup.bluesky': 'El propio host de cuentas de la app Bluesky.',
+
+  'venue.follow': 'Seguir',
+  'venue.following': 'Siguiendo',
+  'venue.followThisVenue': 'Seguir este lugar',
+  'venue.followingThisVenue': 'Siguiendo este lugar',
+  'venue.signInToFollow': 'Inicia sesión para seguir este lugar',
+  'venue.yoursManage': 'Este es tu lugar: tú gestionas esta página.',
+  'venue.yoursClaim':
+    'Esta es tu cuenta. Reclama esta página para presentar tu lugar.',
+  'venue.editPage': 'Editar página del lugar',
+  'venue.claimThis': 'Reclamar este lugar',
+  'venue.claimVenue': 'Reclamar lugar',
+  'venue.linkMustBeHttp': 'El enlace debe ser una URL http(s).',
+  'venue.saveError':
+    'No se pudo guardar la página de tu lugar. Inténtalo de nuevo.',
+  'event.startTime': 'hora de inicio:',
+  'event.endTime': 'hora de fin:',
+  'rsvp.saveError': 'No se pudo guardar tu confirmación. Inténtalo de nuevo.',
+  'rsvp.loadError': 'No se pudo cargar tu confirmación.',
 } satisfies LocaleCatalog

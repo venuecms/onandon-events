@@ -79,19 +79,15 @@ export const sk = {
   },
 
   'events.feedError': 'Feed sa teraz nepodarilo načítať.',
-  'events.matchCount': {
-    one: '{count} podujatie vyhovuje týmto filtrom.',
-    few: '{count} podujatia vyhovujú týmto filtrom.',
-    many: '{count} podujatia vyhovuje týmto filtrom.',
-    other: '{count} podujatí vyhovuje týmto filtrom.',
-  },
 
   'event.breadcrumb': 'Podujatia',
   'event.lineup': 'Účinkujúci',
   'event.moreFromAccount':
     'Žiadne ďalšie nadchádzajúce podujatia z tohto účtu.',
   'event.loadError': 'Podujatia sa teraz nepodarilo načítať.',
-  'event.thisAccount': 'tento účet',
+  // Genitive: "od" and "z" both govern it in the two sentences that
+  // interpolate this.
+  'event.thisAccount': 'tohto účtu',
   'event.loadMoreError': 'Nepodarilo sa načítať ďalšie podujatia.',
 
   'saved.title': 'Uložené',
@@ -354,4 +350,155 @@ export const sk = {
   'skeleton.venue': 'organizátor',
   'skeleton.page': 'stránka',
   'skeleton.onboarding': 'úvod',
+
+  // ------------------------------------------------------------ curation
+  'curation.save': 'Uložiť',
+  'curation.saved': 'Uložené',
+
+  // --------------------------------------------------- map (additions)
+  'map.eventsAtLocation': 'Podujatia na tomto mieste',
+  'map.thisLocationTitle': 'Toto miesto',
+  // Locative, because map.pinAtLocation interpolates it after "na".
+  'map.thisLocation': 'tomto mieste',
+  'map.pinAtLocation': {
+    one: '{count} podujatie na {where}',
+    few: '{count} podujatia na {where}',
+    many: '{count} podujatia na {where}',
+    other: '{count} podujatí na {where}',
+  },
+  'map.scope.followed': 'Podujatia z miest, ktoré sleduješ.',
+  'common.aggregated': {
+    one: '{count} podujatie zhromaždené z otvoreného sociálneho webu.',
+    few: '{count} podujatia zhromaždené z otvoreného sociálneho webu.',
+    many: '{count} podujatia zhromaždené z otvoreného sociálneho webu.',
+    other: '{count} podujatí zhromaždených z otvoreného sociálneho webu.',
+  },
+  'common.matchesFilters': {
+    one: '{label} vyhovuje týmto filtrom.',
+    few: '{label} vyhovujú týmto filtrom.',
+    many: '{label} vyhovujú týmto filtrom.',
+    other: '{label} vyhovuje týmto filtrom.',
+  },
+  'map.coverage.noneMatch': 'Týmto filtrom nevyhovujú žiadne podujatia.',
+  'common.indexEmpty':
+    'V indexe ešte nie sú žiadne podujatia — pozri sa neskôr.',
+  'map.coverage.noCoordsFiltered': {
+    one: 'Jediné vyhovujúce podujatie nezverejňuje súradnice na mape.',
+    few: 'Ani jedno z {count} vyhovujúcich podujatí nezverejňuje súradnice na mape.',
+    many: 'Ani jedno z {count} vyhovujúcich podujatí nezverejňuje súradnice na mape.',
+    other:
+      'Ani jedno z {count} vyhovujúcich podujatí nezverejňuje súradnice na mape.',
+  },
+  'map.coverage.noCoords': {
+    one: 'Jediné podujatie nezverejňuje súradnice na mape.',
+    few: 'Ani jedno z {count} podujatí nezverejňuje súradnice na mape.',
+    many: 'Ani jedno z {count} podujatí nezverejňuje súradnice na mape.',
+    other: 'Ani jedno z {count} podujatí nezverejňuje súradnice na mape.',
+  },
+  'map.coverage.allFiltered': {
+    one: 'Jediné vyhovujúce podujatie je na mape.',
+    few: 'Všetky {count} vyhovujúce podujatia sú na mape.',
+    many: 'Všetky {count} vyhovujúce podujatia sú na mape.',
+    other: 'Všetkých {count} vyhovujúcich podujatí je na mape.',
+  },
+  'map.coverage.all': {
+    one: 'Jediné podujatie je na mape.',
+    few: 'Všetky {count} podujatia sú na mape.',
+    many: 'Všetky {count} podujatia sú na mape.',
+    other: 'Všetkých {count} podujatí je na mape.',
+  },
+  'map.coverage.someFiltered': {
+    one: '{plotted} z {count} vyhovujúceho podujatia má súradnice na mape.',
+    few: '{plotted} z {count} vyhovujúcich podujatí má súradnice na mape.',
+    many: '{plotted} z {count} vyhovujúcich podujatí má súradnice na mape.',
+    other: '{plotted} z {count} vyhovujúcich podujatí má súradnice na mape.',
+  },
+  'map.coverage.some': {
+    one: '{plotted} z {count} podujatia má súradnice na mape.',
+    few: '{plotted} z {count} podujatí má súradnice na mape.',
+    many: '{plotted} z {count} podujatí má súradnice na mape.',
+    other: '{plotted} z {count} podujatí má súradnice na mape.',
+  },
+
+  // --------------------------------------------- activity (additions)
+  'activity.emptySignedIn':
+    'Keď sa ľudia, ktorých sleduješ — alebo ktokoľvek na podujatiach tvojich sledovaných miest — zúčastnia alebo o podujatie prejavia záujem, zobrazí sa to tu.',
+  'activity.emptySignedOut':
+    'Keď sa ľudia zúčastnia podujatí alebo o ne prejavia záujem, zobrazí sa to tu.',
+  'activity.statusLoading': 'Načítava sa aktivita…',
+  'activity.statusFailed': 'Aktivitu sa nepodarilo načítať.',
+  'activity.statusLoaded': {
+    one: 'Aktivita načítaná, {count} položka.',
+    few: 'Aktivita načítaná, {count} položky.',
+    many: 'Aktivita načítaná, {count} položky.',
+    other: 'Aktivita načítaná, {count} položiek.',
+  },
+
+  // ---------------------------------------------- filters (additions)
+  'filters.radiusOption': 'Do {radius} km',
+  'filters.citiesSearching': 'Hľadá sa…',
+  'filters.citiesNoMatches': 'Žiadne výsledky.',
+
+  // ----------------------------------------------------- second pass keys
+  'calendar.or': 'alebo',
+  'login.continue': 'Pokračovať',
+
+  'event.moreEventsFrom': 'Ďalšie podujatia od {name}',
+  'event.allEventsFrom': 'Všetky podujatia od {name}',
+
+  'events.lookingForMore': 'Hľadajú sa ďalšie podujatia…',
+  'events.noFilterMatches': 'Týmto filtrom zatiaľ nevyhovujú žiadne podujatia.',
+
+  'home.noUpcoming': 'Zatiaľ žiadne pripravované podujatia.',
+  'home.searchingFeed': 'Prehľadáva sa tvoj kanál…',
+  'home.filtering': 'Filtruje sa tvoj kanál.',
+  'home.friendsDegraded':
+    'Podujatia, ktoré si uložil, a miesta, ktoré sleduješ. Aktivitu priateľov sa teraz nepodarilo načítať.',
+  'home.friendsHint':
+    ' — podujatia, na ktoré idú tvoji priatelia z Bluesky, sa zobrazia tiež tu',
+  'home.trySearchBefore': 'Vyskúšaj rovnaké hľadanie vo',
+  'home.buildFeedBefore':
+    'Ulož si podujatie alebo začni sledovať miesto z ktorejkoľvek',
+  'home.buildFeedAfter': 'a vytvor si tak svoj kanál',
+
+  'map.needsLocation':
+    'Zdieľaj svoju polohu alebo vyber mesto, aby si videl, čo je v okolí.',
+  'map.orPickCity': 'Alebo vyber mesto vo filtroch vyššie.',
+  'map.findingYou': 'Hľadáme ťa…',
+  'map.useMyLocation': 'Použiť moju polohu',
+
+  'news.viewPost': 'zobraziť príspevok',
+  'news.emptyWhy': 'Keď {name} zverejní príspevok na Bluesky, objaví sa tu.',
+
+  'saved.scopeComplete':
+    'Všetky podujatia, ktoré si uložil, najbližšie najprv.',
+  'saved.scopePrefix': 'Tvoje naposledy uložené podujatia, najbližšie najprv.',
+  'saved.emptyWhy':
+    'Podujatia vypadnú, keď sú už dávno za nami, a {brand} indexuje len repozitáre, ktoré objavil.',
+  'saved.emptyHowBefore': 'Otvor ktorúkoľvek',
+  'saved.emptyHowLink': 'podujatie',
+  'saved.emptyHowAfter': 'a ťuknutím na Uložiť si ho tu ponechaj.',
+
+  'signup.blacksky': 'Hosting spravovaný komunitou kolektívu Blacksky.',
+  'signup.eurosky': 'Účty hostované v Európe spoločnosťou Eurosky.',
+  'signup.bluesky': 'Vlastný host účtov aplikácie Bluesky.',
+
+  'venue.follow': 'Sledovať',
+  'venue.following': 'Sleduješ',
+  'venue.followThisVenue': 'Sledovať toto miesto',
+  'venue.followingThisVenue': 'Sleduješ toto miesto',
+  'venue.signInToFollow': 'Prihlás sa, aby si mohol sledovať toto miesto',
+  'venue.yoursManage': 'Toto je tvoje miesto — túto stránku spravuješ ty.',
+  'venue.yoursClaim':
+    'Toto je tvoj účet. Prihlás sa k tejto stránke a predstav svoje miesto.',
+  'venue.editPage': 'Upraviť stránku miesta',
+  'venue.claimThis': 'Prihlásiť sa k tomuto miestu',
+  'venue.claimVenue': 'Prihlásiť sa k miestu',
+  'venue.linkMustBeHttp': 'Odkaz musí byť adresa http(s).',
+  'venue.saveError':
+    'Stránku tvojho miesta sa nepodarilo uložiť. Skús to znova.',
+  'event.startTime': 'začiatok:',
+  'event.endTime': 'koniec:',
+  'rsvp.saveError': 'Tvoju účasť sa nepodarilo uložiť. Skús to znova.',
+  'rsvp.loadError': 'Tvoju účasť sa nepodarilo načítať.',
 } satisfies LocaleCatalog

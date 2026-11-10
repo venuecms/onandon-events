@@ -40,7 +40,7 @@ function render(
 ): string {
   return renderToStaticMarkup(
     <EventAgenda
-      days={agendaDays(events, 'UTC')}
+      days={agendaDays('en', events, 'UTC')}
       timeZone="UTC"
       claimedNames={claimedNames}
     />,

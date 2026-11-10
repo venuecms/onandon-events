@@ -1,23 +1,53 @@
+import { translate } from '#/lib/i18n/translate'
 import { proxiedMediaHref } from '#/lib/media/url'
 import { bareHost, isDid, safeHref } from '#/lib/url'
+import { intlTag } from '#/lib/i18n/locales'
+import type { Locale } from '#/lib/i18n/locales'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { CardEvent, EventLocation } from '#/lib/events/types'
 
 // Every formatter takes an optional IANA timeZone. Callers render with 'UTC'
 // during SSR and the first client render, then re-render with the viewer's zone
 // after mount (see useViewerTimeZone), which keeps server and hydration output
 // identical without suppressHydrationWarning.
+//
+// The display formatters also take the viewer's locale (VEN-1096). Everything
+// here used to be pinned to 'en-GB', which is how a fully translated page went
+// on printing "SATURDAY 4 JULY 2026" above a Swedish card — a weekday and a
+// month name are copy, and they are the copy that appears on literally every
+// event in the app. Intl has the names for all five languages already; the
+// only thing missing was asking it for the right ones.
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>()
 
+// The tag the *key* formatter is pinned to, which is deliberately not the
+// viewer's.
+//
+// `dayKey` does not print a language; it produces a sortable YYYY-MM-DD string
+// that the grouping logic compares and splits. That is a parsing contract, so
+// it needs one fixed, known output shape — 'en-GB' gives `dd/mm/yyyy`, which
+// dayKey reverses into ISO. Letting the viewer's locale reach it would be a
+// silent correctness bug rather than a cosmetic one: Swedish already formats
+// as `2026-11-10` and Slovak as `10. 11. 2026`, so the split would yield a
+// different key per language and the feed's day grouping would come apart.
+const KEY_TAG = 'en-GB'
+
 function cachedFormatter(
+  // A BCP-47 tag, not a `Locale`: callers pass `intlTag(locale)` for display
+  // and KEY_TAG for identity, and those are different kinds of thing.
+  locale: string,
   options: Intl.DateTimeFormatOptions,
   timeZone: string | undefined,
   cacheKey: string,
 ): Intl.DateTimeFormat {
-  const key = `${cacheKey}|${timeZone ?? 'local'}`
+  // The locale is part of the cache key now. Without it the first language to
+  // render a given shape would answer every other language from the cache —
+  // which is the bug this whole change is about, reintroduced one level down
+  // and much harder to see.
+  const key = `${cacheKey}|${locale}|${timeZone ?? 'local'}`
   let fmt = formatterCache.get(key)
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat('en-GB', { ...options, timeZone })
+    fmt = new Intl.DateTimeFormat(locale, { ...options, timeZone })
     formatterCache.set(key, fmt)
   }
   return fmt
@@ -31,27 +61,41 @@ function parseDate(iso: string | undefined): Date | null {
 
 // The card's uppercase date line: formatDateTitle with the register applied, so
 // the event page's heading and the card grid cannot drift (VEN-1037).
+//
+// `toUpperCase` without a locale argument on purpose. The locale-aware
+// `toLocaleUpperCase` differs from it in exactly one way that matters here —
+// Turkish dotless uppercase i — and this app ships no Turkish; meanwhile
+// passing a BCP-47 tag Intl accepts but `toLocaleUpperCase` does not would
+// throw. German ß uppercasing to SS is the same in both.
 export function formatDateLine(
+  locale: Locale,
   iso: string | undefined,
   timeZone?: string,
 ): string | null {
-  return formatDateTitle(iso, timeZone)?.toUpperCase() ?? null
+  return formatDateTitle(locale, iso, timeZone)?.toUpperCase() ?? null
 }
 
-// The mixed-case editorial date — "Saturday 4 July 2026".
+// The mixed-case editorial date — "Saturday 4 July 2026", "lördag 4 juli 2026".
 export function formatDateTitle(
+  locale: Locale,
   iso: string | undefined,
   timeZone?: string,
 ): string | null {
   const d = parseDate(iso)
   if (!d) return null
-  return cachedFormatter(
-    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
-    timeZone,
-    'dateline',
+  return (
+    cachedFormatter(
+      intlTag(locale),
+      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+      timeZone,
+      'dateline',
+    )
+      .format(d)
+      // Dropped because en-GB writes "Saturday, 4 July 2026" and the frames
+      // print no comma. Harmless in the other four, none of which puts one
+      // there — and a stray comma is a thing to remove in any language.
+      .replaceAll(',', '')
   )
-    .format(d)
-    .replaceAll(',', '')
 }
 
 // Relative recency for the venue page's News rail — "12 mins ago". Lowercase;
@@ -59,17 +103,37 @@ export function formatDateTitle(
 //
 // A month is a twelfth of a year rather than 30 days, or the band just under a
 // year prints a unit that should have rolled over (364 days reads as 12 months).
+// One catalog key per unit rather than a shared "{count} {unit} ago" with the
+// unit translated separately: in Slovak the noun inflects with the number
+// ("1 hodinu" / "2 hodiny" / "5 hodín"), so a unit word cannot be glued onto a
+// number and still be grammatical. Each key carries its own plural forms.
 const DAY_AGO_MS = 86_400_000
-const TIME_AGO_STEPS: Array<{ ms: number; unit: string }> = [
-  { ms: 60_000, unit: 'min' },
-  { ms: 3_600_000, unit: 'hour' },
-  { ms: DAY_AGO_MS, unit: 'day' },
-  { ms: 7 * DAY_AGO_MS, unit: 'week' },
-  { ms: (365 / 12) * DAY_AGO_MS, unit: 'month' },
-  { ms: 365 * DAY_AGO_MS, unit: 'year' },
+const TIME_AGO_STEPS: Array<{ ms: number; key: TimeAgoKey }> = [
+  { ms: 60_000, key: 'timeAgo.min' },
+  { ms: 3_600_000, key: 'timeAgo.hour' },
+  { ms: DAY_AGO_MS, key: 'timeAgo.day' },
+  { ms: 7 * DAY_AGO_MS, key: 'timeAgo.week' },
+  { ms: (365 / 12) * DAY_AGO_MS, key: 'timeAgo.month' },
+  { ms: 365 * DAY_AGO_MS, key: 'timeAgo.year' },
 ]
 
-export function formatTimeAgo(iso: string, now: Date): string | null {
+// Narrowed to the count-varying recency keys, so a step added here must point
+// at a message that actually takes a `{count}` — a plain key would be a type
+// error at the `translate(locale, step.key, { count: n })` below rather than a
+// message rendered with its number dropped.
+type TimeAgoKey =
+  | 'timeAgo.min'
+  | 'timeAgo.hour'
+  | 'timeAgo.day'
+  | 'timeAgo.week'
+  | 'timeAgo.month'
+  | 'timeAgo.year'
+
+export function formatTimeAgo(
+  locale: Locale,
+  iso: string,
+  now: Date,
+): string | null {
   const then = parseDate(iso)
   if (!then) return null
   const diff = now.getTime() - then.getTime()
@@ -77,15 +141,19 @@ export function formatTimeAgo(iso: string, now: Date): string | null {
     const step = TIME_AGO_STEPS[i]
     if (diff >= step.ms) {
       const n = Math.floor(diff / step.ms)
-      return `${n} ${step.unit}${n === 1 ? '' : 's'} ago`
+      return translate(locale, step.key, { count: n })
     }
   }
   // Also covers a negative delta: a poster's clock skewed ahead of this server.
-  return 'just now'
+  return translate(locale, 'timeAgo.justNow')
 }
 
-function formatTime(d: Date, timeZone?: string): string {
+// `hour12: false` is kept across every language: the frames print a 24-hour
+// clock, and four of the five locales here use one natively anyway. Passing
+// the locale still matters for the separator and the digits.
+function formatTime(locale: Locale, d: Date, timeZone?: string): string {
   return cachedFormatter(
+    intlTag(locale),
     { hour: '2-digit', minute: '2-digit', hour12: false },
     timeZone,
     'time',
@@ -95,14 +163,16 @@ function formatTime(d: Date, timeZone?: string): string {
 // Delegates to the range formatter so the two cannot diverge; a range with no
 // end is exactly the bare start label.
 export function formatClock(
+  locale: Locale,
   iso: string | undefined,
   timeZone?: string,
 ): string | null {
-  return formatTimeRange(iso, undefined, timeZone)
+  return formatTimeRange(locale, iso, undefined, timeZone)
 }
 
-function formatShortDate(d: Date, timeZone?: string): string {
+function formatShortDate(locale: Locale, d: Date, timeZone?: string): string {
   return cachedFormatter(
+    intlTag(locale),
     { day: 'numeric', month: 'long' },
     timeZone,
     'shortdate',
@@ -112,27 +182,29 @@ function formatShortDate(d: Date, timeZone?: string): string {
 }
 
 export function formatTimeRange(
+  locale: Locale,
   startIso: string | undefined,
   endIso: string | undefined,
   timeZone?: string,
 ): string | null {
   const start = parseDate(startIso)
   if (!start) return null
-  const startLabel = formatTime(start, timeZone)
+  const startLabel = formatTime(locale, start, timeZone)
   const end = parseDate(endIso)
   if (!end) return startLabel
   // An end on a later calendar day gets its date spelled out so multi-day
   // events don't read as a same-night range.
   if (dayKey(start, timeZone) !== dayKey(end, timeZone)) {
-    return `${startLabel} – ${formatShortDate(end, timeZone)} ${formatTime(end, timeZone)}`
+    return `${startLabel} – ${formatShortDate(locale, end, timeZone)} ${formatTime(locale, end, timeZone)}`
   }
-  return `${startLabel}–${formatTime(end, timeZone)}`
+  return `${startLabel}–${formatTime(locale, end, timeZone)}`
 }
 
 // The event page's end line: a clock when the event ends the night it starts,
 // the date spelled out when it doesn't. An end with no parseable start keeps the
 // bare clock — with no start there is no range to misread.
 export function formatEndTime(
+  locale: Locale,
   startIso: string | undefined,
   endIso: string | undefined,
   timeZone?: string,
@@ -141,14 +213,20 @@ export function formatEndTime(
   if (!end) return null
   const start = parseDate(startIso)
   if (start && dayKey(start, timeZone) !== dayKey(end, timeZone)) {
-    return `${formatShortDate(end, timeZone)} ${formatTime(end, timeZone)}`
+    return `${formatShortDate(locale, end, timeZone)} ${formatTime(locale, end, timeZone)}`
   }
-  return formatTime(end, timeZone)
+  return formatTime(locale, end, timeZone)
 }
 
 // ISO-style YYYY-MM-DD keys compare lexicographically.
+//
+// Pinned to KEY_LOCALE and takes no viewer locale: this is an identity, not a
+// label. See the note on KEY_LOCALE — the `split('/')` below only holds for a
+// `dd/mm/yyyy` locale, and day grouping comparing keys from two different
+// languages would silently split one day into two.
 export function dayKey(d: Date, timeZone?: string): string {
   return cachedFormatter(
+    KEY_TAG,
     { year: 'numeric', month: '2-digit', day: '2-digit' },
     timeZone,
     'daykey',
@@ -166,7 +244,20 @@ export type WhenGroups = {
   past: CardEvent[]
 }
 
-export type WhenSection = { title: string; items: CardEvent[] }
+// A section carries the *key* for its heading, not the heading (VEN-1096).
+//
+// Two reasons it is a key and not a translated string. The honest one: these
+// sections are built on the server inside reads that go through the public
+// response cache (lib/cache.ts), and a translated heading baked into a cached
+// payload would be served to every other language — the one i18n mistake this
+// codebase cannot make. The second: `whenSections` is pure and heavily tested,
+// and a key keeps it that way.
+//
+// `PlainMessageKey` rather than `MessageKey`: these four headings interpolate
+// nothing, and narrowing to the no-params keys is what lets the component
+// render `t(section.titleKey)` without the type system demanding the union of
+// every placeholder in the catalog.
+export type WhenSection = { titleKey: PlainMessageKey; items: CardEvent[] }
 
 // Fixed titles in fixed order with empty buckets dropped, so a renamed or added
 // bucket cannot drift between routes.
@@ -176,12 +267,16 @@ export function whenSections(
   timeZone?: string,
 ): WhenSection[] {
   const groups = groupByWhen(events, now, timeZone)
-  return [
-    { title: 'Today', items: groups.today },
-    { title: 'This week', items: groups.thisWeek },
-    { title: 'Upcoming', items: groups.later },
-    { title: 'Earlier', items: groups.past },
-  ].filter((s) => s.items.length > 0)
+  // Annotated rather than inferred: without it the array literal widens
+  // `titleKey` to `string`, which is not a `PlainMessageKey` and so is not a
+  // `WhenSection`.
+  const sections: WhenSection[] = [
+    { titleKey: 'when.today', items: groups.today },
+    { titleKey: 'when.thisWeek', items: groups.thisWeek },
+    { titleKey: 'when.upcoming', items: groups.later },
+    { titleKey: 'when.earlier', items: groups.past },
+  ]
+  return sections.filter((s) => s.items.length > 0)
 }
 
 // The non-past buckets flattened in whenSections' order, kept here so a new or
@@ -204,33 +299,42 @@ export type AgendaDay = { key: string; label: string; items: CardEvent[] }
 // a gutter a gutter, but the Saved page keeps events from any year, where a bare
 // "10.9" is ambiguous. `now` is optional for lists that cannot reach one.
 export function formatAgendaDay(
+  locale: Locale,
   d: Date,
   timeZone?: string,
   now?: Date,
 ): string {
-  const weekday = cachedFormatter({ weekday: 'short' }, timeZone, 'agendaday')
-    .format(d)
-    .replace(/\.$/, '')
-  // Zeros stripped rather than asked for: en-GB pads the month to two digits
-  // under `month: 'numeric'` as well as `'2-digit'`.
-  const [day, month] = cachedFormatter(
-    { day: 'numeric', month: 'numeric' },
+  // The one translated part: the weekday abbreviation. The trailing period
+  // several languages add ("tis.", "Di.") is stripped, because the numbers
+  // after it already carry periods as separators and "tis. 10.9" reads as
+  // three fragments.
+  const weekday = cachedFormatter(
+    intlTag(locale),
+    { weekday: 'short' },
     timeZone,
-    'agendadm',
+    'agendaday',
   )
     .format(d)
-    .split('/')
-    .map((part) => String(Number(part)))
+    .replace(/\.$/, '')
+  // Read off `dayKey` rather than formatted again. dayKey is already a
+  // fixed-shape YYYY-MM-DD in the right zone, so this needs no second
+  // formatter and no `split('/')` that depends on a locale's date order —
+  // which is what the previous version did, and what would have produced
+  // "tis 2026.11" the moment the viewer's locale reached it.
+  const [year, month, day] = dayKey(d, timeZone).split('-')
   // Compared through dayKey so "which year" is asked in the viewer's zone; on 1
   // January a UTC-keyed comparison puts half the world's today in last year.
-  const year = dayKey(d, timeZone).slice(0, 4)
   const suffix =
     now && year !== dayKey(now, timeZone).slice(0, 4) ? `.${year.slice(2)}` : ''
-  return `${weekday} ${day}.${month}${suffix}`
+  // Zeros stripped: dayKey pads both parts, and the gutter prints "10.9".
+  return `${weekday} ${Number(day)}.${Number(month)}${suffix}`
 }
 
 // Events reach this group because the record carried no `startsAt` at all.
-export const AGENDA_UNDATED = 'Date TBC'
+// The undated bucket's gutter label, as a key. Exported because display.test.ts
+// and the agenda component both name this bucket, and a key is the one form of
+// it that is the same in every language.
+export const AGENDA_UNDATED_KEY = 'when.dateTbc' as const
 
 /**
  * An event list as consecutive days, for the agenda layout.
@@ -241,6 +345,7 @@ export const AGENDA_UNDATED = 'Date TBC'
  * last. `now` only reaches the labels (see formatAgendaDay).
  */
 export function agendaDays(
+  locale: Locale,
   events: CardEvent[],
   timeZone?: string,
   now?: Date,
@@ -259,14 +364,18 @@ export function agendaDays(
     else {
       byKey.set(key, {
         key,
-        label: formatAgendaDay(starts, timeZone, now),
+        label: formatAgendaDay(locale, starts, timeZone, now),
         items: [event],
       })
     }
   }
   const days = [...byKey.values()]
   if (undated.length) {
-    days.push({ key: '', label: AGENDA_UNDATED, items: undated })
+    days.push({
+      key: '',
+      label: translate(locale, AGENDA_UNDATED_KEY),
+      items: undated,
+    })
   }
   return days
 }

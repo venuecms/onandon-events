@@ -53,8 +53,8 @@ const PAYLOAD: OnboardingPayload = {
   packs: [
     {
       slug: 'club-nights',
-      title: 'Club nights',
-      description: 'Dancefloors with public calendars.',
+      titleKey: 'pack.music.title',
+      descriptionKey: 'pack.music.description',
       venues: [
         { did: 'did:plc:v1', label: 'Kantine', eventCount: 2, claimed: false },
       ],

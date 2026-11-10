@@ -56,10 +56,11 @@ export const Route = createFileRoute('/activity')({
 // the pending state so the heading is in the same place before and after,
 // and a navigation here lands on a page that already says where it is.
 function ActivityFrame({ children }: { children: ReactNode }) {
+  const t = useTranslate()
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
       <h1 className="font-display text-3xl font-bold tracking-tight">
-        Activity
+        {t('activity.title')}
       </h1>
       {children}
     </div>

@@ -7,7 +7,11 @@ import {
 } from './text'
 import type { EventFilters, EventLocation, LeanEvent } from './types'
 
-export const DEFAULT_RADIUS_KM = 50
+// The circle a viewer who never touched the radius searches — 100 km since
+// VEN-1100, up from 50. Nothing persists the default (see explicitRadiusKm), so
+// this number alone is every located feed's first impression, and it changes for
+// every viewer at once the moment it changes here.
+export const DEFAULT_RADIUS_KM = 100
 // Exported so the grid index derives its bounding boxes from the same sphere
 // haversineKm measures on — a covering computed against a different radius would be
 // short by the difference, and lose matches at the boundary.

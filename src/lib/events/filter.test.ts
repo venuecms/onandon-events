@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_RADIUS_KM,
+  RADIUS_OPTIONS,
   carriesFilterParams,
   cityFilterLabel,
   cityFilterRoute,
@@ -70,10 +71,25 @@ const virtual = makeEvent({
 
 const all = [berlin, stockholm, virtual]
 
+describe('DEFAULT_RADIUS_KM', () => {
+  it('is the 100 km circle a viewer who never picked a radius searches', () => {
+    // VEN-1100: "in the location selector we should default to 100 rather
+    // than 50km". Pinned to the number rather than to the constant, because
+    // the number is the product decision — every other radius assertion in
+    // the suite reads the constant, so this is the one place a change to it
+    // has to be deliberate.
+    expect(DEFAULT_RADIUS_KM).toBe(100)
+    // And it has to be one of the offered radii: the picker sits empty until
+    // the viewer chooses, so a default missing from the list would be a
+    // displayed value they could never deliberately re-select.
+    expect(RADIUS_OPTIONS).toContain(DEFAULT_RADIUS_KM)
+  })
+})
+
 describe('effectiveRadiusKm', () => {
   it('falls back for a missing or nonsensical radius', () => {
     // The bar labels the active radius with this; reading f.radius directly
-    // showed "within 0 km" while 50 km was in force.
+    // showed "within 0 km" while the default was in force.
     expect(effectiveRadiusKm({})).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: 0 })).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: -10 })).toBe(DEFAULT_RADIUS_KM)
@@ -84,9 +100,11 @@ describe('effectiveRadiusKm', () => {
 describe('explicitRadiusKm', () => {
   it('is the radius the viewer set, and nothing when they never touched it', () => {
     // What a location pick persists (VEN-1047 follow-up): only a radius the
-    // viewer chose. Storing the default would freeze today's 50 into cookies
-    // that outlive any change to it.
-    expect(explicitRadiusKm({ radius: 100 })).toBe(100)
+    // viewer chose. Storing the default would freeze the day's default into
+    // cookies that outlive any change to it — VEN-1100 was that change.
+    // Deliberately not DEFAULT_RADIUS_KM: a value distinguishable from the
+    // fallback is the only one that proves this reads f.radius.
+    expect(explicitRadiusKm({ radius: 25 })).toBe(25)
     expect(explicitRadiusKm({})).toBeUndefined()
     expect(explicitRadiusKm({ radius: 0 })).toBeUndefined()
     expect(explicitRadiusKm({ radius: -10 })).toBeUndefined()

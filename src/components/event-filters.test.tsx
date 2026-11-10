@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { EventFilters } from './event-filters'
+import { DEFAULT_RADIUS_KM } from '#/lib/events/filter'
 
 // VEN-1081: the bar is the search box and nothing else. The tag and artist
 // pickers are gone — the `q` box already matches both, since the Postgres
@@ -72,7 +73,7 @@ describe('the filter bar', () => {
         search={{ lat: 59.3293, lng: 18.0686, city: 'Stockholm' }}
       />,
     )
-    expect(located).toContain('within 50 km of')
+    expect(located).toContain(`within ${DEFAULT_RADIUS_KM} km of`)
     expect(located).toContain('Clear location')
   })
 
@@ -198,7 +199,7 @@ describe('the chips for filters with no control', () => {
       />,
     )
     expect(html).toContain('aria-label="Remove tag filter drone"')
-    expect(html).toContain('within 50 km of')
+    expect(html).toContain(`within ${DEFAULT_RADIUS_KM} km of`)
     expect(html).toContain('Clear location')
   })
 })

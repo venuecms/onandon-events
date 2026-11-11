@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   friendEventLimit,
   friendOnlyPublishers,
+  toEarlierInput,
   toFollowInput,
   toSaveInput,
 } from './functions'
@@ -48,6 +49,28 @@ describe('toFollowInput', () => {
     )
     expect(() => toFollowInput({ did: 'did:plc:venue' })).toThrow()
     expect(() => toFollowInput(undefined)).toThrow('invalid follow input')
+  })
+})
+
+describe('toEarlierInput (VEN-1103)', () => {
+  it('passes a cursor through and treats everything else as a first page', () => {
+    expect(toEarlierInput({ cursor: 'v1|1|1|2|at://x' })).toEqual({
+      cursor: 'v1|1|1|2|at://x',
+    })
+    expect(toEarlierInput({})).toEqual({})
+    expect(toEarlierInput(undefined)).toEqual({})
+    expect(toEarlierInput(null)).toEqual({})
+    // Junk cursors degrade to the first page on decode; blank ones never even
+    // reach it. cleanParam's rules, like the other cursor validators: strings
+    // trim, numbers stringify (and then fail decode), the rest drop.
+    expect(toEarlierInput({ cursor: '  ' })).toEqual({})
+    expect(toEarlierInput({ cursor: ' v1|x ' })).toEqual({ cursor: 'v1|x' })
+    expect(toEarlierInput({ cursor: 7 })).toEqual({ cursor: '7' })
+    expect(toEarlierInput({ cursor: {} })).toEqual({})
+  })
+
+  it('rejects non-object input instead of crashing', () => {
+    expect(() => toEarlierInput('page2')).toThrow('invalid earlier input')
   })
 })
 

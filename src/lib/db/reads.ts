@@ -165,6 +165,18 @@ function horizonClause(sql: SqlParams, cutoffMs: number): string {
   return `${ORDER_TS} >= ${push(sql, new Date(cutoffMs).toISOString())}::timestamptz`
 }
 
+// Started-at floor on SORT_TS, for the landing feed's upcoming half (VEN-1103):
+// rows that started before the window belong to the paginated Earlier read, so
+// reading them elsewhere only ships rows the caller filters straight back out.
+// Undated events coalesce to 'infinity' and always pass. One definition, so the
+// legs that promise each other "the same floor" cannot drift. Empty when the
+// caller has no floor (the RSS feed, whose `unfinished` gate keeps ongoing
+// events a floor would drop).
+function sinceClause(sql: SqlParams, sinceMs: number | undefined): string {
+  if (sinceMs === undefined) return ''
+  return `and ${SORT_TS} >= ${push(sql, new Date(sinceMs).toISOString())}::timestamptz`
+}
+
 // Millisecond epoch of the sort timestamp, for building the next cursor.
 // numeric arithmetic cast to float8 only at the end: event times are
 // millisecond-precision and an integer millisecond count is exact in a float8,
@@ -357,20 +369,25 @@ function cursorTs(t: number): string {
 // decodeCursor applies.
 function cursorClause(after: FeedCursor, now: string, sql: SqlParams): string {
   const bucket = push(sql, after.bucket)
-  const ts = push(sql, cursorTs(after.t))
-  const uri = push(sql, stripNulParam(after.uri))
   const b = bucketSql(now)
   return `(${b} > ${bucket}
     or (${b} = ${bucket}
-        and (${SORT_TS} > ${ts}::timestamptz
-             or (${SORT_TS} = ${ts}::timestamptz
-                 and e.uri collate "C" > ${uri}))))`
+        and ${resumeArm(after, '>', sql)}))`
 }
 
-// One keyset page in feed order: the given clauses plus the cursor resume, one
-// row past `limit` to prove (or disprove) a next page without a second query. The
-// next cursor comes from the window's last sort key, not the last hydrated event
-// — a row whose payload failed hydration still consumes its slot.
+// Strictly past the cursor's (t, uri) in the walk's direction — the inner arm
+// every keyset resume shares, so the sort key is written once: cursorTs's ISO
+// clamp, the NUL strip, and the byte-order uri tiebreak the resume compares
+// with (which migration 7's index collation must match).
+function resumeArm(after: FeedCursor, dir: '>' | '<', sql: SqlParams): string {
+  const ts = push(sql, cursorTs(after.t))
+  const uri = push(sql, stripNulParam(after.uri))
+  return `(${SORT_TS} ${dir} ${ts}::timestamptz
+    or (${SORT_TS} = ${ts}::timestamptz and e.uri collate "C" ${dir} ${uri}))`
+}
+
+// One keyset page in feed order: the given clauses plus the cursor resume, over
+// the shared page mechanics in keysetWindow.
 async function keysetEventsPage(
   db: DbConn,
   sql: SqlParams,
@@ -384,11 +401,27 @@ async function keysetEventsPage(
   const pageClauses = after
     ? [...clauses, cursorClause(after, now, sql)]
     : clauses
+  return keysetWindow(db, sql, pageClauses, feedOrderSql(now), limit, nowMs)
+}
+
+// The page mechanics both keyset reads share, whatever their order and resume
+// arm: one row past `limit` to prove (or disprove) a next page without a second
+// query, and the next cursor minted from the window's last *sort key*, not the
+// last hydrated event — a row whose payload failed hydration still consumes its
+// slot.
+async function keysetWindow(
+  db: DbConn,
+  sql: SqlParams,
+  clauses: string[],
+  order: string,
+  limit: number,
+  nowMs: number,
+): Promise<{ events: CardEvent[]; nextCursor: string | null }> {
   const { rows } = await db.query<EventQueryRow & FeedRowKey>(
     cardWindowSql(
       `, ${SORT_T_MS} as t_ms, e.uri`,
-      pageClauses,
-      feedOrderSql(now),
+      clauses,
+      order,
       String(limit + 1),
     ),
     sql.params,
@@ -717,7 +750,7 @@ async function eventRowsByUris(
   db: DbConn,
   uris: string[],
   cutoffMs: number,
-  opts: { card?: boolean } = {},
+  opts: { card?: boolean; sinceMs?: number } = {},
 ): Promise<UriRow[]> {
   const wanted = [...new Set(uris)].filter((u) => !hasNul(u))
   if (!wanted.length) return []
@@ -728,7 +761,7 @@ async function eventRowsByUris(
             e.uri, e.cid as recovered_cid
      from events e ${EXTRAS_JOIN}
      where e.uri = any(${urisParam}::text[])
-       and ${horizonClause(sql, cutoffMs)}`,
+       and ${horizonClause(sql, cutoffMs)} ${sinceClause(sql, opts.sinceMs)}`,
     sql.params,
   )
   const byUri = new Map(rows.map((r) => [r.uri, r]))
@@ -770,8 +803,11 @@ export async function pgLoadCardEventsByUris(
   db: DbConn,
   uris: string[],
   cutoffMs: number,
+  opts: { sinceMs?: number } = {},
 ): Promise<CardEvent[]> {
-  return rowEvents(await eventRowsByUris(db, uris, cutoffMs, { card: true }))
+  return rowEvents(
+    await eventRowsByUris(db, uris, cutoffMs, { card: true, ...opts }),
+  )
 }
 
 // Which of these URIs the store actually holds, within the serving horizon: the
@@ -913,12 +949,14 @@ export async function pgLoadCardEventsByDids(
   perDidLimit: number,
   nowMs: number,
   cutoffMs: number,
+  opts: { sinceMs?: number } = {},
 ): Promise<CardEvent[]> {
   const wanted = cleanDids(dids)
   if (!wanted.length) return []
   const sql: SqlParams = { params: [] }
   const didsParam = push(sql, wanted)
   const horizon = horizonClause(sql, cutoffMs)
+  const since = sinceClause(sql, opts.sinceMs)
   const now = push(sql, new Date(nowMs).toISOString())
   const limit = push(sql, perDidLimit)
   const { rows } = await db.query<EventQueryRow>(
@@ -927,7 +965,7 @@ export async function pgLoadCardEventsByDids(
      cross join lateral (
        select ${CARD_SELECT}
        from events e ${EXTRAS_JOIN}
-       where e.did = d.did and ${horizon}
+       where e.did = d.did and ${horizon} ${since}
        order by ${feedOrderSql(now)}
        limit ${limit}
      ) as own`,
@@ -965,6 +1003,54 @@ export async function pgLoadCardEventsInScope(
     sql.params,
   )
   return rowEvents(rows)
+}
+
+// The For You feed's past half, one keyset page at a time (VEN-1103): events the
+// viewer's scope points at whose start sits before the pinned clock, most recent
+// first — the reverse of feed order, because paging "earlier" walks backwards in
+// time from now. Undated events never qualify (SORT_TS coalesces them to
+// 'infinity'), exactly as groupByWhen never files them under a past day.
+//
+// The cursor is the shared FeedCursor: its pinned clock keeps every page of a
+// scroll session comparing against the same `now`, so an event whose start
+// passes mid-session cannot appear twice or vanish between pages. Its bucket is
+// derived from (t, nowMs) on decode and is always 1 here — every row this read
+// returns started before the clock the cursor carries.
+export async function pgLoadEarlierCardEventsInScope(
+  db: DbConn,
+  scope: { dids: string[]; uris: string[] },
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+  cutoffMs: number,
+): Promise<{ events: CardEvent[]; nextCursor: string | null }> {
+  const dids = cleanDids(scope.dids)
+  const uris = [...new Set(scope.uris)].filter((u) => !hasNul(u))
+  if (!dids.length && !uris.length) return { events: [], nextCursor: null }
+  const sql: SqlParams = { params: [] }
+  const clauses = [horizonClause(sql, cutoffMs)]
+  const didsParam = push(sql, dids)
+  const urisParam = push(sql, uris)
+  clauses.push(
+    `(e.did = any(${didsParam}::text[]) or e.uri = any(${urisParam}::text[]))`,
+  )
+  const now = push(sql, new Date(nowMs).toISOString())
+  clauses.push(`${SORT_TS} < ${now}::timestamptz`)
+  const after = decodeCursor(opts.cursor)
+  if (after) {
+    // Keyset resume, descending — cursorClause's mirror. No bucket arm: the
+    // `< now` clause above already confines the walk to the past bucket the
+    // cursor's own derivation lands in.
+    clauses.push(resumeArm(after, '<', sql))
+  }
+  const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
+  return keysetWindow(
+    db,
+    sql,
+    clauses,
+    `${SORT_TS} desc, e.uri collate "C" desc`,
+    limit,
+    nowMs,
+  )
 }
 
 // The tags across everything the For You feed can hold, most common first: the

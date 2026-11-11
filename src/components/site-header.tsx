@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { CityFilter } from '#/components/city-filter'
 import { SmashMenuItem } from '#/components/smash-menu-item'
@@ -35,6 +35,36 @@ const TAB_CLASS =
   'whitespace-nowrap font-medium text-muted-foreground transition hover:text-foreground'
 const TAB_ACTIVE_CLASS =
   'font-medium text-foreground underline decoration-2 underline-offset-8'
+
+// Where a sign-in belongs is signInLanding's answer, asked by the login page on
+// submit (VEN-1101) — so this button states no destination and the viewer is not
+// returned to the page they pressed it on. That used to be `returnTo:
+// location.href`, and the page it most often sent them back to was the search
+// page, which the landing gate sends every onboarded signed-out visitor to.
+//
+// /welcome is the one exception, and has to be: it writes each pick as it is
+// made, so a viewer who answered step 1 reads as set up to signInLanding and
+// would land on For You with the rest of the flow skipped — while this button
+// sits directly above a sign-in card on that page whose whole promise is
+// coming right back. /saved's link carries its own for the same reason.
+const WELCOME_RETURN = { returnTo: '/welcome' } as const
+
+// Its own component, subscribed to one boolean rather than to the location:
+// crossing into or out of /welcome re-renders this button, where reading
+// `location.href` in SiteHeader re-rendered the whole bar on every navigation.
+function SignInButton() {
+  const t = useTranslate()
+  const onWelcome = useRouterState({
+    select: (state) => state.location.pathname === '/welcome',
+  })
+  return (
+    <Button variant="secondary" size="sm" asChild>
+      <Link to="/login" search={onWelcome ? WELCOME_RETURN : undefined}>
+        {t('common.signIn')}
+      </Link>
+    </Button>
+  )
+}
 
 // The account control is the avatar alone on a phone (VEN-990) — the name and
 // handle would crowd out the brand word. Handle and sign-out live in the
@@ -213,21 +243,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-3 lg:gap-12">
           <CityFilter signedIn={user !== null} />
-          {user ? (
-            <AccountMenu user={user} />
-          ) : (
-            <Button variant="secondary" size="sm" asChild>
-              {/* No returnTo (VEN-1101): this button is on every page, and
-                  carrying the current location meant signing in from the
-                  search page — where an onboarded signed-out visitor is sent
-                  by the landing gate — landed the viewer back on it with an
-                  account in hand. Where a sign-in belongs is signInLanding's
-                  answer, and the login page asks it on submit. The links that
-                  do mean a specific page (/welcome mid-flow, /saved) still say
-                  so themselves. */}
-              <Link to="/login">{t('common.signIn')}</Link>
-            </Button>
-          )}
+          {user ? <AccountMenu user={user} /> : <SignInButton />}
         </div>
       </div>
     </header>

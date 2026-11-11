@@ -9,6 +9,9 @@ import type { ComponentProps, ReactNode } from 'react'
 // props instead.
 const mocks = vi.hoisted(() => ({
   links: [] as Array<{ to: string; search?: unknown }>,
+  // What the one selector in here reads. Mutable so a case can render the
+  // header on the page the sign-in button has an opinion about.
+  pathname: '/',
 }))
 
 // The header is router primitives plus a server function, and both throw
@@ -33,6 +36,13 @@ vi.mock('@tanstack/react-router', () => ({
     return <a href={to} {...rest} />
   },
   useRouter: () => ({ invalidate: () => Promise.resolve() }),
+  // Through the real selector, so a case that swaps the pathname exercises the
+  // same expression the component holds rather than a boolean a test decided.
+  useRouterState: ({
+    select,
+  }: {
+    select: (state: { location: { pathname: string } }) => unknown
+  }) => select({ location: { pathname: mocks.pathname } }),
 }))
 vi.mock('#/lib/auth/functions', () => ({ logout: () => Promise.resolve() }))
 vi.mock('#/components/city-filter', () => ({ CityFilter: () => null }))
@@ -128,12 +138,29 @@ describe('site header brand', () => {
   // gate sent them to. Where a sign-in belongs is signInLanding's answer and
   // the login page asks it on submit; a button on every page has no business
   // having an opinion.
-  it('sends the viewer to sign in with no destination of its own', () => {
+  function signInLink(pathname: string): { to: string; search?: unknown } {
     mocks.links.length = 0
+    mocks.pathname = pathname
     renderToStaticMarkup(<SiteHeader user={null} />)
     const login = mocks.links.filter((link) => link.to === '/login')
-    expect(login).toHaveLength(1)
-    expect(login[0].search).toBeUndefined()
+    expect(login, `one sign-in link on ${pathname}`).toHaveLength(1)
+    return login[0]
+  }
+
+  it('sends the viewer to sign in with no destination of its own', () => {
+    expect(signInLink('/').search).toBeUndefined()
+    // The page the old behaviour stranded them on, and an event page, where
+    // the only sign-in affordance is this button.
+    expect(signInLink('/events').search).toBeUndefined()
+    expect(signInLink('/events/did:plc:abc/3k').search).toBeUndefined()
+  })
+
+  it('comes back to onboarding when that is where it was pressed', () => {
+    // /welcome writes each pick as it is made, so a viewer who answered step 1
+    // reads as set up to signInLanding — without this they would land on For
+    // You with steps 2 and 3 skipped, from a button sitting right above a card
+    // on that page promising they will come straight back.
+    expect(signInLink('/welcome').search).toEqual({ returnTo: '/welcome' })
   })
 
   it('draws the mark in the header text colour', () => {

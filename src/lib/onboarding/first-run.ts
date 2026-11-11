@@ -233,6 +233,13 @@ export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
 // is where landingRedirect sends an onboarded *signed-out* visitor — the search
 // page is the page you get for having no account — and a sign-in started from
 // there used to inherit the URL and come straight back to it.
+//
+// Device-scoped, like the gate: the answer is needed before the OAuth round
+// trip, when there is no session to read an account's prefs through. So a
+// returning viewer on a new browser (or one denying storage) reads as never set
+// up and gets the setup screen. Which is the answer the landing gate already
+// gives that device signed out — and once they are signed in, /welcome fills
+// its pickers from their account and finishes onto For You in one tap.
 export type SignInLanding = '/welcome' | '/'
 
 export function signInLanding(gate: WelcomeGate): SignInLanding {

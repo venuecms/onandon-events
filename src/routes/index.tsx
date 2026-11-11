@@ -1,4 +1,5 @@
 import {
+  CatchBoundary,
   Link,
   createFileRoute,
   redirect,
@@ -10,9 +11,11 @@ import {
 import {
   useInfiniteQuery,
   useQuery,
+  useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { BookmarkIcon, UserCheckIcon, UsersIcon } from 'lucide-react'
 import { ActivityAside } from '#/components/activity-column'
 import { DiscoveryRail } from '#/components/discovery-rail'
@@ -25,11 +28,17 @@ import {
   InterestChips,
   WelcomeNudge,
 } from '#/components/onboarding'
-import { FeedColumnSkeleton, ForYouSkeleton } from '#/components/skeletons'
+import { InfinitePager } from '#/components/infinite-pager'
+import {
+  EarlierSectionSkeleton,
+  FeedColumnSkeleton,
+  ForYouSkeleton,
+} from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
-import { whenSections } from '#/lib/display'
+import { isPastSection, whenSections } from '#/lib/display'
 import { useTranslate } from '#/lib/i18n/context'
 import {
+  EMPTY_PANEL,
   LANDING_COLUMNS,
   FEED_EMPTY_PANEL,
   LANDING_FEED_GRID,
@@ -45,7 +54,11 @@ import {
   toggleTag,
   urlFilterPatch,
 } from '#/lib/events/filter'
-import { forYouFilteredQuery, forYouQuery } from '#/lib/curation/queries'
+import {
+  forYouEarlierQuery,
+  forYouFilteredQuery,
+  forYouQuery,
+} from '#/lib/curation/queries'
 import { scrubbedSearch } from '#/lib/events/location-params'
 import { withStoredLocation } from '#/lib/events/location-selection'
 import { readStoredLocation } from '#/lib/events/stored-location'
@@ -56,11 +69,15 @@ import { useLandingRedirect } from '#/lib/onboarding/use-landing-redirect'
 import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ActivityPayload } from '#/lib/activity/types'
-import { feedEmptyHint, feedScopeNote } from '#/lib/curation/feed'
+import {
+  dedupeFeedEvents,
+  feedEmptyHint,
+  feedScopeNote,
+} from '#/lib/curation/feed'
 import type { FeedEvent, FeedReason } from '#/lib/curation/feed'
 import type { Translator } from '#/lib/i18n/translate'
 import type { FeedPayload } from '#/lib/curation/functions'
-import type { EventFilters as Filters } from '#/lib/events/types'
+import type { CardEvent, EventFilters as Filters } from '#/lib/events/types'
 
 export const Route = createFileRoute('/')({
   // For You is the landing page, for everyone: signed in the personal feed, signed
@@ -139,6 +156,16 @@ export const Route = createFileRoute('/')({
     const viewerDid = context.user?.did ?? null
     if (viewerDid === null) return
     void context.queryClient.prefetchQuery(forYouQuery(viewerDid))
+    // The Earlier section's first page, primed the same way: it suspends under
+    // its own boundary (VEN-1103), so the two reads stream in whichever order
+    // they land. Only when the section can mount — a real search hides it (see
+    // YourFeed), and hasSearchFilters ignores the stored location, so asking it
+    // of the raw deps is the same question the component asks of `search`.
+    if (!hasSearchFilters(deps)) {
+      void context.queryClient.prefetchInfiniteQuery(
+        forYouEarlierQuery(viewerDid),
+      )
+    }
     const filters = withStoredLocation(deps, readStoredLocation())
     if (hasActiveFilters(filters)) {
       void context.queryClient.prefetchQuery(
@@ -319,6 +346,7 @@ function SignedInColumns({
       <YourFeed
         payload={feed}
         search={search}
+        viewerDid={viewerDid}
         // The unfiltered count too: a viewer with events outside their stored
         // city has a feed the location emptied, and the filtered panel's way
         // through to all events is what that one needs.
@@ -530,10 +558,14 @@ function PublicActivityColumn({ timeZone }: { timeZone: string }) {
 function YourFeed({
   payload,
   search,
+  viewerDid,
   needsFollows,
 }: {
   payload: FeedPayload
   search: Filters
+  // From the route context, not `payload.did`: the Earlier walk below is keyed
+  // by viewer, and a degraded payload carries no did.
+  viewerDid: string
   // Whether an empty feed here is the follow list's doing. Decided by the
   // caller, off the unfiltered payload this component is not always handed.
   needsFollows: boolean
@@ -557,69 +589,94 @@ function YourFeed({
   // the cards dropped their FOLLOW pill in VEN-1055, and the
   // patch-the-cached-payload dance that kept its state across a remount went too.
   const timeZone = useViewerTimeZone()
-  const sections = useMemo(
-    () =>
-      whenSections(
-        items.map((i: FeedEvent) => i.event),
-        new Date(),
-        timeZone,
-      ),
-    [items, timeZone],
-  )
+  // On hasSearchFilters, not hasActiveFilters: a real search answers for the
+  // whole feed, past included, so it renders its own Earlier bucket and the
+  // paginated section below stays away. The stored city must not count — it
+  // would take the paginated past away from every viewer who picked one
+  // (VEN-1098's lesson), and the located payload's Earlier bucket is capped.
+  const searched = hasSearchFilters(search)
+  // Searched, the sections carry the whole feed. Otherwise the past-day bucket
+  // is the Earlier section's to render (VEN-1103): the items it would hold —
+  // kept in this payload by the upcoming window so viewer-local "today" is
+  // never cut short, plus any friends pick still running — move to recentPast,
+  // and the Earlier section renders them above its own walked pages. One clock
+  // for the whole split, shared with that section, so the two halves cannot
+  // disagree which side of midnight an event sits on.
+  const { sections, recentPast, now } = useMemo(() => {
+    const now = new Date()
+    const all = whenSections(
+      items.map((i: FeedEvent) => i.event),
+      now,
+      timeZone,
+    )
+    if (searched) return { sections: all, recentPast: [], now }
+    return {
+      sections: all.filter((s) => !isPastSection(s)),
+      recentPast: (all.find(isPastSection)?.items ?? []).map((event) => ({
+        event,
+        reasons: reasonsByUri.get(event.uri) ?? [],
+      })),
+      now,
+    }
+  }, [items, timeZone, searched, reasonsByUri])
 
+  // What an empty feed says, decided here where the reasons live but rendered
+  // by whichever half knows the feed really is empty: searched, the sections
+  // are the whole feed, so it renders in place below; otherwise it is the
+  // Earlier section's to show, because only that side of the boundary can see
+  // whether the viewer's history fills the column the upcoming half left empty.
+  const empty =
+    degraded || sections.length > 0 ? null : needsFollows ? (
+      // Ahead of the filtered case on purpose (VEN-1098): `filtered` is true
+      // for every located viewer, so one who follows nobody would read "no
+      // events match these filters" — a cause they cannot act on.
+      <div className={FEED_EMPTY_PANEL}>
+        <p>{t('home.nothingHereYet')}</p>
+        <FollowNothingNote className="mt-1" />
+      </div>
+    ) : filtered ? (
+      <div className={FEED_EMPTY_PANEL}>
+        {/* On hasActiveFilters, unlike the copy above the grid: this feed
+            really is narrowed by the stored location, and all events is the
+            useful way out of it. */}
+        <p>{t('home.noFilterMatches')}</p>
+        {/* The link sits inside one sentence split across three catalog
+            entries rather than being glued to a translated fragment — the
+            clause order around a link is not the same in every language. */}
+        <p className="mt-1 text-sm">
+          {t('home.trySearchBefore')}{' '}
+          {/* The URL's half only (VEN-1085): router-core merges a Link's
+              `search` in without running the destination's validateSearch
+              over it, so the located filters leak `lat`/`lng`/`city` into a
+              shareable href. /events reads the same store anyway. */}
+          <Link
+            to="/events"
+            search={urlFilterPatch(search)}
+            className="underline underline-offset-4"
+          >
+            {t('home.allEvents')}
+          </Link>
+          .
+        </p>
+      </div>
+    ) : (
+      <div className={FEED_EMPTY_PANEL}>
+        <p>{t('home.nothingHereYet')}</p>
+        <p className="mt-1 text-sm">
+          {t('home.buildFeedBefore')}{' '}
+          <Link to="/events" className="underline underline-offset-4">
+            {t('home.eventPage')}
+          </Link>{' '}
+          {t('home.buildFeedAfter')}
+          {feedEmptyHint(t, friendsDegraded)}.
+        </p>
+      </div>
+    )
   return (
     <div className="flex flex-col gap-8">
       {degraded ? (
-        <div className={FEED_EMPTY_PANEL}>
-          <p>{t('home.feedError')}</p>
-          <p className="mt-1 text-sm">{t('common.refreshToTryAgain')}</p>
-        </div>
-      ) : items.length === 0 && needsFollows ? (
-        // Ahead of the filtered case on purpose (VEN-1098): `filtered` is true
-        // for every located viewer, so one who follows nobody would read "no
-        // events match these filters" — a cause they cannot act on.
-        <div className={FEED_EMPTY_PANEL}>
-          <p>{t('home.nothingHereYet')}</p>
-          <FollowNothingNote className="mt-1" />
-        </div>
-      ) : items.length === 0 && filtered ? (
-        <div className={FEED_EMPTY_PANEL}>
-          {/* On hasActiveFilters, unlike the copy above the grid: this feed
-              really is narrowed by the stored location, and all events is the
-              useful way out of it. */}
-          <p>{t('home.noFilterMatches')}</p>
-          {/* The link sits inside one sentence split across three catalog
-              entries rather than being glued to a translated fragment — the
-              clause order around a link is not the same in every language. */}
-          <p className="mt-1 text-sm">
-            {t('home.trySearchBefore')}{' '}
-            {/* The URL's half only (VEN-1085): router-core merges a Link's
-                `search` in without running the destination's validateSearch
-                over it, so the located filters leak `lat`/`lng`/`city` into a
-                shareable href. /events reads the same store anyway. */}
-            <Link
-              to="/events"
-              search={urlFilterPatch(search)}
-              className="underline underline-offset-4"
-            >
-              {t('home.allEvents')}
-            </Link>
-            .
-          </p>
-        </div>
-      ) : items.length === 0 ? (
-        <div className={FEED_EMPTY_PANEL}>
-          <p>{t('home.nothingHereYet')}</p>
-          <p className="mt-1 text-sm">
-            {t('home.buildFeedBefore')}{' '}
-            <Link to="/events" className="underline underline-offset-4">
-              {t('home.eventPage')}
-            </Link>{' '}
-            {t('home.buildFeedAfter')}
-            {feedEmptyHint(t, friendsDegraded)}.
-          </p>
-        </div>
-      ) : (
+        <FeedErrorPanel className={FEED_EMPTY_PANEL} />
+      ) : sections.length > 0 ? (
         <EventSections
           sections={sections}
           timeZone={timeZone}
@@ -629,21 +686,190 @@ function YourFeed({
           headingAside={
             did ? <CalendarExport did={did} compact rss /> : undefined
           }
-          renderItem={(event) => (
-            <div className="flex flex-col gap-1.5">
-              <EventCard
-                event={event}
-                timeZone={timeZone}
-                claimedName={
-                  claimed.has(event.did)
-                    ? (claimed.get(event.did) ?? null)
-                    : undefined
-                }
-                tagFeed="/"
-              />
-              <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />
-            </div>
-          )}
+          renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
+        />
+      ) : null}
+      {searched ? empty : null}
+      {/* The feed's past half (VEN-1103), paged on demand under its own
+          boundary so the sections above paint without waiting for it. Hidden
+          under a real search — then this payload answers for the whole feed,
+          past included (the sections memo keeps its past-day bucket) — but
+          never by the stored city alone. The boundary pair: Suspense for the
+          wait, the error boundary for a failed round trip, which would
+          otherwise rethrow past Suspense into the route's errorComponent and
+          replace the whole landing page for a below-the-fold section. */}
+      {searched ? null : (
+        // CatchBoundary rather than a hand-rolled class: it logs what it
+        // catches and resets by key — the payload, so every refetch of the
+        // feed above gives a failed section another chance.
+        <CatchBoundary
+          getResetKey={() => payload}
+          errorComponent={EarlierFeedError}
+        >
+          <Suspense fallback={<EarlierSectionSkeleton />}>
+            <EarlierFeed
+              viewerDid={viewerDid}
+              timeZone={timeZone}
+              now={now}
+              recentPast={recentPast}
+              claimed={claimed}
+              empty={empty}
+            />
+          </Suspense>
+        </CatchBoundary>
+      )}
+    </div>
+  )
+}
+
+// The one card shape both halves of the feed render: the card plus its reason
+// badges, with the claimed-venue tick resolved the same way, so the Earlier
+// cards cannot drift from the feed cards directly above them.
+function feedCardRenderer(
+  timeZone: string,
+  claimed: ReadonlyMap<string, string | null>,
+  reasonsByUri: ReadonlyMap<string, FeedReason[]>,
+) {
+  return (event: CardEvent) => (
+    <div className="flex flex-col gap-1.5">
+      <EventCard
+        event={event}
+        timeZone={timeZone}
+        claimedName={
+          claimed.has(event.did) ? (claimed.get(event.did) ?? null) : undefined
+        }
+        tagFeed="/"
+      />
+      <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />
+    </div>
+  )
+}
+
+// The one error copy the feed column's failure states share.
+function FeedErrorPanel({ className }: { className: string }) {
+  const t = useTranslate()
+  return (
+    <div className={className}>
+      <p>{t('home.feedError')}</p>
+      <p className="mt-1 text-sm">{t('common.refreshToTryAgain')}</p>
+    </div>
+  )
+}
+
+// The transport half of the Earlier section's failure handling: the server fn
+// resolves degraded payloads rather than rejecting, but the round trip itself
+// can still fail — offline, a 502, a cold-start timeout — and a suspense query
+// rethrows that during render. Suspense catches promises, not errors, so
+// without the CatchBoundary above the throw would reach the route's
+// errorComponent and replace the whole landing page.
+function EarlierFeedError() {
+  return <FeedErrorPanel className={EMPTY_PANEL} />
+}
+
+// The feed's past half (VEN-1103): the events the viewer saved or follows the
+// venue of that have already happened, one keyset page at a time, most recent
+// first. Its own server read (fetchForYouEarlier) under its own suspense
+// boundary, so the upcoming half paints as soon as it lands and this section
+// streams in after — and paging deeper walks a cursor instead of the landing
+// payload carrying the viewer's whole past.
+function EarlierFeed({
+  viewerDid,
+  timeZone,
+  now,
+  recentPast,
+  claimed: payloadClaimed,
+  empty,
+}: {
+  viewerDid: string
+  timeZone: string
+  // The clock the upcoming half sectioned itself with, so the two halves agree
+  // which side of the viewer's midnight an event sits on — with a clock of its
+  // own, a card could render under Today and Earlier at once after midnight.
+  now: Date
+  // The landing payload's own past-day items: the upcoming window keeps them in
+  // that payload (so viewer-local "today" is never cut short, and a friends
+  // pick outlives its start), and this section is where they render. First, so
+  // the cross-page dedupe keeps their reasons — the walk's first page reads
+  // most of these same rows.
+  recentPast: FeedEvent[]
+  // The payload's claimed-venue names, for the recentPast cards; the walked
+  // pages carry their own.
+  claimed: ReadonlyMap<string, string | null>
+  // What to render when the whole feed — both halves — turns out empty. Only
+  // this side of the suspense boundary can know that.
+  empty: ReactNode
+}) {
+  // useSuspenseInfiniteQuery for the reason /events documents: it suspends only
+  // while the first page is unknown, and a failed fetchNextPage comes back as
+  // `error` beside the pages already rendered. The server fn resolves degraded
+  // payloads rather than rejecting, so `error` here is a round trip itself
+  // failing — and a failed *first* round trip throws to EarlierBoundary.
+  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useSuspenseInfiniteQuery(forYouEarlierQuery(viewerDid))
+  const pages = data.pages
+  // Dedupe across the payload's items and every page (see dedupeFeedEvents):
+  // one record's collection variants can land on either side of any boundary.
+  const items = useMemo(
+    () => dedupeFeedEvents([...recentPast, ...pages.flatMap((p) => p.items)]),
+    [recentPast, pages],
+  )
+  const reasonsByUri = useMemo(
+    () => new Map(items.map((i) => [i.event.uri, i.reasons])),
+    [items],
+  )
+  const claimed = useMemo(
+    () =>
+      new Map<string, string | null>([
+        ...payloadClaimed,
+        ...pages
+          .flatMap((p) => p.claimedVenues)
+          .map((v) => [v.did, v.name] as const),
+      ]),
+    [payloadClaimed, pages],
+  )
+  // Only the past-day bucket, under the parent's clock: an event from earlier
+  // today sits in these pages too (the store cuts at `now`, the sections cut at
+  // the viewer's midnight), but it is the upcoming half's to render — see
+  // UPCOMING_FEED_WINDOW_MS, whose reach is what guarantees it there.
+  const sections = useMemo(
+    () =>
+      whenSections(
+        items.map((i) => i.event),
+        now,
+        timeZone,
+      ).filter(isPastSection),
+    [items, now, timeZone],
+  )
+  // A degraded page carries no cursor, so it is always the walk's *last* — but
+  // not necessarily its first: a blip three pages in must not read as the end
+  // of the viewer's history. Said in place, below whatever did load, with the
+  // feed's own error copy. EMPTY_PANEL, not FEED_EMPTY_PANEL: this box sits
+  // below the feed, not at the track's top edge the offset aligns.
+  const walkDegraded = pages.some((p) => p.degraded)
+  // Nothing past, nothing left to walk and nothing failed: the whole feed's
+  // emptiness is known here, so this is where the column's empty state (or
+  // nothing at all — see `empty`) renders.
+  if (sections.length === 0 && !hasNextPage && !walkDegraded) {
+    return empty
+  }
+  return (
+    <div className="flex flex-col gap-8">
+      {sections.length > 0 ? (
+        <EventSections
+          sections={sections}
+          timeZone={timeZone}
+          gridClassName={LANDING_FEED_GRID}
+          renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
+        />
+      ) : null}
+      {walkDegraded ? (
+        <FeedErrorPanel className={EMPTY_PANEL} />
+      ) : (
+        <InfinitePager
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          failed={Boolean(error)}
+          fetchNextPage={fetchNextPage}
         />
       )}
     </div>

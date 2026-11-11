@@ -251,6 +251,15 @@ export function whenSections(
   return sections.filter((s) => s.items.length > 0)
 }
 
+// The one section that holds the past. The landing page splits its feed around
+// exactly this bucket (VEN-1103) — the payload's half drops it and the Earlier
+// walk renders nothing else — so both sides ask this predicate rather than
+// re-spelling the key, and a renamed or split past bucket updates the whole
+// handoff at once.
+export function isPastSection(section: WhenSection): boolean {
+  return section.titleKey === 'when.earlier'
+}
+
 // The non-past buckets flattened in whenSections' order, kept here so a new or
 // renamed bucket updates every consumer of "upcoming".
 export function upcomingEvents(

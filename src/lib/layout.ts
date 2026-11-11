@@ -94,13 +94,20 @@ export const COLUMN_TITLE_GAP = 'gap-4'
 // nothing to line up with, so the offset would be dead space over the panel.
 export const TITLELESS_COLUMN_OFFSET = 'lg:mt-10'
 
+// The dashed box alone, without the offset: for an empty state that is not at
+// the track's top edge — the Earlier section's degraded panel sits below the
+// feed (VEN-1103), where the title row's 40px would be dead space inside the
+// column instead of an alignment.
+export const EMPTY_PANEL =
+  'rounded-lg border border-dashed p-12 text-center text-muted-foreground'
+
 // The dashed box a feed track paints instead of its events, under the offset above:
 // the landing page's five empty states and the venue page's "no events from this
 // venue", which sits in the same first track beside the News rail's title and rode
 // the same 40px high. Here rather than written out at each branch, because what the
 // offset is for is only legible once — and a sixth empty case copied from the fifth
 // is exactly how one of them would come to sit 40px off the others again.
-export const FEED_EMPTY_PANEL = `${TITLELESS_COLUMN_OFFSET} rounded-lg border border-dashed p-12 text-center text-muted-foreground`
+export const FEED_EMPTY_PANEL = `${TITLELESS_COLUMN_OFFSET} ${EMPTY_PANEL}`
 
 // The two side columns' own visibility, which is a third place each breakpoint is
 // written: LANDING_COLUMNS grows the track, a media query below gates the fetch,

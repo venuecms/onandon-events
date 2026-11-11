@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { ACTIVITY_QUERY_PREFIX } from '#/lib/activity/queries'
 import { sessionQuery } from '#/lib/auth/session-query'
 import { MAP_EVENTS_QUERY_PREFIX } from '#/lib/map/queries'
@@ -7,10 +7,20 @@ import {
   FOLLOW_SUGGESTIONS_QUERY_PREFIX,
   discoveryQuery,
 } from '#/lib/onboarding/queries'
-import { fetchForYou, fetchForYouFiltered, fetchSaved } from './functions'
-import type { QueryClient } from '@tanstack/react-query'
+import {
+  fetchForYou,
+  fetchForYouEarlier,
+  fetchForYouFiltered,
+  fetchSaved,
+} from './functions'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { EventFilters } from '#/lib/events/types'
-import type { FeedPayload, ForYouPayload, SavedPayload } from './functions'
+import type {
+  EarlierFeedPayload,
+  FeedPayload,
+  ForYouPayload,
+  SavedPayload,
+} from './functions'
 
 // For You's whole payload — the personal feed and the activity column beside it,
 // which fetchForYou answers in one round trip.
@@ -47,19 +57,27 @@ function feedWorthKeeping(
   feed: FeedPayload,
   viewerDid: string | null,
 ): boolean {
-  if (feed.degraded) return false
   // And a feed missing its friend leg (VEN-1017), for the same reason: nothing
   // retries it inside the window. Named rather than left to the activity check
   // below — both flags come off one failed walk today, but a payload carrying the
   // admission must not become cacheable the day they stop sharing a source.
   if (feed.friendsDegraded) return false
-  // The DID, not just signed-in-ness, because this payload carries one: an account
-  // switched in another tab leaves the root match's session behind (staleTime
-  // Infinity), and the next read here answers for whoever the cookie is now —
-  // which cached under the stale key is one account's feed under the other's
-  // handle, and its calendar subscription URL, built from feed.did.
-  if ((feed.did ?? null) !== viewerDid) return false
-  return feed.signedIn === (viewerDid !== null)
+  return payloadWorthKeeping(feed, viewerDid)
+}
+
+// The refusals every viewer-keyed payload here shares. The DID, not just
+// signed-in-ness, because these payloads carry one: an account switched in
+// another tab leaves the root match's session behind (staleTime Infinity), and
+// the next read here answers for whoever the cookie is now — which cached under
+// the stale key is one account's feed under the other's handle, and its
+// calendar subscription URL, built from the payload's did.
+function payloadWorthKeeping(
+  payload: { degraded: boolean; did?: string; signedIn: boolean },
+  viewerDid: string | null,
+): boolean {
+  if (payload.degraded) return false
+  if ((payload.did ?? null) !== viewerDid) return false
+  return payload.signedIn === (viewerDid !== null)
 }
 
 function worthKeeping(
@@ -147,6 +165,61 @@ function refetchForYouFeed(
   pendingForYouRefetch.set(queryClient, timer)
 }
 
+// The same refusals, asked of every loaded page of the Earlier walk: any page
+// degraded or answering for someone else refuses the whole entry, because the
+// pages are one list and react-query refetches a stale infinite entry as a
+// whole.
+function earlierWorthKeeping(
+  data: InfiniteData<EarlierFeedPayload> | undefined,
+  viewerDid: string | null,
+): boolean {
+  if (data === undefined) return false
+  return data.pages.every((page) => payloadWorthKeeping(page, viewerDid))
+}
+
+// A stale infinite entry refetches every page it holds, strictly in sequence,
+// each one paying the Earlier walk's own PDS reads — so a write that stales the
+// walk first trims it to its head, and the re-read costs one round trip. The
+// viewer walks deeper history again on demand, exactly as they did the first
+// time.
+function trimEarlierWalk(
+  queryClient: QueryClient,
+  viewerDid: string | null,
+): void {
+  queryClient.setQueryData<InfiniteData<EarlierFeedPayload, string | null>>(
+    forYouEarlierQuery(viewerDid).queryKey,
+    // undefined bails the update out entirely: setQueryData counts as a fresh
+    // success, so a no-op "trim" after (or before) an invalidation would wipe
+    // the invalidated mark off an entry it changed nothing about.
+    (prev) =>
+      prev && prev.pages.length > 1
+        ? {
+            pages: prev.pages.slice(0, 1),
+            pageParams: prev.pageParams.slice(0, 1),
+          }
+        : undefined,
+  )
+}
+
+// The feed's past half (VEN-1103), one page per fetch: its own entry under the
+// same prefix as forYouQuery, so invalidateCuratedFeeds and patchFollowedVenues
+// reach it, and under its own suspense boundary on the page, so the upcoming
+// half paints without waiting for it. Keyed by viewer like everything else
+// here.
+export function forYouEarlierQuery(viewerDid: string | null) {
+  return infiniteQueryOptions({
+    queryKey: [...FOR_YOU_QUERY_PREFIX, viewerDid ?? '', 'earlier'] as const,
+    queryFn: ({ pageParam }) =>
+      fetchForYouEarlier({ data: pageParam ? { cursor: pageParam } : {} }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    staleTime: (query) =>
+      earlierWorthKeeping(query.state.data, viewerDid) ? FOR_YOU_STALE_TIME : 0,
+    gcTime: FOR_YOU_GC_TIME,
+    refetchOnWindowFocus: false,
+  })
+}
+
 // For You's feed under a filter. Its own entry beside forYouQuery's, which keeps
 // answering the activity column and the rail, so a search box doesn't re-read them
 // per keystroke. Under the same prefix, so invalidateCuratedFeeds reaches it, and
@@ -190,10 +263,7 @@ function savedWorthKeeping(
   data: SavedPayload | undefined,
   viewerDid: string | null,
 ): boolean {
-  if (data === undefined) return false
-  if (data.degraded) return false
-  if ((data.did ?? null) !== viewerDid) return false
-  return data.signedIn === (viewerDid !== null)
+  return data !== undefined && payloadWorthKeeping(data, viewerDid)
 }
 
 export function savedQuery(viewerDid: string | null) {
@@ -233,6 +303,17 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
   // the rail (and /welcome, which reads the same entry) offering that venue for the
   // rest of its five-minute window. A follow made *in* the rail does not come
   // through here — see patchFollowedVenues.
+  // Whose landing feed to warm: the viewer the header knows, read from the session
+  // entry the root route primes on every document. The invalidation below stays
+  // prefix-wide on purpose — a wrong guess there loses a write, where here it would
+  // only misdirect a warm-up read. No session entry means no warm-up at all: the
+  // writes that reach this are sign-in gated, so an absent entry is a gap, and
+  // warming the signed-out key would burn the heaviest read on an entry no
+  // signed-in landing paints from. The Earlier walk is trimmed before the
+  // invalidation (a setQueryData after it would clear the mark), so its re-read
+  // costs one page.
+  const viewer = queryClient.getQueryData(sessionQuery().queryKey)
+  if (viewer) trimEarlierWalk(queryClient, viewer.did)
   for (const queryKey of [
     FOR_YOU_QUERY_PREFIX,
     ACTIVITY_QUERY_PREFIX,
@@ -247,14 +328,6 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
     })
     void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
   }
-  // Whose landing feed to warm: the viewer the header knows, read from the session
-  // entry the root route primes on every document. The invalidation above stays
-  // prefix-wide on purpose — a wrong guess there loses a write, where here it would
-  // only misdirect a warm-up read. No session entry means no warm-up at all: the
-  // writes that reach this are sign-in gated, so an absent entry is a gap, and
-  // warming the signed-out key would burn the heaviest read on an entry no
-  // signed-in landing paints from.
-  const viewer = queryClient.getQueryData(sessionQuery().queryKey)
   if (viewer) refetchForYouFeed(queryClient, viewer.did)
 }
 
@@ -316,7 +389,9 @@ export function patchFollowedVenues(
   // refetchForYouFeed). invalidateQueries restarts a mounted read already in
   // flight, so a run of follows costs one answer that knows them all; an unmounted
   // read in flight nothing restarts, and landing later it would clear the
-  // invalidation, so it is cancelled first.
+  // invalidation, so it is cancelled first. The Earlier walk is trimmed before
+  // the prefix-wide invalidation reaches it, so its re-read is one page.
+  trimEarlierWalk(queryClient, viewerDid)
   for (const queryKey of [FOR_YOU_QUERY_PREFIX, ACTIVITY_QUERY_PREFIX]) {
     void queryClient.cancelQueries({
       queryKey,

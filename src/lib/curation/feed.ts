@@ -174,6 +174,55 @@ export function composeFeed(
   return picked.map(({ event, reasons }) => ({ event, reasons }))
 }
 
+// How far back the landing payload reaches (VEN-1103): fetchForYou's feed half
+// carries only events that started inside this window (or haven't started), and
+// everything older is the paginated Earlier read's to serve. A window rather
+// than a clean cut at `now`, because the client sections by *viewer-local*
+// calendar day where the store compares instants: an event from earlier today —
+// or late yesterday as a west-of-UTC viewer reads it — still belongs beside the
+// upcoming sections, and the widest timezone offsets plus a zoneless start's
+// ambiguity (ZONELESS_GRACE_MS) both fit inside two days. The overlap renders
+// exactly once: the upcoming half drops the past-day bucket and the Earlier half
+// renders nothing else (see the index route).
+export const UPCOMING_FEED_WINDOW_MS = 2 * DAY_MS
+
+// Whether an event belongs to the feed's upcoming half. Undated events do —
+// startInstantMs reads them as +Infinity, the same verdict that files them under
+// the Upcoming section rather than a past day. Unexported on purpose: asked
+// bare, it would miss the friends exemption below — keepInUpcomingFeed is the
+// question callers have.
+function withinUpcomingWindow(event: CardEvent, nowMs: number): boolean {
+  return startInstantMs(event.startsAt) >= nowMs - UPCOMING_FEED_WINDOW_MS
+}
+
+// Whether the landing payload's feed keeps this composed item (VEN-1103). The
+// saved and following legs hand everything older than the window to the
+// paginated Earlier read, whose scope re-reads exactly those two legs. The
+// friend legs have no counterpart in that walk on purpose — a past event sits
+// there because the viewer chose it, where the friend items are the feed's own
+// picks — so a friends item stays as long as composeFeed's own `unfinished`
+// gate admits it, and a show a friend is at right now cannot vanish at the
+// window's edge.
+export function keepInUpcomingFeed(item: FeedEvent, nowMs: number): boolean {
+  return (
+    withinUpcomingWindow(item.event, nowMs) || item.reasons.includes('friends')
+  )
+}
+
+// The cross-page half of composeEarlierFeed's dedupe: savedCandidateUris fans a
+// bookmark out across collection variants on purpose, so one record's two rows
+// can land on either side of a page boundary, where the per-page dedupe cannot
+// see them both. Order keeps the first appearance, like composeEarlierFeed.
+export function dedupeFeedEvents(items: FeedEvent[]): FeedEvent[] {
+  const seen = new Set<string>()
+  return items.filter(({ event }) => {
+    const ref = refKey(event.did, event.rkey)
+    if (seen.has(ref)) return false
+    seen.add(ref)
+    return true
+  })
+}
+
 // Most records carry no endsAt, so "has it finished" has to be inferred from the
 // start — and a day is the unit the rest of the app answers in, since groupByWhen
 // buckets by calendar day and only files a *past day* under "Earlier". Without this

@@ -19,6 +19,7 @@ import {
 import { isLoginErrorCode, LOGIN_ERROR_KEYS } from '#/lib/auth/login-errors'
 import { sanitizeReturnTo } from '#/lib/auth/return-to'
 import { SIGNUP_PROVIDERS } from '#/lib/auth/signup-providers'
+import { readWelcomeGate, signInLanding } from '#/lib/onboarding/first-run'
 import { useDebouncedValue } from '#/lib/use-debounced-value'
 import type { HandleSuggestion } from '#/lib/auth/handle-typeahead'
 import type { LoginErrorCode } from '#/lib/auth/login-errors'
@@ -26,8 +27,11 @@ import { useTranslate } from '#/lib/i18n/context'
 
 interface LoginSearch {
   error?: LoginErrorCode
-  // Sanitized app-internal path to land on after sign-in — onboarding sends
-  // viewers here mid-flow and needs them back where they left off.
+  // Sanitized app-internal path to land on after sign-in, set by the links
+  // that mean a specific page: onboarding sends viewers here mid-flow and
+  // needs them back where they left off, and /saved is the list they asked
+  // for. Absent otherwise (VEN-1101) — see the submit handler for what a
+  // sign-in with no opinion lands on.
   returnTo?: string
 }
 
@@ -212,7 +216,22 @@ function Login() {
     // cookieless tracking is for.
     track('sign in started', {})
     try {
-      const result = await startAtprotoLogin({ data: { handle, returnTo } })
+      // `returnTo` is set only by the links that mean a specific page —
+      // /welcome mid-flow, /saved for the list you just asked for. Every other
+      // sign-in lands on the page an account is for, which is For You, or on
+      // setup if this device has never been through it (VEN-1101).
+      //
+      // Decided here rather than in validateSearch or beforeLoad because the
+      // gate is localStorage and a server render has none of it: this runs on
+      // the submit click, where the device can answer for itself. The server
+      // fn re-sanitizes whatever it is handed, so a path from here is held to
+      // the same rule as one off the URL.
+      const result = await startAtprotoLogin({
+        data: {
+          handle,
+          returnTo: returnTo ?? signInLanding(readWelcomeGate()),
+        },
+      })
       if (result.ok) {
         window.location.href = result.url
         return

@@ -11,8 +11,10 @@ import {
   parseRegion,
   readInterests,
   readRegion,
+  readWelcomeGate,
   saveInterests,
   saveRegion,
+  signInLanding,
 } from './first-run'
 import type { StorageLike } from '#/lib/client-prefs'
 import type { WelcomeGate } from './first-run'
@@ -259,6 +261,73 @@ describe('landingRedirect', () => {
     // setup screen.)
     expect(landingRedirect({ ...blank, region: BERLIN })).toBeNull()
     expect(landingRedirect({ ...blank, interests: ['jazz'] })).toBeNull()
+  })
+})
+
+// VEN-1101: the third question off the same gate — where a sign-in lands.
+// Signing in is what makes For You answerable, so the listing can never be the
+// answer here, however the other two rules read.
+describe('signInLanding', () => {
+  const BERLIN = { lat: 52.52, lng: 13.405 }
+  const blank: WelcomeGate = {
+    onboarded: false,
+    region: null,
+    interests: [],
+  }
+
+  it('lands every sign-in on For You', () => {
+    expect(signInLanding({ ...blank, onboarded: true })).toBe('/')
+    expect(signInLanding({ ...blank, region: BERLIN })).toBe('/')
+    expect(signInLanding({ ...blank, interests: ['jazz'] })).toBe('/')
+  })
+
+  it('sets up a device that has never been through it first', () => {
+    expect(signInLanding(blank)).toBe('/welcome')
+  })
+
+  it('never answers the listing, whatever the device holds', () => {
+    // The whole of VEN-1101: the search page is the page you get for having no
+    // account, and landingRedirect sends an onboarded *signed-out* visitor
+    // there. A sign-in that inherited that answer — or the URL it left the
+    // viewer on — landed them on search with an account in hand.
+    for (const onboarded of [false, true]) {
+      for (const region of [null, BERLIN]) {
+        for (const interests of [[], ['jazz']]) {
+          expect(signInLanding({ onboarded, region, interests })).not.toBe(
+            '/events',
+          )
+        }
+      }
+    }
+  })
+})
+
+describe('readWelcomeGate', () => {
+  it('reads all three answers off one device', () => {
+    const storage = fakeStorage()
+    expect(readWelcomeGate(storage)).toEqual({
+      onboarded: false,
+      region: null,
+      interests: [],
+    })
+    markOnboarded(storage)
+    saveRegion({ lat: 52.52, lng: 13.405 }, storage)
+    saveInterests(['jazz'], storage)
+    expect(readWelcomeGate(storage)).toEqual({
+      onboarded: true,
+      region: { lat: 52.52, lng: 13.405 },
+      interests: ['jazz'],
+    })
+  })
+
+  it('answers for a device with no storage at all (SSR, privacy mode)', () => {
+    // Every caller reads it on a click or in an effect, but a gate that threw
+    // during a server render would take the page down rather than the feature.
+    expect(readWelcomeGate(null)).toEqual({
+      onboarded: false,
+      region: null,
+      interests: [],
+    })
   })
 })
 

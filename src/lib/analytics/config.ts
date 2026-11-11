@@ -24,10 +24,15 @@ function apiHost(host: string | undefined): string {
   return trimmed
 }
 
-// Query strings this app puts in a URL that can contain text a person typed.
-// PostHog's masker matches top-level param names, so both have to be named: `q` is
-// the search box, and `returnTo` is the whole href the Sign in link encodes —
-// including, from a filtered feed, that same `?q=`.
+// Query strings a URL in this app can contain text a person typed in. PostHog's
+// masker matches top-level param names, so both have to be named: `q` is the
+// search box, and `returnTo` carries a whole app path — url-encoded, so a `?q=`
+// inside one is outside the reach of the entry beside it.
+//
+// `returnTo` stays named even though the app now only ever writes two fixed
+// paths into it (VEN-1101 stopped the Sign in link encoding the current href):
+// it is an unconstrained search param on a public route, so a bookmark, an old
+// link or a hand-typed URL can still arrive carrying anything.
 const MASKED_URL_PARAMS = ['q', 'returnTo']
 
 // A guard rather than a cast: posthog's `Properties` is `Record<string, any>`, and
@@ -71,9 +76,9 @@ export function scrubReferrerQuery(event: CaptureResult): CaptureResult {
 // Autocapture (and dead clicks, which reuse its element serializer) describe the
 // clicked element and its ancestors twice: as `$elements`, with every `attr__*`
 // attribute, and as `$elements_chain`, the same list flattened. A link's `href` is in
-// both — and the Sign in link's href is `/login?returnTo=<current href>`, which from
-// a filtered feed carries `?q=<typed text>` url-encoded, outside the reach of the URL
-// masking.
+// both, and a query string inside one is outside the reach of the URL masking above —
+// `/login?returnTo=<a path carrying ?q=<typed text>>` is the shape that opened this,
+// back when the Sign in link encoded the current href (VEN-1101 stopped it).
 //
 // Every href is cut at its query, not just that one: the paths here are public
 // routes. Element text is left alone — it is link labels and button captions, and

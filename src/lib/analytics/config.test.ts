@@ -88,11 +88,12 @@ describe('analyticsSettings', () => {
       expect(config.custom_personal_data_properties).toContain('q')
     })
 
-    it('masks returnTo too, which carries a whole href', () => {
-      // The Sign in link encodes the current href into `?returnTo=`, and
-      // PostHog's masker only matches top-level param names — so from a
-      // filtered feed, `/login?returnTo=%2Fevents%3Fq%3D…` smuggled the
-      // query past the `q` entry above.
+    it('masks returnTo too, which carries a whole path', () => {
+      // PostHog's masker only matches top-level param names, so
+      // `/login?returnTo=%2Fevents%3Fq%3D…` smuggles the query past the `q`
+      // entry above. The app stopped writing one of those with VEN-1101, but
+      // the param is unconstrained on the wire and an inbound link can still
+      // carry anything.
       expect(configured().config.custom_personal_data_properties).toContain(
         'returnTo',
       )
@@ -236,10 +237,11 @@ describe('analyticsSettings', () => {
   })
 
   describe('scrubAutocaptureHrefs', () => {
-    // The leak autocapture opens: the Sign in link's href is
-    // `/login?returnTo=<current href>`, and from a filtered feed that
-    // encodes `?q=<typed text>`. Both serialisations of the clicked element
-    // carry it.
+    // The leak autocapture opens: an href with a query string in it, which
+    // both serialisations of the clicked element carry. `?returnTo=` encoding
+    // a path that itself holds `?q=<typed text>` is the shape that opened it —
+    // the Sign in link wrote one until VEN-1101, and the param still accepts
+    // one off the wire.
     const signIn = '/login?returnTo=%2Fevents%3Fq%3Dsecret'
 
     it('cuts the query from attr__href in $elements', () => {
@@ -270,7 +272,8 @@ describe('analyticsSettings', () => {
     })
 
     it('leaves hrefs without a query, and non-link elements, alone', () => {
-      const chain = 'a:href="/events/abc"nth-child="1"nth-of-type="1";button:text="Save"nth-child="1"nth-of-type="1"'
+      const chain =
+        'a:href="/events/abc"nth-child="1"nth-of-type="1";button:text="Save"nth-child="1"nth-of-type="1"'
       const event = scrubAutocaptureHrefs(
         captured({
           $elements_chain: chain,
@@ -285,11 +288,16 @@ describe('analyticsSettings', () => {
       expect(() => scrubAutocaptureHrefs(captured({}))).not.toThrow()
       expect(() =>
         scrubAutocaptureHrefs(
-          captured({ $elements: [null, 3, { attr__href: 7 }], $elements_chain: 9 }),
+          captured({
+            $elements: [null, 3, { attr__href: 7 }],
+            $elements_chain: 9,
+          }),
         ),
       ).not.toThrow()
       expect(() =>
-        scrubAutocaptureHrefs({ event: '$autocapture' } as unknown as CaptureResult),
+        scrubAutocaptureHrefs({
+          event: '$autocapture',
+        } as unknown as CaptureResult),
       ).not.toThrow()
     })
   })
@@ -300,7 +308,8 @@ describe('analyticsSettings', () => {
         captured({
           $referrer: 'https://atoll.events/events?q=secret',
           $elements: [{ attr__href: '/login?returnTo=%2Fevents%3Fq%3Dsecret' }],
-          $elements_chain: 'a:href="/login?returnTo=%2Fevents%3Fq%3Dsecret"nth-child="1"nth-of-type="1"',
+          $elements_chain:
+            'a:href="/login?returnTo=%2Fevents%3Fq%3Dsecret"nth-child="1"nth-of-type="1"',
         }),
       )
       expect(JSON.stringify(event.properties)).not.toContain('secret')

@@ -36,6 +36,7 @@ import {
 } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { isPastSection, whenSections } from '#/lib/display'
+import type { WhenSection } from '#/lib/display'
 import { useTranslate } from '#/lib/i18n/context'
 import {
   EMPTY_PANEL,
@@ -73,6 +74,7 @@ import {
   dedupeFeedEvents,
   feedEmptyHint,
   feedScopeNote,
+  keepInUpcomingFeed,
 } from '#/lib/curation/feed'
 import type { FeedEvent, FeedReason } from '#/lib/curation/feed'
 import type { Translator } from '#/lib/i18n/translate'
@@ -596,29 +598,33 @@ function YourFeed({
   // (VEN-1098's lesson), and the located payload's Earlier bucket is capped.
   const searched = hasSearchFilters(search)
   // Searched, the sections carry the whole feed. Otherwise the past-day bucket
-  // is the Earlier section's to render (VEN-1103): the items it would hold —
-  // kept in this payload by the upcoming window so viewer-local "today" is
-  // never cut short, plus any friends pick still running — move to recentPast,
-  // and the Earlier section renders them above its own walked pages. One clock
-  // for the whole split, shared with that section, so the two halves cannot
-  // disagree which side of midnight an event sits on.
-  const { sections, recentPast, now } = useMemo(() => {
+  // is the Earlier section's to render (VEN-1103), and `handoff` is this
+  // payload's items for that section to merge with its walked pages: the whole
+  // composed list, not the past bucket alone, so its (did, rkey) dedupe spans
+  // the boundary — a record stored under two collection variants whose dates
+  // straddle `now` must not render once per half. Clipped by
+  // keepInUpcomingFeed, a no-op for the unfiltered payload (fetchForYou already
+  // applied it) but load-bearing for the located one, whose past bucket is
+  // unwindowed — months of city history would otherwise land in the section at
+  // once, while the walk re-serves those same events a page at a time. One
+  // clock for the whole split, shared with that section, so the two halves
+  // cannot disagree which side of midnight an event sits on.
+  const { sections, handoff, now } = useMemo(() => {
     const now = new Date()
     const all = whenSections(
       items.map((i: FeedEvent) => i.event),
       now,
       timeZone,
     )
-    if (searched) return { sections: all, recentPast: [], now }
+    if (searched) return { sections: all, handoff: [], now }
     return {
       sections: all.filter((s) => !isPastSection(s)),
-      recentPast: (all.find(isPastSection)?.items ?? []).map((event) => ({
-        event,
-        reasons: reasonsByUri.get(event.uri) ?? [],
-      })),
+      handoff: items.filter((item: FeedEvent) =>
+        keepInUpcomingFeed(item, now.getTime()),
+      ),
       now,
     }
-  }, [items, timeZone, searched, reasonsByUri])
+  }, [items, timeZone, searched])
 
   // What an empty feed says, decided here where the reasons live but rendered
   // by whichever half knows the feed really is empty: searched, the sections
@@ -672,6 +678,10 @@ function YourFeed({
         </p>
       </div>
     )
+  // The iCal/RSS export rides the first heading on the page: the upcoming
+  // half's when it rendered one, the Earlier section's otherwise — a viewer
+  // whose feed is all history must not lose the subscription entry point.
+  const exportAside = did ? <CalendarExport did={did} compact rss /> : undefined
   return (
     <div className="flex flex-col gap-8">
       {degraded ? (
@@ -683,9 +693,7 @@ function YourFeed({
           // Two across, not EVENT_GRID's three: this grid sits in one track of a
           // three-column page. See LANDING_FEED_GRID.
           gridClassName={LANDING_FEED_GRID}
-          headingAside={
-            did ? <CalendarExport did={did} compact rss /> : undefined
-          }
+          headingAside={exportAside}
           renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
         />
       ) : null}
@@ -694,32 +702,98 @@ function YourFeed({
           boundary so the sections above paint without waiting for it. Hidden
           under a real search — then this payload answers for the whole feed,
           past included (the sections memo keeps its past-day bucket) — but
-          never by the stored city alone. The boundary pair: Suspense for the
+          never by the stored city alone. The walked pages are deliberately
+          unscoped by that city: the viewer's history is their history, and
+          only the handoff (this payload's half) carries the city filter. Off
+          on a degraded payload too, which keeps the column the single error
+          panel it was before the split instead of paying the walk's PDS reads
+          on a visit that already failed. The boundary pair: Suspense for the
           wait, the error boundary for a failed round trip, which would
           otherwise rethrow past Suspense into the route's errorComponent and
           replace the whole landing page for a below-the-fold section. */}
-      {searched ? null : (
+      {searched || degraded ? null : (
         // CatchBoundary rather than a hand-rolled class: it logs what it
-        // catches and resets by key — the payload, so every refetch of the
-        // feed above gives a failed section another chance.
+        // catches. The reset key is the viewer on purpose — react-query's
+        // structural sharing can hand a refetch back the same payload object,
+        // so no render-derived key reliably changes; the panel's "refresh to
+        // try again" is the honest way out. The fallback still renders the
+        // handoff's past (data the client already holds) above the error, so
+        // a failed walk hides only the walk.
         <CatchBoundary
-          getResetKey={() => payload}
-          errorComponent={EarlierFeedError}
+          getResetKey={() => viewerDid}
+          errorComponent={() => (
+            <EarlierSections
+              sections={pastSectionsOf(handoff, now, timeZone)}
+              timeZone={timeZone}
+              claimed={claimed}
+              reasonsByUri={reasonsByUri}
+              headingAside={sections.length > 0 ? undefined : exportAside}
+              tail={<FeedErrorPanel className={EMPTY_PANEL} />}
+            />
+          )}
         >
           <Suspense fallback={<EarlierSectionSkeleton />}>
             <EarlierFeed
               viewerDid={viewerDid}
               timeZone={timeZone}
               now={now}
-              recentPast={recentPast}
+              handoff={handoff}
               claimed={claimed}
               empty={empty}
+              headingAside={sections.length > 0 ? undefined : exportAside}
             />
           </Suspense>
         </CatchBoundary>
       )}
     </div>
   )
+}
+
+// The Earlier grid as both its owners render it: EarlierFeed with its pager or
+// degraded note as the tail, and the catch boundary's fallback with the error
+// panel — one shape, so the fallback cannot drift from the live section.
+function EarlierSections({
+  sections,
+  timeZone,
+  claimed,
+  reasonsByUri,
+  headingAside,
+  tail,
+}: {
+  sections: WhenSection[]
+  timeZone: string
+  claimed: ReadonlyMap<string, string | null>
+  reasonsByUri: ReadonlyMap<string, FeedReason[]>
+  headingAside?: ReactNode
+  tail: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-8">
+      {sections.length > 0 ? (
+        <EventSections
+          sections={sections}
+          timeZone={timeZone}
+          gridClassName={LANDING_FEED_GRID}
+          headingAside={headingAside}
+          renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
+        />
+      ) : null}
+      {tail}
+    </div>
+  )
+}
+
+// The past-day buckets of a feed slice, under the shared clock.
+function pastSectionsOf(
+  items: FeedEvent[],
+  now: Date,
+  timeZone: string,
+): WhenSection[] {
+  return whenSections(
+    items.map((i) => i.event),
+    now,
+    timeZone,
+  ).filter(isPastSection)
 }
 
 // The one card shape both halves of the feed render: the card plus its reason
@@ -756,16 +830,6 @@ function FeedErrorPanel({ className }: { className: string }) {
   )
 }
 
-// The transport half of the Earlier section's failure handling: the server fn
-// resolves degraded payloads rather than rejecting, but the round trip itself
-// can still fail — offline, a 502, a cold-start timeout — and a suspense query
-// rethrows that during render. Suspense catches promises, not errors, so
-// without the CatchBoundary above the throw would reach the route's
-// errorComponent and replace the whole landing page.
-function EarlierFeedError() {
-  return <FeedErrorPanel className={EMPTY_PANEL} />
-}
-
 // The feed's past half (VEN-1103): the events the viewer saved or follows the
 // venue of that have already happened, one keyset page at a time, most recent
 // first. Its own server read (fetchForYouEarlier) under its own suspense
@@ -776,9 +840,10 @@ function EarlierFeed({
   viewerDid,
   timeZone,
   now,
-  recentPast,
+  handoff,
   claimed: payloadClaimed,
   empty,
+  headingAside,
 }: {
   viewerDid: string
   timeZone: string
@@ -786,32 +851,34 @@ function EarlierFeed({
   // which side of the viewer's midnight an event sits on — with a clock of its
   // own, a card could render under Today and Earlier at once after midnight.
   now: Date
-  // The landing payload's own past-day items: the upcoming window keeps them in
-  // that payload (so viewer-local "today" is never cut short, and a friends
-  // pick outlives its start), and this section is where they render. First, so
-  // the cross-page dedupe keeps their reasons — the walk's first page reads
-  // most of these same rows.
-  recentPast: FeedEvent[]
-  // The payload's claimed-venue names, for the recentPast cards; the walked
+  // The landing payload's composed items (see YourFeed's memo): their past-day
+  // bucket is this section's to render, and the rest seed the dedupe so a
+  // record's collection variants cannot render once per half. First, so the
+  // payload copy's reasons win — the walk's first page reads many of the same
+  // rows.
+  handoff: FeedEvent[]
+  // The payload's claimed-venue names, for the handoff's cards; the walked
   // pages carry their own.
   claimed: ReadonlyMap<string, string | null>
   // What to render when the whole feed — both halves — turns out empty. Only
   // this side of the suspense boundary can know that.
   empty: ReactNode
+  // The iCal/RSS export, when the upcoming half had no heading to carry it.
+  headingAside?: ReactNode
 }) {
   // useSuspenseInfiniteQuery for the reason /events documents: it suspends only
   // while the first page is unknown, and a failed fetchNextPage comes back as
   // `error` beside the pages already rendered. The server fn resolves degraded
   // payloads rather than rejecting, so `error` here is a round trip itself
-  // failing — and a failed *first* round trip throws to EarlierBoundary.
+  // failing — and a failed *first* round trip throws to the CatchBoundary.
   const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useSuspenseInfiniteQuery(forYouEarlierQuery(viewerDid))
   const pages = data.pages
   // Dedupe across the payload's items and every page (see dedupeFeedEvents):
   // one record's collection variants can land on either side of any boundary.
   const items = useMemo(
-    () => dedupeFeedEvents([...recentPast, ...pages.flatMap((p) => p.items)]),
-    [recentPast, pages],
+    () => dedupeFeedEvents([...handoff, ...pages.flatMap((p) => p.items)]),
+    [handoff, pages],
   )
   const reasonsByUri = useMemo(
     () => new Map(items.map((i) => [i.event.uri, i.reasons])),
@@ -827,17 +894,14 @@ function EarlierFeed({
       ]),
     [payloadClaimed, pages],
   )
-  // Only the past-day bucket, under the parent's clock: an event from earlier
-  // today sits in these pages too (the store cuts at `now`, the sections cut at
-  // the viewer's midnight), but it is the upcoming half's to render — see
-  // UPCOMING_FEED_WINDOW_MS, whose reach is what guarantees it there.
+  // Only the past-day buckets, under the parent's clock: the handoff's upcoming
+  // items seed the dedupe above but render in the half that owns them, and an
+  // event from earlier today sits in the walked pages too (the store cuts at
+  // `now`, the sections cut at the viewer's midnight) but is the upcoming
+  // half's to render — see UPCOMING_FEED_WINDOW_MS, whose reach is what
+  // guarantees it there.
   const sections = useMemo(
-    () =>
-      whenSections(
-        items.map((i) => i.event),
-        now,
-        timeZone,
-      ).filter(isPastSection),
+    () => pastSectionsOf(items, now, timeZone),
     [items, now, timeZone],
   )
   // A degraded page carries no cursor, so it is always the walk's *last* — but
@@ -853,26 +917,25 @@ function EarlierFeed({
     return empty
   }
   return (
-    <div className="flex flex-col gap-8">
-      {sections.length > 0 ? (
-        <EventSections
-          sections={sections}
-          timeZone={timeZone}
-          gridClassName={LANDING_FEED_GRID}
-          renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
-        />
-      ) : null}
-      {walkDegraded ? (
-        <FeedErrorPanel className={EMPTY_PANEL} />
-      ) : (
-        <InfinitePager
-          hasNextPage={hasNextPage}
-          isFetchingNextPage={isFetchingNextPage}
-          failed={Boolean(error)}
-          fetchNextPage={fetchNextPage}
-        />
-      )}
-    </div>
+    <EarlierSections
+      sections={sections}
+      timeZone={timeZone}
+      claimed={claimed}
+      reasonsByUri={reasonsByUri}
+      headingAside={headingAside}
+      tail={
+        walkDegraded ? (
+          <FeedErrorPanel className={EMPTY_PANEL} />
+        ) : (
+          <InfinitePager
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            failed={Boolean(error)}
+            fetchNextPage={fetchNextPage}
+          />
+        )
+      }
+    />
   )
 }
 

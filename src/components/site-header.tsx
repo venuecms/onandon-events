@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useRouter, useRouterState } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { CityFilter } from '#/components/city-filter'
 import { SmashMenuItem } from '#/components/smash-menu-item'
@@ -170,12 +170,6 @@ function AccountMenu({ user }: { user: SessionUser }) {
 
 export function SiteHeader({ user }: { user: SessionUser | null }) {
   const t = useTranslate()
-  // Signing in from anywhere should land the viewer back where they were —
-  // the same returnTo the onboarding flow uses. The login page's sanitizer
-  // drops unusable values (including /login itself, which would loop).
-  const returnTo = useRouterState({
-    select: (state) => state.location.href,
-  })
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-6">
@@ -223,9 +217,15 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             <AccountMenu user={user} />
           ) : (
             <Button variant="secondary" size="sm" asChild>
-              <Link to="/login" search={{ returnTo }}>
-                {t('common.signIn')}
-              </Link>
+              {/* No returnTo (VEN-1101): this button is on every page, and
+                  carrying the current location meant signing in from the
+                  search page — where an onboarded signed-out visitor is sent
+                  by the landing gate — landed the viewer back on it with an
+                  account in hand. Where a sign-in belongs is signInLanding's
+                  answer, and the login page asks it on submit. The links that
+                  do mean a specific page (/welcome mid-flow, /saved) still say
+                  so themselves. */}
+              <Link to="/login">{t('common.signIn')}</Link>
             </Button>
           )}
         </div>

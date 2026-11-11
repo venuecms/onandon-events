@@ -190,6 +190,17 @@ export function needsWelcome(gate: WelcomeGate): boolean {
   return gate.region === null && gate.interests.length === 0
 }
 
+// The gate as this device holds it, for every caller that has to ask it rather
+// than being handed one. Here and not at each call site so "what does this
+// device say" cannot be assembled two slightly different ways.
+export function readWelcomeGate(storage?: StorageLike | null): WelcomeGate {
+  return {
+    onboarded: isOnboarded(storage),
+    region: readRegion(storage),
+    interests: readInterests(storage),
+  }
+}
+
 // Where the signed-out landing page belongs for this device, or null to stay on
 // it.
 //
@@ -206,6 +217,26 @@ export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
   if (needsWelcome(gate)) return '/welcome'
   if (gate.onboarded) return '/events'
   return null
+}
+
+// Where signing in lands (VEN-1101). For You is what an account is *for* here —
+// it is composed from follows and saves, so having one is the whole difference
+// between a feed and a listing — and it is the answer however empty that feed
+// turns out to be: a viewer who follows nobody reads FollowNothingNote there,
+// which is a cause they can act on.
+//
+// The setup screen is the one thing that outranks it, on the same gate the
+// landing page asks, so "has this device been through onboarding" has one
+// answer across the app.
+//
+// The type states the bug it fixes: `/events` is not reachable from here. That
+// is where landingRedirect sends an onboarded *signed-out* visitor — the search
+// page is the page you get for having no account — and a sign-in started from
+// there used to inherit the URL and come straight back to it.
+export type SignInLanding = '/welcome' | '/'
+
+export function signInLanding(gate: WelcomeGate): SignInLanding {
+  return needsWelcome(gate) ? '/welcome' : '/'
 }
 
 // Sign-out hygiene: the picks were just persisted to (or made on behalf of)

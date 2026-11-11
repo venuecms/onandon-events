@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { BRAND_NAME } from '#/lib/brand'
 import type { ComponentProps, ReactNode } from 'react'
 
+// Every link the header rendered, in order, as the router was asked for it.
+// `search` is not observable in the markup — the mock drops it, and the real
+// Link encodes it into the href — so the one assertion about it reads the
+// props instead.
+const mocks = vi.hoisted(() => ({
+  links: [] as Array<{ to: string; search?: unknown }>,
+}))
+
 // The header is router primitives plus a server function, and both throw
 // outside their providers. Anchors stand in for the links: children and
 // className come through verbatim, which is all these tests read. The
@@ -11,7 +19,7 @@ import type { ComponentProps, ReactNode } from 'react'
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     to,
-    search: _search,
+    search,
     activeOptions: _activeOptions,
     activeProps: _activeProps,
     ...rest
@@ -20,9 +28,11 @@ vi.mock('@tanstack/react-router', () => ({
     search?: unknown
     activeOptions?: unknown
     activeProps?: unknown
-  } & ComponentProps<'a'>): ReactNode => <a href={to} {...rest} />,
+  } & ComponentProps<'a'>): ReactNode => {
+    mocks.links.push({ to, search })
+    return <a href={to} {...rest} />
+  },
   useRouter: () => ({ invalidate: () => Promise.resolve() }),
-  useRouterState: () => '/',
 }))
 vi.mock('#/lib/auth/functions', () => ({ logout: () => Promise.resolve() }))
 vi.mock('#/components/city-filter', () => ({ CityFilter: () => null }))
@@ -110,6 +120,20 @@ describe('site header brand', () => {
     // spells `text-base` — 24px (`text-lg` here) read too loud in the bar.
     expect(brandTag(html)).toContain('text-base')
     expect(brandTag(html)).not.toContain('text-lg')
+  })
+
+  // VEN-1101: it used to carry `returnTo: location.href`, so signing in came
+  // back to whatever page the button was pressed on — and for the commonest
+  // signed-out visitor that is /events, the search page, which the landing
+  // gate sent them to. Where a sign-in belongs is signInLanding's answer and
+  // the login page asks it on submit; a button on every page has no business
+  // having an opinion.
+  it('sends the viewer to sign in with no destination of its own', () => {
+    mocks.links.length = 0
+    renderToStaticMarkup(<SiteHeader user={null} />)
+    const login = mocks.links.filter((link) => link.to === '/login')
+    expect(login).toHaveLength(1)
+    expect(login[0].search).toBeUndefined()
   })
 
   it('draws the mark in the header text colour', () => {

@@ -679,9 +679,11 @@ function SignedOutHero() {
         </h1>
         <p className="text-muted-foreground">{t('home.heroBody')}</p>
         <Button asChild>
-          <Link to="/login" search={{ returnTo: '/' }}>
-            {t('common.signIn')}
-          </Link>
+          {/* No returnTo, like the header's (VEN-1101): this hero's own `/` was
+              the right answer for the visitor who sees it, but stating it here
+              is a second copy of a rule signInLanding owns — and the one it
+              would disagree with is the device that still owes setup. */}
+          <Link to="/login">{t('common.signIn')}</Link>
         </Button>
       </section>
     </div>

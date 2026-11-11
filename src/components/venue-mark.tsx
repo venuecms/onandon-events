@@ -15,10 +15,12 @@
  * caller sizes it, the same contract VenueIcon has.
  */
 
-// Hoisted because nothing about it varies, and the one caller re-renders on
-// every navigation — SiteHeader subscribes to the location for the returnTo
-// it hands the sign-in link. Rebuilding a 1.5KB path element each time buys
-// nothing.
+// Hoisted because nothing about it varies and the one caller is the header on
+// every page: rebuilding a 1.5KB path element buys nothing wherever it
+// re-renders. (It used to re-render on every navigation — SiteHeader
+// subscribed to the location for the returnTo it handed the sign-in link,
+// which VEN-1101 took away. The nav rows and the city picker inside it still
+// subscribe for themselves.)
 const RINGS = (
   <path
     fillRule="evenodd"

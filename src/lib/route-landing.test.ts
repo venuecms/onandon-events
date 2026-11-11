@@ -228,6 +228,24 @@ describe('the landing page', () => {
     expect(signedOutHero()).toContain('<WelcomeNudge />')
   })
 
+  it('offers sign-in without a destination of its own', () => {
+    // VEN-1101: where a sign-in lands is signInLanding's answer, asked on
+    // submit because the gate it reads is this device's localStorage. The `/`
+    // this used to state was right for the visitor who sees this hero and
+    // wrong for the one who still owes setup — and a second copy of the rule
+    // either way. The header's button is held to the same thing, in
+    // site-header.test.ts where its props are readable.
+    //
+    // The closing `>` is the assertion: a `search` prop would sit inside that
+    // tag. Not a `not.toContain('returnTo')`, which the comment explaining
+    // all this would break.
+    const hero = signedOutHero()
+    expect(hero).toContain('<Link to="/login">')
+    // And it is the only one, so a second link carrying a destination cannot
+    // hide behind the match above.
+    expect(hero.match(/<Link to="\/login"/g)).toHaveLength(1)
+  })
+
   // Which half of the page asks is what is held here; the destinations are
   // landingRedirect's, and first-run.test.ts owns them.
   describe('the landing gate', () => {

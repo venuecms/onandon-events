@@ -36,6 +36,36 @@ const TAB_CLASS =
 const TAB_ACTIVE_CLASS =
   'font-medium text-foreground underline decoration-2 underline-offset-8'
 
+// Where a sign-in belongs is signInLanding's answer, asked by the login page on
+// submit (VEN-1101) — so this button states no destination and the viewer is not
+// returned to the page they pressed it on. That used to be `returnTo:
+// location.href`, and the page it most often sent them back to was the search
+// page, which the landing gate sends every onboarded signed-out visitor to.
+//
+// /welcome is the one exception, and has to be: it writes each pick as it is
+// made, so a viewer who answered step 1 reads as set up to signInLanding and
+// would land on For You with the rest of the flow skipped — while this button
+// sits directly above a sign-in card on that page whose whole promise is
+// coming right back. /saved's link carries its own for the same reason.
+const WELCOME_RETURN = { returnTo: '/welcome' } as const
+
+// Its own component, subscribed to one boolean rather than to the location:
+// crossing into or out of /welcome re-renders this button, where reading
+// `location.href` in SiteHeader re-rendered the whole bar on every navigation.
+function SignInButton() {
+  const t = useTranslate()
+  const onWelcome = useRouterState({
+    select: (state) => state.location.pathname === '/welcome',
+  })
+  return (
+    <Button variant="secondary" size="sm" asChild>
+      <Link to="/login" search={onWelcome ? WELCOME_RETURN : undefined}>
+        {t('common.signIn')}
+      </Link>
+    </Button>
+  )
+}
+
 // The account control is the avatar alone on a phone (VEN-990) — the name and
 // handle would crowd out the brand word. Handle and sign-out live in the
 // popover at every width rather than in a second mobile-only layout, so there
@@ -170,12 +200,6 @@ function AccountMenu({ user }: { user: SessionUser }) {
 
 export function SiteHeader({ user }: { user: SessionUser | null }) {
   const t = useTranslate()
-  // Signing in from anywhere should land the viewer back where they were —
-  // the same returnTo the onboarding flow uses. The login page's sanitizer
-  // drops unusable values (including /login itself, which would loop).
-  const returnTo = useRouterState({
-    select: (state) => state.location.href,
-  })
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-6">
@@ -219,15 +243,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-3 lg:gap-12">
           <CityFilter signedIn={user !== null} />
-          {user ? (
-            <AccountMenu user={user} />
-          ) : (
-            <Button variant="secondary" size="sm" asChild>
-              <Link to="/login" search={{ returnTo }}>
-                {t('common.signIn')}
-              </Link>
-            </Button>
-          )}
+          {user ? <AccountMenu user={user} /> : <SignInButton />}
         </div>
       </div>
     </header>

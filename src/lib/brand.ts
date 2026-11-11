@@ -1,5 +1,6 @@
 /**
- * The product name, written once (VEN-1015, renamed again by VEN-1095).
+ * The product name, written once (VEN-1015, renamed again by VEN-1095 and
+ * respelled as one word by VEN-1102).
  *
  * It reaches a viewer from nine places that have no reason to know about
  * each other — the header, the document title, the footer, the onboarding
@@ -15,7 +16,7 @@
  * scopes the iCalendar UIDs; those are identifiers, and renaming an
  * identifier renames nothing while breaking what already points at it.
  */
-export const BRAND_NAME = 'On & On'
+export const BRAND_NAME = 'Onandon'
 
 /**
  * The sentence the install dialog gets.
@@ -46,7 +47,7 @@ export const LAUNCHER_LABEL_BUDGET = 11
  * second time, so the two cannot drift.
  *
  * Whole if it fits, else the first word: truncation would pick its own
- * abbreviation, and this picks one that reads. "On & On" is seven characters
+ * abbreviation, and this picks one that reads. "Onandon" is seven characters
  * and goes under the icon intact, so the fallback is dead for now — it stays
  * because "Venue Events" was twelve and needed it, and the next rename may be
  * long again. Exported for the test that keeps the unused branch honest.
@@ -65,10 +66,11 @@ export const BRAND_SHORT_NAME = shortName(BRAND_NAME)
  * a `Content-Disposition: filename="…"` quoted string, where a quote or a
  * control character would break the header, and on the viewer's disk, where
  * a slash would not survive. Collapsing everything that is not a letter or a
- * digit leaves nothing that either one has to worry about — and since
- * VEN-1095 that is load-bearing rather than defensive: the name holds an
- * ampersand, which collapses with the spaces around it into the single
- * separator of `on-on`.
+ * digit leaves nothing that either one has to worry about. It was load-bearing
+ * under VEN-1095, whose name held an ampersand between two spaces; VEN-1102
+ * respelled that as the single word `onandon`, so the collapse is back to
+ * being defensive — kept because the name a rename picks is not this file's
+ * to assume.
  */
 export const BRAND_SLUG = BRAND_NAME.toLowerCase()
   .replace(/[^a-z0-9]+/g, '-')

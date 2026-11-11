@@ -277,6 +277,18 @@ export function FeedColumnSkeleton() {
   )
 }
 
+// The Earlier section resolving under its own boundary below the feed
+// (VEN-1103). A panel inside the column whose live region already reported the
+// wait, so PanelPlaceholder; one section of two cards, the shape the first page
+// usually lands as.
+export function EarlierSectionSkeleton() {
+  return (
+    <PanelPlaceholder label="when.earlier">
+      <Section count={2} gridClassName={LANDING_FEED_GRID} />
+    </PanelPlaceholder>
+  )
+}
+
 function FeedColumnBars() {
   return <Section count={6} gridClassName={LANDING_FEED_GRID} />
 }

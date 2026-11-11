@@ -17,6 +17,7 @@ import {
   pgLoadCardEventsByDids,
   pgLoadCardEventsByUris,
   pgLoadCardEventsInScope,
+  pgLoadEarlierCardEventsInScope,
   pgLoadTagsInScope,
   pgLoadEventIdentityByUris,
   pgLoadEventLocationsByUris,
@@ -804,6 +805,135 @@ describe('pgLoadCardEventsByDids', () => {
 
   it('answers no repos with no rows', async () => {
     expect(await rkeys([], 10)).toEqual([])
+  })
+
+  it('applies the started-at floor and keeps undated events above it', async () => {
+    // The upcoming half's floor (VEN-1103): 'past' started before it and drops;
+    // 'undated' coalesces to 'infinity' and stays.
+    const events = await pgLoadCardEventsByDids(db, [ALPHA], 10, NOW, CUTOFF, {
+      sinceMs: Date.parse('2026-10-25T00:00:00.000Z'),
+    })
+    expect(events.map((e) => e.rkey).sort()).toEqual([
+      'later',
+      'soon',
+      'undated',
+    ])
+  })
+
+  it('applies the same floor to the uri read, for the saved candidates', async () => {
+    // The landing feed's bookmark leg (VEN-1103): past bookmarks belong to the
+    // Earlier walk, so the hydration read takes the same floor.
+    const uris = ['past', 'undated', 'soon'].map((rkey) => uriOf(ALPHA, rkey))
+    const events = await pgLoadCardEventsByUris(db, uris, CUTOFF, {
+      sinceMs: Date.parse('2026-10-25T00:00:00.000Z'),
+    })
+    expect(events.map((e) => e.rkey).sort()).toEqual(['soon', 'undated'])
+  })
+})
+
+describe('pgLoadEarlierCardEventsInScope', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  const at = (
+    did: string,
+    rkey: string,
+    startsAt?: string,
+    extra: Partial<VenueEvent> = {},
+  ) =>
+    makeEvent(did, rkey, {
+      createdAt: '2026-10-15T00:00:00.000Z',
+      ...(startsAt ? { startsAt } : {}),
+      ...extra,
+    })
+
+  // The scope's past, in expected order under NOW (most recent first, uri
+  // tiebreak descending): latest (10-30), mid (10-25), then the 10-22 tie where
+  // BETA's saved uri outranks ALPHA's in byte order.
+  const latest = at(ALPHA, 'latest', '2026-10-30T20:00:00.000Z')
+  const mid = at(ALPHA, 'mid', '2026-10-25T20:00:00.000Z')
+  const tieAlpha = at(ALPHA, 'tie', '2026-10-22T20:00:00.000Z')
+  const tieSaved = at(BETA, 'tie-saved', '2026-10-22T20:00:00.000Z')
+  const stranger = at(BETA, 'stranger', '2026-10-28T20:00:00.000Z')
+  const upcoming = at(ALPHA, 'upcoming', '2026-11-03T20:00:00.000Z')
+  const undated = at(ALPHA, 'undated')
+  const aged = at(ALPHA, 'aged', '2026-08-20T20:00:00.000Z', {
+    createdAt: '2026-08-01T00:00:00.000Z',
+  })
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+    await pgUpsertEvents(db, [
+      latest,
+      mid,
+      tieAlpha,
+      tieSaved,
+      stranger,
+      upcoming,
+      undated,
+      aged,
+    ])
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  const scope = { dids: [ALPHA], uris: [tieSaved.uri] }
+  const page = (opts: { cursor?: string | null; limit?: number }, now = NOW) =>
+    pgLoadEarlierCardEventsInScope(db, scope, opts, now, CUTOFF)
+
+  it('serves the scope’s past most recent first — nothing upcoming, undated, out of scope, or beyond the horizon', async () => {
+    const { events, nextCursor } = await page({ limit: 10 })
+    expect(events.map((e) => e.rkey)).toEqual([
+      'latest',
+      'mid',
+      'tie-saved',
+      'tie',
+    ])
+    expect(nextCursor).toBeNull()
+  })
+
+  it('pages with a keyset cursor, without overlap or skip', async () => {
+    const first = await page({ limit: 2 })
+    expect(first.events.map((e) => e.rkey)).toEqual(['latest', 'mid'])
+    expect(first.nextCursor).not.toBeNull()
+    const second = await page({ cursor: first.nextCursor, limit: 2 })
+    expect(second.events.map((e) => e.rkey)).toEqual(['tie-saved', 'tie'])
+    expect(second.nextCursor).toBeNull()
+  })
+
+  it('compares against the pinned clock, not the wall clock', async () => {
+    const { events } = await page(
+      { limit: 10 },
+      Date.parse('2026-10-24T00:00:00.000Z'),
+    )
+    expect(events.map((e) => e.rkey)).toEqual(['tie-saved', 'tie'])
+  })
+
+  it('reads the listed events when the viewer follows nobody', async () => {
+    const { events } = await pgLoadEarlierCardEventsInScope(
+      db,
+      { dids: [], uris: [tieSaved.uri] },
+      { limit: 10 },
+      NOW,
+      CUTOFF,
+    )
+    expect(events.map((e) => e.rkey)).toEqual(['tie-saved'])
+  })
+
+  it('reads nothing for an empty scope', async () => {
+    const { events, nextCursor } = await pgLoadEarlierCardEventsInScope(
+      db,
+      { dids: [], uris: [] },
+      { limit: 10 },
+      NOW,
+      CUTOFF,
+    )
+    expect(events).toEqual([])
+    expect(nextCursor).toBeNull()
   })
 })
 

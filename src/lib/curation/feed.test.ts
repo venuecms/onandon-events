@@ -3,11 +3,14 @@ import { defaultTranslator as t } from '#/lib/i18n/translate'
 import type { VenueEvent } from '#/lib/events/types'
 import { eventCollections } from '#/lib/events/parse'
 import {
+  UPCOMING_FEED_WINDOW_MS,
   claimCandidateDids,
   claimedForItems,
   composeFeed,
+  dedupeFeedEvents,
   feedEmptyHint,
   feedScopeNote,
+  keepInUpcomingFeed,
   savedCandidateUris,
   visibleTopics,
 } from './feed'
@@ -702,5 +705,132 @@ describe('claimedForItems (VEN-1069)', () => {
     expect(
       claimedForItems(new Map(), [{ event: onFeed, reasons: ['following'] }]),
     ).toEqual(new Map())
+  })
+})
+
+describe('composeFeed as the Earlier page’s composition (VEN-1103)', () => {
+  // fetchForYouEarlier calls composeFeed with no friend scope: these pin the
+  // properties the Earlier walk leans on, so a change to composeFeed that
+  // breaks them is caught here rather than below the fold.
+  const savedPast = event('saved-past', VENUE_B, '2026-10-20T20:00:00Z')
+  const followedPast = event('followed-past', VENUE_A, '2026-10-25T20:00:00Z')
+  const strangerPast = event('stranger', VENUE_B, '2026-10-22T20:00:00Z')
+
+  it('assigns the saved and following reasons and drops the rest', () => {
+    const items = composeFeed(
+      [followedPast, strangerPast, savedPast],
+      [savedPast.uri],
+      [VENUE_A],
+    )
+    expect(new Set(items.map((i) => i.event.rkey))).toEqual(
+      new Set(['followed-past', 'saved-past']),
+    )
+    expect(
+      items.find((i) => i.event.rkey === 'followed-past')?.reasons,
+    ).toEqual(['following'])
+    expect(items.find((i) => i.event.rkey === 'saved-past')?.reasons).toEqual([
+      'saved',
+    ])
+  })
+
+  it('keeps past saved and followed events with no time gate of its own', () => {
+    // The `unfinished` gate guards the friend legs only — a past event the
+    // viewer chose belongs in their history, however old.
+    const ancient = event('ancient', VENUE_A, '2020-01-01T20:00:00Z')
+    expect(
+      composeFeed([ancient], [], [VENUE_A]).map((i) => i.event.rkey),
+    ).toEqual(['ancient'])
+  })
+
+  it('emits one card for a record stored under two collection variants', () => {
+    // savedCandidateUris fans a bookmark across collections on purpose, so the
+    // page's candidates can hold the same (did, rkey) twice.
+    const variantA = event('dup', VENUE_B, '2026-10-20T20:00:00Z')
+    const variantB = {
+      ...variantA,
+      uri: `at://${VENUE_B}/events.smokesignal.calendar.event/dup`,
+    }
+    const items = composeFeed(
+      [variantA, variantB],
+      savedCandidateUris([variantA.uri]),
+      [],
+    )
+    expect(items.map((i) => i.event.uri)).toEqual([variantA.uri])
+  })
+})
+
+describe('keepInUpcomingFeed', () => {
+  const NOW = Date.parse('2026-11-01T00:00:00Z')
+
+  it('keeps items inside the window whatever their reasons', () => {
+    const soon = event('soon', VENUE_A, '2026-11-02T00:00:00Z')
+    expect(keepInUpcomingFeed({ event: soon, reasons: ['saved'] }, NOW)).toBe(
+      true,
+    )
+    // Started inside the window still counts — viewer-local "today" must never
+    // be cut short — and the boundary itself is in: a floor, not an open
+    // interval.
+    const yesterday = event('yesterday', VENUE_A, '2026-10-30T12:00:00Z')
+    expect(
+      keepInUpcomingFeed({ event: yesterday, reasons: ['saved'] }, NOW),
+    ).toBe(true)
+    const edge = event(
+      'edge',
+      VENUE_A,
+      new Date(NOW - UPCOMING_FEED_WINDOW_MS).toISOString(),
+    )
+    expect(keepInUpcomingFeed({ event: edge, reasons: ['saved'] }, NOW)).toBe(
+      true,
+    )
+  })
+
+  it('keeps undated events, like the Upcoming section does', () => {
+    const undated = event('undated', VENUE_A)
+    expect(
+      keepInUpcomingFeed({ event: undated, reasons: ['saved'] }, NOW),
+    ).toBe(true)
+  })
+
+  it('hands older saved and followed items to the Earlier walk', () => {
+    const older = event('older', VENUE_A, '2026-10-20T20:00:00Z')
+    expect(keepInUpcomingFeed({ event: older, reasons: ['saved'] }, NOW)).toBe(
+      false,
+    )
+    expect(
+      keepInUpcomingFeed({ event: older, reasons: ['following'] }, NOW),
+    ).toBe(false)
+  })
+
+  it('keeps a friends item however old, because that leg has no Earlier home', () => {
+    // composeFeed's own `unfinished` gate is what bounds these; the window must
+    // not drop a show a friend is at that is still running.
+    const running = event('running', VENUE_A, '2026-10-20T20:00:00Z')
+    expect(
+      keepInUpcomingFeed({ event: running, reasons: ['friends'] }, NOW),
+    ).toBe(true)
+    expect(
+      keepInUpcomingFeed(
+        { event: running, reasons: ['saved', 'friends'] },
+        NOW,
+      ),
+    ).toBe(true)
+  })
+})
+
+describe('dedupeFeedEvents', () => {
+  it('drops a later page’s copy of a record already shown', () => {
+    const first = event('dup', VENUE_B, '2026-10-20T20:00:00Z')
+    const again = {
+      ...first,
+      uri: `at://${VENUE_B}/events.smokesignal.calendar.event/dup`,
+    }
+    const other = event('other', VENUE_B, '2026-10-19T20:00:00Z')
+    expect(
+      dedupeFeedEvents([
+        { event: first, reasons: ['saved'] },
+        { event: again, reasons: ['saved'] },
+        { event: other, reasons: ['saved'] },
+      ]).map((i) => i.event.uri),
+    ).toEqual([first.uri, other.uri])
   })
 })

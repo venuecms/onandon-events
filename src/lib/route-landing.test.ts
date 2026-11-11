@@ -292,8 +292,12 @@ describe('the landing page', () => {
       // Same trap one level down: a located viewer's empty feed would hit
       // `filtered` first and read a cause they cannot act on.
       const feed = component(read('routes', 'index.tsx'), 'YourFeed')
-      const follow = feed.indexOf('items.length === 0 && needsFollows')
-      const filtered = feed.indexOf('items.length === 0 && filtered')
+      // The empty-panel ternary since VEN-1103: its head already asks whether
+      // anything rendered (sections, or the Earlier section via `empty`), so
+      // the branches ask only whose fault the emptiness is — follow list
+      // first, filters second.
+      const follow = feed.indexOf('needsFollows ? (')
+      const filtered = feed.indexOf(': filtered ? (')
       expect(follow).toBeGreaterThan(-1)
       expect(filtered).toBeGreaterThan(-1)
       expect(follow).toBeLessThan(filtered)

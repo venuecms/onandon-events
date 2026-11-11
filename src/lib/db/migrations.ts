@@ -314,6 +314,20 @@ export const MIGRATIONS: Migration[] = [
       `create index if not exists events_mode_lower_idx on events (lower(mode))`,
     ],
   },
+  {
+    id: 7,
+    name: 'events-did-feed-index',
+    statements: [
+      // The For You reads are per-repo or per-scope slices in feed order —
+      // `did = …` plus a range or sort on SORT_TS — which events_feed_idx
+      // cannot serve (did isn't its leading column) and the primary key can
+      // only serve unordered (its second column is collection). The coalesce
+      // must match SORT_TS exactly, and the uri tiebreak compares in byte
+      // order everywhere, so the column carries the same collation.
+      `create index if not exists events_did_feed_idx
+        on events (did, (coalesce(starts_at, 'infinity'::timestamptz)), uri collate "C")`,
+    ],
+  },
 ]
 
 async function appliedIds(db: DbConn): Promise<Set<number> | null> {

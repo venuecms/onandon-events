@@ -47,6 +47,7 @@ import {
   pgLoadEventByUris,
   pgLoadCardEventsByDids,
   pgLoadCardEventsInScope,
+  pgLoadEarlierCardEventsInScope,
   pgLoadTagsInScope,
   pgLoadFollowCandidates,
   pgLoadCardEventsByUris,
@@ -777,9 +778,10 @@ export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
 // The same lookup for pages that list events as cards.
 export async function loadCardEventsByUris(
   uris: string[],
+  opts: { sinceMs?: number } = {},
 ): Promise<CardEvent[]> {
   const db = await requireDb()
-  return pgLoadCardEventsByUris(db, uris, servingCutoffMs())
+  return pgLoadCardEventsByUris(db, uris, servingCutoffMs(), opts)
 }
 
 // Locations only, for the venue-name derivation's label batches, over up to
@@ -823,9 +825,35 @@ export async function loadCardEventsByDids(
   dids: string[],
   perDidLimit: number,
   nowMs: number,
+  opts: { sinceMs?: number } = {},
 ): Promise<CardEvent[]> {
   const db = await requireDb()
-  return pgLoadCardEventsByDids(db, dids, perDidLimit, nowMs, servingCutoffMs())
+  return pgLoadCardEventsByDids(
+    db,
+    dids,
+    perDidLimit,
+    nowMs,
+    servingCutoffMs(),
+    opts,
+  )
+}
+
+// One page of the For You feed's past half, most recent first. `nowMs` must be
+// the clock the cursor pinned (see FeedCursor). See
+// pgLoadEarlierCardEventsInScope.
+export async function loadEarlierCardEventsInScope(
+  scope: { dids: string[]; uris: string[] },
+  opts: { cursor?: string | null; limit?: number },
+  nowMs: number,
+): Promise<{ events: CardEvent[]; nextCursor: string | null }> {
+  const db = await requireDb()
+  return pgLoadEarlierCardEventsInScope(
+    db,
+    scope,
+    opts,
+    nowMs,
+    servingCutoffMs(),
+  )
 }
 
 // The For You feed under a filter. See pgLoadCardEventsInScope.

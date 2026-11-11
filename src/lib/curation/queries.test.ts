@@ -8,15 +8,21 @@ import {
 } from '#/lib/onboarding/queries'
 import {
   FOR_YOU_REFETCH_DELAY_MS,
+  forYouEarlierQuery,
   forYouFilteredQuery,
   forYouQuery,
   invalidateCuratedFeeds,
   patchFollowedVenues,
   savedQuery,
 } from './queries'
+import type { InfiniteData } from '@tanstack/react-query'
 import type { ActivityPayload } from '#/lib/activity/types'
 import type { SessionUser } from '#/lib/auth/app-session'
-import type { ForYouPayload, SavedPayload } from './functions'
+import type {
+  EarlierFeedPayload,
+  ForYouPayload,
+  SavedPayload,
+} from './functions'
 
 const VIEWER = 'did:plc:alice'
 
@@ -205,6 +211,127 @@ describe('forYouQuery', () => {
     await client.fetchQuery(options)
     expect(calls).toBe(1)
     expect(client.getQueryData(options.queryKey)).toEqual(payload)
+  })
+})
+
+// VEN-1103. The feed's past half, paged.
+describe('forYouEarlierQuery', () => {
+  const page: EarlierFeedPayload = {
+    signedIn: true,
+    did: VIEWER,
+    items: [],
+    nextCursor: null,
+    claimedVenues: [],
+    degraded: false,
+  }
+
+  function pagesOf(
+    ...pages: EarlierFeedPayload[]
+  ): InfiniteData<EarlierFeedPayload> {
+    return {
+      pages,
+      pageParams: pages.map((_, i) => (i === 0 ? null : `c${i}`)),
+    }
+  }
+
+  type EarlierStaleTimeFn = Extract<
+    ReturnType<typeof forYouEarlierQuery>['staleTime'],
+    (...args: never) => unknown
+  >
+
+  function earlierStaleTimeFor(
+    data: InfiniteData<EarlierFeedPayload> | undefined,
+  ): ReturnType<EarlierStaleTimeFn> {
+    const { staleTime } = forYouEarlierQuery(VIEWER)
+    if (typeof staleTime !== 'function') {
+      throw new Error('expected a per-entry resolver')
+    }
+    return staleTime({ state: { data } } as Parameters<EarlierStaleTimeFn>[0])
+  }
+
+  it('keys the entry by the viewer, under the For You prefix', () => {
+    // Under the prefix so invalidateCuratedFeeds reaches it — a save or follow
+    // changes exactly what these pages are composed of — and by viewer for the
+    // same reason as every entry here.
+    expect(forYouEarlierQuery(VIEWER).queryKey).toEqual([
+      'for-you',
+      VIEWER,
+      'earlier',
+    ])
+    expect(forYouEarlierQuery(VIEWER).queryKey).not.toEqual(
+      forYouEarlierQuery('did:plc:bob').queryKey,
+    )
+  })
+
+  it('holds a healthy walk and refuses a degraded or misattributed one', () => {
+    expect(earlierStaleTimeFor(pagesOf(page))).toBeGreaterThan(0)
+    expect(earlierStaleTimeFor(undefined)).toBe(0)
+    // Any page degrading refuses the whole entry: the pages are one list, and
+    // react-query refetches a stale infinite entry as a whole.
+    expect(
+      earlierStaleTimeFor(pagesOf(page, { ...page, degraded: true })),
+    ).toBe(0)
+    // The same disagreement refusals forYouQuery documents.
+    expect(
+      earlierStaleTimeFor(
+        pagesOf({ ...page, signedIn: false, did: undefined }),
+      ),
+    ).toBe(0)
+    expect(earlierStaleTimeFor(pagesOf({ ...page, did: 'did:plc:bob' }))).toBe(
+      0,
+    )
+  })
+
+  it('never re-reads on window focus, and is retained like the landing payload', () => {
+    expect(forYouEarlierQuery(VIEWER).refetchOnWindowFocus).toBe(false)
+    expect(forYouEarlierQuery(VIEWER).gcTime).toBe(30 * 60_000)
+  })
+
+  it('is reached by invalidateCuratedFeeds, like the payload it continues', () => {
+    const client = seededSession()
+    client.setQueryData(forYouEarlierQuery(VIEWER).queryKey, pagesOf(page))
+    invalidateCuratedFeeds(client)
+    const entry = client
+      .getQueryCache()
+      .find({ queryKey: forYouEarlierQuery(VIEWER).queryKey })
+    expect(entry?.state.isInvalidated).toBe(true)
+  })
+
+  it('a write trims the walk to its head, so the re-read is one page', () => {
+    // A stale infinite entry refetches every page it holds, in sequence, each
+    // paying the walk's own PDS reads — so both write paths cut the entry back
+    // to its first page before invalidating, and leave the invalidation mark
+    // standing.
+    for (const write of [
+      (client: QueryClient) => invalidateCuratedFeeds(client),
+      (client: QueryClient) =>
+        patchFollowedVenues(client, VIEWER, ['did:plc:somevenue'], true),
+    ]) {
+      const client = seededSession()
+      const key = forYouEarlierQuery(VIEWER).queryKey
+      client.setQueryData(key, pagesOf(page, page, page))
+      write(client)
+      const entry = client.getQueryCache().find({ queryKey: key })
+      const data = entry?.state.data as
+        InfiniteData<EarlierFeedPayload> | undefined
+      expect(data?.pages).toHaveLength(1)
+      expect(data?.pageParams).toEqual([null])
+      expect(entry?.state.isInvalidated).toBe(true)
+    }
+  })
+
+  it('walks the cursor chain: next page param is the last page’s cursor', () => {
+    const options = forYouEarlierQuery(VIEWER)
+    expect(options.initialPageParam).toBeNull()
+    expect(
+      options.getNextPageParam(
+        { ...page, nextCursor: 'v1|1|1|2|x' },
+        [page],
+        null,
+        [],
+      ),
+    ).toBe('v1|1|1|2|x')
+    expect(options.getNextPageParam(page, [page], null, [])).toBeNull()
   })
 })
 

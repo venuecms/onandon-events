@@ -13,11 +13,13 @@ import { detach, isObject } from '#/lib/utils'
 import { toEventFilters } from '#/lib/events/filter'
 import { ensureFresh, freshSocialActivity } from '#/lib/events/jetstream'
 import { lookupEvent } from '#/lib/events/lookup'
-import { dedupeByUri } from '#/lib/events/page'
+import { dedupeByUri, normalizePageRequest } from '#/lib/events/page'
+import { cleanParam } from '#/lib/search'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadCardEventsInScope,
+  loadEarlierCardEventsInScope,
   loadModes,
   loadTagsInScope,
 } from '#/lib/events/store'
@@ -34,9 +36,11 @@ import {
   unsaveEvent,
 } from './curation'
 import {
+  UPCOMING_FEED_WINDOW_MS,
   claimCandidateDids,
   claimedForItems,
   composeFeed,
+  keepInUpcomingFeed,
   savedCandidateUris,
 } from './feed'
 import { composeSaved } from './saved'
@@ -44,7 +48,9 @@ import type { FeedEvent } from './feed'
 import type { CardEvent } from '#/lib/events/types'
 
 // How many events the For You feed reads per followed venue, soonest first. An
-// aggregator repo can hold thousands, and the feed is not paged.
+// aggregator repo can hold thousands, and the payload's half of the feed is not
+// paged — only the Earlier half is (fetchForYouEarlier), so since VEN-1103 this
+// cap buys upcoming events alone instead of splitting itself with the past.
 // Also the ceiling friendEventLimit scales down from. The per-repo read orders
 // started events last (feedOrderSql), so a repo with more upcoming events than
 // its limit loses the show it is running right now.
@@ -279,6 +285,9 @@ export type FeedPayload = {
   friendsDegraded: boolean
   // Viewer DID, for building the public /api/calendar.ics subscription URL.
   did?: string
+  // The feed's upcoming half (keepInUpcomingFeed) when this payload is
+  // fetchForYou's; the whole feed when it is fetchForYouFiltered's, whose
+  // filter already caps what it reads (VEN-1103).
   items: FeedEvent[]
   // The repos the viewer follows (VEN-1032), already resolved for the feed
   // composition itself. The one consumer left since VEN-1055 took the cards' FOLLOW
@@ -458,43 +467,73 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // composition's `unfinished` gate both answer "from now on", and two
       // separate readings could disagree about a show starting this second.
       const now = Date.now()
-      const [byUri, byRepo, byFriend, actorProfiles, claimable, modes, topics] =
-        await Promise.all([
-          loadCardEventsByUris([
-            ...entries.map((e) => e.uri),
-            ...savedCandidates,
-          ]),
-          loadCardEventsByDids(followedDids, FOLLOWED_VENUE_EVENT_CAP, now),
-          // The friend-published leg's own read, because the two legs carry
-          // different bounds — see friendEventLimit.
-          loadCardEventsByDids(
-            friendOnlyDids,
-            friendEventLimit(friendOnlyDids.length),
-            now,
-          ),
-          // Actor identity for social entries; it resolves what it can and never
-          // throws, so it rides the same gather.
-          fetchActorProfiles(activityActorDids(entries, priority)),
-          // Failure is not the feed's failure: a flaky presence mirror costs the
-          // ticks, which are decoration, where `degraded` means the page could not
-          // be loaded at all. (An empty candidate list never reaches the store.)
-          claimedVenueNames(claimCandidates).catch(
-            () => new Map<string, string | null>(),
-          ),
-          // Nothing renders the bar signed out, where this page is a hero.
-          session
-            ? cache({
-                type: 'facetOptions',
-                params: ['modes'],
-                keep: (found) => found.length > 0,
-                fetch: loadModes,
-              }).catch(() => [])
-            : [],
-          session
-            ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
-            : [],
-        ])
-      const events = dedupeByUri([...byUri, ...byRepo, ...byFriend])
+      // This payload's feed is the upcoming half only (VEN-1103): the past
+      // events the per-repo reads used to carry are the paginated Earlier
+      // read's (fetchForYouEarlier), so the floor keeps them from being read,
+      // shipped and filtered straight back out here.
+      const sinceMs = now - UPCOMING_FEED_WINDOW_MS
+      const [
+        byEntryUri,
+        bySaved,
+        byRepo,
+        byFriend,
+        actorProfiles,
+        claimable,
+        modes,
+        topics,
+      ] = await Promise.all([
+        // The activity entries unbounded — joinActivity needs their rows
+        // however old the log reaches — where the viewer's bookmarks take the
+        // same floor as the per-repo reads: their past belongs to the Earlier
+        // walk, so reading it here only feeds the filter below.
+        loadCardEventsByUris(entries.map((e) => e.uri)),
+        loadCardEventsByUris(savedCandidates, { sinceMs }),
+        loadCardEventsByDids(followedDids, FOLLOWED_VENUE_EVENT_CAP, now, {
+          sinceMs,
+        }),
+        // The friend-published leg's own read, because the two legs carry
+        // different bounds — see friendEventLimit. No floor: the friend legs
+        // have no Earlier counterpart, so keepInUpcomingFeed admits their
+        // past items while unfinished, and the floor would have dropped those
+        // before the composition could.
+        loadCardEventsByDids(
+          friendOnlyDids,
+          friendEventLimit(friendOnlyDids.length),
+          now,
+        ),
+        // Actor identity for social entries; it resolves what it can and never
+        // throws, so it rides the same gather.
+        fetchActorProfiles(activityActorDids(entries, priority)),
+        // Failure is not the feed's failure: a flaky presence mirror costs the
+        // ticks, which are decoration, where `degraded` means the page could not
+        // be loaded at all. (An empty candidate list never reaches the store.)
+        claimedVenueNames(claimCandidates).catch(
+          () => new Map<string, string | null>(),
+        ),
+        // Nothing renders the bar signed out, where this page is a hero.
+        session
+          ? cache({
+              type: 'facetOptions',
+              params: ['modes'],
+              keep: (found) => found.length > 0,
+              fetch: loadModes,
+            }).catch(() => [])
+          : [],
+        session
+          ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
+          : [],
+      ])
+      const events = dedupeByUri([
+        ...byEntryUri,
+        ...bySaved,
+        ...byRepo,
+        ...byFriend,
+      ])
+      // The window filter again after composition, not only in the reads: the
+      // entry leg hydrates the activity column however far back the log
+      // reaches, and joinActivity still needs those rows — only the feed must
+      // not carry them. Items with a friends reason are exempt; see
+      // keepInUpcomingFeed.
       const items = signedIn
         ? composeFeed(
             events,
@@ -502,7 +541,7 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
             followedDids,
             { activityUris: friendUris, publisherDids: friendPublisherDids },
             now,
-          )
+          ).filter((item) => keepInUpcomingFeed(item, now))
         : []
       const claimed = claimedForItems(claimable, items)
       // The superset invariant's backstop: if composeFeed ever grows a leg whose
@@ -574,6 +613,124 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
     }
   },
 )
+
+export type EarlierInput = { cursor?: string }
+
+export function toEarlierInput(data: unknown): EarlierInput {
+  if (data === undefined || data === null) return {}
+  if (!isObject(data)) throw new Error('invalid earlier input')
+  // cleanParam, like the other cursor validators (toEventsRequest,
+  // toVenueEventsRequest): junk degrades to the first page.
+  const cursor = cleanParam(data.cursor)
+  return cursor === undefined ? {} : { cursor }
+}
+
+// One page of the feed's past half, as the Earlier section renders it.
+export type EarlierFeedPayload = {
+  signedIn: boolean
+  did?: string
+  items: FeedEvent[]
+  // Where the next page resumes, null at the end of the walk. Carries the
+  // first page's pinned clock (see FeedCursor), so one scroll session cannot
+  // skip or repeat an event whose start passes mid-session.
+  nextCursor: string | null
+  claimedVenues: ClaimedVenue[]
+  degraded: boolean
+}
+
+// The paginated past half of the For You feed (VEN-1103): the events the viewer
+// saved or follows the venue of, started before now, most recent first.
+// Separate from fetchForYou so the landing payload stops carrying every past
+// event in the viewer's scope — this page is read under its own suspense
+// boundary and walked on demand, and it needs only the viewer's own PDS walks
+// where the main payload also pays two appview legs. Viewer-scoped, so never
+// through cache() or cachePublicly().
+export const fetchForYouEarlier = createServerFn({ method: 'GET' })
+  .validator(toEarlierInput)
+  .handler(async ({ data }): Promise<EarlierFeedPayload> => {
+    let session: Awaited<ReturnType<typeof getSession>> | null = null
+    // The same cold-store sweep every read path runs, started before the
+    // session for the reason fetchSaved documents: detach keeps the signed-out
+    // return from leaking an unhandled rejection.
+    const freshness = detach(ensureFresh())
+    try {
+      session = await getSession()
+      // No viewer, no feed to have a past half of. The route only mounts the
+      // Earlier section signed in, so this is a contract, not a page state.
+      if (!session) {
+        return {
+          signedIn: false,
+          items: [],
+          nextCursor: null,
+          claimedVenues: [],
+          degraded: false,
+        }
+      }
+      // Re-walked per page, on purpose for now: the scope must reflect the
+      // viewer's bookmarks and follows at the moment of the fetch (the cursor
+      // pins the clock, not the scope), the cost equals one landing visit's,
+      // and a page only fires on an explicit scroll — while trimEarlierWalk
+      // keeps writes from multiplying it. If deep scrolling ever shows up in
+      // the PDS logs, a per-viewer in-process memo (the follows.ts shape) is
+      // the amortization to reach for.
+      const [, savedUris, followedDids] = await Promise.all([
+        freshness,
+        listSavedUris(session),
+        listFollowedDids(session),
+      ])
+      const scope = {
+        dids: followedDids,
+        uris: savedCandidateUris(savedUris),
+      }
+      // One clock for the whole scroll session: the first page pins Date.now()
+      // into its cursor and every later page reads it back out.
+      // normalizePageRequest, like the other paged endpoints, so a junk cursor
+      // normalizes to the first page under one rule.
+      const { resume, cursor, limit } = normalizePageRequest({
+        cursor: data.cursor,
+      })
+      const nowMs = resume?.nowMs ?? Date.now()
+      const page = await loadEarlierCardEventsInScope(
+        scope,
+        { cursor, limit },
+        nowMs,
+      )
+      // composeFeed with no friend scope: the same saved/following reasons and
+      // (did, rkey) dedupe as the main payload, over this page's events alone.
+      // Its ascending re-sort is moot — the client sections the page by day and
+      // orders the past bucket itself.
+      const items = composeFeed(page.events, savedUris, followedDids)
+      // After the composition and gated on it, like fetchForYouFiltered: a page
+      // names at most a page's worth of publishers, and a missing tick is a
+      // decoration where `degraded` means the page could not be read at all.
+      const claimed = items.length
+        ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
+            () => new Map<string, string | null>(),
+          )
+        : new Map<string, string | null>()
+      return {
+        signedIn: true,
+        did: session.did,
+        items,
+        nextCursor: page.nextCursor,
+        claimedVenues: toClaimedVenues(claimed),
+        degraded: false,
+      }
+    } catch {
+      // A flaky viewer PDS or store degrades the section in place rather than
+      // throwing through the suspense boundary into the route's error
+      // component, which would replace the whole landing page for a below-the-
+      // fold section. nextCursor null, so a degraded page also ends the walk.
+      return {
+        signedIn: session !== null,
+        did: session?.did,
+        items: [],
+        nextCursor: null,
+        claimedVenues: [],
+        degraded: true,
+      }
+    }
+  })
 
 // The feed half of fetchForYou under a filter (the bar on `/`). The same three
 // legs through composeFeed, so reasons and the friend rules can't differ, but the

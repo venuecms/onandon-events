@@ -17,7 +17,7 @@ import type { EventLocation } from './types'
 // on rather than merely widening a search.
 
 // Cell side in degrees. A degree of latitude is ~111 km, so a 1° cell holds
-// the default 50 km search in a handful of cells per axis while keeping the
+// the default 100 km search in a handful of cells per axis while keeping the
 // per-event write to a single set in almost every case. Smaller cells would
 // narrow harder at the cost of multiplying both the write fan-out and the
 // keys a wide search has to union.
@@ -27,10 +27,10 @@ const LNG_COLS = Math.round(360 / GEO_CELL_DEG)
 
 // Cells one radius search may union before it stops narrowing and hands the
 // whole job to the store's streaming filter. Generous for the radii a user
-// can actually pick (50 km is ~6 cells, 500 km is ~160) with a cliff beyond
-// that, because the trade inverts: a search wide enough to touch more cells
-// than this matches so much of the store that the streaming filter fills its
-// page from the first window regardless, and the union would be pure
+// can actually pick (the default 100 km is ~12 cells, 500 km is ~135) with a
+// cliff beyond that, because the trade inverts: a search wide enough to touch
+// more cells than this matches so much of the store that the streaming filter
+// fills its page from the first window regardless, and the union would be pure
 // overhead.
 export const GEO_CELL_CAP = 256
 

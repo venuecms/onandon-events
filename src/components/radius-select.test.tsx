@@ -8,7 +8,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { RadiusSelect } from './radius-select'
-import { RADIUS_OPTIONS } from '#/lib/events/filter'
+import { DEFAULT_RADIUS_KM, RADIUS_OPTIONS } from '#/lib/events/filter'
 import type { ReactElement } from 'react'
 import type { Root } from 'react-dom/client'
 
@@ -109,7 +109,7 @@ describe('the header radius select', () => {
     expect(document.querySelector('[data-slot="select-trigger"]')).toBeNull()
 
     rerender(<RadiusSelect search={LOCATED} onChange={() => {}} />)
-    expect(trigger().textContent).toContain('50 km')
+    expect(trigger().textContent).toContain(`${DEFAULT_RADIUS_KM} km`)
   })
 
   it('labels the circle actually searched, not the raw param', () => {
@@ -118,7 +118,9 @@ describe('the header radius select', () => {
     render(
       <RadiusSelect search={{ ...LOCATED, radius: 0 }} onChange={() => {}} />,
     )
-    expect(trigger().getAttribute('aria-label')).toBe('Search radius: 50 km')
+    expect(trigger().getAttribute('aria-label')).toBe(
+      `Search radius: ${DEFAULT_RADIUS_KM} km`,
+    )
   })
 
   // VEN-1085 follow-up: "let's also remove the km in the radius selector for
@@ -132,13 +134,15 @@ describe('the header radius select', () => {
     // written outside the span would leave both the class and the word in
     // place. The separating space is asserted with it — it lives inside the
     // hidden element precisely so it leaves with it, rather than trailing
-    // off the number as "50 ".
+    // off the number as "100 ".
     const clone = trigger().cloneNode(true) as HTMLElement
     for (const gated of clone.querySelectorAll('.hidden')) gated.remove()
-    expect(clone.textContent).toBe('50')
+    expect(clone.textContent).toBe(String(DEFAULT_RADIUS_KM))
     // Dropped from the label alone. A screen reader has no width to run out
-    // of, and "Search radius: 50" is a count of something, not a distance.
-    expect(trigger().getAttribute('aria-label')).toBe('Search radius: 50 km')
+    // of, and "Search radius: 100" is a count of something, not a distance.
+    expect(trigger().getAttribute('aria-label')).toBe(
+      `Search radius: ${DEFAULT_RADIUS_KM} km`,
+    )
     // And the list spells it out whatever the viewport — a popover has the
     // room, and "Within 250" on its own names no unit at all.
     openList()
@@ -155,7 +159,7 @@ describe('the header radius select', () => {
     // is a visible retouch of a control this change was not asked to move.
     render(<RadiusSelect search={LOCATED} onChange={() => {}} />)
     expect(unit().textContent).toBe(' km')
-    expect(unit().parentElement?.textContent).toBe('50 km')
+    expect(unit().parentElement?.textContent).toBe(`${DEFAULT_RADIUS_KM} km`)
     // And the number is in there with it, not a sibling of the span: a flex
     // item each is exactly what the line above has to rule out.
     expect(unit().parentElement).not.toBe(trigger())
@@ -226,14 +230,14 @@ describe('the header radius select', () => {
   // Why the select is controlled by the *explicit* radius and sits empty
   // while only the default is in force: Radix fires onValueChange only when
   // the value changes, so controlling it with the effective radius would make
-  // "50 km" — the one already displayed — the single choice that silently did
-  // nothing, and that is the one that has to be written down to survive
-  // DEFAULT_RADIUS_KM changing later.
+  // the default — the one already displayed — the single choice that silently
+  // did nothing, and that is the one that has to be written down to survive
+  // DEFAULT_RADIUS_KM changing later, as it did in VEN-1100.
   it('reports a deliberate pick of the default too', () => {
     const picked: number[] = []
     render(<RadiusSelect search={LOCATED} onChange={(km) => picked.push(km)} />)
     openList()
-    pick('Within 50 km')
-    expect(picked).toEqual([50])
+    pick(`Within ${DEFAULT_RADIUS_KM} km`)
+    expect(picked).toEqual([DEFAULT_RADIUS_KM])
   })
 })

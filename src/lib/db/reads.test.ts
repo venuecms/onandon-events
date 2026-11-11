@@ -9,6 +9,7 @@ import {
   pgCountEvents,
   pgDidsWithEvents,
   pgDidsWithExtras,
+  pgEventPublisherDids,
   pgFacetCandidateEvents,
   pgGetVenuePresence,
   pgLoadAllEvents,
@@ -548,6 +549,15 @@ describe('postgres read path', () => {
 
     it('pgLoadModes lists the distinct modes sorted', async () => {
       expect(await pgLoadModes(db, CUTOFF)).toEqual(['inperson', 'virtual'])
+    })
+
+    it('pgEventPublisherDids lists every publisher, busiest first', async () => {
+      // Equal counts, so the tiebreak orders by did. Both have to be named:
+      // a publisher missing here can never contribute a friend card.
+      expect(await pgEventPublisherDids(db, CUTOFF, 100, NOW)).toEqual([
+        ALPHA,
+        BETA,
+      ])
     })
 
     it('pgLoadAllEvents returns the whole store with artists joined', async () => {
@@ -1155,5 +1165,91 @@ describe('pgLoadCardEventsInScope', () => {
         uris: [savedJazz.uri],
       }),
     ).toEqual(['saved'])
+  })
+})
+
+describe('event publisher list (VEN-1086)', () => {
+  let lite: PGlite
+  let db: DbClient
+
+  beforeAll(async () => {
+    lite = new PGlite()
+    db = pgliteDb(lite)
+    await runMigrations(db)
+  })
+
+  afterAll(async () => {
+    await lite.close()
+  })
+
+  it('caps the list by event count, not by alphabet', async () => {
+    // A did-ordered cut would withhold friend events from whoever sorts last,
+    // forever; this drops whoever has least on.
+    const busy = Array.from({ length: 3 }, (_, i) =>
+      makeEvent('did:plc:zzz-busy', `busy-${i}`, {
+        name: `Busy ${i}`,
+        startsAt: '2026-11-20T20:00:00.000Z',
+      }),
+    )
+    const quiet = makeEvent('did:plc:aaa-quiet', 'quiet', {
+      name: 'One Night Only',
+      startsAt: '2026-11-21T20:00:00.000Z',
+    })
+    await pgUpsertEvents(db, [...busy, quiet])
+    expect(await pgEventPublisherDids(db, CUTOFF, 10, NOW)).toEqual([
+      'did:plc:zzz-busy',
+      'did:plc:aaa-quiet',
+    ])
+    expect(await pgEventPublisherDids(db, CUTOFF, 1, NOW)).toEqual([
+      'did:plc:zzz-busy',
+    ])
+  })
+
+  it('ranks a repo with shows coming up above one with only past events', async () => {
+    // A count over the whole horizon would rank a month of finished events
+    // above the repo that actually has something on — and past the cap that
+    // ordering is what decides who can contribute a friend card at all.
+    const dormant = Array.from({ length: 5 }, (_, i) =>
+      makeEvent('did:plc:dormant', `done-${i}`, {
+        name: `Done ${i}`,
+        startsAt: '2026-10-05T20:00:00.000Z',
+      }),
+    )
+    await pgUpsertEvents(db, [
+      ...dormant,
+      makeEvent('did:plc:active', 'soon', {
+        name: 'Next Week',
+        startsAt: '2026-11-08T20:00:00.000Z',
+      }),
+    ])
+    const ranked = await pgEventPublisherDids(db, CUTOFF, 100, NOW)
+    expect(ranked.indexOf('did:plc:active')).toBeLessThan(
+      ranked.indexOf('did:plc:dormant'),
+    )
+  })
+
+  it('names only publishers inside the serving horizon', async () => {
+    // A repo whose only event has aged out would be a wasted slot in the batch.
+    const H_CUTOFF = Date.parse('2026-11-01T00:00:00.000Z')
+    await pgUpsertEvents(db, [
+      makeEvent('did:plc:bygone', 'bygone', {
+        name: 'Last Year',
+        startsAt: '2026-10-01T20:00:00.000Z',
+      }),
+    ])
+    const dids = await pgEventPublisherDids(db, H_CUTOFF, 10, NOW)
+    expect(dids).not.toContain('did:plc:bygone')
+    expect(dids).toContain('did:plc:zzz-busy')
+  })
+
+  it('is empty on an empty store, so the follow check is never asked about nobody', async () => {
+    const empty = new PGlite()
+    try {
+      const emptyDb = pgliteDb(empty)
+      await runMigrations(emptyDb)
+      expect(await pgEventPublisherDids(emptyDb, CUTOFF, 10, NOW)).toEqual([])
+    } finally {
+      await empty.close()
+    }
   })
 })

@@ -1,6 +1,7 @@
 import '@tanstack/react-start/server-only'
 import { listFollowedDids } from '#/lib/curation/curation'
 import { fetchFollowedAmong } from '#/lib/graph/appview'
+import { loadFollowedPublishers } from '#/lib/graph/follows'
 import { parseAtUri } from '#/lib/events/parse'
 import { cutActivityPage, scopeActivity } from './feed'
 import type { AtprotoSession } from '#/lib/auth/session'
@@ -13,6 +14,9 @@ import type { ActivityEntry } from './types'
 export type ScopeDeps = Partial<{
   listFollowedDids: typeof listFollowedDids
   fetchFollowedAmong: typeof fetchFollowedAmong
+  // Null for a caller that only reads a warm answer and will not pay the
+  // appview batch for one — see cachedFollowedPublishers.
+  loadFollowedPublishers: (viewerDid: string) => Promise<string[] | null>
 }>
 
 export type ScopedActivity = {
@@ -23,15 +27,15 @@ export type ScopedActivity = {
   // The actors on this page the viewer follows on Bluesky. The viewer is never
   // among them: they are in `actorDids` only because they follow themself.
   //
-  // "On this page" is the whole claim. Friend-ness is resolved only for the
-  // residual actors below, so a friend who only ever RSVPs at venues the
-  // viewer follows is missing here and ranks as a stranger for name slots.
+  // Resolved from two sources, unioned (VEN-1086): getRelationships, asked only
+  // about the residual actors below, plus the followed-publishers set the feed
+  // reads for its own leg. Neither is complete on its own — a friend who only
+  // ever RSVPs at a followed venue still ranks as a stranger (VEN-1026) — and
+  // the union only ever recognizes more people.
   //
-  // That cost is bounded by the same condition causing it: such an event is
-  // already in the feed under `following`, so the gap is the badge and the
-  // name ordering, never a missing card. Closing it means asking
-  // getRelationships about every actor in the log on every signed-in page
-  // view. Filed as VEN-1026; feed.test.ts pins the current behaviour.
+  // The publishers leg is cached, so for its TTL after an unfollow a DID can
+  // still take a name slot. It drives name ordering and the friends badge,
+  // never which entries the column admits.
   friendDids: string[]
   // The scoped page, newest-first, cut to `limit` cards only after scoping:
   // the candidate set is the whole capacity-bounded social log, so a
@@ -51,12 +55,16 @@ export type ScopedActivity = {
 // built from it too, so the caller's whole-payload degrade is the right
 // level — while a Bluesky walk failure degrades only this result.
 //
-// The venue walk runs first, deliberately serialized ahead of the Bluesky
-// walk: entries already kept by a followed venue (or the viewer's own)
-// never need a follow check, and on a page whose log is mostly followed
-// venues that shrinks the getRelationships fan-out from the whole log's
-// actors to a handful — the walk is uncached and rides every signed-in
-// page view, so its request count is the feature's whole appview budget.
+// The venue walk runs first, deliberately serialized ahead of the
+// getRelationships walk: entries already kept by a followed venue (or the
+// viewer's own) never need a follow check, and on a page whose log is mostly
+// followed venues that shrinks the fan-out from the whole log's actors to a
+// handful — that walk is uncached and rides every signed-in page view, so its
+// request count is the feature's whole appview budget.
+//
+// The followed-publishers read depends on neither, so it starts alongside the
+// venue walk: on a miss it has to overlap that PDS round trip rather than be
+// added to it.
 export async function resolveScopedActivity(
   session: AtprotoSession | null,
   candidates: ActivityEntry[],
@@ -73,29 +81,51 @@ export async function resolveScopedActivity(
       degraded: false,
     }
   }
+  // Failure costs the widening below and nothing else. The feed reports its own
+  // loss of these DIDs from its own copy of this promise (startForYouReads):
+  // they are that leg's content and only a decoration here.
+  const publishersPromise = (
+    deps.loadFollowedPublishers ?? loadFollowedPublishers
+  )(session.did).catch(() => null)
   const followedDids = await (deps.listFollowedDids ?? listFollowedDids)(
     session,
   )
   const venueDids = new Set(followedDids)
   const residualActors = new Set<string>()
+  const pageActors = new Set<string>()
   for (const e of candidates) {
     if (e.actor === session.did) continue
+    pageActors.add(e.actor)
     const ref = parseAtUri(e.uri)
     if (ref !== null && venueDids.has(ref.did)) continue
     residualActors.add(e.actor)
   }
-  let actorDids: Set<string>
+  let followedAmong: Set<string>
   try {
-    actorDids = await (deps.fetchFollowedAmong ?? fetchFollowedAmong)(
+    followedAmong = await (deps.fetchFollowedAmong ?? fetchFollowedAmong)(
       session.did,
       [...residualActors],
     )
   } catch {
+    // Not awaiting the publishers: already `.catch`ed above, so they cannot
+    // reject, and waiting out a cold read would delay a degraded answer for a
+    // result that gets discarded.
     return { followedDids, friendDids: [], entries: [], degraded: true }
   }
-  // Read before the self-follow below, which is a scoping device rather than
-  // a friendship.
-  const friendDids = [...actorDids]
+  // Null means failed, or no warm answer for a caller that reads only those:
+  // the widening is skipped either way.
+  const publishers = await publishersPromise
+  // What the column admits, deliberately the getRelationships answer alone:
+  // sourcing admission from the cached set would let a failed or stale read
+  // remove entries while `degraded` stayed false.
+  const actorDids = new Set(followedAmong)
+  // Who among them counts as a friend — the one thing the publishers set widens
+  // (see friendDids). Read before the self-follow below, which is a scoping
+  // device rather than a friendship.
+  const friendDids = [...followedAmong]
+  for (const did of publishers ?? []) {
+    if (pageActors.has(did) && !followedAmong.has(did)) friendDids.push(did)
+  }
   // The viewer follows themself: everything they do is by definition from
   // someone they care about.
   actorDids.add(session.did)

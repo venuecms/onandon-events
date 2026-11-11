@@ -458,9 +458,9 @@ export const sk = {
   'home.searchingFeed': 'Prehľadáva sa tvoj kanál…',
   'home.filtering': 'Filtruje sa tvoj kanál.',
   'home.friendsDegraded':
-    'Podujatia, ktoré si uložil, a miesta, ktoré sleduješ. Aktivitu priateľov sa teraz nepodarilo načítať.',
+    'Časť toho, čo robia tvoji priatelia, sa teraz nepodarilo načítať.',
   'home.friendsHint':
-    ' — podujatia, na ktoré idú tvoji priatelia z Bluesky, sa zobrazia tiež tu',
+    ' — podujatia, na ktoré idú tvoji priatelia z Bluesky alebo ktoré organizujú, sa zobrazia tiež tu',
   'home.trySearchBefore': 'Vyskúšaj rovnaké hľadanie vo',
   'home.buildFeedBefore':
     'Ulož si podujatie alebo začni sledovať miesto z ktorejkoľvek',

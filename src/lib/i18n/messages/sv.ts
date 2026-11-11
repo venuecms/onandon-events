@@ -373,9 +373,9 @@ export const sv = {
   'home.searchingFeed': 'Söker i ditt flöde…',
   'home.filtering': 'Filtrerar ditt flöde.',
   'home.friendsDegraded':
-    'Evenemang du sparat och platser du följer. Vänners aktivitet kunde inte laddas just nu.',
+    'En del av vad dina vänner har för sig kunde inte laddas just nu.',
   'home.friendsHint':
-    ' — evenemang som dina Bluesky-vänner ska gå på visas också här',
+    ' — evenemang som dina Bluesky-vänner ska gå på, eller som de arrangerar, visas också här',
   'home.trySearchBefore': 'Prova samma sökning i',
   'home.buildFeedBefore': 'Spara ett evenemang eller följ en plats från någon',
   'home.buildFeedAfter': 'för att bygga ditt flöde',

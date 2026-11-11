@@ -4,6 +4,7 @@ import { getSession } from '#/lib/auth/session'
 import { listFollowedDids } from '#/lib/curation/curation'
 import { freshSocialActivity } from '#/lib/events/jetstream'
 import { loadCardEventsByUris } from '#/lib/events/store'
+import { cachedFollowedPublishers } from '#/lib/graph/follows'
 import { detach } from '#/lib/utils'
 import { fetchActorProfiles } from '#/lib/venues/appview'
 import {
@@ -40,6 +41,15 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       const followedPromise = detach(
         sessionPromise.then((s) => (s ? listFollowedDids(s) : [])),
       )
+      // The warm followed-publishers answer, beside it (VEN-1086). Only the
+      // cached one: here these DIDs order names on a mixed card, and paying the
+      // appview batch for a decoration this page would then have to wait out is
+      // not a trade this column makes. The For You page fills that cache.
+      const publishersPromise = detach(
+        sessionPromise.then((s) =>
+          s ? cachedFollowedPublishers(s.did) : null,
+        ),
+      )
       // The chain is awaited first: sessionPromise can never reject, so it
       // can sit unawaited, where an unawaited rejection of this chain would
       // escape as an unhandled one.
@@ -48,12 +58,16 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
       // Scope resolution is shared with fetchForYou (VEN-869): what people
       // the viewer cares about are doing, network-wide only when signed
       // out. Its venue-follow walk decides what the feed contains, so its
-      // failure throws through to the whole-payload degrade below.
+      // failure throws through to the whole-payload degrade below. A missing
+      // followed-publishers answer does not: it costs name ordering alone.
       const scoped = await resolveScopedActivity(
         session,
         candidates,
         ACTIVITY_LIMIT,
-        { listFollowedDids: () => followedPromise },
+        {
+          listFollowedDids: () => followedPromise,
+          loadFollowedPublishers: () => publishersPromise,
+        },
       )
       // A failed Bluesky follow walk means "friends unknown", and a page
       // missing friend items must say so rather than render as healthy —

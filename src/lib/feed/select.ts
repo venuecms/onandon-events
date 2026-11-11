@@ -52,9 +52,10 @@ export function selectFeedEvents(
   nowMs: number,
   cap: number = FEED_ITEM_CAP,
 ): CardEvent[] {
-  // No friend leg: see the route. The viewer's own public records are both of
-  // the legs a poll can read.
-  const items = composeFeed(stored, savedUris, followedDids, [], nowMs)
+  // No friend leg of either kind (see FriendScope): the viewer's own public
+  // records are all a poll can read without walking a third-party appview on
+  // every subscriber's refresh.
+  const items = composeFeed(stored, savedUris, followedDids, {}, nowMs)
   return items
     .map((item) => item.event)
     .filter((event) => unfinished(event, nowMs))

@@ -427,9 +427,9 @@ export const es = {
   'home.searchingFeed': 'Buscando en tu feed…',
   'home.filtering': 'Filtrando tu feed.',
   'home.friendsDegraded':
-    'Eventos que guardaste y lugares que sigues. No se pudo cargar la actividad de tus amigos ahora mismo.',
+    'Parte de lo que hacen tus amigos no se pudo cargar ahora mismo.',
   'home.friendsHint':
-    ' — los eventos a los que van tus amigos de Bluesky también aparecen aquí',
+    ' — los eventos a los que van tus amigos de Bluesky, o que organizan, también aparecen aquí',
   'home.trySearchBefore': 'Prueba la misma búsqueda en',
   'home.buildFeedBefore': 'Guarda un evento o sigue un lugar desde cualquier',
   'home.buildFeedAfter': 'para construir tu feed',

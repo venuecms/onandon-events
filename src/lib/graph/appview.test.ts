@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FetchLike } from '#/lib/events/backfill'
-import { fetchFollowedAmong } from './appview'
+import { fetchFollowedAmong, RelationshipsBudgetError } from './appview'
 
 const VIEWER = 'did:plc:viewer'
 const APPVIEW = 'https://appview.test'
@@ -137,5 +137,104 @@ describe('fetchFollowedAmong', () => {
     await expect(
       fetchFollowedAmong(VIEWER, ['did:plc:friend'], junk, APPVIEW),
     ).rejects.toThrow('unrecognizable body')
+  })
+})
+
+describe('fetchFollowedAmong batch budget (VEN-1086)', () => {
+  // Ten chunks of 30 — more than one pass of the pool, so the budget can land
+  // mid-batch.
+  const MANY = Array.from({ length: 300 }, (_, i) => `did:plc:d${i}`)
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reports running out of budget as that, not as an appview failure', async () => {
+    // Through the real fetch path, which is where this went wrong: clamping a
+    // chunk's own timeout to the remaining budget aborted the in-flight request
+    // at the deadline, so the batch failed as a dead appview — and was stored as
+    // one for every instance — rather than as the slow run it was.
+    vi.stubGlobal('fetch', async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return relationshipsResponse([], [])
+    })
+    await expect(
+      fetchFollowedAmong(VIEWER, MANY, undefined, APPVIEW, 20),
+    ).rejects.toBeInstanceOf(RelationshipsBudgetError)
+  })
+
+  it('throws rather than answering with the chunks it did get', async () => {
+    // A partial answer is indistinguishable from "follows none of these" and
+    // would be cached as fact, so an unfinished batch has to mean "unknown".
+    let served = 0
+    const slow: FetchLike = async () => {
+      served++
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      return relationshipsResponse([], [])
+    }
+    await expect(
+      fetchFollowedAmong(VIEWER, MANY, slow, APPVIEW, 20),
+    ).rejects.toThrow('batch budget')
+    // Some of the batch, never all of it — the whole batch is what a per-request
+    // bound alone would allow.
+    expect(served).toBeGreaterThan(0)
+    expect(served).toBeLessThan(MANY.length / 30)
+  })
+
+  it('walks the whole batch when no budget is given', async () => {
+    // The activity walk's call: it carries no whole-batch budget, so nothing
+    // here may refuse a chunk however long the walk runs.
+    let served = 0
+    const fast: FetchLike = async () => {
+      served++
+      return relationshipsResponse([MANY[0]], [MANY[0]])
+    }
+    const out = await fetchFollowedAmong(VIEWER, MANY, fast, APPVIEW)
+    expect(served).toBe(10)
+    expect([...out]).toEqual([MANY[0]])
+  })
+
+  it('answers normally when the batch fits inside its budget', async () => {
+    let served = 0
+    const fast: FetchLike = async () => {
+      served++
+      return relationshipsResponse([MANY[0]], [MANY[0]])
+    }
+    const out = await fetchFollowedAmong(VIEWER, MANY, fast, APPVIEW, 60_000)
+    expect(served).toBe(10)
+    expect([...out]).toEqual([MANY[0]])
+  })
+
+  it('does not overshoot the budget by the wave in flight', async () => {
+    // The page awaits this, so the overshoot a between-chunk check alone allows
+    // could outlive the platform's function limit.
+    const budgetMs = 20
+    const start = Date.now()
+    const stuck: FetchLike = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      return relationshipsResponse([], [])
+    }
+    await expect(
+      fetchFollowedAmong(VIEWER, MANY, stuck, APPVIEW, budgetMs),
+    ).rejects.toBeInstanceOf(RelationshipsBudgetError)
+    expect(Date.now() - start).toBeLessThan(1000)
+  })
+
+  it('holds the whole batch to one budget, not each request to its own', async () => {
+    // The per-request timeout only bounds a chunk, so a slowly-alive appview
+    // could hold the For You payload for the sum of six waves.
+    const perRequestMs = 5
+    let served = 0
+    const slow: FetchLike = async () => {
+      served++
+      await new Promise((resolve) => setTimeout(resolve, perRequestMs))
+      return relationshipsResponse([], [])
+    }
+    // A budget equal to one request's own cost: bounded per request this would
+    // serve all ten chunks and answer, where one shared budget rejects.
+    await expect(
+      fetchFollowedAmong(VIEWER, MANY, slow, APPVIEW, perRequestMs),
+    ).rejects.toThrow('batch budget')
+    expect(served).toBeLessThan(MANY.length / 30)
   })
 })

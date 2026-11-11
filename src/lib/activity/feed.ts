@@ -143,12 +143,9 @@ export type ActivityNamePriority = {
   viewerDid?: string
   // The viewer's Bluesky follows among this page's actors (ScopedActivity.friendDids).
   //
-  // Known gap, and it is upstream rather than here: that set is resolved only for
-  // actors the venue leg didn't already admit, so on an event published by a
-  // followed venue it is empty — exactly the card where strangers and friends mix,
-  // and so where this ordering would earn the most. Widening it means asking
-  // getRelationships about every actor in the log on every signed-in page view,
-  // which is the appview budget VEN-869 avoided; feed.test.ts pins the gap.
+  // Resolved from two sources (see ScopedActivity.friendDids), neither complete:
+  // a friend who only ever RSVPs at a followed venue is still missing, and ranks
+  // as a stranger for name slots (VEN-1026).
   friendDids?: ReadonlySet<string>
 }
 

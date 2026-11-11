@@ -14,8 +14,9 @@ import { en } from '#/lib/i18n/messages'
 
 const SRC = resolve(__dirname, '..')
 
-// VEN-1015 renamed the product from atoll.events to Venue Events, and VEN-1095
-// renamed it again to On & On. A rename is only done if it reached every
+// VEN-1015 renamed the product from atoll.events to Venue Events, VEN-1095
+// renamed it again to On & On, and VEN-1102 respelled that as the single word
+// Onandon. A rename is only done if it reached every
 // surface a viewer can read, and those are scattered: the header, the document
 // title, the footer, the onboarding heading, the consent screen their PDS
 // renders from our OAuth metadata, the calendar file their calendar program
@@ -147,38 +148,53 @@ const IDENTIFIERS_ONLY = [
 ]
 
 // Any capitalisation of the name that a hardcode would plausibly carry.
-// Case-insensitive, which the previous name could not afford to be: "venue
+// Case-insensitive, which the first name could not afford to be: "venue
 // events" is also an ordinary noun phrase — `lib/venues/functions.ts` throws
 // "invalid venue events request" — so that guard needed a capital V to tell a
-// sentence from a brand. The ampersand does that job here on its own. English
-// writes the adverbial form "on and on"; "on & on" in a string is the product
-// every time, so nothing is given up by catching every casing of it.
+// sentence from a brand. One word spares this one the question entirely.
+// "onandon" is not English in any casing, so every casing of it is the
+// product, and there is no separator left to spell three ways.
 //
-// The ampersand is also why both halves of the separator are alternations
-// rather than the old ` +`. A hardcode of this name has spellings the old one
-// could not, and all of them render as the product:
+// That last part is what VEN-1102 bought. The separator alternations below
+// are now the retired name's problem rather than this pattern's.
+const SECOND_SPELLING = /\bonandon\b/i
+
+// The two names this one replaced. Neither survives as an identifier the way
+// `atoll` does — both were only ever words on a screen, so nothing outside
+// this repo holds them and no literal has a reason to keep them.
+//
+// VEN-1095's name is three patterns rather than one because an ampersand
+// between two spaces has spellings a plain ` & ` walks straight past, and all
+// of them render as the product:
 //
 //  - `&amp;`, because the author was writing JSX prose and escaped out of
 //    habit,
 //  - a non-breaking space, to keep the three words off two lines — as the
 //    U+00A0 character if the words were pasted out of the design, as `&nbsp;`
 //    if they were typed, which is the likelier of the two in JSX,
-//  - no space at all.
+//  - no space at all,
+//  - and, since the rename that spelled the words shut, the ampersand written
+//    out: `On and On` is the spelling somebody reaches for when they remember
+//    three words and not which punctuation joined them.
 //
-// Every one of them walked past a pattern of literal spaces around a literal
-// `&`. Erring wide is deliberate: this guard failing is a person reading a
-// diff, and this guard passing wrongly is a second spelling in production.
-// Nothing in the tree matches by accident today, and a sentence that one day
-// does — "later on & on the way" — is cheap to rephrase.
+// The ampersand forms can be case-insensitive because "on & on" in a string
+// is a product name every time. The written-out form cannot: "on and on" is
+// the adverbial phrase and belongs in prose, so only a capital at both ends
+// tells it from a brand. Erring wide is deliberate — this guard failing is a
+// person reading a diff, and this guard passing wrongly is a second spelling
+// in production.
 const SEP = /(?:\s|&nbsp;)*/.source
-const SECOND_SPELLING = new RegExp(`\\bon${SEP}(?:&amp;|&)${SEP}on\\b`, 'i')
-
-// And the name VEN-1095 replaced, which unlike `atoll` survives nowhere: it
-// was never an identifier, only words on a screen, so there is nothing outside
-// this repo holding it and no reason for a literal to keep it. Capital V for
-// the reason the pattern above no longer needs one — the lowercase prose
-// phrase is still in `lib/venues/functions.ts` and is not a leftover.
-const PREVIOUS_SPELLING = /\b(?:Venue|VENUE) +(?:Events|events|EVENTS)\b/
+const RETIRED_AMPERSAND = new RegExp(`\\bon${SEP}(?:&amp;|&)${SEP}on\\b`, 'i')
+const RETIRED_SPELLED_OUT = new RegExp(`\\bOn${SEP}[Aa]nd${SEP}On\\b`)
+// Capital V for the reason `SECOND_SPELLING` no longer needs one — the
+// lowercase prose phrase is still in `lib/venues/functions.ts` and is not a
+// leftover.
+const RETIRED_VENUE_EVENTS = /\b(?:Venue|VENUE) +(?:Events|events|EVENTS)\b/
+const PREVIOUS_SPELLINGS = [
+  RETIRED_AMPERSAND,
+  RETIRED_SPELLED_OUT,
+  RETIRED_VENUE_EVENTS,
+]
 
 // Where the name is allowed to reach a viewer. Each must read it from
 // brand.ts rather than spell it, which is what makes the scan above cover
@@ -215,14 +231,35 @@ describe('product name', () => {
     expect(spelling(/\batoll\b/i)).toEqual(IDENTIFIERS_ONLY)
   })
 
-  it('leaves the name it replaced behind nowhere', () => {
-    expect(spelling(PREVIOUS_SPELLING)).toEqual([])
+  it('leaves the names it replaced behind nowhere', () => {
+    for (const pattern of PREVIOUS_SPELLINGS) {
+      expect(spelling(pattern)).toEqual([])
+    }
   })
 
-  it('catches the spellings an ampersand makes possible', () => {
+  it('catches a hardcode of the name in any casing', () => {
     // The guard above only reports files, so a hole in the pattern reads as
     // "no second spelling" — the same answer as success. These are the forms
     // a hardcode plausibly takes, asserted against the pattern directly.
+    for (const hardcode of [
+      'Onandon',
+      'onandon',
+      'ONANDON',
+      'OnAndOn', // camel-cased out of habit
+      'Welcome to Onandon',
+    ]) {
+      expect(SECOND_SPELLING.test(hardcode)).toBe(true)
+    }
+    // And the phrases it must not mistake for the brand, or the guard earns an
+    // allowlist entry that hides the next real hardcode. The adverbial phrase
+    // is the one that matters: one word is what makes catching every casing
+    // free, and it is only free while the spaced form stays out.
+    for (const prose of ['on and on', 'later on', 'on or off']) {
+      expect(SECOND_SPELLING.test(prose)).toBe(false)
+    }
+  })
+
+  it('catches the spellings the retired three-word name made possible', () => {
     for (const hardcode of [
       'On & On',
       'on & on',
@@ -236,12 +273,17 @@ describe('product name', () => {
       'On&On',
       'Welcome to On & On',
     ]) {
-      expect(SECOND_SPELLING.test(hardcode)).toBe(true)
+      expect(RETIRED_AMPERSAND.test(hardcode)).toBe(true)
     }
-    // And the phrase it must not mistake for the brand, or the guard earns an
-    // allowlist entry that hides the next real hardcode.
-    for (const prose of ['on and on', 'later on', 'on or off']) {
-      expect(SECOND_SPELLING.test(prose)).toBe(false)
+    // The ampersand written out, which is how the retired name comes back from
+    // memory. Capitals at both ends are what carry it, so the prose phrase and
+    // the sentence-initial casing of it both have to miss — and so does the
+    // current name, or this guard fails on brand.ts itself.
+    for (const hardcode of ['On and On', 'On And On', 'On&nbsp;and On']) {
+      expect(RETIRED_SPELLED_OUT.test(hardcode)).toBe(true)
+    }
+    for (const prose of ['on and on', 'On and on', BRAND_NAME]) {
+      expect(RETIRED_SPELLED_OUT.test(prose)).toBe(false)
     }
   })
 
@@ -258,7 +300,7 @@ describe('product name', () => {
   })
 
   it('reads as a product name, not a hostname', () => {
-    expect(BRAND_NAME).toBe('On & On')
+    expect(BRAND_NAME).toBe('Onandon')
   })
 
   it('fits under a home screen icon', () => {
@@ -275,7 +317,7 @@ describe('product name', () => {
   it('goes under the icon whole while the name is short enough', () => {
     // The branch the current name actually takes, pinned separately so a
     // rename that silently starts truncating fails here rather than passing
-    // the prefix check above. "On" alone is not the product.
+    // the prefix check above.
     expect(BRAND_SHORT_NAME).toBe(BRAND_NAME)
   })
 
@@ -300,7 +342,7 @@ describe('product name', () => {
   })
 
   it('carries into a filename without anything a header has to quote', () => {
-    expect(BRAND_SLUG).toBe('on-on')
+    expect(BRAND_SLUG).toBe('onandon')
     expect(BRAND_SLUG).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   })
 })

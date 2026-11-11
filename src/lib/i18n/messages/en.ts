@@ -419,9 +419,9 @@ export const en = {
   'home.searchingFeed': 'Searching your feed…',
   'home.filtering': 'Filtering your feed.',
   'home.friendsDegraded':
-    'Events you saved and venues you follow. Friend activity couldn’t be loaded right now.',
+    'Some of what your friends are up to couldn’t be loaded right now.',
   'home.friendsHint':
-    ' — events your Bluesky friends are going to show up here too',
+    ' — events your Bluesky friends are going to, or putting on, show up here too',
   // One sentence split at a link in its middle: a placeholder can only carry a
   // string, and that middle is a React <Link>. The sentence-final period stays
   // in the JSX — the same mark in all five languages.

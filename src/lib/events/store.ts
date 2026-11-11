@@ -29,6 +29,7 @@ import {
 import {
   pgCountEvents,
   pgDidsWithEvents,
+  pgEventPublisherDids,
   pgDidsWithExtras,
   pgExistingEventUris,
   pgFacetCandidateEvents,
@@ -860,8 +861,43 @@ export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
   return pgDidsWithEvents(db, dids, servingCutoffMs())
 }
 
-// What makes an account offerable, for the onboarding packs that now apply the
-// same gate as the signed-in Follow Suggestions (VEN-1046).
+// 32 getRelationships chunks, comfortably above the ~635 event-publishing repos
+// the relay knows network-wide. A backstop rather than a tuning knob: past what
+// the relationships budget serves the check throws rather than slows, so raising
+// this would switch the leg off instead of widening it.
+const MAX_EVENT_PUBLISHERS = 30 * 32
+
+// The batch RELATIONSHIPS_BUDGET_MS was sized against: 22 chunks, six waves.
+// The warning is anchored here rather than at the cap because this is where the
+// leg starts to be at risk — past it a slow appview trips the budget for every
+// viewer, and the cap itself only adds silent truncation on top.
+const PUBLISHERS_WARN_AT = 30 * 22
+
+// Every repo with an event on, busiest first (VEN-1086) — the batch the
+// viewer's follow check is asked about.
+export async function eventPublisherDids(): Promise<string[]> {
+  const db = await requireDb()
+  const dids = await pgEventPublisherDids(
+    db,
+    servingCutoffMs(),
+    MAX_EVENT_PUBLISHERS,
+    Date.now(),
+  )
+  // Nothing on the page looks wrong in either case, so this is the only place
+  // it is said. The fix is a tighter horizon or a per-viewer narrowing, not a
+  // bigger cap — see MAX_EVENT_PUBLISHERS.
+  if (dids.length >= PUBLISHERS_WARN_AT) {
+    const truncated = dids.length === MAX_EVENT_PUBLISHERS
+    console.warn(
+      `[publishers] ${dids.length} event publishers, past the ${PUBLISHERS_WARN_AT} the friend-follow check is sized for${truncated ? `; the list also hit the ${MAX_EVENT_PUBLISHERS} cap and is now incomplete` : ''}`,
+    )
+  }
+  return dids
+}
+
+// Which of these repos hold a venue sidecar — what makes an account offerable,
+// for the onboarding packs that now apply the same gate as the signed-in
+// Follow Suggestions (VEN-1046).
 export async function didsWithExtras(dids: string[]): Promise<Set<string>> {
   const db = await requireDb()
   return pgDidsWithExtras(db, dids)

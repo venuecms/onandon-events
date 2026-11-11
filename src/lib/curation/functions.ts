@@ -21,6 +21,7 @@ import {
   loadModes,
   loadTagsInScope,
 } from '#/lib/events/store'
+import { loadFollowedPublishers } from '#/lib/graph/follows'
 import { claimedVenueNames, isKnownVenue } from '#/lib/venues/presence'
 import { degradedActivity } from '#/lib/activity/types'
 import type { ActivityPayload } from '#/lib/activity/types'
@@ -44,7 +45,50 @@ import type { CardEvent } from '#/lib/events/types'
 
 // How many events the For You feed reads per followed venue, soonest first. An
 // aggregator repo can hold thousands, and the feed is not paged.
+// Also the ceiling friendEventLimit scales down from. The per-repo read orders
+// started events last (feedOrderSql), so a repo with more upcoming events than
+// its limit loses the show it is running right now.
 const FOLLOWED_VENUE_EVENT_CAP = 50
+
+// The rows the friend-published leg may take across every publisher it reads
+// (VEN-1086). It needs a budget where the venue leg does not: the viewer builds
+// the venue list one pill at a time, where this list grows with the store's
+// publisher population instead — and this payload is rendered unpaginated, so
+// the rows the leg reads are rows the page ships.
+//
+// Same shape as the RSS route's venueEventLimit — full depth while the list is
+// short, then each publisher read less deeply rather than some publisher not at
+// all. The weaker guarantee belongs on the leg the viewer did not curate.
+//
+// A target, not a ceiling: never below one row per publisher, so a viewer who
+// follows more publishers than this has rows overrun it rather than publishers
+// drop out. MAX_EVENT_PUBLISHERS is what bounds that case.
+const FRIEND_REPO_ROW_BUDGET = 300
+
+// The publishers the venue leg is not already reading. Those it reads at the
+// deeper FOLLOWED_VENUE_EVENT_CAP, so leaving them in would spend this leg's
+// budget on rows dedupeByUri discards — and divide what is left among more
+// publishers, reading the friend-only ones shallower to pay for it.
+//
+// The friend *reason* still covers them: composeFeed gets the whole set.
+export function friendOnlyPublishers(
+  publisherDids: readonly string[],
+  followedDids: readonly string[],
+): string[] {
+  const followed = new Set(followedDids)
+  return publisherDids.filter((did) => !followed.has(did))
+}
+
+export function friendEventLimit(publishers: number): number {
+  if (publishers <= 0) return FOLLOWED_VENUE_EVENT_CAP
+  return Math.max(
+    1,
+    Math.min(
+      FOLLOWED_VENUE_EVENT_CAP,
+      Math.floor(FRIEND_REPO_ROW_BUDGET / publishers),
+    ),
+  )
+}
 
 // How many matches a filtered For You feed reads, soonest first. Also not paged,
 // and a filter over a whole feed needs no more than this to be useful.
@@ -287,18 +331,46 @@ function startForYouReads() {
   const followedPromise = detach(
     sessionPromise.then((s) => (s ? listFollowedDids(s) : [])),
   )
+  // Which of the people the viewer follows on Bluesky have an event on
+  // (VEN-1086) — the friend-published leg's whole input. Hoisted for the same
+  // reason the venue walk is: started inside the resolver it would queue behind
+  // the activity read instead of overlapping it. Rejects on failure rather than
+  // answering empty, so resolveScopedActivity can tell the two apart.
+  const friendPublishersPromise = detach(
+    sessionPromise.then((s) => (s ? loadFollowedPublishers(s.did) : [])),
+  )
   const scopedPromise = detach(
     Promise.all([candidatesPromise, sessionPromise]).then(([candidates, s]) =>
-      // Only the venue walk is overridden — the already-running promise stands in
-      // for the walk the resolver would otherwise start here. The session gate is
-      // re-encoded in followedPromise above by necessity, and the two agree because
-      // both are "no session, no walk".
+      // Only the two reads that were already started are overridden — those
+      // promises stand in for the ones the resolver would otherwise start here.
+      // The session gate is re-encoded above by necessity, and the two agree
+      // because both are "no session, no read".
       resolveScopedActivity(s, candidates, ACTIVITY_LIMIT, {
         listFollowedDids: () => followedPromise,
+        loadFollowedPublishers: () => friendPublishersPromise,
       }),
     ),
   )
-  return { sessionPromise, candidatesPromise, savedPromise, scopedPromise }
+  // The rejection absorbed: a failed read costs this leg, not the page.
+  const friendPublishersOrEmpty = detach(
+    friendPublishersPromise.catch(() => [] as string[]),
+  )
+  // Reported separately from the scope resolution's own flag: these DIDs are
+  // this leg's content, where the activity column only decorates with them.
+  const publishersFailedPromise = detach(
+    friendPublishersPromise.then(
+      () => false,
+      () => true,
+    ),
+  )
+  return {
+    sessionPromise,
+    candidatesPromise,
+    savedPromise,
+    scopedPromise,
+    friendPublishersPromise: friendPublishersOrEmpty,
+    publishersFailedPromise,
+  }
 }
 
 // The For You page needs the personal feed and the activity column from one
@@ -306,7 +378,13 @@ function startForYouReads() {
 // once, instead of two fns independently paying both.
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
-    const { sessionPromise, savedPromise, scopedPromise } = startForYouReads()
+    const {
+      sessionPromise,
+      savedPromise,
+      scopedPromise,
+      friendPublishersPromise,
+      publishersFailedPromise,
+    } = startForYouReads()
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       // Scope resolution is shared with fetchActivity (VEN-869): the column shows
@@ -314,10 +392,18 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // out. It owns the venue-follow walk — returned as followedDids for the feed
       // below — and degrades alone when the Bluesky walk fails, so the feed column
       // keeps its independence from the third-party appview.
-      const [savedUris, scoped, resolvedSession] = await Promise.all([
+      const [
+        savedUris,
+        scoped,
+        resolvedSession,
+        friendPublisherDids,
+        publishersFailed,
+      ] = await Promise.all([
         savedPromise,
         scopedPromise,
         sessionPromise,
+        friendPublishersPromise,
+        publishersFailedPromise,
       ])
       session = resolvedSession
       const { followedDids, friendDids, entries } = scoped
@@ -340,8 +426,21 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // viewer that is just the activity entries. Deduped because the two reads
       // overlap by design, and composeFeed would otherwise emit two feed cards.
       const savedCandidates = savedCandidateUris(savedUris)
+      // Both DID legs in one scope: venues followed here, and the publishers
+      // among the people followed on Bluesky (VEN-1086). Both mean "events this
+      // repo published", so the topic and claim reads need no notion of which
+      // leg a DID came from.
+      //
+      // The topic read has no clock, where composeFeed admits a friend's event
+      // only while unfinished, so a tag carried solely by a finished
+      // friend-published event is offered as a chip that filters to nothing.
+      // Pre-existing for friend activity, and bounded by the ingest horizon —
+      // but newly reachable through a DID, where a followed venue's finished
+      // events keep their unconditional `following` reason and so still have
+      // cards behind their chips. Closing it means teaching the tag read a clock
+      // it would then have to *not* apply to the venue leg.
       const feedScope = {
-        dids: followedDids,
+        dids: [...new Set([...followedDids, ...friendPublisherDids])],
         uris: [...savedCandidates, ...friendUris],
       }
       // Whose presence records the verified ticks need (VEN-1032), derived from the
@@ -351,16 +450,27 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // about: a card that renders unverified and sprouts a tick a round trip later
       // is worse than one that never had it.
       const claimCandidates = claimCandidateDids(feedScope)
-      const [byUri, byRepo, actorProfiles, claimable, modes, topics] =
+      const friendOnlyDids = friendOnlyPublishers(
+        friendPublisherDids,
+        followedDids,
+      )
+      // One reading of the clock for the whole page: the per-repo read and the
+      // composition's `unfinished` gate both answer "from now on", and two
+      // separate readings could disagree about a show starting this second.
+      const now = Date.now()
+      const [byUri, byRepo, byFriend, actorProfiles, claimable, modes, topics] =
         await Promise.all([
           loadCardEventsByUris([
             ...entries.map((e) => e.uri),
             ...savedCandidates,
           ]),
+          loadCardEventsByDids(followedDids, FOLLOWED_VENUE_EVENT_CAP, now),
+          // The friend-published leg's own read, because the two legs carry
+          // different bounds — see friendEventLimit.
           loadCardEventsByDids(
-            followedDids,
-            FOLLOWED_VENUE_EVENT_CAP,
-            Date.now(),
+            friendOnlyDids,
+            friendEventLimit(friendOnlyDids.length),
+            now,
           ),
           // Actor identity for social entries; it resolves what it can and never
           // throws, so it rides the same gather.
@@ -384,9 +494,15 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
             ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
             : [],
         ])
-      const events = dedupeByUri([...byUri, ...byRepo])
+      const events = dedupeByUri([...byUri, ...byRepo, ...byFriend])
       const items = signedIn
-        ? composeFeed(events, savedUris, followedDids, friendUris, Date.now())
+        ? composeFeed(
+            events,
+            savedUris,
+            followedDids,
+            { activityUris: friendUris, publisherDids: friendPublisherDids },
+            now,
+          )
         : []
       const claimed = claimedForItems(claimable, items)
       // The superset invariant's backstop: if composeFeed ever grows a leg whose
@@ -416,8 +532,10 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           claimedVenues: toClaimedVenues(claimed),
           // Friends unknown, so the feed is missing that leg while still carrying
           // the other two — the line describing it says so, where the activity
-          // column's degraded panel is invisible below lg.
-          friendsDegraded: scoped.degraded,
+          // column's degraded panel is invisible below lg. Either walk failing
+          // counts: `degraded` loses the events friends are going to,
+          // `publishersFailed` the ones they are putting on.
+          friendsDegraded: scoped.degraded || publishersFailed,
           degraded: false,
         },
         activity: scoped.degraded
@@ -467,8 +585,14 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<FeedPayload> => {
     // Same overlapped reads as fetchForYou — this fn runs on every filter
     // keystroke, so serial round trips here repeat per edit.
-    const { sessionPromise, candidatesPromise, savedPromise, scopedPromise } =
-      startForYouReads()
+    const {
+      sessionPromise,
+      candidatesPromise,
+      savedPromise,
+      scopedPromise,
+      friendPublishersPromise,
+      publishersFailedPromise,
+    } = startForYouReads()
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       session = await sessionPromise
@@ -489,17 +613,23 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
           degraded: false,
         }
       }
-      const [savedUris, scoped] = await Promise.all([
-        savedPromise,
-        scopedPromise,
-      ])
+      const [savedUris, scoped, friendPublisherDids, publishersFailed] =
+        await Promise.all([
+          savedPromise,
+          scopedPromise,
+          friendPublishersPromise,
+          publishersFailedPromise,
+        ])
       const { followedDids, friendDids, entries } = scoped
       const friendUris = friendActivityUris(entries, friendDids)
       const now = Date.now()
       const events = await loadCardEventsInScope(
         data,
         {
-          dids: followedDids,
+          // Both DID legs, as fetchForYou's feedScope documents: a filter over
+          // the feed has to reach the friend-published events in it, or
+          // searching would hide cards that clearing the box brings back.
+          dids: [...new Set([...followedDids, ...friendPublisherDids])],
           uris: [...savedCandidateUris(savedUris), ...friendUris],
         },
         FILTERED_FEED_CAP,
@@ -509,7 +639,7 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         events,
         savedUris,
         followedDids,
-        friendUris,
+        { activityUris: friendUris, publisherDids: friendPublisherDids },
         now,
       )
       // After the composition and gated on it, unlike fetchForYou's scope-superset
@@ -526,7 +656,7 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         items,
         followedDids,
         claimedVenues: toClaimedVenues(claimed),
-        friendsDegraded: scoped.degraded,
+        friendsDegraded: scoped.degraded || publishersFailed,
         degraded: false,
       }
     } catch {

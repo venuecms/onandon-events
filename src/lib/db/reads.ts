@@ -1026,6 +1026,39 @@ export async function pgDidsWithExtras(
   return new Set(rows.map((r) => r.did))
 }
 
+// Every repo with an event inside the serving horizon, busiest first
+// (VEN-1086). The inverse of pgDidsWithEvents: the feed's friend leg asks
+// getRelationships "of the accounts that put on events, which does the viewer
+// follow", so the batch is this list — the same for every viewer and cacheable
+// as such, where enumerating the follows was per-viewer and unbounded.
+//
+// `limit` ranks by the events that can still become a card rather than by the
+// whole horizon, so the cut drops dormant repos before active ones — a count
+// over the horizon would rank a month of finished events above a repo with
+// shows coming up, and plain did order would withhold friend events from
+// whoever sorts last.
+export async function pgEventPublisherDids(
+  db: DbConn,
+  cutoffMs: number,
+  limit: number,
+  nowMs: number,
+): Promise<string[]> {
+  const sql: SqlParams = { params: [] }
+  const horizon = horizonClause(sql, cutoffMs)
+  const now = push(sql, new Date(nowMs).toISOString())
+  const { rows } = await db.query<{ did: string }>(
+    `select did from events e
+     where ${horizon}
+     group by did
+     order by count(*) filter (
+       where e.starts_at is null or ${ORDER_TS} >= ${now}::timestamptz
+     ) desc, count(*) desc, did
+     limit ${push(sql, limit)}`,
+    sql.params,
+  )
+  return rows.map((r) => r.did)
+}
+
 export async function pgDidsWithEvents(
   db: DbConn,
   dids: string[],

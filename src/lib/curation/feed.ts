@@ -97,32 +97,47 @@ export function visibleTopics(
   ]
 }
 
-// Your feed = events the viewer saved ∪ events from venues they follow ∪ events the
-// friends they follow on Bluesky are going to (VEN-1017), intersected with what the
-// store actually has. Saved bookmarks and friend activity are both matched by (did,
-// rkey), so one written under another collection variant of the same record still
-// counts. One card per event, not per uri: see the dedupe below. Ordering follows the
-// index route — ascending start instant with undated events last, saved winning ties
-// so an explicitly chosen event never hides below one the feed picked for the viewer.
+// What the people the viewer follows on Bluesky contribute. Two legs of one
+// reason, because to a viewer "Friends" on a card means the same thing either
+// way: this is here because of someone you follow.
+export type FriendScope = {
+  // The events friends acted on, as the activity uris resolveScopedActivity
+  // reported them. Bounded by the activity page, so this leg reaches as far
+  // back as the activity log does, no further.
+  activityUris?: Iterable<string>
+  // The accounts the viewer follows, whose own events count (VEN-1086). On
+  // atproto an event is published by a person as often as by a venue, so a
+  // friend putting on a show lands in the feed before anyone has RSVPed.
+  //
+  // By publisher DID, so it needs no (did, rkey) matching: a record's did is
+  // its publisher under every collection variant.
+  publisherDids?: Iterable<string>
+}
+
+// Your feed = events the viewer saved ∪ events from venues they follow ∪ events
+// from the friends they follow on Bluesky — ones they are going to (VEN-1017) or
+// putting on themselves (VEN-1086) — intersected with what the store actually
+// has. Saved bookmarks and friend activity are both matched by (did, rkey), so one
+// written under another collection variant of the same record still counts. One
+// card per event, not per uri: see the dedupe below. Ordering follows the index
+// route — ascending start instant with undated events last, saved winning ties so
+// an explicitly chosen event never hides below one the feed picked for the viewer.
 export function composeFeed(
   events: CardEvent[],
   savedUris: Iterable<string>,
   followedDids: Iterable<string>,
-  // The events friends acted on, as the activity uris resolveScopedActivity reported
-  // them. Empty for a signed-out viewer, and bounded by the activity page rather than
-  // the viewer's whole follow graph: this reason reaches as far back as the activity
-  // log does, no further.
-  friendUris: Iterable<string> = [],
+  friends: FriendScope = {},
   // Now, for the one reason that needs it. An event already over still sits in the
   // store and still has activity against it, and whenSections files it under
   // "Earlier" — the right home for a past event the viewer *saved*, or one a venue
   // they follow put on, because those two legs are things the viewer chose. This one
-  // is not: a friend's "interested" on a show three days gone would put a card in
-  // their feed that they neither picked nor can act on.
+  // is not: neither a friend's "interested" on a show three days gone nor a gig they
+  // played last week is something the viewer picked or can act on.
   nowMs?: number,
 ): FeedEvent[] {
   const saved = refKeysOf(savedUris)
-  const friends = refKeysOf(friendUris)
+  const friendActivity = refKeysOf(friends.activityUris ?? [])
+  const friendPublishers = new Set(friends.publisherDids ?? [])
   const followed = new Set(followedDids)
   // By (did, rkey), the same guard composeSaved documents: the store can hold one
   // record under two collection variants, and savedCandidateUris fans a bookmark out
@@ -137,7 +152,14 @@ export function composeFeed(
     if (seen.has(ref)) continue
     if (saved.has(ref)) reasons.push('saved')
     if (followed.has(event.did)) reasons.push('following')
-    if (friends.has(ref) && unfinished(event, nowMs)) reasons.push('friends')
+    // One badge and one `unfinished` gate for both legs: a card the viewer did
+    // not choose has no business in "Earlier" whichever leg put it there.
+    if (
+      (friendActivity.has(ref) || friendPublishers.has(event.did)) &&
+      unfinished(event, nowMs)
+    ) {
+      reasons.push('friends')
+    }
     if (reasons.length > 0) {
       seen.add(ref)
       picked.push({ event, reasons, startMs: startInstantMs(event.startsAt) })
@@ -234,11 +256,12 @@ export function unfinished(
 // What the feed admits to when it is missing part of itself. A healthy feed says
 // nothing: the filter bar above it already says what is being shown.
 //
-// Friend activity is the one leg that can fail by itself — the Bluesky follow walk is
-// a third-party appview call, where the other two legs are the viewer's own PDS
-// records — and when it does, every friend-sourced event drops out. Taking the whole
-// feed down for that would be wrong, but leaving the line above claiming friend
-// activity would be a feed quietly narrowed and presented as healthy.
+// Either friend leg can fail by itself — both are third-party appview calls,
+// where the other two legs are the viewer's own PDS records — and when one
+// does, the events it sourced drop out. The copy says "some of" rather than
+// inventorying what survived: the legs fail independently, so a line claiming
+// the feed is down to saved events and followed venues can be contradicted by
+// friend-badged cards right under it.
 //
 // Here rather than only in the activity column, because that column is `hidden
 // lg:block`: a viewer on a phone never sees its degraded panel.

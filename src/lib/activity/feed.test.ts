@@ -415,19 +415,28 @@ describe('joinActivity name slots (VEN-1017)', () => {
     expect(goingLine.total).toBe(4)
   })
 
-  it('does not yet rank a friend kept only by a followed venue', () => {
-    // Pins a known upstream gap rather than a wanted behaviour:
-    // resolveScopedActivity resolves friend-ness only for actors the venue
-    // leg didn't already admit, so on a followed venue's event friendDids
-    // comes back empty and this ordering has nothing to act on. Closing it
-    // means asking getRelationships about every actor in the log on every
-    // signed-in page view — the budget VEN-869 deliberately didn't spend.
+  it('ranks a friend kept only by a followed venue (VEN-1026, partly, via VEN-1086)', () => {
+    // Five people on a followed venue's event, where getRelationships was
+    // never asked about any of them. The followed-publishers set names the
+    // friend who also puts on events, so they take a slot first.
     const FRIEND = 'did:plc:friend'
     const entries = [
       ...Array.from({ length: 4 }, (_, i) => going(`did:plc:s${i}`, 'a')),
       going(FRIEND, 'a'),
     ]
-    // What production can supply for a venue-kept card: no friends at all.
+    const { items } = join(entries, { friendDids: new Set([FRIEND]) })
+    expect(items[0].lines[0].actors.map((a) => a.did)).toContain(FRIEND)
+    expect(items[0].lines[0].total).toBe(5)
+  })
+
+  it('still orders by recency when no source named the friend', () => {
+    // The gap VEN-1026 still owns: a friend who only RSVPs publishes nothing,
+    // so no publisher list names them. Ordering degrades to log order.
+    const FRIEND = 'did:plc:friend'
+    const entries = [
+      ...Array.from({ length: 4 }, (_, i) => going(`did:plc:s${i}`, 'a')),
+      going(FRIEND, 'a'),
+    ]
     const { items } = join(entries, { friendDids: new Set() })
     expect(items[0].lines[0].actors.map((a) => a.did)).not.toContain(FRIEND)
     expect(items[0].lines[0].total).toBe(5)

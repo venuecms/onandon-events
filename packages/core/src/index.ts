@@ -1,6 +1,8 @@
-// The backend with no framework attached: db, redis, cache, the event store,
-// ingest, and auth are moved in here by VEN-1108 and VEN-1109. Empty until
-// then — the package exists now so the boundary it enforces (no react, no
-// vite, no tanstack; see tests/package-boundaries.test.ts) is in place before
-// any code arrives.
+// Deliberately not a barrel. Re-exporting the event store here would pull
+// `pg`, `redis` and `ws` in behind it, so a consumer that only wanted a type
+// would pay for all three — every module is its own entry point instead
+// (`@atoll/core/events/store`, `@atoll/core/config`, `@atoll/core/db/reads`).
+//
+// Auth follows in VEN-1109, and the Hono service that hosts all of it in
+// VEN-1111.
 export {}

@@ -3,9 +3,13 @@ import { BRAND_SLUG } from '#/lib/brand'
 import { buildCalendar, selectSavedEvents } from '#/lib/calendar/ics'
 import { savedCandidateUris } from '#/lib/curation/feed'
 import { BOOKMARK_COLLECTION } from '#/lib/curation/types'
-import { listAllRecords, resolvePds, timedFetch } from '#/lib/events/backfill'
-import { ensureFresh } from '#/lib/events/jetstream'
-import { loadEventsByUris } from '#/lib/events/store'
+import {
+  listAllRecords,
+  resolvePds,
+  timedFetch,
+} from '@atoll/core/events/backfill'
+import { ensureFresh } from '@atoll/core/events/jetstream'
+import { loadEventsByUris } from '@atoll/core/events/store'
 import { isDid } from '#/lib/url'
 
 // Public iCalendar feed of one account's saved events, keyed by DID so

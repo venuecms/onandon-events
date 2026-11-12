@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDistributedLock } from '#/lib/auth/lock'
-import { environmentKey } from '#/lib/redis'
+import { environmentKey } from '@atoll/core/redis'
 
 interface FakeEntry {
   value: string

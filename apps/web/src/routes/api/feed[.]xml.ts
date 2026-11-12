@@ -1,14 +1,18 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { savedCandidateUris } from '#/lib/curation/feed'
 import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from '#/lib/curation/types'
-import { listAllRecords, resolvePds, timedFetch } from '#/lib/events/backfill'
-import { ensureFresh } from '#/lib/events/jetstream'
+import {
+  listAllRecords,
+  resolvePds,
+  timedFetch,
+} from '@atoll/core/events/backfill'
+import { ensureFresh } from '@atoll/core/events/jetstream'
 import { dedupeByUri } from '#/lib/events/page'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadEventsByUris,
-} from '#/lib/events/store'
+} from '@atoll/core/events/store'
 import { buildFeed } from '#/lib/feed/rss'
 import {
   FEED_ITEM_CAP,
@@ -16,7 +20,7 @@ import {
   selectFeedEvents,
 } from '#/lib/feed/select'
 import { isDid } from '#/lib/url'
-import { claimedVenueNames } from '#/lib/venues/presence'
+import { claimedVenueNames } from '@atoll/core/venues/presence'
 import type { RssEvent } from '#/lib/feed/rss'
 
 // Public RSS feed of one account's For You feed, keyed by DID so a reader can

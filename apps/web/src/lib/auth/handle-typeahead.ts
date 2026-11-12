@@ -1,4 +1,5 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query'
+import { PUBLIC_APPVIEW_URL } from '@atoll/core/config'
 import { isDid } from '#/lib/url'
 import { isObject } from '#/lib/utils'
 import { parseActorProfile } from '#/lib/venues/profile'
@@ -12,16 +13,16 @@ import { parseActorProfile } from '#/lib/venues/profile'
 //
 // Two costs of that choice, named rather than implied. The client bundle
 // cannot read ATPROTO_APPVIEW_URL, so a deploy rerouted to another appview
-// (DEFAULT_APPVIEW in backfill.ts, which imports this constant as its
-// fallback) keeps its *suggestions* coming from Bluesky's public index while
-// resolution follows the override — acceptable while the override is unused;
-// the VITE_* pattern is the mechanism if the client ever has to follow it.
-// And the viewer's typed prefix goes to Bluesky's appview with their IP,
-// before they have chosen a host — the same thing every AT Proto client-side
-// typeahead (atmo.rsvp included) sends, and strictly less than the
-// resolution that follows on submit, but a server proxy is the move if that
-// posture ever tightens.
-export const PUBLIC_APPVIEW_URL = 'https://public.api.bsky.app'
+// (core's `appviewUrl`, which falls back to this same constant) keeps its
+// *suggestions* coming from Bluesky's public index while resolution follows
+// the override — acceptable while the override is unused; the VITE_* pattern
+// is the mechanism if the client ever has to follow it. And the viewer's
+// typed prefix goes to Bluesky's appview with their IP, before they have
+// chosen a host — the same thing every AT Proto client-side typeahead
+// (atmo.rsvp included) sends, and strictly less than the resolution that
+// follows on submit, but a server proxy is the move if that posture ever
+// tightens.
+export { PUBLIC_APPVIEW_URL }
 
 export const TYPEAHEAD_LIMIT = 8
 

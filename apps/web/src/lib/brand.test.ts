@@ -51,16 +51,34 @@ function parse(path: string): ts.SourceFile {
   )
 }
 
+/**
+ * Module specifiers are skipped: no viewer reads one, and the workspace
+ * packages are scoped `@atoll/*` (VEN-1107) while the product is not called
+ * that — every `import … from '@atoll/core/…'` would otherwise report as a
+ * leftover of the old name.
+ */
 function literals(path: string): string[] {
   const source = parse(path)
   const out: string[] = []
+  // `parent` is declared non-nullable, but the SourceFile at the top of this
+  // walk has none.
+  const parentOf = (node: ts.Node): ts.Node | undefined => node.parent
   const walk = (node: ts.Node) => {
+    const parent = parentOf(node)
+    const isSpecifier =
+      parent !== undefined &&
+      ((ts.isImportDeclaration(parent) && parent.moduleSpecifier === node) ||
+        (ts.isExportDeclaration(parent) && parent.moduleSpecifier === node) ||
+        (ts.isCallExpression(parent) &&
+          parent.expression.kind === ts.SyntaxKind.ImportKeyword &&
+          parent.arguments[0] === node))
     if (
-      ts.isStringLiteralLike(node) ||
-      ts.isTemplateHead(node) ||
-      ts.isTemplateMiddle(node) ||
-      ts.isTemplateTail(node) ||
-      ts.isJsxText(node)
+      !isSpecifier &&
+      (ts.isStringLiteralLike(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node) ||
+        ts.isJsxText(node))
     ) {
       out.push(node.text)
     }
@@ -98,17 +116,14 @@ function spelling(pattern: RegExp): string[] {
 }
 
 // The old name survives as an identifier in these files and nowhere else: the
-// iCalendar UID host, two lexicon NSIDs, and one set of localStorage keys. Each
-// is a key something outside this repo already holds. Deliberately a whole-word
+// iCalendar UID host and one set of localStorage keys. Each is a key something
+// outside this repo already holds. The two lexicon NSIDs that used to be here
+// moved to packages/core with their records (VEN-1108), which this scan does
+// not reach — core ships no viewer-readable copy. Deliberately a whole-word
 // scan rather than `atoll.events`, which walked past `atoll-saved.ics` in a
 // Content-Disposition header. `\b` still spares `atoll_sid` and
 // `__atoll_venue_label_memo__`, which no viewer can read.
-const IDENTIFIERS_ONLY = [
-  'lib/calendar/ics.ts',
-  'lib/curation/types.ts',
-  'lib/onboarding/first-run.ts',
-  'lib/venues/types.ts',
-]
+const IDENTIFIERS_ONLY = ['lib/calendar/ics.ts', 'lib/onboarding/first-run.ts']
 
 // Any capitalisation of the name that a hardcode would plausibly carry.
 // Case-insensitive, which the first name could not afford to be: "venue events"

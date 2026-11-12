@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { MAX_NAMES } from '#/lib/activity/display'
+import { MAX_NAMES } from '#/lib/activity/types'
 import type { ComponentProps, ReactNode } from 'react'
 import type { ActivityItem } from '#/lib/activity/types'
 

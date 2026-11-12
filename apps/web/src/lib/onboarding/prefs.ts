@@ -9,7 +9,7 @@
 import { createJsonStore } from '#/lib/auth/kv'
 import { getAuthKv } from '#/lib/auth/oauth'
 import { getAppSessionUser } from '#/lib/auth/session'
-import { environmentKey } from '#/lib/redis'
+import { environmentKey } from '@atoll/core/redis'
 import { parseInterests, parseRegion } from '#/lib/onboarding/first-run'
 import { isObject } from '#/lib/utils'
 import type { SavedRegion } from '#/lib/onboarding/first-run'

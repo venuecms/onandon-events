@@ -1,18 +1,6 @@
-// Saving an event writes the community bookmark lexicon (subject = the
-// event's at:// URI), so saves made here are readable by any other bookmark
-// client. Following a venue has no community lexicon yet, so it lives in our
-// own namespace with the venue's DID as subject.
-export const BOOKMARK_COLLECTION = 'community.lexicon.bookmarks.bookmark'
-export const FOLLOW_COLLECTION = 'events.atoll.graph.follow'
+// Moved to packages/core (VEN-1108). Re-exported from its old path because
+// apps/web's browser code reads it too, and that half of it belongs in
+// packages/contracts rather than in a backend package — VEN-1110 puts it
+// there, and this file is the one place that then changes.
 
-export type BookmarkRecord = {
-  $type: typeof BOOKMARK_COLLECTION
-  subject: string
-  createdAt: string
-}
-
-export type FollowRecord = {
-  $type: typeof FOLLOW_COLLECTION
-  subject: string
-  createdAt: string
-}
+export * from '@atoll/core/curation/types'

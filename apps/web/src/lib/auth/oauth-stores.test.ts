@@ -5,7 +5,7 @@ import type {
 } from '@atproto/oauth-client-node'
 import { InMemoryAuthKv } from '#/lib/auth/kv'
 import { createSessionStore, createStateStore } from '#/lib/auth/oauth-stores'
-import { environmentKey } from '#/lib/redis'
+import { environmentKey } from '@atoll/core/redis'
 
 const savedState = {
   iss: 'https://bsky.social',

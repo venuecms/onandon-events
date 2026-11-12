@@ -37,10 +37,28 @@ const config = defineConfig(({ mode }) => {
       // graph and killed hydration (VEN-841). This fails the build instead.
       // behavior.dev: 'error' — the default mocks denied imports during `vite
       // dev`, which would hide the violation until the Vercel build.
+      //
+      // `include` is load-bearing and not a refinement: without it only
+      // importers under this app's `src` are checked, so the whole backend
+      // became invisible to this the moment it moved to packages/core — a
+      // client import of the event store built clean and shipped redis to the
+      // browser again. The specifiers are what the `server-only` markers used
+      // to cover from inside those modules; core cannot carry the markers,
+      // since they are a TanStack import.
       tanstackStart({
         importProtection: {
           behavior: { dev: 'error', build: 'error' },
-          client: { specifiers: ['redis', 'ws', 'pg'] },
+          include: ['src/**', '**/packages/*/src/**'],
+          client: {
+            specifiers: [
+              'redis',
+              'ws',
+              'pg',
+              'posthog-node',
+              '@electric-sql/pglite',
+              /^node:/,
+            ],
+          },
         },
       }),
       viteReact(),

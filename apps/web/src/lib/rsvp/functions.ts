@@ -1,10 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
-import { awaitWithBudget } from '#/lib/events/jetstream'
-import { lookupEvent } from '#/lib/events/lookup'
-import { setEventCid } from '#/lib/events/store'
+import { awaitWithBudget } from '@atoll/core/events/jetstream'
+import { lookupEvent } from '@atoll/core/events/lookup'
+import { setEventCid } from '@atoll/core/events/store'
 import { toRsvpInput } from './input'
-import { clearRsvp, resolveSubject, setRsvp } from './rsvp'
+import { clearRsvp, resolveSubject, setRsvp } from '@atoll/core/rsvp/rsvp'
 import type { ViewerRsvpSelection } from '#/lib/viewer/types'
 
 // Reading the viewer's RSVP lives in fetchViewerEventState: it shares a

@@ -11,6 +11,13 @@ import { describe, expect, it } from 'vitest'
 // whenever the client graph reaches a denied specifier or a module marked
 // with the `@tanstack/react-start/server-only` poison. These tests only
 // assert that that configuration stays in place.
+//
+// Most of what it used to guard now lives in packages/core, which cannot
+// carry the poison marker — it is a TanStack import — and whose modules are
+// only checked at all because of the `include` asserted below. The marker
+// scan still has subjects here (the auth modules redis-backed sessions use),
+// and VEN-1116 replaces the whole arrangement with a boundary the client
+// bundle cannot cross at all.
 
 const ROOT = resolve(__dirname, '..', '..')
 const SRC = resolve(ROOT, 'src')
@@ -46,6 +53,15 @@ function importedSpecifiers(source: string): string[] {
   )
 }
 
+function usesServerPackage(specs: string[]): boolean {
+  return specs.some(
+    (s) =>
+      SERVER_ONLY_PACKAGES.includes(s) ||
+      s.startsWith('node:') ||
+      SERVER_ONLY_PACKAGES.some((p) => s.startsWith(`${p}/`)),
+  )
+}
+
 describe('server-only import protection', () => {
   it('vite.config.ts denies the node-only packages in the client build', () => {
     const config = readFileSync(resolve(ROOT, 'vite.config.ts'), 'utf8')
@@ -55,22 +71,32 @@ describe('server-only import protection', () => {
     }
   })
 
+  // Not a refinement of the above: import protection only checks importers
+  // under this app's `src` unless told otherwise, so dropping this pattern
+  // makes every module in packages/core invisible to it and a client import
+  // of the event store builds clean. Verified by deleting it — the build
+  // passed and shipped redis to the browser.
+  it('vite.config.ts checks importers inside the workspace packages', () => {
+    const config = readFileSync(resolve(ROOT, 'vite.config.ts'), 'utf8')
+    expect(config).toContain("'**/packages/*/src/**'")
+  })
+
   it('every module importing a node-only package carries the server-only marker', () => {
     const offenders: string[] = []
     for (const file of sourceFiles()) {
-      const source = readFileSync(file, 'utf8')
-      const specs = importedSpecifiers(source)
-      const usesServerPkg = specs.some(
-        (s) =>
-          SERVER_ONLY_PACKAGES.includes(s) ||
-          s.startsWith('node:') ||
-          SERVER_ONLY_PACKAGES.some((p) => s.startsWith(`${p}/`)),
-      )
-      if (usesServerPkg && !specs.includes(MARKER)) {
+      const specs = importedSpecifiers(readFileSync(file, 'utf8'))
+      if (usesServerPackage(specs) && !specs.includes(MARKER)) {
         offenders.push(file.slice(SRC.length + 1))
       }
     }
     expect(offenders).toEqual([])
+  })
+
+  it('has marked modules to check, so the scan cannot pass vacuously', () => {
+    const marked = sourceFiles().filter((file) =>
+      usesServerPackage(importedSpecifiers(readFileSync(file, 'utf8'))),
+    )
+    expect(marked.length).toBeGreaterThan(2)
   })
 
   it('the marker import exists in the installed framework', async () => {

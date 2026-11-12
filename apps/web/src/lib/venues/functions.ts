@@ -1,11 +1,14 @@
 import { createServerFn } from '@tanstack/react-start'
-import { cache } from '#/lib/cache'
+import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
-import { isVenueFollowed } from '#/lib/curation/curation'
+import { isVenueFollowed } from '@atoll/core/curation/curation'
 import { isObject } from '#/lib/utils'
 import { isDid, safeHref } from '#/lib/url'
-import { awaitWithBudget, getVenueEventsPage } from '#/lib/events/jetstream'
+import {
+  awaitWithBudget,
+  getVenueEventsPage,
+} from '@atoll/core/events/jetstream'
 import { cleanParam, numberParam } from '#/lib/search'
 import { cleanStr } from '#/lib/events/parse'
 import { normalizePageRequest } from '#/lib/events/page'
@@ -13,13 +16,13 @@ import {
   addKnownRepo,
   loadEventUrisByDids,
   setVenuePresence,
-} from '#/lib/events/store'
-import { fetchVenuePosts } from '#/lib/posts/author-feed'
-import { fetchActorProfile } from './appview'
+} from '@atoll/core/events/store'
+import { fetchVenuePosts } from '@atoll/core/posts/author-feed'
+import { fetchActorProfile } from '@atoll/core/venues/appview'
 import { claimVenue } from './claim'
-import { loadVenueLabel, venueEventIdentities } from './label'
-import type { EventVenueIdentity } from './label'
-import { loadVenueIdentity } from './presence'
+import { loadVenueLabel, venueEventIdentities } from '@atoll/core/venues/label'
+import type { EventVenueIdentity } from '@atoll/core/venues/label'
+import { loadVenueIdentity } from '@atoll/core/venues/presence'
 import { presenceFromRecord } from './profile'
 import { PRESENCE_FIELD_MAX, VENUE_NAME_SCAN_CAP } from './types'
 import type {

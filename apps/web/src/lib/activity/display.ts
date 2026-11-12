@@ -1,12 +1,6 @@
+import { MAX_NAMES } from './types'
 import type { Translator } from '#/lib/i18n/translate'
 import type { ActivityActor, ActivityLine } from './types'
-
-// How many faces a card's pile shows before the rest become an ellipsis circle.
-//
-// Exported because it is also what a card needs identities for:
-// CARD_NAME_SLOTS is derived from it, so raising one raises the other and a
-// page never resolves a profile it can't show.
-export const MAX_NAMES = 4
 
 // An actor's name for prose: display name first, then @handle. Null rather
 // than a fallback string, so callers decide what an unnamed actor becomes.

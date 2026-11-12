@@ -1,18 +1,18 @@
 // Applies the checked-in event-store migrations to the database DATABASE_URL
 // points at: `pnpm --filter @atoll/web db:migrate`. The runtime also migrates
-// lazily on the first query after a deploy (src/lib/db/client.ts), so this
+// lazily on the first query after a deploy (core's db/client.ts), so this
 // script is for running migrations ahead of traffic — against a branch
 // database, a local Postgres, or production before a cutover step.
 //
-// Deliberately imports only the pure migrations module, not the app client:
-// the client carries the @tanstack/react-start/server-only marker, which is a
-// bundler contract this plain-node script has no part in.
+// Deliberately imports only the pure migrations module, not core's db client:
+// the client opens a pool and runs migrations lazily behind it, which is the
+// opposite of what a one-shot script wants.
 import pg from 'pg'
 import {
   MIGRATIONS,
   pgClientConn,
   runMigrations,
-} from '../src/lib/db/migrations.ts'
+} from '@atoll/core/db/migrations'
 
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL

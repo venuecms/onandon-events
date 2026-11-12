@@ -1,12 +1,12 @@
 import { createServerFn } from '@tanstack/react-start'
 import { isDid } from '#/lib/url'
 import { getSession } from '#/lib/auth/session'
-import { listFollowedDids } from '#/lib/curation/curation'
-import { freshSocialActivity } from '#/lib/events/jetstream'
-import { loadCardEventsByUris } from '#/lib/events/store'
-import { cachedFollowedPublishers } from '#/lib/graph/follows'
+import { listFollowedDids } from '@atoll/core/curation/curation'
+import { freshSocialActivity } from '@atoll/core/events/jetstream'
+import { loadCardEventsByUris } from '@atoll/core/events/store'
+import { cachedFollowedPublishers } from '@atoll/core/graph/follows'
 import { detach } from '#/lib/utils'
-import { fetchActorProfiles } from '#/lib/venues/appview'
+import { fetchActorProfiles } from '@atoll/core/venues/appview'
 import {
   ACTIVITY_LIMIT,
   activityActorDids,
@@ -14,7 +14,7 @@ import {
   joinActivity,
   scopeActivity,
 } from './feed'
-import { resolveScopedActivity } from './scope'
+import { resolveScopedActivity } from '@atoll/core/activity/scope'
 import { degradedActivity } from './types'
 import type { ActivityPayload } from './types'
 

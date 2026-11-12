@@ -5,14 +5,14 @@ import {
   friendActivityUris,
   joinActivity,
 } from '#/lib/activity/feed'
-import { resolveScopedActivity } from '#/lib/activity/scope'
-import { fetchActorProfiles } from '#/lib/venues/appview'
+import { resolveScopedActivity } from '@atoll/core/activity/scope'
+import { fetchActorProfiles } from '@atoll/core/venues/appview'
 import { getSession } from '#/lib/auth/session'
-import { cache } from '#/lib/cache'
+import { cache } from '@atoll/core/cache'
 import { detach, isObject } from '#/lib/utils'
 import { toEventFilters } from '#/lib/events/filter'
-import { ensureFresh, freshSocialActivity } from '#/lib/events/jetstream'
-import { lookupEvent } from '#/lib/events/lookup'
+import { ensureFresh, freshSocialActivity } from '@atoll/core/events/jetstream'
+import { lookupEvent } from '@atoll/core/events/lookup'
 import { dedupeByUri, normalizePageRequest } from '#/lib/events/page'
 import { cleanParam } from '#/lib/search'
 import {
@@ -22,9 +22,9 @@ import {
   loadEarlierCardEventsInScope,
   loadModes,
   loadTagsInScope,
-} from '#/lib/events/store'
-import { loadFollowedPublishers } from '#/lib/graph/follows'
-import { claimedVenueNames, isKnownVenue } from '#/lib/venues/presence'
+} from '@atoll/core/events/store'
+import { loadFollowedPublishers } from '@atoll/core/graph/follows'
+import { claimedVenueNames, isKnownVenue } from '@atoll/core/venues/presence'
 import { degradedActivity } from '#/lib/activity/types'
 import type { ActivityPayload } from '#/lib/activity/types'
 import {
@@ -34,7 +34,7 @@ import {
   saveEvent,
   setVenueFollowed,
   unsaveEvent,
-} from './curation'
+} from '@atoll/core/curation/curation'
 import {
   UPCOMING_FEED_WINDOW_MS,
   claimCandidateDids,

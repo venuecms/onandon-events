@@ -7,24 +7,21 @@ import {
 } from './text'
 import type { EventFilters, EventLocation, LeanEvent } from './types'
 
-// The circle a viewer who never touched the radius searches — 100 km since
-// VEN-1100, up from 50. Nothing persists the default (see explicitRadiusKm), so
-// this number alone is every located feed's first impression, and it changes for
-// every viewer at once the moment it changes here.
+// The circle a viewer who never touched the radius searches. Nothing persists
+// the default (see explicitRadiusKm), so this number alone is every located
+// feed's first impression, and changing it changes for every viewer at once.
 export const DEFAULT_RADIUS_KM = 100
 // Exported so the grid index derives its bounding boxes from the same sphere
-// haversineKm measures on — a covering computed against a different radius would be
-// short by the difference, and lose matches at the boundary.
+// haversineKm measures on: a covering computed against a different radius would
+// be short by the difference and lose matches at the boundary.
 export const EARTH_RADIUS_KM = 6371
 
-// More than anyone picks by hand: the bound is for a URL anyone can write, whose
-// list ends up as a query parameter.
+// More than anyone picks by hand: the bound is for a URL anyone can write.
 const MAX_TAG_FILTERS = 50
 
-// The selected tags off a URL: one value (every link written before tags were
-// multi-select), or several. Deduped the way tags are stored, lowercased, first
-// spelling kept. Nothing selected is undefined rather than [], so truthiness keeps
-// meaning "is filtering".
+// One value (every link written before tags were multi-select) or several.
+// Deduped the way tags are stored, lowercased, first spelling kept. Nothing
+// selected is undefined rather than [], so truthiness still means "filtering".
 export function tagParam(value: unknown): string[] | undefined {
   const seen = new Set<string>()
   const out: string[] = []
@@ -38,8 +35,7 @@ export function tagParam(value: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined
 }
 
-// The selection after pressing a tag: added if it wasn't selected, removed if it
-// was.
+// Added if it wasn't selected, removed if it was.
 export function toggleTag(
   selected: readonly string[] | undefined,
   tag: string,
@@ -50,17 +46,16 @@ export function toggleTag(
   return tagParam(rest.length === current.length ? [...current, tag] : rest)
 }
 
-// Every key the location occupies in a filter set — which is also every param name a
-// URL written before VEN-1085 spread it across. `radius` among them: it sizes a
+// Every key the location occupies in a filter set — also every param name a URL
+// written before VEN-1085 spread it across. `radius` among them: it sizes a
 // location, so on its own it is a number nothing applies.
 export const LOCATION_FILTER_KEYS = ['lat', 'lng', 'radius', 'city'] as const
 
-// The filters a URL is allowed to carry: what the viewer was looking *for*. Where
-// they were looking is not among them (VEN-1085) — coordinates in a query string are
-// a home address in every link that gets shared, and the viewer's own device is the
-// only place the app keeps them. This is every feed route's validateSearch, which is
-// what makes the geo params unreadable from a URL rather than merely unwritten by
-// our own navigations.
+// The filters a URL is allowed to carry: what the viewer was looking *for*.
+// Where they were looking is not among them — coordinates in a query string are
+// a home address in every shared link. This is every feed route's
+// validateSearch, which is what makes the geo params unreadable from a URL
+// rather than merely unwritten.
 export function toUrlFilters(data: Record<string, unknown>): EventFilters {
   return {
     q: cleanParam(data.q),
@@ -71,10 +66,9 @@ export function toUrlFilters(data: Record<string, unknown>): EventFilters {
   }
 }
 
-// The whole filter set a feed read takes, URL half plus location, and the normalizer
-// for the server fn, which receives the location in its own RPC payload. It lives
-// here rather than in functions.ts so client code can import it without dragging the
-// redis store into the browser bundle.
+// The whole filter set a feed read takes, URL half plus location. Here rather
+// than in functions.ts so client code can import it without dragging the store
+// into the browser bundle.
 export function toEventFilters(data: Record<string, unknown>): EventFilters {
   return {
     ...toUrlFilters(data),
@@ -85,10 +79,10 @@ export function toEventFilters(data: Record<string, unknown>): EventFilters {
   }
 }
 
-// Whether any filter is narrowing the feed. Shared so the filter bar, the result
-// summary and the empty-state copy can't disagree about what "filtered" means. Geo
-// counts as active once both coordinates are present — `city` alone is a label for
-// them, and `radius` alone does nothing.
+// Shared so the filter bar, the result summary and the empty-state copy can't
+// disagree about what "filtered" means. Geo counts as active once both
+// coordinates are present — `city` alone is a label, and `radius` alone
+// nothing.
 export function hasActiveFilters(f: EventFilters): boolean {
   return Boolean(
     f.q ||
@@ -101,52 +95,41 @@ export function hasActiveFilters(f: EventFilters): boolean {
   )
 }
 
-// Whether the viewer went looking *for* something, as opposed to only telling the
-// app where they are. Feeds read their filters located (VEN-1085), so
-// hasActiveFilters above answers yes for every viewer with a stored city — the
-// right answer to "is this feed narrowed", the wrong one for copy about setup.
+// Whether the viewer went looking *for* something, as opposed to only telling
+// the app where they are. Feeds read their filters located, so hasActiveFilters
+// above answers yes for every viewer with a stored city — wrong for copy about
+// setup.
 export function hasSearchFilters(f: EventFilters): boolean {
   return hasActiveFilters(urlFilterPatch(f))
 }
 
-// Whether a URL asks for a filtered feed. `/` was All Events until For You took the
-// landing slot (VEN-975), and links to `/?tag=drone` outlive the move. For You
-// answers them for a signed-in viewer, but a signed-out one sees the hero there, so
-// the link has to carry on to /events.
-//
-// Through toUrlFilters, so a legacy link's `?lat=`/`?city=` is not a filter here any
-// more than it is anywhere else (VEN-1085): forwarding a viewer for them would send
-// them to All Events to see exactly the unfiltered feed `/` already had.
-//
-// `unknown` on purpose: this reads the raw search of a URL anyone can type, on the
+// Whether a URL asks for a filtered feed. `/` was All Events until For You took
+// the landing slot, and links to `/?tag=drone` outlive the move. Through
+// toUrlFilters, so a legacy link's `?lat=` is not a filter here. `unknown` on
+// purpose: this reads the raw search of a URL anyone can type, on the
 // highest-traffic path in the app, where throwing is not an option.
 export function carriesFilterParams(search: unknown): boolean {
   if (typeof search !== 'object' || search === null) return false
   return hasActiveFilters(toUrlFilters(search as Record<string, unknown>))
 }
 
-// The radius actually applied, which is not always the one in the URL: the
-// coordinates are the filter and the radius only sizes it, so a missing, zero or
-// negative value falls back instead of matching nothing. Shared so the radius the
-// filter bar displays is the one the feed used — reading `f.radius` directly for
-// display labelled `?radius=0` as "within 0 km".
+// Not always the one in the URL: the coordinates are the filter and the radius
+// only sizes it, so a missing, zero or negative value falls back instead of
+// matching nothing. Reading `f.radius` for display labelled `?radius=0` "0 km".
 export function effectiveRadiusKm(f: EventFilters): number {
   return explicitRadiusKm(f) ?? DEFAULT_RADIUS_KM
 }
 
-// The radius the viewer actually set, or nothing — effectiveRadiusKm's question is
-// "what size is the circle", this one's is "did they choose it", and one predicate
-// answers both so the circle searched and the radius persisted cannot disagree.
-// Persisting the default would freeze today's DEFAULT_RADIUS_KM into cookies that
-// outlive any change to it.
+// effectiveRadiusKm asks "what size is the circle", this asks "did they choose
+// it", and one predicate answers both so the circle searched and the radius
+// persisted cannot disagree. Persisting the default would freeze today's value.
 export function explicitRadiusKm(f: EventFilters): number | undefined {
   return f.radius !== undefined && f.radius > 0 ? f.radius : undefined
 }
 
-// Whether the filters hold a full coordinate pair — the gate for everything that
-// needs a circle to exist, narrower than hasLocationParams, which also counts a bare
-// city label. A type predicate, so the sites that go on to read the pair keep their
-// narrowing from the same gate.
+// The gate for everything that needs a circle to exist, narrower than
+// hasLocationParams, which also counts a bare city label. A type predicate, so
+// the sites that read the pair keep their narrowing from the same gate.
 export function hasGeoCoords(
   f: EventFilters,
 ): f is EventFilters & { lat: number; lng: number } {
@@ -171,25 +154,17 @@ export function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a))
 }
 
-// What the store and the map accept as a coordinate string: plain decimal with an
-// optional exponent — the grammar Number() and a SQL ::float8 cast agree on — minus
-// the exotica Number() alone would admit ('0x1A', 'Infinity'). Kept as pattern source
-// because the pg reader embeds it in a POSIX `~` match; the constructs used mean the
-// same in both engines, and \s deliberately does NOT appear, because JS folds Unicode
-// whitespace where a C-locale Postgres folds ASCII only.
-//
-// The digit counts are bounded so every accepted string casts to float8 without
-// overflow OR underflow: ≤60 mantissa digits with a ≤2-digit exponent keeps the
-// magnitude inside [1e-160, 1e160]. The unbounded grammar admitted '1e999', '1e-999'
-// (a pg underflow *error*, a finite 0 to JS) and '1e200000', each of which aborted
-// the statement the guard exists to protect.
+// What the store and the map accept as a coordinate string: the grammar
+// Number() and a SQL ::float8 cast agree on, minus the exotica Number() alone
+// admits. Kept as pattern source because the pg reader embeds it in a POSIX `~`
+// match, and the digit counts are bounded so every accepted string casts to
+// float8 without overflow or underflow — '1e999' and '1e200000' aborted the
+// statement.
 export const FINITE_NUMBER_RE = String.raw`^[ \t]*[+-]?([0-9]{1,60}(\.[0-9]{0,60})?|\.[0-9]{1,60})([eE][+-]?[0-9]{1,2})?[ \t]*$`
 const FINITE_NUMBER = new RegExp(FINITE_NUMBER_RE)
 
-// One location entry's coordinates, or null when it carries none that parse.
-// Exported so the map projection reads coordinates off a record by exactly the same
-// rule the geo filter does (see lib/map/points.ts, which adds the range checks a
-// renderer needs on top).
+// Exported so the map projection reads coordinates off a record by exactly the
+// same rule the geo filter does (lib/map/points.ts adds the range checks).
 export function locationCoords(
   l: EventLocation,
 ): { lat: number; lng: number } | null {
@@ -198,8 +173,8 @@ export function locationCoords(
     return null
   const lat = Number(l.latitude)
   const lng = Number(l.longitude)
-  // Redundant under the bounded grammar (every accepted string parses finite), kept
-  // as the belt in case the regex and this gate ever drift.
+  // Redundant under the bounded grammar, kept as the belt in case the regex and
+  // this gate ever drift.
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
   return { lat, lng }
 }
@@ -213,9 +188,8 @@ export const FACET_KINDS: readonly FacetKind[] = [
   'city',
 ]
 
-// One selectable value in a type-ahead facet picker. `count` is how many of the
-// scanned events carry the value; cities also carry the coordinates the geo filter
-// needs.
+// `count` is how many of the scanned events carry the value; cities also carry
+// the coordinates the geo filter needs.
 export type FacetOption = {
   value: string
   count: number
@@ -223,28 +197,24 @@ export type FacetOption = {
   lng?: number
 }
 
-// Coordinates are stored at fixed precision — enough to place a venue to ~10 m, and
-// stable enough that a selected city can be recognized again from the coordinates
-// alone, which is what lets the radius picker and the city list compare a stored pick
-// against the one in force.
+// Coordinates are stored at fixed precision — enough to place a venue to ~10 m,
+// and stable enough that a selected city can be recognized from the coordinates
+// alone, which is what lets the city list compare a stored pick against one.
 export function coordParam(n: number): number {
   return Number(n.toFixed(4))
 }
 
 // The one answer to "can these coordinates be used as a location": inside WGS84
-// bounds (maplibre throws outside them) and not the 0,0 missing-coordinate sentinel,
-// whose plot drags a viewport into the Atlantic. Shared by the map's plotting gate
-// and the saved-region parser.
+// bounds (maplibre throws outside them) and not the 0,0 missing-coordinate
+// sentinel, whose plot drags a viewport into the Atlantic.
 export function usableCoords(lat: number, lng: number): boolean {
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return false
   return !(lat === 0 && lng === 0)
 }
 
-// The geo filter triple as every feed read takes it: the one shape for "where", so
-// the store's restore, the welcome screen's region step and the map's own grant
-// cannot drift in what they produce. `city` is the display label travelling with the
-// coordinates; omitted (geolocation has no name), the explicit undefined clears any
-// stale label on merge.
+// The one shape for "where", so the store's restore, the welcome screen's
+// region step and the map's own grant cannot drift. `city` is the display label
+// travelling with the coordinates; the explicit undefined clears a stale one.
 export function geoFilterPatch(
   lat: number,
   lng: number,
@@ -253,10 +223,9 @@ export function geoFilterPatch(
   return { lat: coordParam(lat), lng: coordParam(lng), city }
 }
 
-// geoFilterPatch's clear-side counterpart: the patch a location clear makes to the
-// filters, which every control that drops one reports, so none can forget a key. It
-// is not a URL patch — the keys live in the store (VEN-1085) — but it is still the
-// change the filters undergo, and that is what an `events filtered` report is about.
+// geoFilterPatch's clear-side counterpart, which every control that drops a
+// location reports, so none can forget a key. Not a URL patch — the keys live
+// in the store — but still the change the filters undergo.
 export function geoClearPatch(): {
   lat: undefined
   lng: undefined
@@ -266,13 +235,11 @@ export function geoClearPatch(): {
   return { lat: undefined, lng: undefined, radius: undefined, city: undefined }
 }
 
-// What a navigate may take out of a filter patch: everything the URL owns. The
-// location is not among it, so a patch of the location alone leaves nothing to
-// navigate to — the store write has already changed the filters, and the subscription
-// to it is what tells the page.
-//
-// The gate that matters is validateSearch, which would drop these keys on the way in
-// regardless; this is the half that keeps them from being *written*.
+// What a navigate may take out of a filter patch: everything the URL owns. A
+// patch of the location alone leaves nothing to navigate to, since the store
+// write has already changed the filters. The gate that matters is
+// validateSearch, which would drop these keys on the way in regardless; this is
+// the half that keeps them from being *written*.
 export function urlFilterPatch(
   patch: Partial<EventFilters>,
 ): Partial<EventFilters> {
@@ -285,15 +252,10 @@ export function urlFilterPatch(
 }
 
 /**
- * What the top bar's location control is showing, as a case rather than a
- * string.
- *
+ * What the top bar's location control is showing, as a case rather than a string.
  * It used to return the words and the header compared them against
- * `NEAR_ME_LABEL` to pick its icon, so translating them would have changed
- * which icon a non-English viewer got. The component now translates
- * `nearMe`/`anywhere` and branches on `kind`, which no language can move.
- *
- * `city` stays a string because it is a record value, not copy.
+ * `NEAR_ME_LABEL`, so translating them would have changed which icon a
+ * non-English viewer got. `city` stays a string: it is a record value, not copy.
  */
 export type CityFilterLabel =
   { kind: 'city'; city: string } | { kind: 'nearMe' } | { kind: 'anywhere' }
@@ -305,8 +267,8 @@ export function cityFilterLabel(f: EventFilters): CityFilterLabel {
   return hasGeoCoords(f) ? { kind: 'nearMe' } : { kind: 'anywhere' }
 }
 
-// Where a location picked in the top bar is searched: the feed being looked at if
-// this page has one, otherwise all events.
+// Where a location picked in the top bar is searched: the feed being looked at
+// if this page has one, otherwise all events.
 export function cityFilterRoute(
   pathname: string,
   signedIn: boolean,
@@ -315,23 +277,21 @@ export function cityFilterRoute(
   return pathname === '/' && signedIn ? '/' : '/events'
 }
 
-// The identity of a city name, for deciding whether two options are the same city.
-// Folded through tokenize, because that is what decided they both match the query:
-// lowercasing alone calls "Malmö" and "Malmo" different cities, so a curated city and
-// the store's ASCII spelling of it would both be listed, on two different centres.
+// Folded through tokenize, because that is what decided they both match the
+// query: lowercasing alone calls "Malmö" and "Malmo" different cities, so a
+// curated city and the store's ASCII spelling would both be listed.
 export function cityKey(value: string): string {
   const folded = tokenize(value).join(' ')
   // tokenize keeps only ASCII letters and digits, so a name written entirely in
-  // another script folds to nothing — and every such name would then key as the same
-  // city. Those fall back to the name itself, case-folded, which keeps them apart.
+  // another script folds to nothing and every such name would key the same.
+  // Those fall back to the name itself, case-folded.
   return folded || value.trim().toLowerCase()
 }
 
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 
-// Cities with coordinates, aggregated across events: an event's locality and its
-// coordinates often live in separate location entries, so each locality falls back to
-// the first coordinates found anywhere on the event.
+// An event's locality and its coordinates often live in separate location
+// entries, so each locality falls back to the first coordinates on the event.
 function collectCities(events: LeanEvent[]): Map<string, CityAgg> {
   const cityAgg = new Map<string, CityAgg>()
   for (const e of events) {
@@ -358,30 +318,28 @@ function collectCities(events: LeanEvent[]): Map<string, CityAgg> {
   return cityAgg
 }
 
-// Same as-you-type semantics as event search (tokensMatchPrefixes), applied
-// to one facet value.
+// Same as-you-type semantics as event search (tokensMatchPrefixes), applied to
+// one facet value.
 function valueMatches(value: string, qTokens: string[]): boolean {
   return tokensMatchPrefixes(tokenize(value), qTokens)
 }
 
-// One facet value against a typed query, for a caller holding a single value rather
-// than a list. Exported so a merged picker list can re-apply it to options that were
-// matched against an earlier keystroke.
+// Exported so a merged picker list can re-apply it to options that were matched
+// against an earlier keystroke.
 export function facetValueMatches(value: string, q: string): boolean {
   return valueMatches(value, queryTokens(q))
 }
 
-// The values an event contributes to a non-city facet. Locations go through
-// locationText so the picker offers exactly the fields the location filter matches.
+// Locations go through locationText, so the picker offers exactly the fields
+// the location filter matches.
 function facetValuesOf(e: LeanEvent, facet: FacetKind): string[] {
   if (facet === 'location') return e.locations.flatMap(locationText)
   if (facet === 'tag') return e.tags
   return (e.artists ?? []).map((a) => a.name)
 }
 
-// Bounded top-N facet values from a candidate set of events, for the searchable
-// filter pickers. Values are deduped case-insensitively (first spelling seen wins),
-// counted per event, and ranked by count so the most common matches surface first.
+// Deduped case-insensitively (first spelling seen wins), counted per event, and
+// ranked by count so the most common matches surface first.
 export function collectFacetOptions(
   events: LeanEvent[],
   facet: FacetKind,
@@ -403,8 +361,8 @@ export function collectFacetOptions(
   } else {
     const counts = new Map<string, { value: string; count: number }>()
     for (const e of events) {
-      // Dedupe case-insensitively per event so each event counts a value at most
-      // once, regardless of how many fields repeat it.
+      // Dedupe case-insensitively per event, so each event counts a value at
+      // most once however many fields repeat it.
       const seen = new Set<string>()
       for (const v of facetValuesOf(e, facet)) {
         const key = v.toLowerCase()

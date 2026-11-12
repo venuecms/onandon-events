@@ -3,6 +3,7 @@ import { translate } from '#/lib/i18n/translate'
 import {
   AGENDA_UNDATED_KEY,
   agendaDays,
+  agendaFromSections,
   agendaUpcomingFirst,
   clipVerdict,
   clipVerdictIsFinal,
@@ -261,8 +262,8 @@ describe('eventCoverCandidates', () => {
   })
 
   it('never attaches cover metadata to an artist fallback', () => {
-    // The media cid is unusable, so the only candidate is the artist image
-    // — with empty alt and no dimensions from the dropped cover.
+    // The media cid is unusable, so the only candidate is the artist image —
+    // with empty alt and no dimensions from the dropped cover.
     const covers = eventCoverCandidates(
       event({
         image: { cid: 'not/a/cid', alt: 'Poster', width: 16, height: 9 },
@@ -288,8 +289,7 @@ describe('eventCoverCandidates', () => {
 
   it('routes venuecms media urls through this origin', () => {
     // app.venuecms.com sends `cross-origin-resource-policy: same-origin` on
-    // these, so loading them from here is what VEN-1051 fixed. Every artist
-    // image in the index is one of them.
+    // these, and every artist image in the index is one of them.
     const covers = eventCoverCandidates(
       event({
         artists: [
@@ -371,9 +371,9 @@ describe('whenSections', () => {
       now,
       'UTC',
     )
-    // Keys, not words, since VEN-1096: the section headings are translated by
-    // the component that renders them, which is what keeps whenSections usable
-    // from the cached server reads.
+    // Keys, not words: the headings are translated by the component that
+    // renders them, which is what keeps whenSections usable from the cached
+    // server reads.
     expect(sections.map((s) => s.titleKey)).toEqual([
       'when.today',
       'when.upcoming',
@@ -404,6 +404,48 @@ describe('whenSections', () => {
 
   it('returns no sections for no events', () => {
     expect(whenSections([], now, 'UTC')).toEqual([])
+  })
+})
+
+describe('agendaFromSections', () => {
+  const now = new Date('2026-10-03T12:00:00Z')
+
+  it('keeps the sections’ own order, so the list opens on the soonest day', () => {
+    const sections = whenSections(
+      [
+        event({ rkey: 'later', startsAt: '2026-11-20T20:00:00Z' }),
+        event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
+        event({ rkey: 'thisWeek', startsAt: '2026-10-05T20:00:00Z' }),
+      ],
+      now,
+      'UTC',
+    )
+    const days = agendaFromSections('en', sections, 'UTC', now)
+    expect(days.flatMap((d) => d.items.map((e) => e.rkey))).toEqual([
+      'today',
+      'thisWeek',
+      'later',
+    ])
+  })
+
+  it('folds a day split across two sections into one gutter', () => {
+    // Today and This week are different sections but the same clock: a list
+    // keyed by day must not print the boundary between them.
+    const sections = whenSections(
+      [
+        event({ rkey: 'a', startsAt: '2026-10-03T19:00:00Z' }),
+        event({ rkey: 'b', startsAt: '2026-10-03T23:30:00Z' }),
+      ],
+      now,
+      'UTC',
+    )
+    const days = agendaFromSections('en', sections, 'UTC', now)
+    expect(days).toHaveLength(1)
+    expect(days[0].items.map((e) => e.rkey)).toEqual(['a', 'b'])
+  })
+
+  it('has no days for no sections', () => {
+    expect(agendaFromSections('en', [], 'UTC', now)).toEqual([])
   })
 })
 
@@ -443,8 +485,8 @@ describe('agendaDays', () => {
   })
 
   it('folds a day the list revisits back into its first group', () => {
-    // A list that is not sorted by day must not print the same date twice
-    // with the rows split between them.
+    // A list that is not sorted by day must not print the same date twice with
+    // the rows split between them.
     const days = agendaDays(
       'en',
       [
@@ -507,11 +549,10 @@ describe('venueLine', () => {
   })
 
   it('keeps the per-event name above the publisher, and drops the tick with it', () => {
-    // VEN-1027's case, and the one that makes the tick's rule narrow: a
-    // VenueCMS site with no atproto account publishes through the shared
-    // venuecms.com identity. Titling the card with the claimed aggregator
-    // would undo VEN-1027 outright, and ticking the site's own name would
-    // transfer the aggregator's claim to a venue nobody verified.
+    // A VenueCMS site with no atproto account publishes through the shared
+    // venuecms.com identity, so titling the card with the claimed aggregator
+    // would undo VEN-1027, and ticking the site's own name would transfer that
+    // claim.
     expect(venueLine(at({ venueName: 'FRIM' }), 'VenueCMS')).toEqual({
       label: 'FRIM',
       verified: false,
@@ -519,8 +560,8 @@ describe('venueLine', () => {
   })
 
   it('does not tick a claim made under no name', () => {
-    // A presence record can be a url or a description alone. The claim is
-    // real but it printed nothing, so the line is somebody else's name.
+    // A presence record can be a url or a description alone. The claim is real
+    // but it printed nothing, so the line is somebody else's name.
     expect(venueLine(at({ venueName: 'Inkonst' }), null)).toEqual({
       label: 'Inkonst',
       verified: false,
@@ -548,8 +589,8 @@ describe('agendaUpcomingFirst', () => {
   const now = new Date('2026-10-03T12:00:00Z')
 
   it('opens on what is coming, not on the oldest thing in the list', () => {
-    // The Saved page's own order: composeSaved sorts ascending by start, so
-    // the raw list leads with history.
+    // The Saved page's own order: composeSaved sorts ascending by start, so the
+    // raw list leads with history.
     const ordered = agendaUpcomingFirst(
       [
         event({ rkey: 'long-past', startsAt: '2026-01-01T20:00:00Z' }),
@@ -601,9 +642,8 @@ describe('the agenda gutter and the year', () => {
   })
 
   it('says which year once a day is outside the current one', () => {
-    // The Saved page keeps events from any year, and the grid it replaced
-    // printed the full date on every card. A bare "10.9" there is ambiguous
-    // by exactly the amount that matters.
+    // The Saved page keeps events from any year, where a bare "10.9" is
+    // ambiguous by exactly the amount that matters.
     const now = new Date('2026-09-10T12:00:00Z')
     expect(
       formatAgendaDay('en', new Date('2026-09-10T12:00:00Z'), 'UTC', now),
@@ -742,9 +782,8 @@ describe('upcomingEvents', () => {
 })
 
 describe('coverCanCap', () => {
-  // Whether a cover can carry the description's cap (VEN-1046). The cap is
-  // the height of the grid row the cover sits in, which only exists before
-  // the image loads if the element reserves it — and only declared
+  // The cap is the height of the grid row the cover sits in, which only exists
+  // before the image loads if the element reserves it — and only declared
   // dimensions do that.
   const url = 'https://cdn.example/cover.jpg'
 
@@ -753,12 +792,9 @@ describe('coverCanCap', () => {
   })
 
   it('refuses one that reserves no height', () => {
-    // An artist-image fallback is published as a bare path, and the
-    // record's own image carries dimensions only when it declared an
-    // aspectRatio — such a cover is 0px tall until its bytes arrive, so a
-    // description capped to it would be clipped to nothing for the length
-    // of the load. Only for that length, though: coverWithLoadedSize hands
-    // it the size its load measured, and this then accepts it.
+    // An artist-image fallback is published as a bare path, so it is 0px tall
+    // until its bytes arrive. Only for that length, though: coverWithLoadedSize
+    // hands it the size its load measured, and this then accepts it.
     expect(coverCanCap({ url, alt: '' })).toBe(false)
     expect(coverCanCap({ url, alt: '', width: 1200 })).toBe(false)
     expect(coverCanCap({ url, alt: '', height: 800 })).toBe(false)
@@ -767,18 +803,16 @@ describe('coverCanCap', () => {
   })
 
   it('refuses a cover whose row is not worth having instead of 32rem', () => {
-    // The floor is 2:1, recalibrated by VEN-1065 now that a refusal buys
-    // the fixed cap rather than no cap at all: ~334px of prose in the
-    // narrow column against the fixed cap's 512, where 3:1 is ~223 and 6:1
-    // ~110 (FLATTEST_CAPPING_COVER). It also still does the job it was
-    // introduced for — a record's aspectRatio is unbounded input, so a
-    // declared 2000x10 must not cap the description to nothing.
+    // The floor is 2:1, recalibrated now that a refusal buys the fixed cap
+    // rather than no cap: ~334px of prose against the fixed cap's 512. It also
+    // still bounds unbounded input — a declared 2000x10 must not cap the
+    // description to nothing.
     expect(coverCanCap({ url, alt: '', width: 1200, height: 600 })).toBe(true)
     expect(coverCanCap({ url, alt: '', width: 1200, height: 599 })).toBe(false)
     expect(coverCanCap({ url, alt: '', width: 1200, height: 400 })).toBe(false)
     expect(coverCanCap({ url, alt: '', width: 2000, height: 10 })).toBe(false)
-    // Everything a camera actually produces clears it, which is the point:
-    // 16:9 and 3:2 are the shapes real covers and press photos come in.
+    // Everything a camera actually produces clears it, which is the point: 16:9
+    // and 3:2 are the shapes real covers and press photos come in.
     expect(coverCanCap({ url, alt: '', width: 1920, height: 1080 })).toBe(true)
     expect(coverCanCap({ url, alt: '', width: 2000, height: 1334 })).toBe(true)
     // Taller than wide is never in question.
@@ -786,18 +820,17 @@ describe('coverCanCap', () => {
   })
 
   it('refuses the absence of a cover, which is how the chain runs out', () => {
-    // eventCoverCandidates returns [] for an event with no image and no
-    // artist art, and `covers.at(i)` runs off the end once every candidate
-    // has failed to load.
+    // eventCoverCandidates returns [] for an event with no image and no artist
+    // art, and `covers.at(i)` runs off the end once every candidate has failed
+    // to load.
     expect(coverCanCap(undefined)).toBe(false)
   })
 })
 
 describe('coverSizeOnLoad', () => {
-  // What a loaded hero adds to the route's state, which is how a cover that
-  // declares no dimensions comes to carry the row cap at all (VEN-1065).
-  // The sidecar publishes an artist image as a bare path, so the size can
-  // only be learned from the bytes.
+  // How a cover that declares no dimensions comes to carry the row cap at all:
+  // the sidecar publishes an artist image as a bare path, so the size can only
+  // be learned from the bytes.
   const url = 'https://img.example/artist.jpg'
   const fallback = { url, alt: '' }
   const image = { naturalWidth: 1500, naturalHeight: 1000 }
@@ -809,16 +842,16 @@ describe('coverSizeOnLoad', () => {
   })
 
   it('tags the size with the candidate it came off', () => {
-    // The index is what makes the size unusable once the chain has stepped
-    // past it — see coverWithLoadedSize.
+    // The index is what makes the size unusable once the chain has stepped past
+    // it — see coverWithLoadedSize.
     expect(
       coverSizeOnLoad({ cover: fallback, index: 3, image, loaded: null }),
     ).toMatchObject({ index: 3 })
   })
 
   it('adds nothing for a cover that already declared both dimensions', () => {
-    // It has reserved its height since the server's frame, so its natural
-    // size can only agree with the row it is already sizing.
+    // It has reserved its height since the server's frame, so its natural size
+    // can only agree with the row it is already sizing.
     expect(
       coverSizeOnLoad({
         cover: { url, alt: '', width: 1200, height: 800 },
@@ -859,9 +892,9 @@ describe('coverSizeOnLoad', () => {
   })
 
   it('adds nothing when the size it read is the one already held', () => {
-    // Two callers for one load — the element's `load` event and the mount
-    // check for a hero that loaded before hydration — and only the first of
-    // them is a change.
+    // Two callers for one load — the element's `load` event and the mount check
+    // for a hero that loaded before hydration — and only the first of them is a
+    // change.
     expect(
       coverSizeOnLoad({
         cover: fallback,
@@ -890,9 +923,8 @@ describe('coverSizeOnLoad', () => {
 })
 
 describe('coverWithLoadedSize', () => {
-  // The cover as the layout knows it: the candidate plus whatever its load
-  // measured (VEN-1065). One object for the element and for the cap, so the
-  // two cannot disagree about which image is on screen.
+  // The candidate plus whatever its load measured. One object for the element
+  // and for the cap, so the two cannot disagree about which image is on screen.
   const url = 'https://img.example/artist.jpg'
   const fallback = { url, alt: '' }
   const loaded = { index: 0, width: 1500, height: 1000 }
@@ -916,15 +948,14 @@ describe('coverWithLoadedSize', () => {
   it('refuses a size read off a candidate the chain has stepped past', () => {
     // A dead blob steps the route down to an artist image, and carrying the
     // blob's dimensions over would cap the description to a row height no
-    // element on the page has. The tag is what makes that unrepresentable
-    // rather than something every coverIndex write must remember to clear.
+    // element has. The tag makes that unrepresentable rather than something
+    // every write must clear.
     expect(coverWithLoadedSize(fallback, 1, loaded)).toEqual(fallback)
   })
 
   it("never overwrites a cover's own declared dimensions", () => {
-    // The record's aspectRatio is what the row was reserved from before the
-    // bytes arrived; a load must not move the cap out from under prose
-    // already capped to it.
+    // The record's aspectRatio is what the row was reserved from, and a load
+    // must not move the cap out from under prose already capped to it.
     const declared = { url, alt: '', width: 1200, height: 800 }
     expect(coverWithLoadedSize(declared, 0, loaded)).toEqual(declared)
   })
@@ -935,38 +966,30 @@ describe('coverWithLoadedSize', () => {
 })
 
 describe('descriptionClip', () => {
-  // Which cap holds the description back (VEN-1065). coverCanCap above
-  // decides only whether the *row-height* one is available; what this adds
-  // is that its refusal falls through to a fixed cap rather than to no cap
-  // at all.
+  // coverCanCap decides only whether the *row-height* cap is available; what
+  // this adds is that its refusal falls through to a fixed cap rather than to
+  // none.
   const url = 'https://cdn.example/cover.jpg'
   const measured = { url, alt: '', width: 1200, height: 800 }
   const base = { hasDescription: true, expanded: false, fits: false }
 
   it('caps to the cover whenever the cover can carry it', () => {
-    // The better of the two: the cut lands on the image's bottom edge,
-    // which is an edge the design already draws.
+    // The better of the two: the cut lands on the image's bottom edge, which is
+    // an edge the design already draws.
     expect(descriptionClip({ ...base, cover: measured })).toBe('cover')
   })
 
   it('caps to a fixed height when the cover declares no dimensions', () => {
-    // VEN-1065 itself: the Fylkingen festival listing carries no image on
-    // its record, so its hero is an artist-image fallback out of the extras
-    // sidecar and eventCoverCandidates attaches no dimensions to those.
-    // That used to mean no clip and no Read more over 5,000 characters of
-    // programme.
+    // The Fylkingen festival listing carries no image on its record, so its
+    // hero is an artist-image fallback with no dimensions — which used to mean
+    // no clip and no Read more over 5,000 characters of programme.
     expect(descriptionClip({ ...base, cover: { url, alt: '' } })).toBe('height')
   })
 
   it('hands the fallback back to the cover once its load has measured', () => {
-    // The fixed cap covers the load and no more. What the fallback lacked
-    // was a *declaration*, not a size, so the route passes its cover
-    // through coverWithLoadedSize and the row cap — the better cut — takes
-    // over the moment the bytes make that row height real.
-    //
-    // 2000x1334 because that is the actual hero VEN-1065 was reported
-    // against: the Paul Purgas photo out of Fylkingen's sidecar, a 3:2
-    // press shot standing in for an event that published no cover.
+    // What the fallback lacked was a *declaration*, not a size, so the route
+    // passes its cover through coverWithLoadedSize and the row cap takes over
+    // the moment the bytes make that row height real.
     const fallback = { url, alt: '' }
     const measuredOnLoad = { index: 0, width: 2000, height: 1334 }
     expect(descriptionClip({ ...base, cover: fallback })).toBe('height')
@@ -979,12 +1002,10 @@ describe('descriptionClip', () => {
   })
 
   it('keeps the fixed cap for a fallback that loads as a banner', () => {
-    // A measurement is not an argument for the row cap, only an input to
-    // one, and coverCanCap's floor reads a learned size exactly as it reads
-    // a declared one. The floor is what bounds what a promotion can cost
-    // the reader: a 3:1 publicity shot would take a nineteen-line cap down
-    // to eight at the moment it painted, where 3:2 costs about two and a
-    // half lines for a cut on the cover's own edge.
+    // A measurement is not an argument for the row cap, only an input to one,
+    // and the floor bounds what a promotion can cost the reader: a 3:1
+    // publicity shot would take a nineteen-line cap down to eight at the moment
+    // it painted.
     expect(
       descriptionClip({
         ...base,
@@ -998,17 +1019,15 @@ describe('descriptionClip', () => {
   })
 
   it('caps to a fixed height with no cover at all', () => {
-    // Nothing to measure rather than something unmeasurable, but the
-    // reader's problem is the same one — so it gets the same answer instead
-    // of a third branch.
+    // Nothing to measure rather than something unmeasurable, but the reader's
+    // problem is the same one, so it gets the same answer.
     expect(descriptionClip({ ...base, cover: undefined })).toBe('height')
   })
 
   it('caps a letterbox to a height rather than to a few-line strip', () => {
-    // coverCanCap's floor, and the reason it could be raised to 2:1: the
-    // refusal used to leave the prose uncapped, so the floor had to be as
-    // conservative as "never fewer than one line". It now buys the fixed
-    // cap, so a banner's eight-line row loses to 32rem instead.
+    // The floor could be raised to 2:1 because a refusal now buys the fixed
+    // cap: it used to leave the prose uncapped, so it had to be as conservative
+    // as "never fewer than one line".
     for (const flat of [
       { width: 2000, height: 10 },
       { width: 1200, height: 400 },
@@ -1029,9 +1048,9 @@ describe('descriptionClip', () => {
   })
 
   it('lifts every cap once a measurement says the prose fits', () => {
-    // `fits` is one-way per event, so this is final: holding the body in
-    // its split shape for a clip that hides not one word strands the lineup
-    // at the image's bottom edge under a column of nothing.
+    // `fits` is one-way per event, so this is final: holding the body in its
+    // split shape for a clip that hides not one word strands the lineup under
+    // nothing.
     expect(descriptionClip({ ...base, cover: measured, fits: true })).toBe(
       'none',
     )
@@ -1041,9 +1060,8 @@ describe('descriptionClip', () => {
   })
 
   it('caps nothing when there is no description to cap', () => {
-    // Markdown draws no container for whitespace-only prose, so splitting
-    // the body's rows for one would leave the narrow column's first row
-    // empty and start the lineup at the cover's bottom edge.
+    // Markdown draws no container for whitespace-only prose, so splitting the
+    // body's rows for one would leave the narrow column's first row empty.
     expect(
       descriptionClip({ ...base, hasDescription: false, cover: measured }),
     ).toBe('none')
@@ -1054,9 +1072,8 @@ describe('descriptionClip', () => {
 })
 
 describe('clipVerdict', () => {
-  // What the capped prose box's geometry says about its own clip
-  // (VEN-1046) — the one thing on this page still read from the DOM, and
-  // what decides whether there is a "Read more" to offer.
+  // The one thing on this page still read from the DOM, and what decides
+  // whether there is a "Read more" to offer.
   const clipping = { overflowY: 'hidden' }
 
   it('reads an overflow off the box it is given', () => {
@@ -1067,8 +1084,8 @@ describe('clipVerdict', () => {
 
   it('allows a pixel of slack before calling it an overflow', () => {
     // A fractional line height rounds the scroll height up past the client
-    // height in a box that is hiding nothing, which would put a Read more
-    // on prose with nothing more to read.
+    // height in a box that is hiding nothing, which would offer a Read more on
+    // nothing.
     expect(
       clipVerdict({ ...clipping, scrollHeight: 401, clientHeight: 400 }),
     ).toBe(false)
@@ -1078,11 +1095,9 @@ describe('clipVerdict', () => {
   })
 
   it('declines to answer where no clip is in effect', () => {
-    // Below lg the cover is above the prose and every capping class opts
-    // out, so the heights match because nothing is clipping — not because
-    // the prose fits. Answered `false` it would latch the route's one-way
-    // `fits`: load a phone-width window, widen it past lg, and the
-    // description would never be capped again.
+    // Below lg the cover is above the prose and every capping class opts out,
+    // so the heights match because nothing is clipping — not because the prose
+    // fits. Answered `false` it would latch the route's one-way `fits`.
     expect(
       clipVerdict({
         overflowY: 'visible',
@@ -1097,14 +1112,12 @@ describe('clipVerdict', () => {
 })
 
 describe('clipVerdictIsFinal', () => {
-  // Which verdicts may latch the cap off (VEN-1046). `fits` is one-way per
-  // event, so the direction that switches the cap off has to be measured
-  // against the face the reader will actually get.
+  // `fits` is one-way per event, so the direction that switches the cap off has
+  // to be measured against the face the reader will actually get.
   it('holds back a "it fits" measured against a fallback face', () => {
-    // Cold cache, a description just inside the cover's height: measured in
-    // the fallback it fits, the cap comes off, the webfont swaps in under
-    // `font-display: swap` and the prose outgrows the cover — with nothing
-    // still observing it to cap it again.
+    // Cold cache, a description just inside the cover's height: measured in the
+    // fallback it fits, the cap comes off, the webfont swaps in and the prose
+    // outgrows the cover — with nothing still observing it.
     expect(clipVerdictIsFinal(false, false)).toBe(false)
     expect(clipVerdictIsFinal(false, true)).toBe(true)
   })
@@ -1118,23 +1131,21 @@ describe('clipVerdictIsFinal', () => {
 })
 
 describe('recoverClippedScroll', () => {
-  // A clipped description is `overflow: hidden`, which takes the scrollbar
-  // away but not the scrollport (VEN-1046): tabbing to a markdown link below
-  // the cut, or find-in-page matching clipped text, scrolls the box down to
-  // it — and a reader has no way to scroll a hidden box back.
+  // `overflow: hidden` takes the scrollbar away but not the scrollport: tabbing
+  // to a markdown link below the cut, or find-in-page matching clipped text,
+  // scrolls the box down to it, and a reader has no way to scroll it back.
 
   it('pulls a scrolled-away box back to its top and says so', () => {
-    // Said so, because the caller's answer to it is to expand: the top of
-    // the prose comes back and what was scrolled to is on screen.
+    // Said so, because the caller's answer to it is to expand: the top of the
+    // prose comes back and what was scrolled to is on screen.
     const box = { scrollTop: 120 }
     expect(recoverClippedScroll(box)).toBe(true)
     expect(box.scrollTop).toBe(0)
   })
 
   it('leaves a box that never moved alone', () => {
-    // Which is also what ends the recovery: it is bound to the box's scroll
-    // event, so putting the box back fires it again — and a second pass
-    // over a box already at its top answers false and expands nothing.
+    // Also what ends the recovery: it is bound to the box's scroll event, so
+    // putting the box back fires it again, and a second pass answers false.
     const box = { scrollTop: 0 }
     expect(recoverClippedScroll(box)).toBe(false)
     expect(box.scrollTop).toBe(0)
@@ -1172,8 +1183,8 @@ describe('formatTimeAgo', () => {
   })
 
   it('never prints a count that should have rolled into the next unit', () => {
-    // 362 days at 30-day months is "12 months ago" — a label no reading of
-    // the ladder should produce. A month is a twelfth of the year instead.
+    // 362 days at 30-day months is "12 months ago" — a label no reading of the
+    // ladder should produce. A month is a twelfth of the year instead.
     expect(formatTimeAgo('en', '2025-11-11T12:00:00.000Z', now)).toBe(
       '11 months ago',
     )
@@ -1196,12 +1207,10 @@ describe('formatTimeAgo', () => {
   })
 })
 
-// VEN-1096 review follow-up: `status` is an open string in the lexicon, so the
-// token after the `#` comes off somebody else's record. Looked up in a plain
-// object it reached Object.prototype — `#toString` resolved to the function
-// and this returned a non-string, which threw "Objects are not valid as a
-// React child" on the event page and `toUpperCase is not a function` out of
-// /api/feed.xml.
+// `status` is an open string in the lexicon, so the token after the `#` comes
+// off somebody else's record. Looked up in a plain object it reached
+// Object.prototype: `#toString` resolved to the function and this returned a
+// non-string, which threw on the event page and out of /api/feed.xml.
 describe('eventStatusNote: a status token off an untrusted record', () => {
   it('returns a string for every inherited Object member name', () => {
     for (const token of [
@@ -1217,8 +1226,8 @@ describe('eventStatusNote: a status token off an untrusted record', () => {
         `community.lexicon.calendar.event#${token}`,
       )
       expect(typeof note, token).toBe('string')
-      // Printed as written, which is the documented fallback for a status
-      // this app does not know.
+      // Printed as written, which is the documented fallback for a status this
+      // app does not know.
       expect(note, token).toBe(token)
       // And the two things the callers do with it cannot throw.
       expect(() => note?.toUpperCase()).not.toThrow()

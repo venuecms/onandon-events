@@ -1,15 +1,5 @@
-// Postgres read path for the event store (VEN-972 stage 3, sole store since
-// VEN-980). Each function takes the DbConn rather than resolving it, so the
-// PGlite tests drive the identical SQL production runs, and store.ts stays the
-// one place that resolves the connection.
-//
-// What is deliberately absent is the point of the migration: no candidate
-// narrowing, no streaming windows, no widen-on-empty fallbacks, no
-// index-readiness gates. Every filter is one WHERE clause the planner answers
-// exactly, so `matchedExact` is always true and a count is a count.
-//
-// Pure module: no pg import, no env reads, no node-only APIs, so PGlite tests and
-// the server bundle share it unchanged.
+// Each function takes the DbConn rather than resolving it, so the PGlite tests
+// drive the identical SQL. Pure module: no pg import, no env reads.
 
 import {
   EARTH_RADIUS_KM,
@@ -44,37 +34,26 @@ import type {
   VenueEvent,
 } from '#/lib/events/types'
 
-// --- row hydration ---------------------------------------------------------
-
-// The sidecar columns every event-returning query overlays. One helper rather
-// than a literal, because `joined: false` readers must still select the same
-// column *names* (as nulls): a reader whose select omits one reads it as
-// undefined and silently serves events with that half of the sidecar dropped,
-// and db.query<Row> is an unchecked assertion, so nothing catches it.
+// One helper rather than a literal: a reader whose select omits a column *name*
+// reads it as undefined and silently drops that half of the sidecar.
 function extrasColumns(joined: boolean): string {
   const col = (name: string) => (joined ? `x.${name}` : 'null')
   return `${col('artists')} as extra_artists, ${col('venue_name')} as extra_venue_name`
 }
 
-// The join can never fan out: event_extras is keyed (did, rkey), so each event
-// row matches at most one.
+// The join cannot fan out: event_extras is keyed (did, rkey).
 const EVENT_SELECT = `e.payload, ${extrasColumns(true)}`
 const EXTRAS_JOIN = `left join event_extras x on x.did = e.did and x.rkey = e.rkey`
 
-// The payload minus its bulk (see LeanEvent). The column is what crosses the
-// wire, so this is the cut that saves transfer; dropping the fields in JS would
-// not.
+// The column is what crosses the wire, so this is the cut that saves transfer;
+// dropping the fields in JS would not.
 const LEAN_PAYLOAD = `(e.payload - '{${LEAN_EVENT_OMITS.join(',')}}'::text[]) as payload`
 
-// The same cut for lists of event cards (see CardEvent).
 const CARD_PAYLOAD = `(e.payload - '{${CARD_EVENT_OMITS.join(',')}}'::text[]) as payload`
 const CARD_SELECT = `${CARD_PAYLOAD}, ${extrasColumns(true)}`
 
-// Choose the window on the sort key alone, then read the payloads of just those
-// rows: selecting the payload beside the ORDER BY makes Postgres detoast it and
-// apply the `-` to every match before the sort throws most of them away (82ms
-// against 18ms on 10k seeded events). The outer ORDER BY repeats the inner one
-// because a join promises no order of its own.
+// Window on the sort key alone, then read only those payloads: selecting it
+// beside the ORDER BY detoasts every match before the sort (82ms against 18ms).
 function cardWindowSql(
   extraSelect: string,
   clauses: string[],
@@ -100,9 +79,7 @@ type EventQueryRow = {
   extra_venue_name: unknown
 }
 
-// A payload that does not look like an event is dropped rather than served.
-// Nothing writes one, so this is defence against a hand-repaired row — including
-// the array normalization (normalizeStoredEvent) the rest of the app relies on.
+// Defence against a hand-repaired row — nothing writes a payload that fails this.
 function rowEvent(row: EventQueryRow): VenueEvent | null {
   const payload = row.payload
   if (!payload || typeof payload !== 'object') return null
@@ -111,9 +88,7 @@ function rowEvent(row: EventQueryRow): VenueEvent | null {
   return mergeExtras(normalizeStoredEvent(e), rowExtras(row))
 }
 
-// The sidecar half of a row, back in the shape the ingest path wrote, so one
-// merge rule (mergeExtras) serves both legs. A row with no sidecar joins as
-// all-nulls, which reads as an absent sidecar rather than an empty one.
+// A row with no sidecar joins as all-nulls, which reads as absent, not empty.
 function rowExtras(row: EventQueryRow): EventExtras | null {
   const artists = toArtists(row.extra_artists)
   const venueName =
@@ -133,13 +108,8 @@ function rowEvents(rows: EventQueryRow[]): VenueEvent[] {
   return out
 }
 
-// --- feed order ------------------------------------------------------------
-
-// The feed's sort key, matching src/lib/events/page.ts (keyOf/compareKeys):
-// bucket 0 = upcoming or undated, bucket 1 = past relative to the pinned clock,
-// then (coalesce(starts_at, 'infinity'), uri) ascending within a bucket. The uri
-// tiebreak compares in byte order (collate "C") so it agrees with the JS
-// code-unit compare whatever collation the database was created with.
+// Feed order, matching keyOf/compareKeys in events/page.ts. The uri tiebreak
+// collates "C" so it agrees with the JS code-unit compare.
 const SORT_TS = `coalesce(e.starts_at, 'infinity'::timestamptz)`
 
 function bucketSql(now: string): string {
@@ -150,36 +120,24 @@ function feedOrderSql(now: string): string {
   return `${bucketSql(now)}, ${SORT_TS}, e.uri collate "C"`
 }
 
-// The store's by-time clock (orderTsSql — see its note in migrations.ts), NOT
-// the feed's SORT_TS: it reads an undated event by its createdAt and keeps a live
-// multi-day event current by its endsAt, where the feed coalesce would call the
-// first upcoming and the second past. This is the clock the serving horizon, the
-// facet browse slice and the trim's DELETE all share.
+// The store's by-time clock, NOT the feed's SORT_TS: it reads an undated event
+// by createdAt and keeps a live multi-day event current by endsAt.
 const ORDER_TS = orderTsSql('e')
 
-// The serving horizon (VEN-971): pgTrimEvents deletes rows whose ORDER_TS has
-// fallen behind the cutoff, but only at the sweep's cadence — so between sweeps
-// the store holds rows already past it. Every reader imposes the horizon in SQL,
-// or a stalled sweep would quietly turn the retention policy off for reads.
+// Between sweeps the store still holds rows past the cutoff, so every reader
+// imposes the horizon in SQL — a stalled sweep must not turn retention off.
 function horizonClause(sql: SqlParams, cutoffMs: number): string {
   return `${ORDER_TS} >= ${push(sql, new Date(cutoffMs).toISOString())}::timestamptz`
 }
 
-// Started-at floor on SORT_TS, for the landing feed's upcoming half (VEN-1103):
-// rows that started before the window belong to the paginated Earlier read, so
-// reading them elsewhere only ships rows the caller filters straight back out.
-// Undated events coalesce to 'infinity' and always pass. One definition, so the
-// legs that promise each other "the same floor" cannot drift. Empty when the
-// caller has no floor (the RSS feed, whose `unfinished` gate keeps ongoing
-// events a floor would drop).
+// One definition of the upcoming floor, so the legs that promise each other
+// "the same floor" cannot drift. Empty for a caller with none (the RSS feed).
 function sinceClause(sql: SqlParams, sinceMs: number | undefined): string {
   if (sinceMs === undefined) return ''
   return `and ${SORT_TS} >= ${push(sql, new Date(sinceMs).toISOString())}::timestamptz`
 }
 
-// Millisecond epoch of the sort timestamp, for building the next cursor.
-// numeric arithmetic cast to float8 only at the end: event times are
-// millisecond-precision and an integer millisecond count is exact in a float8,
+// Cast to float8 only at the end: an integer millisecond count is exact there,
 // where multiplying a float8 epoch could break the cursor's equality resume.
 const SORT_T_MS = `(extract(epoch from e.starts_at) * 1000)::float8`
 
@@ -192,10 +150,8 @@ function feedKeyOf(row: FeedRowKey): FeedKey {
   }
 }
 
-// --- filters → WHERE -------------------------------------------------------
-
 // push() appends a parameter and returns its placeholder, so clause text and
-// parameter positions can never drift apart.
+// parameter positions cannot drift apart.
 type SqlParams = { params: unknown[] }
 
 function push(sql: SqlParams, value: unknown): string {
@@ -203,21 +159,18 @@ function push(sql: SqlParams, value: unknown): string {
   return `$${sql.params.length}`
 }
 
-// JS String.prototype.includes has no wildcards, so the LIKE pattern must
-// escape the characters LIKE would otherwise interpret.
+// JS `includes` has no wildcards, so the LIKE pattern escapes what LIKE would
+// otherwise interpret.
 function likeContains(value: string): string {
   return `%${value.replaceAll(/[\\%_]/g, '\\$&')}%`
 }
 
-// Postgres rejects a parameter carrying U+0000, and the write path strips NULs
-// before storing — so a filter value with one can never match stored data.
-// Answered as no-match rather than letting the parameter abort the statement.
+// Postgres rejects a parameter carrying U+0000 and the write path strips NULs,
+// so such a filter can never match. Answered as no-match rather than aborting.
 function hasNul(value: string): boolean {
   return value.includes('\u0000')
 }
 
-// For identifier-ish params (cursor uris), where the intent is a plain string
-// compare; stored values never carry a NUL to be matched anyway.
 function stripNulParam(value: string): string {
   return value.replaceAll('\u0000', '')
 }
@@ -225,18 +178,14 @@ function stripNulParam(value: string): string {
 // A WHERE arm that matches nothing — the no-match verdict above.
 const NEVER = 'false'
 
-// tsquery lexemes cap at 2046 bytes, and to_tsquery *errors* past it rather than
-// ignoring the word (to_tsvector silently drops over-long words on the write
-// side, so such a token can match nothing anyway). Tokens are [a-z0-9]+ by
-// construction, so bytes = chars.
+// tsquery lexemes cap at 2046 bytes and to_tsquery *errors* past it; a token
+// that long can match nothing anyway. Tokens are [a-z0-9]+, so bytes = chars.
 const MAX_TSQUERY_TOKEN = 2046
 
 function unanswerableQuery(q: string): boolean {
   return queryTokens(q).some((t) => t.length > MAX_TSQUERY_TOKEN)
 }
 
-// Every token, prefix-matched, ANDed — tokensMatchPrefixes as Postgres evaluates
-// it. Tokens are [a-z0-9]+ by construction, so they need no tsquery quoting.
 // Null for a query with no usable tokens, which matches everything.
 function prefixTsquery(q: string): string | null {
   const tokens = queryTokens(q)
@@ -244,8 +193,6 @@ function prefixTsquery(q: string): string | null {
   return tokens.map((t) => `${t}:*`).join(' & ')
 }
 
-// WHERE clauses for one EventFilters, over the aliases `e` (events) and `x` (the
-// extras join). `q` reads the eventTokens haystack.
 function filterClauses(f: EventFilters, sql: SqlParams): string[] {
   const clauses: string[] = []
   const q = f.q?.trim()
@@ -264,8 +211,7 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
     .filter((tag) => tag && tag !== 'all')
   if (tags.length > 0) {
     // tags are stored lowercased (facet identity) and the filter compares the
-    // same way. A value with a NUL can match nothing and can't be sent, so it
-    // drops out, and a list of only those matches nothing.
+    // same way.
     const usable = tags.filter((tag) => !hasNul(tag))
     clauses.push(
       usable.length > 0
@@ -284,9 +230,9 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
   }
   const artist = f.artist?.trim()
   if (artist && artist !== 'all') {
-    // The merged-artists rule, not the union: the sidecar *replaces* the record's
-    // artists when it carries any (mergeArtists), so an artist only on the record
-    // must stop matching once a sidecar exists. Both tables store them lowercased.
+    // The merged-artists rule, not the union: the sidecar *replaces* the
+    // record's artists when it carries any, so an artist only on the record
+    // stops matching.
     clauses.push(
       hasNul(artist)
         ? NEVER
@@ -297,10 +243,9 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
   }
   const location = f.location?.trim()
   if (location && location !== 'all') {
-    // Substring over locations_text — one array entry per field, so a match
-    // cannot straddle a field boundary. Folded in JS on BOTH sides (the pattern
-    // here, the column at write) because SQL lower() folds only what the database
-    // locale folds — ASCII under Neon's default — and 'malmö' must match 'Malmö'.
+    // One array entry per field, so a match cannot straddle a field boundary.
+    // Folded in JS on both sides: SQL lower() folds only ASCII under Neon's
+    // locale.
     clauses.push(
       hasNul(location)
         ? NEVER
@@ -312,15 +257,10 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
   }
   if (hasGeoCoords(f)) {
     const radiusKm = effectiveRadiusKm(f)
-    // Candidate narrowing through the GIN'd grid cells when the radius is narrow
-    // enough for the grid to help (the cells cover a superset of the circle, see
-    // geo.ts), then the exact haversine in SQL. least(1, …) clamps the float noise
-    // that can push the half-chord a hair past 1 at antipodal points, where pg's
-    // asin errors and JS's returns NaN.
-    //
-    // The CASE forces the evaluation order a WHERE's AND chain does not promise:
-    // the grammar check runs before the casts, and its bounded digit counts (see
-    // FINITE_NUMBER_RE) mean passing the WHEN is passing the cast.
+    // least(1, …) clamps the float noise that can push the half-chord past 1 at
+    // antipodal points, where pg's asin errors and JS's returns NaN. The CASE
+    // forces an evaluation order a WHERE's AND chain does not promise: the
+    // grammar check runs before the casts.
     const lat = push(sql, f.lat)
     const lng = push(sql, f.lng)
     const radius = push(sql, radiusKm)
@@ -333,10 +273,9 @@ function filterClauses(f: EventFilters, sql: SqlParams): string[] {
         else false end
     )`
     const cells = geoCoveringCells(f.lat, f.lng, radiusKm)
-    // geo_cells is derived from the same locationCoords gate the haversine
-    // applies, so a row with no cells can never satisfy it — the <> '{}'
-    // narrowing lets the wide-radius path skip the jsonb expansion for the
-    // coordinate-less majority of rows.
+    // geo_cells is derived from the same coordinate gate the haversine applies,
+    // so the <> '{}' narrowing skips the jsonb expansion for coordinate-less
+    // rows.
     clauses.push(
       cells
         ? `(e.geo_cells && ${push(sql, cells)}::text[] and ${exact})`
@@ -351,10 +290,7 @@ function whereSql(clauses: string[]): string {
 }
 
 // Tighter than Date's ±8.64e15: toISOString renders years outside 0001–9999 in
-// the expanded '+011476-…' form, which Postgres rejects, so a hand-crafted cursor
-// past the 4-digit-year range must clamp to the matching sentinel instead of
-// aborting the statement. Stored rows can't be past these bounds either
-// (tsOrNull nulls expanded-year timestamps at write), so the clamp loses no row.
+// an expanded form Postgres rejects, so a hand-crafted cursor clamps instead.
 const MAX_PG_ISO_MS = Date.parse('9999-12-31T23:59:59.999Z')
 const MIN_PG_ISO_MS = Date.parse('0001-01-01T00:00:00.000Z')
 
@@ -364,9 +300,8 @@ function cursorTs(t: number): string {
   return new Date(t).toISOString()
 }
 
-// Keyset resume: strictly after the cursor's (bucket, t, uri) in feed order. The
-// bucket is recomputed from the cursor's own pinned clock, the same derivation
-// decodeCursor applies.
+// Keyset resume: strictly after the cursor's (bucket, t, uri), with the bucket
+// recomputed from the cursor's own pinned clock.
 function cursorClause(after: FeedCursor, now: string, sql: SqlParams): string {
   const bucket = push(sql, after.bucket)
   const b = bucketSql(now)
@@ -375,10 +310,9 @@ function cursorClause(after: FeedCursor, now: string, sql: SqlParams): string {
         and ${resumeArm(after, '>', sql)}))`
 }
 
-// Strictly past the cursor's (t, uri) in the walk's direction — the inner arm
-// every keyset resume shares, so the sort key is written once: cursorTs's ISO
-// clamp, the NUL strip, and the byte-order uri tiebreak the resume compares
-// with (which migration 7's index collation must match).
+// The inner arm every keyset resume shares, so the sort key is written once —
+// including the byte-order uri tiebreak migration 7's index collation must
+// match.
 function resumeArm(after: FeedCursor, dir: '>' | '<', sql: SqlParams): string {
   const ts = push(sql, cursorTs(after.t))
   const uri = push(sql, stripNulParam(after.uri))
@@ -386,8 +320,6 @@ function resumeArm(after: FeedCursor, dir: '>' | '<', sql: SqlParams): string {
     or (${SORT_TS} = ${ts}::timestamptz and e.uri collate "C" ${dir} ${uri}))`
 }
 
-// One keyset page in feed order: the given clauses plus the cursor resume, over
-// the shared page mechanics in keysetWindow.
 async function keysetEventsPage(
   db: DbConn,
   sql: SqlParams,
@@ -404,11 +336,8 @@ async function keysetEventsPage(
   return keysetWindow(db, sql, pageClauses, feedOrderSql(now), limit, nowMs)
 }
 
-// The page mechanics both keyset reads share, whatever their order and resume
-// arm: one row past `limit` to prove (or disprove) a next page without a second
-// query, and the next cursor minted from the window's last *sort key*, not the
-// last hydrated event — a row whose payload failed hydration still consumes its
-// slot.
+// One row past `limit` proves a next page without a second query. The cursor is
+// minted from the last sort key, so a failed hydration still consumes its slot.
 async function keysetWindow(
   db: DbConn,
   sql: SqlParams,
@@ -435,8 +364,6 @@ async function keysetWindow(
       hasMore && last ? cursorOfFeedKey(feedKeyOf(last), nowMs) : null,
   }
 }
-
-// --- feed ------------------------------------------------------------------
 
 export async function pgCountEvents(
   db: DbConn,
@@ -465,9 +392,8 @@ export async function pgLoadModes(
   return rows.map((r) => r.mode)
 }
 
-// One page of the feed, every filter answered by the one WHERE clause the count
-// below shares — so `matched` is the match count, never a floor, and there is no
-// "not servable" null.
+// One WHERE clause, shared with the count below, so `matched` is the match
+// count and never a floor.
 export async function pgLoadFeedPage(
   db: DbConn,
   filters: EventFilters,
@@ -479,11 +405,9 @@ export async function pgLoadFeedPage(
 
   const sql: SqlParams = { params: [] }
   const clauses = [...filterClauses(filters, sql), horizonClause(sql, cutoffMs)]
-  // Snapshot for the count before the page-only params (pinned clock, cursor)
-  // join the builder: the count re-runs the IDENTICAL clause text without the
-  // cursor, so every page of a scroll session reports the same count. The extras
-  // join can never change a count, so it is paid only when a clause references
-  // the sidecar alias.
+  // Snapshotted before the page-only params join the builder: the count re-runs
+  // the identical clause text without the cursor, so every page reports the
+  // same one.
   const countParams = [...sql.params]
   const countJoin = clauses.some((c) => c.includes('x.')) ? EXTRAS_JOIN : ''
   const countQuery = db.query<{ count: number }>(
@@ -514,7 +438,6 @@ export async function pgLoadFeedPage(
   }
 }
 
-// One page of a single repo's events, same order and cursor as the feed.
 export async function pgLoadVenueEventsPage(
   db: DbConn,
   did: string,
@@ -540,12 +463,8 @@ export async function pgLoadVenueEventsPage(
   return { ...page, matched: count.rows[0]?.count ?? 0 }
 }
 
-// --- map -------------------------------------------------------------------
-
-// Whether an event has a coordinate the map can render: isPlottable's rule
-// (lib/map/points.ts) in SQL, so the plottable count needs no payloads. The
-// geo_cells check spares the jsonb expansion on the coordinate-less majority, and
-// the CASE runs the grammar check before the casts.
+// isPlottable's rule in SQL, so the plottable count needs no payloads. The CASE
+// runs the grammar check before the casts.
 function plottableSql(sql: SqlParams): string {
   return `(e.geo_cells <> '{}' and exists (
     select 1 from jsonb_array_elements(e.locations) as loc
@@ -553,9 +472,8 @@ function plottableSql(sql: SqlParams): string {
   ))`
 }
 
-// Distance in km from a point to the jsonb location `loc`, whose coordinates the
-// caller has already checked. least(1, …) clamps the float noise that can push
-// the half-chord past 1 at antipodal points, where pg's asin errors.
+// least(1, …) clamps the float noise that can push the half-chord past 1, where
+// pg's asin errors.
 function locDistanceKmSql(lat: string, lng: string): string {
   return `2 * ${EARTH_RADIUS_KM} * asin(least(1::float8, sqrt(
       power(sin(radians((loc->>'latitude')::float8 - ${lat}::float8) / 2), 2)
@@ -565,7 +483,6 @@ function locDistanceKmSql(lat: string, lng: string): string {
   )))`
 }
 
-// Whether the jsonb location `loc` holds coordinates a map could plot.
 function locUsableSql(sql: SqlParams): string {
   const numeric = push(sql, FINITE_NUMBER_RE)
   const lat = `(loc->>'latitude')::float8`
@@ -578,16 +495,14 @@ function locUsableSql(sql: SqlParams): string {
 }
 
 export type MapEventsRead = {
-  // Every plottable match in feed order, without their bulk.
   events: LeanEvent[]
   // Over the whole match set, not just `events`.
   matched: number
   plottable: number
 }
 
-// The map's read. Only the rows it can plot leave the database, and the extras
-// join is paid only when the artist filter needs it. `dids`, when given, limits
-// every count and row to those repos.
+// Only the rows it can plot leave the database, and the extras join is paid
+// only when the artist filter needs it.
 export async function pgLoadMapEvents(
   db: DbConn,
   filters: EventFilters,
@@ -624,8 +539,6 @@ export async function pgLoadMapEvents(
   }
 }
 
-// Whether any of these repos has an event the map could plot, with no filter
-// applied.
 export async function pgHasPlottableEvents(
   db: DbConn,
   dids: string[],
@@ -648,10 +561,7 @@ export async function pgHasPlottableEvents(
   return rows[0]?.found ?? false
 }
 
-// --- search and facet candidates -------------------------------------------
-
-// Latest-first, with undated events sorting as later than any date. This is not
-// feed order: it only decides which rows a capped scan keeps.
+// Not feed order: it only decides which rows a capped scan keeps.
 const LATEST_FIRST = `order by ${SORT_TS} desc, e.uri collate "C" desc`
 
 export async function pgLoadAllEvents(
@@ -670,11 +580,8 @@ export async function pgLoadAllEvents(
 
 const LEAN_SELECT = `${LEAN_PAYLOAD}, ${extrasColumns(true)}`
 
-// Bounded candidate set for facet type-ahead. With a query the tsvector narrows
-// (full tokens — no prefix-length truncation to re-verify); without one, the
-// browse slice: upcoming events soonest first by the orderScore clock, topped up
-// with the most recent past. Both cap the haul before hydrating, so one keystroke
-// never pulls more than `cap` events.
+// Both halves cap the haul before hydrating, so one keystroke never pulls more
+// than `cap` events.
 export async function pgFacetCandidateEvents(
   db: DbConn,
   q: string,
@@ -701,8 +608,7 @@ export async function pgFacetCandidateEvents(
     return rowEvents(rows)
   }
   const now = new Date(nowMs).toISOString()
-  // The upcoming slice needs no horizon clause: cutoff <= now always, so
-  // ORDER_TS >= now implies it.
+  // The upcoming slice needs no horizon clause: cutoff <= now always.
   const upcoming = await db.query<EventQueryRow>(
     `select ${LEAN_SELECT}
      from events e ${EXTRAS_JOIN}
@@ -713,8 +619,8 @@ export async function pgFacetCandidateEvents(
   )
   const need = cap - upcoming.rows.length
   if (need <= 0) return rowEvents(upcoming.rows)
-  // DESC + LIMIT selects the most recent past events; the reverse restores
-  // ascending order, so the slice reads oldest-first like the upcoming half.
+  // DESC + LIMIT selects the most recent past; the reverse restores ascending
+  // order.
   const pastSql: SqlParams = { params: [] }
   const nowParam = push(pastSql, now)
   const needParam = push(pastSql, need)
@@ -727,8 +633,8 @@ export async function pgFacetCandidateEvents(
      limit ${needParam}`,
     pastSql.params,
   )
-  // Two statements, two snapshots: an event whose ORDER_TS crosses `now` between
-  // them can appear in both slices. First appearance wins.
+  // Two statements, two snapshots: an event whose ORDER_TS crosses `now`
+  // between them can appear in both slices. First appearance wins.
   const seen = new Set<string>()
   return rowEvents([...upcoming.rows, ...past.rows.reverse()]).filter((e) => {
     if (seen.has(e.uri)) return false
@@ -737,15 +643,10 @@ export async function pgFacetCandidateEvents(
   })
 }
 
-// --- point lookups ---------------------------------------------------------
-
 type UriRow = EventQueryRow & { uri: string; recovered_cid: string | null }
 
-// Rows for a uri set, returned in the *input* order (SQL's any() has none),
-// deduped, misses dropped — the mGet contract. `extras: false` skips the extras
-// join for readers that only touch fields the stored record already carries. A
-// uri carrying a NUL can never be stored, so it is dropped like any other miss
-// instead of aborting the array parameter.
+// Input order (SQL's any() has none), deduped, misses dropped — the mGet
+// contract. A uri carrying a NUL is dropped like any other miss.
 async function eventRowsByUris(
   db: DbConn,
   uris: string[],
@@ -773,9 +674,8 @@ async function eventRowsByUris(
   return out
 }
 
-// First hit across the candidate uris, with the recovered-cid fill the RSVP path
-// needs: the record's own inline cid travels in the payload and wins; the cid
-// column (written only by pgSetEventCid) fills a backfill gap.
+// The record's own inline cid travels in the payload and wins; the cid column
+// fills a backfill gap.
 export async function pgLoadEventByUris(
   db: DbConn,
   uris: string[],
@@ -810,11 +710,8 @@ export async function pgLoadCardEventsByUris(
   )
 }
 
-// Which of these URIs the store actually holds, within the serving horizon: the
-// social activity log's admission gate, and the trim's test for members whose
-// event has since left. Both are existence over a uri set, so neither reads a
-// payload — where pgLoadEventsByUris would haul and parse every one of them to
-// decide a boolean.
+// Existence over a uri set, so neither caller reads a payload —
+// pgLoadEventsByUris would parse every one of them to decide a boolean.
 export async function pgExistingEventUris(
   db: DbConn,
   uris: string[],
@@ -837,9 +734,8 @@ export type EventLocations = Pick<VenueEvent, 'did' | 'locations'>
 
 export type EventIdentityFields = Pick<VenueEvent, 'did' | 'locations' | 'uris'>
 
-// Just the locations, from the real columns, for the name-only label batches
-// (venueEventNames): they resolve up to VENUE_NAME_SCAN_CAP events per DID for a
-// whole packs screen and must not detoast a payload per row to do it.
+// Locations from the real columns: the label batches resolve up to
+// VENUE_NAME_SCAN_CAP events per DID and must not detoast a payload per row.
 export async function pgLoadEventLocationsByUris(
   db: DbConn,
   uris: string[],
@@ -858,14 +754,10 @@ export async function pgLoadEventLocationsByUris(
   return rows
 }
 
-// The venue page's identity read (see venueEventIdentities): the locations column
-// plus the record's outbound links, which live only in the payload jsonb. A
-// single-DID read, so the per-row payload detoast the pluck costs is bounded by
-// one repo's cap — the label batches above stay on the slim locations read.
-//
-// Guarded rather than merely coalesced: coalesce covers a missing key, while a
-// stored `"uris": null` or non-array — the case normalizeStoredEvent exists for —
-// is a jsonb value it passes through, and downstream iterates this field.
+// A single-DID read, so the per-row payload detoast the pluck costs is bounded
+// by one repo's cap. Guarded rather than merely coalesced: a stored `"uris":
+// null` is a jsonb value coalesce passes through, and downstream iterates this
+// field.
 export async function pgLoadEventIdentityByUris(
   db: DbConn,
   uris: string[],
@@ -888,22 +780,15 @@ export async function pgLoadEventIdentityByUris(
   return rows
 }
 
-// --- per-repo reads --------------------------------------------------------
-
 function cleanDids(dids: string[]): string[] {
   return [...new Set(dids.map((d) => d.trim()).filter((d) => d && !hasNul(d)))]
 }
 
-// Which URIs each of these repos published — did is a real column, so the answer
-// is a WHERE rather than the whole-index prefix scan the redis path needed. Every
-// requested DID gets an entry, empty when it published nothing, and `perDidLimit`
-// keeps one URI past the cap so "at the limit" stays distinguishable from "over
-// it" (the loadEventUrisByDids contract).
-//
-// The LIMIT lives inside a LATERAL subquery, applied per did, so an aggregator
-// repo's thousands of URIs are bounded in the database instead of being
-// materialized, sorted and shipped just to be truncated here — the promise the
-// venue-label batch (VENUE_NAME_SCAN_CAP) is written against.
+// Every requested DID gets an entry, empty when it published nothing, and
+// `perDidLimit` keeps one URI past the cap so "at" stays distinct from "over".
+// The LIMIT lives inside a LATERAL subquery, applied per did, so an
+// aggregator's thousands of URIs are bounded in the database rather than
+// shipped and truncated.
 export async function pgLoadEventUrisByDids(
   db: DbConn,
   dids: string[],
@@ -940,9 +825,8 @@ export async function pgLoadEventUrisByDids(
   return out
 }
 
-// Each repo's first events in feed order, so a cap drops a repo's furthest-out
-// events rather than its upcoming ones. The LIMIT sits inside the LATERAL, so an
-// aggregator's history stays in the database.
+// Each repo's first events in feed order, so a cap drops its furthest-out
+// events rather than its upcoming ones. The LIMIT sits inside the LATERAL.
 export async function pgLoadCardEventsByDids(
   db: DbConn,
   dids: string[],
@@ -974,10 +858,8 @@ export async function pgLoadCardEventsByDids(
   return rowEvents(rows)
 }
 
-// The For You feed under a filter: the public feed's filter clauses, narrowed to
-// what the viewer's feed can hold. Not pgLoadCardEventsByDids with the filter
-// added, whose per-repo cap would leave a search unable to find anything past a
-// venue's soonest few; this caps the matches as a whole instead.
+// Not pgLoadCardEventsByDids with the filter added, whose per-repo cap would
+// hide matches past a venue's soonest few; this caps the matches as a whole.
 export async function pgLoadCardEventsInScope(
   db: DbConn,
   filters: EventFilters,
@@ -1005,17 +887,10 @@ export async function pgLoadCardEventsInScope(
   return rowEvents(rows)
 }
 
-// The For You feed's past half, one keyset page at a time (VEN-1103): events the
-// viewer's scope points at whose start sits before the pinned clock, most recent
-// first — the reverse of feed order, because paging "earlier" walks backwards in
-// time from now. Undated events never qualify (SORT_TS coalesces them to
-// 'infinity'), exactly as groupByWhen never files them under a past day.
-//
-// The cursor is the shared FeedCursor: its pinned clock keeps every page of a
-// scroll session comparing against the same `now`, so an event whose start
-// passes mid-session cannot appear twice or vanish between pages. Its bucket is
-// derived from (t, nowMs) on decode and is always 1 here — every row this read
-// returns started before the clock the cursor carries.
+// The reverse of feed order, because paging "earlier" walks backwards from now.
+// Undated events never qualify (SORT_TS coalesces them to 'infinity'). The
+// cursor's pinned clock keeps every page comparing against the same `now`, so
+// an event whose start passes mid-session cannot appear twice or vanish.
 export async function pgLoadEarlierCardEventsInScope(
   db: DbConn,
   scope: { dids: string[]; uris: string[] },
@@ -1037,9 +912,8 @@ export async function pgLoadEarlierCardEventsInScope(
   clauses.push(`${SORT_TS} < ${now}::timestamptz`)
   const after = decodeCursor(opts.cursor)
   if (after) {
-    // Keyset resume, descending — cursorClause's mirror. No bucket arm: the
-    // `< now` clause above already confines the walk to the past bucket the
-    // cursor's own derivation lands in.
+    // No bucket arm: the `< now` clause above already confines the walk to the
+    // past bucket the cursor's own derivation lands in.
     clauses.push(resumeArm(after, '<', sql))
   }
   const limit = clampLimit(opts.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
@@ -1053,10 +927,8 @@ export async function pgLoadEarlierCardEventsInScope(
   )
 }
 
-// The tags across everything the For You feed can hold, most common first: the
-// same scope as above, uncapped by repo or by page, where the feed's own payload
-// is only each venue's soonest events. Ties break by name so the rail doesn't
-// reshuffle between reads.
+// The same scope as above, uncapped by repo or by page. Ties break by name so
+// the rail doesn't reshuffle between reads.
 export async function pgLoadTagsInScope(
   db: DbConn,
   scope: { dids: string[]; uris: string[] },
@@ -1086,15 +958,10 @@ export async function pgLoadTagsInScope(
 }
 
 /**
- * Which of these repos hold a venue sidecar (com.venuecms.event.extras) — the
- * gate the signed-in Follow Suggestions apply, asked about a set rather than over
- * the whole table (VEN-1046).
- *
- * Narrowed to the asked DIDs instead of reusing pgLoadFollowCandidates, which is
- * capped (FOLLOW_CANDIDATE_CAP) and ordered by DID: over a growing sidecar
- * population that would silently answer "no sidecar" for every account past the
- * cap. No serving horizon, matching that read — the question is whether the
- * account wrote a sidecar at all, not when its events start.
+ * Narrowed to the asked DIDs instead of reusing the capped
+ * pgLoadFollowCandidates, which over a growing sidecar population would answer
+ * "no sidecar" for every account past the cap. No serving horizon: the question
+ * is whether the account wrote a sidecar at all.
  */
 export async function pgDidsWithExtras(
   db: DbConn,
@@ -1112,17 +979,10 @@ export async function pgDidsWithExtras(
   return new Set(rows.map((r) => r.did))
 }
 
-// Every repo with an event inside the serving horizon, busiest first
-// (VEN-1086). The inverse of pgDidsWithEvents: the feed's friend leg asks
-// getRelationships "of the accounts that put on events, which does the viewer
-// follow", so the batch is this list — the same for every viewer and cacheable
-// as such, where enumerating the follows was per-viewer and unbounded.
-//
-// `limit` ranks by the events that can still become a card rather than by the
-// whole horizon, so the cut drops dormant repos before active ones — a count
-// over the horizon would rank a month of finished events above a repo with
-// shows coming up, and plain did order would withhold friend events from
-// whoever sorts last.
+// The inverse of pgDidsWithEvents: the friend leg asks "of the accounts that
+// put on events, which does the viewer follow", so this batch is the same for
+// every viewer and cacheable as such. `limit` ranks by the events that can
+// still become a card, so the cut drops dormant repos before active ones.
 export async function pgEventPublisherDids(
   db: DbConn,
   cutoffMs: number,
@@ -1163,8 +1023,6 @@ export async function pgDidsWithEvents(
   return new Set(rows.map((r) => r.did))
 }
 
-// --- venue presence --------------------------------------------------------
-
 export async function pgGetVenuePresence(
   db: DbConn,
   did: string,
@@ -1181,14 +1039,8 @@ export async function pgGetVenuePresence(
 }
 
 /**
- * Several repos' presence records at once (VEN-1032).
- *
- * The same read with `= any($1)` instead of `= $1`, for the reason pgDidsWithEvents
- * exists beside the single-DID follow gate: the verified tick is asked about every
- * distinct publisher on a page of the feed, and a point read each is one round
- * trip per publisher queued behind the connection gate.
- *
- * Only repos that have a record appear in the map, so "claimed" is `map.has(did)`.
+ * Only repos that have a record appear in the map, so "claimed" is
+ * `map.has(did)`.
  */
 export async function pgGetVenuePresences(
   db: DbConn,
@@ -1211,12 +1063,9 @@ export type FollowCandidateRow = {
   city: string | null
 }
 
-// Every account holding a venue sidecar, nearest first when there is a point to
-// measure from, one row per account. A venue's distance is its closest usable
-// coordinate across its events, because a venue's own record has no coordinates;
-// its city comes from that same location, or a sibling entry on the event, since
-// locality and coordinates often live in separate entries. A venue with no
-// located event comes last.
+// A venue's distance is its closest usable coordinate across its events, since
+// its own record has none; the city comes from that location or a sibling
+// entry.
 export async function pgLoadFollowCandidates(
   db: DbConn,
   near: { lat: number; lng: number } | null,
@@ -1275,12 +1124,8 @@ export async function pgLoadFollowCandidates(
   }))
 }
 
-// --- pipeline state ---------------------------------------------------------
-// The scheduling state the ingest pipeline runs on — the replay cursor, repo
-// resolution/rev stamps, sync times, and the known-repo set — all read from
-// Postgres, where the writes land. The row mapping narrows field-by-field (the
-// parseRepoState rule), so a null column can never leak into the optional-field
-// contract, and an absent row answers as the empty state rather than as an error.
+// The row mapping narrows field-by-field, so a null column cannot leak into the
+// optional-field contract, and an absent row answers as the empty state.
 
 export async function pgGetMeta(
   db: DbConn,
@@ -1351,11 +1196,9 @@ export async function pgKnownRepos(db: DbConn): Promise<string[]> {
   return rows.map((r) => r.did)
 }
 
-// The repos one sweep could pick: the stalest `limit` due ones plus the seeds,
-// which win batch slots whatever their age. selectReposToSync then decides, so
-// this only has to guarantee its answer is in here. repo_state grows with
-// network-wide discovery and the sweep runs every few minutes, so reading all of
-// it per sweep would scale transfer with the whole network.
+// The stalest `limit` due repos plus the seeds; selectReposToSync decides from
+// there. repo_state grows with network-wide discovery, so reading all of it per
+// sweep would scale transfer with the whole network.
 export async function pgRepoSweepCandidates(
   db: DbConn,
   seeds: string[],

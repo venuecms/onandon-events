@@ -39,50 +39,20 @@ interface MyRouterContext {
 }
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
-  // The session read, started into context so every child can reach the
-  // viewer (VEN-1047 follow-up) — `/` restores the persisted location before
-  // its loader runs, and the viewer-scoped loaders stopped chaining on the
-  // parent match promise. Started and *not awaited*: a parent beforeLoad
-  // completes before any child beforeLoad or loader runs, so awaiting here
-  // would serialize this read in front of work that has no need of it —
-  // /events' feed kickoff, and the restore redirects, which would pay for an
-  // answer the 307 throws away. The routes that do need the viewer await the
-  // promise in their own beforeLoads, which cost the same wait under the old
-  // parent-match chaining anyway. Through the query cache (sessionQuery,
-  // staleTime Infinity): beforeLoad re-runs per navigation but the read
-  // happens once per document, and logout resets the entry by hand.
+  // The session read, started into context so every child can reach the viewer.
+  // Started and *not awaited*: a parent beforeLoad completes before any
+  // child's, so awaiting here would serialize it in front of work with no need
+  // of it. The routes that need the viewer await the promise in their own
+  // beforeLoads. Through the query cache (staleTime Infinity): beforeLoad
+  // re-runs per navigation but the read happens once per document, and logout
+  // resets the entry by hand.
   beforeLoad: ({ context }) => ({
     userPromise: context.queryClient.ensureQueryData(sessionQuery()),
   }),
-  // The header's copy, off the same read. The router awaits a returned
-  // promise, and loaders run in parallel across matches — so the shell still
-  // waits for the session it renders, without holding any other route's
-  // loader.
-  //
-  // On the client this loader re-runs only on router.invalidate():
-  // staleTime/shouldReload pin it past navigations and preloads, and
-  // hydration reuses the dehydrated result. An invalidate is the app's one
-  // recovery path for a session that died out-of-band (the KV entry's TTL,
-  // a sign-out in another tab) — the error boundaries' "Try again" buttons
-  // all go through it, and the old loader re-read the session on every one —
-  // so a client re-run reads past sessionQuery's never-stale window instead
-  // of serving a dead session frozen forever. After logout's reset the entry
-  // is empty and this is simply the re-read that answers signed-out.
-  //
-  // The children's beforeLoads consumed the cached promise before this read
-  // lands, so the pass that discovers a dead session still ran its loaders
-  // against the old viewer — the next invalidate (or navigation off the
-  // repaired entry) renders consistently. Converging over two passes is the
-  // accepted cost of never blocking child loaders on a session re-read.
-  //
-  // The viewer's language is primed here too, and *not returned*:
-  // router-ssr-query dehydrates it into the streamed document, so the server's
-  // one header read is all anybody pays for. The shell reads it off that entry
-  // onto the context, which is also how `<html lang>` gets it — somewhere no
-  // loader data goes.
-  //
-  // Started before the session read and awaited after, so a header parse with
-  // no I/O behind it cannot add latency to a document already waiting.
+  // The header's copy and the viewer's language, off the same reads. The
+  // language is primed and *not returned*: router-ssr-query dehydrates it into
+  // the streamed document, and the shell reads it onto the context — how `<html
+  // lang>` gets it.
   loader: async ({ context }) => {
     const locale = context.queryClient.ensureQueryData(localeQuery())
     const user =
@@ -101,22 +71,18 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         charSet: 'utf-8',
       },
       // `viewport-fit=cover` lives in the constant with the paddings it
-      // obliges (VEN-1079): without it Safari ends the viewport above the
-      // home-indicator strip, so the bottom tab bar came to rest on a band
-      // of paper instead of on the bottom of the phone.
+      // obliges: without it Safari ends the viewport above the home-indicator
+      // strip, so the bottom tab bar came to rest on a band of paper.
       {
         name: 'viewport',
         content: VIEWPORT_CONTENT,
       },
       // The title and description are NOT here: `head` is a route option with
       // no access to the query cache, so it cannot see the locale the loader
-      // primed. The shell renders both, where `locale` is in hand, and React
-      // hoists them into <head>. The PWA manifest keeps the English constants
-      // — it is a static artifact at a URL with no locale in it.
-      //
-      // Everything a home screen reads: the standalone hints, the label
-      // under the icon, the status bar, the chrome tint (VEN-1016). iOS
-      // reads no manifest for any of it.
+      // primed. The shell renders both and React hoists them into <head>.
+      // Everything a home screen reads: the standalone hints, the label under
+      // the icon, the status bar, the chrome tint. iOS reads no manifest for
+      // any of it.
       ...PWA_META,
     ],
     links: [
@@ -124,9 +90,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         rel: 'stylesheet',
         href: appCss,
       },
-      // The same Venue mark the header draws, served from public/ (VEN-1015).
-      // The app had no icon at all before this, so a tab showed the browser's
-      // default glyph under a title that now names a product.
+      // The same Venue mark the header draws, served from public/.
       {
         rel: 'icon',
         type: 'image/svg+xml',
@@ -146,7 +110,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
   const t = useTranslate()
   useEffect(() => {
     // TanStack owns route/render errors before the browser's global handlers
-    // can see them, so report them once from the framework boundary.
+    // see them, so report them once from the framework boundary.
     captureException(error)
   }, [error])
 
@@ -171,26 +135,19 @@ function RootLayout() {
   return (
     <>
       <SiteHeader user={user} />
-      {/* `overflow-x-clip` is the backstop for the bottom tab bar (VEN-990).
-          The bar is `fixed inset-x-0`, which resolves against the initial
-          containing block — and a mobile engine grows that block to cover
-          however wide the document can scroll, so one unbreakable string
-          anywhere in here used to drag the bar past the screen edge and leave
-          the page scrolling sideways. Text that can wrap is the real fix (see
-          layout-overflow.test.ts); this keeps the next one that cannot from
-          reaching the nav.
-
-          On <main>, not on html/body: measured on a 390px viewport, an
-          `overflow-x` on the root element does stop the sideways scroll but
-          also kills the sticky header — it scrolled away to -600px instead of
-          holding at 0. `clip` rather than `hidden` so this never becomes a
-          scroll container of its own. */}
+      {/* `overflow-x-clip` is the backstop for the bottom tab bar, which is
+          `fixed inset-x-0` and so resolves against an initial containing block
+          a mobile engine grows to cover the whole scrollable document. Text
+          that can wrap is the real fix (layout-overflow.test.ts). On <main>,
+          not html/body: measured at 390px, an `overflow-x` on the root element
+          stops the sideways scroll but kills the sticky header. `clip` rather
+          than `hidden`, so this never becomes a scroll container of its own. */}
       <main className="mx-auto w-full max-w-[1400px] overflow-x-clip px-4 py-8 sm:px-6">
         <Outlet />
       </main>
       {/* The last block on the page, so it is what the fixed tab bar would
           otherwise cover: BOTTOM_NAV_CLEARANCE is the bar's height plus the
-          home-indicator inset the bar now pads itself by (VEN-1079). */}
+          home-indicator inset it pads itself by. */}
       <footer
         className={cn(
           'mx-auto w-full max-w-[1400px] border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6',
@@ -220,9 +177,8 @@ function RootLayout() {
 function RootDocument({ children }: { children: React.ReactNode }) {
   // `lang` has to be the language the prose below actually is, or a screen
   // reader announces Swedish copy with English phonetics. Read from the query
-  // entry here and handed down as a context value, so no other component
-  // needs a QueryClientProvider to render a string — reachable here because
-  // router-ssr-query installs that provider outside the shell.
+  // entry and handed down as a context value, so no other component needs a
+  // provider.
   const locale = useResolvedLocale()
   // The shell renders LocaleProvider, so it is outside it and builds its own
   // translator.
@@ -234,8 +190,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
-        {/* The one part of <head> that is copy — see the note on `head`. The
-            brand name is interpolated, not translated: it is a product. */}
+        {/* The one part of <head> that is copy. The brand name is interpolated,
+            not translated: it is a product. */}
         <title>{`${BRAND_NAME} — ${t('meta.tagline')}`}</title>
         <meta name="description" content={t('meta.description')} />
       </head>
@@ -244,14 +200,13 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             default — SmashMode's overlay sat outside and stayed English. */}
         <LocaleProvider locale={locale}>
           {children}
-          {/* Renders nothing; starts cookieless PostHog after hydration
-              (VEN-1003). In the shell rather than in RootLayout so it is
-              mounted once per document and never remounted by a navigation. */}
+          {/* Renders nothing; starts cookieless PostHog after hydration. In the
+              shell rather than RootLayout so it is mounted once per document
+              and never remounted by a navigation. */}
           <Analytics />
-          {/* Renders nothing until someone turns it on from the account menu
-              (VEN-1067). In the shell for the same reason Analytics is: it
-              holds a canvas of the page, and a navigation remounting it would
-              take the page apart again. */}
+          {/* Renders nothing until someone turns it on from the account menu.
+              In the shell for the same reason Analytics is: it holds a canvas
+              of the page, and a remount would take the page apart again. */}
           <SmashMode />
           <TanStackDevtools
             config={{

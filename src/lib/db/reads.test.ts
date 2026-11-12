@@ -38,9 +38,8 @@ import type { DbClient } from './migrations'
 import type { EventFilters, VenueEvent } from '#/lib/events/types'
 
 // The SQL read path against a real (WASM) Postgres, seeded through the real
-// writers — so what these tests prove is write/read agreement over the exact
-// statements production runs, not two halves tested against their own
-// assumptions.
+// writers, so these prove write/read agreement over the statements production
+// runs.
 
 const ALPHA = 'did:plc:alpha'
 const BETA = 'did:plc:beta'
@@ -50,10 +49,8 @@ const BETA = 'did:plc:beta'
 const NOW_ISO = '2026-11-01T00:00:00.000Z'
 const NOW = Date.parse(NOW_ISO)
 
-// The serving horizon pinned safely before every fixture's orderScore clock
-// (the oldest is UNDATED's createdAt, 2026-10-01), so these suites exercise
-// the filters, not the horizon — the dedicated horizon block below pins its
-// own cutoff between two events.
+// Pinned safely before every fixture's orderScore clock, so these suites
+// exercise the filters rather than the horizon.
 const CUTOFF = Date.parse('2026-09-01T00:00:00.000Z')
 
 function uriOf(did: string, rkey: string): string {
@@ -98,8 +95,8 @@ const GARBAGE = makeEvent(BETA, 'garbage', {
   startsAt: '2026-11-03T12:00:00.000Z',
   locations: [
     { name: 'Nowhere', latitude: 'abc', longitude: '13.0' },
-    // Overflow exponent, rejected by the bounded coordinate grammar: must
-    // read as coordinate-less instead of aborting the geo statement's cast.
+    // Overflow exponent, rejected by the bounded coordinate grammar: must read
+    // as coordinate-less instead of aborting the geo statement's cast.
     { name: 'Beyond', latitude: '1e999', longitude: '13.0' },
   ],
 })
@@ -176,9 +173,9 @@ describe('postgres read path', () => {
     })
 
     it('paginates by keyset across every bucket boundary without skips or repeats', async () => {
-      // One event per page forces the cursor to land on every position:
-      // the equal-start tie, the dated→undated edge, and the
-      // upcoming→past bucket crossing.
+      // One event per page forces the cursor onto every position: the
+      // equal-start tie, the dated→undated edge, and the upcoming→past
+      // crossing.
       const walked: string[] = []
       let cursor: string | null = null
       for (let i = 0; i < 10 && walked.length < 12; i++) {
@@ -266,8 +263,8 @@ describe('postgres read path', () => {
       expect(
         urisOf((await feedPage(db, { artist: 'Kali Malone' })).events),
       ).toEqual([ORGAN.uri])
-      // The sidecar replaced the record's DJ X, so the record credit no
-      // longer matches.
+      // The sidecar replaced the record's DJ X, so the record credit no longer
+      // matches.
       expect((await feedPage(db, { artist: 'DJ X' })).events).toEqual([])
       expect(
         urisOf((await feedPage(db, { artist: 'caterina barbieri' })).events),
@@ -287,17 +284,16 @@ describe('postgres read path', () => {
     })
 
     it('filters by radius with the exact haversine, ignoring unparseable coordinates', async () => {
-      // Near Malmö: only the organ recital is in range — Berlin is ~500 km
-      // out, Hamburg and Lund carry no coordinates, and GARBAGE's 'abc'
+      // Near Malmö: only the organ recital is in range. GARBAGE's 'abc'
       // latitude and grammar-valid-but-overflowing '1e999' both read as
-      // coordinate-less instead of failing the statement.
+      // coordinate-less.
       const near = await feedPage(db, { lat: 55.61, lng: 13.01 })
       expect(urisOf(near.events)).toEqual([ORGAN.uri])
       // A radius wide enough for Berlin pulls the choir night in too.
       const wide = await feedPage(db, { lat: 55.61, lng: 13.01, radius: 600 })
       expect(urisOf(wide.events)).toEqual([CHOIR_A.uri, ORGAN.uri])
-      // A radius too wide for grid-cell narrowing exercises the bare
-      // haversine path over every row — including the hostile coordinates.
+      // A radius too wide for grid-cell narrowing exercises the bare haversine
+      // path over every row — including the hostile coordinates.
       const country = await feedPage(db, {
         lat: 55.61,
         lng: 13.01,
@@ -307,9 +303,9 @@ describe('postgres read path', () => {
     })
 
     it('answers non-ASCII location filters with JS folding on both legs', async () => {
-      // SQL lower() under a C-style locale leaves 'Malmö' unfolded; the
-      // locations_text column is folded by JS toLowerCase at write time so
-      // the typed-lowercase filter matches.
+      // SQL lower() under a C-style locale leaves 'Malmö' unfolded;
+      // locations_text is folded by JS toLowerCase at write time, so the
+      // lowercase filter matches.
       const page = await feedPage(db, { location: 'malmö' })
       expect(urisOf(page.events)).toEqual([ORGAN.uri])
     })
@@ -320,13 +316,12 @@ describe('postgres read path', () => {
       expect((await feedPage(db, { mode: `in${nul}person` })).matched).toBe(0)
       expect((await feedPage(db, { artist: `dj${nul}` })).matched).toBe(0)
       expect((await feedPage(db, { location: `malm${nul}` })).matched).toBe(0)
-      // One token past the tsquery lexeme cap can match nothing — answered
-      // as empty instead of letting to_tsquery error.
+      // One token past the tsquery lexeme cap can match nothing — answered as
+      // empty instead of letting to_tsquery error.
       expect((await feedPage(db, { q: 'a'.repeat(3000) })).matched).toBe(0)
       expect(await pgLoadEventsByUris(db, [`at://x${nul}`], CUTOFF)).toEqual([])
       // Crafted cursor timestamps inside JS Date range but outside the
-      // 4-digit-year ISO range (toISOString renders '+011476-…', which
-      // Postgres rejects) must clamp to the infinity sentinels instead of
+      // 4-digit-year ISO range must clamp to the infinity sentinels instead of
       // aborting the statement.
       const farFuture = await feedPage(
         db,
@@ -414,8 +409,8 @@ describe('postgres read path', () => {
     it('pgFacetCandidateEvents browses upcoming soonest-first, topped up with recent past', async () => {
       const slice = await pgFacetCandidateEvents(db, '', 3, NOW, CUTOFF)
       expect(urisOf(slice)).toEqual([CHOIR_A.uri, CHOIR_B.uri, GARBAGE.uri])
-      // Enough room for every upcoming event (undated included) plus the
-      // most recent past one.
+      // Enough room for every upcoming event (undated included) plus the most
+      // recent past one.
       const all = await pgFacetCandidateEvents(db, '', 10, NOW, CUTOFF)
       expect(urisOf(all)).toEqual(urisOf(FEED_ORDER))
     })
@@ -480,9 +475,9 @@ describe('postgres read path', () => {
 
     it('every reader overlays the sidecar venue name, not just the feed', async () => {
       // The URI-keyed readers spell their select by hand, so a column added
-      // beside the artists is exactly what gets left out of it — and the
-      // symptom is the event page and the feed disagreeing about the same
-      // event while both look fine on their own (VEN-1027).
+      // beside the artists is exactly what gets left out — and the symptom is
+      // the event page and the feed disagreeing about one event while both look
+      // fine on their own.
       const [byUris] = await pgLoadEventsByUris(db, [RAVE.uri], CUTOFF)
       expect(byUris.venueName).toBe('FRIM')
       expect((await pgLoadEventByUris(db, [RAVE.uri], CUTOFF))?.venueName).toBe(
@@ -520,9 +515,8 @@ describe('postgres read path', () => {
     })
 
     it('pgDidsWithExtras answers the sidecar gate for the asked set', async () => {
-      // The gate onboarding's packs now apply, which the Follow Suggestions
-      // always did (VEN-1046). BETA is the only repo the fixture wrote a
-      // sidecar for, and ALPHA publishes plenty of events without one — so
+      // The gate onboarding's packs now apply. BETA is the only repo the
+      // fixture wrote a sidecar for, and ALPHA publishes plenty without one, so
       // this must not degrade into "the index knows this publisher".
       const has = await pgDidsWithExtras(db, [ALPHA, BETA, 'did:plc:nobody'])
       expect(has).toEqual(new Set([BETA]))
@@ -533,10 +527,9 @@ describe('postgres read path', () => {
     })
 
     it('pgDidsWithExtras agrees with the whole-table gate the rail reads', async () => {
-      // One rule, two readers: pgLoadFollowCandidates groups `event_extras`
-      // by did for the rail, and this narrows the same membership to a set.
-      // They cannot be allowed to drift, or /welcome offers a venue the
-      // panel beside it refuses.
+      // One rule, two readers: pgLoadFollowCandidates groups `event_extras` by
+      // did for the rail, and this narrows the same membership to a set — they
+      // cannot drift, or /welcome offers a venue the panel beside it refuses.
       const candidates = await pgLoadFollowCandidates(db, null, 100, CUTOFF)
       const dids = candidates.map((c) => c.did)
       expect(await pgDidsWithExtras(db, [ALPHA, BETA])).toEqual(new Set(dids))
@@ -553,8 +546,8 @@ describe('postgres read path', () => {
     })
 
     it('pgEventPublisherDids lists every publisher, busiest first', async () => {
-      // Equal counts, so the tiebreak orders by did. Both have to be named:
-      // a publisher missing here can never contribute a friend card.
+      // Equal counts, so the tiebreak orders by did. Both have to be named: a
+      // publisher missing here can never contribute a friend card.
       expect(await pgEventPublisherDids(db, CUTOFF, 100, NOW)).toEqual([
         ALPHA,
         BETA,
@@ -586,10 +579,8 @@ describe('serving horizon', () => {
   let lite: PGlite
   let db: DbClient
 
-  // Cutoff between the two fixtures' orderScore clocks: redis would have
-  // trimmed AGED by now, so every pg reader must exclude it too — rows
-  // behind the horizon survive in the table between pgTrimEvents sweeps,
-  // but never appear in an answer.
+  // Cutoff between the two fixtures' orderScore clocks: rows behind the horizon
+  // survive in the table between sweeps, but must never appear in an answer.
   const H_CUTOFF = Date.parse('2026-10-15T00:00:00.000Z')
   const AGED = makeEvent(ALPHA, 'aged', {
     name: 'Bygone Bash',
@@ -693,23 +684,23 @@ describe('facet browse slice on the orderScore clock', () => {
   })
 
   it('buckets by the latest of ends/starts, else createdAt — not the feed coalesce', async () => {
-    // A live multi-day event: started before NOW, still running. The by-start
-    // zset scores it by endsAt (orderScore), so it is *upcoming*; the feed's
-    // starts_at coalesce would call it past.
+    // A live multi-day event: started before NOW, still running. orderScore
+    // scores it by endsAt, so it is *upcoming* where the feed's starts_at
+    // coalesce calls it past.
     const live = makeEvent(ALPHA, 'live-multiday', {
       name: 'Festival Weekend',
       startsAt: '2026-10-25T12:00:00.000Z',
       endsAt: '2026-11-10T12:00:00.000Z',
     })
-    // Undated: scored by createdAt (2026-10-01, past). The feed coalesce
-    // would sort it with the upcoming/undated bucket instead.
+    // Undated: scored by createdAt (2026-10-01, past). The feed coalesce would
+    // sort it with the upcoming/undated bucket instead.
     const undatedOld = makeEvent(BETA, 'undated-old', { name: 'Open Doors' })
     await pgUpsertEvents(db, [live, undatedOld])
 
     const slice = await pgFacetCandidateEvents(db, '', 10, NOW, CUTOFF)
     expect(urisOf(slice)).toEqual([live.uri, undatedOld.uri])
-    // The cap serves upcoming first: with room for one, the past undated
-    // event is not topped up.
+    // The cap serves upcoming first: with room for one, the past undated event
+    // is not topped up.
     expect(
       urisOf(await pgFacetCandidateEvents(db, '', 1, NOW, CUTOFF)),
     ).toEqual([live.uri])
@@ -847,9 +838,8 @@ describe('pgLoadEarlierCardEventsInScope', () => {
       ...extra,
     })
 
-  // The scope's past, in expected order under NOW (most recent first, uri
-  // tiebreak descending): latest (10-30), mid (10-25), then the 10-22 tie where
-  // BETA's saved uri outranks ALPHA's in byte order.
+  // The scope's past under NOW (most recent first, uri tiebreak descending),
+  // where BETA's saved uri outranks ALPHA's in byte order on the 10-22 tie.
   const latest = at(ALPHA, 'latest', '2026-10-30T20:00:00.000Z')
   const mid = at(ALPHA, 'mid', '2026-10-25T20:00:00.000Z')
   const tieAlpha = at(ALPHA, 'tie', '2026-10-22T20:00:00.000Z')
@@ -1071,7 +1061,8 @@ describe('pgLoadFollowCandidates', () => {
     await runMigrations(db)
     await pgUpsertEvents(db, [
       // Two places: distance and city both come from the closer one. Locality
-      // sits in a sibling entry for the other event, the way publishers split it.
+      // sits in a sibling entry for the other event, the way publishers split
+      // it.
       event(NEARBY, 'far', [
         { locality: 'Berlin', latitude: '52.51', longitude: '13.44' },
       ]),
@@ -1337,8 +1328,7 @@ describe('event publisher list (VEN-1086)', () => {
 
   it('ranks a repo with shows coming up above one with only past events', async () => {
     // A count over the whole horizon would rank a month of finished events
-    // above the repo that actually has something on — and past the cap that
-    // ordering is what decides who can contribute a friend card at all.
+    // above the repo that actually has something on.
     const dormant = Array.from({ length: 5 }, (_, i) =>
       makeEvent('did:plc:dormant', `done-${i}`, {
         name: `Done ${i}`,

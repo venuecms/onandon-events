@@ -434,6 +434,10 @@ export const es = {
   'home.buildFeedBefore': 'Guarda un evento o sigue un lugar desde cualquier',
   'home.buildFeedAfter': 'para construir tu feed',
 
+  'home.viewLabel': 'Diseño del feed',
+  'home.viewGrid': 'Ver como tarjetas',
+  'home.viewList': 'Ver como lista',
+
   'map.needsLocation':
     'Comparte tu ubicación o elige una ciudad para ver qué hay cerca.',
   'map.orPickCity': 'O elige una ciudad en los filtros de arriba.',

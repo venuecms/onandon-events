@@ -8,20 +8,12 @@ import {
   RelationshipsBudgetError,
 } from './appview'
 
-// "Which of the people putting on events does this viewer follow on Bluesky?"
-// — the one question the feed's friend-published leg needs (VEN-1086), with a
-// per-viewer cache in front of it.
-//
-// Asked in this direction because the other one has no exact answer: atproto
-// has no bulk "all my follows" call (getFollows and the PDS records both page
-// at 100), so enumerating the viewer's follows is a serial walk whose length a
-// stranger sets, and a budget on it silently truncates the same prefix on
-// every refresh. getRelationships instead answers exactly, over a batch bounded
-// by our own catalogue — see eventPublisherDids.
-//
-// Not src/lib/cache.ts for the answer: that module is for reads that are the
-// same for every viewer, and this one is session-scoped. The publisher list it
-// is derived from is public, and does go through cache.ts.
+// "Which of the people putting on events does this viewer follow on Bluesky?" —
+// the one question the feed's friend-published leg needs, with a per-viewer
+// cache in front of it. Asked in this direction because the other has no exact
+// answer: atproto has no bulk "all my follows" call, so enumerating a viewer's
+// follows is a serial walk whose length a stranger sets. Not cache.ts, which is
+// for reads that are the same for every viewer.
 
 // A follow made elsewhere reaches the feed within this, plus the in-process
 // window below.
@@ -33,16 +25,12 @@ const FOLLOWED_TTL_SECONDS = 600
 const FAILED_TTL_SECONDS = 60
 
 // The pause after a batch that ran out of budget rather than failing. Much
-// shorter than a hard failure's, because an appview answering slowly is a moment
-// and the leg should not go dark for a minute over one — but stored like one,
-// because this is the failure that costs the whole budget: unstored, a
-// persistently slow appview would add that budget to every render instead of to
-// one render per pause, and a fresh instance would start with no pause at all.
+// shorter than a hard failure's, but stored like one: unstored, a persistently
+// slow appview would add that budget to every render rather than one per pause.
 const SLOW_PAUSE_SECONDS = 15
 
 // Has to clear the largest legitimate value — MAX_EVENT_PUBLISHERS DIDs, some
-// 70KB — because refusing an entry here means no cache at all for that viewer,
-// which is what this file exists to prevent.
+// 70KB — because refusing an entry here means no cache at all for that viewer.
 const MAX_ENTRY_BYTES = 128 * 1024
 
 // A slow redis must not cost more than the appview calls it stands in for. Its
@@ -129,8 +117,8 @@ async function writeCached(
 }
 
 // The store's publisher list, through the public cache: the same question for
-// every viewer. `keep` follows cache.ts's rule for the facet reads — an empty
-// list is a store mid-backfill, not an answer worth holding.
+// every viewer. `keep` follows cache.ts's rule — an empty list is a store
+// mid-backfill, not an answer worth holding.
 function loadPublishers(): Promise<string[]> {
   return cache({
     type: 'eventPublishers',
@@ -164,24 +152,20 @@ export type FollowedPublisherDeps = {
 }
 
 // Concurrent misses for one viewer share one resolution, the way cache.ts's
-// inFlight map does: the page's two feed reads ask this within milliseconds of
-// each other.
+// inFlight map does: the page's two feed reads ask this milliseconds apart.
 const inFlight = new Map<string, Promise<string[]>>()
 
 // The same answers in this process, the layer cache.ts keeps in front of redis
-// for the same reason: a redis slower than REDIS_TIMEOUT_MS reads as a miss, and
-// a miss here is the whole appview fan-out on the critical path.
-//
-// Bounded, and expired entries go on the way in. A flood drops the lot, which
-// costs one extra batch per viewer where holding every DID the instance has ever
-// served costs memory for the life of the process.
+// for the same reason: a redis slower than REDIS_TIMEOUT_MS reads as a miss,
+// and a miss here is the whole appview fan-out on the critical path. Bounded,
+// and expired entries go on the way in. A flood drops the lot, which costs one
+// extra batch per viewer where holding every DID the instance has ever served
+// costs memory for the life of the process.
 const MAX_MEMORY_ENTRIES = 1000
 
-// How long a *stored* answer is held in this process. Short, and much shorter
-// than the stored TTL, because the entry carries no expiry of its own: giving it
-// a fresh full TTL would let an answer read at second 599 be served to second
-// 1199, doubling the staleness FOLLOWED_TTL_SECONDS promises. This way the worst
-// case is that TTL plus this window.
+// How long a *stored* answer is held in this process. Much shorter than the
+// stored TTL, because the entry carries no expiry of its own: a fresh full TTL
+// would let an answer read at second 599 be served to second 1199.
 const STORED_MEMORY_TTL_SECONDS = 30
 const memory = new Map<string, { value: CachedFollowed; expiresAtMs: number }>()
 
@@ -214,13 +198,10 @@ export function resetFollowsMemory(): void {
 
 // The accounts `viewerDid` follows on Bluesky that have an event on. Exact over
 // the batch it asks about: a DID missing from the answer is one the viewer does
-// not follow, rather than one a budget never reached. The batch itself is capped
-// (MAX_EVENT_PUBLISHERS), and past that cap a publisher is dropped before this
-// is ever asked — which eventPublisherDids warns about, because nothing here can
-// tell the difference.
-//
-// Throws when the check fails and nothing was cached — "unknown", not "follows
-// nobody", the distinction VEN-869 drew for the activity column.
+// not follow, rather than one a budget never reached. Past MAX_EVENT_PUBLISHERS
+// a publisher is dropped before this is ever asked, which nothing here can
+// tell. Throws when the check fails and nothing was cached — "unknown", not
+// "follows nobody".
 export function loadFollowedPublishers(
   viewerDid: string,
   deps: FollowedPublisherDeps = {
@@ -239,13 +220,12 @@ export function loadFollowedPublishers(
   return load
 }
 
-// The warm answer alone, or null when there is none. For the callers that only
-// decorate with these DIDs: launching the fan-out and then not waiting for it
-// pays the appview and caches nothing, because a serverless function may freeze
-// before the write lands.
-//
-// This process's own copy counts as warm, and is read first: a redis slower than
-// REDIS_TIMEOUT_MS would otherwise hide an answer this instance already has.
+// The warm answer alone, or null when there is none, for the callers that only
+// decorate with these DIDs: launching the fan-out and not waiting for it pays
+// the appview and caches nothing, since the function may freeze before the
+// write. This process's own copy counts as warm and is read first: a redis
+// slower than REDIS_TIMEOUT_MS would otherwise hide an answer this instance
+// already has.
 export async function cachedFollowedPublishers(
   viewerDid: string,
   read: typeof readCached = readCached,
@@ -272,30 +252,28 @@ async function resolveFollowedPublishers(
   }
   if (cached) {
     // Kept in this process too, the way cache.ts's readThrough remembers a
-    // stored answer: otherwise the memory layer only ever holds what this
-    // instance resolved itself, and a slow redis still costs the full fan-out.
+    // stored answer: otherwise the memory layer only holds what this instance
+    // resolved itself, and a slow redis still costs the full fan-out.
     writeMemory(viewerDid, cached, STORED_MEMORY_TTL_SECONDS)
     return cached.dids
   }
   // Nothing stored, so a failure this process remembers stands in for it —
   // checked only here, after the read, because another instance may have
-  // written a real answer since and that one is always the better answer.
+  // written a real answer since.
   if (remembered) throw new Error('followed publishers unavailable')
   // Outside the backoff below: a store hiccup is not the appview's failure, and
   // arming the appview's breaker for it would keep the leg off for a minute
-  // after Postgres recovered. This read has cache.ts in front of it already.
+  // after Postgres recovered.
   const publishers = await deps.loadPublishers()
   // Returned without caching, unlike every other answer here: an empty store is
-  // mid-backfill or just-trimmed, not a fact about this viewer, and holding it
-  // would shut the friend leg for the full TTL.
+  // mid-backfill or just-trimmed, not a fact about this viewer.
   if (publishers.length === 0) return []
   let dids: string[]
   try {
     dids = [...(await deps.fetchFollowedAmong(viewerDid, publishers))]
   } catch (error) {
     // Both remembered as a failure, on their own clocks: a batch that ran out
-    // of budget gets the short pause (SLOW_PAUSE_SECONDS), anything else the
-    // full backoff (FAILED_TTL_SECONDS).
+    // of budget gets the short pause, anything else the full backoff.
     const pause =
       error instanceof RelationshipsBudgetError
         ? SLOW_PAUSE_SECONDS
@@ -304,8 +282,8 @@ async function resolveFollowedPublishers(
     await deps.writeCached(viewerDid, { failed: true }, pause)
     throw error
   }
-  // An empty answer is cached too, unlike cache.ts's falsy rule: "follows nobody
-  // who puts on events" is a real and stable answer for a new account.
+  // An empty answer is cached too, unlike cache.ts's falsy rule: "follows
+  // nobody who puts on events" is a real and stable answer for a new account.
   writeMemory(viewerDid, { dids })
   await deps.writeCached(viewerDid, { dids })
   return dids

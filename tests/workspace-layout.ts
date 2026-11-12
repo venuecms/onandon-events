@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { parse } from 'yaml'
 
@@ -40,24 +40,40 @@ export function workspaceConfig(): WorkspaceConfig {
   ) as WorkspaceConfig
 }
 
+/** A `.trees/<branch>/` worktree is a whole second checkout of this repo. */
+function isOwnCheckout(dir: string): boolean {
+  const segments = dir.split('/')
+  return segments.some((_, index) =>
+    existsSync(
+      resolve(REPO_ROOT, segments.slice(0, index + 1).join('/'), '.git'),
+    ),
+  )
+}
+
 /**
- * Every directory holding a package.json, asked of git rather than of the
- * filesystem: a `.trees/<branch>/` worktree is a whole second checkout, and
- * a walk would read its packages as this one's.
- *
- * Found independently of the workspace globs, so that a package added
- * outside them fails rather than going quietly missing from `pnpm -r`.
+ * Every directory holding a package.json, committed or not, found
+ * independently of the workspace globs — so a package added outside them
+ * fails rather than going quietly missing from `pnpm -r`.
  */
 export function discoverPackageDirs(): Array<string> {
-  const tracked = execFileSync(
+  const listed = execFileSync(
     'git',
-    ['ls-files', '-z', '--', '*/package.json'],
+    [
+      'ls-files',
+      '-z',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      '--',
+      '*/package.json',
+    ],
     { cwd: REPO_ROOT, encoding: 'utf8' },
   )
-  return tracked
+  return listed
     .split('\0')
     .filter((path) => path !== '' && !path.includes('node_modules/'))
     .map((path) => dirname(path))
+    .filter((dir) => !isOwnCheckout(dir))
     .sort()
 }
 
@@ -81,10 +97,18 @@ export function workspaceCovers(globs: Array<string>, dir: string): boolean {
 
 /** A pnpm workspace glob — `apps/*`, `packages/**`, `apps/web-*` — matched. */
 export function globMatches(glob: string, dir: string): boolean {
-  const pattern = glob
-    .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-    .split('**')
-    .map((part) => part.replaceAll('*', '[^/]+'))
-    .join('.*')
+  const segments = glob.split('/')
+  const pattern = segments
+    .map((segment, index) => {
+      const last = index === segments.length - 1
+      // Mid-pattern, `**` has to be able to match no segment at all, so that
+      // `apps/**/web` still matches `apps/web`.
+      if (segment === '**') return last ? '.*' : '(?:[^/]+/)*'
+      const literal = segment
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replaceAll('*', '[^/]+')
+      return last ? literal : `${literal}/`
+    })
+    .join('')
   return new RegExp(`^${pattern}$`).test(dir)
 }

@@ -13,6 +13,12 @@ describe('globMatches', () => {
     expect(globMatches('packages/**', 'packages/group/core')).toBe(true)
   })
 
+  it('lets a double star mid-pattern match no segment at all', () => {
+    expect(globMatches('apps/**/web', 'apps/web')).toBe(true)
+    expect(globMatches('apps/**/web', 'apps/group/web')).toBe(true)
+    expect(globMatches('apps/**/web', 'apps/group/api')).toBe(false)
+  })
+
   it('matches a star partway through a segment', () => {
     expect(globMatches('apps/web-*', 'apps/web-admin')).toBe(true)
     expect(globMatches('apps/web-*', 'apps/api')).toBe(false)

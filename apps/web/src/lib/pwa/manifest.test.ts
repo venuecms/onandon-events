@@ -81,10 +81,10 @@ describe('the web app manifest', () => {
   })
 
   it('is what public/ actually serves', () => {
-    // `pnpm generate-pwa` writes that file, and this is what makes running
-    // it a step somebody has to take: a rename in brand.ts changes the
-    // function above and nothing a browser can read until the file is
-    // rewritten.
+    // `pnpm --filter @atoll/web generate-pwa` writes that file, and this is
+    // what makes running it a step somebody has to take: a rename in brand.ts
+    // changes the function above and nothing a browser can read until the
+    // file is rewritten.
     //
     // The file is not a route on purpose. A browser fetches a manifest with
     // `Sec-Fetch-Dest: manifest`, and TanStack Start's dispatch answers that

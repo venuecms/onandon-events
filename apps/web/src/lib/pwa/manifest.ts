@@ -15,9 +15,9 @@
  * keep, and that is its own piece of work, not a side effect of this one.
  *
  * `buildManifest` is not served from a route. It is written to
- * `public/manifest.webmanifest` by `pnpm generate-pwa`, because a file route
- * cannot answer the only request that matters: TanStack Start dispatches on
- * `Sec-Fetch-Dest`, and a browser fetches a manifest with
+ * `public/manifest.webmanifest` by `pnpm --filter @atoll/web generate-pwa`,
+ * because a file route cannot answer the only request that matters: TanStack
+ * Start dispatches on `Sec-Fetch-Dest`, and a browser fetches a manifest with
  * `Sec-Fetch-Dest: manifest`, which reaches no handler and 404s. Everything
  * else — curl, a `fetch()` from the page, a devtools "view manifest" —
  * resolves it fine, so the route looked correct from every angle except a

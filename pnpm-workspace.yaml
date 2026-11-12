@@ -1,6 +1,14 @@
 packages:
-  - '.'
+  - 'apps/*'
+  - 'packages/*'
 
 allowBuilds:
   esbuild: true
   lightningcss: true
+
+# The toolchain every package runs, versioned once so `tsc` and `vitest`
+# cannot differ between apps/web and the packages extracted out of it.
+catalog:
+  '@types/node': ^22.10.2
+  typescript: ^6.0.2
+  vitest: ^3.2.0

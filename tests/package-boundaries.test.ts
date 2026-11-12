@@ -12,34 +12,58 @@ const FRONTEND = [/^react(-dom)?$/, /^@tanstack\//, /^vite$/, /^@vitejs\//]
 /** Cannot be bundled for a browser. */
 const NODE_ONLY = [/^pg$/, /^redis$/, /^ws$/, /^@electric-sql\//]
 
-/** Everything but apps/web — the point of the split is that none of it needs React. */
-const WITHOUT_FRONTEND = [
-  { name: '@atoll/core', dir: 'packages/core' },
-  { name: '@atoll/api', dir: 'apps/api' },
-  { name: '@atoll/contracts', dir: 'packages/contracts' },
-  { name: '@atoll/api-client', dir: 'packages/api-client' },
-]
-
-/** Reaches a browser as well as node. */
-const ISOMORPHIC = [
-  { name: '@atoll/contracts', dir: 'packages/contracts' },
-  { name: '@atoll/api-client', dir: 'packages/api-client' },
-]
-
 /**
- * Which workspace packages each one may depend on. The arrows all point away
- * from the front end: web consumes the API over HTTP through api-client, and
- * nothing consumes web.
+ * What each package may not depend on, and which workspace packages it may.
+ * The arrows all point away from the front end: web consumes the API over
+ * HTTP through api-client, and nothing consumes web. Every package in the
+ * workspace needs an entry, so a new one cannot arrive unjudged.
  */
-const ALLOWED_WORKSPACE_DEPS = new Map<string, Array<string>>([
-  ['@atoll/core', []],
-  ['@atoll/contracts', []],
-  ['@atoll/api-client', ['@atoll/contracts']],
-  ['@atoll/api', ['@atoll/core', '@atoll/contracts']],
-  ['@atoll/web', ['@atoll/api-client', '@atoll/contracts']],
+const BOUNDARIES = new Map<
+  string,
+  { dir: string; forbidden: Array<RegExp>; mayDependOn: Array<string> }
+>([
+  [
+    '@atoll/core',
+    { dir: 'packages/core', forbidden: FRONTEND, mayDependOn: [] },
+  ],
+  [
+    '@atoll/api',
+    {
+      dir: 'apps/api',
+      forbidden: FRONTEND,
+      mayDependOn: ['@atoll/core', '@atoll/contracts'],
+    },
+  ],
+  [
+    '@atoll/contracts',
+    {
+      dir: 'packages/contracts',
+      forbidden: [...FRONTEND, ...NODE_ONLY],
+      mayDependOn: [],
+    },
+  ],
+  [
+    '@atoll/api-client',
+    {
+      dir: 'packages/api-client',
+      forbidden: [...FRONTEND, ...NODE_ONLY],
+      mayDependOn: ['@atoll/contracts'],
+    },
+  ],
+  [
+    '@atoll/web',
+    {
+      dir: 'apps/web',
+      forbidden: [],
+      mayDependOn: ['@atoll/api-client', '@atoll/contracts'],
+    },
+  ],
 ])
 
 const PACKAGES = workspacePackages()
+const WORKSPACE_NAMES = new Set(
+  PACKAGES.map((pkg) => pkg.manifest.name ?? pkg.dir),
+)
 
 function dependencyNames(dir: string): Array<string> {
   const manifest = PACKAGES.find((pkg) => pkg.dir === dir)?.manifest
@@ -47,52 +71,42 @@ function dependencyNames(dir: string): Array<string> {
   return Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })
 }
 
-function matching(
-  names: Array<string>,
-  patterns: Array<RegExp>,
-): Array<string> {
-  return names.filter((name) => patterns.some((pattern) => pattern.test(name)))
-}
-
-for (const { name, dir } of WITHOUT_FRONTEND) {
-  describe(name, () => {
-    it('depends on no front-end framework', () => {
-      expect(matching(dependencyNames(dir), FRONTEND)).toEqual([])
-    })
-  })
-}
-
-for (const { name, dir } of ISOMORPHIC) {
-  describe(name, () => {
-    it('depends on nothing node-only, so a browser can run it', () => {
-      expect(matching(dependencyNames(dir), NODE_ONLY)).toEqual([])
-    })
-  })
-}
-
-describe('the workspace dependency graph', () => {
-  const names = new Set(PACKAGES.map((pkg) => pkg.manifest.name ?? pkg.dir))
-
-  it('leaves no package out of the boundary tables above', () => {
-    const covered = new Set(WITHOUT_FRONTEND.map((pkg) => pkg.name))
-    covered.add('@atoll/web')
-
-    expect([...names].filter((name) => !covered.has(name))).toEqual([])
+describe('the boundary table', () => {
+  it('judges every package in the workspace', () => {
+    expect(
+      [...WORKSPACE_NAMES].filter((name) => !BOUNDARIES.has(name)),
+    ).toEqual([])
   })
 
-  for (const pkg of PACKAGES) {
-    it(`points ${pkg.dir} away from the front end`, () => {
-      const name = pkg.manifest.name ?? pkg.dir
-      const allowed = ALLOWED_WORKSPACE_DEPS.get(name)
-      if (!allowed) {
-        throw new Error(`${name} has no declared place in the dependency graph`)
-      }
-
-      const violations = dependencyNames(pkg.dir).filter(
-        (dep) => names.has(dep) && !allowed.includes(dep),
-      )
-
-      expect(violations).toEqual([])
-    })
-  }
+  it('places every package it judges', () => {
+    expect(
+      [...BOUNDARIES].filter(([, { dir }]) =>
+        PACKAGES.every((pkg) => pkg.dir !== dir),
+      ),
+    ).toEqual([])
+  })
 })
+
+for (const [name, { dir, forbidden, mayDependOn }] of BOUNDARIES) {
+  describe(name, () => {
+    it('depends on nothing its side of the boundary forbids', () => {
+      const declared = dependencyNames(dir)
+
+      expect(
+        declared.filter((dep) =>
+          forbidden.some((pattern) => pattern.test(dep)),
+        ),
+      ).toEqual([])
+    })
+
+    it('points away from the front end', () => {
+      const declared = dependencyNames(dir)
+
+      expect(
+        declared.filter(
+          (dep) => WORKSPACE_NAMES.has(dep) && !mayDependOn.includes(dep),
+        ),
+      ).toEqual([])
+    })
+  })
+}

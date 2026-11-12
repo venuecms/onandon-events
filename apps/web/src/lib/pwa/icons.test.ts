@@ -239,10 +239,10 @@ describe('the committed icons', () => {
     })
   })
 
-  // `pnpm generate-pwa` writes these, and this is what makes running it a
-  // step somebody has to take: a revision of the artwork changes
-  // favicon.svg and the header mark, and without this the home screen would
-  // keep the old rings until a human noticed. Re-run the script when it
+  // `pnpm --filter @atoll/web generate-pwa` writes these, and this is what
+  // makes running it a step somebody has to take: a revision of the artwork
+  // changes favicon.svg and the header mark, and without this the home screen
+  // would keep the old rings until a human noticed. Re-run the script when it
   // fails.
   //
   // Byte equality rather than a pixel compare, which would mean carrying a

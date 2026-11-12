@@ -6,10 +6,10 @@ import { Hono } from 'hono'
 //
 // A factory rather than a module-level app: the entries need to build one
 // after reading config, and a test needs one that outlives no other test.
-export function createApp(): Hono {
-  const app = new Hono()
-
-  app.get('/health', (c) => c.json({ status: 'ok' }))
-
-  return app
+//
+// Routes are chained and the return type left inferred, which is what carries
+// the route shape into `hc<typeof createApp>` for the client in VEN-1116; an
+// explicit `: Hono` erases it.
+export function createApp() {
+  return new Hono().get('/health', (c) => c.json({ status: 'ok' }))
 }

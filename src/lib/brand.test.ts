@@ -15,8 +15,8 @@ import { en } from '#/lib/i18n/messages'
 const SRC = resolve(__dirname, '..')
 
 // VEN-1015 renamed the product from atoll.events to Venue Events, VEN-1095
-// renamed it again to On & On, and VEN-1102 respelled that as the single word
-// Onandon. A rename is only done if it reached every
+// renamed it again to On & On, VEN-1102 respelled that as a single word and
+// VEN-1104 lowercased it to onandon. A rename is only done if it reached every
 // surface a viewer can read, and those are scattered: the header, the document
 // title, the footer, the onboarding heading, the consent screen their PDS
 // renders from our OAuth metadata, the calendar file their calendar program
@@ -300,7 +300,13 @@ describe('product name', () => {
   })
 
   it('reads as a product name, not a hostname', () => {
-    expect(BRAND_NAME).toBe('Onandon')
+    expect(BRAND_NAME).toBe('onandon')
+    // Lowercase in every position is the name (VEN-1104), so the constant is
+    // what every surface interpolates and nothing sentence-cases it on the
+    // way out. Pinned as its own assertion: the equality above would also
+    // pass if someone "fixed" the capital and updated it to match, and this
+    // says which of the two is the typo.
+    expect(BRAND_NAME).toBe(BRAND_NAME.toLowerCase())
   })
 
   it('fits under a home screen icon', () => {

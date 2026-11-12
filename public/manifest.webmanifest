@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Onandon",
-  "short_name": "Onandon",
+  "name": "onandon",
+  "short_name": "onandon",
   "description": "Discover, search, and follow events published on the AT Protocol.",
   "start_url": "/",
   "scope": "/",

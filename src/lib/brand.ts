@@ -1,6 +1,12 @@
 /**
- * The product name, written once (VEN-1015, renamed again by VEN-1095 and
- * respelled as one word by VEN-1102).
+ * The product name, written once (VEN-1015, renamed again by VEN-1095,
+ * respelled as one word by VEN-1102 and lowercased by VEN-1104).
+ *
+ * Lowercase in every position, including the start of a sentence — which
+ * `footer.tagline` is. That is the name, not a typo waiting to be sentence-
+ * cased by the next person to read it: capitalising it anywhere would be a
+ * second spelling, and the scan in brand.test.ts is deliberately
+ * case-insensitive so a re-capitalised hardcode fails rather than blends in.
  *
  * It reaches a viewer from nine places that have no reason to know about
  * each other — the header, the document title, the footer, the onboarding
@@ -16,7 +22,7 @@
  * scopes the iCalendar UIDs; those are identifiers, and renaming an
  * identifier renames nothing while breaking what already points at it.
  */
-export const BRAND_NAME = 'Onandon'
+export const BRAND_NAME = 'onandon'
 
 /**
  * The sentence the install dialog gets.
@@ -47,7 +53,7 @@ export const LAUNCHER_LABEL_BUDGET = 11
  * second time, so the two cannot drift.
  *
  * Whole if it fits, else the first word: truncation would pick its own
- * abbreviation, and this picks one that reads. "Onandon" is seven characters
+ * abbreviation, and this picks one that reads. "onandon" is seven characters
  * and goes under the icon intact, so the fallback is dead for now — it stays
  * because "Venue Events" was twelve and needed it, and the next rename may be
  * long again. Exported for the test that keeps the unused branch honest.
@@ -70,7 +76,9 @@ export const BRAND_SHORT_NAME = shortName(BRAND_NAME)
  * under VEN-1095, whose name held an ampersand between two spaces; VEN-1102
  * respelled that as the single word `onandon`, so the collapse is back to
  * being defensive — kept because the name a rename picks is not this file's
- * to assume.
+ * to assume. Since VEN-1104 the `toLowerCase` is a no-op for the same reason:
+ * the slug has to be lowercase whatever casing the name arrives in, and that
+ * the two now agree is a property of this name, not of the derivation.
  */
 export const BRAND_SLUG = BRAND_NAME.toLowerCase()
   .replace(/[^a-z0-9]+/g, '-')

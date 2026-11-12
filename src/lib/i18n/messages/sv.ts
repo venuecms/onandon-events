@@ -380,6 +380,10 @@ export const sv = {
   'home.buildFeedBefore': 'Spara ett evenemang eller följ en plats från någon',
   'home.buildFeedAfter': 'för att bygga ditt flöde',
 
+  'home.viewLabel': 'Flödets layout',
+  'home.viewGrid': 'Visa som kort',
+  'home.viewList': 'Visa som lista',
+
   'map.needsLocation':
     'Dela din plats eller välj en stad för att se vad som finns i närheten.',
   'map.orPickCity': 'Eller välj en stad i filtren ovan.',

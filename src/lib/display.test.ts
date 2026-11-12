@@ -3,6 +3,7 @@ import { translate } from '#/lib/i18n/translate'
 import {
   AGENDA_UNDATED_KEY,
   agendaDays,
+  agendaFromSections,
   agendaUpcomingFirst,
   clipVerdict,
   clipVerdictIsFinal,
@@ -403,6 +404,48 @@ describe('whenSections', () => {
 
   it('returns no sections for no events', () => {
     expect(whenSections([], now, 'UTC')).toEqual([])
+  })
+})
+
+describe('agendaFromSections', () => {
+  const now = new Date('2026-10-03T12:00:00Z')
+
+  it('keeps the sections’ own order, so the list opens on the soonest day', () => {
+    const sections = whenSections(
+      [
+        event({ rkey: 'later', startsAt: '2026-11-20T20:00:00Z' }),
+        event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
+        event({ rkey: 'thisWeek', startsAt: '2026-10-05T20:00:00Z' }),
+      ],
+      now,
+      'UTC',
+    )
+    const days = agendaFromSections('en', sections, 'UTC', now)
+    expect(days.flatMap((d) => d.items.map((e) => e.rkey))).toEqual([
+      'today',
+      'thisWeek',
+      'later',
+    ])
+  })
+
+  it('folds a day split across two sections into one gutter', () => {
+    // Today and This week are different sections but the same clock: a list
+    // keyed by day must not print the boundary between them.
+    const sections = whenSections(
+      [
+        event({ rkey: 'a', startsAt: '2026-10-03T19:00:00Z' }),
+        event({ rkey: 'b', startsAt: '2026-10-03T23:30:00Z' }),
+      ],
+      now,
+      'UTC',
+    )
+    const days = agendaFromSections('en', sections, 'UTC', now)
+    expect(days).toHaveLength(1)
+    expect(days[0].items.map((e) => e.rkey)).toEqual(['a', 'b'])
+  })
+
+  it('has no days for no sections', () => {
+    expect(agendaFromSections('en', [], 'UTC', now)).toEqual([])
   })
 })
 

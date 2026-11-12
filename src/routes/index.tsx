@@ -23,6 +23,8 @@ import { CalendarExport } from '#/components/calendar-export'
 import { EventCard } from '#/components/event-card'
 import { EventFilters } from '#/components/event-filters'
 import { EventSections } from '#/components/event-sections'
+import { FeedBody } from '#/components/feed-body'
+import { FeedViewSwitch } from '#/components/feed-view-switch'
 import {
   FollowNothingNote,
   InterestChips,
@@ -77,6 +79,8 @@ import {
   keepInUpcomingFeed,
 } from '#/lib/curation/feed'
 import type { FeedEvent, FeedReason } from '#/lib/curation/feed'
+import { useFeedView } from '#/lib/curation/feed-view'
+import type { FeedView } from '#/lib/curation/feed-view'
 import type { Translator } from '#/lib/i18n/translate'
 import type { FeedPayload } from '#/lib/curation/functions'
 import type { CardEvent, EventFilters as Filters } from '#/lib/events/types'
@@ -131,10 +135,11 @@ export const Route = createFileRoute('/')({
 })
 
 // Told which page it stands in for: the rail's track differs for a viewer with
-// a feed.
+// a feed, and the feed track is whichever shape they read it in.
 function ForYouPending() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
-  return <ForYouSkeleton follows={viewerDid !== null} />
+  const { view } = useFeedView()
+  return <ForYouSkeleton follows={viewerDid !== null} view={view} />
 }
 
 // There is no root error boundary above this route.
@@ -192,6 +197,7 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
     [navigate],
   )
   const { apply } = useTrackedFilters(filters, navigateApply)
+  const { view } = useFeedView()
   const [typing, setTyping] = useState(false)
   return (
     <div className="flex flex-col gap-8">
@@ -201,7 +207,7 @@ function SignedInForYou({ viewerDid }: { viewerDid: string }) {
         onTypingChange={setTyping}
       />
       <InterestChips tag={search.tag} onApply={apply} />
-      <Suspense fallback={<ForYouSkeleton follows />}>
+      <Suspense fallback={<ForYouSkeleton follows view={view} />}>
         <SignedInColumns
           viewerDid={viewerDid}
           search={filters}
@@ -226,6 +232,7 @@ function SignedInColumns({
 }) {
   const { data } = useSuspenseQuery(forYouQuery(viewerDid))
   const timeZone = useViewerTimeZone()
+  const { view } = useFeedView()
   const { feed, stale: reading } = useShownFeed(viewerDid, search, data.feed)
   const stale = reading || typing
   // By payload, not the DID above: a degraded session restore answers
@@ -246,7 +253,7 @@ function SignedInColumns({
     activeTags: search.tag ?? [],
     onToggle: (tag: string) => onApply({ tag: toggleTag(search.tag, tag) }),
   }
-  let feedColumn = <FeedColumnSkeleton />
+  let feedColumn = <FeedColumnSkeleton view={view} />
   if (signedOut) {
     feedColumn = <PublicFeedColumn timeZone={timeZone} />
   } else if (feed && !stale) {
@@ -432,6 +439,7 @@ function YourFeed({
   const t = useTranslate()
   const filtered = hasActiveFilters(search)
   const { did, items, degraded, friendsDegraded } = payload
+  const { view, setView } = useFeedView()
 
   // Grouping works on the bare events; the reasons are joined back by uri.
   const reasonsByUri = useMemo(
@@ -506,21 +514,31 @@ function YourFeed({
         </p>
       </div>
     )
-  // The export rides the first heading on the page, so a feed of all history
-  // keeps it.
-  const exportAside = did ? <CalendarExport did={did} compact rss /> : undefined
+  // The export and the view switch ride the first heading on the page, so a
+  // feed of all history keeps both.
+  const feedAside = (
+    // A div, not a span: the export is a <p>, which no phrasing element may
+    // hold.
+    <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      {did ? <CalendarExport did={did} compact rss /> : null}
+      <FeedViewSwitch view={view} onChange={setView} />
+    </div>
+  )
   return (
     <div className="flex flex-col gap-8">
       {degraded ? (
         <FeedErrorPanel className={FEED_EMPTY_PANEL} />
       ) : sections.length > 0 ? (
-        <EventSections
+        <FeedBody
+          view={view}
           sections={sections}
           timeZone={timeZone}
+          now={now}
           // Two across, not EVENT_GRID's three: this grid sits in one track of
           // a three-column page.
           gridClassName={LANDING_FEED_GRID}
-          headingAside={exportAside}
+          claimedNames={claimed}
+          aside={feedAside}
           renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
         />
       ) : null}
@@ -535,24 +553,27 @@ function YourFeed({
           getResetKey={() => viewerDid}
           errorComponent={() => (
             <EarlierSections
+              view={view}
               sections={pastSectionsOf(handoff, now, timeZone)}
               timeZone={timeZone}
+              now={now}
               claimed={claimed}
               reasonsByUri={reasonsByUri}
-              headingAside={sections.length > 0 ? undefined : exportAside}
+              headingAside={sections.length > 0 ? undefined : feedAside}
               tail={<FeedErrorPanel className={EMPTY_PANEL} />}
             />
           )}
         >
-          <Suspense fallback={<EarlierSectionSkeleton />}>
+          <Suspense fallback={<EarlierSectionSkeleton view={view} />}>
             <EarlierFeed
+              view={view}
               viewerDid={viewerDid}
               timeZone={timeZone}
               now={now}
               handoff={handoff}
               claimed={claimed}
               empty={empty}
-              headingAside={sections.length > 0 ? undefined : exportAside}
+              headingAside={sections.length > 0 ? undefined : feedAside}
             />
           </Suspense>
         </CatchBoundary>
@@ -564,15 +585,19 @@ function YourFeed({
 // One shape for both owners, so the catch fallback cannot drift from the live
 // section.
 function EarlierSections({
+  view,
   sections,
   timeZone,
+  now,
   claimed,
   reasonsByUri,
   headingAside,
   tail,
 }: {
+  view: FeedView
   sections: WhenSection[]
   timeZone: string
+  now: Date
   claimed: ReadonlyMap<string, string | null>
   reasonsByUri: ReadonlyMap<string, FeedReason[]>
   headingAside?: ReactNode
@@ -581,13 +606,21 @@ function EarlierSections({
   return (
     <div className="flex flex-col gap-8">
       {sections.length > 0 ? (
-        <EventSections
+        <FeedBody
+          view={view}
           sections={sections}
           timeZone={timeZone}
+          now={now}
           gridClassName={LANDING_FEED_GRID}
-          headingAside={headingAside}
+          claimedNames={claimed}
+          aside={headingAside}
           renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
         />
+      ) : headingAside ? (
+        // Still drawn with nothing to head: this half carries the view switch
+        // whenever the upcoming half is empty, and a pager with no way back to
+        // the other shape is a one-way door.
+        <div className="flex justify-end">{headingAside}</div>
       ) : null}
       {tail}
     </div>
@@ -641,6 +674,7 @@ function FeedErrorPanel({ className }: { className: string }) {
 // Its own server read under its own boundary, so the upcoming half paints
 // without waiting for it.
 function EarlierFeed({
+  view,
   viewerDid,
   timeZone,
   now,
@@ -649,6 +683,7 @@ function EarlierFeed({
   empty,
   headingAside,
 }: {
+  view: FeedView
   viewerDid: string
   timeZone: string
   // The upcoming half's clock, so a card cannot sit under Today and Earlier at
@@ -700,8 +735,10 @@ function EarlierFeed({
   }
   return (
     <EarlierSections
+      view={view}
       sections={sections}
       timeZone={timeZone}
+      now={now}
       claimed={claimed}
       reasonsByUri={reasonsByUri}
       headingAside={headingAside}

@@ -1,0 +1,142 @@
+import { useMemo } from 'react'
+import { EventAgenda } from '#/components/event-agenda'
+import { EventSections } from '#/components/event-sections'
+import { agendaFromSections, isPastSection } from '#/lib/display'
+import { useLocale, useTranslate } from '#/lib/i18n/context'
+import { COLUMN_TITLE, COLUMN_TITLE_GAP } from '#/lib/layout'
+import type { ReactNode } from 'react'
+import type { AgendaDay, WhenSection } from '#/lib/display'
+import type { Locale } from '#/lib/i18n/locales'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
+import type { CardEvent } from '#/lib/events/types'
+import type { FeedView } from '#/lib/curation/feed-view'
+
+/**
+ * The For You feed in whichever shape the viewer picked (VEN-1117): the grouped
+ * card grid, or the Saved page's agenda over the same sections.
+ *
+ * One component for both, so the upcoming half and the paginated Earlier half
+ * cannot end up in different shapes — and so the agenda really is the Saved
+ * page's, not a second list that drifts from it.
+ *
+ * `renderItem` is the grid's alone. The agenda rows have no slot for the feed's
+ * reason badges, which is the trade the list is for: six rows of type instead of
+ * six cards.
+ */
+export function FeedBody({
+  view,
+  sections,
+  timeZone,
+  // The clock the sections were bucketed against, so the agenda's year
+  // suffixes cannot disagree with the grouping above them.
+  now,
+  gridClassName,
+  claimedNames,
+  aside,
+  renderItem,
+}: {
+  view: FeedView
+  sections: WhenSection[]
+  timeZone: string
+  now: Date
+  gridClassName: string
+  claimedNames: ReadonlyMap<string, string | null>
+  aside?: ReactNode
+  renderItem?: (event: CardEvent) => ReactNode
+}) {
+  const t = useTranslate()
+  const locale = useLocale()
+  // Gated on the view inside the memo rather than skipped around it: the grid
+  // never needs the grouping, and the Earlier half accumulates every walked
+  // page into `sections`.
+  const groups = useMemo(
+    () =>
+      view === 'list'
+        ? agendaGroups(locale, sections, timeZone, now)
+        : EMPTY_GROUPS,
+    [view, locale, sections, timeZone, now],
+  )
+  if (view === 'grid') {
+    return (
+      <EventSections
+        sections={sections}
+        timeZone={timeZone}
+        gridClassName={gridClassName}
+        headingAside={aside}
+        renderItem={renderItem}
+      />
+    )
+  }
+  return (
+    <div className="flex flex-col gap-10">
+      {groups.map((group, index) => (
+        <div key={group.key} className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
+          {/* The same heading row EventSections draws, so the aside sits where
+              the grid puts it — flush right, on the heading's baseline.
+              `ms-auto` rather than `justify-between`: the upcoming group has no
+              heading to be spaced against. */}
+          {group.titleKey || (aside && index === 0) ? (
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              {group.titleKey ? (
+                <h2 className={COLUMN_TITLE}>{t(group.titleKey)}</h2>
+              ) : null}
+              {aside && index === 0 ? (
+                <div className="ms-auto">{aside}</div>
+              ) : null}
+            </div>
+          ) : null}
+          <EventAgenda
+            days={group.days}
+            timeZone={timeZone}
+            claimedNames={claimedNames}
+          />
+        </div>
+      ))}
+      {/* Nothing to hang it on, and it is the way back to the other shape. */}
+      {groups.length === 0 && aside ? (
+        <div className="flex justify-end">{aside}</div>
+      ) : null}
+    </div>
+  )
+}
+
+type AgendaGroup = {
+  key: string
+  titleKey?: PlainMessageKey
+  days: AgendaDay[]
+}
+
+const EMPTY_GROUPS: AgendaGroup[] = []
+
+/**
+ * Two groups at most, and only the past one is headed.
+ *
+ * The agenda prints no section titles — that is what makes it the Saved page's
+ * list rather than the grid with dates — but the day gutters run forwards
+ * through the upcoming half and backwards through the past one, so with nothing
+ * between them a show from last month reads as one coming up.
+ */
+function agendaGroups(
+  locale: Locale,
+  sections: WhenSection[],
+  timeZone: string,
+  now: Date,
+): AgendaGroup[] {
+  const groups: AgendaGroup[] = []
+  const upcoming = sections.filter((section) => !isPastSection(section))
+  const past = sections.filter(isPastSection)
+  if (upcoming.length > 0) {
+    groups.push({
+      key: 'upcoming',
+      days: agendaFromSections(locale, upcoming, timeZone, now),
+    })
+  }
+  if (past.length > 0) {
+    groups.push({
+      key: 'earlier',
+      titleKey: 'when.earlier',
+      days: agendaFromSections(locale, past, timeZone, now),
+    })
+  }
+  return groups
+}

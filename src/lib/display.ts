@@ -323,6 +323,26 @@ export function agendaUpcomingFirst(
   return [...groups.today, ...groups.thisWeek, ...groups.later, ...groups.past]
 }
 
+/**
+ * The same events a grouped grid would draw, as agenda days — the adapter for a
+ * feed that offers both shapes. Flattened rather than re-bucketed, because the
+ * sections already carry the order the list wants, and a day straddling two of
+ * them (Today and This week meet at midnight) folds back into one gutter.
+ */
+export function agendaFromSections(
+  locale: Locale,
+  sections: WhenSection[],
+  timeZone?: string,
+  now?: Date,
+): AgendaDay[] {
+  return agendaDays(
+    locale,
+    sections.flatMap((section) => section.items),
+    timeZone,
+    now,
+  )
+}
+
 // Day keys rather than millisecond arithmetic, so a DST transition cannot shift
 // an event across a section boundary. The past runs most recent first.
 export function groupByWhen(

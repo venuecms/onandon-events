@@ -19,7 +19,9 @@ import {
 import { MAX_SUGGESTIONS } from '#/lib/onboarding/suggestions'
 import { cn } from '#/lib/utils'
 import { useTranslate } from '#/lib/i18n/context'
+import { DEFAULT_FEED_VIEW } from '#/lib/curation/feed-view'
 import type { ReactNode } from 'react'
+import type { FeedView } from '#/lib/curation/feed-view'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // What a page body looks like before it has arrived, shaped to the layout it
@@ -172,6 +174,17 @@ export function EventGridSkeleton({ count = 12 }: { count?: number }) {
 export function AgendaSkeleton({ days = 4 }: { days?: number }) {
   return (
     <Placeholder label="skeleton.savedEvents" className="flex flex-col gap-6">
+      <AgendaBars days={days} />
+    </Placeholder>
+  )
+}
+
+// The rows alone, for a track that already has a "Loading …" of its own — the
+// For You feed's, which stands in for the agenda whenever that is the shape the
+// viewer reads it in.
+function AgendaBars({ days }: { days: number }) {
+  return (
+    <>
       {Array.from({ length: days }, (_, d) => (
         <div key={d} className={AGENDA_COLUMNS}>
           <Bar className="h-6 w-20" />
@@ -181,7 +194,7 @@ export function AgendaSkeleton({ days = 4 }: { days?: number }) {
           </div>
         </div>
       ))}
-    </Placeholder>
+    </>
   )
 }
 
@@ -222,14 +235,16 @@ export function ForYouSkeleton({
   // over to the rail's own stand-in — so a wrong guess is a jump between two
   // placeholders.
   follows = true,
+  view = DEFAULT_FEED_VIEW,
 }: {
   follows?: boolean
+  view?: FeedView
 } = {}) {
   return (
     <Placeholder label="skeleton.feed" className="flex flex-col gap-8">
       <Bar className="h-4 w-72" />
       <div className={LANDING_COLUMNS}>
-        <FeedColumnBars />
+        <FeedColumnBars view={view} />
         {/* Each behind its own column's visibility, from the same constant the
             real aside wears: below lg and xl the grid has no track for them.
             Shorter than the columns they stand in for, since the page's scroll
@@ -246,10 +261,14 @@ export function ForYouSkeleton({
   )
 }
 
-export function FeedColumnSkeleton() {
+export function FeedColumnSkeleton({
+  view = DEFAULT_FEED_VIEW,
+}: {
+  view?: FeedView
+} = {}) {
   return (
     <Placeholder label="skeleton.feed">
-      <FeedColumnBars />
+      <FeedColumnBars view={view} />
     </Placeholder>
   )
 }
@@ -257,15 +276,35 @@ export function FeedColumnSkeleton() {
 // A panel inside the column whose live region already reported the wait, so
 // PanelPlaceholder; one section of two cards, the shape the first page lands
 // as.
-export function EarlierSectionSkeleton() {
+export function EarlierSectionSkeleton({
+  view = DEFAULT_FEED_VIEW,
+}: {
+  view?: FeedView
+} = {}) {
   return (
     <PanelPlaceholder label="when.earlier">
-      <Section count={2} gridClassName={LANDING_FEED_GRID} />
+      {view === 'list' ? (
+        <div className="flex flex-col gap-6">
+          <AgendaBars days={2} />
+        </div>
+      ) : (
+        <Section count={2} gridClassName={LANDING_FEED_GRID} />
+      )}
     </PanelPlaceholder>
   )
 }
 
-function FeedColumnBars() {
+// Shaped to whichever way the viewer reads the feed: a card-grid stand-in that
+// resolved into a text list would be the shape swap the cookie behind
+// `view` exists to prevent (see lib/curation/feed-view.ts).
+function FeedColumnBars({ view }: { view: FeedView }) {
+  if (view === 'list') {
+    return (
+      <div className="flex flex-col gap-6">
+        <AgendaBars days={4} />
+      </div>
+    )
+  }
   return <Section count={6} gridClassName={LANDING_FEED_GRID} />
 }
 

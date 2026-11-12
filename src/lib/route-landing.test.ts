@@ -482,6 +482,65 @@ describe('the landing page', () => {
     })
   })
 
+  // VEN-1117: the feed draws as cards or as the Saved page's agenda.
+  describe('the feed view switch', () => {
+    it('rides the feed track, beside the export it shares a heading with', () => {
+      // In the track, not in the preamble above the three columns: there it
+      // would sit at the full page width, over the discovery rail.
+      const feed = component(read('routes', 'index.tsx'), 'YourFeed')
+      expect(feed).toContain('useFeedView()')
+      expect(feed).toContain('<FeedViewSwitch')
+      expect(feed).toContain('<CalendarExport')
+    })
+
+    it('draws both halves of the feed in the shape that is picked', () => {
+      // The upcoming half and the paginated Earlier half go through one
+      // component, so a viewer cannot end up with a list above a card grid.
+      const source = read('routes', 'index.tsx')
+      expect(component(source, 'YourFeed')).toContain('<FeedBody')
+      expect(component(source, 'EarlierSections')).toContain('<FeedBody')
+      expect(component(source, 'EarlierFeed')).toContain('view={view}')
+      // And the switch reaches the aside both halves hand on, so the way back
+      // is on the page whichever half is carrying it.
+      expect(
+        source.match(
+          /headingAside={sections\.length > 0 \? undefined : feedAside}/g,
+        ),
+      ).toHaveLength(2)
+    })
+
+    it('leaves the signed-out feed the one shape it has', () => {
+      // The pref is a signed-in viewer's; the public column keeps the grid, so
+      // EventSections is reachable from exactly one place in this file.
+      const source = read('routes', 'index.tsx')
+      expect(source.match(/<EventSections/g)).toHaveLength(1)
+      expect(component(source, 'PublicFeedColumn')).toContain('<EventSections')
+    })
+
+    it('decides the shape on the server, not after hydration', () => {
+      // A localStorage pref would put a full card grid — cover images and all
+      // — in the HTML of every list viewer's page load, to be thrown away at
+      // hydration. So it is a cookie, read on both sides.
+      const stored = read('lib', 'curation', 'stored-feed-view.ts')
+      expect(stored).toContain('createIsomorphicFn()')
+      expect(stored).toContain('getCookie(FEED_VIEW_COOKIE)')
+      // And the hydration render reads it too: useSyncExternalStore's third
+      // argument is what React renders with before the store takes over, so a
+      // cached client snapshot there would swap the shape under the HTML.
+      expect(read('lib', 'curation', 'feed-view.ts')).toMatch(
+        /useSyncExternalStore\(\s*subscribeToFeedView,\s*currentFeedView,\s*readFeedView,\s*\)/,
+      )
+    })
+
+    it('is the Saved page’s list, from the one component that draws it', () => {
+      // Not a second agenda that drifts from it: both pages reach EventAgenda,
+      // and the feed does it through FeedBody rather than by hand.
+      expect(read('components', 'feed-body.tsx')).toContain('<EventAgenda')
+      expect(read('routes', 'saved.tsx')).toContain('<EventAgenda')
+      expect(read('routes', 'index.tsx')).not.toContain('<EventAgenda')
+    })
+  })
+
   // The third track waits on two reads of its own behind DISCOVERY_RAIL_MEDIA.
   describe('the discovery rail', () => {
     const rail = () => read('components', 'discovery-rail.tsx')

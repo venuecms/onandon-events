@@ -466,6 +466,10 @@ export const sk = {
     'Ulož si podujatie alebo začni sledovať miesto z ktorejkoľvek',
   'home.buildFeedAfter': 'a vytvor si tak svoj kanál',
 
+  'home.viewLabel': 'Rozloženie kanála',
+  'home.viewGrid': 'Zobraziť ako karty',
+  'home.viewList': 'Zobraziť ako zoznam',
+
   'map.needsLocation':
     'Zdieľaj svoju polohu alebo vyber mesto, aby si videl, čo je v okolí.',
   'map.orPickCity': 'Alebo vyber mesto vo filtroch vyššie.',

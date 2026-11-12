@@ -70,9 +70,11 @@ for (const { dir, manifest } of workspacePackages()) {
 describe('the workspace root', () => {
   const root = readManifest('.')
 
+  // A hex digest, not the registry's base64 `dist.integrity`: corepack
+  // rejects the base64 form as an invalid specification outright.
   it('pins pnpm 10, the version the repo is installed with', () => {
     expect(root.packageManager).toMatch(
-      /^pnpm@10\.\d+\.\d+\+sha512\.[\w+/]+={0,2}$/,
+      /^pnpm@10\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/,
     )
   })
 

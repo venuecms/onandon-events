@@ -101,12 +101,15 @@ describe('the boundary table', () => {
     ).toEqual([])
   })
 
-  it('places every package it judges', () => {
-    expect(
-      [...BOUNDARIES].filter(([, { dir }]) =>
-        PACKAGES.every((pkg) => pkg.dir !== dir),
-      ),
-    ).toEqual([])
+  // Keyed by name, asserted by directory: a mis-paired entry would leave one
+  // package judged twice and another not at all.
+  it('names the package that lives in each directory it points at', () => {
+    const mispaired = [...BOUNDARIES].filter(
+      ([name, { dir }]) =>
+        PACKAGES.find((pkg) => pkg.dir === dir)?.manifest.name !== name,
+    )
+
+    expect(mispaired.map(([name]) => name)).toEqual([])
   })
 })
 

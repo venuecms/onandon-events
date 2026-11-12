@@ -2,7 +2,7 @@
   "name": "atoll",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.34.3+sha512.8sUxsIgp175/A8kK3cJmYV+cVHdGPkvx0nXLJjzp6lfPDVWZEQ2UZJqbs/7Z8LXvzqdKcBa2FTKiTLmth4YMHQ==",
+  "packageManager": "pnpm@10.34.3+sha512.f2c531b08829d7be7f03c90addc266615f9c5477463e4bf1d275cb263ce9ea57cf0d5599110d94649a9bb3fed9f0b5efcea74a7016b61532a24cb9ad87860c1d",
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
     "build": "pnpm -r run build",
@@ -15,7 +15,9 @@
   "devDependencies": {
     "@tanstack/eslint-config": "0.4.0",
     "@types/node": "catalog:",
+    "@types/picomatch": "^4.0.3",
     "eslint": "^9.20.0",
+    "picomatch": "^4.0.7",
     "prettier": "^3.8.1",
     "typescript": "catalog:",
     "vitest": "catalog:",

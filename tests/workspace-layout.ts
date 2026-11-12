@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import picomatch from 'picomatch'
 import { parse } from 'yaml'
 
 export const REPO_ROOT = resolve(import.meta.dirname, '..')
@@ -87,37 +88,21 @@ export function workspacePackages(): Array<WorkspacePackage> {
 }
 
 /**
- * Whether `pnpm-workspace.yaml` puts a directory in the workspace, on pnpm's
- * terms: a later pattern overrides an earlier one, and a `!` removes. An
- * excluded package is not covered — `pnpm -r` skips its typecheck and build
- * just as surely as it skips one nobody listed.
+ * Whether `pnpm-workspace.yaml` puts a directory in the workspace. picomatch
+ * because that is what pnpm globs with — `**`, `{a,b}` and `?` all have to
+ * mean what they mean there.
+ *
+ * An exclusion wins wherever it sits, measured against pnpm 10.34.3: a later
+ * glob naming the package again does not bring it back. And excluded is not
+ * covered — `pnpm -r` skips its typecheck and build just as surely as it
+ * skips a package nobody listed.
  */
 export function workspaceIncludes(globs: Array<string>, dir: string): boolean {
-  let included = false
-  for (const glob of globs) {
-    if (glob.startsWith('!')) {
-      if (globMatches(glob.slice(1), dir)) included = false
-    } else if (globMatches(glob, dir)) {
-      included = true
-    }
+  const excluded = globs.filter((glob) => glob.startsWith('!'))
+  if (excluded.some((glob) => picomatch.isMatch(dir, glob.slice(1)))) {
+    return false
   }
-  return included
-}
-
-/** A pnpm workspace glob — `apps/*`, `packages/**`, `apps/web-*` — matched. */
-export function globMatches(glob: string, dir: string): boolean {
-  const segments = glob.split('/')
-  const pattern = segments
-    .map((segment, index) => {
-      const last = index === segments.length - 1
-      // Mid-pattern, `**` has to be able to match no segment at all, so that
-      // `apps/**/web` still matches `apps/web`.
-      if (segment === '**') return last ? '.*' : '(?:[^/]+/)*'
-      const literal = segment
-        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-        .replaceAll('*', '[^/]+')
-      return last ? literal : `${literal}/`
-    })
-    .join('')
-  return new RegExp(`^${pattern}$`).test(dir)
+  return globs.some(
+    (glob) => !glob.startsWith('!') && picomatch.isMatch(dir, glob),
+  )
 }

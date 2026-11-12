@@ -11,23 +11,51 @@ Event discovery across the open social web. Aggregates calendar events published
 - Redis (`REDIS_URL`) for the activity log, OAuth sessions, and the ingest
   lease — optional in local dev, where an in-process twin stands in
 
+## Layout
+
+A pnpm workspace (`apps/*`, `packages/*`). Everything the deployed site is
+lives in `apps/web`; the rest is the API being extracted out of it
+(VEN-1106), and is empty scaffolding until then.
+
+```
+apps/web          the TanStack Start app — the Vercel project's root directory
+apps/api          the Hono service that will host the API
+packages/core     the backend with no framework attached: db, redis, store, auth
+packages/contracts  zod schemas shared by the API, the client and the web app
+packages/api-client typed fetch client for the API
+```
+
 ## Development
 
 ```bash
 pnpm install
 export DATABASE_URL=postgres://…   # required; migrations run on first use
 pnpm dev        # http://localhost:3000
-pnpm test       # vitest (PGlite in-process, no DATABASE_URL needed)
-pnpm typecheck  # tsc --noEmit
+pnpm test       # vitest across every package (PGlite in-process, no DATABASE_URL needed)
+pnpm typecheck  # tsc --noEmit per package
 pnpm build      # production build (vercel adapter)
-pnpm db:migrate # run migrations ahead of traffic
+pnpm lint       # eslint over the whole repo
+pnpm check      # prettier --check over the whole repo
+```
+
+`dev`, `build` and `typecheck` fan out with `pnpm -r`; `test` is one vitest
+run over every package. `lint`, `format` and `check` stay repo-wide, since
+there is one eslint config and one prettier config. A single package:
+`pnpm --filter @atoll/web <script>`.
+
+Vite loads `.env` from the app, so a local `.env` belongs in `apps/web/`
+next to `.env.example` — one at the repo root is read by nothing.
+
+```bash
+pnpm --filter @atoll/web db:migrate    # run migrations ahead of traffic
+pnpm --filter @atoll/web generate-pwa  # rebuild the manifest and icons
 ```
 
 ## Analytics
 
 Cookieless PostHog, off unless configured. Settings live in
-`src/lib/analytics/config.ts`; the event taxonomy in
-`src/lib/analytics/events.ts`.
+`apps/web/src/lib/analytics/config.ts`; the event taxonomy in
+`apps/web/src/lib/analytics/events.ts`.
 
 - `VITE_POSTHOG_KEY` — PostHog project API key. Unset means analytics is
   off, which is the local-dev default.

@@ -1,80 +1,30 @@
 {
-  "name": "atoll-events",
+  "name": "atoll",
   "private": true,
   "type": "module",
-  "imports": {
-    "#/*": "./src/*"
-  },
+  "packageManager": "pnpm@10.34.3+sha512.8sUxsIgp175/A8kK3cJmYV+cVHdGPkvx0nXLJjzp6lfPDVWZEQ2UZJqbs/7Z8LXvzqdKcBa2FTKiTLmth4YMHQ==",
   "scripts": {
-    "dev": "vite dev --port 3000",
-    "generate-routes": "tsr generate",
-    "build": "vite build",
-    "preview": "vite preview",
+    "dev": "pnpm -r --parallel run dev",
+    "build": "pnpm -r run build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && pnpm -r run typecheck",
     "lint": "eslint",
     "format": "prettier --write . && eslint --fix",
-    "check": "prettier --check .",
-    "test": "vitest run",
-    "db:migrate": "node scripts/db-migrate.ts",
-    "generate-pwa": "node scripts/generate-pwa.ts",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@atproto/api": "^0.23.0",
-    "@atproto/oauth-client-node": "^0.5.9",
-    "@atproto/syntax": "^0.7.6",
-    "@tailwindcss/vite": "^4.1.18",
-    "@tanstack/react-devtools": "0.10.13",
-    "@tanstack/react-query": "5.104.1",
-    "@tanstack/react-query-devtools": "5.104.1",
-    "@tanstack/react-router": "1.170.41",
-    "@tanstack/react-router-devtools": "1.167.2",
-    "@tanstack/react-router-ssr-query": "1.167.3",
-    "@tanstack/react-start": "1.168.60",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "cmdk": "^1.1.1",
-    "lucide-react": "^0.577.0",
-    "maplibre-gl": "^6.12.0",
-    "modern-screenshot": "^4.7.0",
-    "nitro": "3.0.260610-beta",
-    "pg": "^8.23.1",
-    "posthog-js": "^1.444.4",
-    "posthog-node": "^5.63.1",
-    "radix-ui": "^1.6.7",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "redis": "^6.1.0",
-    "tailwind-merge": "^3.0.2",
-    "tailwindcss": "^4.1.18",
-    "tw-animate-css": "^1.3.6",
-    "ws": "^8.21.0"
+    "check": "prettier --check ."
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.14",
-    "@posthog/rollup-plugin": "^1.6.3",
-    "@resvg/resvg-js": "2.6.2",
-    "@tailwindcss/typography": "^0.5.16",
-    "@tanstack/devtools-vite": "0.8.5",
     "@tanstack/eslint-config": "0.4.0",
-    "@tanstack/router-cli": "^1.132.0",
-    "@types/node": "^22.10.2",
-    "@types/pg": "^8.23.1",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@types/ws": "^8.18.1",
-    "@vitejs/plugin-react": "^6.0.1",
+    "@types/node": "catalog:",
     "eslint": "^9.20.0",
-    "jsdom": "^31.0.0",
     "prettier": "^3.8.1",
-    "typescript": "^6.0.2",
-    "vite": "^8.0.0",
-    "vitest": "^3.2.0"
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "^2.8.1"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild",
       "lightningcss"
     ]
-  },
-  "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0"
+  }
 }

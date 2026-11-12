@@ -1,6 +1,8 @@
 # onandon
 
-TanStack Start (React, file-based routes in `src/routes/`) + shadcn/ui + Tailwind v4, deployed on Vercel. This is NOT Next.js — do not use Next.js APIs or conventions. Server-only logic lives in server functions (`createServerFn`) and server route handlers. The event store is Postgres (`DATABASE_URL`, required): entry points in `src/lib/events/store.ts`, SQL in `src/lib/db/`. Redis holds the activity log, OAuth sessions, the ingest lease, and a 2-minute read-through cache of public event reads (`src/lib/cache.ts`, never session-scoped data). Redis keys go through `environmentKey` (`src/lib/redis.ts`): production keys are bare, other environments are prefixed, and only the ingest lease is shared.
+A pnpm workspace: `apps/web` is the deployed app, `apps/api` and `packages/*` are the API being extracted out of it (VEN-1106) and are empty scaffolding for now. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
+
+`apps/web` is TanStack Start (React, file-based routes in `apps/web/src/routes/`) + shadcn/ui + Tailwind v4, deployed on Vercel from `apps/web` as the project root. This is NOT Next.js — do not use Next.js APIs or conventions. Server-only logic lives in server functions (`createServerFn`) and server route handlers. The event store is Postgres (`DATABASE_URL`, required): entry points in `apps/web/src/lib/events/store.ts`, SQL in `apps/web/src/lib/db/`. Redis holds the activity log, OAuth sessions, the ingest lease, and a 2-minute read-through cache of public event reads (`apps/web/src/lib/cache.ts`, never session-scoped data). Redis keys go through `environmentKey` (`apps/web/src/lib/redis.ts`): production keys are bare, other environments are prefixed, and only the ingest lease is shared.
 
 ## Comments
 

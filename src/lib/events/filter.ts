@@ -102,13 +102,10 @@ export function hasSearchFilters(f: EventFilters): boolean {
 }
 
 // Whether a URL asks for a filtered feed. `/` was All Events until For You took
-// the landing slot, and links to `/?tag=drone` outlive the move: For You answers
-// them signed in, but a signed-out viewer sees the hero, so the link goes on.
-// Through toUrlFilters, so a legacy link's `?lat=`/`?city=` is not a filter here:
-// forwarding for them would send the viewer to All Events for exactly the
-// unfiltered feed `/` already had.
-// `unknown` on purpose: this reads the raw search of a URL anyone can type, on
-// the highest-traffic path in the app, where throwing is not an option.
+// the landing slot, and links to `/?tag=drone` outlive the move. Through
+// toUrlFilters, so a legacy link's `?lat=` is not a filter here. `unknown` on
+// purpose: this reads the raw search of a URL anyone can type, on the
+// highest-traffic path in the app, where throwing is not an option.
 export function carriesFilterParams(search: unknown): boolean {
   if (typeof search !== 'object' || search === null) return false
   return hasActiveFilters(toUrlFilters(search as Record<string, unknown>))
@@ -157,12 +154,9 @@ export function haversineKm(
 
 // What the store and the map accept as a coordinate string: the grammar Number()
 // and a SQL ::float8 cast agree on, minus the exotica Number() alone admits. Kept
-// as pattern source because the pg reader embeds it in a POSIX `~` match, and \s
-// deliberately does NOT appear — JS folds Unicode whitespace where pg folds
-// ASCII.
-// The digit counts are bounded so every accepted string casts to float8 without
-// overflow or underflow: ≤60 mantissa digits with a ≤2-digit exponent keeps the
-// magnitude inside [1e-160, 1e160]. '1e999' and '1e200000' aborted the statement.
+// as pattern source because the pg reader embeds it in a POSIX `~` match, and the
+// digit counts are bounded so every accepted string casts to float8 without
+// overflow or underflow — '1e999' and '1e200000' aborted the statement.
 export const FINITE_NUMBER_RE = String.raw`^[ \t]*[+-]?([0-9]{1,60}(\.[0-9]{0,60})?|\.[0-9]{1,60})([eE][+-]?[0-9]{1,2})?[ \t]*$`
 const FINITE_NUMBER = new RegExp(FINITE_NUMBER_RE)
 
@@ -263,7 +257,8 @@ export function urlFilterPatch(
 export type CityFilterLabel =
   { kind: 'city'; city: string } | { kind: 'nearMe' } | { kind: 'anywhere' }
 
-// Coordinates with no city name are geolocation: geoFilterPatch only names a
+// Coordinates with no city name are geolocation: geoFilterPatch only names a city
+// that was picked.
 export function cityFilterLabel(f: EventFilters): CityFilterLabel {
   if (f.city) return { kind: 'city', city: f.city }
   return hasGeoCoords(f) ? { kind: 'nearMe' } : { kind: 'anywhere' }
@@ -320,7 +315,8 @@ function collectCities(events: LeanEvent[]): Map<string, CityAgg> {
   return cityAgg
 }
 
-// Same as-you-type semantics as event search (tokensMatchPrefixes), applied
+// Same as-you-type semantics as event search (tokensMatchPrefixes), applied to
+// one facet value.
 function valueMatches(value: string, qTokens: string[]): boolean {
   return tokensMatchPrefixes(tokenize(value), qTokens)
 }
@@ -362,7 +358,8 @@ export function collectFacetOptions(
   } else {
     const counts = new Map<string, { value: string; count: number }>()
     for (const e of events) {
-      // Dedupe case-insensitively per event so each event counts a value at most
+      // Dedupe case-insensitively per event, so each event counts a value at most once
+      // however many fields repeat it.
       const seen = new Set<string>()
       for (const v of facetValuesOf(e, facet)) {
         const key = v.toLowerCase()

@@ -71,7 +71,8 @@ function columnLadder(classes: string): Array<{ from: number; cols: number }> {
   const steps: Array<{ from: number; cols: number }> = []
   for (const token of classes.split(/\s+/).filter(Boolean)) {
     const { prefix, utility: written } = splitVariants(token)
-    // `!` either end is Tailwind's important modifier, v4's and v3's — it
+    // `!` either end is Tailwind's important modifier, v4's and v3's — it changes the
+    // cascade, not the column count.
     const utility = written.replace(/^!/, '').replace(/!$/, '')
     // An arbitrary `[grid-template-columns:…]` sets the same thing by another name.
     if (!COLUMNS.test(utility)) continue
@@ -263,7 +264,8 @@ describe('the landing feed grid', () => {
       ...columnLadder(LANDING_FEED_GRID).map((s) => s.cols),
     )
     expect(landing).toBeLessThan(WIDEST_ROW)
-    // And it is a real ladder — `grid gap-5` alone would pass the line above
+    // And it is a real ladder — `grid gap-5` alone would pass the line above with a
+    // one-column feed nobody asked for.
     expect(landing).toBeGreaterThan(1)
   })
 })

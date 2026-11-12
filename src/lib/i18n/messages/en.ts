@@ -336,9 +336,10 @@ export const en = {
   // map (pin and scope)
   'map.eventsAtLocation': 'Events at this location',
   'map.thisLocationTitle': 'This location',
-  // Lowercase: interpolated mid-sentence into map.pinAtLocation, where the other
+  // Lowercase: interpolated mid-sentence into map.pinAtLocation, where the other is
+  // a heading. Several languages also need a different case form there, which is
+  // the other reason these are two keys.
   // is a heading. Several languages also need a different case form there.
-  // other is a heading. Several languages also need a different case form
   'map.thisLocation': 'this location',
   'map.pinAtLocation': {
     one: '{count} event at {where}',
@@ -422,7 +423,6 @@ export const en = {
   // One sentence split at a link in its middle: a placeholder can only carry a
   // string, and that middle is a React <Link>. The sentence-final period stays in
   // the JSX — the same mark in all five languages.
-  // string, and that middle is a React <Link>. The sentence-final period stays
   'home.trySearchBefore': 'Try the same search across',
   'home.buildFeedBefore': 'Save an event or follow a venue from any',
   'home.buildFeedAfter': 'to build your feed',
@@ -453,7 +453,6 @@ export const en = {
   // Kept apart from home.scopeFollowing and welcome.following even though English
   // spells all three "Following": this pair is a control, whose states a language
   // may inflect differently from a badge reporting the same fact.
-  // English spells all three "Following": this pair is a control, whose states
   'venue.follow': 'Follow',
   'venue.following': 'Following',
   'venue.followThisVenue': 'Follow this venue',

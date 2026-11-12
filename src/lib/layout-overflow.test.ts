@@ -153,7 +153,8 @@ describe('no user text can push the page wider than the viewport', () => {
       const source = parse(path)
       let found = 0
       eachNode(source, (node) => {
-        // Children position only: the same identifier in an attribute (a
+        // Children position only: the same identifier in an attribute (a `key={label}`, a
+        // `title={venue}`) renders no text of its own.
         if (!ts.isJsxExpression(node) || !ts.isJsxElement(node.parent)) return
         if (node.expression?.getText() !== expression) return
         found += 1
@@ -166,7 +167,8 @@ describe('no user text can push the page wider than the viewport', () => {
     // One assertion, not two: a failing `expect` ends the test, and the rename and
     // the missing wrap usually arrive together.
     expect({
-      // Sites that render nothing: moved or renamed, so they have stopped
+      // Sites that render nothing: moved or renamed, so they have stopped checking
+      // anything.
       stale,
       // Sites whose text cannot break.
       offenders,
@@ -185,14 +187,16 @@ describe('no user text can push the page wider than the viewport', () => {
   })
 
   it('both routes take the external-link class from one place', () => {
-    // Re-spelling it would drop the wrap again in whichever copy drifted —
+    // Re-spelling it would drop the wrap again in whichever copy drifted — the two
+    // were byte-identical before this was extracted.
     for (const file of [
       'routes/events.$did.$rkey.tsx',
       'routes/venues.$did.tsx',
     ]) {
       const source = readFileSync(join(SRC, file), 'utf8')
       expect(source, file).toContain('EXTERNAL_LINK_CLASS')
-      // The discriminating part of it — `underline-offset-4` alone also
+      // The discriminating part of it — `underline-offset-4` alone also belongs to the
+      // venue-name links, which are not bare URLs.
       expect(source, file).not.toContain('decoration-foreground/30')
     }
   })
@@ -215,13 +219,9 @@ describe('no user text can push the page wider than the viewport', () => {
 
     // The root element only, deliberately not `body` — styles.css carries a
     // documented `body { overflow-x: hidden }`, which measurably holds the header at
-    // 0 where the same rule on `html` leaves it at -600px.
-    // Per rule, and both the longhand and the shorthand: `html, body { … }`, an
-    // `@layer`-nested copy, `:root`, and `overflow: hidden` all set it on the root
-    // while matching no `^html {` pattern.
-    // Comments stripped first: the selector capture is "everything since the last
-    // `}`", so a comment mentioning `html` above a `body` rule would be read as part
-    // of that rule's selector.
+    // 0 where the same rule on `html` leaves it at -600px. Per rule, and both
+    // spellings. Comments stripped first: the selector capture is "everything since
+    // the last `}`", so a comment naming `html` would be read as part of a selector.
     const styles = readFileSync(join(SRC, 'styles.css'), 'utf8').replace(
       /\/\*[\s\S]*?\*\//g,
       '',

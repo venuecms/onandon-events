@@ -27,12 +27,12 @@ function makeEvent(rkey: string): VenueEvent {
   }
 }
 
-// A baseline people-action by a second actor, so tests can hold two
+// A baseline people-action by a second actor, so tests can hold two actors'
+// entries apart.
 const OTHER = 'did:plc:other'
 
 // Profiles for every actor in a set of entries, so a test about *which* names a
 // card prints has names to print. A card attaches only actors the page resolved.
-// names a card prints has names to print. A card attaches only actors the
 function resolved(entries: ActivityEntry[]): Map<string, { handle: string }> {
   return new Map(
     entries.map((e) => [e.actor, { handle: `${e.actor.slice(8)}.test` }]),
@@ -71,7 +71,6 @@ describe('joinActivity', () => {
   it('keeps only the newest entry per (event, actor) — a flip is one row', () => {
     // Entries arrive newest-first; an actor's 'interested' and 'going' for the same
     // event must not render as two rows.
-    // the same event must not render as two rows with two independent save
     const flipped: ActivityEntry = {
       kind: 'interested',
       uri: makeEvent('a').uri,
@@ -94,7 +93,6 @@ describe('joinActivity', () => {
   it('resolves an entry naming the other collection variant of its event', () => {
     // The card is keyed collection-blind, so the hydration has to be too: an
     // exact-uri lookup would leave its total short and its name slots spent.
-    // exact-uri lookup would drop these entries out of a card built from the
     const variant: ActivityEntry = {
       ...entryFor('a'),
       uri: 'at://did:plc:test/events.smokesignal.calendar.event/a',
@@ -115,7 +113,6 @@ describe('joinActivity', () => {
   it('carries the name and avatar of a profile, not its description', () => {
     // A page resolves up to ACTIVITY_LIMIT * CARD_NAME_SLOTS identities; shipping the
     // bio would be bytes the landing page downloads and never shows.
-    // prints a name and face from them; shipping the bio would be bytes the
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
       actorProfiles: new Map([
         [
@@ -139,7 +136,6 @@ describe('joinActivity', () => {
   it('reads a profile with no name at all as unresolved', () => {
     // getProfiles can answer with an avatar and nothing printable. That is the same
     // thing as not resolving — null, so nothing reads the field as "has a name".
-    // the same thing as not resolving — null, so nothing downstream can read
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
       actorProfiles: new Map([[OTHER, { avatar: 'https://cdn.test/a.jpg' }]]),
     })
@@ -181,7 +177,6 @@ describe('joinActivity social entries', () => {
     }
     // Newest-first, and the lines still read going-then-interested: the stronger
     // signal leads, and the order can't drift with the log.
-    // and the lines still read going-then-interested — the stronger signal
     const items = joinActivity(
       [interested, socialEntry('a')],
       [makeEvent('a')],

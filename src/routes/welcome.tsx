@@ -71,16 +71,10 @@ const TRANSPORT_FAILED: OnboardingPayload = {
 
 export const Route = createFileRoute('/welcome')({
   // Through the shared query entry rather than straight at the server fn: the
-  // discovery rail on For You is built from this same payload and the two are a
-  // hover apart, so two paths to it ran the 1000-event scan twice.
-  // fetchQuery, not ensureQueryData, which hands back whatever is in the entry
-  // without consulting its staleTime.
-  // The viewer comes off the parent match, which orders this read behind the
-  // session restore — the price of an entry that cannot outlive a logout.
-  // Primed and *not returned*: router-ssr-query dehydrates every query the loader
-  // resolved, so returning it too would put the payload in the response twice.
-  // The rejection is swallowed here and re-derived in the component: this is still
-  // awaited and the route has no errorComponent, so it must not reject the loader.
+  // discovery rail is built from this same payload and the two are a hover apart,
+  // so two paths to it ran the 1000-event scan twice. The rejection is swallowed
+  // here and re-derived in the component, since this is awaited and must not
+  // reject a route with no errorComponent.
   loader: async ({ context }) => {
     const user = await context.userPromise
     await context.queryClient

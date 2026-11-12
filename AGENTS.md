@@ -4,8 +4,8 @@ TanStack Start (React, file-based routes in `src/routes/`) + shadcn/ui + Tailwin
 
 ## Comments
 
-Default to no comment. Write one only where the code cannot say it itself — a non-obvious constraint, a workaround, an ordering requirement, a reason the obvious alternative is wrong. Then keep it to one line, two at the most.
+Default to no comment. Write one only where the code cannot say it itself — a non-obvious constraint, a workaround, an ordering requirement, a reason the obvious alternative is wrong. Then say it in a line or two; three is already long, and anything past that needs a reason to exist.
 
-Do not write: restatements of the code, section banners, narration of a sequence of steps, changelog or PR history, issue numbers as prose, rationale essays, notes to the reviewer, or anything that tells a future reader what you were thinking rather than what they must not break. Delete a comment that has gone stale instead of updating it around the edges.
+Do not write: restatements of the code, narration of a sequence of steps, changelog or PR history, issue numbers as prose, rationale essays, notes to the reviewer, or anything that tells a future reader what you were thinking rather than what they must not break. Delete a comment that has gone stale instead of updating it around the edges. A comment that only labels a region of a file (`// --- helpers ---`) earns its place only where nothing else gives the file structure — a long flat data table, say.
 
 Name things so the comment is unnecessary — a named constant or an extracted function beats a sentence explaining an expression. Tests say what they assert in their own titles, so they need comments least of all.

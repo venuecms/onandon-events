@@ -161,13 +161,13 @@ function Login() {
       const delta = keyEvent.key === 'ArrowDown' ? 1 : -1
       setHighlighted((prev) => {
         const count = suggestions.length
-        // From "nothing highlighted", Down enters at the top and Up at the
+        // From "nothing highlighted", Down enters at the top and Up at the bottom; after
+        // that the highlight wraps.
         if (prev < 0) return delta === 1 ? 0 : count - 1
         return (prev + delta + count) % count
       })
       return
     }
-    // The upper bound is not decoration: fresh results can arrive shorter
     // The upper bound is not decoration: fresh results can arrive shorter than the
     // list the highlight was set on.
     if (
@@ -176,7 +176,8 @@ function Login() {
       highlighted >= 0 &&
       highlighted < suggestions.length
     ) {
-      // This Enter is "take the suggestion", not "submit" — the next Enter,
+      // This Enter is "take the suggestion", not "submit": the next one, with the list
+      // closed, submits as usual.
       keyEvent.preventDefault()
       pickSuggestion(suggestions[highlighted])
     }

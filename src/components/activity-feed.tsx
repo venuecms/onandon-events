@@ -197,6 +197,9 @@ function ActivityEventRef({
     <Link
       to="/events/$did/$rkey"
       params={{ did: event.did, rkey: event.rkey }}
+      // Deliberately NOT preload="viewport", unlike EventCard: a dozen-plus of
+      // this column's 80 short rows are on screen at once, and each preload is
+      // the detail loader's two round trips. Intent lands early enough here.
       className="group flex flex-col gap-2 font-display text-base leading-[normal] font-bold"
     >
       <EventWhen

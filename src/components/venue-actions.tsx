@@ -70,14 +70,10 @@ function useFollowToggle(
   return { pending, failed, toggle, following: hope ?? following }
 }
 
-// The one follow toggle, used by the venue page and composed into
-// CurationButtons on the event page.
-// Controlled, because the two callers learn `following` at different times: the
-// venue page has it in loader data where the event page's arrives after mount —
-// `unresolved` covers that gap, since a toggle that doesn't know the current
-// value would re-follow a venue the viewer already follows.
-// `pill` renders the event page's frame shape without the venue page inheriting
-// it. `hint` is the signed-out helper text; pass null to render your own.
+// The one follow toggle, used by the venue page and composed into CurationButtons
+// on the event page. Controlled, because the two callers learn `following` at
+// different times — `unresolved` covers that gap, since a toggle that doesn't
+// know the current value would re-follow a venue the viewer already follows.
 export function FollowVenueControl({
   did,
   signedIn,
@@ -307,7 +303,6 @@ export function VenueClaimForm({
   }
 
   function cancel() {
-    // Discard typed-but-unsaved edits; otherwise they silently reappear the
     // Discard typed-but-unsaved edits; otherwise they silently reappear the next time
     // the editor opens and can be saved by accident.
     setName(initialPresence?.name ?? '')

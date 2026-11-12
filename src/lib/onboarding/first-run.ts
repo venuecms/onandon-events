@@ -198,17 +198,11 @@ export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
   return null
 }
 
-// Where signing in lands. For You is what an account is *for* here, and it is the
-// answer however empty that feed turns out to be: a viewer who follows nobody
-// reads FollowNothingNote there, which is a cause they can act on.
-// The setup screen is the one thing that outranks it, on the same gate the
-// landing page asks.
-// The type states the bug it fixes: `/events` is not reachable from here. That is
-// where landingRedirect sends an onboarded *signed-out* visitor, and a sign-in
-// started from there used to inherit the URL and come straight back to it.
-// Device-scoped, like the gate: the answer is needed before the OAuth round trip,
-// when there is no session to read an account's prefs through. So a returning
-// viewer on a new browser reads as never set up and gets the setup screen.
+// Where signing in lands: For You, however empty that feed turns out to be, with
+// the setup screen the one thing that outranks it. Device-scoped, like the gate —
+// the answer is needed before the OAuth round trip, so a returning viewer on a
+// new browser reads as never set up. `/events` is deliberately not reachable
+// from here: a sign-in started there used to inherit the URL and come back to it.
 export type SignInLanding = '/welcome' | '/'
 
 export function signInLanding(gate: WelcomeGate): SignInLanding {

@@ -25,7 +25,8 @@ export type MapEventPoint = {
   lng: number
 }
 
-// Every event at one coordinate. Rendered as a single marker carrying the
+// Every event at one coordinate. Rendered as a single marker carrying the event
+// count, because a busy venue would otherwise stack unclickable pins.
 export type MapPin = {
   key: string
   lat: number
@@ -33,7 +34,9 @@ export type MapPin = {
   events: MapEventPoint[]
 }
 
-// Which events the map is showing:
+// Which events the map is showing: the viewer's `followed` venues, `all` events
+// matching their filters, or `needs-location` — nothing yet, because they have
+// neither followed events nor a filter, so the page asks where they are.
 export type MapScope = 'followed' | 'all' | 'needs-location'
 
 // The counts are deliberately separate: a map with 40 pins out of 900 matching
@@ -48,7 +51,8 @@ export type MapEventsData = {
   plottable: number
   // How many are on the map.
   plotted: number
-  // Options for the shared filter bar's mode picker, as the feed computes
+  // Options for the shared filter bar's mode picker, as the feed computes them, so
+  // the bar behaves identically on both routes.
   modes: string[]
 }
 
@@ -67,7 +71,8 @@ export function pinKey(lat: number, lng: number): string {
   return `${lat.toFixed(PIN_PRECISION)},${lng.toFixed(PIN_PRECISION)}`
 }
 
-// A point the geo filter is centred on, when one is active. Passing it in
+// A point the geo filter is centred on, when one is active. Passing it in decides
+// which of an event's coordinates to plot.
 export type NearPoint = { lat: number; lng: number }
 
 // Stricter than the geo filter's parse on purpose: maplibre throws on a latitude
@@ -97,7 +102,6 @@ function plottableCoords(
   return best
 }
 
-// What the pin is called. It has to describe the location the pin is standing
 // It has to describe the location the pin is standing on, not the event's first
 // named one: with a geo filter choosing the second of two venues, the event-wide
 // label would caption a Berlin pin "Fylkingen, Stockholm". Coordinates often live
@@ -106,7 +110,6 @@ function venueLabel(event: LeanEvent, location: EventLocation): string | null {
   return locationLabel([location]) ?? locationLabel(event.locations)
 }
 
-// Whether an event can appear on the map at all. The JS statement of the rule
 // The JS statement of the rule plottableSql counts in pgLoadMapEvents;
 // transfer.test.ts holds them in parity.
 export function isPlottable(event: LeanEvent): boolean {
@@ -149,7 +152,6 @@ export function toMapPins(points: MapEventPoint[]): MapPin[] {
       pin.events.push(point)
       continue
     }
-    // The first event at a coordinate fixes the pin's position, so the
     // The first event at a coordinate fixes the pin's position, so the marker
     // can't drift as later events with noisier coordinates join it.
     pins.set(key, { key, lat: point.lat, lng: point.lng, events: [point] })

@@ -48,21 +48,9 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   beforeLoad: ({ context }) => ({
     userPromise: context.queryClient.ensureQueryData(sessionQuery()),
   }),
-  // The header's copy, off the same read. The router awaits a returned promise and
-  // loaders run in parallel across matches, so the shell waits for the session it
-  // renders without holding any other route's loader.
-  // On the client this loader re-runs only on router.invalidate(), which is the
-  // app's one recovery path for a session that died out-of-band — so a client
-  // re-run reads past sessionQuery's never-stale window instead of serving a dead
-  // session forever.
-  // The children's beforeLoads consumed the cached promise before this read lands,
-  // so the pass that discovers a dead session still ran its loaders against the old
-  // viewer. Converging over two passes is the cost of never blocking them.
-  // The viewer's language is primed here and *not returned*: router-ssr-query
-  // dehydrates it into the streamed document, and the shell reads it off that entry
-  // onto the context — which is also how `<html lang>` gets it.
-  // Started before the session read and awaited after, so a header parse with no
-  // I/O behind it cannot add latency to a document already waiting.
+  // The header's copy and the viewer's language, off the same reads. The language
+  // is primed and *not returned*: router-ssr-query dehydrates it into the streamed
+  // document, and the shell reads it onto the context — how `<html lang>` gets it.
   loader: async ({ context }) => {
     const locale = context.queryClient.ensureQueryData(localeQuery())
     const user =

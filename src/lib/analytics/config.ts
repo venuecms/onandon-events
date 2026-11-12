@@ -43,14 +43,11 @@ function stripQuery(url: string): string {
   return cut === -1 ? url : url.slice(0, cut)
 }
 
-// PostHog's URL masking covers the `$current_url` family only. The referrer is
-// registered raw from `document.referrer`, so opening a card in a new tab from
-// `/events?q=<typed text>` gives that tab a referrer carrying the query.
-// The query is dropped rather than the whole referrer: where traffic comes from
-// is among the most useful things analytics reports. Matched on the property
-// *name*, so a referrer property a later SDK adds is covered.
-// It must not throw: posthog-js drops any event whose before_send raised, so a
-// bad assumption here would silently stop all analytics rather than log.
+// PostHog's URL masking covers the `$current_url` family only, and the referrer is
+// registered raw from `document.referrer`. The query is dropped rather than the
+// whole referrer, and matched on the property *name*, so one a later SDK adds is
+// covered. It must not throw: posthog-js drops any event whose before_send
+// raised, so a bad assumption here would silently stop all analytics.
 export function scrubReferrerQuery(event: CaptureResult): CaptureResult {
   const properties: unknown = event.properties
   if (!isPropertyBag(properties)) return event
@@ -155,6 +152,7 @@ export function analyticsSettings(env: AnalyticsEnv): AnalyticsSettings | null {
       // would mint a handful of pageviews per word typed.
       capture_pageview: 'history_change',
       // Bounce rate and time-on-page in Web Analytics are computed from the
+      // pageview/pageleave pair.
       capture_pageleave: true,
 
       // Everything PostHog can collect without a visitor identity, on. The named events
@@ -170,6 +168,7 @@ export function analyticsSettings(env: AnalyticsEnv): AnalyticsSettings | null {
       // left out: the app's own logs are the better record.
       capture_exceptions: true,
       // Core Web Vitals per masked URL — the page load time VEN-860 tracks, measured
+      // on real visits.
       capture_performance: { web_vitals: true },
 
       // Not available cookieless: PostHog ties replay and surveys to a persisted

@@ -74,16 +74,9 @@ export function tabSearch(item: NavDestination) {
 }
 
 // Order is the claim this row makes about the app: the viewer's own pages first,
-// then the way into everything else.
-// The bottom bar has a tab this row doesn't, so the two can never be the same
-// list — but the destinations they share have to appear in the same order, or
-// crossing the breakpoint swaps two tabs under the viewer's thumb.
-// items.test.ts asserts it.
-// "Search" rather than "All Events": that page is a search box and its results,
-// and the bottom bar has called it Search since VEN-990. Being a search page is
-// also why it goes last — it is where you go to look for something.
-// `exact` on it because /events/$did/$rkey is nested under this path, and a tab
-// reading "Search" lit while the viewer is reading one event is wrong.
+// then the way into everything else. The destinations this row shares with the
+// bottom bar have to appear in the same order, or crossing the breakpoint swaps
+// two tabs under the viewer's thumb — items.test.ts asserts it.
 export const HEADER_NAV = [
   // For You leads: it is the landing page, so the first tab is also where the brand
   // word goes.
@@ -93,15 +86,10 @@ export const HEADER_NAV = [
   destination('/events', 'nav.search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>
 
-// Four real destinations, no placeholders: below lg this bar is the whole nav,
-// where a dead tab costs more than it promises.
+// Four real destinations, no placeholders: below lg this bar is the whole nav.
 // Search points straight at /events rather than the /search alias, which
 // redirects — pushing a history entry the redirect then replaces, so Back appears
 // to do nothing. `exact` keeps it lit on the listing only.
-// It carries the filters like every other filter-reading tab, so Map→listing
-// stays a lateral switch rather than a reset.
-// Saved has to be here, since a tab existing only in the header would be
-// unreachable on a phone. The order matches the header's.
 export const BOTTOM_NAV = [
   destination('/', 'nav.forYou', SparklesIcon),
   destination('/activity', 'nav.activity', BellIcon),

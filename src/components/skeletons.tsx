@@ -65,8 +65,9 @@ function Placeholder({
 }
 
 // The same, for one panel inside a section already on the page. A page is allowed
-// one "Loading …", and these sit in a column whose live region already reports
-// the wait — so no `role="status"`, but the label stays outside aria-hidden.
+// one "Loading …", and these sit either in a column whose live region already
+// reports the wait or in a rail that reports nothing at all by design — so no
+// `role="status"`, but the label stays outside aria-hidden.
 function PanelPlaceholder({
   label,
   children,

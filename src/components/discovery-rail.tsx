@@ -130,21 +130,10 @@ export function DiscoveryRail({
   const publicTags = data?.interestOptions.map((option) => option.value) ?? []
   const hasTopics = (topics?.tags ?? publicTags).length > 0
 
-  // What each panel is still waiting for. Per panel, not per rail: the two reads
-  // land separately.
-  // `fetchStatus` rather than `data === undefined` alone, because this rail reports
-  // no failure by design: a read that failed outright has to fall through to "no
-  // rail" rather than a placeholder nothing will replace.
-  // An unknown viewport counts as waiting, the one place the stand-in and the
-  // fetch gate part company: matchMedia is read in an effect, so waiting for it
-  // would blank for a painted frame between skeletons.
-  // Each flag leads with its own entry being empty, not with the read being
-  // unfinished or the *panel* being empty: a background re-read runs with the entry
-  // in hand, so gating on the fetch would take away a panel being read, and gating
-  // on the panel would put a placeholder into a rail that resolved to nothing.
-  // The case this gives up is a degraded empty answer cached at staleTime 0: the
-  // next mount re-reads it with no stand-in, so a store that recovers between the
-  // two fills the rail from nowhere, once.
+  // Per panel, since the two reads land separately. `fetchStatus` rather than
+  // `data === undefined` alone, because this rail reports no failure by design: a
+  // failed read falls through to "no rail", and an unknown viewport counts as
+  // waiting rather than blanking for a painted frame.
   const waitingOnViewport = screened === null
   const suggestionsPending =
     candidates === undefined &&

@@ -125,7 +125,8 @@ const SECOND_SPELLING = /\bonandon\b/i
 const SEP = /(?:\s|&nbsp;)*/.source
 const RETIRED_AMPERSAND = new RegExp(`\\bon${SEP}(?:&amp;|&)${SEP}on\\b`, 'i')
 const RETIRED_SPELLED_OUT = new RegExp(`\\bOn${SEP}[Aa]nd${SEP}On\\b`)
-// Capital V for the reason `SECOND_SPELLING` no longer needs one — the
+// Capital V for the reason `SECOND_SPELLING` no longer needs one: the lowercase
+// prose phrase in `lib/venues/functions.ts` is not a leftover.
 const RETIRED_VENUE_EVENTS = /\b(?:Venue|VENUE) +(?:Events|events|EVENTS)\b/
 const PREVIOUS_SPELLINGS = [
   RETIRED_AMPERSAND,

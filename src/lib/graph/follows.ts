@@ -10,14 +10,10 @@ import {
 
 // "Which of the people putting on events does this viewer follow on Bluesky?" —
 // the one question the feed's friend-published leg needs, with a per-viewer cache
-// in front of it.
-// Asked in this direction because the other one has no exact answer: atproto has
-// no bulk "all my follows" call, so enumerating the viewer's follows is a serial
-// walk whose length a stranger sets. getRelationships answers exactly, over a
-// batch bounded by our own catalogue.
-// Not src/lib/cache.ts for the answer: that module is for reads that are the same
-// for every viewer, and this one is session-scoped. The publisher list it is
-// derived from is public, and does go through cache.ts.
+// in front of it. Asked in this direction because the other has no exact answer:
+// atproto has no bulk "all my follows" call, so enumerating a viewer's follows is
+// a serial walk whose length a stranger sets. Not cache.ts, which is for reads
+// that are the same for every viewer.
 
 // A follow made elsewhere reaches the feed within this, plus the in-process
 // window below.

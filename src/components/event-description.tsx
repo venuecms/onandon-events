@@ -12,14 +12,10 @@ import type { DescriptionClip } from '#/lib/display'
 import type { MdLinkFacet } from '#/lib/markdown'
 
 // The description, capped to the cover beside it, with a "Read more" on the
-// image's bottom edge.
-// The cap is CSS, not a measurement: the prose is out of flow in the stretched
-// cell the cover sizes, so it adds no height and the row stays as tall as the
-// image. With no cover to take a height from, a fixed cap instead.
-// Only from lg up, where the grid has two columns: in the stacked mobile flow the
-// cover is above the prose, so capping to its height would cut the text to the
-// photo's aspect ratio. Every class below is `lg:`-prefixed, so the stacked flow
-// opts out without a media query to keep in step (the phone case is VEN-1070).
+// image's bottom edge. The cap is CSS, not a measurement: the prose is out of
+// flow in the stretched cell the cover sizes, so the row stays as tall as the
+// image. Only from lg up — in the stacked mobile flow the cover is above the
+// prose, so every class below is `lg:`-prefixed (the phone case is VEN-1070).
 export function EventDescription({
   source,
   facets,
@@ -54,15 +50,11 @@ export function EventDescription({
   const clipped = clip !== 'none'
 
   // Whether the clip actually hides anything, which is all that decides whether
-  // there is a "Read more". The one thing still read from the DOM.
-  // Two elements observed and a font promise awaited, because the answer moves for
-  // unrelated reasons: under the row cap the prose is pinned by the absolute
-  // parent, so its content can change height without the box moving, and a webfont
-  // swap reflows that content inside a box of exactly the same size.
-  // Keyed on `clip` and not merely on whether there is one, because the two caps
-  // are different heights: a measured cover that fails to load steps down to an
-  // artist image, swapping the row cap for the fixed one without passing through
-  // "uncapped".
+  // there is a "Read more". Two elements observed and a font promise awaited,
+  // because the answer moves for unrelated reasons: under the row cap the prose is
+  // pinned by the absolute parent, and a webfont swap reflows its content inside a
+  // box of exactly the same size. Keyed on `clip`, since the two caps differ in
+  // height and a cover that fails to load swaps one for the other.
   useEffect(() => {
     const prose = proseRef.current
     if (!clipped || !prose) {
@@ -160,32 +152,17 @@ export function EventDescription({
           // closed the same way, because its prose is out of flow (VEN-1070).
           clip === 'height' &&
             'noscript:lg:max-h-none noscript:lg:overflow-visible noscript:lg:[mask-image:none]',
-          // The cut is a pixel height rather than a line count, so it can land mid-line
-          // where -webkit-line-clamp's ellipsis used to sit; the fade says "this text
-          // carries on" in its place.
           // Up until something has measured, not once it has said no: the cue has to ship
-          // in the server's own frame, or a description truncated before hydration gives no
-          // sign it was cut.
-          // A length and not a percentage: under the row cap this box is as tall as the
-          // cover, so a tenth of it is two lines under a 16:9 photo and five under a
-          // portrait poster. 4rem is the last two lines and a half whatever the cap, still
-          // floored by a share of the box, which a length alone would over-fade.
-          // Raising FLATTEST_CAPPING_COVER to 2:1 does not retire that floor: the cap is
-          // decided from the record's declared aspectRatio, while the row is sized by the
-          // blob — so a record declaring 1200×600 over a 1200×60 strip passes the floor and
-          // then renders a ~33px row.
+          // in the server's own frame. A length and not a percentage, since under the row
+          // cap this box is as tall as the cover — still floored by a share of it, which a
+          // length alone would over-fade.
           clip === 'cover' &&
             overflowing !== false &&
             'lg:mask-b-from-[calc(100%-min(4rem,33%))]',
-          // The same cue under the fixed cap, but measured from the cap rather than the
-          // box: the row cap's box is exactly cap-height whatever it holds, where this one
-          // is a *max*-height, so `100%-4rem` would fade the last lines of a description
-          // that is not cut at all.
-          // Absolute offsets make the gradient describe the cap instead: opaque to 28rem,
-          // transparent by 32rem.
-          // Not a complete answer, and it cannot be one: CSS has no way to ask whether a
-          // box is clipping, so prose landing between 28rem and 32rem is partly faded
-          // without being cut, until a measurement says it fits.
+          // The same cue under the fixed cap, measured from the cap rather than the box:
+          // this one is a *max*-height, so `100%-4rem` would fade the last lines of a
+          // description that is not cut at all. Not a complete answer and cannot be one —
+          // CSS has no way to ask whether a box is clipping.
           clip === 'height' &&
             overflowing !== false &&
             'lg:mask-b-from-[28rem] lg:mask-b-to-[32rem]',

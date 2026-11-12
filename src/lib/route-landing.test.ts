@@ -37,7 +37,8 @@ function component(source: string, name: string): string {
 // The exported variant, for the modules the shared activity-column machinery
 // moved into.
 function exported(source: string, name: string): string {
-  // `[(<]`, not `(`: the shared hook is generic, so its parameter list opens
+  // `[(<]`, not `(`: the shared hook is generic, so its parameter list opens with a
+  // type parameter bracket.
   const start = source.search(new RegExp(`\\nexport function ${name}[(<]`))
   expect(start, `no exported function ${name} in the module`).toBeGreaterThan(
     -1,

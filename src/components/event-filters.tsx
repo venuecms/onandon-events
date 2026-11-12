@@ -67,15 +67,10 @@ function singleChip(
 }
 
 // The set filter params a pre-hydration native submit has to carry: everything
-// except `q`, which the text input owns. Derived from the object rather than a
-// hand-kept list of names.
-// The location is the one exception: these filters carry it, the URL must not,
-// and a hidden input is exactly how it would get there. It needs no carrying —
-// the page the submit lands on reads the store for itself.
-// The cast is the honest type: Object.entries drops `undefined` from the value
-// type of optional properties, but absent filters really do arrive as undefined.
-// A list goes out as one entry per value, the repeated params a native submit can
-// write, which the router reads back as that list.
+// except `q`, which the text input owns, and except the location — these filters
+// carry it, the URL must not, and a hidden input is exactly how it would get
+// there. The cast is the honest type: Object.entries drops `undefined` from the
+// value type of optional properties, but absent filters do arrive as undefined.
 function filterParamEntries(search: Filters): [string, string | number][] {
   const entries = Object.entries(search) as [
     string,
@@ -90,16 +85,11 @@ function filterParamEntries(search: Filters): [string, string | number][] {
   })
 }
 
-// The one filter layer, shared by the event list and the map. The component owns
-// only the search box's transient state; the filters are the route's.
-// `search` is the *located* filter set — the URL's params plus the stored
-// location — which is why the filter this bar clears is cleared by writing a
-// store rather than patching a param.
-// The text box is the only control: `q` runs against a haystack that already
-// holds tags and artist names. `?tag=`/`?artist=` still narrow the feed, so the
-// tag cloud and shared links keep working, and the chips below take them off.
-// Clearing the query comes off the box's leading icon. It does not reset the
-// rest: it lives inside the box, so it owns what is typed there.
+// The one filter layer, shared by the event list and the map. `search` is the
+// *located* filter set — the URL's params plus the stored location — which is why
+// the filter this bar clears is cleared by writing a store. The text box is the
+// only control: `q` runs against a haystack that already holds tags and artist
+// names, and the chips below take a `?tag=` off a shared link back off.
 export function EventFilters({
   search,
   onApply,
@@ -119,6 +109,7 @@ export function EventFilters({
 
   const geoActive = hasGeoCoords(search)
   // The radius the feed actually applied, not the raw param — see
+  // effectiveRadiusKm.
   const radiusKm = effectiveRadiusKm(search)
 
   // As-you-type search: push the query into the URL shortly after the user stops

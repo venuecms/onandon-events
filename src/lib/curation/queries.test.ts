@@ -120,7 +120,8 @@ describe('forYouQuery', () => {
   })
 
   it('never holds on to a degraded answer, from either column', () => {
-    // Both halves render a "couldn't be loaded" panel with nothing to retry
+    // Both halves render a "couldn't be loaded" panel with nothing to retry it, so
+    // either one degrading has to leave the entry re-readable.
     expect(
       staleTimeFor({ ...payload, feed: { ...payload.feed, degraded: true } }),
     ).toBe(0)
@@ -250,6 +251,7 @@ describe('forYouEarlierQuery', () => {
     expect(earlierStaleTimeFor(pagesOf(page))).toBeGreaterThan(0)
     expect(earlierStaleTimeFor(undefined)).toBe(0)
     // Any page degrading refuses the whole entry: the pages are one list, and
+    // react-query refetches a stale infinite entry as a whole.
     expect(
       earlierStaleTimeFor(pagesOf(page, { ...page, degraded: true })),
     ).toBe(0)
@@ -776,7 +778,8 @@ describe('patchFollowedVenues', () => {
       queryKey,
       queryFn: () => {
         calls++
-        // The first read is from before the follow and slow enough to
+        // The first read is from before the follow and slow enough to outlive the
+        // warm-up's debounce; the re-read answers at once.
         return calls === 1
           ? new Promise<ForYouPayload>((resolve) =>
               setTimeout(() => resolve(stale), FOR_YOU_REFETCH_DELAY_MS + 100),
@@ -795,7 +798,7 @@ describe('patchFollowedVenues', () => {
   })
 
   it('does nothing to an entry that was never read, or for no dids', () => {
-    // A rail that has not fetched yet must not be given a payload made of
+    // A rail that has not fetched yet must not be given a payload made of one follow.
     const empty = new QueryClient()
     patchFollowedVenues(empty, VIEWER, ['did:plc:new'], true)
     expect(empty.getQueryData(discoveryQuery(VIEWER).queryKey)).toBeUndefined()

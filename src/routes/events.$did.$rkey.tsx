@@ -56,15 +56,10 @@ export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
     const ref = { did: params.did, rkey: params.rkey }
     // Only the public half, and only through the shared query cache, so the router's
-    // preload-on-intent and the navigation that follows it are one fetch. The
-    // viewer's own RSVP/curation state is read by the controls after mount.
-    // The venue link's label has to describe the DID it points at: the publishing
-    // repo may be an aggregator carrying many venues' events.
-    // Primed, not returned: returning it would serialize the event into the SSR
-    // payload a second time. A missing event rejects with EventNotFoundError rather
-    // than resolving to null, so a 404 is never cached as a successful answer.
-    // Still awaited, where the feed routes stopped: this one can answer notFound(),
-    // and streaming it would flush a 200 and a frame and then replace it with a 404.
+    // preload-on-intent and the navigation that follows it are one fetch. Primed,
+    // not returned, but still awaited where the feed routes stopped: this one can
+    // answer notFound(), and a missing event rejects rather than resolving to null,
+    // so a 404 is never cached as a successful answer.
     try {
       await context.queryClient.ensureQueryData(eventDetailQuery(ref))
     } catch (err: unknown) {
@@ -208,27 +203,19 @@ function EventDetail() {
   // Not a bare clock: a multi-day event's end line spells its date out, the same
   // safeguard the heading's range applies (see formatEndTime).
   const endTime = formatEndTime(locale, event.startsAt, event.endsAt, timeZone)
-  // The location this record names, and the map it opens. The credit row below
-  // answers who listed it, so the two lines have one job each: this one is where.
-  // Deliberately without the sameVenue collapse this line used to run its name
-  // through: the two lines no longer name the same thing, and collapsing would
-  // withhold both from every venue whose account shares its name.
-  // So the fallback is the sidecar's raw venue name, not `venue.name` — that one is
-  // null exactly when the account label matches it, the same collapse by
-  // another route.
+  // The location this record names, and the map it opens; the credit row below
+  // answers who listed it. Deliberately without the sameVenue collapse this line
+  // used to run its name through: the two lines no longer name the same thing, and
+  // collapsing would withhold both from every venue whose account shares its name.
   const place = headingPlace(lines, event.venueName)
 
   // Trimmed, because Markdown draws no container for whitespace-only prose: a cell
   // held open for it is an empty grid track with the body's row gap above it.
   const description = event.description?.trim() ? event.description : null
   // Decided here and not inside the component that draws the prose, because the
-  // body's layout turns on the answer too.
-  // And a cap that is actually holding something back: a portrait poster makes that
-  // first row most of a screen tall, and a description short enough to fit
-  // inside it
-  // would strand the lineup under a column of nothing.
-  // One thing releases it, and it is not a measurement: a step down the candidate
-  // chain, which invalidates the verdict rather than contradicting it.
+  // body's layout turns on the answer too — and only for a cap actually holding
+  // something back, since a portrait poster's row is most of a screen tall. One
+  // thing releases it, and it is not a measurement: a step down the candidate chain.
   const clip = descriptionClip({
     hasDescription: description !== null,
     cover,

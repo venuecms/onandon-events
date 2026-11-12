@@ -150,13 +150,10 @@ async function resolvePacksWithLabels(
   events: LeanEvent[],
 ): Promise<ResolvedStarterPack[]> {
   // Only accounts holding a venue sidecar are offerable, the gate the signed-in
-  // Follow Suggestions apply. Asked about this slice's own publishers in one query,
-  // and here rather than in storeFields, whose facet pickers are about the whole
-  // index's tags and cities.
-  // Eligibility now matches the rail's; the ranking cannot. A pack is "busiest
-  // right now" inside this window of the index, while the rail reads event_extras
-  // whole-table and orders by distance — so these packs can come back empty while
-  // the rail is full. Widening it would take a second scan on the critical path.
+  // Follow Suggestions apply, asked about this slice's own publishers in one query.
+  // Eligibility now matches the rail's; the ranking cannot — a pack is "busiest
+  // right now" inside this window of the index, where the rail reads event_extras
+  // whole-table, so these packs can come back empty while the rail is full.
   const sidecar = await didsWithExtras(publisherDids(events))
   const resolved = resolvePacks(sidecarVenueEvents(events, sidecar))
   const dids = resolved.flatMap((p) => p.refs.map((r) => r.did))
@@ -172,7 +169,8 @@ async function resolvePacksWithLabels(
   ])
   return resolved.map(({ def, refs }) => ({
     slug: def.slug,
-    // Keys, not words — this payload is Redis-cached and shared across
+    // Keys, not words — this payload is Redis-cached and shared across languages.
+    // See StarterPackDef.
     titleKey: def.titleKey,
     descriptionKey: def.descriptionKey,
     venues: refs.map((ref): StarterPackVenue => ({
@@ -260,16 +258,11 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
       cache({
         type: 'onboarding',
         fetch: storeFields,
-        // Anything at all, where this demanded packs specifically. No pack is an answer
-        // now rather than evidence of a bad read: the sidecar gate can empty them, and
-        // left on packs alone that legitimate answer would never be cached — every
-        // /welcome visit would re-run ensureFresh plus the 1000-event scan.
-        // Still not a payload with nothing in it, which is what a cold or backfilling
-        // index answers: no error, so `degraded` is false, and caching it would blank the
-        // interest step and the packs for the whole window.
-        // Only the two store-derived fields count towards "has something in it": the
-        // cities are curated and never empty, so including them would make this
-        // predicate `!degraded` and pin exactly the cold-index payload it lets through.
+        // Anything at all, where this demanded packs specifically: the sidecar gate can
+        // empty them, and left on packs alone that legitimate answer would never be
+        // cached. Still not a payload with nothing in it, which is what a cold index
+        // answers. Only the two store-derived fields count — the cities are curated and
+        // never empty, so including them would make this predicate `!degraded`.
         keep: ({ degraded, packs, interestOptions }) =>
           !degraded && (packs.length > 0 || interestOptions.length > 0),
       }),

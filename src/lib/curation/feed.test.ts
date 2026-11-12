@@ -93,7 +93,6 @@ describe('composeFeed', () => {
     // Reached when the event came in under one collection variant and the friend's
     // activity entry names another: uri equality would show it with the reason
     // missing.
-    // friend's activity entry names another — the store can hold the same
     const stored = event('e1', VENUE_B, '2026-10-05T20:00:00Z')
     const variant = `at://${VENUE_B}/events.smokesignal.calendar.event/e1`
     const feed = composeFeed([stored], [], [VENUE_B], {
@@ -126,7 +125,6 @@ describe('composeFeed', () => {
   it('does not put an event already over in the feed on a friend’s account', () => {
     // A friend's "interested" on a show three days gone is a card the viewer neither
     // picked nor can act on, where saved and followed are their own choices.
-    // the viewer's feed that they neither picked nor can act on. Saved and
     const now = Date.parse('2026-10-10T00:00:00Z')
     const past = event('past', VENUE_B, '2026-10-05T20:00:00Z')
     expect(
@@ -170,7 +168,6 @@ describe('composeFeed', () => {
   it('keeps a friend’s show that started tonight and carries no end', () => {
     // The common record shape: a start and no endsAt. Judging it on the start alone
     // dropped an 8pm show out of the feed at 8:01, while it was happening.
-    // the start alone dropped an 8pm show out of the feed at 8:01, while it
     const started = event('tonight', VENUE_B, '2026-10-10T20:00:00Z')
     const duringIt = Date.parse('2026-10-10T22:30:00Z')
     expect(

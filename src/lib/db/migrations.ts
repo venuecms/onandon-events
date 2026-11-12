@@ -2,7 +2,8 @@
 // the deploy script and the PGlite tests share it — this module must stay free
 // of node-only imports.
 // Migrations are append-only: never edit a shipped entry, add a new one. The
-// runner applies each pending one in its own transaction under an advisory lock.
+// runner applies every pending one in a single transaction under an advisory
+// lock, so a failure rolls the whole batch back.
 // The explicit .ts extension is what keeps the graph loadable under plain node.
 import { latestEventMs } from '../events/parse.ts'
 import type { EventTimes } from '../events/parse.ts'
@@ -53,12 +54,9 @@ export const MIGRATION_LOCK_KEY = 972_0001
 
 // Which store lineage a repo's complete walks have been feeding. A rev-skip is
 // only sound when the walk that stamped the rev wrote into the store that now
-// serves reads, so bumping this forces exactly one full re-walk per repo.
-// 3 is the first generation whose walks *remove* as well as upsert, so a
-// generation-2 stamp vouches only for what the repo published and never for the
-// absence of what it withdrew. 4 is the first whose payloads carry link facets.
-// Here rather than in events/store.ts: it is a cross-store schema contract, and
-// this module stays importable from plain-node scripts.
+// serves reads, so bumping this forces exactly one full re-walk per repo. 3 is
+// the first generation whose walks *remove* as well as upsert, so a generation-2
+// stamp vouches only for what the repo published.
 export const STORE_GENERATION = 4
 
 // The SQL twin of orderScore/eventTimeMs: the later of ends/starts, falling back
@@ -87,8 +85,7 @@ export function pgTsMs(value: string | undefined): number | null {
 }
 
 // orderTsSql evaluated in JS. The latest-of-starts/ends-else-createdAt structure
-// is latestEventMs, so the two can only differ in the timestamp parser;
-// equivalence with the SQL expression is pinned by a PGlite test.
+// is latestEventMs, so the two can only differ in the timestamp parser.
 export function pgOrderMs(times: EventTimes): number {
   return latestEventMs(times, pgTsMs) ?? 0
 }
@@ -100,12 +97,9 @@ export const MIGRATIONS: Migration[] = [
     statements: [
       // Keyed the way the network keys records — (did, collection, rkey) — with every
       // column the read paths filter or order on extracted from the payload at write
-      // time so it can carry a real index.
-      // `search_text` is computed by the write path rather than in SQL: `simple` does
-      // not fold accents and `unaccent()` is not IMMUTABLE. It must be the *joined*
-      // haystack, since matchesQuery ANDs query tokens over the merged event.
-      // `tags` and `artist_names` are stored lowercased (facet identity); the original
-      // casing stays in payload. `geo_cells` reuses geoCellsOf.
+      // time. `search_text` is computed by the write path rather than in SQL, since
+      // `simple` does not fold accents and `unaccent()` is not IMMUTABLE; it has to be
+      // the *joined* haystack, because the query ANDs its tokens over the merged event.
       `create table if not exists events (
         did text not null,
         collection text not null,
@@ -292,7 +286,8 @@ export async function runMigrations(db: DbClient): Promise<void> {
           applied_at timestamptz not null default now()
         )`,
       )
-      // Re-read under the lock: the instance ahead of us may have applied
+      // Re-read under the lock: the instance ahead of us may have applied everything
+      // while we waited.
       const current = new Set(
         (
           await conn.query<{ id: number }>(`select id from schema_migrations`)
@@ -314,6 +309,7 @@ export async function runMigrations(db: DbClient): Promise<void> {
         await conn.query(`rollback`)
       } catch {
         // The connection may already be gone; the abort releases the lock and the
+        // transaction either way.
       }
       throw err
     }

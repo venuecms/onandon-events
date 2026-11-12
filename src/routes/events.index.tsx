@@ -42,19 +42,10 @@ export const Route = createFileRoute('/events/')({
   // anything renders (see location-params.ts).
   beforeLoad: locationParamScrub('/events'),
   loaderDeps: ({ search }) => search,
-  // Primed, not returned: the component reads the cache, and returning it here
-  // would serialize the page into the SSR payload a second time.
-  // Not awaited — this was the worst first byte in the app, 1.8s cold, because the
-  // document waited on a feed page the shell had no need of.
-  // ensureInfiniteQueryData, not the prefetch*/fetch* pair the other streamed
-  // routes use: fetchInfiniteQuery on a stale entry refetches *every page already
-  // loaded*, serially. ensure* fetches only when the entry is empty, and the
-  // staleness re-read belongs to the component's mount.
-  // Fire-and-forget is safe because the read that renders is the component's, and
-  // a rejection surfaces there.
-  // Primed under the located filters, the entry the component suspends on: the
-  // stored selection is read from the request's cookie here and document.cookie
-  // there, so the two agree.
+  // Primed, not returned, and not awaited: this was the worst first byte in the
+  // app, 1.8s cold, waiting on a feed page the shell had no need of.
+  // ensureInfiniteQueryData, not fetchInfiniteQuery, which on a stale entry
+  // refetches *every page already loaded*, serially.
   loader: ({ deps, context }) => {
     void context.queryClient.ensureInfiniteQueryData(
       eventsInfiniteQuery(withStoredLocation(deps, readStoredLocation())),
@@ -188,7 +179,8 @@ function FeedSummary({ search }: { search: Filters }) {
   const t = useTranslate()
   const locale = useLocale()
   const { data } = useSuspenseInfiniteQuery(eventsInfiniteQuery(search))
-  // Summary fields are only present on the first (cursor-less) page, and a
+  // Summary fields are only present on the first (cursor-less) page, and a suspense
+  // query always has one.
   const { total, matched, matchedExact } = data.pages[0]
   // A floor, not a count: the store stopped counting once the page was full,
   // because the rest would have cost a payload read each. "24+ match" is honest.

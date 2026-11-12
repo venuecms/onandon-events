@@ -56,12 +56,9 @@ export function activitySubject(entry: ActivityEntry): string {
 
 // Cut so the column gets `cards` cards rather than `cards` entries: an event the
 // viewer's whole follow graph is going to is one card, so counting entries would
-// answer a burst with a near-empty column.
-// Cards are the only budget, and every entry belonging to an admitted card is
-// admitted however many there are. What a page actually spends is appview profile
-// lookups and payload bytes — see activityActorDids and CARD_NAME_SLOTS.
-// `continue`, not `break`: an entry past the budget can still belong to a card
-// already open, and dropping it would make that card understate its list.
+// answer a burst with a near-empty column. `continue`, not `break`: an entry past
+// the budget can still belong to a card already open, and dropping it would make
+// that card understate its list.
 export function cutActivityPage(
   entries: ActivityEntry[],
   cards: number,
@@ -288,14 +285,11 @@ export function friendActivityUris(
   return [...uris]
 }
 
-// Only the first CARD_NAME_SLOTS distinct actors of each card, which is
-// everything joinActivity will attach: a card holds all its RSVPs, so asking
-// about every one would spend the page's whole appview budget on one event.
-// `max` is a hard ceiling behind that, deliberately the product of the two caps
-// so it cannot bind — a page that ran out mid-column would render its later cards
-// nameless. The worst case is 400 profiles in 16 getProfiles requests.
-// A card that does fall past it keeps its exact total: actorList prefers the
-// names it has and counts the rest. Walked in card order either way.
+// Only the first CARD_NAME_SLOTS distinct actors of each card, which is everything
+// joinActivity will attach: a card holds all its RSVPs, so asking about every one
+// would spend the page's whole appview budget on one event. `max` is a hard
+// ceiling behind that, the product of the two caps so it cannot bind — the worst
+// case is 400 profiles in 16 getProfiles requests.
 export function activityActorDids(
   entries: ActivityEntry[],
   priority: ActivityNamePriority = {},

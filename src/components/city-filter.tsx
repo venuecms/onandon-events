@@ -55,10 +55,12 @@ import { useTranslate } from '#/lib/i18n/context'
 import type { FacetOption } from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 
-// These two pick a location of their own: signing in has nothing to search
+// These two pick a location of their own: signing in has nothing to search yet,
+// and /welcome has a region step.
 const HIDDEN_ON = ['/login', '/welcome']
 
 // A cmdk value no facet string will be: the option sits in the same list as the
+// cities, which are untrusted strings.
 const NEAR_ME_VALUE = '__near_me__'
 
 // The top bar's location, and the only control that sets one. The store holds it,

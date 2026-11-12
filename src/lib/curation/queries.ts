@@ -229,15 +229,11 @@ export function savedQuery(viewerDid: string | null) {
   })
 }
 
-// Both cached feeds are composed out of exactly what these writes change.
-// `refetchType: 'none'`, not the default: an active entry would re-read
-// immediately, so starring three items would run three whole fetchForYou reads
-// while the viewer watches.
-// Cancel first: a read that started before this write resolves afterwards and
-// clears the invalidation. Only entries that already hold something — query-core
-// rethrows a reverted cancel with no previous data, which would reject a route
-// loader that has no errorComponent.
-// By prefix, because these controls render for whoever is signed in.
+// `refetchType: 'none'`, not the default: an active entry would re-read at once,
+// so starring three items would run three whole fetchForYou reads while the
+// viewer watches. Cancel first, or a read that started before this write resolves
+// afterwards and clears the invalidation — but only for entries that already hold
+// something, since query-core rethrows a reverted cancel with no previous data.
 export function invalidateCuratedFeeds(queryClient: QueryClient): void {
   // The discovery entry is in here for follows specifically: without it, following
   // from a venue or event page leaves the rail offering that venue for the rest of

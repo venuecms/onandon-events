@@ -64,13 +64,8 @@ export const Route = createFileRoute('/map')({
   loaderDeps: ({ search }) => search,
   // Not awaited: this was the slowest first byte in the app at 2.2–2.5s, every byte
   // of it a document waiting for pin coordinates the heading, the filter bar and
-  // the map frame have no need of.
-  // Still ensureQueryData: it fetches an empty entry and leaves a filled one alone,
-  // which is what a preload on hover wants. Fire-and-forget is safe because the
-  // read that renders is MapCounts', and a rejection surfaces there.
-  // Primed under the located filters, the entry MapCounts suspends on: the stored
-  // selection is read from the request's cookie here and document.cookie in the
-  // component, so the two agree.
+  // the map frame have no need of. Still ensureQueryData, which fetches an empty
+  // entry and leaves a filled one alone — what a preload on hover wants.
   loader: ({ deps, context }) => {
     void context.queryClient.ensureQueryData(
       mapEventsQuery(

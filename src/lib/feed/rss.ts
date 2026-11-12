@@ -136,7 +136,8 @@ function stampOf(value: string | undefined): Stamp | null {
   if (!day) return null
   return {
     day,
-    // formatTimeRange with no end is the start label alone, in the 24h form the
+    // formatTimeRange with no end is the start label alone, in the 24h form the rest
+    // of the app prints.
     time: hasTimeOfDay(value)
       ? formatTimeRange(DEFAULT_LOCALE, local, undefined, 'UTC')
       : null,
@@ -166,14 +167,11 @@ function zoneLabel(offset: number | null): string {
   return ` UTC${sign}${hours}:${minutes}`
 }
 
-// Whether the record's end is worth printing at all. How it is printed beside the
-// Two refusals: an end that is not after the start, which is garbage; and an end
-// within a day of a start where either side is written as a bare day, since the
-// iCal convention writes an event "on the 10th" as ending on the 11th.
-// Past a day the end is printed as the record wrote it, deliberately a different
-// reading: publishers write both conventions, so a run of "1 June to 1 July" is a
-// month either way, where a one-day span is the whole of what an all-day event
-// says.
+// Whether the record's end is worth printing at all; how it is printed beside the
+// start is eventWhenText's question. Two refusals: an end that is not after the
+// start, which is garbage; and an end within a day of a start written as a bare
+// day, since the iCal convention writes an event "on the 10th" as ending on the
+// 11th. Past a day the end is printed as the record wrote it.
 function rangeEnd(event: RssEvent, start: Stamp): Stamp | null {
   const end = stampOf(event.endsAt)
   if (!end || !(end.ms > start.ms)) return null

@@ -59,7 +59,8 @@ const SPOKEN_ATTRIBUTES = new Set([
 // Literals that are legitimately English on every surface. Matched exactly, so a
 // near-copy still has to be justified here rather than inherit the exemption.
 const NOT_COPY = new Set([
-  // Product and brand names, written the same in every language. This site's
+  // Product and brand names, written the same in every language. This site's own
+  // name comes from lib/brand.ts, which the catalog interpolates as `{brand}`.
   'Bluesky',
   'Google Calendar',
   'iCal',
@@ -73,6 +74,7 @@ const NOT_COPY = new Set([
   // A handle example, which is a literal string a viewer types, not prose.
   'handle.bsky.social',
   // A key's own legend: keyboards sold for all five languages print "Esc", so
+  // translating it would name a key the viewer does not have.
   'Esc',
 ])
 
@@ -85,6 +87,7 @@ function isClassLike(text: string): boolean {
   const trimmed = text.trim()
   if (trimmed === '') return false
   // The mark has to *end a word*. A bare `.` anywhere would read `gap-1.5` and
+  // `text-[0.9em]` as prose.
   if (/[.?!…,;](\s|$)/.test(trimmed)) return false
   return trimmed.split(/\s+/).every((token) => CLASS_TOKEN.test(token))
 }
@@ -164,12 +167,13 @@ function copyIn(path: string): Offender[] {
       if (!SPOKEN_ATTRIBUTES.has(node.name.getText())) return
       const value = node.initializer
       if (!value) return
-      // Bare literals only. A `{…}` expression may well be a `t(…)` call, and
+      // Bare literals only. A `{…}` expression may well be a `t(…)` call, and following
+      // it is the resolution problem source-scan declines to solve.
       if (ts.isStringLiteral(value) && isCopy(value.text)) add(node, value.text)
       return
     }
     // Any other literal. The contexts skipped below hold literals that are
-    // The contexts skipped below hold literals that are structurally not copy:
+    // structurally not copy:
     if (
       !ts.isStringLiteral(node) &&
       !ts.isNoSubstitutionTemplateLiteral(node)
@@ -181,9 +185,11 @@ function copyIn(path: string): Offender[] {
     if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) return
     // A property *name*, which is an identifier that happens to be quoted.
     if (ts.isPropertyAssignment(parent) && parent.name === node) return
-    // A JSX attribute this file does not consider spoken — `className`,
+    // A JSX attribute this file does not consider spoken — `className`, `role`,
+    // `rel`. The spoken ones were handled above.
     if (enclosingAttribute(node) !== undefined) return
-    // Class text outside an attribute: the module-level class constants this
+    // Class text outside an attribute: the module-level class constants this codebase
+    // keeps at the top of its components.
     if (isClassLike(node.text)) return
     if (isCopyPhrase(node.text)) add(node, node.text)
   })
@@ -217,7 +223,8 @@ describe('i18n coverage', () => {
   // rendering the shell, which would want a router, a query client and a document.
   it('renders every copy-bearing shell child inside the provider', () => {
     const inside = insideLocaleProvider(join(SRC, 'routes', '__root.tsx'))
-    // `children` is the matched route. SmashMode is the overlay that was
+    // `children` is the matched route. SmashMode is the overlay that was outside and
+    // rendered English.
     for (const child of ['children', 'SmashMode']) {
       expect([...inside]).toContain(child)
     }
@@ -250,7 +257,8 @@ describe('i18n coverage', () => {
     expect(offenders.map((o) => `${o.where}  ${o.text}`)).toEqual([])
   })
 
-  // `isCopy` is the whole judgement above: a version answering `false` too
+  // `isCopy` is the whole judgement above: a version answering `false` too readily
+  // would make both tests vacuous while staying green.
   describe('isCopy', () => {
     it('reads a label, a sentence and a short word as copy', () => {
       expect(isCopy('Lineup')).toBe(true)
@@ -292,6 +300,7 @@ describe('i18n coverage', () => {
       expect(isClassLike('Could not save your RSVP. Try again.')).toBe(false)
       expect(isClassLike('Near Me')).toBe(false)
       // Only *not* mistaken for classes because of the capital, which is why
+      // isClassLike is consulted outside JSX only.
       expect(isClassLike('Show more')).toBe(false)
     })
   })

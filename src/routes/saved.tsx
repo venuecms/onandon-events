@@ -25,14 +25,8 @@ import type { ReactNode } from 'react'
 export const Route = createFileRoute('/saved')({
   // Primed, not returned, and not awaited: the read is a walk of the viewer's
   // entire bookmark collection on their PDS, so SavedList suspends on the same
-  // entry under its own boundary.
-  // prefetchQuery rather than fetchQuery: it is fetchQuery with the result and the
-  // rejection dropped, so savedQuery's staleTime and invalidation still decide, and
-  // the read that renders is the component's and surfaces to SavedError.
-  // Skipped outright with no viewer: the signed-out page is a sign-in prompt that
-  // needs no payload, and the component below branches before anything suspends.
-  // Awaited here rather than in root beforeLoad, so only the routes that need the
-  // viewer wait for the read.
+  // entry under its own boundary. Skipped outright with no viewer — the signed-out
+  // page is a sign-in prompt that needs no payload.
   beforeLoad: async ({ context }) => ({ user: await context.userPromise }),
   loader: ({ context }) => {
     const viewerDid = context.user?.did ?? null
@@ -129,15 +123,11 @@ function SignedOutSaved() {
   )
 }
 
-// Both notes are catalog entries read in the component — they were module-level
-// template literals, built at import time before any viewer exists.
 // What the page says instead of a count when the bookmark walk stopped at its
-// page cap: both of its claims are about the whole collection, and on a prefix
-// neither is something the payload knows.
-// "isn't in the index" rather than "is no longer available", because the count
-// cannot tell the two causes apart: a bookmark resolves to nothing either because
-// the event aged past the horizon or because this app never indexed that repo —
-// and a viewer arriving from Smoke Signal is in the second case.
+// page cap: both of its claims are about the whole collection. "isn't in the
+// index" rather than "is no longer available", because the count cannot tell an
+// aged-out event from a repo this app never indexed — and a viewer arriving from
+// Smoke Signal is in the second case.
 
 // The payload half, so the suspend happens below the heading rather than instead
 // of it.
@@ -158,13 +148,8 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
   const timeZone = useViewerTimeZone()
   // A day-keyed agenda rather than the card grid every browsing feed uses: this is
   // the viewer's own list, read to plan around, so the date on every row answers
-  // "when" where the grid's buckets answered "what is on".
-  // Ordered before grouping, and that order is the whole reason this is not just
-  // `agendaDays(items)`: composeSaved sorts ascending by start, so a viewer with
-  // any history would open on the oldest thing they ever saved.
-  // `now` twice, for two jobs: agendaUpcomingFirst decides what is still coming,
-  // and agendaDays passes it to the gutter so a day outside the current year says
-  // which — a saved list is the one place holding events from any year.
+  // "when". Ordered before grouping, because composeSaved sorts ascending by start
+  // and a viewer with any history would otherwise open on their oldest save.
   const days = useMemo(() => {
     const now = new Date()
     return agendaDays(

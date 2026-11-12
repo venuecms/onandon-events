@@ -26,8 +26,8 @@ import { clearLocationSelection } from '#/lib/events/location-selection'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
 import type { SessionUser } from '#/lib/auth/app-session'
 
-// Every tab is a link to a route, rendered from the shared model alone, so there
-// is no second list to drift from it.
+// Every tab is a link to a route, rendered from the shared model alone, so
+// there is no second list to drift from it.
 const TAB_CLASS =
   'whitespace-nowrap font-medium text-muted-foreground transition hover:text-foreground'
 const TAB_ACTIVE_CLASS =
@@ -59,19 +59,20 @@ function SignInButton() {
   )
 }
 
-// The account control is the avatar alone on a phone — the name and handle would
-// crowd out the brand word. Handle and sign-out live in the popover at every
-// width, so there is one way out of the session to keep working.
+// The account control is the avatar alone on a phone — the name and handle
+// would crowd out the brand word. Handle and sign-out live in the popover at
+// every width, so there is one way out of the session to keep working.
 function AccountMenu({ user }: { user: SessionUser }) {
   const t = useTranslate()
   const router = useRouter()
   const queryClient = useQueryClient()
-  // Keyed by URL, not a bare boolean: a profile change swaps the avatar while this
-  // stays mounted, and the new one deserves its own chance. It does not retry the
-  // same URL — re-requesting an image that just failed would flicker it.
+  // Keyed by URL, not a bare boolean: a profile change swaps the avatar while
+  // this stays mounted, and the new one deserves its own chance. It does not
+  // retry the same URL — re-requesting an image that just failed would flicker
+  // it.
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
-  // Controlled so a row that opens something over the top of this menu can shut it
-  // on the way — see SmashMenuItem.
+  // Controlled so a row that opens something over the top of this menu can shut
+  // it on the way — see SmashMenuItem.
   const [menuOpen, setMenuOpen] = useState(false)
 
   async function handleSignOut() {
@@ -109,8 +110,8 @@ function AccountMenu({ user }: { user: SessionUser }) {
       <PopoverTrigger
         className="flex items-center gap-2 rounded-full text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         // Leads with the visible label, so the accessible name contains what a
-        // viewer reads at sm and up. Below sm nothing is written, and this is the
-        // control's name.
+        // viewer reads at sm and up. Below sm nothing is written, and this is
+        // the control's name.
         aria-label={t('header.accountMenu', { label })}
       >
         {/* The initial is not just the no-avatar case: below sm this image is
@@ -183,13 +184,13 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-6">
-        {/* Mark then wordmark, as one link home. The mark is `shrink-0`
-            because the row is a flex container and a phone has nothing to
-            spare. The words stay breakable, since the fixed bottom bar below
-            lg is measured against the widest unbreakable run on the page.
-            `text-base` is the scale's `text-md` step — 16px. The bar used to
-            set the wordmark on `text-lg`, which here is the design's 24px and
-            read louder than the nav beside it. */}
+        {/* Mark then wordmark, as one link home. The mark is `shrink-0` because
+            the row is a flex container and a phone has nothing to spare. The
+            words stay breakable, since the fixed bottom bar below lg is
+            measured against the widest unbreakable run on the page. `text-base`
+            is the scale's `text-md` step — 16px. The bar used to set the
+            wordmark on `text-lg`, which here is the design's 24px and read
+            louder than the nav beside it. */}
         <Link
           to="/"
           className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-foreground"

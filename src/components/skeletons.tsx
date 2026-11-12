@@ -22,12 +22,14 @@ import { useTranslate } from '#/lib/i18n/context'
 import type { ReactNode } from 'react'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
-// Shaped to the layout they replace rather than being a spinner, because the
-// swap happens under the viewer's eyes: a placeholder of the wrong height moves
-// everything below it. The grid, map frame and columns come from #/lib/layout.
+// What a page body looks like before it has arrived, shaped to the layout it
+// replaces rather than being a spinner, because the swap happens under the
+// viewer's eyes: a placeholder of the wrong height moves everything below it.
+// The grid, map frame and columns come from #/lib/layout.
 
 // `bg-foreground/10`, not `bg-muted`: the card a bar sits in is `bg-muted` too,
-// so a muted bar on it renders as one flat rectangle.
+// so a muted bar on it is invisible and the whole placeholder renders as one
+// flat rectangle.
 function Bar({ className }: { className?: string }) {
   return (
     <div
@@ -64,10 +66,10 @@ function Placeholder({
   )
 }
 
-// The same, for one panel inside a section already on the page. A page is allowed
-// one "Loading …", and these sit either in a column whose live region already
-// reports the wait or in a rail that reports nothing at all by design — so no
-// `role="status"`, but the label stays outside aria-hidden.
+// The same, for one panel inside a section already on the page. A page is
+// allowed one "Loading …", and these sit either in a column whose live region
+// already reports the wait or in a rail that reports nothing at all by design —
+// so no `role="status"`, but the label stays outside aria-hidden.
 function PanelPlaceholder({
   label,
   children,
@@ -86,15 +88,15 @@ function PanelPlaceholder({
   )
 }
 
-// `data-slot` so the skeleton tests can count cards without matching on Tailwind
-// classes that are free to change.
+// `data-slot` so the skeleton tests can count cards without matching on
+// Tailwind classes that are free to change.
 function CardBody() {
   return (
     <div
       data-slot="event-card-skeleton"
       className={cn(
-        // The same surface the real card wears, from the same constant, or a resolving
-        // feed snaps every card from one shape to another.
+        // The same surface the real card wears, from the same constant, or a
+        // resolving feed snaps every card from one shape to another.
         'flex flex-col gap-1.5 p-4',
         EVENT_CARD_SURFACE,
         EVENT_CARD_BOX,
@@ -129,8 +131,8 @@ function Cards({
 }
 
 // `h-6` is the day heading's real height, set in COLUMN_TITLE: it stood at `h-9
-// sm:h-12` from when the sections were `text-4xl/5xl`, which left the skeleton's
-// first card row 24px below the one the real sections land on.
+// sm:h-12` from when the sections were `text-4xl/5xl`, which left the
+// skeleton's first card row 24px below the one the real sections land on.
 function Section({
   count,
   gridClassName,
@@ -165,8 +167,8 @@ export function EventGridSkeleton({ count = 12 }: { count?: number }) {
   )
 }
 
-// On the same gutter track as EventAgenda's. Four days of two, which is roughly a
-// screenful — a short placeholder collapses the scroll height.
+// On the same gutter track as EventAgenda's. Four days of two, which is roughly
+// a screenful — a short placeholder collapses the scroll height.
 export function AgendaSkeleton({ days = 4 }: { days?: number }) {
   return (
     <Placeholder label="skeleton.savedEvents" className="flex flex-col gap-6">
@@ -195,8 +197,8 @@ export function TextLinesSkeleton({ widths }: { widths: string[] }) {
   )
 }
 
-// Twelve cards, not one — the first page is a screenful, and a short placeholder
-// collapses the scroll height and bounces the footer.
+// Twelve cards, not one — the first page is a screenful, and a short
+// placeholder collapses the scroll height and bounces the footer.
 export function FeedSkeleton() {
   return (
     <Placeholder label="skeleton.events" className="flex flex-col gap-8">
@@ -212,12 +214,12 @@ export function FeedSkeleton() {
 
 // The whole landing page, on the same grid so nothing moves sideways when it
 // lands. All three tracks, since this is also the fallback the signed-in feed's
-// boundary suspends into, where the activity column arrives with the feed.
-// On LANDING_FEED_GRID, not EVENT_GRID: the real feed is two across in its track,
+// boundary suspends into, where the activity column arrives with the feed. On
+// LANDING_FEED_GRID, not EVENT_GRID: the real feed is two across in its track,
 // and a three-across placeholder would re-flow every card on the swap.
 export function ForYouSkeleton({
-  // It decides the rail's track and nothing else, and both facts hand straight over
-  // to the rail's own stand-in — so a wrong guess is a jump between two
+  // It decides the rail's track and nothing else, and both facts hand straight
+  // over to the rail's own stand-in — so a wrong guess is a jump between two
   // placeholders.
   follows = true,
 }: {
@@ -253,7 +255,8 @@ export function FeedColumnSkeleton() {
 }
 
 // A panel inside the column whose live region already reported the wait, so
-// PanelPlaceholder; one section of two cards, the shape the first page lands as.
+// PanelPlaceholder; one section of two cards, the shape the first page lands
+// as.
 export function EarlierSectionSkeleton() {
   return (
     <PanelPlaceholder label="when.earlier">
@@ -266,9 +269,9 @@ function FeedColumnBars() {
   return <Section count={6} gridClassName={LANDING_FEED_GRID} />
 }
 
-// On ACTIVITY_CARD_SURFACE, the panel the real card wears, so a resolving column
-// doesn't snap from one box to another — and `data-slot` so the tests can count
-// rows without matching on a class string.
+// On ACTIVITY_CARD_SURFACE, the panel the real card wears, so a resolving
+// column doesn't snap from one box to another — and `data-slot` so the tests
+// can count rows without matching on a class string.
 function ActivityRowBars({ rows }: { rows: number }) {
   return (
     <div className="flex flex-col gap-5">
@@ -298,8 +301,8 @@ function ActivityRowBars({ rows }: { rows: number }) {
 const ACTIVITY_SKELETON_ROWS = 3
 
 // `h-6` is COLUMN_TITLE's 24px step and not a token line: the heading is real
-// markup in every state the column has, so a bar of the wrong height here is the
-// one thing that would move when the items land.
+// markup in every state the column has, so a bar of the wrong height here is
+// the one thing that would move when the items land.
 function ActivityColumnBars({ rows }: { rows: number }) {
   return (
     <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
@@ -359,16 +362,16 @@ function FollowSuggestionBars({
                   <Bar className="h-4 w-1/2" />
                 </div>
                 {/* `h-9` is the default button size, and square, like the
-                    button. Reserved only where the rows will carry one —
-                    signed out they do not. */}
+                    button. Reserved only where the rows will carry one — signed
+                    out they do not. */}
                 {follows ? <Bar className="h-9 w-20 shrink-0" /> : null}
               </div>
             ))}
           </div>
         </CardContent>
         {/* The footer's button is default-size, so the box to hold open is 36px
-                   however tall its text: a 20px bar would let the panel grow when
-                   the rows land. */}
+            however tall its text: a 20px bar would let the panel grow when the
+            rows land. */}
         <CardFooter className="justify-center">
           <Bar className="my-2 h-5 w-36" />
         </CardFooter>
@@ -377,8 +380,8 @@ function FollowSuggestionBars({
   )
 }
 
-// Chips of uneven width, because that is what a cloud of one-word tags wraps to.
-// Ten of them is two or three lines in the rail's track, which is a guess.
+// Chips of uneven width, because that is what a cloud of one-word tags wraps
+// to. Ten of them is two or three lines in the rail's track, which is a guess.
 const TOPIC_CHIP_WIDTHS = [
   'w-16',
   'w-24',
@@ -407,9 +410,9 @@ function TopicCloudBars({ chip }: { chip: string }) {
   )
 }
 
-// The rail fetches both panels after mount behind DISCOVERY_RAIL_MEDIA. Exported
-// separately because the two reads land separately, and a signed-in viewer's
-// chip cloud comes off the feed payload with nothing left to wait for.
+// The rail fetches both panels after mount behind DISCOVERY_RAIL_MEDIA.
+// Exported separately because the two reads land separately, and a signed-in
+// viewer's chip cloud comes off the feed payload with nothing left to wait for.
 export function FollowSuggestionsSkeleton({
   // The panel's own cap, so the chip cloud under it does not move down when the
   // rows land. The read sends more and visibleSuggestions slices to it.
@@ -427,8 +430,8 @@ export function FollowSuggestionsSkeleton({
   )
 }
 
-// Only ever the index's cloud: a viewer with a feed is handed their own tags with
-// nothing to wait for. So the small chip, not the large one.
+// Only ever the index's cloud: a viewer with a feed is handed their own tags
+// with nothing to wait for. So the small chip, not the large one.
 export function TopicCloudSkeleton() {
   return (
     <PanelPlaceholder label="skeleton.topics">
@@ -437,8 +440,9 @@ export function TopicCloudSkeleton() {
   )
 }
 
-// The frame is the clamp the real map uses, because the map is most of a viewport
-// tall and a placeholder of any other height moves everything on the page twice.
+// The frame is the clamp the real map uses, because the map is most of a
+// viewport tall and a placeholder of any other height moves everything on the
+// page twice.
 export function MapSkeleton() {
   return (
     <Placeholder label="skeleton.map" className="flex flex-col gap-6">
@@ -462,9 +466,9 @@ export function EventDetailSkeleton() {
       className="flex w-full flex-col gap-10 py-4"
     >
       <Bar className="h-4 w-24" />
-      {/* Same rhythm as the real header: gap-4, a 24px when-and-where line
-                 and the pill control row on pt-3. The bars are h-8 because the
-                 `pill` button size is; the two have to move together. */}
+      {/* Same rhythm as the real header: gap-4, a 24px when-and-where line and
+          the pill control row on pt-3. The bars are h-8 because the `pill`
+          button size is; the two have to move together. */}
       <div className="flex flex-col gap-4">
         <Bar className="h-10 w-4/5" />
         <Bar className="h-6 w-1/2" />
@@ -474,9 +478,9 @@ export function EventDetailSkeleton() {
         </div>
       </div>
       <div className={EVENT_DETAIL_COLUMNS}>
-        {/* The grid's own cells, not `order` over auto-placement: the real
-            body names a column and a row per cell. Both sit on the first row,
-            so the second is never created. */}
+        {/* The grid's own cells, not `order` over auto-placement: the real body
+            names a column and a row per cell. Both sit on the first row, so the
+            second is never created. */}
         <Bar className="aspect-[16/9] w-full lg:col-start-2 lg:row-start-1" />
         <div className="flex flex-col gap-2 lg:col-start-1 lg:row-start-1">
           <Bar className="h-4 w-full" />
@@ -489,8 +493,8 @@ export function EventDetailSkeleton() {
 }
 
 // The rail's stand-in is a heading over one text line, because that *is* the
-// rail's first real paint — the news read is primed but not awaited. Card-shaped
-// bars here would collapse on the swap and grow back.
+// rail's first real paint — the news read is primed but not awaited.
+// Card-shaped bars here would collapse on the swap and grow back.
 export function VenueSkeleton() {
   return (
     <Placeholder label="skeleton.venue" className="flex flex-col gap-8">
@@ -509,8 +513,8 @@ export function VenueSkeleton() {
   )
 }
 
-// `h-6` is COLUMN_TITLE's 24px; the `h-7` it stood at reserved 4px more than the
-// real heading fills, enough to sit off the feed's Section beside it.
+// `h-6` is COLUMN_TITLE's 24px; the `h-7` it stood at reserved 4px more than
+// the real heading fills, enough to sit off the feed's Section beside it.
 function NewsColumnBars() {
   return (
     <div className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
@@ -520,8 +524,8 @@ function NewsColumnBars() {
   )
 }
 
-// A centred single-column page — onboarding and sign-in. `width` because the two
-// panels are not the same size.
+// A centred single-column page — onboarding and sign-in. `width` because the
+// two panels are not the same size.
 export function PanelSkeleton({
   label,
   width = 'max-w-sm',

@@ -23,10 +23,10 @@ import type {
 } from './functions'
 
 // Through the shared query cache rather than straight out of the route loader:
-// with `defaultPreload: 'intent'` every hover over the first header tab ran this
-// read and threw the answer away, and the click paid for all of it again.
-// Keyed by viewer: an entry that outlived a logout in the same tab would hand the
-// next person the previous one's personal feed.
+// with `defaultPreload: 'intent'` every hover over the first header tab ran
+// this read and threw the answer away, and the click paid for all of it again.
+// Keyed by viewer: an entry that outlived a logout in the same tab would hand
+// the next person the previous one's personal feed.
 const FOR_YOU_QUERY_PREFIX = ['for-you'] as const
 
 // Matches the store's own refresh cadence: it defers a re-read rather than
@@ -38,22 +38,23 @@ const FOR_YOU_STALE_TIME = 30_000
 // behind a suspense fallback. The staleness rules are untouched.
 const FOR_YOU_GC_TIME = 30 * 60_000
 
-// Either column degrading means the page is telling the viewer it couldn't be
-// loaded, and a payload that disagrees with the header about who is looking
-// would stick under a signed-in key the root loader never changes.
+// A degraded feed means the page is telling the viewer it couldn't be loaded,
+// and a payload that disagrees with the header about who is looking would stick
+// under a signed-in key the root loader never changes. worthKeeping below asks
+// the same of the activity column.
 function feedWorthKeeping(
   feed: FeedPayload,
   viewerDid: string | null,
 ): boolean {
   // And a feed missing its friend leg, for the same reason: nothing retries it
-  // inside the window. Named rather than folded into the activity check, in case
-  // the two stop coming off one failed walk.
+  // inside the window. Named rather than folded into the activity check, in
+  // case the two stop coming off one failed walk.
   if (feed.friendsDegraded) return false
   return payloadWorthKeeping(feed, viewerDid)
 }
 
-// The DID, not just signed-in-ness: an account switched in another tab leaves the
-// root match's session behind, and cached under the stale key this is one
+// The DID, not just signed-in-ness: an account switched in another tab leaves
+// the root match's session behind, and cached under the stale key this is one
 // account's feed — and calendar subscription URL — under the other's handle.
 function payloadWorthKeeping(
   payload: { degraded: boolean; did?: string; signedIn: boolean },
@@ -80,8 +81,8 @@ export function forYouQuery(viewerDid: string | null) {
     staleTime: (query) =>
       worthKeeping(query.state.data, viewerDid) ? FOR_YOU_STALE_TIME : 0,
     gcTime: FOR_YOU_GC_TIME,
-    // A refocus is not a new visit, and re-reading this on every one would be the
-    // most expensive habit in the app.
+    // A refocus is not a new visit, and re-reading this on every one would be
+    // the most expensive habit in the app.
     refetchOnWindowFocus: false,
   })
 }
@@ -91,20 +92,21 @@ export function forYouQuery(viewerDid: string | null) {
 // apart deliberately each re-arm it. Exported for the tests that wait it out.
 export const FOR_YOU_REFETCH_DELAY_MS = 300
 
-// One pending dispatch per cache, so a burst of writes costs the single read that
-// knows them all rather than one read per write.
+// One pending dispatch per cache, so a burst of writes costs the single read
+// that knows them all rather than one read per write.
 const pendingForYouRefetch = new WeakMap<
   QueryClient,
   ReturnType<typeof setTimeout>
 >()
 
-// For You is the first page of every visit, so "stale until the navigation reads
-// through" meant the most prominent page repainted only after its heaviest read.
-// Exactly the viewer's unfiltered entry, never the prefix: filtered entries are
-// one per filter state tried, and the prefix can hold a previous account's.
-// Only inactive entries, and only one worth keeping: fetchForYou resolves a
-// degraded payload rather than rejecting, so during a store blip every confirmed
-// write would re-run the whole read against the struggling backend.
+// For You is the first page of every visit, so "stale until the navigation
+// reads through" meant the most prominent page repainted only after its
+// heaviest read. Exactly the viewer's unfiltered entry, never the prefix:
+// filtered entries are one per filter state tried, and the prefix can hold a
+// previous account's. Only inactive entries, and only one worth keeping:
+// fetchForYou resolves a degraded payload rather than rejecting, so during a
+// store blip every confirmed write would re-run the whole read against the
+// struggling backend.
 function refetchForYouFeed(
   queryClient: QueryClient,
   viewerDid: string | null,
@@ -125,9 +127,9 @@ function refetchForYouFeed(
             viewerDid,
           ),
       },
-      // Join a read already in flight: any pre-write read on this entry was cancelled
-      // by the invalidation, so one in flight started after the write and already
-      // knows what this warm-up would ask for.
+      // Join a read already in flight: any pre-write read on this entry was
+      // cancelled by the invalidation, so one in flight started after the write
+      // and already knows what this warm-up would ask for.
       { cancelRefetch: false },
     )
   }, FOR_YOU_REFETCH_DELAY_MS)
@@ -144,8 +146,9 @@ function earlierWorthKeeping(
   return data.pages.every((page) => payloadWorthKeeping(page, viewerDid))
 }
 
-// A stale infinite entry refetches every page it holds, in sequence, each paying
-// the Earlier walk's own PDS reads — so a write trims it to its head first.
+// A stale infinite entry refetches every page it holds, in sequence, each
+// paying the Earlier walk's own PDS reads — so a write trims it to its head
+// first.
 function trimEarlierWalk(
   queryClient: QueryClient,
   viewerDid: string | null,
@@ -223,25 +226,26 @@ export function savedQuery(viewerDid: string | null) {
     queryFn: () => fetchSaved(),
     staleTime: (query) =>
       savedWorthKeeping(query.state.data, viewerDid) ? SAVED_STALE_TIME : 0,
-    // A refocus is not a new visit, and this read walks the viewer's whole bookmark
-    // collection on their PDS.
+    // A refocus is not a new visit, and this read walks the viewer's whole
+    // bookmark collection on their PDS.
     refetchOnWindowFocus: false,
   })
 }
 
-// `refetchType: 'none'`, not the default: an active entry would re-read at once,
-// so starring three items would run three whole fetchForYou reads while the
-// viewer watches. Cancel first, or a read that started before this write resolves
-// afterwards and clears the invalidation — but only for entries that already hold
-// something, since query-core rethrows a reverted cancel with no previous data.
+// `refetchType: 'none'`, not the default: an active entry would re-read at
+// once, so starring three items would run three whole fetchForYou reads while
+// the viewer watches. Cancel first, or a read that started before this write
+// resolves afterwards and clears the invalidation — but only for entries that
+// already hold something, since query-core rethrows a reverted cancel with no
+// previous data.
 export function invalidateCuratedFeeds(queryClient: QueryClient): void {
-  // The discovery entry is in here for follows specifically: without it, following
-  // from a venue or event page leaves the rail offering that venue for the rest of
-  // its window. A follow made *in* the rail goes through patchFollowedVenues.
-  // The invalidation below stays prefix-wide on purpose — a wrong guess there loses
-  // a write, where here it only misdirects a warm-up read. No session entry means
-  // no warm-up: warming the signed-out key would burn the heaviest read on an entry
-  // no signed-in landing paints from.
+  // The discovery entry is in here for follows specifically: without it,
+  // following from a venue or event page leaves the rail offering that venue
+  // for the rest of its window. A follow made *in* the rail goes through
+  // patchFollowedVenues. The invalidation below stays prefix-wide on purpose —
+  // a wrong guess there loses a write, where here it only misdirects a warm-up
+  // read. No session entry means no warm-up: warming the signed-out key would
+  // burn the heaviest read on an entry no signed-in landing paints from.
   const viewer = queryClient.getQueryData(sessionQuery().queryKey)
   if (viewer) trimEarlierWalk(queryClient, viewer.did)
   for (const queryKey of [
@@ -300,8 +304,8 @@ export function patchFollowedVenues(
     prev ? { ...prev, followedDids: next(prev.followedDids) } : prev,
   )
   // invalidateQueries restarts a mounted read already in flight, so a run of
-  // follows costs one answer that knows them all. An unmounted read is cancelled
-  // instead, since landing later it would clear the invalidation.
+  // follows costs one answer that knows them all. An unmounted read is
+  // cancelled instead, since landing later it would clear the invalidation.
   trimEarlierWalk(queryClient, viewerDid)
   for (const queryKey of [FOR_YOU_QUERY_PREFIX, ACTIVITY_QUERY_PREFIX]) {
     void queryClient.cancelQueries({
@@ -317,9 +321,9 @@ export function patchFollowedVenues(
     queryKey: MAP_EVENTS_QUERY_PREFIX,
     refetchType: 'none',
   })
-  // An unfollow re-reads the suggestions now, because the server left that account
-  // out of the list the rail holds. A follow only marks them stale: the row whose
-  // pill was just used has to stay so the follow can be undone.
+  // An unfollow re-reads the suggestions now, because the server left that
+  // account out of the list the rail holds. A follow only marks them stale: the
+  // row whose pill was just used has to stay so the follow can be undone.
   void queryClient.invalidateQueries({
     queryKey: FOLLOW_SUGGESTIONS_QUERY_PREFIX,
     refetchType: following ? 'none' : 'active',

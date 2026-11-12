@@ -14,8 +14,8 @@ const REGION_KEY = 'atoll:region'
 const LOCATION_PROMPT_KEY = 'atoll:location-prompt'
 
 export const MAX_INTERESTS = 8
-// Longer than any real tag; a value past this is index noise or a forged payload,
-// and it would otherwise be stored and rendered verbatim.
+// Longer than any real tag; a value past this is index noise or a forged
+// payload, and it would otherwise be stored and rendered verbatim.
 const MAX_INTEREST_LENGTH = 64
 
 // The one identity rule for an interest tag, shared with the welcome screen's
@@ -33,10 +33,10 @@ export function markOnboarded(storage?: StorageLike | null): void {
   writePref(ONBOARDED_KEY, '1', storage)
 }
 
-// Whether this device has been shown the location explainer. Its own flag rather
-// than the onboarded one: the explainer comes from the header control, which a
-// viewer who never opens /welcome still sees. An unreachable storage degrades to
-// "not yet seen", which costs at most one more ask per page.
+// Whether this device has been shown the location explainer. Its own flag
+// rather than the onboarded one: the explainer comes from the header control,
+// which a viewer who never opens /welcome still sees. An unreachable storage
+// degrades to "not yet seen", which costs at most one more ask per page.
 export function locationPromptSeen(storage?: StorageLike | null): boolean {
   return readPref(LOCATION_PROMPT_KEY, storage) === '1'
 }
@@ -45,9 +45,9 @@ export function markLocationPromptSeen(storage?: StorageLike | null): void {
   writePref(LOCATION_PROMPT_KEY, '1', storage)
 }
 
-// Normalized through cleanParam, deduped by tagKey (first spelling wins), capped.
-// Applied on read as well as write, so a hand-edited or stale payload can't
-// balloon the chip row or hold a cap slot with a tag no chip renders.
+// Normalized through cleanParam, deduped by tagKey (first spelling wins),
+// capped. Applied on read as well as write, so a hand-edited or stale payload
+// can't balloon the chip row or hold a cap slot with a tag no chip renders.
 export function normalizeInterests(tags: string[]): string[] {
   const seen = new Set<string>()
   const out: string[] = []
@@ -78,8 +78,9 @@ export function parseRegion(value: unknown): SavedRegion | null {
   if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
   if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
   if (!usableCoords(lat, lng)) return null
-  // coordParam keeps every copy of a region byte-identical to the form every other
-  // store holds, so one read back from storage compares equal to the one picked.
+  // coordParam keeps every copy of a region byte-identical to the form every
+  // other store holds, so one read back from storage compares equal to the one
+  // picked.
   const region: SavedRegion = { lat: coordParam(lat), lng: coordParam(lng) }
   if (typeof city === 'string') {
     const cleaned = cleanParam(city)
@@ -141,41 +142,42 @@ export function saveInterests(
   )
 }
 
-// Picks → All Events search params, for finish() and a signed-out viewer.
-// The region is not among them: onboarding writes it to the location store on its
+// Picks → All Events search params, for finish() and a signed-out viewer. The
+// region is not among them: onboarding writes it to the location store on its
 // way out, and the feed it lands on reads the store. Putting it here as well
 // would have been the coordinates in a URL.
 export function picksSearch(tag?: string): EventFilters {
   return tag === undefined ? {} : { tag: [tag] }
 }
 
-// The region/interests pair as both stores hold it: localStorage on this device,
-// and DiscoveryPrefs on the account. Structural on purpose — prefs.ts reaches the
-// auth KV, and nothing in the client gate needs to import it.
+// The region/interests pair as both stores hold it: localStorage on this
+// device, and DiscoveryPrefs on the account. Structural on purpose — prefs.ts
+// reaches the auth KV, and nothing in the client gate needs to import it.
 export type SavedPicks = {
   region: SavedRegion | null
   interests: readonly string[]
 }
 
-// What the welcome gate is asked about, all of it read from this device. Only the
-// signed-out landing page asks.
+// What the welcome gate is asked about, all of it read from this device. Only
+// the signed-out landing page asks.
 export type WelcomeGate = SavedPicks & {
   // This device has been through onboarding, or dismissed it.
   onboarded: boolean
 }
 
-// Whether the landing page owes this visitor the setup screen rather than a feed.
-// The onboarded flag short-circuits everything, and has to: finishing setup with
-// no picks is allowed, and dismissing the nudge is an answer rather than a
-// snooze, so without it a viewer who declined would be sent back every visit.
+// Whether the landing page owes this visitor the setup screen rather than a
+// feed. The onboarded flag short-circuits everything, and has to: finishing
+// setup with no picks is allowed, and dismissing the nudge is an answer rather
+// than a snooze, so without it a viewer who declined would be sent back every
+// visit.
 export function needsWelcome(gate: WelcomeGate): boolean {
   if (gate.onboarded) return false
   return gate.region === null && gate.interests.length === 0
 }
 
-// The gate as this device holds it, for every caller that has to ask rather than
-// being handed one — so "what does this device say" cannot be assembled two
-// slightly different ways.
+// The gate as this device holds it, for every caller that has to ask rather
+// than being handed one — so "what does this device say" cannot be assembled
+// two slightly different ways.
 export function readWelcomeGate(storage?: StorageLike | null): WelcomeGate {
   return {
     onboarded: isOnboarded(storage),
@@ -185,11 +187,11 @@ export function readWelcomeGate(storage?: StorageLike | null): WelcomeGate {
 }
 
 // Where the signed-out landing page belongs for this device, or null to stay.
-// An onboarded visitor goes to the listing: For You is composed from an account's
-// follows and saves, so signed out there is nothing to compose it from.
-// Keyed on the onboarded flag rather than on the picks, deliberately: finishing
-// the screen with a blank form is allowed, so picks would strand the viewer this
-// rule exists for.
+// An onboarded visitor goes to the listing: For You is composed from an
+// account's follows and saves, so signed out there is nothing to compose it
+// from. Keyed on the onboarded flag rather than on the picks, deliberately:
+// finishing the screen with a blank form is allowed, so picks would strand the
+// viewer this rule exists for.
 export type LandingRedirect = '/welcome' | '/events'
 
 export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
@@ -198,20 +200,22 @@ export function landingRedirect(gate: WelcomeGate): LandingRedirect | null {
   return null
 }
 
-// Where signing in lands: For You, however empty that feed turns out to be, with
-// the setup screen the one thing that outranks it. Device-scoped, like the gate —
-// the answer is needed before the OAuth round trip, so a returning viewer on a
-// new browser reads as never set up. `/events` is deliberately not reachable
-// from here: a sign-in started there used to inherit the URL and come back to it.
+// Where signing in lands: For You, however empty that feed turns out to be,
+// with the setup screen the one thing that outranks it. Device-scoped, like the
+// gate — the answer is needed before the OAuth round trip, so a returning
+// viewer on a new browser reads as never set up. `/events` is deliberately not
+// reachable from here: a sign-in started there used to inherit the URL and come
+// back to it.
 export type SignInLanding = '/welcome' | '/'
 
 export function signInLanding(gate: WelcomeGate): SignInLanding {
   return needsWelcome(gate) ? '/welcome' : '/'
 }
 
-// Sign-out hygiene: the picks were just persisted to the account that is leaving,
-// and a shared browser's next viewer must not inherit them — or upload them to
-// their own account from /welcome. The onboarded flag stays: it marks the device.
+// Sign-out hygiene: the picks were just persisted to the account that is
+// leaving, and a shared browser's next viewer must not inherit them — or upload
+// them to their own account from /welcome. The onboarded flag stays: it marks
+// the device.
 export function clearSavedPicks(storage?: StorageLike | null): void {
   writePref(INTERESTS_KEY, null, storage)
   writePref(REGION_KEY, null, storage)

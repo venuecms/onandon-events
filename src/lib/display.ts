@@ -21,8 +21,8 @@ function cachedFormatter(
   timeZone: string | undefined,
   cacheKey: string,
 ): Intl.DateTimeFormat {
-  // The locale belongs in the key, or the first language to render a given shape
-  // answers every other language from the cache.
+  // The locale belongs in the key, or the first language to render a given
+  // shape answers every other language from the cache.
   const key = `${cacheKey}|${locale}|${timeZone ?? 'local'}`
   let fmt = formatterCache.get(key)
   if (!fmt) {
@@ -80,8 +80,8 @@ const TIME_AGO_STEPS: Array<{ ms: number; key: TimeAgoKey }> = [
   { ms: 365 * DAY_AGO_MS, key: 'timeAgo.year' },
 ]
 
-// Narrowed to the count-varying keys, so a step pointing at a message that takes
-// no `{count}` is a type error rather than a dropped number.
+// Narrowed to the count-varying keys, so a step pointing at a message that
+// takes no `{count}` is a type error rather than a dropped number.
 type TimeAgoKey =
   | 'timeAgo.min'
   | 'timeAgo.hour'
@@ -151,8 +151,8 @@ export function formatTimeRange(
   const startLabel = formatTime(locale, start, timeZone)
   const end = parseDate(endIso)
   if (!end) return startLabel
-  // An end on a later calendar day gets its date spelled out, so multi-day events
-  // don't read as a same-night range.
+  // An end on a later calendar day gets its date spelled out, so multi-day
+  // events don't read as a same-night range.
   if (dayKey(start, timeZone) !== dayKey(end, timeZone)) {
     return `${startLabel} – ${formatShortDate(locale, end, timeZone)} ${formatTime(locale, end, timeZone)}`
   }
@@ -245,8 +245,8 @@ export function formatAgendaDay(
   timeZone?: string,
   now?: Date,
 ): string {
-  // The trailing period several languages add ("tis.") is stripped — "tis. 10.9"
-  // reads as three fragments.
+  // The trailing period several languages add ("tis.") is stripped — "tis.
+  // 10.9" reads as three fragments.
   const weekday = cachedFormatter(
     intlTag(locale),
     { weekday: 'short' },
@@ -355,8 +355,8 @@ export function groupByWhen(
   return groups
 }
 
-// A Map rather than an object literal: the status comes off somebody else's PDS,
-// where indexing `…#toString` would resolve to the function.
+// A Map rather than an object literal: the status comes off somebody else's
+// PDS, where indexing `…#toString` would resolve to the function.
 const STATUS_KEYS = new Map<string, PlainMessageKey>([
   ['cancelled', 'eventStatus.cancelled'],
   ['postponed', 'eventStatus.postponed'],
@@ -404,13 +404,14 @@ export const VENUE_ACCENT_CLASSES: readonly string[] = [
   'text-[#613800] dark:text-[#d9a866]',
 ]
 
-// Shared so the wrap cannot drop out of one copy: an unbreakable tag is also the
-// flex item's minimum width.
+// Shared so the wrap cannot drop out of one copy: an unbreakable tag is also
+// the flex item's minimum width.
 export const TAG_CHIP_LG_CLASS =
   'rounded-chip px-3 py-1 text-sm font-normal wrap-anywhere'
 
 // `wrap-anywhere`, not `break-words`: only `overflow-wrap: anywhere` also
-// shrinks min-content, so a long URL wraps inside the row instead of widening it.
+// shrinks min-content, so a long URL wraps inside the row instead of widening
+// it.
 export const EXTERNAL_LINK_CLASS =
   'inline-flex items-center gap-2 wrap-anywhere text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground'
 
@@ -484,7 +485,9 @@ export type EventCover = {
   height?: number
 }
 
-// The flattest cover worth capping a description to, as height ÷ width.
+// The flattest cover worth capping a description to, as height ÷ width. The
+// cover column is ~670px from lg up, so 2:1 is ~334px of prose against the
+// fixed cap's ~512; everything a camera produces clears it (16:9 is 0.56).
 const FLATTEST_CAPPING_COVER = 1 / 2
 
 /**
@@ -606,16 +609,17 @@ const VENUECMS_MEDIA_PATH =
   /^sites\/[A-Za-z0-9_-]+\/media(?:\/(?!\.+(?:\/|$))[A-Za-z0-9._-]+)+$/
 
 function artistImageUrl(image: string | undefined): string | undefined {
-  // Those responses will not paint cross-origin; proxiedMediaHref swaps them for
-  // the same path on this origin.
+  // Those responses will not paint cross-origin; proxiedMediaHref swaps them
+  // for the same path on this origin.
   const direct = safeHref(image)
   if (direct) return proxiedMediaHref(direct)
   if (!image || !VENUECMS_MEDIA_PATH.test(image)) return undefined
   return `https://www.venuecms.com/media/${image}`
 }
 
-// Each candidate carries its own metadata, so alt and dimensions cannot describe
-// a different image than the one rendered. Callers step down on load errors.
+// Each candidate carries its own metadata, so alt and dimensions cannot
+// describe a different image than the one rendered. Callers step down on load
+// errors.
 export function eventCoverCandidates(
   event: CardEvent,
   variant: ImageVariant,
@@ -657,8 +661,8 @@ export type VenueLine = { label: string | null; verified: boolean }
 
 export function venueLine(
   event: CardEvent,
-  // undefined when the publisher has claimed no venue page; null when it has, under
-  // no name of its own.
+  // undefined when the publisher has claimed no venue page; null when it has,
+  // under no name of its own.
   claimedName?: string | null,
 ): VenueLine {
   const sidecar = event.venueName ?? null
@@ -669,8 +673,8 @@ export function venueLine(
   }
 }
 
-// This string is exactly what a map link sends as its `?q=`, so the text read and
-// the place opened cannot drift apart.
+// This string is exactly what a map link sends as its `?q=`, so the text read
+// and the place opened cannot drift apart.
 export function addressText(l: EventLocation): string {
   return [l.name, l.street, l.locality, l.region, l.postalCode, l.country]
     .filter((v): v is string => Boolean(v))

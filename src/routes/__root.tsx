@@ -40,17 +40,19 @@ interface MyRouterContext {
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
   // The session read, started into context so every child can reach the viewer.
-  // Started and *not awaited*: a parent beforeLoad completes before any child's, so
-  // awaiting here would serialize it in front of work with no need of it. The
-  // routes that need the viewer await the promise in their own beforeLoads.
-  // Through the query cache (staleTime Infinity): beforeLoad re-runs per navigation
-  // but the read happens once per document, and logout resets the entry by hand.
+  // Started and *not awaited*: a parent beforeLoad completes before any
+  // child's, so awaiting here would serialize it in front of work with no need
+  // of it. The routes that need the viewer await the promise in their own
+  // beforeLoads. Through the query cache (staleTime Infinity): beforeLoad
+  // re-runs per navigation but the read happens once per document, and logout
+  // resets the entry by hand.
   beforeLoad: ({ context }) => ({
     userPromise: context.queryClient.ensureQueryData(sessionQuery()),
   }),
-  // The header's copy and the viewer's language, off the same reads. The language
-  // is primed and *not returned*: router-ssr-query dehydrates it into the streamed
-  // document, and the shell reads it onto the context — how `<html lang>` gets it.
+  // The header's copy and the viewer's language, off the same reads. The
+  // language is primed and *not returned*: router-ssr-query dehydrates it into
+  // the streamed document, and the shell reads it onto the context — how `<html
+  // lang>` gets it.
   loader: async ({ context }) => {
     const locale = context.queryClient.ensureQueryData(localeQuery())
     const user =
@@ -68,18 +70,19 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       {
         charSet: 'utf-8',
       },
-      // `viewport-fit=cover` lives in the constant with the paddings it obliges:
-      // without it Safari ends the viewport above the home-indicator strip, so the
-      // bottom tab bar came to rest on a band of paper.
+      // `viewport-fit=cover` lives in the constant with the paddings it
+      // obliges: without it Safari ends the viewport above the home-indicator
+      // strip, so the bottom tab bar came to rest on a band of paper.
       {
         name: 'viewport',
         content: VIEWPORT_CONTENT,
       },
-      // The title and description are NOT here: `head` is a route option with no access
-      // to the query cache, so it cannot see the locale the loader primed. The shell
-      // renders both and React hoists them into <head>.
-      // Everything a home screen reads: the standalone hints, the label under the icon,
-      // the status bar, the chrome tint. iOS reads no manifest for any of it.
+      // The title and description are NOT here: `head` is a route option with
+      // no access to the query cache, so it cannot see the locale the loader
+      // primed. The shell renders both and React hoists them into <head>.
+      // Everything a home screen reads: the standalone hints, the label under
+      // the icon, the status bar, the chrome tint. iOS reads no manifest for
+      // any of it.
       ...PWA_META,
     ],
     links: [
@@ -102,12 +105,12 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 })
 
 function RootError({ error, reset }: ErrorComponentProps) {
-  // Off the locale context, which defaults to English: this boundary has to render
-  // when the loader that primes the locale is what failed.
+  // Off the locale context, which defaults to English: this boundary has to
+  // render when the loader that primes the locale is what failed.
   const t = useTranslate()
   useEffect(() => {
-    // TanStack owns route/render errors before the browser's global handlers see
-    // them, so report them once from the framework boundary.
+    // TanStack owns route/render errors before the browser's global handlers
+    // see them, so report them once from the framework boundary.
     captureException(error)
   }, [error])
 
@@ -172,33 +175,34 @@ function RootLayout() {
 }
 
 function RootDocument({ children }: { children: React.ReactNode }) {
-  // `lang` has to be the language the prose below actually is, or a screen reader
-  // announces Swedish copy with English phonetics. Read from the query entry and
-  // handed down as a context value, so no other component needs a provider.
+  // `lang` has to be the language the prose below actually is, or a screen
+  // reader announces Swedish copy with English phonetics. Read from the query
+  // entry and handed down as a context value, so no other component needs a
+  // provider.
   const locale = useResolvedLocale()
   // The shell renders LocaleProvider, so it is outside it and builds its own
   // translator.
   const t = translatorFor(locale)
   return (
-    // The inline script marks <html> with the viewer's theme before React hydrates,
-    // which is the one difference the server can't know about.
+    // The inline script marks <html> with the viewer's theme before React
+    // hydrates, which is the one difference the server can't know about.
     <html lang={locale} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
         {/* The one part of <head> that is copy. The brand name is interpolated,
-                   not translated: it is a product. */}
+            not translated: it is a product. */}
         <title>{`${BRAND_NAME} — ${t('meta.tagline')}`}</title>
         <meta name="description" content={t('meta.description')} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        {/* Wraps everything, so anything added here later is inside it by default
-                   — SmashMode's overlay sat outside and stayed English. */}
+        {/* Wraps everything, so anything added here later is inside it by
+            default — SmashMode's overlay sat outside and stayed English. */}
         <LocaleProvider locale={locale}>
           {children}
-          {/* Renders nothing; starts cookieless PostHog after hydration. In
-              the shell rather than RootLayout so it is mounted once per
-              document and never remounted by a navigation. */}
+          {/* Renders nothing; starts cookieless PostHog after hydration. In the
+              shell rather than RootLayout so it is mounted once per document
+              and never remounted by a navigation. */}
           <Analytics />
           {/* Renders nothing until someone turns it on from the account menu.
               In the shell for the same reason Analytics is: it holds a canvas

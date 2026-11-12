@@ -64,14 +64,14 @@ const SWEEP_DEADLINE_MS = envNumber(
   process.env.BACKFILL_SWEEP_DEADLINE_MS,
   210_000,
 )
-// Its own budget and cursor, because app.bsky.feed.post is the firehose's biggest
-// collection and would otherwise starve event history. The lookback is minutes:
-// a longer gap is abandoned, since posts have no listRecords backfill.
+// Its own budget and cursor, because app.bsky.feed.post is the firehose's
+// biggest collection and would otherwise starve event history. The lookback is
+// minutes: a longer gap is abandoned, since posts have no listRecords backfill.
 const POST_REPLAY_MS = envNumber(process.env.POST_REPLAY_MS, 45_000)
 const POST_LOOKBACK_MIN = envNumber(process.env.POST_LOOKBACK_MIN, 60)
 const REFRESH_MS = envNumber(process.env.JETSTREAM_REFRESH_MS, 60_000)
-// There is no release — the TTL is the contract — so it must cover the whole run
-// (maxDuration 300) without outlasting the cron interval (*/5).
+// There is no release — the TTL is the contract — so it must cover the whole
+// run (maxDuration 300) without outlasting the cron interval (*/5).
 const INGEST_LEASE_MS = envNumber(process.env.INGEST_LEASE_MS, 300_000)
 
 type Replay = { promise: Promise<void>; startedAt: number }
@@ -105,8 +105,8 @@ function rememberRepo(did: string) {
   void addKnownRepo(did).catch(() => undefined)
 }
 
-// The staleness guard matters because the map is module-scoped: a sweep frozen by
-// the end of its invocation leaves an entry that never settles.
+// The staleness guard matters because the map is module-scoped: a sweep frozen
+// by the end of its invocation leaves an entry that never settles.
 const backfillInflight = new Map<
   string,
   { promise: Promise<void>; startedAt: number }
@@ -158,8 +158,8 @@ export type JetstreamMessage = {
   }
 }
 
-// `typeof` ties each signature to store.ts, so a change there is a compile error
-// rather than silent drift.
+// `typeof` ties each signature to store.ts, so a change there is a compile
+// error rather than silent drift.
 export type CommitWriters = {
   upsertEvent: typeof upsertEvent
   deleteEvent: typeof deleteEvent
@@ -225,8 +225,8 @@ export function applyCommit(
   const c = msg.commit
   if (!c || !c.collection || !msg.did || !c.rkey) return null
 
-  // Presence records flow through the same firehose, so the mirror self-heals and
-  // submitVenueClaim's write is only the read-your-writes fast path.
+  // Presence records flow through the same firehose, so the mirror self-heals
+  // and submitVenueClaim's write is only the read-your-writes fast path.
   if (c.collection === VENUE_PROFILE_COLLECTION) {
     if (c.rkey !== VENUE_PROFILE_RKEY) return null
     writers.rememberRepo(msg.did)
@@ -239,8 +239,10 @@ export function applyCommit(
     return null
   }
 
-  // An update is the exception: an edit that dropped its quote must clear the stale
-  // item. No rememberRepo — the actor is a user, not an event repo.
+  // Posts arrive at firehose scale, and a create whose embed quotes no event
+  // collection returns null after pure string work. An update is the exception:
+  // an edit that dropped its quote must clear the stale item. No rememberRepo —
+  // the actor is a user, not an event repo.
   if (c.collection === POST_COLLECTION) {
     if (c.operation === 'delete') {
       return writers.deletePostActivity(msg.did, c.rkey)
@@ -261,8 +263,8 @@ export function applyCommit(
     })
   }
 
-  // No rememberRepo: the actor is a user, and backfilling an RSVP-only repo would
-  // find no events.
+  // No rememberRepo: the actor is a user, and backfilling an RSVP-only repo
+  // would find no events.
   if (c.collection === RSVP_COLLECTION) {
     if (c.operation === 'delete') {
       return writers.deleteRsvpActivity(msg.did, c.rkey)
@@ -270,8 +272,8 @@ export function applyCommit(
     if (c.operation !== 'create' && c.operation !== 'update') return null
     const rsvp = toRsvpUpsert(msg.did, c.rkey, c.record ?? {}, collections)
     if (!rsvp) {
-      // An unparseable record still expresses the actor's latest intent, so clear what
-      // the old version logged rather than leave a stale "going".
+      // An unparseable record still expresses the actor's latest intent, so
+      // clear what the old version logged rather than leave a stale "going".
       return writers.deleteRsvpActivity(msg.did, c.rkey)
     }
     return writers.upsertRsvpActivity(rsvp)
@@ -280,15 +282,15 @@ export function applyCommit(
   const isExtras = c.collection === EXTRAS_COLLECTION
   if (!isExtras && !collections.has(c.collection)) return null
 
-  // Discover the repo so later runs backfill its full history: the firehose carries
-  // this commit once and drops it after ~24h.
+  // Discover the repo so later runs backfill its full history: the firehose
+  // carries this commit once and drops it after ~24h.
   writers.rememberRepo(msg.did)
   const record = c.record ?? {}
 
   if (isExtras) {
-    // Keyed by (did, rkey) so a commit maps to one store key with no read, which
-    // keeps dispatch order-independent. Deletes carry no body, so an `event` ref
-    // naming any other pair escapes its own delete — a known trade.
+    // Keyed by (did, rkey) so a commit maps to one store key with no read,
+    // which keeps dispatch order-independent. Deletes carry no body, so an
+    // `event` ref naming any other pair escapes its own delete — a known trade.
     const target = extrasTarget(msg.did, c.rkey, record)
     if (!target) return null
     if (c.operation === 'delete') {
@@ -307,15 +309,16 @@ export function applyCommit(
   if (c.operation !== 'create' && c.operation !== 'update') return null
   const event = toEvent(c.collection, msg.did, c.rkey, c.cid, record)
   if (!event) return null
-  // A replayed commit is recent, but the event it carries can be dated years back
-  // and must not bypass the backfill's cap.
+  // A replayed commit is recent, but the event it carries can be dated years
+  // back and must not bypass the backfill's cap.
   if (withinIngestHorizon(event, cutoffMs)) {
     return writers.upsertEvent(event)
   }
   if (c.operation === 'update') {
-    // An update that moved an indexed event behind the cutoff must converge, or the
-    // stale version serves a wrong future date. Gated-out *creates* are skipped
-    // without eviction: a replay would clobber the newer in-horizon version.
+    // An update that moved an indexed event behind the cutoff must converge, or
+    // the stale version serves a wrong future date. Gated-out *creates* are
+    // skipped without eviction: a replay would clobber the newer in-horizon
+    // version.
     return writers.deleteEvent(uri)
   }
   return null
@@ -351,7 +354,8 @@ function buildUrl(collections: string[], cursorUs: number): string {
 }
 
 // The cursor must advance past skipped messages too, or the next run re-streams
-// what this one ignored. Jetstream emits this exact key, so a regex read is safe.
+// what this one ignored. Jetstream emits this exact key, so a regex read is
+// safe.
 const TIME_US_RE = /"time_us"\s*:\s*(\d+)/
 
 export function readTimeUs(text: string): number {
@@ -361,16 +365,16 @@ export function readTimeUs(text: string): number {
   return Number.isFinite(t) ? t : 0
 }
 
-// Socket errors resolve without recording, so progress since the last successful
-// run is replayed again rather than skipped.
+// Socket errors resolve without recording, so progress since the last
+// successful run is replayed again rather than skipped.
 type SocketRun = {
   url: string
   budgetMs: number
-  // The event collections go quiet and end on idle, but the posts firehose never
-  // does — reaching "now" is its only natural end.
+  // The event collections go quiet and end on idle, but the posts firehose
+  // never does — reaching "now" is its only natural end.
   liveEdgeUs?: number
-  // Return true to skip JSON.parse. The posts leg lives on this, since parsing the
-  // whole network's posts spends the budget on CPU.
+  // Return true to skip JSON.parse. The posts leg lives on this, since parsing
+  // the whole network's posts spends the budget on CPU.
   skipParse?: (text: string) => boolean
   apply: (msg: JetstreamMessage) => Promise<void> | null
   record: (endMs: number) => Promise<void>
@@ -389,23 +393,24 @@ export function runSocket(opts: SocketRun): Promise<void> {
     let lastMessageAt = Date.now()
     let latestTimeUs = 0
     // Single-fire gate: without it every message buffered behind the first
-    // finish(true) re-fires it. Set before any await, it also freezes `pending` so
-    // the drain below is a full snapshot.
+    // finish(true) re-fires it. Set before any await, it also freezes `pending`
+    // so the drain below is a full snapshot.
     let stopped = false
     const pending: Promise<unknown>[] = []
     const stop = async (record: boolean) => {
       if (stopped) return
       stopped = true
-      // stop() is fired as `void stop(…)`, so nothing here may throw: an escaping
-      // rejection goes unhandled and leaves the run promise pending forever.
+      // stop() is fired as `void stop(…)`, so nothing here may throw: an
+      // escaping rejection goes unhandled and leaves the run promise pending
+      // forever.
       try {
         try {
           ws.close()
         } catch {
           /* ignore */
         }
-        // Recording the cursor past a commit whose store write failed would skip it
-        // forever, and posts have no listRecords backfill to heal it.
+        // Recording the cursor past a commit whose store write failed would
+        // skip it forever, and posts have no listRecords backfill to heal it.
         const written = await Promise.all(pending)
         const lost = written.filter((ok) => !ok).length
         if (lost > 0) {
@@ -448,13 +453,13 @@ export function runSocket(opts: SocketRun): Promise<void> {
         } catch {
           return
         }
-        // Monotonic, like the skip branch: one out-of-order frame must not rewind the
-        // cursor past commits already applied.
+        // Monotonic, like the skip branch: one out-of-order frame must not
+        // rewind the cursor past commits already applied.
         if (typeof msg.time_us === 'number' && msg.time_us > latestTimeUs) {
           latestTimeUs = msg.time_us
         }
-        // Outcome-mapped immediately, or a rejected promise sits unhandled in `pending`
-        // until the drain fires the unhandledRejection hook.
+        // Outcome-mapped immediately, or a rejected promise sits unhandled in
+        // `pending` until the drain fires the unhandledRejection hook.
         const write = opts.apply(msg)
         if (write)
           pending.push(
@@ -475,8 +480,8 @@ async function runReplay(): Promise<void> {
   const cursorMsRaw = await getMeta('lastReplayEnd')
   const parsed = cursorMsRaw ? Number(cursorMsRaw) : NaN
   const storedMs = Number.isFinite(parsed) ? parsed : null
-  // One clock reading drives both the replay cursor and the ingest horizon, so the
-  // two windows describe the same instant.
+  // One clock reading drives both the replay cursor and the ingest horizon, so
+  // the two windows describe the same instant.
   const nowMs = Date.now()
   const cursorMs = computeReplayCursorMs(
     storedMs,
@@ -484,8 +489,8 @@ async function runReplay(): Promise<void> {
     HISTORY_DAYS,
     MAX_LOOKBACK_DAYS,
   )
-  // A replayed commit is recent, but the event it carries can be dated years back
-  // and must not bypass the backfill's cap.
+  // A replayed commit is recent, but the event it carries can be dated years
+  // back and must not bypass the backfill's cap.
   const cutoffMs = ingestCutoffMs(nowMs)
 
   await runSocket({
@@ -523,17 +528,17 @@ export function shouldSkipPostMessage(
 }
 
 // Runs only inside the leased cron pipeline, which is its overlap exclusion, so
-// it carries no inflight slot.
-// Deletes are collected rather than applied inline: probing each with its own
-// serialized redis read would hold the pipeline past the socket budget. The
-// flush runs before the cursor write, so a cursor only advances past landed ones.
+// it carries no inflight slot. Deletes are collected rather than applied
+// inline: probing each with its own serialized redis read would hold the
+// pipeline past the socket budget. The flush runs before the cursor write, so a
+// cursor only advances past landed ones.
 async function runPostReplay(): Promise<void> {
   const raw = await getMeta('lastPostReplayEnd')
   const parsed = raw ? Number(raw) : NaN
   const storedMs = Number.isFinite(parsed) ? parsed : null
   const nowMs = Date.now()
-  // Minutes-scale lookback: posts have no analogue of the event replay's day-scale
-  // history distinction.
+  // Minutes-scale lookback: posts have no analogue of the event replay's
+  // day-scale history distinction.
   const floorMs = nowMs - POST_LOOKBACK_MIN * 60_000
   const cursorMs = Math.min(Math.max(storedMs ?? floorMs, floorMs), nowMs)
   const deletes: PostRef[] = []
@@ -542,8 +547,8 @@ async function runPostReplay(): Promise<void> {
     deletePostActivity: async (actor, rkey) => {
       deletes.push({ actor, rkey })
     },
-    // Deferring reorders deletes after every upsert in the window, so a later commit
-    // for the same record must cancel the queued delete.
+    // Deferring reorders deletes after every upsert in the window, so a later
+    // commit for the same record must cancel the queued delete.
     upsertPostActivity: (input) => {
       for (let i = deletes.length - 1; i >= 0; i--) {
         if (
@@ -561,8 +566,8 @@ async function runPostReplay(): Promise<void> {
     budgetMs: POST_REPLAY_MS,
     liveEdgeUs: nowMs * 1000,
     skipParse: shouldSkipPostMessage,
-    // cutoffMs only gates the event-record branch, which this socket's messages never
-    // reach; the ordering clamp lives in derivePostActivity.
+    // cutoffMs only gates the event-record branch, which this socket's messages
+    // never reach; the ordering clamp lives in derivePostActivity.
     apply: (msg) => applyCommit(msg, writers, COLLECTION_SET, 0),
     record: async (endMs) => {
       await deletePostActivities(deletes)
@@ -571,8 +576,8 @@ async function runPostReplay(): Promise<void> {
   })
 }
 
-// The guard lives on globalThis, so a function frozen mid-replay leaves a promise
-// that never settles. The window is the replay's hard cap plus margin.
+// The guard lives on globalThis, so a function frozen mid-replay leaves a
+// promise that never settles. The window is the replay's hard cap plus margin.
 const REPLAY_STALE_MS = REPLAY_MS * 2
 
 export function canJoinReplay(
@@ -586,18 +591,20 @@ export function canJoinReplay(
 function replay(nowMs: number = Date.now()): Promise<void> {
   const existing = getInflight()
   if (existing && canJoinReplay(existing.startedAt, nowMs)) {
-    // Never awaited unbounded: the staleness check rules out a promise registered
-    // long ago, not one registered moments ago by an invocation that then froze.
+    // Never awaited unbounded: the staleness check rules out a promise
+    // registered long ago, not one registered moments ago by an invocation that
+    // then froze.
     const remaining = existing.startedAt + REPLAY_STALE_MS - nowMs
-    // Raced directly rather than swallowed by awaitWithBudget's catch, since a joined
-    // replay's failure is this caller's too. A budget expiry still resolves.
+    // Raced directly rather than swallowed by awaitWithBudget's catch, since a
+    // joined replay's failure is this caller's too. A budget expiry still
+    // resolves.
     return Promise.race([
       existing.promise,
       awaitWithBudget(existing.promise, Math.max(1, remaining)),
     ])
   }
-  // Only if the slot still holds *this* replay: a superseded one can settle after
-  // its successor registered, and a blind reset erases the live entry.
+  // Only if the slot still holds *this* replay: a superseded one can settle
+  // after its successor registered, and a blind reset erases the live entry.
   const promise: Promise<void> = runReplay().finally(() => {
     if (getInflight()?.promise === promise) setInflight(null)
   })
@@ -605,14 +612,14 @@ function replay(nowMs: number = Date.now()): Promise<void> {
   return promise
 }
 
-// Replay, then backfill, then trim, and the order is load-bearing: the replay is
-// cut off mid-history and writes older versions than the listRecords walk reads,
-// which must therefore run last, and the trim clears the revs it evicts.
-// A failing stage never aborts the ones after it, but each failure is reported so
-// the cron endpoint surfaces a broken pipeline instead of answering ok.
+// Replay, then backfill, then trim, and the order is load-bearing: the replay
+// is cut off mid-history and writes older versions than the listRecords walk
+// reads, which must therefore run last, and the trim clears the revs it evicts.
+// A failing stage never aborts the ones after it, but each failure is reported
+// so the cron endpoint surfaces a broken pipeline instead of answering ok.
 export type IngestFailures = {
-  // Set when the store refuses writes outright and the run stood down instead of
-  // burning the budget on legs that cannot land.
+  // Set when the store refuses writes outright and the run stood down instead
+  // of burning the budget on legs that cannot land.
   store?: string
   replay?: string
   postReplay?: string
@@ -621,8 +628,8 @@ export type IngestFailures = {
 }
 
 function reason(err: unknown): string {
-  // Never '': downstream sentinels are checked by truthiness, so an empty-message
-  // Error would read as "no failure".
+  // Never '': downstream sentinels are checked by truthiness, so an
+  // empty-message Error would read as "no failure".
   const msg = err instanceof Error ? err.message : String(err)
   return msg || 'unknown-error'
 }
@@ -633,8 +640,8 @@ function failureOf(p: Promise<unknown>): Promise<string | undefined> {
   return p.then(() => undefined, reason)
 }
 
-// A deps object, not positional parameters: these share the exact signature, and
-// transposing two would compile cleanly while reordering pipeline legs.
+// A deps object, not positional parameters: these share the exact signature,
+// and transposing two would compile cleanly while reordering pipeline legs.
 export type IngestDeps = {
   replayFn?: () => Promise<void>
   postReplayFn?: () => Promise<void>
@@ -660,8 +667,8 @@ export async function ingestThenTrim(
   await postReplayFn().catch((err: unknown) => {
     failed.postReplay = reason(err)
   })
-  // Last, and inside the lease: it deletes, so it must see the state the writers
-  // above leave behind.
+  // Last, and inside the lease: it deletes, so it must see the state the
+  // writers above leave behind.
   await trimFn().catch((err: unknown) => {
     failed.trim = reason(err)
   })
@@ -679,11 +686,11 @@ export type RefreshDeps = {
   memo?: FreshnessMemo
 }
 
-// A page render gets roughly 15s against the cron's 300s, so it must never start
-// a replay: the function would die mid-socket having made partial, out-of-order
-// writes, which the rev-skip pins rather than heals.
-// A bounded listRecords sweep instead, at most once per REFRESH_MS: the walk
-// writes each repo's authoritative current state and overlapping walks converge.
+// A page render gets roughly 15s against the cron's 300s, so it must never
+// start a replay: the function would die mid-socket having made partial,
+// out-of-order writes, which the rev-skip pins rather than heals. A bounded
+// listRecords sweep instead, at most once per REFRESH_MS: the walk writes each
+// repo's authoritative current state and overlapping walks converge.
 // Deliberately NOT single-flighted: the gates are read-then-act, but the sweep
 // itself is already collapsed by runBackfill's singleFlightBackfill('all').
 
@@ -696,11 +703,11 @@ const FRESHNESS_MEMO: FreshnessMemo = { freshUntilMs: 0 }
 
 export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   const readMeta = deps.getMetaFn ?? getMeta
-  // The stamp must land in the store the staleness read above consults, or the rate
-  // limit breaks and every stale render pays the cold sweep.
+  // The stamp must land in the store the staleness read above consults, or the
+  // rate limit breaks and every stale render pays the cold sweep.
   const writeMeta = deps.setMetaFn ?? setMeta
-  // This gate decides whether the store the sweep would refill is empty, so it has
-  // to count the store the sweep writes into.
+  // This gate decides whether the store the sweep would refill is empty, so it
+  // has to count the store the sweep writes into.
   const count = deps.countEventsFn ?? countEvents
   const leaseHeld = deps.leaseHeldFn ?? isIngestLeaseHeld
   const backfill = deps.backfillFn ?? runBackfill
@@ -713,35 +720,35 @@ export async function ensureFresh(deps: RefreshDeps = {}): Promise<void> {
   // The coldness probe below is a round trip of its own, so it stays behind
   // this gate.
   if (nowMs - lastRefreshed <= REFRESH_MS) {
-    // Clamped to this process's clock: the stamp comes from another machine, and a
-    // skewed-forward one would extend the memoized window by the skew.
+    // Clamped to this process's clock: the stamp comes from another machine,
+    // and a skewed-forward one would extend the memoized window by the skew.
     memo.freshUntilMs = Math.min(lastRefreshed, nowMs) + REFRESH_MS
     return
   }
 
-  // Only an *empty* store pays this inline, since the sweep blocks the render. The
-  // cost is that an environment without the cron stops advancing here.
+  // Only an *empty* store pays this inline, since the sweep blocks the render.
+  // The cost is that an environment without the cron stops advancing here.
   if ((await count()) !== 0) return
   if (await leaseHeld().catch(() => true)) return
 
-  // Before sweeping, not after: this is the rate limit on re-paying the budget. The
-  // memo mirrors the stamp only when the write landed.
+  // Before sweeping, not after: this is the rate limit on re-paying the budget.
+  // The memo mirrors the stamp only when the write landed.
   await writeMeta('lastRefreshedAt', String(nowMs))
     .then(() => {
       memo.freshUntilMs = nowMs + REFRESH_MS
     })
     .catch(() => undefined)
   // Date.now(), NOT nowMs — the sweep compares against the real clock, so an
-  // injected clock slightly in the past pre-expires it and turns this into a no-op
-  // behind a freshness stamp that blocks the retry.
+  // injected clock slightly in the past pre-expires it and turns this into a
+  // no-op behind a freshness stamp that blocks the retry.
   await awaitWithBudget(
     backfill(COLD_BACKFILL_BATCH, Date.now() + COLD_SWEEP_BUDGET_MS),
     COLD_SWEEP_BUDGET_MS,
   )
 }
 
-// Here rather than beside loadSocialActivity, because the store module must stay
-// importable without this one.
+// Here rather than beside loadSocialActivity, because the store module must
+// stay importable without this one.
 export async function freshSocialActivity(): Promise<
   Awaited<ReturnType<typeof loadSocialActivity>>
 > {
@@ -778,8 +785,8 @@ export type ForceReplayDeps = IngestDeps & {
   // bivariance and feed the epoch-ms deadline into the batchSize slot.
   backfillFn?: RefreshDeps['backfillFn']
   // The probe must test the store the pipeline is about to write into, or a
-  // Postgres
-  // outage would pass preflight and burn the whole cron budget on doomed writes.
+  // Postgres outage would pass preflight and burn the whole cron budget on
+  // doomed writes.
   setMetaFn?: typeof setMeta
 }
 
@@ -791,8 +798,9 @@ export type ForceReplayResult = {
   collections: string[]
   failed?: IngestFailures
   skipped?: string
-  // Set when the write probe failed but the trim freed enough memory for the retry:
-  // a store thrashing at its maxmemory boundary must still show up in the cron log.
+  // Set when the write probe failed but the trim freed enough memory for the
+  // retry: a store thrashing at its maxmemory boundary must still show up in
+  // the cron log.
   healed?: string
 }
 
@@ -819,8 +827,9 @@ export async function forceReplay(
   })
   // Held for the whole run, since a pipeline can outlive its own invocation. A
   // lease the store could not answer for is *not* treated as held — that would
-  // turn a redis outage into a permanent silent stand-down. Only a lease this run
-  // acquired is released: under 'error' a DEL could clobber another pipeline's.
+  // turn a redis outage into a permanent silent stand-down. Only a lease this
+  // run acquired is released: under 'error' a DEL could clobber another
+  // pipeline's.
   const lease = await acquireIngestLease(INGEST_LEASE_MS)
   if (lease === 'held') {
     return report(true, null, { skipped: 'ingest-in-progress' })
@@ -829,8 +838,8 @@ export async function forceReplay(
     if (lease === 'acquired') await releaseIngestLease()
   }
   // The stamp doubles as a write probe: a store that rejects writes dooms every
-  // ingest leg, and without this gate the run would burn its whole budget writing
-  // nothing. A failed probe runs the trim first and retries once.
+  // ingest leg, and without this gate the run would burn its whole budget
+  // writing nothing. A failed probe runs the trim first and retries once.
   const probe = () => failureOf(writeMeta('lastRefreshedAt', String(started)))
   const storeFailed = await probe()
   let healed: string | undefined
@@ -845,15 +854,16 @@ export async function forceReplay(
     }
     healed = storeFailed
   }
-  // The replay tracks the live edge and discovers repos; the backfill guarantees
-  // each known repo's full history regardless of firehose retention. The order is
-  // load-bearing (see ingestThenTrim).
+  // The replay tracks the live edge and discovers repos; the backfill
+  // guarantees each known repo's full history regardless of firehose retention.
+  // The order is load-bearing (see ingestThenTrim).
   const failed = await ingestThenTrim(
     () => backfillFn(undefined, started + SWEEP_DEADLINE_MS),
     deps,
   )
   // Hand the lease back immediately rather than letting the TTL run: a run that
-  // finishes in 70s must not make the next tick stand down for the remaining 230s.
+  // finishes in 70s must not make the next tick stand down for the remaining
+  // 230s.
   await releaseLease()
   const cursor = await getMeta('lastReplayEnd').catch(() => null)
   const anyFailed = Object.keys(failed).length > 0

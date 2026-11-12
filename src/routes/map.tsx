@@ -50,9 +50,9 @@ const EventMap = lazy(() => import('#/components/event-map'))
 // it, and the widths are what make this the same two lines tall as the counts.
 const COUNT_LINES = ['w-64', 'w-80']
 
-// Filters come from the same URL params, the same control bar and the same stored
-// location as the event list, so switching between the two keeps where as well
-// as what.
+// Filters come from the same URL params, the same control bar and the same
+// stored location as the event list, so switching between the two keeps where
+// as well as what.
 export const Route = createFileRoute('/map')({
   validateSearch: toUrlFilters,
   // Same legacy-coordinate scrub as /events, before the session read, so a
@@ -62,10 +62,11 @@ export const Route = createFileRoute('/map')({
     return { user: await context.userPromise }
   },
   loaderDeps: ({ search }) => search,
-  // Not awaited: this was the slowest first byte in the app at 2.2–2.5s, every byte
-  // of it a document waiting for pin coordinates the heading, the filter bar and
-  // the map frame have no need of. Still ensureQueryData, which fetches an empty
-  // entry and leaves a filled one alone — what a preload on hover wants.
+  // Not awaited: this was the slowest first byte in the app at 2.2–2.5s, every
+  // byte of it a document waiting for pin coordinates the heading, the filter
+  // bar and the map frame have no need of. Still ensureQueryData, which fetches
+  // an empty entry and leaves a filled one alone — what a preload on hover
+  // wants.
   loader: ({ deps, context }) => {
     void context.queryClient.ensureQueryData(
       mapEventsQuery(
@@ -102,10 +103,9 @@ function MapError({ reset }: ErrorComponentProps) {
 // Only the two count lines stream. The map is outside the boundary because a
 // suspended re-read per filter change would tear the WebGL context down and
 // rebuild it; the filter bar because a suspended boundary hides its subtree and
-// drops the caret out of the search box.
-// Both read the same cache entry through one non-suspense observer, so the split
-// costs no extra fetch — and the fallback is the same two lines tall as the text
-// it replaces.
+// drops the caret out of the search box. Both read the same cache entry through
+// one non-suspense observer, so the split costs no extra fetch — and the
+// fallback is the same two lines tall as the text it replaces.
 function MapPage() {
   const t = useTranslate()
   const search = Route.useSearch()
@@ -117,31 +117,31 @@ function MapPage() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   const [typing, setTyping] = useState(false)
   // Non-suspense, deliberately: a background refetch failure leaves the pins
-  // already on screen instead of unmounting the map.
-  // keepPreviousData is what makes that true across a *filter* change too: without
-  // it `pins` is empty for the length of the read, and EventMap fits its camera to
-  // the pins it is given, so the map would ease out to the world view and back on
-  // every filter. Observer-level, so the entry MapCounts suspends on is untouched.
+  // already on screen instead of unmounting the map. keepPreviousData is what
+  // makes that true across a *filter* change too: without it `pins` is empty
+  // for the length of the read, and EventMap fits its camera to the pins it is
+  // given, so the map would ease out to the world view and back on every
+  // filter. Observer-level, so the entry MapCounts suspends on is untouched.
   const { data, isPlaceholderData } = useQuery({
     ...mapEventsQuery(viewerDid, filters),
     placeholderData: keepPreviousData,
   })
-  // Held off the hydration render, so the needs-location note below is absent from
-  // the SSR markup and the first client render agrees with it.
+  // Held off the hydration render, so the needs-location note below is absent
+  // from the SSR markup and the first client render agrees with it.
   const hydrated = useHydrated()
   const timeZone = useViewerTimeZone()
-  // The open pin, tagged with the filter state it was opened under. Derived rather
-  // than reset by an effect: a pin filtered away and brought back by clearing the
-  // filter would otherwise re-open its card unprompted.
+  // The open pin, tagged with the filter state it was opened under. Derived
+  // rather than reset by an effect: a pin filtered away and brought back by
+  // clearing the filter would otherwise re-open its card unprompted.
   const [selected, setSelected] = useState<{
     token: string
     key: string
   } | null>(null)
 
-  // Only the URL's half of a patch reaches the URL: a patch of the location alone
-  // has already changed the filters by writing the store.
-  // `prev` goes through the same sieve, because it is not the validated search: the
-  // router hands over the raw params merged with the validated ones, so a stray geo
+  // Only the URL's half of a patch reaches the URL: a patch of the location
+  // alone has already changed the filters by writing the store. `prev` goes
+  // through the same sieve, because it is not the validated search: the router
+  // hands over the raw params merged with the validated ones, so a stray geo
   // param would be re-emitted.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
@@ -156,17 +156,17 @@ function MapPage() {
     },
     [navigate],
   )
-  // Wrapped so filter use is reported once per real change, by every control that
-  // narrows this feed rather than the raw navigate above. On the located filters:
-  // an `events filtered` event reports where as well as what.
+  // Wrapped so filter use is reported once per real change, by every control
+  // that narrows this feed rather than the raw navigate above. On the located
+  // filters: an `events filtered` event reports where as well as what.
   const { apply } = useTrackedFilters(filters, navigateApply)
 
   // Not a tracked filter change, because the viewer did not pick a filter. The
   // grant is a location selection like the header's Near Me, so it persists the
-  // same way and reaches this page's read through the store.
-  // Gated on the filters in force, so a filter chosen while the browser prompt was
-  // open wins over a late grant. The only way here is a press of the button below,
-  // and a press *is* the viewer replacing their Anywhere.
+  // same way and reaches this page's read through the store. Gated on the
+  // filters in force, so a filter chosen while the browser prompt was open wins
+  // over a late grant. The only way here is a press of the button below, and a
+  // press *is* the viewer replacing their Anywhere.
   const { locateMe, locating, geoError } = useLocateMe((coords) => {
     if (hasActiveFilters(filters)) return
     saveLocationSelection(
@@ -179,14 +179,15 @@ function MapPage() {
   const needsLocation =
     hydrated && data?.scope === 'needs-location' && !isPlaceholderData
   // Nothing on this page asks unprompted: the explainer lives in the header
-  // control, which is on this page too, so a silent ask here would race it and the
-  // browser's prompt would land on top of the sentence explaining it.
+  // control, which is on this page too, so a silent ask here would race it and
+  // the browser's prompt would land on top of the sentence explaining it.
 
   const pins = data?.pins ?? []
   // Identity of the filter state, so the map refits its camera when the viewer
-  // changes what they asked for — the location included, which is why this is the
-  // located filters — and not when a refetch shifts the data underneath them.
-  // Stable because validateSearch normalizes the params into a fixed key order.
+  // changes what they asked for — the location included, which is why this is
+  // the located filters — and not when a refetch shifts the data underneath
+  // them. Stable because validateSearch normalizes the params into a fixed key
+  // order.
   const fitToken = useMemo(() => JSON.stringify(filters), [filters])
   const selectedKey = selected?.token === fitToken ? selected.key : null
   // A filter change can drop the pin that was open; looking it up every render
@@ -214,14 +215,14 @@ function MapPage() {
         onTypingChange={setTyping}
       />
 
-      {/* Sized against the viewport rather than a fixed height: the heading
-          and filter bar above it are tall enough that a plain 70vh map hangs
-          off the bottom of the fold. */}
+      {/* Sized against the viewport rather than a fixed height: the heading and
+          filter bar above it are tall enough that a plain 70vh map hangs off
+          the bottom of the fold. */}
       <div className={MAP_FRAME}>
         {/* Not mounted until there are pins to frame: EventMap's first fit is
             instant and every later one animates, so mounting it empty would
-            spend that free fit on the world view. Only the first read can be
-            in this state, so the map still never unmounts. */}
+            spend that free fit on the world view. Only the first read can be in
+            this state, so the map still never unmounts. */}
         <ClientOnly fallback={<MapPlaceholder />}>
           <Suspense fallback={<MapPlaceholder />}>
             {data === undefined ? (
@@ -248,11 +249,12 @@ function MapPage() {
           />
         ) : null}
         {selectedPin ? (
-          // Top-left: the zoom controls own the top-right, and a card pinned to the
-          // bottom of a viewport-tall map is the first thing to fall below the fold.
-          // The frame spans the whole map so the card has a definite width to size
-          // itself against, pointer-events-none keeps the map draggable everywhere
-          // the card isn't, and items-start keeps the card its natural height.
+          // Top-left: the zoom controls own the top-right, and a card pinned to
+          // the bottom of a viewport-tall map is the first thing to fall below
+          // the fold. The frame spans the whole map so the card has a definite
+          // width to size itself against, pointer-events-none keeps the map
+          // draggable everywhere the card isn't, and items-start keeps the card
+          // its natural height.
           <div className="pointer-events-none absolute inset-3 flex items-start">
             <MapPinCard
               pin={selectedPin}
@@ -293,8 +295,9 @@ function MapCounts({
   )
 }
 
-// Over the empty map, for a viewer with no followed events and no filter: the way
-// back to the browser's own prompt, and what explains the map if they dismiss it.
+// Over the empty map, for a viewer with no followed events and no filter: the
+// way back to the browser's own prompt, and what explains the map if they
+// dismiss it.
 function LocationPrompt({
   locating,
   error,

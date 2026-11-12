@@ -10,9 +10,9 @@ import type { LucideIcon } from 'lucide-react'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 // The primary nav lives in two places that must not drift: the header tab row
-// and the bottom tab bar. Both read this model.
-// Paths stay a literal union so `to` keeps checking against the generated route
-// tree instead of widening to string.
+// and the bottom tab bar. Both read this model. Paths stay a literal union so
+// `to` keeps checking against the generated route tree instead of widening to
+// string.
 export type NavPath = '/' | '/events' | '/map' | '/activity' | '/saved'
 
 /** Routes that read the shared event filter params. */
@@ -65,31 +65,32 @@ function destination<T extends NavPath>(
 
 // What a tab carries across: the filters, for the two tabs that read them. Not
 // the location — that is device state now, so it stays put on the way to every
-// tab without a param having to carry it.
-// It took a `signedIn` for that reason until VEN-1085: For You carried the
-// location params alone, and only signed in, because a filtered `/` sends a
-// signed-out viewer to /events. With no location in the URL, nothing varies.
+// tab without a param having to carry it. It took a `signedIn` for that reason
+// until VEN-1085: For You carried the location params alone, and only signed
+// in, because a filtered `/` sends a signed-out viewer to /events. With no
+// location in the URL, nothing varies.
 export function tabSearch(item: NavDestination) {
   return item.carriesSearch ? toUrlFilters : undefined
 }
 
-// Order is the claim this row makes about the app: the viewer's own pages first,
-// then the way into everything else. The destinations this row shares with the
-// bottom bar have to appear in the same order, or crossing the breakpoint swaps
-// two tabs under the viewer's thumb — items.test.ts asserts it.
+// Order is the claim this row makes about the app: the viewer's own pages
+// first, then the way into everything else. The destinations this row shares
+// with the bottom bar have to appear in the same order, or crossing the
+// breakpoint swaps two tabs under the viewer's thumb — items.test.ts asserts
+// it.
 export const HEADER_NAV = [
-  // For You leads: it is the landing page, so the first tab is also where the brand
-  // word goes.
+  // For You leads: it is the landing page, so the first tab is also where the
+  // brand word goes.
   destination('/', 'nav.forYou', SparklesIcon),
   destination('/saved', 'nav.saved', BookmarkIcon),
   destination('/map', 'nav.map', MapIcon),
   destination('/events', 'nav.search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>
 
-// Four real destinations, no placeholders: below lg this bar is the whole nav.
+// Real destinations only, no placeholders: below lg this bar is the whole nav.
 // Search points straight at /events rather than the /search alias, which
-// redirects — pushing a history entry the redirect then replaces, so Back appears
-// to do nothing. `exact` keeps it lit on the listing only.
+// redirects — pushing a history entry the redirect then replaces, so Back
+// appears to do nothing. `exact` keeps it lit on the listing only.
 export const BOTTOM_NAV = [
   destination('/', 'nav.forYou', SparklesIcon),
   destination('/activity', 'nav.activity', BellIcon),

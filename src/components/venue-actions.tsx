@@ -18,12 +18,12 @@ import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { VenuePresence } from '#/lib/venues/types'
 import { useTranslate } from '#/lib/i18n/context'
 
-// The write behind every follow control: a component-local hope paints the press
-// at once, while `onFollowingChange` fires only after the server confirms. That
-// ordering is load-bearing for the rail, whose callback ends in a real For You
-// invalidation. A failed write drops the hope, so the control snaps back.
-// Callers render the returned `following`, not their own copy — that is where the
-// hope lives.
+// The write behind every follow control: a component-local hope paints the
+// press at once, while `onFollowingChange` fires only after the server
+// confirms. That ordering is load-bearing for the rail, whose callback ends in
+// a real For You invalidation. A failed write drops the hope, so the control
+// snaps back. Callers render the returned `following`, not their own copy —
+// that is where the hope lives.
 function useFollowToggle(
   did: string,
   following: boolean,
@@ -51,16 +51,17 @@ function useFollowToggle(
       })
       if (result.ok) {
         onConfirmed?.(result.value)
-        // One place a deliberate follow is counted, after the server confirms, because
-        // counting the hope would count every failed PDS write. Onboarding reports
-        // `starter pack followed` instead and never reaches here.
+        // One place a deliberate follow is counted, after the server confirms,
+        // because counting the hope would count every failed PDS write.
+        // Onboarding reports `starter pack followed` instead and never reaches
+        // here.
         track('venue follow toggled', { did, following: result.value })
       } else {
         setFailed(true)
       }
     } catch {
-      // A throwing confirm commit: the write landed but the paint-back didn't; the next
-      // read repairs the flag.
+      // A throwing confirm commit: the write landed but the paint-back didn't;
+      // the next read repairs the flag.
       setFailed(true)
     } finally {
       setPending(false)
@@ -70,19 +71,21 @@ function useFollowToggle(
   return { pending, failed, toggle, following: hope ?? following }
 }
 
-// The one follow toggle, used by the venue page and composed into CurationButtons
-// on the event page. Controlled, because the two callers learn `following` at
-// different times — `unresolved` covers that gap, since a toggle that doesn't
-// know the current value would re-follow a venue the viewer already follows.
+// The one follow toggle, used by the venue page and composed into
+// CurationButtons on the event page. Controlled, because the two callers learn
+// `following` at different times — `unresolved` covers that gap, since a toggle
+// that doesn't know the current value would re-follow a venue the viewer
+// already follows.
 export function FollowVenueControl({
   did,
   signedIn,
   following,
   onFollowingChange,
   unresolved = false,
-  // `undefined` means "use the default hint", `null` means "the caller renders its
-  // own". It used to be a default parameter holding the English words, which a
-  // translated default cannot be — a default is evaluated before `t` exists here.
+  // `undefined` means "use the default hint", `null` means "the caller renders
+  // its own". It used to be a default parameter holding the English words,
+  // which a translated default cannot be — a default is evaluated before `t`
+  // exists here.
   hint,
   pill = false,
 }: {
@@ -106,8 +109,9 @@ export function FollowVenueControl({
     did,
     following,
     (_did, next) => onFollowingChange(next),
-    // Followed venues are half of what For You composes and part of what scopes the
-    // activity feed, so both cached feeds are wrong once a follow is confirmed.
+    // Followed venues are half of what For You composes and part of what scopes
+    // the activity feed, so both cached feeds are wrong once a follow is
+    // confirmed.
     () => invalidateCuratedFeeds(queryClient),
   )
 
@@ -119,22 +123,23 @@ export function FollowVenueControl({
           variant={shown ? 'default' : 'outline'}
           disabled={!signedIn || unresolved || pending}
           aria-pressed={shown}
-          // The subject the visible text drops, kept for assistive tech: it matters most
-          // where the page's own words give out — the credit falls back to "Venue page",
-          // and a lone "Follow" beside that announces nothing.
-          // "this venue", never the venue's name: `did` is the publishing *repo*, often an
-          // aggregator rather than the venue. Phrased so the visible word is contained in
-          // the spoken one in both states, which keeps voice control able to match it.
+          // The subject the visible text drops, kept for assistive tech: it
+          // matters most where the page's own words give out — the credit falls
+          // back to "Venue page", and a lone "Follow" beside that announces
+          // nothing. "this venue", never the venue's name: `did` is the
+          // publishing *repo*, often an aggregator rather than the venue.
+          // Phrased so the visible word is contained in the spoken one in both
+          // states, which keeps voice control able to match it.
           aria-label={
             shown ? t('venue.followingThisVenue') : t('venue.followThisVenue')
           }
           onClick={toggle}
         >
           <UserPlus className="size-4" aria-hidden />
-          {/* "Follow", not "Follow venue": both callers put the button in a
-              row that is already about the publisher, so the noun was naming
-              the row it sits in. The accessible label stays "this venue"
-              rather than borrowing a name from the sentence beside it. */}
+          {/* "Follow", not "Follow venue": both callers put the button in a row
+              that is already about the publisher, so the noun was naming the
+              row it sits in. The accessible label stays "this venue" rather
+              than borrowing a name from the sentence beside it. */}
           {shown ? t('venue.following') : t('venue.follow')}
         </Button>
         {!signedIn && hintText ? (
@@ -169,16 +174,16 @@ export function FollowButton({
   onFollowingChange,
 }: {
   did: string
-  // What the accessible name calls what this follows. Only the word "Follow" fits
-  // in the rail, and a column of buttons that all announce "Follow" names none of
-  // them. Same reason VerifiedTick takes a name.
-  // `did` is the publishing *repo*, often an aggregator rather than the venue, so a
-  // caller that cannot say whose repo this is has to say something else true
-  // rather than borrow a name beside it.
+  // What the accessible name calls what this follows. Only the word "Follow"
+  // fits in the rail, and a column of buttons that all announce "Follow" names
+  // none of them. Same reason VerifiedTick takes a name. `did` is the
+  // publishing *repo*, often an aggregator rather than the venue, so a caller
+  // that cannot say whose repo this is has to say something else true rather
+  // than borrow a name beside it.
   subject: string
   following: boolean
-  // Stable across renders: the rows are memoised and this prop is what would defeat
-  // it. Callers pass the DID back rather than closing over one.
+  // Stable across renders: the rows are memoised and this prop is what would
+  // defeat it. Callers pass the DID back rather than closing over one.
   onFollowingChange: (did: string, following: boolean) => void
 }) {
   const t = useTranslate()
@@ -202,10 +207,11 @@ export function FollowButton({
           ? t('venue.unfollowAction', { subject })
           : t('venue.followAction', { subject })
       }
-      // `aria-disabled` and a guard in the handler, not the `disabled` attribute: a
-      // disabled element is not focusable, so disabling the button a keyboard viewer
-      // just pressed blurs it to <body> and the next Tab starts at the top of the
-      // document. The guard below is what actually stops a second write.
+      // `aria-disabled` and a guard in the handler, not the `disabled`
+      // attribute: a disabled element is not focusable, so disabling the button
+      // a keyboard viewer just pressed blurs it to <body> and the next Tab
+      // starts at the top of the document. The guard below is what actually
+      // stops a second write.
       aria-disabled={pending}
       onClick={() => {
         if (pending) return
@@ -270,8 +276,9 @@ export function VenueClaimForm({
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    // Mirror the server's validation locally, so its human-readable messages stay on
-    // the server and anything reaching the catch below is an infrastructure failure.
+    // Mirror the server's validation locally, so its human-readable messages
+    // stay on the server and anything reaching the catch below is an
+    // infrastructure failure.
     if (url.trim() && !safeHref(url.trim())) {
       setErrorKey('venue.linkMustBeHttp')
       return
@@ -283,10 +290,10 @@ export function VenueClaimForm({
         data: { did, name, description, url },
       })
       // Written into the query, not refetched: fetchVenueProfile is publicly
-      // CDN-cached,
-      // so a refetch can be answered from the edge with the pre-claim presence and the
-      // owner would watch their own edit vanish. A patch rather than a replace, since
-      // `profile` is the appview's own record and a claim cannot touch it.
+      // CDN-cached, so a refetch can be answered from the edge with the
+      // pre-claim presence and the owner would watch their own edit vanish. A
+      // patch rather than a replace, since `profile` is the appview's own
+      // record and a claim cannot touch it.
       queryClient.setQueryData(venueProfileQuery(did).queryKey, (prev) =>
         prev ? { ...prev, known: true, ...saved } : prev,
       )
@@ -303,8 +310,8 @@ export function VenueClaimForm({
   }
 
   function cancel() {
-    // Discard typed-but-unsaved edits; otherwise they silently reappear the next time
-    // the editor opens and can be saved by accident.
+    // Discard typed-but-unsaved edits; otherwise they silently reappear the
+    // next time the editor opens and can be saved by accident.
     setName(initialPresence?.name ?? '')
     setDescription(initialPresence?.description ?? '')
     setUrl(initialPresence?.url ?? '')
@@ -362,7 +369,7 @@ export function VenueClaimForm({
       </label>
       <div className="flex items-center gap-2">
         {/* An all-blank claim is rejected server-side (it would un-claim the
-                   page); disabling here explains that before a round trip. */}
+            page); disabling here explains that before a round trip. */}
         <Button size="sm" type="submit" disabled={pending || allBlank}>
           {claimed ? t('curation.save') : t('venue.claimVenue')}
         </Button>

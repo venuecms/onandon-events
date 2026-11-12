@@ -57,8 +57,8 @@ const FOLLOWED_VENUE_EVENT_CAP = 50
 const FRIEND_REPO_ROW_BUDGET = 300
 
 // The publishers the venue leg already reads, at the deeper cap, are left out:
-// they would spend this budget on rows dedupeByUri discards. The friend *reason*
-// still covers them — composeFeed gets the whole set.
+// they would spend this budget on rows dedupeByUri discards. The friend
+// *reason* still covers them — composeFeed gets the whole set.
 export function friendOnlyPublishers(
   publisherDids: readonly string[],
   followedDids: readonly string[],
@@ -78,7 +78,8 @@ export function friendEventLimit(publishers: number): number {
   )
 }
 
-// Not paged either, and a filter over a whole feed needs no more than this.
+// How many matches a filtered feed reads. Not paged, like the payload's own
+// half, and a filter over a whole feed needs no more than this.
 const FILTERED_FEED_CAP = 200
 
 // A ceiling on the tags one payload carries, not a display size: the rail pages
@@ -117,8 +118,8 @@ export const submitSave = createServerFn({ method: 'POST' })
     const session = await getSession()
     if (!session) throw new Error('Sign in to save events')
     if (!data.saved) {
-      // No existence gate on unsave: the event may have aged out of the store, and the
-      // bookmark must still be removable.
+      // No existence gate on unsave: the event may have aged out of the store,
+      // and the bookmark must still be removable.
       await unsaveEvent(session, data.did, data.rkey)
       return { saved: false }
     }
@@ -138,8 +139,8 @@ export const submitFollow = createServerFn({ method: 'POST' })
       await setVenueFollowed(session, data.did, false)
       return { following: false }
     }
-    // Server fns are public endpoints: without this gate any string could be written
-    // into the viewer's repo as a permanent follow record.
+    // Server fns are public endpoints: without this gate any string could be
+    // written into the viewer's repo as a permanent follow record.
     if (!(await isKnownVenue(data.did))) {
       throw new Error('Venue not found')
     }
@@ -166,13 +167,15 @@ export type SavedPayload = {
   degraded: boolean
 }
 
-// Deliberately not a slice of fetchForYou, which also walks the viewer's Bluesky
-// follows and hits two appview endpoints for a column this page never renders.
+// Deliberately not a slice of fetchForYou, which also walks the viewer's
+// Bluesky follows and hits two appview endpoints for a column this page never
+// renders.
 export const fetchSaved = createServerFn({ method: 'GET' }).handler(
   async (): Promise<SavedPayload> => {
     let session: Awaited<ReturnType<typeof getSession>> | null = null
-    // Started before the session is known, because it does not depend on one. detach
-    // keeps the signed-out return below from leaking an unhandled rejection.
+    // Started before the session is known, because it does not depend on one.
+    // detach keeps the signed-out return below from leaking an unhandled
+    // rejection.
     const freshness = detach(ensureFresh())
     try {
       session = await getSession()
@@ -186,8 +189,8 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
           degraded: false,
         }
       }
-      // listSavedBookmarks, not listSavedUris: both of this page's claims are false on
-      // a prefix of the collection.
+      // listSavedBookmarks, not listSavedUris: both of this page's claims are
+      // false on a prefix of the collection.
       const [, saved] = await Promise.all([
         freshness,
         listSavedBookmarks(session),
@@ -196,8 +199,9 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
         savedCandidateUris(saved.subjects),
       )
       const { items, unavailable } = composeSaved(events, saved.subjects)
-      // Degrades to "nobody is claimed" on its own: a missing tick is decoration, where
-      // `degraded` means the saved list could not be loaded at all.
+      // Degrades to "nobody is claimed" on its own: a missing tick is
+      // decoration, where `degraded` means the saved list could not be loaded
+      // at all.
       const claimed = items.length
         ? await claimedVenueNames(items.map((e) => e.did)).catch(
             () => new Map<string, string | null>(),
@@ -214,7 +218,8 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
       }
     } catch {
       // `signedIn` here is the weaker claim "a session was restored before this
-      // failed": when getSession threw, this handler never found out who was looking.
+      // failed": when getSession threw, this handler never found out who was
+      // looking.
       return {
         signedIn: session !== null,
         items: [],
@@ -233,14 +238,14 @@ export type FeedPayload = {
   // still carries saved events and followed venues.
   friendsDegraded: boolean
   did?: string
-  // The upcoming half when this payload is fetchForYou's, the whole feed when it is
-  // fetchForYouFiltered's, whose filter already caps what it reads.
+  // The upcoming half when this payload is fetchForYou's, the whole feed when
+  // it is fetchForYouFiltered's, whose filter already caps what it reads.
   items: FeedEvent[]
-  // The one consumer left is DiscoveryRail, which subtracts it so the rail never
-  // offers a venue the viewer already follows.
+  // The one consumer left is DiscoveryRail, which subtracts it so the rail
+  // never offers a venue the viewer already follows.
   followedDids: string[]
-  // Publishing into the index is not a claim about who you are, so this is narrower
-  // than `knownVenueDids`.
+  // Publishing into the index is not a claim about who you are, so this is
+  // narrower than `knownVenueDids`.
   claimedVenues: ClaimedVenue[]
   degraded: boolean
 }
@@ -265,10 +270,9 @@ function startForYouReads() {
   const followedPromise = detach(
     sessionPromise.then((s) => (s ? listFollowedDids(s) : [])),
   )
-  // Hoisted like the venue walk: started inside the resolver it would queue behind
-  // the activity read. Rejects rather than answering empty, so
-  // resolveScopedActivity
-  // can tell the two apart.
+  // Hoisted like the venue walk: started inside the resolver it would queue
+  // behind the activity read. Rejects rather than answering empty, so
+  // resolveScopedActivity can tell the two apart.
   const friendPublishersPromise = detach(
     sessionPromise.then((s) => (s ? loadFollowedPublishers(s.did) : [])),
   )
@@ -284,8 +288,8 @@ function startForYouReads() {
   const friendPublishersOrEmpty = detach(
     friendPublishersPromise.catch(() => [] as string[]),
   )
-  // Reported separately from the scope resolution's own flag: these DIDs are this
-  // leg's content, where the activity column only decorates with them.
+  // Reported separately from the scope resolution's own flag: these DIDs are
+  // this leg's content, where the activity column only decorates with them.
   const publishersFailedPromise = detach(
     friendPublishersPromise.then(
       () => false,
@@ -315,8 +319,9 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
     } = startForYouReads()
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
-      // It owns the venue-follow walk — returned as followedDids — and degrades alone
-      // when the Bluesky walk fails, so the feed keeps its independence from it.
+      // It owns the venue-follow walk — returned as followedDids — and degrades
+      // alone when the Bluesky walk fails, so the feed keeps its independence
+      // from it.
       const [
         savedUris,
         scoped,
@@ -333,41 +338,43 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       session = resolvedSession
       const { followedDids, friendDids, entries } = scoped
       const signedIn = session !== null
-      // Read off the already-scoped entries: loadCardEventsByUris below hydrates these
-      // uris for the column anyway.
+      // Read off the already-scoped entries: loadCardEventsByUris below
+      // hydrates these uris for the column anyway.
       const friends = new Set(friendDids)
       const friendUris = friendActivityUris(entries, friends)
-      // Passed to the profile fetch and the join as one value so they cannot disagree
-      // about who to resolve.
+      // Passed to the profile fetch and the join as one value so they cannot
+      // disagree about who to resolve.
       const priority = {
         ...(session ? { viewerDid: session.did } : {}),
         friendDids: friends,
       }
       // composeFeed and joinActivity both narrow a candidate set, so a targeted
-      // superset gives the same answer the whole index did. Deduped, since the two
-      // reads overlap by design and composeFeed would emit two cards.
+      // superset gives the same answer the whole index did. Deduped, since the
+      // two reads overlap by design and composeFeed would emit two cards.
       const savedCandidates = savedCandidateUris(savedUris)
-      // Both legs mean "events this repo published", so the topic and claim reads need
-      // no notion of which leg a DID came from.
-      // The topic read has no clock, where composeFeed admits a friend's event only
-      // while unfinished, so a tag carried solely by a finished friend-published event
-      // is offered as a chip that filters to nothing.
+      // Both legs mean "events this repo published", so the topic and claim
+      // reads need no notion of which leg a DID came from. The topic read has
+      // no clock, where composeFeed admits a friend's event only while
+      // unfinished, so a tag carried solely by a finished friend-published
+      // event is offered as a chip that filters to nothing.
       const feedScope = {
         dids: [...new Set([...followedDids, ...friendPublisherDids])],
         uris: [...savedCandidates, ...friendUris],
       }
-      // Awaited server-side because the tick is markup the first paint has to be right
-      // about: a card that sprouts one a round trip later is worse than one without.
+      // Awaited server-side because the tick is markup the first paint has to
+      // be right about: a card that sprouts one a round trip later is worse
+      // than one without.
       const claimCandidates = claimCandidateDids(feedScope)
       const friendOnlyDids = friendOnlyPublishers(
         friendPublisherDids,
         followedDids,
       )
-      // One reading of the clock for the whole page, or two could disagree about a show
-      // starting this second.
+      // One reading of the clock for the whole page, or two could disagree
+      // about a show starting this second.
       const now = Date.now()
       // This payload's feed is the upcoming half only: the past belongs to the
-      // paginated Earlier read, and the floor keeps it from being read and shipped.
+      // paginated Earlier read, and the floor keeps it from being read and
+      // shipped.
       const sinceMs = now - UPCOMING_FEED_WINDOW_MS
       const [
         byEntryUri,
@@ -379,15 +386,17 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         modes,
         topics,
       ] = await Promise.all([
-        // The activity entries unbounded — joinActivity needs their rows however old the
-        // log reaches — where the bookmarks take the same floor as the per-repo reads.
+        // The activity entries unbounded — joinActivity needs their rows
+        // however old the log reaches — where the bookmarks take the same floor
+        // as the per-repo reads.
         loadCardEventsByUris(entries.map((e) => e.uri)),
         loadCardEventsByUris(savedCandidates, { sinceMs }),
         loadCardEventsByDids(followedDids, FOLLOWED_VENUE_EVENT_CAP, now, {
           sinceMs,
         }),
-        // No floor: the friend legs have no Earlier counterpart, so keepInUpcomingFeed
-        // admits their past items while unfinished and a floor would pre-empt it.
+        // No floor: the friend legs have no Earlier counterpart, so
+        // keepInUpcomingFeed admits their past items while unfinished and a
+        // floor would pre-empt it.
         loadCardEventsByDids(
           friendOnlyDids,
           friendEventLimit(friendOnlyDids.length),
@@ -395,8 +404,8 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         ),
         // Resolves what it can and never throws, so it rides the same gather.
         fetchActorProfiles(activityActorDids(entries, priority)),
-        // A flaky presence mirror costs the ticks, which are decoration, where `degraded`
-        // means the page could not be loaded at all.
+        // A flaky presence mirror costs the ticks, which are decoration, where
+        // `degraded` means the page could not be loaded at all.
         claimedVenueNames(claimCandidates).catch(
           () => new Map<string, string | null>(),
         ),
@@ -419,8 +428,9 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         ...byRepo,
         ...byFriend,
       ])
-      // The window filter again after composition: the entry leg hydrates the activity
-      // column however far back the log reaches, and only the feed must not carry them.
+      // The window filter again after composition: the entry leg hydrates the
+      // activity column however far back the log reaches, and only the feed
+      // must not carry them.
       const items = signedIn
         ? composeFeed(
             events,
@@ -431,9 +441,10 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           ).filter((item) => keepInUpcomingFeed(item, now))
         : []
       const claimed = claimedForItems(claimable, items)
-      // The superset invariant's backstop: a leg whose publishers the scope does not
-      // name would quietly lose its ticks. Never taken today (feed.test.ts pins the
-      // three current legs), and the loudest available prompt to extend the candidates.
+      // The superset invariant's backstop: a leg whose publishers the scope
+      // does not name would quietly lose its ticks. Never taken today
+      // (feed.test.ts pins the three current legs), and the loudest available
+      // prompt to extend the candidates.
       const named = new Set(claimCandidates)
       const unnamed = [...new Set(items.map((i) => i.event.did))].filter(
         (did) => !named.has(did),
@@ -453,8 +464,8 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
           items,
           followedDids,
           claimedVenues: toClaimedVenues(claimed),
-          // Either walk failing counts: `degraded` loses the events friends are going to,
-          // `publishersFailed` the ones they are putting on.
+          // Either walk failing counts: `degraded` loses the events friends are
+          // going to, `publishersFailed` the ones they are putting on.
           friendsDegraded: scoped.degraded || publishersFailed,
           degraded: false,
         },
@@ -474,8 +485,9 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       return {
         modes: [],
         topics: [],
-        // friendsDegraded false, not true: the feed has nothing at all here, and a
-        // narrowing note under a "couldn't be loaded" panel reports the smaller failure.
+        // friendsDegraded false, not true: the feed has nothing at all here,
+        // and a narrowing note under a "couldn't be loaded" panel reports the
+        // smaller failure.
         feed: {
           signedIn,
           did: session?.did,
@@ -505,8 +517,8 @@ export type EarlierFeedPayload = {
   signedIn: boolean
   did?: string
   items: FeedEvent[]
-  // Carries the first page's pinned clock (see FeedCursor), so one scroll session
-  // cannot skip or repeat an event whose start passes mid-session.
+  // Carries the first page's pinned clock (see FeedCursor), so one scroll
+  // session cannot skip or repeat an event whose start passes mid-session.
   nextCursor: string | null
   claimedVenues: ClaimedVenue[]
   degraded: boolean
@@ -518,13 +530,13 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
   .validator(toEarlierInput)
   .handler(async ({ data }): Promise<EarlierFeedPayload> => {
     let session: Awaited<ReturnType<typeof getSession>> | null = null
-    // Started before the session for the reason fetchSaved documents: detach keeps
-    // the signed-out return from leaking an unhandled rejection.
+    // Started before the session for the reason fetchSaved documents: detach
+    // keeps the signed-out return from leaking an unhandled rejection.
     const freshness = detach(ensureFresh())
     try {
       session = await getSession()
-      // The route only mounts the Earlier section signed in, so this is a contract
-      // rather than a page state.
+      // The route only mounts the Earlier section signed in, so this is a
+      // contract rather than a page state.
       if (!session) {
         return {
           signedIn: false,
@@ -534,9 +546,9 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
           degraded: false,
         }
       }
-      // Re-walked per page on purpose: the scope must reflect the viewer's bookmarks
-      // and follows at the moment of the fetch — the cursor pins the clock, not the
-      // scope — and a page only fires on an explicit scroll.
+      // Re-walked per page on purpose: the scope must reflect the viewer's
+      // bookmarks and follows at the moment of the fetch — the cursor pins the
+      // clock, not the scope — and a page only fires on an explicit scroll.
       const [, savedUris, followedDids] = await Promise.all([
         freshness,
         listSavedUris(session),
@@ -546,9 +558,10 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
         dids: followedDids,
         uris: savedCandidateUris(savedUris),
       }
-      // One clock for the whole scroll session: the first page pins Date.now() into
-      // its cursor and every later page reads it back out. normalizePageRequest, so
-      // a junk cursor normalizes to the first page under the same rule as elsewhere.
+      // One clock for the whole scroll session: the first page pins Date.now()
+      // into its cursor and every later page reads it back out.
+      // normalizePageRequest, so a junk cursor normalizes to the first page
+      // under the same rule as elsewhere.
       const { resume, cursor, limit } = normalizePageRequest({
         cursor: data.cursor,
       })
@@ -558,11 +571,11 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
         { cursor, limit },
         nowMs,
       )
-      // Its ascending re-sort is moot — the client sections the page by day and orders
-      // the past bucket itself.
+      // Its ascending re-sort is moot — the client sections the page by day and
+      // orders the past bucket itself.
       const items = composeFeed(page.events, savedUris, followedDids)
-      // After the composition and gated on it: a page names at most a page's worth of
-      // publishers, and a missing tick is a decoration.
+      // After the composition and gated on it: a page names at most a page's
+      // worth of publishers, and a missing tick is a decoration.
       const claimed = items.length
         ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
             () => new Map<string, string | null>(),
@@ -578,8 +591,9 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
       }
     } catch {
       // Degrades the section in place rather than throwing through the suspense
-      // boundary into the route's error component, which would replace the whole
-      // landing page. nextCursor null, so a degraded page also ends the walk.
+      // boundary into the route's error component, which would replace the
+      // whole landing page. nextCursor null, so a degraded page also ends the
+      // walk.
       return {
         signedIn: session !== null,
         did: session?.did,
@@ -597,8 +611,8 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
 export const fetchForYouFiltered = createServerFn({ method: 'GET' })
   .validator(toEventFilters)
   .handler(async ({ data }): Promise<FeedPayload> => {
-    // Same overlapped reads as fetchForYou — this fn runs on every filter keystroke,
-    // so serial round trips here repeat per edit.
+    // Same overlapped reads as fetchForYou — this fn runs on every filter
+    // keystroke, so serial round trips here repeat per edit.
     const {
       sessionPromise,
       candidatesPromise,
@@ -611,9 +625,10 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
     try {
       session = await sessionPromise
       if (!session) {
-        // The freshness chain is still awaited before responding: a serverless response
-        // that returns first freezes the cold-store sweep mid-flight, and a down store
-        // has to report `degraded` rather than a healthy empty feed.
+        // The freshness chain is still awaited before responding: a serverless
+        // response that returns first freezes the cold-store sweep mid-flight,
+        // and a down store has to report `degraded` rather than a healthy empty
+        // feed.
         await candidatesPromise
         return {
           signedIn: false,
@@ -637,8 +652,9 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
       const events = await loadCardEventsInScope(
         data,
         {
-          // Both DID legs: a filter over the feed has to reach the friend-published events
-          // in it, or searching would hide cards that clearing the box brings back.
+          // Both DID legs: a filter over the feed has to reach the
+          // friend-published events in it, or searching would hide cards that
+          // clearing the box brings back.
           dids: [...new Set([...followedDids, ...friendPublisherDids])],
           uris: [...savedCandidateUris(savedUris), ...friendUris],
         },
@@ -652,9 +668,10 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         { activityUris: friendUris, publisherDids: friendPublisherDids },
         now,
       )
-      // After the composition and gated on it, unlike fetchForYou's scope-superset
-      // read: this fn runs per filter edit, and a presence read over the whole follow
-      // list per keystroke would dwarf the serial round trip it saves.
+      // After the composition and gated on it, unlike fetchForYou's
+      // scope-superset read: this fn runs per filter edit, and a presence read
+      // over the whole follow list per keystroke would dwarf the serial round
+      // trip it saves.
       const claimed = items.length
         ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
             () => new Map<string, string | null>(),

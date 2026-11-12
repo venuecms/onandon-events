@@ -55,11 +55,12 @@ import { venueEventsPreviewQuery } from '#/lib/venues/queries'
 export const Route = createFileRoute('/events/$did/$rkey')({
   loader: async ({ params, context }) => {
     const ref = { did: params.did, rkey: params.rkey }
-    // Only the public half, and only through the shared query cache, so the router's
-    // preload-on-intent and the navigation that follows it are one fetch. Primed,
-    // not returned, but still awaited where the feed routes stopped: this one can
-    // answer notFound(), and a missing event rejects rather than resolving to null,
-    // so a 404 is never cached as a successful answer.
+    // Only the public half, and only through the shared query cache, so the
+    // router's preload-on-intent and the navigation that follows it are one
+    // fetch. Primed, not returned, but still awaited where the feed routes
+    // stopped: this one can answer notFound(), and a missing event rejects
+    // rather than resolving to null, so a 404 is never cached as a successful
+    // answer.
     try {
       await context.queryClient.ensureQueryData(eventDetailQuery(ref))
     } catch (err: unknown) {
@@ -75,8 +76,9 @@ function EventDetail() {
   const t = useTranslate()
   const locale = useLocale()
   const { did, rkey } = Route.useParams()
-  // From the session the root loader already resolved, so the viewer-state query is
-  // keyed per viewer and a signed-out visitor never pays for it at all.
+  // From the session the root loader already resolved, so the viewer-state
+  // query is keyed per viewer and a signed-out visitor never pays for it at
+  // all.
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   // The loader already awaited this query, so it is a cache read, not a fetch.
   const { event, venueLabel } = useSuspenseQuery(
@@ -95,8 +97,8 @@ function EventDetail() {
     [event],
   )
   // Tagged with the event it belongs to: this component instance survives
-  // param-only navigations, so event B must not start at the index A's dead blob
-  // pushed it to, or open already expanded because A's description was.
+  // param-only navigations, so event B must not start at the index A's dead
+  // blob pushed it to, or open already expanded because A's description was.
   const [body, setBody] = useState<{
     uri: string
     coverIndex: number
@@ -119,8 +121,8 @@ function EventDetail() {
       fits: false,
     })
   }
-  // One object for the element and for the cap, so the two cannot disagree about
-  // which image is on screen.
+  // One object for the element and for the cap, so the two cannot disagree
+  // about which image is on screen.
   const cover = coverWithLoadedSize(
     covers.at(body.coverIndex),
     body.coverIndex,
@@ -139,19 +141,19 @@ function EventDetail() {
         : b,
     )
   }, [])
-  // The one measurement path: what a cover that declared no dimensions turns out to
-  // be. coverSizeOnLoad answers null when there is nothing to record, so both
-  // callers can fire for one load without a second render.
-  // `fits` is deliberately left alone here, unlike on a step down the chain:
-  // releasing it would reshape the body, re-measure, find it still fits and reshape
-  // back — two layout jumps and a fade flash at LCP for prose nothing cuts.
+  // The one measurement path: what a cover that declared no dimensions turns
+  // out to be. coverSizeOnLoad answers null when there is nothing to record, so
+  // both callers can fire for one load without a second render. `fits` is
+  // deliberately left alone here, unlike on a step down the chain: releasing it
+  // would reshape the body, re-measure, find it still fits and reshape back —
+  // two layout jumps and a fade flash at LCP for prose nothing cuts.
   const measureCover = useCallback(
     (image: HTMLImageElement, index: number) => {
       setBody((b) => {
         // The index the load was answering, not whichever one the state has
-        // reached since.
-        // This instance keeps its one <img> across param-only navigations, so without the
-        // guard a load queued for event A could record A's pixels against B's candidate.
+        // reached since. This instance keeps its one <img> across param-only
+        // navigations, so without the guard a load queued for event A could
+        // record A's pixels against B's candidate.
         if (b.coverIndex !== index) return b
         const size = coverSizeOnLoad({
           cover: covers.at(index),
@@ -164,18 +166,19 @@ function EventDetail() {
     },
     [covers],
   )
-  // Asked in one place so a load reaching the element before React was listening
-  // and one reaching it after cannot be read two different ways.
+  // Asked in one place so a load reaching the element before React was
+  // listening and one reaching it after cannot be read two different ways.
   const onCoverSettled = useCallback(
     (image: HTMLImageElement, index: number) => {
-      // `complete` goes false the moment `src` changes, so this is what stops a load
-      // queued against the previous candidate being read as a verdict about this one.
+      // `complete` goes false the moment `src` changes, so this is what stops a
+      // load queued against the previous candidate being read as a verdict
+      // about this one.
       if (!image.complete) return
       // No pixels is no hero, and the chain steps past it exactly as it does on
-      // an error.
-      // A vector with no intrinsic size reports 0 per spec where Blink reports its
-      // 300×150 default, so one rule has to produce whichever — rather than the page
-      // behaving differently by which side of hydration the load fell.
+      // an error. A vector with no intrinsic size reports 0 per spec where
+      // Blink reports its 300×150 default, so one rule has to produce whichever
+      // — rather than the page behaving differently by which side of hydration
+      // the load fell.
       if (!image.naturalWidth || !image.naturalHeight) {
         stepDownCover(index)
         return
@@ -184,8 +187,9 @@ function EventDetail() {
     },
     [measureCover, stepDownCover],
   )
-  // And what it did before React was listening: an eager image in the server's own
-  // markup routinely settles before hydration, and React replays no such event.
+  // And what it did before React was listening: an eager image in the server's
+  // own markup routinely settles before hydration, and React replays no such
+  // event.
   useEffect(() => {
     const image = coverEl.current
     if (image?.complete) onCoverSettled(image, body.coverIndex)
@@ -200,22 +204,25 @@ function EventDetail() {
     timeZone,
   )
   const startClock = formatClock(locale, event.startsAt, timeZone)
-  // Not a bare clock: a multi-day event's end line spells its date out, the same
-  // safeguard the heading's range applies (see formatEndTime).
+  // Not a bare clock: a multi-day event's end line spells its date out, the
+  // same safeguard the heading's range applies (see formatEndTime).
   const endTime = formatEndTime(locale, event.startsAt, event.endsAt, timeZone)
   // The location this record names, and the map it opens; the credit row below
-  // answers who listed it. Deliberately without the sameVenue collapse this line
-  // used to run its name through: the two lines no longer name the same thing, and
-  // collapsing would withhold both from every venue whose account shares its name.
+  // answers who listed it. Deliberately without the sameVenue collapse this
+  // line used to run its name through: the two lines no longer name the same
+  // thing, and collapsing would withhold both from every venue whose account
+  // shares its name.
   const place = headingPlace(lines, event.venueName)
 
-  // Trimmed, because Markdown draws no container for whitespace-only prose: a cell
-  // held open for it is an empty grid track with the body's row gap above it.
+  // Trimmed, because Markdown draws no container for whitespace-only prose: a
+  // cell held open for it is an empty grid track with the body's row gap above
+  // it.
   const description = event.description?.trim() ? event.description : null
   // Decided here and not inside the component that draws the prose, because the
   // body's layout turns on the answer too — and only for a cap actually holding
   // something back, since a portrait poster's row is most of a screen tall. One
-  // thing releases it, and it is not a measurement: a step down the candidate chain.
+  // thing releases it, and it is not a measurement: a step down the candidate
+  // chain.
   const clip = descriptionClip({
     hasDescription: description !== null,
     cover,
@@ -223,8 +230,8 @@ function EventDetail() {
     fits: body.fits,
   })
   const hasFacts = Boolean(lines.length || startClock || endTime)
-  // The row cap alone, not any cap: it is the one that takes the prose out of flow,
-  // so it is the one the rest of the body has to make room for.
+  // The row cap alone, not any cap: it is the one that takes the prose out of
+  // flow, so it is the one the rest of the body has to make room for.
   const cells = eventDetailCells(clip === 'cover')
   // Stable, so the effect that calls it does not re-run on every render.
   const onMeasured = useCallback((overflowing: boolean) => {
@@ -246,8 +253,8 @@ function EventDetail() {
         </Link>
       </div>
 
-      {/* gap-4 and the control row's pt-3: the frame puts clear air between
-          the title block, the when-and-where line and the control row. */}
+      {/* gap-4 and the control row's pt-3: the frame puts clear air between the
+          title block, the when-and-where line and the control row. */}
       <header className="flex flex-col gap-4">
         {/* At 4xl/5xl a single long token overruns a phone fast, and <main>
             clips rather than scrolls. */}
@@ -312,10 +319,11 @@ function EventDetail() {
             hero and re-fetch it on the press of Read more. */}
         <div className={cells.media}>
           {cover ? (
-            // In colour, unprinted: the grid's grey is a treatment applied because ink sits
-            // on top of a card, and nothing is printed over this cover.
-            // No wrapper: it is the one thing in flow in the grid's first row, which is how
-            // it comes to size the description beside it.
+            // In colour, unprinted: the grid's grey is a treatment applied
+            // because ink sits on top of a card, and nothing is printed over
+            // this cover. No wrapper: it is the one thing in flow in the grid's
+            // first row, which is how it comes to size the description beside
+            // it.
             <img
               src={cover.url}
               alt={cover.alt}
@@ -330,10 +338,10 @@ function EventDetail() {
               className={cn('w-full rounded-none object-cover', cells.cover)}
             />
           ) : null}
-          {/* The where column is the frame's stacked block, with a [ map ]
-              link out at the bottom. addressLines decides which places there
-              are: a record's `locations[]` is a union with the `$type`
-              dropped, so its geo half folds into the address it belongs to. */}
+          {/* The where column is the frame's stacked block, with a [ map ] link
+              out at the bottom. addressLines decides which places there are: a
+              record's `locations[]` is a union with the `$type` dropped, so its
+              geo half folds into the address it belongs to. */}
           {hasFacts ? (
             <div className={cn('grid gap-6 sm:grid-cols-2', cells.facts)}>
               {lines.length ? (
@@ -382,8 +390,8 @@ function EventDetail() {
           ) : null}
         </div>
 
-        {/* `contents` under the cap, so the two take rows of their own
-            opposite the cover and the facts. */}
+        {/* `contents` under the cap, so the two take rows of their own opposite
+            the cover and the facts. */}
         <div className={cells.narrow}>
           {/* The cell stretches to the row the cover sizes, and the prose
               inside it is what gets clipped. Where the cover cannot carry the
@@ -490,8 +498,9 @@ function EventDetail() {
         {isDid(event.did) ? (
           <MoreEventsFromAccount
             did={event.did}
-            // The account's resolved label only, never the venue the sidecar names: this
-            // column lists the whole publishing repo, and an aggregator carries many venues.
+            // The account's resolved label only, never the venue the sidecar
+            // names: this column lists the whole publishing repo, and an
+            // aggregator carries many venues.
             title={venue.account ?? undefined}
             excludeUri={event.uri}
             timeZone={timeZone}
@@ -512,8 +521,8 @@ function EventDetail() {
   )
 }
 
-// One spelling, so the arrow's weight and the gap ladder cannot drift between the
-// where and when columns.
+// One spelling, so the arrow's weight and the gap ladder cannot drift between
+// the where and when columns.
 function FactsColumn({ children }: { children: ReactNode }) {
   return (
     // items-baseline seats the icon's box on the first text line the way the
@@ -558,18 +567,18 @@ function MoreEventsFromAccount({
     [data, excludeUri, timeZone],
   )
   const name = title ?? t('event.thisAccount')
-  // Hoisted out of the JSX: both of these carry `name`, an account title with no
-  // length cap, and layout-overflow.test.ts registers such a site by the source
-  // text of the expression rendering it — a `t(...)` call in children position
-  // would re-break that guard on every signature change.
+  // Hoisted out of the JSX: both of these carry `name`, an account title with
+  // no length cap, and layout-overflow.test.ts registers such a site by the
+  // source text of the expression rendering it — a `t(...)` call in children
+  // position would re-break that guard on every signature change.
   const heading = t('event.moreEventsFrom', { name })
   const allEventsLabel = t('event.allEventsFrom', { name })
   return (
     <section className="flex flex-col gap-4">
       <h2 className={cn(COLUMN_TITLE, 'wrap-anywhere')}>{heading}</h2>
-      {/* Nothing under the title while the read is in flight: painting the
-          note before an answer exists would flash "no other events" at an
-          account that has plenty. */}
+      {/* Nothing under the title while the read is in flight: painting the note
+          before an answer exists would flash "no other events" at an account
+          that has plenty. */}
       {data ? (
         events.length ? (
           <div className={LANDING_FEED_GRID}>

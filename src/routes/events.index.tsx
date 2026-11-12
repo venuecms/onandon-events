@@ -34,9 +34,9 @@ import { formatNumber } from '#/lib/i18n/format'
 // (/map reads the same ones). A route of its own rather than a redirect target
 // off `/`: a bookmark, a reload or a shared filtered URL has to land back here.
 export const Route = createFileRoute('/events/')({
-  // toUrlFilters is the single normalizer for the params a URL may carry, and it
-  // runs on every navigation, so apply() below can patch the search object raw.
-  // Where the viewer is searching is deliberately not among them.
+  // toUrlFilters is the single normalizer for the params a URL may carry, and
+  // it runs on every navigation, so apply() below can patch the search object
+  // raw. Where the viewer is searching is deliberately not among them.
   validateSearch: toUrlFilters,
   // And a legacy link's coordinates come off the address bar entirely, before
   // anything renders (see location-params.ts).
@@ -82,8 +82,8 @@ function FeedError({ reset }: ErrorComponentProps) {
   )
 }
 
-// Reached while this route's own component chunk downloads — the loader no longer
-// waits for anything — so it stands in for the whole body at once.
+// Reached while this route's own component chunk downloads — the loader no
+// longer waits for anything — so it stands in for the whole body at once.
 function AllEventsPending() {
   return (
     <div className="flex flex-col gap-8">
@@ -93,19 +93,18 @@ function AllEventsPending() {
   )
 }
 
-// The frame, and the two boundaries that stream into it.
-// Anything holding state the viewer is in the middle of using has to stay outside
-// a boundary: a suspended boundary hides its subtree, which drops the caret out
-// of the search box, and the router's search params live in an external store, so
-// `startTransition` cannot defer that update. So the filter bar is outside.
-// The summary line is inside, because "0 events aggregated from the open social
+// The frame, and the two boundaries that stream into it. Anything holding state
+// the viewer is in the middle of using has to stay outside a boundary: a
+// suspended boundary hides its subtree, which drops the caret out of the search
+// box, and the router's search params live in an external store, so
+// `startTransition` cannot defer that update. So the filter bar is outside. The
+// summary line is inside, because "0 events aggregated from the open social
 // web" is a false statement rather than an empty one.
 function AllEvents() {
   const search = Route.useSearch()
   // What the feed actually reads: these filters, searched where the stored
-  // selection
-  // says. A pick in the header arrives as a store change rather than a navigation;
-  // `search` is still what the bar and the chips patch.
+  // selection says. A pick in the header arrives as a store change rather than
+  // a navigation; `search` is still what the bar and the chips patch.
   const filters = useLocatedFilters(search)
   const navigate = useNavigate({ from: Route.fullPath })
   const [typing, setTyping] = useState(false)
@@ -113,13 +112,13 @@ function AllEvents() {
   // observer purely to shape the filter bar's facet pickers. The bar is now the
   // search box, which needs nothing from the page.
 
-  // Only the URL's half of a patch reaches the URL: a patch of the location alone
-  // has already changed the filters by writing the store, and navigating for it
-  // would be a round trip to the same address.
-  // `prev` goes through the same sieve, because it is not the validated search: the
-  // router hands over the raw params merged with the validated ones, so a geo param
-  // that reached this URL some other way would be re-emitted. `?utm_source=`
-  // and everything else survives.
+  // Only the URL's half of a patch reaches the URL: a patch of the location
+  // alone has already changed the filters by writing the store, and navigating
+  // for it would be a round trip to the same address. `prev` goes through the
+  // same sieve, because it is not the validated search: the router hands over
+  // the raw params merged with the validated ones, so a geo param that reached
+  // this URL some other way would be re-emitted. `?utm_source=` and everything
+  // else survives.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
       const urlHalf = urlFilterPatch(patch)
@@ -134,9 +133,9 @@ function AllEvents() {
     [navigate],
   )
   // Wrapped so filter use is reported once per real change. Every control that
-  // narrows this feed takes these, not the raw navigate above, which is what keeps
-  // the reporting from depending on which control was used.
-  // On the located filters, not the raw search: an `events filtered` event reports
+  // narrows this feed takes these, not the raw navigate above, which is what
+  // keeps the reporting from depending on which control was used. On the
+  // located filters, not the raw search: an `events filtered` event reports
   // where as well as what, and the location is no longer in the URL.
   const { apply } = useTrackedFilters(filters, navigateApply)
 
@@ -179,23 +178,24 @@ function FeedSummary({ search }: { search: Filters }) {
   const t = useTranslate()
   const locale = useLocale()
   const { data } = useSuspenseInfiniteQuery(eventsInfiniteQuery(search))
-  // Summary fields are only present on the first (cursor-less) page, and a suspense
-  // query always has one.
+  // Summary fields are only present on the first (cursor-less) page, and a
+  // suspense query always has one.
   const { total, matched, matchedExact } = data.pages[0]
   // A floor, not a count: the store stopped counting once the page was full,
-  // because the rest would have cost a payload read each. "24+ match" is honest.
-  // Grouped for the locale either way. `matchedExact` is in fact true for every
-  // Postgres read today, so the plain branch is the common case — and it is the one
-  // that was printing an ungrouped total.
+  // because the rest would have cost a payload read each. "24+ match" is
+  // honest. Grouped for the locale either way. `matchedExact` is in fact true
+  // for every Postgres read today, so the plain branch is the common case and
+  // not the "24+" one — which is the branch that was printing an ungrouped
+  // total.
   const matchedLabel = matchedExact
     ? formatNumber(locale, matched)
     : `${formatNumber(locale, matched)}+`
   return (
     <p className="text-sm text-muted-foreground">
       {/* `?? 0` because `total` is optional on the payload. The previous
-                 version interpolated it bare into JSX, where an absent total
-                 rendered as nothing and left a hole at the front of the sentence.
-                 Plural selection needs a number either way. */}
+          version interpolated it bare into JSX, where an absent total rendered
+          as nothing and left a hole at the front of the sentence. Plural
+          selection needs a number either way. */}
       {t('common.aggregated', { count: total ?? 0 })}
       {hasActiveFilters(search)
         ? ` ${t('common.matchesFilters', { count: matched, label: matchedLabel })}`
@@ -206,10 +206,10 @@ function FeedSummary({ search }: { search: Filters }) {
 
 function EventResults({ search }: { search: Filters }) {
   const t = useTranslate()
-  // Suspense on the *first* page only, which is what useSuspenseInfiniteQuery means
-  // here: it throws through `defaultThrowOnError` on `data === undefined`, so a
-  // failed fetchNextPage comes back as `error` beside the pages already rendered
-  // rather than unmounting them.
+  // Suspense on the *first* page only, which is what useSuspenseInfiniteQuery
+  // means here: it throws through `defaultThrowOnError` on `data ===
+  // undefined`, so a failed fetchNextPage comes back as `error` beside the
+  // pages already rendered rather than unmounting them.
   const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useSuspenseInfiniteQuery(eventsInfiniteQuery(search))
   // Dedupe across pages as defense in depth (see dedupeByUri).
@@ -219,8 +219,8 @@ function EventResults({ search }: { search: Filters }) {
   )
   const hasFilters = hasActiveFilters(search)
 
-  // SSR and the first client render group in UTC so hydration matches the server
-  // HTML structurally; the hook flips to the viewer's zone after mount.
+  // SSR and the first client render group in UTC so hydration matches the
+  // server HTML structurally; the hook flips to the viewer's zone after mount.
   const timeZone = useViewerTimeZone()
   const sections = useMemo(
     () => whenSections(events, new Date(), timeZone),
@@ -230,15 +230,15 @@ function EventResults({ search }: { search: Filters }) {
   return (
     <div className="flex flex-col gap-8">
       {/* Three states, and `error` has to come before the empty one: a walk
-          that failed with nothing to show must not also claim to be looking
-          for more. The pager below states that failure and owns the retry. */}
+          that failed with nothing to show must not also claim to be looking for
+          more. The pager below states that failure and owns the retry. */}
       {events.length > 0 ? (
         <EventSections sections={sections} timeZone={timeZone} />
       ) : error ? null : (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
           {/* A page can come back empty with a cursor still to follow: a narrow
-                     filter whose first window of candidates all missed. That is a
-                     walk in progress, not an answer. */}
+              filter whose first window of candidates all missed. That is a walk
+              in progress, not an answer. */}
           {hasNextPage
             ? t('events.lookingForMore')
             : hasFilters

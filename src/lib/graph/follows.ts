@@ -9,11 +9,11 @@ import {
 } from './appview'
 
 // "Which of the people putting on events does this viewer follow on Bluesky?" —
-// the one question the feed's friend-published leg needs, with a per-viewer cache
-// in front of it. Asked in this direction because the other has no exact answer:
-// atproto has no bulk "all my follows" call, so enumerating a viewer's follows is
-// a serial walk whose length a stranger sets. Not cache.ts, which is for reads
-// that are the same for every viewer.
+// the one question the feed's friend-published leg needs, with a per-viewer
+// cache in front of it. Asked in this direction because the other has no exact
+// answer: atproto has no bulk "all my follows" call, so enumerating a viewer's
+// follows is a serial walk whose length a stranger sets. Not cache.ts, which is
+// for reads that are the same for every viewer.
 
 // A follow made elsewhere reaches the feed within this, plus the in-process
 // window below.
@@ -156,11 +156,11 @@ export type FollowedPublisherDeps = {
 const inFlight = new Map<string, Promise<string[]>>()
 
 // The same answers in this process, the layer cache.ts keeps in front of redis
-// for the same reason: a redis slower than REDIS_TIMEOUT_MS reads as a miss, and
-// a miss here is the whole appview fan-out on the critical path.
-// Bounded, and expired entries go on the way in. A flood drops the lot, which
-// costs one extra batch per viewer where holding every DID the instance has ever
-// served costs memory for the life of the process.
+// for the same reason: a redis slower than REDIS_TIMEOUT_MS reads as a miss,
+// and a miss here is the whole appview fan-out on the critical path. Bounded,
+// and expired entries go on the way in. A flood drops the lot, which costs one
+// extra batch per viewer where holding every DID the instance has ever served
+// costs memory for the life of the process.
 const MAX_MEMORY_ENTRIES = 1000
 
 // How long a *stored* answer is held in this process. Much shorter than the
@@ -198,10 +198,10 @@ export function resetFollowsMemory(): void {
 
 // The accounts `viewerDid` follows on Bluesky that have an event on. Exact over
 // the batch it asks about: a DID missing from the answer is one the viewer does
-// not follow, rather than one a budget never reached. Past MAX_EVENT_PUBLISHERS a
-// publisher is dropped before this is ever asked, which nothing here can tell.
-// Throws when the check fails and nothing was cached — "unknown", not "follows
-// nobody".
+// not follow, rather than one a budget never reached. Past MAX_EVENT_PUBLISHERS
+// a publisher is dropped before this is ever asked, which nothing here can
+// tell. Throws when the check fails and nothing was cached — "unknown", not
+// "follows nobody".
 export function loadFollowedPublishers(
   viewerDid: string,
   deps: FollowedPublisherDeps = {
@@ -221,10 +221,11 @@ export function loadFollowedPublishers(
 }
 
 // The warm answer alone, or null when there is none, for the callers that only
-// decorate with these DIDs: launching the fan-out and not waiting for it pays the
-// appview and caches nothing, since the function may freeze before the write.
-// This process's own copy counts as warm and is read first: a redis slower than
-// REDIS_TIMEOUT_MS would otherwise hide an answer this instance already has.
+// decorate with these DIDs: launching the fan-out and not waiting for it pays
+// the appview and caches nothing, since the function may freeze before the
+// write. This process's own copy counts as warm and is read first: a redis
+// slower than REDIS_TIMEOUT_MS would otherwise hide an answer this instance
+// already has.
 export async function cachedFollowedPublishers(
   viewerDid: string,
   read: typeof readCached = readCached,
@@ -245,8 +246,8 @@ async function resolveFollowedPublishers(
   if (remembered && !('failed' in remembered)) return remembered.dids
   const cached = await deps.readCached(viewerDid)
   if (cached && 'failed' in cached) {
-    // Inside the backoff window. Thrown rather than answered empty: the entry exists
-    // to stop re-asking, not to invent an answer.
+    // Inside the backoff window. Thrown rather than answered empty: the entry
+    // exists to stop re-asking, not to invent an answer.
     throw new Error('followed publishers unavailable')
   }
   if (cached) {
@@ -271,8 +272,8 @@ async function resolveFollowedPublishers(
   try {
     dids = [...(await deps.fetchFollowedAmong(viewerDid, publishers))]
   } catch (error) {
-    // Both remembered as a failure, on their own clocks: a batch that ran out of
-    // budget gets the short pause, anything else the full backoff.
+    // Both remembered as a failure, on their own clocks: a batch that ran out
+    // of budget gets the short pause, anything else the full backoff.
     const pause =
       error instanceof RelationshipsBudgetError
         ? SLOW_PAUSE_SECONDS
@@ -281,8 +282,8 @@ async function resolveFollowedPublishers(
     await deps.writeCached(viewerDid, { failed: true }, pause)
     throw error
   }
-  // An empty answer is cached too, unlike cache.ts's falsy rule: "follows nobody
-  // who puts on events" is a real and stable answer for a new account.
+  // An empty answer is cached too, unlike cache.ts's falsy rule: "follows
+  // nobody who puts on events" is a real and stable answer for a new account.
   writeMemory(viewerDid, { dids })
   await deps.writeCached(viewerDid, { dids })
   return dids

@@ -6,9 +6,9 @@ import type { EventLocation, LeanEvent } from '#/lib/events/types'
 // Projection from stored events to map geometry. Pure and client-safe.
 
 // Coordinates are grouped to 4 decimal places, about 10 m: a venue's records
-// repeat its coordinate but not always from the same geocoder, and two pins that
-// close are one indistinguishable blob with the lower one unclickable. A fixed
-// grid, so a pair straddling a cell boundary still splits.
+// repeat its coordinate but not always from the same geocoder, and two pins
+// that close are one indistinguishable blob with the lower one unclickable. A
+// fixed grid, so a pair straddling a cell boundary still splits.
 const PIN_PRECISION = 4
 
 // One plottable event — the feed fields a map card shows, plus coordinates.
@@ -51,8 +51,8 @@ export type MapEventsData = {
   plottable: number
   // How many are on the map.
   plotted: number
-  // Options for the shared filter bar's mode picker, as the feed computes them, so
-  // the bar behaves identically on both routes.
+  // Options for the shared filter bar's mode picker, as the feed computes them,
+  // so the bar behaves identically on both routes.
   modes: string[]
 }
 
@@ -71,13 +71,13 @@ export function pinKey(lat: number, lng: number): string {
   return `${lat.toFixed(PIN_PRECISION)},${lng.toFixed(PIN_PRECISION)}`
 }
 
-// A point the geo filter is centred on, when one is active. Passing it in decides
-// which of an event's coordinates to plot.
+// A point the geo filter is centred on, when one is active. Passing it in
+// decides which of an event's coordinates to plot.
 export type NearPoint = { lat: number; lng: number }
 
-// Stricter than the geo filter's parse on purpose: maplibre throws on a latitude
-// outside ±90, so a single malformed record would take the whole map down. 0,0 is
-// excluded as the missing-coordinate sentinel it is in practice.
+// Stricter than the geo filter's parse on purpose: maplibre throws on a
+// latitude outside ±90, so a single malformed record would take the whole map
+// down. 0,0 is excluded as the missing-coordinate sentinel it is in practice.
 // With `near` given, the closest usable coordinate wins rather than the first:
 // the geo filter admits an event when *any* of its locations is in range, so a
 // record with two geo-tagged entries would otherwise be pinned at the one the
@@ -103,15 +103,16 @@ function plottableCoords(
 }
 
 // It has to describe the location the pin is standing on, not the event's first
-// named one: with a geo filter choosing the second of two venues, the event-wide
-// label would caption a Berlin pin "Fylkingen, Stockholm". Coordinates often live
-// in an entry of their own, so an unnamed match falls back to the event's label.
+// named one: with a geo filter choosing the second of two venues, the
+// event-wide label would caption a Berlin pin "Fylkingen, Stockholm".
+// Coordinates often live in an entry of their own, so an unnamed match falls
+// back to the event's label.
 function venueLabel(event: LeanEvent, location: EventLocation): string | null {
   return locationLabel([location]) ?? locationLabel(event.locations)
 }
 
-// The JS statement of the rule plottableSql counts in pgLoadMapEvents;
-// transfer.test.ts holds them in parity.
+// Whether an event can appear on the map at all: the JS statement of the rule
+// plottableSql counts in pgLoadMapEvents, held in parity by transfer.test.ts.
 export function isPlottable(event: LeanEvent): boolean {
   return plottableCoords(event) !== null
 }
@@ -141,8 +142,8 @@ export function toMapPoints(
   return points
 }
 
-// Pin order follows the first appearance of each coordinate, so the incoming feed
-// order carries through to the pins.
+// Pin order follows the first appearance of each coordinate, so the incoming
+// feed order carries through to the pins.
 export function toMapPins(points: MapEventPoint[]): MapPin[] {
   const pins = new Map<string, MapPin>()
   for (const point of points) {
@@ -159,12 +160,12 @@ export function toMapPins(points: MapEventPoint[]): MapPin[] {
   return [...pins.values()]
 }
 
-// The store counts `summary.plottable` over the whole match set.
-// `near` is the active geo filter's centre, if any; it decides which of an
-// event's coordinates gets plotted.
-// `summary.modes` is the store's index-wide mode set rather than derived from the
-// matching events, which would collapse to the single mode already selected and
-// leave no way to switch without clearing the filter first.
+// The store counts `summary.plottable` over the whole match set. `near` is the
+// active geo filter's centre, if any; it decides which of an event's
+// coordinates gets plotted. `summary.modes` is the store's index-wide mode set
+// rather than derived from the matching events, which would collapse to the
+// single mode already selected and leave no way to switch without clearing the
+// filter first.
 export function toMapEventsPayload(
   events: LeanEvent[],
   summary: Pick<MapEventsData, 'total' | 'matched' | 'plottable' | 'modes'>,
@@ -174,9 +175,9 @@ export function toMapEventsPayload(
   return { ...summary, pins: toMapPins(points), plotted: points.length }
 }
 
-// What the camera should be fitted for right now, or null to hold still. While a
-// new filter's read is in flight the map still holds the previous filter's pins,
-// and fitting those would record the new filter as already framed.
+// What the camera should be fitted for right now, or null to hold still. While
+// a new filter's read is in flight the map still holds the previous filter's
+// pins, and fitting those would record the new filter as already framed.
 export function cameraFitKey(
   fitToken: string,
   bounds: MapBounds | null,
@@ -187,11 +188,11 @@ export function cameraFitKey(
 }
 
 // A marker's accessible name. Markers are real buttons, and "1" or "4" is not a
-// usable label for a screen reader.
-// Takes the translator rather than reaching for one: this runs in an effect that
-// writes `aria-label` onto maplibre's own DOM, outside React's tree.
-// The one-event-with-a-venue case stays a template: "name, venue" is punctuation
-// between two record values, with no word of ours in it.
+// usable label for a screen reader. Takes the translator rather than reaching
+// for one: this runs in an effect that writes `aria-label` onto maplibre's own
+// DOM, outside React's tree. The one-event-with-a-venue case stays a template:
+// "name, venue" is punctuation between two record values, with no word of ours
+// in it.
 export function pinLabel(t: Translator, pin: MapPin): string {
   const [first] = pin.events
   if (pin.events.length === 1) {
@@ -203,9 +204,9 @@ export function pinLabel(t: Translator, pin: MapPin): string {
   })
 }
 
-// The box that frames every pin, for the initial camera fit. A single pin yields
-// a zero-area box, so the caller pairs fitBounds with a maxZoom. No antimeridian
-// handling: a set spanning it frames the long way round.
+// The box that frames every pin, for the initial camera fit. A single pin
+// yields a zero-area box, so the caller pairs fitBounds with a maxZoom. No
+// antimeridian handling: a set spanning it frames the long way round.
 export function pinsBounds(pins: MapPin[]): MapBounds | null {
   if (!pins.length) return null
   let west = Infinity

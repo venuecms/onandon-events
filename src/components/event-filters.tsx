@@ -28,9 +28,10 @@ function chipLabel(value: string): string {
     : value
 }
 
-// Each with a message key of its own, so the accessible name reads "Remove tag
-// filter drone" in the viewer's language rather than splicing a raw URL param
-// into translated copy.
+// The filter kinds a chip can name, each with a message key of its own (see
+// FILTER_KIND_KEY) so the accessible name reads "Remove tag filter drone" in
+// the viewer's language rather than splicing a raw URL param into translated
+// copy.
 type FilterKind = 'tag' | 'artist' | 'location' | 'mode'
 
 const FILTER_KIND_KEY = {
@@ -50,8 +51,8 @@ type FacetChip = {
 }
 
 // Returns a list so callers can spread it inline beside the tags. The patch is
-// spelled out per name rather than built from a computed key, which would need a
-// cast to land back in Partial<Filters>.
+// spelled out per name rather than built from a computed key, which would need
+// a cast to land back in Partial<Filters>.
 function singleChip(
   name: 'artist' | 'location' | 'mode',
   value: string | undefined,
@@ -67,10 +68,11 @@ function singleChip(
 }
 
 // The set filter params a pre-hydration native submit has to carry: everything
-// except `q`, which the text input owns, and except the location — these filters
-// carry it, the URL must not, and a hidden input is exactly how it would get
-// there. The cast is the honest type: Object.entries drops `undefined` from the
-// value type of optional properties, but absent filters do arrive as undefined.
+// except `q`, which the text input owns, and except the location — these
+// filters carry it, the URL must not, and a hidden input is exactly how it
+// would get there. The cast is the honest type: Object.entries drops
+// `undefined` from the value type of optional properties, but absent filters do
+// arrive as undefined.
 function filterParamEntries(search: Filters): [string, string | number][] {
   const entries = Object.entries(search) as [
     string,
@@ -86,10 +88,10 @@ function filterParamEntries(search: Filters): [string, string | number][] {
 }
 
 // The one filter layer, shared by the event list and the map. `search` is the
-// *located* filter set — the URL's params plus the stored location — which is why
-// the filter this bar clears is cleared by writing a store. The text box is the
-// only control: `q` runs against a haystack that already holds tags and artist
-// names, and the chips below take a `?tag=` off a shared link back off.
+// *located* filter set — the URL's params plus the stored location — which is
+// why the filter this bar clears is cleared by writing a store. The text box is
+// the only control: `q` runs against a haystack that already holds tags and
+// artist names, and the chips below take a `?tag=` off a shared link back off.
 export function EventFilters({
   search,
   onApply,
@@ -97,9 +99,9 @@ export function EventFilters({
 }: {
   search: Filters
   onApply: (patch: Partial<Filters>) => void
-  // True from the keystroke that makes the box differ from the URL until the URL
-  // catches up, so the route can hide the results the debounce would otherwise
-  // leave looking settled for 300ms.
+  // True from the keystroke that makes the box differ from the URL until the
+  // URL catches up, so the route can hide the results the debounce would
+  // otherwise leave looking settled for 300ms.
   onTypingChange?: (typing: boolean) => void
 }) {
   const t = useTranslate()
@@ -112,11 +114,12 @@ export function EventFilters({
   // effectiveRadiusKm.
   const radiusKm = effectiveRadiusKm(search)
 
-  // As-you-type search: push the query into the URL shortly after the user stops
-  // typing. lastAppliedQ remembers the last value this component pushed, so the
-  // resync effect below can tell our own navigations from external ones.
-  // The debounce reads onApply through a ref, so an inline callback from a caller
-  // can't restart the timer on every render and stop the query being applied.
+  // As-you-type search: push the query into the URL shortly after the user
+  // stops typing. lastAppliedQ remembers the last value this component pushed,
+  // so the resync effect below can tell our own navigations from external ones.
+  // The debounce reads onApply through a ref, so an inline callback from a
+  // caller can't restart the timer on every render and stop the query being
+  // applied.
   const lastAppliedQ = useRef(search.q)
   const applyRef = useRef(onApply)
   useEffect(() => {
@@ -129,9 +132,9 @@ export function EventFilters({
       lastAppliedQ.current = search.q
       return
     }
-    // Already pushed this value and the URL hasn't caught up: scheduling another
-    // push would merge `q` into a search object about to be replaced — after Clear,
-    // that resurrects every filter just dropped.
+    // Already pushed this value and the URL hasn't caught up: scheduling
+    // another push would merge `q` into a search object about to be replaced —
+    // after Clear, that resurrects every filter just dropped.
     if (next === lastAppliedQ.current) return
     const timer = setTimeout(() => {
       lastAppliedQ.current = next
@@ -140,8 +143,8 @@ export function EventFilters({
     return () => clearTimeout(timer)
   }, [query, search.q])
 
-  // When the URL changes under us, reset the input to match instead of letting the
-  // debounce re-apply the stale query and override the navigation.
+  // When the URL changes under us, reset the input to match instead of letting
+  // the debounce re-apply the stale query and override the navigation.
   useEffect(() => {
     if (search.q !== lastAppliedQ.current) {
       lastAppliedQ.current = search.q
@@ -153,19 +156,18 @@ export function EventFilters({
     if (cleanParam(query) === search.q) onTypingChange?.(false)
   }, [query, search.q, onTypingChange])
 
-  // Every narrowing filter this bar carries but nothing else on the page names, as
-  // one list. None of tag, artist, location or mode has a control any more, so
-  // without these a value off a shared link narrows the feed with nothing saying
-  // so.
-  // Derived during render rather than held in state: the URL is the source of
-  // truth, and a copy here could disagree after a back navigation.
+  // Every narrowing filter this bar carries but nothing else on the page names,
+  // as one list. None of tag, artist, location or mode has a control any more,
+  // so without these a value off a shared link narrows the feed with nothing
+  // saying so. Derived during render rather than held in state: the URL is the
+  // source of truth, and a copy here could disagree after a back navigation.
   const facetChips: FacetChip[] = [
     ...(search.tag ?? []).map((tag): FacetChip => ({
       key: `tag:${tag}`,
       kind: 'tag',
       value: tag,
-      // Through toggleTag, so removing the last one leaves the param absent rather
-      // than an empty list — which keeps hasActiveFilters honest.
+      // Through toggleTag, so removing the last one leaves the param absent
+      // rather than an empty list — which keeps hasActiveFilters honest.
       patch: { tag: toggleTag(search.tag, tag) } satisfies Partial<Filters>,
     })),
     ...singleChip('artist', search.artist),
@@ -173,31 +175,34 @@ export function EventFilters({
     ...singleChip('mode', search.mode),
   ]
 
-  // Applied at once rather than through the debounce — a press is not a keystroke —
-  // with the cleared query recorded as already pushed, or 300ms later that timer
-  // wakes against a `search.q` this navigation has not replaced and retypes it.
+  // Applied at once rather than through the debounce — a press is not a
+  // keystroke — with the cleared query recorded as already pushed, or 300ms
+  // later that timer wakes against a `search.q` this navigation has not
+  // replaced and retypes it.
   function clearQuery() {
     setQuery('')
     lastAppliedQ.current = undefined
-    // The box and the URL now disagree, exactly as they do mid-typing, so the route
-    // hides the stale results the same way.
+    // The box and the URL now disagree, exactly as they do mid-typing, so the
+    // route hides the stale results the same way.
     onTypingChange?.(true)
     onApply({ q: undefined })
-    // Far more often the start of a different search than the end of searching, so
-    // the cursor stays where the typing would go.
+    // Far more often the start of a different search than the end of searching,
+    // so the cursor stays where the typing would go.
     inputRef.current?.focus()
   }
 
-  // The geo line as one value rather than inline in the JSX: the city is uncapped
-  // text, and layout-overflow.test.ts registers the child expression by name.
+  // The geo line as one value rather than inline in the JSX: the city is
+  // uncapped text, and layout-overflow.test.ts registers the child expression
+  // by name.
   const geoSummary = t('filters.showingWithin', {
     radius: radiusKm,
     place: search.city ?? t('filters.yourLocation'),
   })
 
-  // An explicit location clear is a selection of its own, stored as Anywhere, which
-  // is what the feeds re-read through their subscription — there is no location in
-  // the URL to patch. Still reported through the route's own apply, for analytics.
+  // An explicit location clear is a selection of its own, stored as Anywhere,
+  // which is what the feeds re-read through their subscription — there is no
+  // location in the URL to patch. Still reported through the route's own apply,
+  // for analytics.
   function clearGeo() {
     saveLocationSelection({ kind: 'anywhere' })
     onApply(geoClearPatch())
@@ -213,11 +218,11 @@ export function EventFilters({
         }}
       >
         <div className="relative min-w-0 flex-1 sm:min-w-48">
-          {/* One slot, two things: the glass while the box is empty, the way
-              to empty it once it isn't. On `query` rather than `search.q`, so
-              it answers for what is in the box now. Ahead of the input in the
-              DOM because that is where it sits on screen, and sized to the
-              whole icon gutter so the press target is the field's height. */}
+          {/* One slot, two things: the glass while the box is empty, the way to
+              empty it once it isn't. On `query` rather than `search.q`, so it
+              answers for what is in the box now. Ahead of the input in the DOM
+              because that is where it sits on screen, and sized to the whole
+              icon gutter so the press target is the field's height. */}
           {query === '' ? (
             <SearchIcon
               className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -246,10 +251,10 @@ export function EventFilters({
           />
         </div>
         {/* A submit before hydration is a native GET, which rebuilds the query
-                   string from this form's named controls alone — without these,
-                   Enter on /map?tag=drone would silently drop the tag. One field
-                   blocks implicit submission, so Enter submits natively with no
-                   button in the form (two or more would do nothing at all). */}
+            string from this form's named controls alone — without these, Enter
+            on /map?tag=drone would silently drop the tag. One field blocks
+            implicit submission, so Enter submits natively with no button in the
+            form (two or more would do nothing at all). */}
         {filterParamEntries(search).map(([name, value]) => (
           <input
             key={`${name}=${value}`}
@@ -260,11 +265,11 @@ export function EventFilters({
         ))}
       </form>
 
-      {/* The tag and artist filters, named and individually removable: with
-          the pickers gone, a `?tag=` off a shared link would narrow the feed
-          with nothing on the page saying so. Not a substitute picker — these
-          appear only for a filter already set. Values are untrusted strings
-          off the URL, so `wrap-anywhere` and chipLabel for the length. */}
+      {/* The tag and artist filters, named and individually removable: with the
+          pickers gone, a `?tag=` off a shared link would narrow the feed with
+          nothing on the page saying so. Not a substitute picker — these appear
+          only for a filter already set. Values are untrusted strings off the
+          URL, so `wrap-anywhere` and chipLabel for the length. */}
       {facetChips.length > 0 ? (
         <p className="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground">
           {facetChips.map(({ key, kind, value, patch }) => (
@@ -272,9 +277,9 @@ export function EventFilters({
               key={key}
               type="button"
               onClick={() => onApply(patch)}
-              // The accessible name names the filter as well as the value: the chips
-              // sit in one row, and `?tag=online&mode=online` would otherwise be two
-              // buttons called the same thing.
+              // The accessible name names the filter as well as the value: the
+              // chips sit in one row, and `?tag=online&mode=online` would
+              // otherwise be two buttons called the same thing.
               aria-label={t('filters.removeFilter', {
                 kind: t(FILTER_KIND_KEY[kind]),
                 value: chipLabel(value),

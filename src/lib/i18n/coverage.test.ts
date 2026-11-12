@@ -1,9 +1,9 @@
-// Catalog parity only checks the five catalogs against each other. These are the
-// other half: that the app asks for the copy it translated, and that no surface
-// answers in a language the viewer didn't choose. A pair on purpose — either
-// alone is satisfiable by doing nothing.
-// Both read the source through the TypeScript parser, not as text: an earlier
-// text-scanning revision reported 272 candidates, half SQL and event names.
+// Catalog parity only checks the five catalogs against each other. These are
+// the other half: that the app asks for the copy it translated, and that no
+// surface answers in a language the viewer didn't choose. A pair on purpose —
+// either alone is satisfiable by doing nothing. Both read the source through
+// the TypeScript parser, not as text: an earlier text-scanning revision
+// reported 272 candidates, half SQL and event names.
 
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
@@ -38,8 +38,8 @@ function literalsOutsideCatalogs(): Set<string> {
   return out
 }
 
-// Three or more letters in a row: separators never reach three, and the shortest
-// real label ("Map", "RSS") does.
+// Three or more letters in a row: separators never reach three, and the
+// shortest real label ("Map", "RSS") does.
 const HAS_WORD = /[A-Za-z]{3}/
 
 // The attributes a viewer is read, as opposed to the ones a browser or a test
@@ -56,11 +56,12 @@ const SPOKEN_ATTRIBUTES = new Set([
   'label',
 ])
 
-// Literals that are legitimately English on every surface. Matched exactly, so a
-// near-copy still has to be justified here rather than inherit the exemption.
+// Literals that are legitimately English on every surface. Matched exactly, so
+// a near-copy still has to be justified here rather than inherit the exemption.
 const NOT_COPY = new Set([
-  // Product and brand names, written the same in every language. This site's own
-  // name comes from lib/brand.ts, which the catalog interpolates as `{brand}`.
+  // Product and brand names, written the same in every language. This site's
+  // own name comes from lib/brand.ts, which the catalog interpolates as
+  // `{brand}`.
   'Bluesky',
   'Google Calendar',
   'iCal',
@@ -93,8 +94,8 @@ function isClassLike(text: string): boolean {
 }
 
 // Lowercase, digits, and the punctuation Tailwind's arbitrary-value and variant
-// syntax uses. No uppercase, which is most of what separates a class list from a
-// sentence.
+// syntax uses. No uppercase, which is most of what separates a class list from
+// a sentence.
 const CLASS_TOKEN = /^[a-z0-9:_\-/[\]().%#*&>!'"=+~,$]+$/
 
 /** The JSX attribute a node sits inside, if any. */
@@ -121,8 +122,8 @@ function isCopy(text: string): boolean {
   const trimmed = text.trim()
   if (trimmed === '') return false
   if (NOT_COPY.has(trimmed)) return false
-  // `label="skeleton.events"` stores what to translate rather than the words. Keys
-  // are dotted identifiers, so this cannot excuse a sentence.
+  // `label="skeleton.events"` stores what to translate rather than the words.
+  // Keys are dotted identifiers, so this cannot excuse a sentence.
   if ((KEYS as string[]).includes(trimmed)) return false
   return HAS_WORD.test(trimmed)
 }
@@ -167,8 +168,8 @@ function copyIn(path: string): Offender[] {
       if (!SPOKEN_ATTRIBUTES.has(node.name.getText())) return
       const value = node.initializer
       if (!value) return
-      // Bare literals only. A `{…}` expression may well be a `t(…)` call, and following
-      // it is the resolution problem source-scan declines to solve.
+      // Bare literals only. A `{…}` expression may well be a `t(…)` call, and
+      // following it is the resolution problem source-scan declines to solve.
       if (ts.isStringLiteral(value) && isCopy(value.text)) add(node, value.text)
       return
     }
@@ -188,8 +189,8 @@ function copyIn(path: string): Offender[] {
     // A JSX attribute this file does not consider spoken — `className`, `role`,
     // `rel`. The spoken ones were handled above.
     if (enclosingAttribute(node) !== undefined) return
-    // Class text outside an attribute: the module-level class constants this codebase
-    // keeps at the top of its components.
+    // Class text outside an attribute: the module-level class constants this
+    // codebase keeps at the top of its components.
     if (isClassLike(node.text)) return
     if (isCopyPhrase(node.text)) add(node, node.text)
   })
@@ -218,13 +219,14 @@ function insideLocaleProvider(path: string): Set<string> {
 }
 
 describe('i18n coverage', () => {
-  // Neither guard below can see this: a component outside LocaleProvider reads the
-  // default locale and renders English silently. Asserted by name rather than by
-  // rendering the shell, which would want a router, a query client and a document.
+  // Neither guard below can see this: a component outside LocaleProvider reads
+  // the default locale and renders English silently. Asserted by name rather
+  // than by rendering the shell, which would want a router, a query client and
+  // a document.
   it('renders every copy-bearing shell child inside the provider', () => {
     const inside = insideLocaleProvider(join(SRC, 'routes', '__root.tsx'))
-    // `children` is the matched route. SmashMode is the overlay that was outside and
-    // rendered English.
+    // `children` is the matched route. SmashMode is the overlay that was
+    // outside and rendered English.
     for (const child of ['children', 'SmashMode']) {
       expect([...inside]).toContain(child)
     }
@@ -239,9 +241,9 @@ describe('i18n coverage', () => {
     expect(unused).toEqual([])
   })
 
-  // The converse. Scoped to components and routes: everything under lib/ reaches
-  // the page through one of these, and its server-only half is full of English that
-  // must stay English.
+  // The converse. Scoped to components and routes: everything under lib/
+  // reaches the page through one of these, and its server-only half is full of
+  // English that must stay English.
   it('has no hardcoded copy on a rendered surface', () => {
     const surfaces = sourceFiles().filter((path) => {
       const where = relative(SRC, path)
@@ -257,8 +259,8 @@ describe('i18n coverage', () => {
     expect(offenders.map((o) => `${o.where}  ${o.text}`)).toEqual([])
   })
 
-  // `isCopy` is the whole judgement above: a version answering `false` too readily
-  // would make both tests vacuous while staying green.
+  // `isCopy` is the whole judgement above: a version answering `false` too
+  // readily would make both tests vacuous while staying green.
   describe('isCopy', () => {
     it('reads a label, a sentence and a short word as copy', () => {
       expect(isCopy('Lineup')).toBe(true)

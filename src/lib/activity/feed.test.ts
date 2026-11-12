@@ -32,7 +32,8 @@ function makeEvent(rkey: string): VenueEvent {
 const OTHER = 'did:plc:other'
 
 // Profiles for every actor in a set of entries, so a test about *which* names a
-// card prints has names to print. A card attaches only actors the page resolved.
+// card prints has names to print. A card attaches only actors the page
+// resolved.
 function resolved(entries: ActivityEntry[]): Map<string, { handle: string }> {
   return new Map(
     entries.map((e) => [e.actor, { handle: `${e.actor.slice(8)}.test` }]),
@@ -69,8 +70,8 @@ describe('joinActivity', () => {
   })
 
   it('keeps only the newest entry per (event, actor) — a flip is one row', () => {
-    // Entries arrive newest-first; an actor's 'interested' and 'going' for the same
-    // event must not render as two rows.
+    // Entries arrive newest-first; an actor's 'interested' and 'going' for the
+    // same event must not render as two rows.
     const flipped: ActivityEntry = {
       kind: 'interested',
       uri: makeEvent('a').uri,
@@ -111,8 +112,9 @@ describe('joinActivity', () => {
   })
 
   it('carries the name and avatar of a profile, not its description', () => {
-    // A page resolves up to ACTIVITY_LIMIT * CARD_NAME_SLOTS identities; shipping the
-    // bio would be bytes the landing page downloads and never shows.
+    // A page resolves up to ACTIVITY_LIMIT * CARD_NAME_SLOTS identities;
+    // shipping the bio would be bytes the landing page downloads and never
+    // shows.
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
       actorProfiles: new Map([
         [
@@ -134,8 +136,9 @@ describe('joinActivity', () => {
   })
 
   it('reads a profile with no name at all as unresolved', () => {
-    // getProfiles can answer with an avatar and nothing printable. That is the same
-    // thing as not resolving — null, so nothing reads the field as "has a name".
+    // getProfiles can answer with an avatar and nothing printable. That is the
+    // same thing as not resolving — null, so nothing reads the field as "has a
+    // name".
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
       actorProfiles: new Map([[OTHER, { avatar: 'https://cdn.test/a.jpg' }]]),
     })
@@ -157,8 +160,8 @@ describe('joinActivity social entries', () => {
   }
 
   it('groups both actors onto one card for one event (VEN-1017)', () => {
-    // One card per event, listing everyone — not a card each, which made a popular
-    // event repeat down the column.
+    // One card per event, listing everyone — not a card each, which made a
+    // popular event repeat down the column.
     const items = joinActivity(
       [socialEntry('a'), entryFor('a')],
       [makeEvent('a')],
@@ -175,8 +178,8 @@ describe('joinActivity social entries', () => {
       at: '2026-10-03T00:00:00.000Z',
       actor: OTHER,
     }
-    // Newest-first, and the lines still read going-then-interested: the stronger
-    // signal leads, and the order can't drift with the log.
+    // Newest-first, and the lines still read going-then-interested: the
+    // stronger signal leads, and the order can't drift with the log.
     const items = joinActivity(
       [interested, socialEntry('a')],
       [makeEvent('a')],
@@ -244,9 +247,9 @@ describe('joinActivity social entries', () => {
     expect(items[0].lines[0].actors).toEqual([
       { did: actor, profile: { handle: 'alice.test' } },
     ])
-    // Unresolved: no name to print, so the card carries no row for them and
-    // the line's count speaks for them instead — the phrase reads the same
-    // "Someone is going to:" either way.
+    // Unresolved: no name to print, so the card carries no row for them and the
+    // line's count speaks for them instead — the phrase reads the same "Someone
+    // is going to:" either way.
     const bare = joinActivity([socialEntry('a')], [makeEvent('a')], {})
     expect(bare[0].lines[0]).toEqual({ kind: 'going', actors: [], total: 1 })
   })
@@ -268,9 +271,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
     }
   }
 
-  // What production does: resolve exactly the actors the plan asked about,
-  // then join against that. A test that handed joinActivity profiles the
-  // fetch never requested would prove nothing about what a card can print.
+  // What production does: resolve exactly the actors the plan asked about, then
+  // join against that. A test that handed joinActivity profiles the fetch never
+  // requested would prove nothing about what a card can print.
   function join(
     entries: ActivityEntry[],
     priority: Parameters<typeof activityActorDids>[1] = {},
@@ -298,8 +301,8 @@ describe('joinActivity name slots (VEN-1017)', () => {
     expect(items).toHaveLength(1)
     const [line] = items[0].lines
     expect(line.total).toBe(12)
-    // Asked about one more than it can print, so an unresolvable DID costs
-    // the card nothing; attaches only the names it will actually render.
+    // Asked about one more than it can print, so an unresolvable DID costs the
+    // card nothing; attaches only the names it will actually render.
     expect(asked).toHaveLength(CARD_NAME_SLOTS)
     expect(line.actors.map((a) => a.did)).toEqual(
       Array.from({ length: MAX_NAMES }, (_, i) => `did:plc:a${i}`),
@@ -307,8 +310,8 @@ describe('joinActivity name slots (VEN-1017)', () => {
   })
 
   it('spends one card’s slots across its lines, not per line', () => {
-    // Slots are a per-card budget because the resolve budget is: four going
-    // and four interested would be eight profiles for one card.
+    // Slots are a per-card budget because the resolve budget is: four going and
+    // four interested would be eight profiles for one card.
     const entries = [
       ...Array.from({ length: 3 }, (_, i) => going(`did:plc:g${i}`, 'a')),
       ...Array.from({ length: 3 }, (_, i) => ({
@@ -326,9 +329,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
   })
 
   it('never attaches an actor the profile fetch did not ask about', () => {
-    // planActivityCards is the single allocator, so a card cannot hold
-    // someone nobody fetched a name for — that actor would render as an
-    // unresolved row beside people who resolved fine.
+    // planActivityCards is the single allocator, so a card cannot hold someone
+    // nobody fetched a name for — that actor would render as an unresolved row
+    // beside people who resolved fine.
     const entries = [
       ...Array.from({ length: 9 }, (_, i) => going(`did:plc:a${i}`, 'a')),
       ...Array.from({ length: 2 }, (_, i) => going(`did:plc:b${i}`, 'b')),
@@ -368,9 +371,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
   })
 
   it('keeps the viewer’s own name ahead of even their friends', () => {
-    // Before grouping, the viewer's own RSVP was a card with their name on
-    // it. A card holding four friends would push them out of the last slot
-    // if they merely ranked alongside them.
+    // Before grouping, the viewer's own RSVP was a card with their name on it.
+    // A card holding four friends would push them out of the last slot if they
+    // merely ranked alongside them.
     const VIEWER = 'did:plc:viewer'
     const friendDids = new Set(
       Array.from({ length: 4 }, (_, i) => `did:plc:f${i}`),
@@ -407,9 +410,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
   })
 
   it('ranks a friend kept only by a followed venue (VEN-1026, partly, via VEN-1086)', () => {
-    // Five people on a followed venue's event, where getRelationships was
-    // never asked about any of them. The followed-publishers set names the
-    // friend who also puts on events, so they take a slot first.
+    // Five people on a followed venue's event, where getRelationships was never
+    // asked about any of them. The followed-publishers set names the friend who
+    // also puts on events, so they take a slot first.
     const FRIEND = 'did:plc:friend'
     const entries = [
       ...Array.from({ length: 4 }, (_, i) => going(`did:plc:s${i}`, 'a')),
@@ -446,9 +449,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
   })
 
   it('gives every line a name before any line gets a second', () => {
-    // Four going and one interested used to spend all four slots on the
-    // going line, leaving "Someone is interested in:" over an actor whose
-    // name was there to print — indistinguishable from an appview failure.
+    // Four going and one interested used to spend all four slots on the going
+    // line, leaving "Someone is interested in:" over an actor whose name was
+    // there to print — indistinguishable from an appview failure.
     const entries = [
       ...Array.from({ length: 4 }, (_, i) => going(`did:plc:g${i}`, 'a')),
       { ...going('did:plc:i0', 'a'), kind: 'interested' as const },
@@ -460,9 +463,9 @@ describe('joinActivity name slots (VEN-1017)', () => {
   })
 
   it('leaves an unresolvable did to the count instead of a nameless row', () => {
-    // The page asks about CARD_NAME_SLOTS so one failure still leaves
-    // MAX_NAMES to print, and the card attaches no row for the one that
-    // didn't resolve — the line's total already speaks for them.
+    // The page asks about CARD_NAME_SLOTS so one failure still leaves MAX_NAMES
+    // to print, and the card attaches no row for the one that didn't resolve —
+    // the line's total already speaks for them.
     const entries = Array.from({ length: 6 }, (_, i) =>
       going(`did:plc:g${i}`, 'a'),
     )
@@ -490,10 +493,10 @@ describe('joinActivity name slots (VEN-1017)', () => {
   })
 
   it('names every card on a full page, never running the budget dry', () => {
-    // The ceiling defaults to a full page of full cards for this reason: a
-    // page of 80 two-person cards wants 160 names, and a budget of
-    // ACTIVITY_LIMIT would have left the back half of the column rendering
-    // "2 people are going to:" where every row used to carry a name.
+    // The ceiling defaults to a full page of full cards for this reason: a page
+    // of 80 two-person cards wants 160 names, and a budget of ACTIVITY_LIMIT
+    // would have left the back half of the column rendering "2 people are going
+    // to:" where every row used to carry a name.
     const entries = Array.from({ length: ACTIVITY_LIMIT }, (_, i) => [
       going(`did:plc:x${i}`, `e${i}`),
       going(`did:plc:y${i}`, `e${i}`),
@@ -550,8 +553,8 @@ describe('joinActivity posted entries (VEN-867)', () => {
 
   it('keeps two actors’ posts about one event as their own cards', () => {
     // Posts do not group the way RSVPs do (VEN-1017): each carries its own
-    // words, which one shared card could only render by nesting a card
-    // inside a card.
+    // words, which one shared card could only render by nesting a card inside a
+    // card.
     const entries = [
       postedEntry('a'),
       { ...postedEntry('a'), actor: OTHER, rkey: 'p9' },
@@ -580,8 +583,8 @@ describe('joinActivity posted entries (VEN-867)', () => {
   })
 
   it('gives every card a distinct subject, grouped or not', () => {
-    // The subject is the component's React key, so two cards sharing one
-    // would make React drop a card from the column.
+    // The subject is the component's React key, so two cards sharing one would
+    // make React drop a card from the column.
     const subjects = [
       postedEntry('a'),
       { ...postedEntry('a'), actor: OTHER, rkey: 'p9' },
@@ -619,8 +622,8 @@ describe('cutActivityPage (VEN-1017)', () => {
 
   it('counts cards, not entries, so one hot event cannot empty the page', () => {
     // Twelve people going to one event used to consume a 10-entry page and
-    // leave the column one card long. The cut now spends its budget on
-    // distinct cards.
+    // leave the column one card long. The cut now spends its budget on distinct
+    // cards.
     const burst = Array.from({ length: 12 }, (_, i) =>
       going(`did:plc:a${i}`, 'hot'),
     )
@@ -644,8 +647,8 @@ describe('cutActivityPage (VEN-1017)', () => {
     const rest = ['b', 'c', 'd'].map((rkey) => going(`did:plc:z${rkey}`, rkey))
     const out = cutActivityPage([...hot, ...rest], 5)
     expect(new Set(out.map((e) => e.uri)).size).toBe(4)
-    // ...and the hot card still carries every one of its people, so its
-    // count is exact.
+    // ...and the hot card still carries every one of its people, so its count
+    // is exact.
     expect(out.filter((e) => e.uri === makeEvent('a').uri)).toHaveLength(5)
   })
 

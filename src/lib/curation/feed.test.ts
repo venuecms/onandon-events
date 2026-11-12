@@ -90,9 +90,9 @@ describe('composeFeed', () => {
   })
 
   it('matches friend activity by (did, rkey), like a bookmark does', () => {
-    // Reached when the event came in under one collection variant and the friend's
-    // activity entry names another: uri equality would show it with the reason
-    // missing.
+    // Reached when the event came in under one collection variant and the
+    // friend's activity entry names another: uri equality would show it with
+    // the reason missing.
     const stored = event('e1', VENUE_B, '2026-10-05T20:00:00Z')
     const variant = `at://${VENUE_B}/events.smokesignal.calendar.event/e1`
     const feed = composeFeed([stored], [], [VENUE_B], {
@@ -110,8 +110,8 @@ describe('composeFeed', () => {
   })
 
   it('shows one card for a record the store holds under two collections', () => {
-    // savedCandidateUris fans a bookmark across every ingested collection on purpose,
-    // so the candidates come back as two events for one record.
+    // savedCandidateUris fans a bookmark across every ingested collection on
+    // purpose, so the candidates come back as two events for one record.
     const [a, b] = eventCollections()
     const stored = (collection: string): VenueEvent => ({
       ...event('e1', VENUE_A, '2026-10-05T20:00:00Z'),
@@ -123,8 +123,9 @@ describe('composeFeed', () => {
   })
 
   it('does not put an event already over in the feed on a friend’s account', () => {
-    // A friend's "interested" on a show three days gone is a card the viewer neither
-    // picked nor can act on, where saved and followed are their own choices.
+    // A friend's "interested" on a show three days gone is a card the viewer
+    // neither picked nor can act on, where saved and followed are their own
+    // choices.
     const now = Date.parse('2026-10-10T00:00:00Z')
     const past = event('past', VENUE_B, '2026-10-05T20:00:00Z')
     expect(
@@ -166,8 +167,9 @@ describe('composeFeed', () => {
   })
 
   it('keeps a friend’s show that started tonight and carries no end', () => {
-    // The common record shape: a start and no endsAt. Judging it on the start alone
-    // dropped an 8pm show out of the feed at 8:01, while it was happening.
+    // The common record shape: a start and no endsAt. Judging it on the start
+    // alone dropped an 8pm show out of the feed at 8:01, while it was
+    // happening.
     const started = event('tonight', VENUE_B, '2026-10-10T20:00:00Z')
     const duringIt = Date.parse('2026-10-10T22:30:00Z')
     expect(
@@ -199,8 +201,8 @@ describe('composeFeed', () => {
         (f) => f.event.rkey,
       ),
     ).toEqual(['show'])
-    // Next morning — hours after the record says it ended, and well inside
-    // the 24h a no-end event would have got.
+    // Next morning — hours after the record says it ended, and well inside the
+    // 24h a no-end event would have got.
     const after = Date.parse('2026-10-11T09:00:00Z')
     expect(
       composeFeed([show], [], [], { activityUris: [show.uri] }, after),
@@ -208,8 +210,9 @@ describe('composeFeed', () => {
   })
 
   it('keeps an all-day event on its own day', () => {
-    // Date-only is how an all-day event is written, and both halves parse to the same
-    // midnight — so trusting that end would finish it before its day began.
+    // Date-only is how an all-day event is written, and both halves parse to
+    // the same midnight — so trusting that end would finish it before its day
+    // began.
     const allDay: VenueEvent = {
       ...event('allday', VENUE_B, '2026-10-10'),
       endsAt: '2026-10-10',
@@ -224,8 +227,8 @@ describe('composeFeed', () => {
         duringTheDay,
       ).map((f) => f.event.rkey),
     ).toEqual(['allday'])
-    // Still on at 17:00 Pacific, which is already past UTC midnight — the
-    // date names a day, and the server has no viewer zone to resolve it in.
+    // Still on at 17:00 Pacific, which is already past UTC midnight — the date
+    // names a day, and the server has no viewer zone to resolve it in.
     const pacificEvening = Date.parse('2026-10-11T01:00:00Z')
     expect(
       composeFeed(
@@ -244,8 +247,9 @@ describe('composeFeed', () => {
   })
 
   it('keeps a multi-day all-day run through its own last day', () => {
-    // A date-only end is the same ambiguity as a date-only start, reached through a
-    // different branch: 'ends 2026-10-12' is still the 11th in California.
+    // A date-only end is the same ambiguity as a date-only start, reached
+    // through a different branch: 'ends 2026-10-12' is still the 11th in
+    // California.
     const festival: VenueEvent = {
       ...event('festival', VENUE_B, '2026-10-10'),
       endsAt: '2026-10-12',
@@ -272,8 +276,8 @@ describe('composeFeed', () => {
   })
 
   it('allows for a timed end that names no zone', () => {
-    // Date.parse resolves a zoneless datetime against the server's clock, so
-    // it is no more pinned than a bare date is.
+    // Date.parse resolves a zoneless datetime against the server's clock, so it
+    // is no more pinned than a bare date is.
     const zoneless: VenueEvent = {
       ...event('zoneless', VENUE_B, '2026-10-10T19:00:00'),
       endsAt: '2026-10-10T22:00:00',
@@ -288,8 +292,8 @@ describe('composeFeed', () => {
         nextMorning,
       ),
     ).toHaveLength(1)
-    // A zoned one is pinned, so it gets no allowance and ends when it says —
-    // in either case of the Zulu marker, both of which RFC 3339 allows.
+    // A zoned one is pinned, so it gets no allowance and ends when it says — in
+    // either case of the Zulu marker, both of which RFC 3339 allows.
     for (const z of ['Z', 'z']) {
       const zoned: VenueEvent = {
         ...event(`zoned${z}`, VENUE_B, `2026-10-10T19:00:00${z}`),
@@ -309,8 +313,8 @@ describe('composeFeed', () => {
 
   it('trusts an explicit end over a start it disagrees with', () => {
     const now = Date.parse('2026-10-10T00:00:00Z')
-    // endsAt written before startsAt — a real malformed shape. The later of
-    // the two wins, so an upcoming show is not dropped by it.
+    // endsAt written before startsAt — a real malformed shape. The later of the
+    // two wins, so an upcoming show is not dropped by it.
     const broken: VenueEvent = {
       ...event('broken', VENUE_B, '2026-10-20T20:00:00Z'),
       endsAt: '2019-01-01T00:00:00Z',
@@ -320,8 +324,8 @@ describe('composeFeed', () => {
         (f) => f.event.rkey,
       ),
     ).toEqual(['broken'])
-    // ...but an end in the past with no usable start is the only date there
-    // is, so it does not read as upcoming forever.
+    // ...but an end in the past with no usable start is the only date there is,
+    // so it does not read as upcoming forever.
     const endedOnly: VenueEvent = {
       ...event('ended', VENUE_B),
       endsAt: '2019-01-01T00:00:00Z',
@@ -332,8 +336,9 @@ describe('composeFeed', () => {
   })
 
   it('allows for a zoneless end on a record with no start', () => {
-    // The undated branch had no allowance of its own, so a date-only end was judged
-    // at its UTC midnight — finishing an event with hours to run in a western zone.
+    // The undated branch had no allowance of its own, so a date-only end was
+    // judged at its UTC midnight — finishing an event with hours to run in a
+    // western zone.
     const endOnly: VenueEvent = {
       ...event('endonly', VENUE_B),
       endsAt: '2026-10-10',
@@ -401,8 +406,8 @@ describe('composeFeed', () => {
 
   it('matches saved bookmarks by did and rkey across collection variants', () => {
     const stored = event('abc', VENUE_A, '2026-10-05T20:00:00Z')
-    // Bookmark written when the smokesignal variant of the record was the
-    // one the store had ingested.
+    // Bookmark written when the smokesignal variant of the record was the one
+    // the store had ingested.
     const savedUri = `at://${VENUE_A}/events.smokesignal.calendar.event/abc`
     const feed = composeFeed([stored], [savedUri], [])
     expect(feed.map((f) => f.event.rkey)).toEqual(['abc'])
@@ -440,8 +445,8 @@ describe('composeFeed friend-published leg (VEN-1086)', () => {
   })
 
   it('matches by publisher DID, under every collection variant', () => {
-    // A record's did is its publisher, so this leg needs none of the
-    // (did, rkey) matching the uri-keyed legs do.
+    // A record's did is its publisher, so this leg needs none of the (did,
+    // rkey) matching the uri-keyed legs do.
     const stored = eventCollections().map((collection, i) => ({
       ...event(`e${i}`, FRIEND, '2026-10-06T20:00:00Z'),
       uri: `at://${FRIEND}/${collection}/e${i}`,
@@ -540,9 +545,9 @@ describe('feedScopeNote (VEN-1017)', () => {
   })
 
   it('does not promise friends’ events in the empty state it just retracted', () => {
-    // The two lines render inches apart, and below lg they are the whole
-    // page: "friend activity couldn't be loaded" over "friends' events show
-    // up here too" retracts itself.
+    // The two lines render inches apart, and below lg they are the whole page:
+    // "friend activity couldn't be loaded" over "friends' events show up here
+    // too" retracts itself.
     expect(feedEmptyHint(t, false)).toContain('Bluesky friends')
     expect(feedEmptyHint(t, true)).toBe('')
   })
@@ -570,8 +575,8 @@ describe('savedCandidateUris', () => {
   })
 
   it('keeps the subject rkey and did, not the bookmarked collection', () => {
-    // A bookmark written against another collection variant of the same
-    // record still addresses the same event.
+    // A bookmark written against another collection variant of the same record
+    // still addresses the same event.
     expect(
       savedCandidateUris([
         'at://did:plc:venue/events.smokesignal.calendar.event/rk1',
@@ -657,8 +662,8 @@ describe('claimCandidateDids (VEN-1069)', () => {
       { activityUris: friendUris },
       Date.parse('2026-10-01T00:00:00Z'),
     )
-    // All three legs must actually be exercised for the coverage claim to
-    // mean anything.
+    // All three legs must actually be exercised for the coverage claim to mean
+    // anything.
     expect(feed).toHaveLength(3)
     for (const item of feed) {
       expect(candidates.has(item.event.did)).toBe(true)

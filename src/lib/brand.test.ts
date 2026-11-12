@@ -14,13 +14,13 @@ import { en } from '#/lib/i18n/messages'
 
 const SRC = resolve(__dirname, '..')
 
-// A rename is only done if it reached every surface a viewer can read, and those
-// are scattered. `SURFACES` below is the count, not prose.
-// The invariant is structural rather than visual: the name is written once, in
-// brand.ts, and every surface reads it from there. A new surface that hardcodes
-// the words passes the "no old name" scan but fails the single-spelling one.
-// Read through the TypeScript parser rather than over the raw text: both names
-// are discussed at length in comments, and a text scan counts those.
+// A rename is only done if it reached every surface a viewer can read, and
+// those are scattered. `SURFACES` below is the count, not prose. The invariant
+// is structural rather than visual: the name is written once, in brand.ts, and
+// every surface reads it from there. A new surface that hardcodes the words
+// passes the "no old name" scan but fails the single-spelling one. Read through
+// the TypeScript parser rather than over the raw text: both names are discussed
+// at length in comments, and a text scan counts those.
 
 /** Every shipped `.ts`/`.tsx` under src — the test files are not surfaces. */
 function sourceFiles(): string[] {
@@ -99,10 +99,10 @@ function spelling(pattern: RegExp): string[] {
 
 // The old name survives as an identifier in these files and nowhere else: the
 // iCalendar UID host, two lexicon NSIDs, and one set of localStorage keys. Each
-// is a key something outside this repo already holds.
-// Deliberately a whole-word scan rather than `atoll.events`, which walked past
-// `atoll-saved.ics` in a Content-Disposition header. `\b` still spares
-// `atoll_sid` and `__atoll_venue_label_memo__`, which no viewer can read.
+// is a key something outside this repo already holds. Deliberately a whole-word
+// scan rather than `atoll.events`, which walked past `atoll-saved.ics` in a
+// Content-Disposition header. `\b` still spares `atoll_sid` and
+// `__atoll_venue_label_memo__`, which no viewer can read.
 const IDENTIFIERS_ONLY = [
   'lib/calendar/ics.ts',
   'lib/curation/types.ts',
@@ -118,10 +118,10 @@ const SECOND_SPELLING = /\bonandon\b/i
 // The two names this one replaced, neither of which survives as an identifier.
 // Three patterns rather than one: an ampersand between two spaces has spellings
 // a plain ` & ` walks past — `&amp;`, a non-breaking space either as U+00A0 or
-// `&nbsp;`, no space at all, and the ampersand written out.
-// The ampersand forms can be case-insensitive, since "on & on" in a string is a
-// product name every time. The written-out form cannot: "on and on" is the
-// adverbial phrase, so only a capital at both ends tells it from a brand.
+// `&nbsp;`, no space at all, and the ampersand written out. The ampersand forms
+// can be case-insensitive, since "on & on" in a string is a product name every
+// time. The written-out form cannot: "on and on" is the adverbial phrase, so
+// only a capital at both ends tells it from a brand.
 const SEP = /(?:\s|&nbsp;)*/.source
 const RETIRED_AMPERSAND = new RegExp(`\\bon${SEP}(?:&amp;|&)${SEP}on\\b`, 'i')
 const RETIRED_SPELLED_OUT = new RegExp(`\\bOn${SEP}[Aa]nd${SEP}On\\b`)
@@ -145,8 +145,8 @@ const SURFACES = [
   'lib/calendar/ics.ts',
   // The install dialog and the label under the home screen icon.
   'lib/pwa/manifest.ts',
-  // The Saved page: copy that arrived on a branch cut before the rename existed,
-  // so no PR's test run ever saw the two together.
+  // The Saved page: copy that arrived on a branch cut before the rename
+  // existed, so no PR's test run ever saw the two together.
   'routes/saved.tsx',
   // The title a feed reader files the viewer's RSS subscription under.
   'lib/feed/rss.ts',
@@ -169,7 +169,8 @@ describe('product name', () => {
 
   it('catches a hardcode of the name in any casing', () => {
     // The guard above only reports files, so a hole in the pattern reads as "no
-    // second spelling" — the same answer as success. Asserted against the pattern.
+    // second spelling" — the same answer as success. Asserted against the
+    // pattern.
     for (const hardcode of [
       'Onandon',
       'onandon',
@@ -202,8 +203,8 @@ describe('product name', () => {
       expect(RETIRED_AMPERSAND.test(hardcode)).toBe(true)
     }
     // Capitals at both ends are what carry it, so the prose phrase and its
-    // sentence-initial casing both have to miss — and so does the current name, or
-    // this guard fails on brand.ts itself.
+    // sentence-initial casing both have to miss — and so does the current name,
+    // or this guard fails on brand.ts itself.
     for (const hardcode of ['On and On', 'On And On', 'On&nbsp;and On']) {
       expect(RETIRED_SPELLED_OUT.test(hardcode)).toBe(true)
     }
@@ -217,38 +218,39 @@ describe('product name', () => {
   })
 
   it('is not satisfied by a file that merely discusses brand.ts', () => {
-    // The negative control the check above needs: it read the raw source once, and a
-    // surface passed on the strength of a comment naming the module it had chosen
-    // not to import.
+    // The negative control the check above needs: it read the raw source once,
+    // and a surface passed on the strength of a comment naming the module it
+    // had chosen not to import.
     expect(readsBrand(join(SRC, 'lib/brand.ts'))).toBe(false)
   })
 
   it('reads as a product name, not a hostname', () => {
     expect(BRAND_NAME).toBe('onandon')
-    // Pinned as its own assertion: the equality above would also pass if someone
-    // "fixed" the capital and updated the constant to match.
+    // Pinned as its own assertion: the equality above would also pass if
+    // someone "fixed" the capital and updated the constant to match.
     expect(BRAND_NAME).toBe(BRAND_NAME.toLowerCase())
   })
 
   it('fits under a home screen icon', () => {
     // The budget the derivation in brand.ts is for, asserted rather than described.
     expect(BRAND_SHORT_NAME.length).toBeLessThanOrEqual(LAUNCHER_LABEL_BUDGET)
-    // A prefix rather than equality, because the derivation falls back to the first
-    // word for a name too long to fit.
+    // A prefix rather than equality, because the derivation falls back to the
+    // first word for a name too long to fit.
     expect(BRAND_NAME.startsWith(BRAND_SHORT_NAME)).toBe(true)
   })
 
   it('goes under the icon whole while the name is short enough', () => {
-    // The branch the current name takes, pinned separately so a rename that silently
-    // starts truncating fails here rather than passing the prefix check above.
+    // The branch the current name takes, pinned separately so a rename that
+    // silently starts truncating fails here rather than passing the prefix
+    // check above.
     expect(BRAND_SHORT_NAME).toBe(BRAND_NAME)
   })
 
   it('falls back to the first word for a name that would not fit', () => {
     // The other branch, which no constant exercises now that the name is seven
-    // characters. A made-up name rather than the retired one, which the scan above
-    // says survives in no literal — and a fixture is a literal.
-    // Both fixtures are as long as they say: twelve is over the budget and loses its
+    // characters. A made-up name rather than the retired one, which the scan
+    // above says survives in no literal — and a fixture is a literal. Both
+    // fixtures are as long as they say: twelve is over the budget and loses its
     // second word, eleven is exactly on it and keeps both.
     expect('Twelve Chars').toHaveLength(LAUNCHER_LABEL_BUDGET + 1)
     expect('Eleven Char').toHaveLength(LAUNCHER_LABEL_BUDGET)
@@ -272,8 +274,8 @@ describe('the brand description and its catalog entry', () => {
   })
 
   it('names the app in the catalog tagline without repeating the brand', () => {
-    // The title is built as `${BRAND_NAME} — ${t('meta.tagline')}`, so a tagline
-    // that also carried the name would print it twice.
+    // The title is built as `${BRAND_NAME} — ${t('meta.tagline')}`, so a
+    // tagline that also carried the name would print it twice.
     expect(en['meta.tagline']).not.toContain(BRAND_NAME)
   })
 })

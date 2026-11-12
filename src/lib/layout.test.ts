@@ -71,8 +71,8 @@ function columnLadder(classes: string): Array<{ from: number; cols: number }> {
   const steps: Array<{ from: number; cols: number }> = []
   for (const token of classes.split(/\s+/).filter(Boolean)) {
     const { prefix, utility: written } = splitVariants(token)
-    // `!` either end is Tailwind's important modifier, v4's and v3's — it changes the
-    // cascade, not the column count.
+    // `!` either end is Tailwind's important modifier, v4's and v3's — it
+    // changes the cascade, not the column count.
     const utility = written.replace(/^!/, '').replace(/!$/, '')
     // An arbitrary `[grid-template-columns:…]` sets the same thing by another name.
     if (!COLUMNS.test(utility)) continue
@@ -130,16 +130,16 @@ describe('the event grid', () => {
   })
 
   it('is three on the widest screen, not on the way to something else', () => {
-    // Not implied by the cap above: `lg:grid-cols-3 xl:grid-cols-2` never exceeds
-    // three and still leaves a desktop with two.
+    // Not implied by the cap above: `lg:grid-cols-3 xl:grid-cols-2` never
+    // exceeds three and still leaves a desktop with two.
     const ladder = columnLadder(EVENT_GRID)
     expect(ladder.at(-1)?.cols).toBe(WIDEST_ROW)
   })
 
   it('the venue feed grid waits for xl before going three across', () => {
-    // The same three-across ceiling, reached at xl rather than lg because 340px of
-    // the row belongs to the News rail. The exact ladder, not just the cap, since
-    // EVENT_GRID satisfies a cap-only check.
+    // The same three-across ceiling, reached at xl rather than lg because 340px
+    // of the row belongs to the News rail. The exact ladder, not just the cap,
+    // since EVENT_GRID satisfies a cap-only check.
     expect(columnLadder(VENUE_FEED_GRID)).toEqual([
       { from: 640, cols: 2 },
       { from: 1280, cols: WIDEST_ROW },
@@ -183,11 +183,12 @@ describe('the event grid', () => {
   })
 
   it('is the only row width any event-card list declares', () => {
-    // Scoped to the elements that hold cards, not the modules that mention them: a
-    // seven-column calendar is not a row of events. Any ancestor counts, since a
-    // column count on the frame around the feed decides the track widths too.
-    // Classes are resolved through a local `const`. An imported constant resolves to
-    // nothing on purpose: layout.ts is the blessed source.
+    // Scoped to the elements that hold cards, not the modules that mention
+    // them: a seven-column calendar is not a row of events. Any ancestor
+    // counts, since a column count on the frame around the feed decides the
+    // track widths too. Classes are resolved through a local `const`. An
+    // imported constant resolves to nothing on purpose: layout.ts is the
+    // blessed source.
     const grids: string[] = []
     const offenders: string[] = []
     for (const path of sourceFiles()) {
@@ -219,14 +220,14 @@ describe('the event grid', () => {
 // nothing at runtime able to compare them. These are what compare them.
 describe('DISCOVERY_RAIL_MEDIA', () => {
   it('extends the venue grid rather than restating it', () => {
-    // Two guards depend on LANDING_COLUMNS being VENUE_COLUMNS plus the xl track, so
-    // decoupling them has to be a decision rather than a drift.
+    // Two guards depend on LANDING_COLUMNS being VENUE_COLUMNS plus the xl
+    // track, so decoupling them has to be a decision rather than a drift.
     expect(LANDING_COLUMNS.startsWith(`${VENUE_COLUMNS} `)).toBe(true)
   })
 
   it('is the breakpoint the landing grid grows its third track at', () => {
-    // The grid is the authority: a rail painted at a width the grid has no column
-    // for lands under the feed as a full-width block.
+    // The grid is the authority: a rail painted at a width the grid has no
+    // column for lands under the feed as a full-width block.
     const third = LANDING_COLUMNS.split(/\s+/).find((token) =>
       /^(\w+:)?grid-cols-\[[^\]]*_[^\]]*_[^\]]*\]$/.test(token),
     )
@@ -264,38 +265,38 @@ describe('the landing feed grid', () => {
       ...columnLadder(LANDING_FEED_GRID).map((s) => s.cols),
     )
     expect(landing).toBeLessThan(WIDEST_ROW)
-    // And it is a real ladder — `grid gap-5` alone would pass the line above with a
-    // one-column feed nobody asked for.
+    // And it is a real ladder — `grid gap-5` alone would pass the line above
+    // with a one-column feed nobody asked for.
     expect(landing).toBeGreaterThan(1)
   })
 })
 
 describe('eventDetailCells', () => {
-  // Two shapes: the plain two-column body, and the capped split where each column
-  // opens out onto two rows.
+  // Two shapes: the plain two-column body, and the capped split where each
+  // column opens out onto two rows.
 
   it('opens both columns onto rows while the cap is on', () => {
     const cells = eventDetailCells(true)
     // `contents`, so the blocks inside become grid items of their own.
     expect(cells.media).toBe('contents')
     expect(cells.narrow).toBe('contents')
-    // The cover and the description share the first row — the cover alone in flow
-    // there, which is the whole of the cap.
+    // The cover and the description share the first row — the cover alone in
+    // flow there, which is the whole of the cap.
     expect(cells.cover).toBe('lg:col-start-2 lg:row-start-1')
     expect(cells.prose).toContain('lg:col-start-1')
     expect(cells.prose).toContain('lg:row-start-1')
     expect(cells.facts).toBe('lg:col-start-2 lg:row-start-2')
     expect(cells.aside).toBe('lg:col-start-1 lg:row-start-2')
-    // Stretched to the row the cover sized, and positioned, so the prose inside can
-    // be laid out against it.
+    // Stretched to the row the cover sized, and positioned, so the prose inside
+    // can be laid out against it.
     expect(cells.prose).toContain('lg:self-stretch')
     expect(cells.prose).toContain('lg:relative')
     expect(EVENT_DETAIL_COLUMNS).toContain('items-start')
   })
 
   it('folds each column back into one stacked cell when the cap is off', () => {
-    // Expanded or uncapped, the prose grows the first row, so anything still pinned
-    // to the second would be pushed down the page to clear it.
+    // Expanded or uncapped, the prose grows the first row, so anything still
+    // pinned to the second would be pushed down the page to clear it.
     const cells = eventDetailCells(false)
     expect(cells.media).toBe(
       'flex flex-col gap-6 lg:col-start-2 lg:row-start-1',
@@ -310,8 +311,8 @@ describe('eventDetailCells', () => {
   })
 
   it('never leaves a block on a row its column has folded away', () => {
-    // The failure both shapes exist to avoid: a cell addressing the second row while
-    // its column is a single stacked cell on the first.
+    // The failure both shapes exist to avoid: a cell addressing the second row
+    // while its column is a single stacked cell on the first.
     const cells = eventDetailCells(false)
     expect(Object.values(cells).join(' ')).not.toContain('lg:row-start-2')
   })
@@ -342,10 +343,11 @@ describe('the landing columns’ top edge', () => {
   }
 
   it('leaves the same space under every column title', () => {
-    // A heading set in COLUMN_TITLE is a column title wherever it is written, and
-    // the flex column it sits in is what spaces it from the panel below.
-    // Checked by value, not by whether the constant was imported: a literal `gap-4`
-    // is exactly what would be left behind the day COLUMN_TITLE_GAP moves.
+    // A heading set in COLUMN_TITLE is a column title wherever it is written,
+    // and the flex column it sits in is what spaces it from the panel below.
+    // Checked by value, not by whether the constant was imported: a literal
+    // `gap-4` is exactly what would be left behind the day COLUMN_TITLE_GAP
+    // moves.
     const found: string[] = []
     const offenders: string[] = []
     for (const path of sourceFiles()) {
@@ -354,12 +356,13 @@ describe('the landing columns’ top edge', () => {
       eachNode(source, (node) => {
         if (!ts.isJsxOpeningElement(node)) return
         const title = classNameOf(node)
-        // `COLUMN_TITLE` bare or composed — `cn(COLUMN_TITLE, 'wrap-anywhere')` is as
-        // much a column title as the plain ones.
+        // `COLUMN_TITLE` bare or composed — `cn(COLUMN_TITLE, 'wrap-anywhere')`
+        // is as much a column title as the plain ones.
         if (!title || !wearsColumnTitle(title)) return
         const file = relative(SRC, path)
-        // Not simply the parent: a title can share a row with something trailing it, and
-        // that row's `gap-x-4` spaces the two horizontally instead.
+        // Not simply the parent: a title can share a row with something
+        // trailing it, and that row's `gap-x-4` spaces the two horizontally
+        // instead.
         const spacer = enclosingElements(node).find((element) => {
           const className = classNameOf(element)
           if (!className) return false
@@ -394,8 +397,9 @@ describe('the landing columns’ top edge', () => {
 
   it('gives the skeleton titles the real ones’ gap and height', () => {
     // Both halves of the row are checked, because each has drifted once:
-    // TopicCloudBars kept `gap-3` when TopicCloud moved to COLUMN_TITLE_GAP, and
-    // Section still reserved `h-9 sm:h-12` from when the headings were `text-4xl`.
+    // TopicCloudBars kept `gap-3` when TopicCloud moved to COLUMN_TITLE_GAP,
+    // and Section still reserved `h-9 sm:h-12` from when the headings were
+    // `text-4xl`.
     const styles = readFileSync(resolve(SRC, 'styles.css'), 'utf8')
     const title = Number(styles.match(/--text-lg:\s*(\d+)px;/)?.[1])
     expect(title, 'styles.css no longer sets --text-lg in px').toBeTruthy()
@@ -424,8 +428,8 @@ describe('the landing columns’ top edge', () => {
         }
         return
       }
-      // The heading bar is the first in the component — the chips in TopicCloudBars
-      // are bars too, and take their height from the chip class.
+      // The heading bar is the first in the component — the chips in
+      // TopicCloudBars are bars too, and take their height from the chip class.
       if (node.tagName.getText() !== 'Bar' || measured.has(owner)) return
       measured.add(owner)
       const heights = classes
@@ -452,16 +456,17 @@ describe('the landing columns’ top edge', () => {
     const styles = readFileSync(resolve(SRC, 'styles.css'), 'utf8')
     const size = styles.match(/--text-lg:\s*(\d+)px;/)?.[1]
     expect(size, 'styles.css no longer sets --text-lg in px').toBeTruthy()
-    // Unitless, so the line box is the font size exactly: a `1.5` or `32px` would
-    // make the title row taller than the text and the offset short by the difference.
+    // Unitless, so the line box is the font size exactly: a `1.5` or `32px`
+    // would make the title row taller than the text and the offset short by the
+    // difference.
     expect(styles).toContain('--text-lg--line-height: 1;')
     const titleRow = Number(size) + steps(COLUMN_TITLE_GAP) * spacingPx()
     expect(steps(TITLELESS_COLUMN_OFFSET) * spacingPx()).toBe(titleRow)
   })
 
   it('drops it only where the columns stand side by side', () => {
-    // Below the width LANDING_COLUMNS becomes a grid at, the columns are a stack:
-    // the offset would be a 40px hole above an empty state on a phone.
+    // Below the width LANDING_COLUMNS becomes a grid at, the columns are a
+    // stack: the offset would be a 40px hole above an empty state on a phone.
     const grid = LANDING_COLUMNS.split(/\s+/).find((token) =>
       /^(\w+:)?grid$/.test(token),
     )
@@ -473,8 +478,9 @@ describe('the landing columns’ top edge', () => {
 
   it('is worn by every empty panel the feed track can paint', () => {
     // The offset belongs to the position, not to one branch of one component: a
-    // sixth empty state copied from one of the five is how it comes apart again.
-    // By component, because the route's error boundary paints the same box full-page.
+    // sixth empty state copied from one of the five is how it comes apart
+    // again. By component, because the route's error boundary paints the same
+    // box full-page.
     const path = resolve(SRC, 'routes', 'index.tsx')
     const source = parse(path)
     const found = new Set<string>()
@@ -499,8 +505,8 @@ describe('the landing columns’ top edge', () => {
 
   it('is worn by the venue page’s empty feed too', () => {
     // The same track on the other page that has one: the News rail carries a
-    // COLUMN_TITLE, so "no events from this venue" rides the same 40px. Separate
-    // from the walk above, which only reads index.tsx.
+    // COLUMN_TITLE, so "no events from this venue" rides the same 40px.
+    // Separate from the walk above, which only reads index.tsx.
     const source = parse(resolve(SRC, 'routes', 'venues.$did.tsx'))
     const panels: string[] = []
     eachNode(source, (node) => {
@@ -523,10 +529,10 @@ describe('the landing columns’ top edge', () => {
   })
 
   it('names the components that actually sit in that track', () => {
-    // Whatever the page puts in the grid's first cell is in the feed track, and one
-    // arriving there unknown to FEED_TRACK would be skipped by the walk above.
-    // Read off the grids rather than the `feedColumn` variable: SignedOutLanding
-    // renders PublicFeedColumn into the cell directly.
+    // Whatever the page puts in the grid's first cell is in the feed track, and
+    // one arriving there unknown to FEED_TRACK would be skipped by the walk
+    // above. Read off the grids rather than the `feedColumn` variable:
+    // SignedOutLanding renders PublicFeedColumn into the cell directly.
     const source = parse(resolve(SRC, 'routes', 'index.tsx'))
     const grids: ts.JsxElement[] = []
     eachNode(source, (node) => {
@@ -553,8 +559,8 @@ describe('the landing columns’ top edge', () => {
       ).toBeGreaterThan(0)
       for (const name of names) inTrack.add(name)
     }
-    // The skeleton is in the track too, and is the one thing there that paints no
-    // empty panel of its own.
+    // The skeleton is in the track too, and is the one thing there that paints
+    // no empty panel of its own.
     expect([...inTrack].sort()).toEqual(
       [...FEED_TRACK, 'FeedColumnSkeleton'].sort(),
     )

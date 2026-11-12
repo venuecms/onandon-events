@@ -104,15 +104,20 @@ export function redisKeyPrefix(): string {
 
 /**
  * Which deployment this process is: `production`, or anything else (a preview,
- * a branch deploy, a dev box). Only `environmentKey` reads it, to keep one
+ * a branch deploy, a dev box). What `environmentKey` keys off, to keep one
  * environment's redis keys out of another's.
  *
  * `DEPLOY_ENV` first so a host that is not Vercel can say it; `VERCEL_ENV` is
- * the fallback the deployed app has always run on.
+ * the fallback the deployed app has always run on. Nothing else may read this:
+ * an operator setting it is namespacing redis, and `appUrl` below reading it
+ * too would make `DEPLOY_ENV=production` on a preview retarget the OAuth
+ * client identity at the production host and break every login there.
  */
 export function deployEnv(): string {
   return env('DEPLOY_ENV') ?? env('VERCEL_ENV') ?? 'development'
 }
+
+let warnedBadAppUrl = false
 
 /**
  * Public origin of the deployment, scheme included, or undefined when nothing
@@ -126,8 +131,6 @@ export function deployEnv(): string {
  * guessing https for `APP_URL=localhost:3000` would mark the deployment secure,
  * emit Secure cookies over http, and break every dev login silently.
  */
-let warnedBadAppUrl = false
-
 export function appUrl(): string | undefined {
   const raw = env('APP_URL')
   if (raw) {
@@ -147,8 +150,10 @@ export function appUrl(): string | undefined {
     }
     return withScheme
   }
+  // `VERCEL_ENV`, not `deployEnv()`: this branch picks between two Vercel
+  // variables, so the condition is Vercel's own notion of production.
   const productionHost = env('VERCEL_PROJECT_PRODUCTION_URL')
-  if (deployEnv() === 'production' && productionHost) {
+  if (env('VERCEL_ENV') === 'production' && productionHost) {
     return `https://${productionHost}`
   }
   const deploymentHost = env('VERCEL_URL')

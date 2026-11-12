@@ -162,6 +162,17 @@ describe('appUrl', () => {
     expect(appUrl()).toBe('https://atoll.example')
   })
 
+  // DEPLOY_ENV namespaces redis and nothing else. Reading it here would make
+  // setting it on a preview serve that preview the production OAuth identity,
+  // whose redirect_uri points at another host — every login there fails.
+  it('is not retargeted by DEPLOY_ENV', () => {
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'atoll.example'
+    process.env.VERCEL_URL = 'deployment.vercel.app'
+    process.env.VERCEL_ENV = 'preview'
+    process.env.DEPLOY_ENV = 'production'
+    expect(appUrl()).toBe('https://deployment.vercel.app')
+  })
+
   it('is undefined when nothing configures an origin', () => {
     expect(appUrl()).toBeUndefined()
   })

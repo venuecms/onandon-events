@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { relative, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   importedSpecifiers,
@@ -82,6 +82,40 @@ describe('core imports no front end', () => {
       .filter((file) => relative(SRC, file) !== 'no-frontend.test.ts')
       .filter((file) => readFileSync(file, 'utf8').includes('server-only'))
       .map((file) => relative(SRC, file))
+
+    expect(offenders).toEqual([])
+  })
+})
+
+// Every variable this package reads is declared in config.ts, so a host has
+// one file to read. Enforced rather than documented because a bare read is
+// worse than untidy here: apps/web's client build still resolves this
+// package's pure modules, and `process` does not exist in a browser — a direct
+// read in one of them is a ReferenceError on a page, which is the whole reason
+// config.ts reaches `process` behind a guard.
+describe('core reads the environment only through config.ts', () => {
+  const ALLOWED = ['config.ts', 'config.test.ts', 'no-frontend.test.ts']
+
+  it('has no bare process.env read anywhere else', () => {
+    const offenders = sourceFiles()
+      .map((file) => relative(SRC, file))
+      .filter((file) => !ALLOWED.includes(file))
+      .filter((file) =>
+        /\bprocess\s*\.\s*env\b/.test(readFileSync(join(SRC, file), 'utf8')),
+      )
+
+    expect(offenders).toEqual([])
+  })
+
+  it('has no import.meta.env read, which is a bundler-only API', () => {
+    const offenders = sourceFiles()
+      .map((file) => relative(SRC, file))
+      .filter((file) => !ALLOWED.includes(file))
+      .filter((file) =>
+        /\bimport\s*\.\s*meta\s*\.\s*env\b/.test(
+          readFileSync(join(SRC, file), 'utf8'),
+        ),
+      )
 
     expect(offenders).toEqual([])
   })

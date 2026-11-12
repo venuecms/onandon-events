@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { globMatches, workspaceCovers } from './workspace-layout'
+import { globMatches, workspaceIncludes } from './workspace-layout'
 
 describe('globMatches', () => {
   it('stops a single star at a path separator', () => {
@@ -29,16 +29,22 @@ describe('globMatches', () => {
   })
 })
 
-describe('workspaceCovers', () => {
-  it('accounts for a package an exclusion deliberately leaves out', () => {
+describe('workspaceIncludes', () => {
+  it('lets a later exclusion remove what an earlier glob took in', () => {
     const globs = ['packages/*', '!packages/legacy']
 
-    expect(workspaceCovers(globs, 'packages/core')).toBe(true)
-    expect(workspaceCovers(globs, 'packages/legacy')).toBe(true)
+    expect(workspaceIncludes(globs, 'packages/core')).toBe(true)
+    expect(workspaceIncludes(globs, 'packages/legacy')).toBe(false)
   })
 
-  it('does not account for a package no glob mentions', () => {
-    expect(workspaceCovers(['apps/*', 'packages/*'], 'tools/codegen')).toBe(
+  it('lets a later glob take back in what an exclusion removed', () => {
+    const globs = ['packages/*', '!packages/legacy', 'packages/legacy']
+
+    expect(workspaceIncludes(globs, 'packages/legacy')).toBe(true)
+  })
+
+  it('excludes a package no glob mentions', () => {
+    expect(workspaceIncludes(['apps/*', 'packages/*'], 'tools/codegen')).toBe(
       false,
     )
   })

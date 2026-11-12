@@ -10,6 +10,8 @@ export type Manifest = {
   scripts?: Record<string, string>
   dependencies?: Record<string, string>
   devDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
   imports?: Record<string, string>
   exports?: Record<string, string>
   packageManager?: string
@@ -85,14 +87,21 @@ export function workspacePackages(): Array<WorkspacePackage> {
 }
 
 /**
- * Whether `pnpm-workspace.yaml` accounts for a directory. A `!` exclusion
- * counts: pnpm was told about the package and told to leave it out, which is
- * a decision rather than an omission.
+ * Whether `pnpm-workspace.yaml` puts a directory in the workspace, on pnpm's
+ * terms: a later pattern overrides an earlier one, and a `!` removes. An
+ * excluded package is not covered — `pnpm -r` skips its typecheck and build
+ * just as surely as it skips one nobody listed.
  */
-export function workspaceCovers(globs: Array<string>, dir: string): boolean {
-  return globs.some((glob) =>
-    globMatches(glob.startsWith('!') ? glob.slice(1) : glob, dir),
-  )
+export function workspaceIncludes(globs: Array<string>, dir: string): boolean {
+  let included = false
+  for (const glob of globs) {
+    if (glob.startsWith('!')) {
+      if (globMatches(glob.slice(1), dir)) included = false
+    } else if (globMatches(glob, dir)) {
+      included = true
+    }
+  }
+  return included
 }
 
 /** A pnpm workspace glob — `apps/*`, `packages/**`, `apps/web-*` — matched. */

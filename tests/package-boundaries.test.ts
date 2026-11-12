@@ -7,10 +7,26 @@ import { workspacePackages } from './workspace-layout'
 // is cheap to assert before VEN-1108 onwards start moving code in.
 
 /** Pulls a front end in behind it. */
-const FRONTEND = [/^react(-dom)?$/, /^@tanstack\//, /^vite$/, /^@vitejs\//]
+const FRONTEND = [
+  /^react($|-)/,
+  /^@types\/react($|-)/,
+  /^@tanstack\//,
+  /^vite$/,
+  /^@vitejs\//,
+  /^tailwindcss$/,
+  /^@tailwindcss\//,
+]
 
-/** Cannot be bundled for a browser. */
-const NODE_ONLY = [/^pg$/, /^redis$/, /^ws$/, /^@electric-sql\//]
+/** Cannot be bundled for a browser. `-node` is how such a build is named. */
+const NODE_ONLY = [
+  /^pg($|-)/,
+  /^postgres$/,
+  /^ioredis$/,
+  /^redis$/,
+  /^ws$/,
+  /^@electric-sql\//,
+  /-node$/,
+]
 
 /**
  * What each package may not depend on, and which workspace packages it may.
@@ -65,10 +81,17 @@ const WORKSPACE_NAMES = new Set(
   PACKAGES.map((pkg) => pkg.manifest.name ?? pkg.dir),
 )
 
+// Peers included: autoInstallPeers is on, so a peer is as installed as a
+// dependency, and an optional one still resolves when it is there.
 function dependencyNames(dir: string): Array<string> {
   const manifest = PACKAGES.find((pkg) => pkg.dir === dir)?.manifest
   if (!manifest) throw new Error(`no workspace package at ${dir}`)
-  return Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })
+  return Object.keys({
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
+    ...manifest.peerDependencies,
+    ...manifest.optionalDependencies,
+  })
 }
 
 describe('the boundary table', () => {

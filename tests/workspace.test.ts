@@ -6,20 +6,20 @@ import {
   discoverPackageDirs,
   readManifest,
   workspaceConfig,
-  workspaceCovers,
+  workspaceIncludes,
   workspacePackages,
 } from './workspace-layout'
 
 const CATALOGUED = ['typescript', 'vitest', '@types/node']
 
 describe('workspace globs', () => {
-  it('match every package in the repo', () => {
+  it('take every package in the repo into the workspace', () => {
     const globs = workspaceConfig().packages ?? []
-    const unmatched = discoverPackageDirs().filter(
-      (dir) => !workspaceCovers(globs, dir),
+    const leftOut = discoverPackageDirs().filter(
+      (dir) => !workspaceIncludes(globs, dir),
     )
 
-    expect(unmatched).toEqual([])
+    expect(leftOut).toEqual([])
   })
 
   it('cover apps and packages', () => {

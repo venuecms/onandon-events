@@ -3,12 +3,6 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { BOTTOM_NAV } from '#/lib/nav/items'
 
-// VEN-975: For You is the landing page and the first tab in the nav, and
-// `/events` is the All Events feed that owns the filter params. Both were once
-// one route with an SSR-only, cookie-gated redirect between them.
-//
-// Source-reading, like route-preload-reuse.test.ts: there is no DOM here, and
-// what matters is which route file owns which path.
 const SRC = resolve(__dirname, '..')
 
 function read(...parts: string[]): string {
@@ -16,13 +10,11 @@ function read(...parts: string[]): string {
 }
 
 // One top-level `function <name>(…) {…}` out of a module: from its own line to
-// the next top-level declaration, less the comment block introducing *that* one.
-// Bounding the assertions this tightly is the whole value of these checks — an
-// unbounded search would pass on any mention anywhere in the file.
-//
-// Not "to the first `}` in column 0", which is the tempting version and wrong:
-// prettier puts the `}: {` of a destructured parameter's type annotation there,
-// which cuts most components off at their own signature.
+// the next top-level declaration. Bounding the assertions this tightly is the
+// whole value of these checks — an unbounded search passes on any mention. Not
+// "to the first `}` in column 0": prettier puts the `}: {` of a destructured
+// parameter's type annotation there, which cuts most components off at their
+// own signature.
 const TOP_LEVEL = /\n(?:export |function |const |let |type |interface )/
 
 function component(source: string, name: string): string {
@@ -42,8 +34,8 @@ function component(source: string, name: string): string {
   return body
 }
 
-// The exported variant, anchored on `export function`, for the modules the
-// shared activity-column machinery moved into (VEN-1037).
+// The exported variant, for the modules the shared activity-column machinery
+// moved into.
 function exported(source: string, name: string): string {
   // `[(<]`, not `(`: the shared hook is generic, so its parameter list opens
   // with a type parameter bracket.
@@ -75,8 +67,7 @@ function signedOutHero(): string {
   return component(read('routes', 'index.tsx'), 'SignedOutHero')
 }
 
-// Every `not.toContain` below is only as good as this slice, so it gets its own
-// check.
+// Every `not.toContain` below is only as good as this slice.
 describe('the component slice the checks below are bounded by', () => {
   const module = [
     // A real module has imports above the first declaration, and the slice
@@ -116,44 +107,40 @@ describe('the landing page', () => {
   it('is For You, served at "/" for every viewer', () => {
     const source = read('routes', 'index.tsx')
     expect(source).toContain("createFileRoute('/')")
-    // The payload, through the query cache the hover already filled — this is
-    // about it being *this* payload, so the landing page is the personal feed and
-    // not the index feed under a new name.
+    // About it being *this* payload, so the landing page is the personal feed
+    // and not the index feed under a new name.
     expect(source).toContain('forYouQuery(')
-    // No cookie-gated bounce left: the decision does not depend on who is
-    // looking, and the signed-out hero is part of the page.
+    // No cookie-gated bounce left: the decision does not depend on who is looking.
     expect(source).not.toContain('hasSessionCookie')
-    // And a boundary of its own: there is none above this route, so a failed
-    // round trip on the front door would be the router's raw error box.
+    // There is no boundary above this route, so a failed round trip on the
+    // front door would be the router's raw error box.
     expect(source).toMatch(/^\s*errorComponent:/m)
   })
 
   it('forwards a filtered "/" to All Events only for a signed-out viewer', () => {
     const source = read('routes', 'index.tsx')
     expect(source).toContain('carriesFilterParams(')
-    // In beforeLoad, where the viewer is known since the session moved into the
-    // root route's context. The search goes over whole — params that aren't
-    // filters included — minus the location, which the same hop drops (VEN-1085).
+    // In beforeLoad, where the viewer is known. The search goes over whole —
+    // params that aren't filters included — minus the location, which the same
+    // hop drops.
     expect(source).toMatch(
       /user === null && askedForAFeed[\s\S]*?throw redirect\(\{\s*to: '\/events',\s*search: scrubbed \?\? location\.search,\s*replace: true,\s*\}\)/,
     )
-    // `replace`, like the scrub redirect: this URL always forwards, so a history
-    // entry for it is one Back away from bouncing forward again, carrying the
-    // coordinates with it.
+    // `replace`, like the scrub redirect: this URL always forwards, so a
+    // history entry for it is one Back away from bouncing forward again.
     expect(source.match(/throw redirect\(/g)?.length).toBe(
       source.match(/replace: true/g)?.length,
     )
-    // A legacy link whose only filter was the location asked for a feed too, even
-    // though its coordinates do not survive the hop (VEN-1085).
+    // A legacy link whose only filter was the location asked for a feed too,
+    // even though its coordinates do not survive the hop.
     expect(source).toContain(
       'scrubbed !== null || carriesFilterParams(location.search)',
     )
   })
 
   it('reads the persisted location without putting it in the URL', () => {
-    // VEN-1085. This route used to *restore* the stored location by redirecting
-    // to it, which is how one viewer's coordinates ended up in every link they
-    // shared. The filters are merged instead.
+    // This route used to *restore* the stored location by redirecting to it,
+    // which is how one viewer's coordinates ended up in every link they shared.
     const source = read('routes', 'index.tsx')
     expect(source).toMatch(/^\s*beforeLoad:/m)
     expect(source).toContain('scrubbedSearch(location.search)')
@@ -168,15 +155,13 @@ describe('the landing page', () => {
   })
 
   it('takes the coordinates off even when the session read fails', () => {
-    // This route is the one that cannot scrub before awaiting the viewer, the way
-    // /events and /map do: *where* a located legacy link goes depends on whether
-    // anyone is signed in. That leaves one path out of beforeLoad that reaches
-    // neither redirect — a rejected session read — so the scrub is also what the
-    // failure does on its way past.
+    // This route cannot scrub before awaiting the viewer, the way /events and
+    // /map do: where a located legacy link goes depends on whether anyone is
+    // signed in. So the scrub is also what a rejected session read does on its
+    // way past.
     const source = read('routes', 'index.tsx')
-    // To All Events, not to a scrubbed `/`: the coordinates are the only thing a
-    // location-only legacy link has to say it wanted a *list*. All Events answers
-    // it whoever is looking, and never awaits the session.
+    // To All Events, not a scrubbed `/`: the coordinates are the only thing a
+    // location-only legacy link has to say it wanted a *list*.
     expect(source).toMatch(
       /context\.userPromise\.catch\([\s\S]*?throw redirect\(\{ to: '\/events', search: scrubbed, replace: true \}\)/,
     )
@@ -188,10 +173,8 @@ describe('the landing page', () => {
   })
 
   it('resolves the session once, in root context, for every route to read', () => {
-    // The loaders that need the viewer used to chain on parentMatchPromise, which
-    // serialized session restore in front of every feed read. The root beforeLoad
-    // resolves it through the query cache and the loaders read context.user
-    // synchronously.
+    // The loaders that need the viewer used to chain on parentMatchPromise,
+    // which serialized session restore in front of every feed read.
     const root = read('routes', '__root.tsx')
     expect(root).toMatch(/^\s*beforeLoad:/m)
     expect(root).toContain('sessionQuery')
@@ -201,9 +184,9 @@ describe('the landing page', () => {
         source,
         `${name} still chains on parentMatchPromise`,
       ).not.toContain('parentMatchPromise')
-      // Awaited in the route's own beforeLoad, not in root's: a parent beforeLoad
-      // completes before every child loader, so an await there would serialize the
-      // session read in front of routes that never ask for the viewer.
+      // Awaited in the route's own beforeLoad, not root's: a parent beforeLoad
+      // completes before every child loader, so an await there would serialize
+      // the session read in front of routes that never ask for the viewer.
       expect(source).toContain('context.userPromise')
     }
     // The exact unawaited shape, not a prose-sensitive not-match.
@@ -221,24 +204,18 @@ describe('the landing page', () => {
   })
 
   it('keeps the first-run onboarding entry on the page a new visitor lands on', () => {
-    // The nudge is the only route into /welcome, and it used to sit on `/` because
-    // `/` was All Events. Bounded to the hero on purpose: the signed-in feed
-    // renders its own further down, so an unbounded search would pass with the
-    // hero carrying nothing.
+    // Bounded to the hero on purpose: the signed-in feed renders its own nudge
+    // further down, so an unbounded search would pass with the hero carrying
+    // none.
     expect(signedOutHero()).toContain('<WelcomeNudge />')
   })
 
   it('offers sign-in without a destination of its own', () => {
-    // VEN-1101: where a sign-in lands is signInLanding's answer, asked on
-    // submit because the gate it reads is this device's localStorage. The `/`
-    // this used to state was right for the visitor who sees this hero and
-    // wrong for the one who still owes setup — and a second copy of the rule
-    // either way. The header's button is held to the same thing, in
-    // site-header.test.ts where its props are readable.
-    //
-    // The closing `>` is the assertion: a `search` prop would sit inside that
-    // tag. Not a `not.toContain('returnTo')`, which the comment explaining
-    // all this would break.
+    // Where a sign-in lands is signInLanding's answer, asked on submit because
+    // the gate it reads is this device's localStorage. The header's button is
+    // held to the same thing in site-header.test.ts. The closing `>` is the
+    // assertion: a `search` prop would sit inside that tag. Not a
+    // `not.toContain('returnTo')`, which this comment would break.
     const hero = signedOutHero()
     expect(hero).toContain('<Link to="/login">')
     // And it is the only one, so a second link carrying a destination cannot
@@ -265,8 +242,8 @@ describe('the landing page', () => {
 
     it('says what the empty feed is missing instead of bouncing them', () => {
       // All four clauses off `data.feed`, the unfiltered payload: the filtered
-      // entry is its own read, so taking any of them off the shown feed would
-      // let the two disagree about whose payload it is.
+      // entry is its own read, so the two could otherwise disagree whose
+      // payload it is.
       const columns = component(read('routes', 'index.tsx'), 'SignedInColumns')
       expect(columns).toMatch(
         /const needsFollows =\s+data\.feed\.signedIn &&\s+!data\.feed\.degraded &&\s+data\.feed\.followedDids\.length === 0 &&\s+!hasSearchFilters\(search\)/,
@@ -280,9 +257,8 @@ describe('the landing page', () => {
     })
 
     it('does not read a stored location as a search the note defers to', () => {
-      // This subtree's `search` is located, so on hasActiveFilters — which
-      // everything else here rightly asks — the note would never render for
-      // anyone who has picked a city.
+      // This subtree's `search` is located, so on hasActiveFilters the note
+      // would never render for anyone who has picked a city.
       const columns = component(read('routes', 'index.tsx'), 'SignedInColumns')
       expect(columns).toContain('!hasSearchFilters(search)')
       expect(columns).not.toMatch(/needsFollows =[\s\S]*?!hasActiveFilters/)
@@ -292,10 +268,9 @@ describe('the landing page', () => {
       // Same trap one level down: a located viewer's empty feed would hit
       // `filtered` first and read a cause they cannot act on.
       const feed = component(read('routes', 'index.tsx'), 'YourFeed')
-      // The empty-panel ternary since VEN-1103: its head already asks whether
-      // anything rendered (sections, or the Earlier section via `empty`), so
-      // the branches ask only whose fault the emptiness is — follow list
-      // first, filters second.
+      // The ternary's head already asks whether anything rendered, so the
+      // branches ask only whose fault the emptiness is — follow list first,
+      // filters second.
       const follow = feed.indexOf('needsFollows ? (')
       const filtered = feed.indexOf(': filtered ? (')
       expect(follow).toBeGreaterThan(-1)
@@ -304,23 +279,20 @@ describe('the landing page', () => {
     })
 
     it('leaves the nudge in place for viewers the gate lets through', () => {
-      // Since VEN-1087 the signed-out viewers the gate lets through are one group:
-      // part-way through setup, with picks written by /welcome but the flag never
-      // set. The nudge is their only way back in, so a gate that bounced every
-      // signed-out visitor would make onboarding unreachable for the people it is
-      // for.
+      // The signed-out viewers the gate lets through are one group: part-way
+      // through setup, with picks written by /welcome but the flag never set. A
+      // gate that bounced every signed-out visitor would make onboarding
+      // unreachable.
       expect(read('components', 'onboarding.tsx')).toContain('isOnboarded()')
       expect(signedOutHero()).toContain('<WelcomeNudge />')
     })
   })
 
-  // VEN-978: the signed-out document must not be behind the For You payload.
-  // Before this, `/`'s loader awaited the heaviest read in the app and the markup
-  // rendered none of it — the hero needs no payload, and the activity column
-  // beside it is `hidden lg:block` *and* gated on a preference read after mount.
-  //
-  // Source-reading because the fix is structural: what has to hold is that no
-  // suspending read sits between an anonymous request and the hero.
+  // The signed-out document must not be behind the For You payload: the hero
+  // needs none, and the activity column beside it is `hidden lg:block` and
+  // gated on a preference read after mount. Source-reading because the fix is
+  // structural: no suspending read may sit between an anonymous request and the
+  // hero.
   describe('for a signed-out visitor', () => {
     it('skips the payload in the loader when there is no viewer', () => {
       const source = read('routes', 'index.tsx')
@@ -328,17 +300,16 @@ describe('the landing page', () => {
         source.indexOf('loader: ('),
         source.indexOf('component: ForYou'),
       )
-      // Still primed for a signed-in viewer, through the cache the hover filled —
-      // the skip is the null-viewer case only. prefetch rather than fetch since
-      // VEN-996, which route-streaming.test.ts owns.
+      // Still primed for a signed-in viewer, through the cache the hover filled
+      // — the skip is the null-viewer case only.
       expect(loader).toContain('context.queryClient.prefetchQuery(forYouQuery(')
       expect(loader).toMatch(/if \(viewerDid === null\) return\b/)
     })
 
     it('renders the hero from a component that never suspends', () => {
       // The reason a loader-only skip was not enough: ForYou() used to call
-      // useSuspenseQuery unconditionally, so dropping the await would have moved
-      // the suspend into render and left the read on the SSR path.
+      // useSuspenseQuery unconditionally, so dropping the await would have
+      // moved the suspend into render and left the read on the SSR path.
       const source = read('routes', 'index.tsx')
       const dispatch = component(source, 'ForYou')
       expect(dispatch).toContain('<SignedOutLanding />')
@@ -348,9 +319,7 @@ describe('the landing page', () => {
       for (const name of ['SignedOutLanding', 'SignedOutHero']) {
         expect(component(source, name)).not.toContain('useSuspenseQuery')
       }
-      // Exactly one suspending read left in the file, and it is on the signed-in
-      // half: SignedInForYou is the boundary and SignedInColumns is what suspends
-      // inside it (VEN-996).
+      // Exactly one suspending read left in the file, and it is on the signed-in half.
       expect(component(source, 'SignedInForYou')).not.toContain(
         'useSuspenseQuery',
       )
@@ -361,9 +330,9 @@ describe('the landing page', () => {
     })
 
     it('puts the signed-in read behind a boundary, not in front of the page', () => {
-      // The other half of the VEN-978 bargain since VEN-996. If the suspending
-      // read ever climbs back out of its boundary, the signed-in landing page is a
-      // blank document again for the length of the heaviest read in the app.
+      // If the suspending read ever climbs back out of its boundary, the
+      // signed-in landing page is a blank document for the length of the
+      // heaviest read.
       const source = read('routes', 'index.tsx')
       const boundary = component(source, 'SignedInForYou')
       expect(boundary).toMatch(/<Suspense fallback={<ForYouSkeleton[^>]*\/>}>/)
@@ -371,39 +340,37 @@ describe('the landing page', () => {
     })
 
     it('paints a hero that asks for no payload at all', () => {
-      // If the hero ever reads the feed, the signed-out document needs the round
-      // trip back and every check above is decoration.
+      // If the hero ever reads the feed, every check above is decoration.
       const hero = signedOutHero()
       expect(hero).not.toContain('Query(')
       expect(hero).not.toContain('payload')
     })
 
     it('leaves the activity column beside it to fetch itself', () => {
-      // The column is the only thing on the signed-out page that wants a payload,
-      // and an ActivityPayload is all of it. Through activityQuery rather than
-      // forYouQuery because signed out the two reads answer the same thing.
+      // Through activityQuery rather than forYouQuery, because signed out the
+      // two reads answer the same thing.
       const column = component(
         read('routes', 'index.tsx'),
         'PublicActivityColumn',
       )
       expect(column).toContain('activityQuery(null)')
-      // The gates moved into the shared hook with the event page's account column
-      // (VEN-1037); asserted there, so both consumers keep them.
+      // The gates moved into the shared hook with the event page's account
+      // column; asserted there, so both consumers keep them.
       expect(column).toContain('useActivityColumn(')
       const hook = exported(
         read('lib', 'activity', 'use-activity-column.ts'),
         'useActivityColumn',
       )
-      // Gated, not merely deferred: an ungated client fetch would re-pay the SSR
-      // waste on a phone, where CSS never paints the column.
+      // Gated, not merely deferred: an ungated client fetch would re-pay the
+      // SSR waste on a phone, where CSS never paints the column.
       expect(hook).toContain('shouldFetchActivityColumn(')
       expect(hook).toContain('enabled: wanted')
-      // Where the breakpoint can't be observed, assume it matches, or a column CSS
-      // is painting would sit empty for the whole visit.
+      // Where the breakpoint can't be observed, assume it matches, or a column
+      // CSS is painting would sit empty for the whole visit.
       expect(hook).toContain('useMediaQuery(ACTIVITY_COLUMN_MEDIA, true)')
-      // Latched, so the gate arms at most once on the viewport: `enabled` going
-      // false→true refetches a stale entry, and dragging a window across the
-      // breakpoint would re-pay the heaviest read in the app, uncapped.
+      // Latched, so the gate arms at most once: `enabled` going false→true
+      // refetches, and dragging a window across the breakpoint would re-pay the
+      // heaviest read.
       expect(hook).toContain('useOnceOnScreen(onScreen)')
       const latch = exported(
         read('lib', 'use-once-on-screen.ts'),
@@ -415,9 +382,7 @@ describe('the landing page', () => {
     })
 
     it('announces the wait from a region that outlives the text', () => {
-      // A live region inserted together with its own content announces nothing,
-      // and everything inside the aside is mounted or unmounted by the states it
-      // would be reporting on.
+      // A live region inserted together with its own content announces nothing.
       const aside = exported(
         read('components', 'activity-column.tsx'),
         'ActivityAside',
@@ -426,17 +391,17 @@ describe('the landing page', () => {
       expect(region).toContain('aria-live="polite"')
       expect(region).toContain('className="sr-only"')
       // And it reports outcomes, not just the wait: clearing a polite region
-      // announces nothing. activityColumnStatus owns the wording.
+      // announces nothing.
       expect(region).toContain('{status}')
-      // Supplied by the self-fetching columns only. The signed-in one arrives with
-      // its payload already awaited, so there is no wait to report.
+      // Supplied by the self-fetching columns only: the signed-in one arrives
+      // with its payload already awaited.
       expect(
         component(read('routes', 'index.tsx'), 'ActivityColumn'),
       ).not.toContain('status=')
-      // Off the resolved payload, not the raw `data`: the degrade the hook builds
-      // for a failed round trip is the only place failure *is* a payload, so
-      // announcing from `data` would go "Loading activity…" → '' while the visible
-      // panel swapped silently.
+      // Off the resolved payload, not the raw `data`: the degrade the hook
+      // builds is the only place failure *is* a payload, so announcing from
+      // `data` would go "Loading activity…" → '' while the visible panel
+      // swapped silently.
       const hook = exported(
         read('lib', 'activity', 'use-activity-column.ts'),
         'useActivityColumn',
@@ -444,10 +409,8 @@ describe('the landing page', () => {
       expect(hook).toContain(
         "const status = waited ? activityColumnStatus(t, reading, payload) : ''",
       )
-      // And only after a wait, so a return visit inside the staleTime paints from
-      // cache without narrating a count nobody waited for. Off the read rather
-      // than what the column draws (VEN-1076): the viewport is unknown on every
-      // first render.
+      // And only after a wait, so a return visit inside the staleTime paints
+      // from cache without narrating a count nobody waited for.
       expect(hook).toContain('const waited = useEverTrue(reading)')
       // Above the swapping content, not inside it.
       expect(aside.indexOf('role="status"')).toBeLessThan(
@@ -463,19 +426,18 @@ describe('the landing page', () => {
         'useActivityColumn',
       )
       expect(hook).toContain('degradedActivity(')
-      // Only with nothing to show: query-core keeps the last data through an error
-      // and still reports status 'error', so on isError alone a failed *background*
-      // re-read would replace a column the viewer is reading.
+      // Only with nothing to show: query-core keeps the last data through an
+      // error and still reports status 'error', so on isError alone a failed
+      // background re-read would replace a column the viewer is reading.
       expect(hook).toContain('settledEmpty && isError')
-      // 'idle' rather than !isFetching, which is false for a read query-core has
-      // parked at 'paused' — where something is still owed.
+      // 'idle' rather than !isFetching, which is false for a read query-core
+      // has parked at 'paused' — where something is still owed.
       expect(hook).toMatch(/const settledEmpty =[\s\S]*?fetchStatus === 'idle'/)
     })
 
     it('keeps the column answering while it waits on its own read', () => {
       // "Meant to have a payload, hasn't got one, hasn't finished trying" — not
-      // `isFetching`, which is false for a read parked at 'paused' and would fall
-      // straight through to painting nothing at all.
+      // `isFetching`, which would fall through to painting nothing at all.
       expect(
         exported(
           read('lib', 'activity', 'use-activity-column.ts'),
@@ -484,8 +446,8 @@ describe('the landing page', () => {
       ).toContain(
         'const reading = wanted && data === undefined && !settledEmpty',
       )
-      // Rendered by ActivityFeed, not re-built in the column: the header has to be
-      // the same markup in every state or the reveal reflows.
+      // Rendered by ActivityFeed, not re-built in the column: the header has to
+      // be the same markup in every state or the reveal reflows.
       const aside = exported(
         read('components', 'activity-column.tsx'),
         'ActivityAside',
@@ -498,10 +460,10 @@ describe('the landing page', () => {
     })
 
     it('draws the stand-in before the viewport is known, like the rail does', () => {
-      // matchMedia is read in an effect, so the gate is null for the SSR pass and
-      // the render the page hydrates through — and ForYouSkeleton reserves this
-      // track, so a column that drew nothing there would blank for a painted
-      // frame. Drawing starts no read, which is all the gate is for.
+      // matchMedia is read in an effect, so the gate is null for the SSR pass
+      // and the render the page hydrates through — and ForYouSkeleton reserves
+      // this track, so a column that drew nothing there would blank for a
+      // painted frame.
       expect(
         exported(
           read('lib', 'activity', 'use-activity-column.ts'),
@@ -511,19 +473,16 @@ describe('the landing page', () => {
     })
 
     it('draws the shape of the activity cards it is waiting for', () => {
-      // VEN-1076: the wait was the words "Loading activity…" where every other
-      // waiting surface in the app draws the silhouette of what is coming. The bars
-      // live in skeletons.tsx, so the column and the standalone /activity tab
-      // cannot disagree about what a waiting activity feed looks like.
+      // The bars live in skeletons.tsx, so the column and the standalone
+      // /activity tab cannot disagree about what a waiting activity feed looks
+      // like.
       const feed = read('components', 'activity-feed.tsx')
       expect(feed).toContain('ActivityItemsSkeleton')
       expect(feed).not.toContain('Loading activity…')
     })
   })
 
-  // The third track (VEN-1032), which waits on two reads of its own behind
-  // DISCOVERY_RAIL_MEDIA. Until VEN-1076 that wait was an empty column and the
-  // panels appeared from nowhere.
+  // The third track waits on two reads of its own behind DISCOVERY_RAIL_MEDIA.
   describe('the discovery rail', () => {
     const rail = () => read('components', 'discovery-rail.tsx')
 
@@ -533,9 +492,9 @@ describe('the landing page', () => {
     })
 
     it('waits per panel, so one read landing does not hold the other back', () => {
-      // Two queries, and the chip cloud is answered by the feed payload outright
-      // for a signed-in viewer — so a single "either is missing" gate would hold a
-      // panel that has nothing left to wait for.
+      // Two queries, and the chip cloud is answered by the feed payload
+      // outright for a signed-in viewer — so a single "either is missing" gate
+      // would hold a panel that has nothing left to wait for.
       const source = rail()
       expect(source).toMatch(
         /const suggestionsPending =\s*\n\s*candidates === undefined/,
@@ -544,12 +503,10 @@ describe('the landing page', () => {
     })
 
     it('stands in only for an entry with nothing in it', () => {
-      // Not for an unfinished read, and not for an empty *panel*. refetchOnReconnect
-      // is on, so a re-read runs with the entry in hand: gated on the fetch it would
-      // take a panel the viewer is reading away, and gated on the panel it would put
-      // a placeholder into a rail that had correctly resolved to no rail at all. The
-      // entry is keyed by viewer, so a sign-out that re-runs the loaders without
-      // unmounting is stood in for rather than blanking the column.
+      // Not for an unfinished read, and not for an empty *panel*: gated on the
+      // fetch it would take a panel the viewer is reading away, and gated on
+      // the panel it would put a placeholder into a rail that correctly
+      // resolved to no rail at all.
       const source = rail()
       for (const [flag, empty] of [
         ['suggestionsPending', 'candidates === undefined'],
@@ -561,31 +518,32 @@ describe('the landing page', () => {
           assigned.indexOf('Fetch !== '),
         )
       }
-      // And nothing latched across the mount: a latch outlives the query key it was
-      // about, so a viewer change under a live component would leave the rail blank.
+      // And nothing latched across the mount: a latch outlives the query key it
+      // was about, so a viewer change under a live component would leave the
+      // rail blank.
       expect(source).not.toContain('useEverTrue')
     })
 
     it('reads fetchStatus, so a failed read falls through to no rail at all', () => {
-      // The rail reports no failure by design: a rail that cannot be loaded renders
-      // as no rail. Which makes `data === undefined` on its own a placeholder that
-      // never resolves, since a read that failed outright parks at 'idle' with
-      // nothing in the entry. 'paused' still counts as waiting.
+      // The rail reports no failure by design, which makes `data === undefined`
+      // on its own a placeholder that never resolves — a read that failed
+      // outright parks at 'idle' with nothing in the entry. 'paused' still
+      // counts as waiting.
       const source = rail()
       expect(source).toMatch(/suggestionsFetch !== 'idle'/)
       expect(source).toMatch(/topicsFetch !== 'idle'/)
     })
 
     it('counts an unknown viewport as waiting, where the fetch gate does not', () => {
-      // matchMedia is read in an effect, so the gate is null for the SSR pass and
-      // the render the page hydrates through. A stand-in that waited for it would
-      // blank for a painted frame, and painting it early starts no fetch.
+      // matchMedia is read in an effect, so the gate is null for the SSR pass
+      // and the render the page hydrates through. Painting it early starts no
+      // fetch.
       const source = rail()
       expect(source).toContain('const waitingOnViewport = screened === null')
-      // Behind the payload being missing, not OR'd in front of it: an entry inside
-      // the query's window is in hand on the first render whether or not the
-      // observer is enabled, so leading with the wait would hide a panel that is
-      // ready.
+      // Behind the payload being missing, not OR'd in front of it: an entry
+      // inside the query's window is in hand on the first render whether or not
+      // the observer is enabled, so leading with the wait would hide a panel
+      // that is ready.
       for (const [flag, empty] of [
         ['suggestionsPending', 'candidates === undefined'],
         ['topicsPending', 'data === undefined'],
@@ -598,9 +556,9 @@ describe('the landing page', () => {
     })
 
     it('still paints nothing when there is nothing to wait for', () => {
-      // Below xl, and for a viewer the reads have answered with no rows and no
-      // tags: the aside is `hidden xl:flex`, and markup for an empty payload would
-      // be a heading over nothing.
+      // Below xl, and for a viewer the reads answered with no rows and no tags:
+      // the aside is `hidden xl:flex`, and markup for an empty payload would be
+      // a heading over nothing.
       expect(rail()).toContain(
         'if (suggestionsPanel === null && topicCloud === null) return null',
       )
@@ -608,12 +566,11 @@ describe('the landing page', () => {
   })
 
   it('leaves All Events a route of its own, so it survives a refresh', () => {
-    // The whole reason it is not a redirect target off `/`: a bookmark, a reload
-    // or a shared URL has to land back on the filtered feed.
+    // The whole reason it is not a redirect target off `/`: a bookmark, a
+    // reload or a shared URL has to land back on the filtered feed.
     const source = read('routes', 'events.index.tsx')
     expect(source).toContain("createFileRoute('/events/')")
-    // On toUrlFilters since VEN-1085: a URL may carry what the viewer searched
-    // for, never where they were.
+    // A URL may carry what the viewer searched for, never where they were.
     expect(source).toContain('validateSearch: toUrlFilters')
     expect(source).toContain('eventsInfiniteQuery(')
   })
@@ -625,9 +582,9 @@ describe('the landing page', () => {
 })
 
 describe('the header nav', () => {
-  // Order and membership moved into the model both rows read (VEN-990), and
-  // nav/items.test.ts owns those claims. What source-reading is still good for is
-  // that each row actually renders *from* the model.
+  // Order and membership live in the model both rows read, and
+  // nav/items.test.ts owns those claims. What source-reading is still good for
+  // is that each row actually renders *from* the model.
   it('is rendered from the shared nav model', () => {
     expect(read('components', 'site-header.tsx')).toContain('HEADER_NAV.map(')
     expect(read('components', 'mobile-nav.tsx')).toContain('BOTTOM_NAV.map(')
@@ -636,7 +593,7 @@ describe('the header nav', () => {
   it('hands both model flags to every row it renders', () => {
     // A derived `carriesSearch` only buys anything if the row passes it on: a
     // dropped prop resets the filters on every All Events↔Map switch and breaks
-    // nothing a type or a unit test can see. Same for the derived activeOptions.
+    // nothing a type or a unit test can see.
     for (const file of ['site-header.tsx', 'mobile-nav.tsx']) {
       const source = read('components', file)
       expect(source).toContain('search={tabSearch(item)')
@@ -645,21 +602,18 @@ describe('the header nav', () => {
   })
 
   it('has no placeholder tabs left in it', () => {
-    // Saved was a muted `<span title="Coming soon">` rendered from a list beside
-    // the model — unreachable, and invisible to every assertion in
-    // nav/items.test.ts. VEN-1000 gave it a route, so the escape hatch for "a tab
-    // that isn't a link yet" goes with it.
+    // Saved was a muted `<span title="Coming soon">` rendered from a list
+    // beside the model — unreachable, and invisible to every assertion in
+    // nav/items.test.ts.
     const source = read('components', 'site-header.tsx')
     expect(source).not.toContain('UPCOMING_TABS')
     expect(source).not.toContain('Coming soon')
   })
 
   it('still sends the bottom nav and the search alias to the filtered feed', () => {
-    // Two paths that used to point at `/` for the All Events feed; pointing them
-    // at For You would strand the filters each one carries. The bottom nav's
-    // Events tab became Search when For You took the first slot (VEN-990) but is
-    // still the phone's way to the listing, and /search stays an alias for the
-    // geo/search links already out there.
+    // Two paths that used to point at `/` for the All Events feed; pointing
+    // them at For You would strand the filters each one carries. /search stays
+    // an alias for the geo/search links already out there.
     expect(BOTTOM_NAV.map((item) => item.to)).toContain('/events')
     expect(read('routes', 'search.tsx')).toMatch(
       /redirect\(\{\s*to: '\/events'/,

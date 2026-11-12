@@ -1,18 +1,13 @@
-// The English catalog, and the source of truth for the i18n layer:
-// `MessageKey` is `keyof typeof en`, and every other catalog is typed as
-// "exactly these keys, with a plural object wherever this one has one".
-//
-// Flat dotted keys rather than nested objects, so the placeholder types can
-// read the message literal out of `(typeof en)[K]` and a key greps as one
-// token alongside its call site.
-//
-// `as const` preserves the string literals the placeholder types derive from;
-// `satisfies` alone would widen every value to `string` and turn `translate`'s
-// params into `Record<never, …>`.
+// The English catalog, and the source of truth for the i18n layer: `MessageKey`
+// is `keyof typeof en`, and every other catalog is typed as "exactly these
+// keys, with a plural object wherever this one has one". Flat dotted keys
+// rather than nested objects, so the placeholder types can read the message
+// literal out of `(typeof en)[K]` and a key greps as one token. `as const`
+// preserves the string literals the placeholder types derive from; `satisfies`
+// alone would widen every value to `string`.
 export const en = {
-  // ---------------------------------------------------------------- common
-  // Copy that appears on more than one surface. A string used once lives with
-  // its surface instead, so reusing an entry stays a real decision.
+  // common Copy that appears on more than one surface. A string used once lives
+  // with its surface instead, so reusing an entry stays a real decision.
   'common.tryAgain': 'Try again',
   'common.retry': 'Retry',
   'common.refreshToTryAgain': 'Refresh to try again.',
@@ -27,15 +22,14 @@ export const en = {
   'common.getStarted': 'Get started',
   'common.clearLocation': 'Clear location',
 
-  // ----------------------------------------------------------- root shell
+  // root shell
   'error.title': 'Something went wrong',
   'error.body': 'This page could not be loaded. Please try again.',
   'footer.tagline':
     '{brand} pulls together culture events via the decentralized AT Protocol.',
   'footer.builtBy': 'Built, maintained, and supported by Venue',
 
-  // ------------------------------------------------------------------- nav
-  // The tab labels, shared by the header row and the bottom bar — which is the
+  // nav The tab labels, shared by the header row and the bottom bar — the
   // invariant nav/items.ts exists to hold, so both read the same key.
   'nav.forYou': 'For You',
   'nav.saved': 'Saved',
@@ -45,21 +39,21 @@ export const en = {
   'nav.primary': 'Primary',
   'header.accountMenu': '{label}, account menu',
 
-  // ------------------------------------------------------------ language
+  // language
   'language.label': 'Language',
 
-  // --------------------------------------------------------------- theme
+  // theme
   'theme.label': 'Theme',
   'theme.darkMode': 'Dark mode',
   'theme.foreground': 'Foreground',
   'theme.reset': 'Reset',
   'theme.lowContrast': 'Text is hard to read in this colour.',
 
-  // --------------------------------------------------------------- smash
+  // smash
   'smash.mode': 'Smash mode',
   'smash.stop': 'Stop smashing',
 
-  // --------------------------------------------------- home (For You feed)
+  // home (For You feed)
   'home.feedError': 'Your feed couldn’t be loaded right now.',
   'home.seeAllEvents': 'See all events',
   'home.noFilterMatches': 'No events in your feed match these filters.',
@@ -78,10 +72,10 @@ export const en = {
     other: '{count} events in your feed match these filters.',
   },
 
-  // ------------------------------------------------------- events listing
+  // events listing
   'events.feedError': 'The feed couldn’t be loaded right now.',
 
-  // ---------------------------------------------------------- event page
+  // event page
   'event.breadcrumb': 'Events',
   'event.lineup': 'Lineup',
   'event.moreFromAccount': 'No other upcoming events from this account.',
@@ -89,7 +83,7 @@ export const en = {
   'event.thisAccount': 'this account',
   'event.loadMoreError': 'Couldn’t load more events.',
 
-  // --------------------------------------------------------------- saved
+  // saved
   'saved.title': 'Saved',
   'saved.loadError': 'Your saved events couldn’t be loaded right now.',
   'saved.signInPrompt': 'Sign in to see the events you’ve saved.',
@@ -103,14 +97,14 @@ export const en = {
     other: '{count} saved events aren’t in the {brand} index.',
   },
 
-  // ------------------------------------------------------------ activity
+  // activity
   'activity.title': 'Activity',
   'activity.loadError': 'Activity couldn’t be loaded right now.',
   'activity.empty': 'No activity yet.',
   'activity.feedLabel': 'Activity feed',
   'activity.columnTitle': 'Activity Feed',
 
-  // ----------------------------------------------------------------- map
+  // map
   'map.title': 'Map',
   'map.loadError': 'The map couldn’t be loaded right now.',
   'map.shareLocation': 'Share your location to see events nearby',
@@ -122,7 +116,7 @@ export const en = {
     other: '{count} events',
   },
 
-  // --------------------------------------------------------------- login
+  // login
   'login.title': 'Sign in',
   'login.body':
     'Use your Bluesky or AT Protocol handle. You’ll be sent to your account host to approve the sign-in.',
@@ -143,7 +137,7 @@ export const en = {
     'Could not start sign-in with your account host. If what you entered is correct, the problem is on your host’s side and may be temporary.',
   'login.error.cancelled': 'Sign-in was cancelled or failed. Please try again.',
 
-  // ------------------------------------------------------------- welcome
+  // welcome
   'welcome.title': 'Welcome to {brand}',
   'welcome.subtitle':
     'Events across the open social web. A couple of picks here and the feed starts where you are.',
@@ -178,7 +172,7 @@ export const en = {
     other: '{count} events',
   },
 
-  // --------------------------------------------------------- venue page
+  // venue page
   'venue.allEvents': 'All events',
   'venue.noEvents': 'No events from this venue right now.',
   'venue.page': 'Venue page',
@@ -194,14 +188,14 @@ export const en = {
   'venue.linkPlaceholder': 'https://…',
   'venue.claimEmpty': 'Add a name, about, or link.',
 
-  // ---------------------------------------------------------------- news
+  // news
   'news.title': 'News',
   'news.loadError': 'News couldn’t be loaded right now.',
   'news.loading': 'Loading news…',
   'news.empty': 'No posts yet.',
   'news.viewOnBluesky': '— view post on Bluesky',
 
-  // ------------------------------------------------------------- filters
+  // filters
   'filters.searchPlaceholder': 'Search events, artists, places…',
   'filters.clearSearch': 'Clear search',
   'filters.removeFilter': 'Remove {kind} filter {value}',
@@ -211,14 +205,14 @@ export const en = {
   'filters.locationLabel': 'Location: {label}',
   'filters.citiesPlaceholder': 'Search cities…',
   'filters.citiesError': 'Couldn’t search cities — try again.',
-  // The filter kinds named by filters.removeFilter, so the accessible name of
-  // a chip is translated rather than carrying the raw param name.
+  // The filter kinds named by filters.removeFilter, so the accessible name of a
+  // chip is translated rather than carrying the raw param name.
   'filters.kind.tag': 'tag',
   'filters.kind.artist': 'artist',
   'filters.kind.location': 'location',
   'filters.kind.mode': 'mode',
 
-  // ---------------------------------------------------------- discovery
+  // discovery
   'discovery.followSuggestions': 'Follow Suggestions',
   'discovery.followSuggestionsLabel': 'Follow suggestions',
   'discovery.seeAllSuggestions': 'see all suggestions',
@@ -227,15 +221,15 @@ export const en = {
   'discovery.signInToCurate': 'Sign in to curate your feed',
   'discovery.savedLoadError': 'Could not load your saved events.',
 
-  // --------------------------------------------------------- onboarding
+  // onboarding
   'onboarding.newHere': 'New here?',
   'onboarding.nudge':
     'Pick your city and a starter pack of organizers to follow.',
   'onboarding.dismiss': 'Dismiss welcome',
   'onboarding.yourInterests': 'Your interests:',
-  // FollowNothingNote, split at the <Link> in the sentence's middle the same way
-  // the feed's other linked sentences are. The sentence-final period stays in the
-  // JSX — the same mark in all five languages.
+  // FollowNothingNote, split at the <Link> in the sentence's middle. The
+  // sentence-final period stays in the JSX — the same mark in all five
+  // languages.
   'onboarding.followNothingBefore':
     'You’re not following any organizations yet — find some on the',
   'onboarding.followNothingLink': 'search page',
@@ -259,12 +253,12 @@ export const en = {
   'pack.community.description':
     'Meetups, movement, and gatherings that keep a scene alive.',
 
-  // ---------------------------------------------------------------- rsvp
+  // rsvp
   'rsvp.label': 'RSVP: {status}',
   'rsvp.clear': 'Clear RSVP',
   'rsvp.signIn': 'Sign in to RSVP',
 
-  // ------------------------------------------------------------ calendar
+  // calendar
   'calendar.addToYour': 'Add to your ',
   'calendar.addTheseToYour': 'Add these events to your ',
   'calendar.ical': 'iCal',
@@ -272,7 +266,7 @@ export const en = {
   'calendar.rss': 'RSS',
   'calendar.rssReader': 'RSS reader',
 
-  // ------------------------------------------------- location explainer
+  // location explainer
   'location.title': 'Find events near you',
   'location.body':
     'This works best if you share your location. Location data is not shared outside of your browser and is only used to search for events nearby. We don’t keep it on our servers, and only your browser has permission to access it.',
@@ -282,16 +276,16 @@ export const en = {
   'publisher.listedBy': 'Event listed by',
   'publisher.via': 'via',
 
-  // -------------------------------------------------------- when groups
-  // The feed's section headings and the agenda's undated bucket (lib/display).
+  // when groups The feed's section headings and the agenda's undated bucket
+  // (lib/display).
   'when.today': 'Today',
   'when.thisWeek': 'This week',
   'when.upcoming': 'Upcoming',
   'when.earlier': 'Earlier',
   'when.dateTbc': 'Date TBC',
 
-  // ----------------------------------------------------------- time ago
-  // The News rail's recency line, one entry per unit — see lib/display.ts.
+  // time ago The News rail's recency line, one entry per unit — see
+  // lib/display.ts.
   'timeAgo.justNow': 'just now',
   'timeAgo.min': { one: '{count} min ago', other: '{count} mins ago' },
   'timeAgo.hour': { one: '{count} hour ago', other: '{count} hours ago' },
@@ -300,9 +294,8 @@ export const en = {
   'timeAgo.month': { one: '{count} month ago', other: '{count} months ago' },
   'timeAgo.year': { one: '{count} year ago', other: '{count} years ago' },
 
-  // ------------------------------------------------------ activity lines
-  // The card phrase of lib/activity/display.ts. The solo forms take a name,
-  // the counted forms a number.
+  // activity lines The card phrase of lib/activity/display.ts. The solo forms
+  // take a name, the counted forms a number.
   'activityLine.someone': 'Someone',
   'activityLine.solo.going': '{who} is going…',
   'activityLine.solo.interested': '{who} is interested…',
@@ -317,8 +310,7 @@ export const en = {
     other: '{count} posted',
   },
 
-  // ----------------------------------------------------- loading labels
-  // The skeletons' accessible names, which say what is loading.
+  // loading labels The skeletons' accessible names, which say what is loading.
   'skeleton.signIn': 'sign in',
   'skeleton.loading': 'Loading {what}',
   'skeleton.events': 'events',
@@ -333,16 +325,17 @@ export const en = {
   'skeleton.page': 'page',
   'skeleton.onboarding': 'onboarding',
 
-  // ------------------------------------------------------------ curation
+  // curation
   'curation.save': 'Save',
   'curation.saved': 'Saved',
 
-  // ------------------------------------------------- map (pin and scope)
+  // map (pin and scope)
   'map.eventsAtLocation': 'Events at this location',
   'map.thisLocationTitle': 'This location',
   // Lowercase: interpolated mid-sentence into map.pinAtLocation, where the
   // other is a heading. Several languages also need a different case form
-  // there, which is the other reason these are two keys.
+  // there, which is the other reason these are two keys. is a heading. Several
+  // languages also need a different case form there.
   'map.thisLocation': 'this location',
   'map.pinAtLocation': {
     one: '{count} event at {where}',
@@ -357,8 +350,8 @@ export const en = {
     one: '{label} matches these filters.',
     other: '{label} match these filters.',
   },
-  // The eight coverage sentences, one key per case rather than assembled from
-  // a noun and a count — see lib/map/coverage.ts.
+  // The eight coverage sentences, one key per case rather than assembled from a
+  // noun and a count — see lib/map/coverage.ts.
   'map.coverage.noneMatch': 'No events match these filters.',
   'common.indexEmpty': 'No events in the index yet — check back soon.',
   'map.coverage.noCoordsFiltered': {
@@ -378,7 +371,8 @@ export const en = {
     other: 'All {count} events are on the map.',
   },
   // `count` is the *plotted* number, not the matched total, because the verb
-  // agrees with it: "1 of 5 matching events has", "9 of 40 … have".
+  // agrees with it: "1 of 5 matching events has", "9 of 40 … have". agrees with
+  // it: "1 of 5 matching events has", "9 of 40 … have".
   'map.coverage.someFiltered': {
     one: '{count} of {total} matching events has map coordinates.',
     other: '{count} of {total} matching events have map coordinates.',
@@ -388,7 +382,7 @@ export const en = {
     other: '{count} of {total} events have map coordinates.',
   },
 
-  // ------------------------------------------------- activity (counts)
+  // activity (counts)
   'activity.emptySignedIn':
     'When people you follow — or anyone at your followed venues’ events — are going or interested, it shows up here.',
   'activity.emptySignedOut':
@@ -400,12 +394,12 @@ export const en = {
     other: 'Activity loaded, {count} items.',
   },
 
-  // ------------------------------------------- filters (radius, cities)
+  // filters (radius, cities)
   'filters.radiusOption': 'Within {radius} km',
   'filters.citiesSearching': 'Searching…',
   'filters.citiesNoMatches': 'No matches.',
 
-  // ------------------------------------------------------- page bodies
+  // page bodies
   'calendar.or': 'or',
   'login.continue': 'Continue',
 
@@ -446,7 +440,7 @@ export const en = {
   'saved.emptyHowLink': 'event',
   'saved.emptyHowAfter': 'and tap Save to keep it here.',
 
-  // The sign-up hosts' one-line descriptions, keyed off the provider's slug —
+  // The sign-up hosts' one-line descriptions, keyed off the provider's slug.
   // see SignupProvider.blurbKey.
   'signup.blacksky': 'Community-run hosting by the Blacksky collective.',
   'signup.eurosky': 'Accounts hosted in Europe by Eurosky.',
@@ -472,7 +466,7 @@ export const en = {
   'event.endTime': 'end time:',
   'rsvp.saveError': 'Could not save your RSVP. Try again.',
   'rsvp.loadError': 'Could not load your RSVP.',
-  // ------------------------------- controls, failures and document head
+  // controls, failures and document head
   'filters.nearMe': 'Near Me',
   'filters.anywhere': 'Anywhere',
   'rsvp.rsvp': 'RSVP',

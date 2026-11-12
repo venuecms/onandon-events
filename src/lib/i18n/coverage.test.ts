@@ -1,12 +1,9 @@
-// Catalog parity (messages/parity.test.ts) only checks the five catalogs
-// against each other. These are the other half of the contract: that the app
-// asks for the copy it translated, and that no surface answers in a language
-// the viewer didn't choose. Deliberately a pair — either alone is satisfiable
-// by doing nothing (delete the key, or never add it).
-//
-// Both read the source through the TypeScript parser (#/test/source-scan), not
-// as text. An earlier text-scanning revision reported 272 candidates, half of
-// them SQL fragments and analytics event names.
+// Catalog parity only checks the five catalogs against each other. These are
+// the other half: that the app asks for the copy it translated, and that no
+// surface answers in a language the viewer didn't choose. A pair on purpose —
+// either alone is satisfiable by doing nothing. Both read the source through
+// the TypeScript parser, not as text: an earlier text-scanning revision
+// reported 272 candidates, half SQL and event names.
 
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
@@ -41,11 +38,8 @@ function literalsOutsideCatalogs(): Set<string> {
   return out
 }
 
-// ---------------------------------------------------------------------------
-// What counts as copy
-
-// Three or more letters in a row: separators (`·`, `—`, `/`, an ellipsis)
-// never reach three, the shortest real label ("Map", "RSS") does.
+// Three or more letters in a row: separators never reach three, and the
+// shortest real label ("Map", "RSS") does.
 const HAS_WORD = /[A-Za-z]{3}/
 
 // The attributes a viewer is read, as opposed to the ones a browser or a test
@@ -86,10 +80,9 @@ const NOT_COPY = new Set([
 ])
 
 /**
- * Whether a string reads as CSS class text rather than prose.
- *
- * Every token lowercase-and-punctuation with no sentence punctuation. Not a
- * list of Tailwind prefixes, which would need updating per utility.
+ * Whether a string reads as CSS class text rather than prose: every token
+ * lowercase-and-punctuation with no sentence punctuation. Not a list of Tailwind
+ * prefixes, which would need updating per utility.
  */
 function isClassLike(text: string): boolean {
   const trimmed = text.trim()
@@ -101,8 +94,8 @@ function isClassLike(text: string): boolean {
 }
 
 // Lowercase, digits, and the punctuation Tailwind's arbitrary-value and variant
-// syntax uses. `=` is for `data-[status=active]:…`. No uppercase, which is most
-// of what separates a class list from a sentence.
+// syntax uses. No uppercase, which is most of what separates a class list from
+// a sentence.
 const CLASS_TOKEN = /^[a-z0-9:_\-/[\]().%#*&>!'"=+~,$]+$/
 
 /** The JSX attribute a node sits inside, if any. */
@@ -111,8 +104,8 @@ function enclosingAttribute(node: ts.Node): ts.JsxAttribute | undefined {
   let current = parentOf(node)
   while (current) {
     if (ts.isJsxAttribute(current)) return current
-    // Stop at the element: past it we are in the surrounding component, and a
-    // literal there is not in an attribute at all.
+    // Stop at the element: past it we are in the surrounding component, where a
+    // literal is not in an attribute at all.
     if (
       ts.isJsxOpeningElement(current) ||
       ts.isJsxSelfClosingElement(current)
@@ -129,20 +122,16 @@ function isCopy(text: string): boolean {
   const trimmed = text.trim()
   if (trimmed === '') return false
   if (NOT_COPY.has(trimmed)) return false
-  // `label="skeleton.events"` is a component storing what to translate rather
-  // than the words. Keys are dotted identifiers, so this cannot excuse a
-  // sentence.
+  // `label="skeleton.events"` stores what to translate rather than the words.
+  // Keys are dotted identifiers, so this cannot excuse a sentence.
   if ((KEYS as string[]).includes(trimmed)) return false
   return HAS_WORD.test(trimmed)
 }
 
 /**
- * Whether a string literal *outside* JSX is copy. Stricter than `isCopy`: it
- * wants two words, because a lone literal in a module is more often an
- * identifier that happens to be a word (`'Escape'`, `'nearMe'`, a route path).
- *
- * The cost is that a one-word label in a variable — `{ label: 'Going' }` — is
- * missed; the usage guard is the backstop.
+ * Stricter than `isCopy`: it wants two words, because a lone literal in a module
+ * is more often an identifier that happens to be a word. The cost is that a
+ * one-word label in a variable is missed, and the usage guard is the backstop.
  */
 function isCopyPhrase(text: string): boolean {
   const trimmed = text.trim()
@@ -154,12 +143,9 @@ function isCopyPhrase(text: string): boolean {
 
 /**
  * The copy under `path`: JSX text, spoken attributes, and any other string
- * literal that reads like a sentence.
- *
- * The third case matters because copy that never had a key leaves no trace in
- * the usage guard. Four surfaces passed green without it: `cityFilterLabel`'s
- * "Near Me"/"Anywhere", RsvpMenu's status labels, and the failure messages in
- * useSaveToggle and useLocateMe.
+ * literal that reads like a sentence. The third case matters because copy that
+ * never had a key leaves no trace in the usage guard — four surfaces passed green
+ * without it.
  */
 function copyIn(path: string): Offender[] {
   const source = parse(path)
@@ -200,8 +186,8 @@ function copyIn(path: string): Offender[] {
     if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) return
     // A property *name*, which is an identifier that happens to be quoted.
     if (ts.isPropertyAssignment(parent) && parent.name === node) return
-    // A JSX attribute this file does not consider spoken — `className`,
-    // `role`, `rel`. The spoken ones were handled above.
+    // A JSX attribute this file does not consider spoken — `className`, `role`,
+    // `rel`. The spoken ones were handled above.
     if (enclosingAttribute(node) !== undefined) return
     // Class text outside an attribute: the module-level class constants this
     // codebase keeps at the top of its components.
@@ -212,9 +198,9 @@ function copyIn(path: string): Offender[] {
 }
 
 /**
- * What `<LocaleProvider>` renders inside it, as the source names it: every
- * element's tag name, plus the text of every `{…}` child so `{children}` — the
- * page itself, and the bulk of the app's copy — can be asserted too.
+ * What `<LocaleProvider>` renders inside it, as the source names it: every tag
+ * name, plus the text of every `{…}` child, so `{children}` — the page itself,
+ * and the bulk of the app's copy — can be asserted too.
  */
 function insideLocaleProvider(path: string): Set<string> {
   const out = new Set<string>()
@@ -232,13 +218,11 @@ function insideLocaleProvider(path: string): Set<string> {
   return out
 }
 
-// ---------------------------------------------------------------------------
-
 describe('i18n coverage', () => {
   // Neither guard below can see this: a component outside LocaleProvider reads
-  // the default locale and renders English silently, for itself alone.
-  // Asserted by name rather than by rendering the shell, which would want a
-  // router, a query client and a document.
+  // the default locale and renders English silently. Asserted by name rather
+  // than by rendering the shell, which would want a router, a query client and
+  // a document.
   it('renders every copy-bearing shell child inside the provider', () => {
     const inside = insideLocaleProvider(join(SRC, 'routes', '__root.tsx'))
     // `children` is the matched route. SmashMode is the overlay that was
@@ -258,21 +242,19 @@ describe('i18n coverage', () => {
   })
 
   // The converse. Scoped to components and routes: everything under lib/
-  // reaches the page through one of these, and its server-only half (SQL,
-  // Redis keys, thrown errors) is full of English that must stay English.
+  // reaches the page through one of these, and its server-only half is full of
+  // English that must stay English.
   it('has no hardcoded copy on a rendered surface', () => {
     const surfaces = sourceFiles().filter((path) => {
       const where = relative(SRC, path)
       return (
         (where.startsWith('components/') || where.startsWith('routes/')) &&
-        // The API and OAuth route handlers render no UI; they answer with a
-        // feed body or a redirect.
+        // The API and OAuth route handlers render no UI.
         !where.startsWith('routes/api/') &&
         !where.startsWith('routes/oauth.')
       )
     })
-    // Every offender at once rather than the first: this started at 155 keys'
-    // worth.
+    // Every offender at once rather than the first: this started at 155 keys' worth.
     const offenders = surfaces.flatMap(copyIn)
     expect(offenders.map((o) => `${o.where}  ${o.text}`)).toEqual([])
   })

@@ -12,25 +12,11 @@ import type { DescriptionClip } from '#/lib/display'
 import type { MdLinkFacet } from '#/lib/markdown'
 
 // The description, capped to the cover beside it, with a "Read more" on the
-// image's bottom edge.
-//
-// The cap is CSS, not a measurement: the prose is out of flow (`absolute
-// inset-0` in the stretched cell the cover sizes), so it adds no height and
-// the row stays as tall as the image. A ResizeObserver turning the image's
-// height into a line-clamp count meant the server could only guess.
-//
-// With no cover to take a height from, a fixed cap instead — an event with no
-// record image falls back to an artist photo whose dimensions are published
-// nowhere, and such a hero is measured on load and promoted then.
-//
-// Only from lg up, where the grid has two columns: in the stacked mobile flow
-// the cover is above the prose, so capping to its height would cut the text to
-// the photo's aspect ratio. Every class below is `lg:`-prefixed, so the
-// stacked flow opts out without a media query to keep in step.
-//
-// The fixed cap keeps that breakpoint even though it would work on a phone, or
-// a cover-less event would cap while a cover-bearing one beside it ran full
-// length. Capping both on a phone is tracked as VEN-1070.
+// image's bottom edge. The cap is CSS, not a measurement: under the row cap the
+// prose is out of flow in the stretched cell the cover sizes, so the row stays
+// as tall as the image, and a cover with no height to give takes a fixed cap.
+// Only from lg up — in the stacked mobile flow the cover is above the prose, so
+// every class below is `lg:`-prefixed (the phone case is VEN-1070).
 export function EventDescription({
   source,
   facets,
@@ -41,23 +27,20 @@ export function EventDescription({
   source: string
   facets?: Array<MdLinkFacet>
   // Which cap is on right now — knowable during server render, which is why it
-  // costs no client measurement at all. The route owns it rather than this
-  // component, because the rest of the body is laid out around the same answer
-  // (eventDetailCells).
+  // costs no client measurement. The route owns it, because the rest of the
+  // body is laid out around the same answer.
   clip: DescriptionClip
   onExpand: () => void
-  // What the clip turned out to be hiding, reported the moment it is known. The
-  // route needs it too: a cap that hides nothing should not be holding the body in
-  // its split shape — see `fits` there.
+  // What the clip turned out to be hiding, reported the moment it is known: a
+  // cap that hides nothing should not hold the body in its split shape.
   onMeasured: (overflowing: boolean) => void
 }) {
-  // null until something has measured: the server cannot know, and the difference
-  // between "does not overflow" and "not yet asked" is what the fade turns on.
-  //
-  // Tagged with the cap it was measured against, and reset during the render that
-  // changes caps rather than in the effect below (VEN-1065): the effect measures
-  // after the browser has painted, so a verdict carried across a cap change is a
-  // frame of the wrong answer.
+  // null until something has measured: the server cannot know, and the
+  // difference between "does not overflow" and "not yet asked" is what the fade
+  // turns on. Tagged with the cap it was measured against, and reset during the
+  // render that changes caps rather than in the effect below: the effect
+  // measures after paint, so a verdict carried across a cap change is a frame
+  // of the wrong answer.
   const [measured, setMeasured] = useState<{
     clip: DescriptionClip
     overflowing: boolean | null
@@ -69,22 +52,11 @@ export function EventDescription({
   const clipped = clip !== 'none'
 
   // Whether the clip actually hides anything, which is all that decides whether
-  // there is a "Read more" to offer. The one thing still read from the DOM, and it
-  // asks about this box rather than anything about the image.
-  //
-  // Two elements observed and a font promise awaited, because the answer moves for
-  // unrelated reasons. Under the row cap the prose is pinned by the absolute
-  // parent, so its content can change height without the box moving — which is why
-  // the child is observed and not just the box. And the webfont swapping in under
-  // `font-display: swap` reflows that content inside a box of exactly the same
-  // size, which a resize observer on either element can miss entirely, so that one
-  // is waited on by name and until it lands no measurement may switch the cap off
-  // (clipVerdictIsFinal).
-  //
-  // Keyed on `clip` and not merely on whether there is one, because the two caps
-  // are different heights: a measured cover that fails to load steps down to an
-  // artist image, which swaps the row cap for the fixed one without ever passing
-  // through "uncapped".
+  // there is a "Read more". Two elements observed and a font promise awaited,
+  // because the answer moves for unrelated reasons: under the row cap the prose
+  // is pinned by the absolute parent, and a webfont swap reflows its content
+  // inside a box of exactly the same size. Keyed on `clip`, since the two caps
+  // differ in height and a cover that fails to load swaps one for the other.
   useEffect(() => {
     const prose = proseRef.current
     if (!clipped || !prose) {
@@ -104,13 +76,11 @@ export function EventDescription({
         scrollHeight: prose.scrollHeight,
         clientHeight: prose.clientHeight,
       })
-      // Stamped with the cap it was taken against, which is this effect's own
-      // `clip`: a verdict that outlives the cap it describes is what the
-      // render-phase reset above guards against.
-      //
+      // Stamped with the cap it was taken against: a verdict that outlives the
+      // cap it describes is what the render-phase reset above guards against.
       // Same object back where the answer has not moved: React's bail-out is
-      // `Object.is`, and a fresh record of an unchanged verdict would re-render on
-      // every observer callback.
+      // `Object.is`, and a fresh record would re-render on every observer
+      // callback.
       setMeasured((m) =>
         m.clip === clip && m.overflowing === verdict
           ? m
@@ -121,15 +91,15 @@ export function EventDescription({
       }
     }
     measure()
-    // No feedback loop, though the button this toggles is a flex sibling that
-    // shrinks the box being observed: text that overflows the taller box still
-    // overflows the shorter one, so the second callback sets the same `true`.
+    // No feedback loop, though the button this toggles shrinks the box being
+    // observed: text that overflows the taller box still overflows the shorter
+    // one.
     const observer = new ResizeObserver(measure)
     observer.observe(prose)
     if (prose.firstElementChild) observer.observe(prose.firstElementChild)
-    // And once more when the real faces are in, which the observers above cannot
-    // be relied on to notice: the swap can reflow the prose inside a box held at
-    // exactly the same size, resizing neither element.
+    // And once more when the real faces are in, which the observers cannot be
+    // relied on to notice: the swap can reflow the prose inside a box held at
+    // the same size.
     let live = true
     void document.fonts.ready.then(() => {
       if (!live) return
@@ -142,12 +112,10 @@ export function EventDescription({
     }
   }, [clip, clipped, onMeasured])
 
-  // Anything that scrolls the clipped box away from its own top — tabbing to a
-  // markdown link below the cut, find-in-page landing on hidden text — is a scroll
-  // a reader cannot undo, because `overflow: hidden` takes the scrollbar away but
-  // not the scrollport. Expanding is what puts whatever was scrolled to on screen.
-  //
-  // On the scroll event rather than on focus, which is only one of the triggers:
+  // Anything that scrolls the clipped box away from its own top is a scroll a
+  // reader cannot undo, because `overflow: hidden` takes the scrollbar away but
+  // not the scrollport. Expanding puts whatever was scrolled to on screen. On
+  // the scroll event rather than on focus, which is only one of the triggers:
   // find-in-page scrolls the same box and dispatches no focus at all. No loop —
   // the recovery scrolls to a top the box is already at the second time round.
   const onClipScrolled = () => {
@@ -155,8 +123,9 @@ export function EventDescription({
     if (prose && recoverClippedScroll(prose)) onExpand()
   }
 
-  // Markdown renders no container for whitespace-only prose, so a caller can lay
-  // it out with a gap and not get an empty row; these wrappers must not break that.
+  // Markdown renders no container for whitespace-only prose, so a caller can
+  // lay it out with a gap and not get an empty row; these wrappers must not
+  // break that.
   if (!source.trim()) return null
 
   return (
@@ -164,8 +133,8 @@ export function EventDescription({
       className={cn(
         'flex flex-col gap-2',
         // Out of flow only under the row cap, where the point is that the prose
-        // must not grow the row the cover sized. The fixed cap's height is its own,
-        // so it stays in the column's flow with the lineup under it.
+        // must not grow the row the cover sized. The fixed cap's height is its
+        // own.
         clip === 'cover' && 'lg:absolute lg:inset-0',
       )}
     >
@@ -173,73 +142,39 @@ export function EventDescription({
         ref={proseRef}
         onScroll={clipped ? onClipScrolled : undefined}
         className={cn(
-          // `min-h-0` because a flex item's floor is its content, which for a long
-          // description is the whole of it — without this the box would overrun the
-          // cover instead of taking what is left of it.
+          // `min-h-0` because a flex item's floor is its content, which for a
+          // long description is the whole of it — without this the box would
+          // overrun the cover.
           clip === 'cover' && 'lg:min-h-0 lg:flex-1 lg:overflow-hidden',
-          // The fixed cap, for prose with no cover to take a height from
-          // (VEN-1065). A max-height and not a `-webkit-line-clamp`: the cut is the
-          // same kind as the row cap's, so it carries the same fade and there is no
-          // second truncation mechanism on the page.
-          //
-          // 32rem is about nineteen lines at the prose's leading, inside the range
-          // the row cap spans in this column — about sixteen lines under a 3:2 cover
-          // at the breakpoint, thirty-three under a portrait poster.
+          // The fixed cap, for prose with no cover to take a height from. A
+          // max-height and not a `-webkit-line-clamp`: the cut is the same kind
+          // as the row cap's, so it carries the same fade and there is no
+          // second truncation mechanism on the page. 32rem is about nineteen
+          // lines at the prose's leading, inside the range the row cap spans in
+          // this column.
           clip === 'height' && 'lg:max-h-[32rem] lg:overflow-hidden',
-          // And no cap at all where there can be no Read more to lift it.
-          // `overflow: hidden` takes the scrollbar away without taking the
-          // scrollport, so the hidden prose is reachable only by a script that
-          // scrolls it back and expands (onClipScrolled) — with scripting off, a
-          // 5,000-character programme would end mid-sentence with no way past it.
-          //
-          // `(scripting: none)` is the honest half of the problem: it says nothing
-          // about a reader whose JS failed, and the row cap has the same gap, which
-          // cannot be closed the same way because its prose is out of flow. Both
-          // belong to VEN-1070 with the phone question.
+          // And no cap at all where there can be no Read more to lift it: the
+          // hidden prose is reachable only by a script that scrolls it back and
+          // expands, so with scripting off a 5,000-character programme would
+          // end mid-sentence. `(scripting: none)` is the honest half of the
+          // problem: it says nothing about a reader whose JS failed, and the
+          // row cap has the same gap — which cannot be closed the same way,
+          // because its prose is out of flow (VEN-1070).
           clip === 'height' &&
             'noscript:lg:max-h-none noscript:lg:overflow-visible noscript:lg:[mask-image:none]',
-          // The cut is a pixel height now rather than a line count, so it can land
-          // mid-line where -webkit-line-clamp's ellipsis used to sit; the fade over
-          // the foot of the box says "this text carries on" in its place.
-          //
-          // Up until something has measured, not once it has said no: the cue has
-          // to ship in the server's own frame, as the clamp's ellipsis did, or a
-          // description truncated before hydration gives no sign it was cut — while
-          // a description that ends inside the gradient without overflowing would
-          // have its last lines faded out with no Read more to bring them back.
-          //
-          // A length and not a percentage: under the row cap this box is as tall as
-          // the cover, so a tenth of it is two lines under a 16:9 photo and five
-          // under a portrait poster. 4rem is the last two lines and a half whatever
-          // the cap — floored by a share of the box all the same, because a length
-          // alone runs the other way over a short row and would fade nearly the
-          // whole passage.
-          //
-          // Raising FLATTEST_CAPPING_COVER to 2:1 does not retire that floor: the
-          // cap is decided from the record's declared aspectRatio, which toDimension
-          // takes at its word, while the row is sized by the blob — the UA's
-          // `aspect-ratio: auto <w>/<h>` lets the natural ratio win once the bytes
-          // arrive, so a record declaring 1200×600 over a 1200×60 strip passes the
-          // floor and then renders a ~33px row.
+          // Up until something has measured, not once it has said no: the cue
+          // has to ship in the server's own frame. A length and not a
+          // percentage, since under the row cap this box is as tall as the
+          // cover — still floored by a share of it, which a length alone would
+          // over-fade.
           clip === 'cover' &&
             overflowing !== false &&
             'lg:mask-b-from-[calc(100%-min(4rem,33%))]',
-          // The same cue under the fixed cap, but measured from the cap rather
-          // than from the box, because the two boxes are not the same shape. The row
-          // cap's is exactly cap-height whatever it holds (`flex-1` inside the
-          // stretched cell); this one is a *max*-height, so prose shorter than 32rem
-          // leaves the box shorter and `100%-4rem` would fade the last lines of a
-          // description that is not cut at all.
-          //
-          // Absolute offsets make the gradient describe the cap instead: opaque to
-          // 28rem, transparent by 32rem, so a box the content keeps under 28rem
-          // never reaches the ramp and one the cap has bound fades its last 4rem.
-          //
-          // Not a complete answer, and it cannot be one: CSS has no way to ask
-          // whether a box is clipping, so prose landing between 28rem and 32rem is
-          // partly faded without being cut, until a measurement says it fits.
-          // Closing it the other way would trade this for a description cut dead
-          // with no cue at all in the server's frame.
+          // The same cue under the fixed cap, measured from the cap rather than
+          // the box: this one is a *max*-height, so `100%-4rem` would fade the
+          // last lines of a description that is not cut at all. Not a complete
+          // answer and cannot be one — CSS has no way to ask whether a box is
+          // clipping.
           clip === 'height' &&
             overflowing !== false &&
             'lg:mask-b-from-[28rem] lg:mask-b-to-[32rem]',

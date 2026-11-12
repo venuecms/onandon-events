@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { parse } from 'yaml'
 
 export const REPO_ROOT = resolve(import.meta.dirname, '..')
@@ -39,54 +40,51 @@ export function workspaceConfig(): WorkspaceConfig {
   ) as WorkspaceConfig
 }
 
-const SKIP_DIRS = new Set([
-  'node_modules',
-  '.git',
-  '.output',
-  '.nitro',
-  '.tanstack',
-  '.vercel',
-  'dist',
-  'public',
-  'src',
-])
-
 /**
- * Every directory in the repo that holds a package.json, found by walking the
- * tree rather than by reading the workspace globs — so a package added
- * outside them is a failure rather than a silent omission from `pnpm -r`.
+ * Every directory holding a package.json, asked of git rather than of the
+ * filesystem: a `.trees/<branch>/` worktree is a whole second checkout, and
+ * a walk would read its packages as this one's.
+ *
+ * Found independently of the workspace globs, so that a package added
+ * outside them fails rather than going quietly missing from `pnpm -r`.
  */
-export function discoverPackageDirs(dir = REPO_ROOT, depth = 3): Array<string> {
-  if (depth === 0) return []
-  const found: Array<string> = []
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || SKIP_DIRS.has(entry.name)) continue
-    const child = join(dir, entry.name)
-    if (existsSync(join(child, 'package.json'))) {
-      found.push(relative(REPO_ROOT, child))
-    }
-    found.push(...discoverPackageDirs(child, depth - 1))
-  }
-  return found
+export function discoverPackageDirs(): Array<string> {
+  const tracked = execFileSync(
+    'git',
+    ['ls-files', '-z', '--', '*/package.json'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  )
+  return tracked
+    .split('\0')
+    .filter((path) => path !== '' && !path.includes('node_modules/'))
+    .map((path) => dirname(path))
+    .sort()
 }
 
 export function workspacePackages(): Array<WorkspacePackage> {
-  return discoverPackageDirs()
-    .sort()
-    .map((dir) => ({ dir, manifest: readManifest(dir) }))
+  return discoverPackageDirs().map((dir) => ({
+    dir,
+    manifest: readManifest(dir),
+  }))
 }
 
-/** A pnpm workspace glob — `apps/*` and friends — as a matcher. */
+/**
+ * Whether `pnpm-workspace.yaml` accounts for a directory. A `!` exclusion
+ * counts: pnpm was told about the package and told to leave it out, which is
+ * a decision rather than an omission.
+ */
+export function workspaceCovers(globs: Array<string>, dir: string): boolean {
+  return globs.some((glob) =>
+    globMatches(glob.startsWith('!') ? glob.slice(1) : glob, dir),
+  )
+}
+
+/** A pnpm workspace glob — `apps/*`, `packages/**`, `apps/web-*` — matched. */
 export function globMatches(glob: string, dir: string): boolean {
   const pattern = glob
-    .split('/')
-    .map((segment) =>
-      segment === '**'
-        ? '.*'
-        : segment === '*'
-          ? '[^/]+'
-          : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-    )
-    .join('/')
+    .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+    .split('**')
+    .map((part) => part.replaceAll('*', '[^/]+'))
+    .join('.*')
   return new RegExp(`^${pattern}$`).test(dir)
 }

@@ -18,7 +18,7 @@ lives in `apps/web`; the rest is the API being extracted out of it
 (VEN-1106), and is empty scaffolding until then.
 
 ```
-apps/web          the TanStack Start app — the Vercel project's root directory
+apps/web          the TanStack Start app — what Vercel deploys
 apps/api          the Hono service that will host the API
 packages/core     the backend with no framework attached: db, redis, store, auth
 packages/contracts  zod schemas shared by the API, the client and the web app
@@ -50,6 +50,15 @@ next to `.env.example` — one at the repo root is read by nothing.
 pnpm --filter @atoll/web db:migrate    # run migrations ahead of traffic
 pnpm --filter @atoll/web generate-pwa  # rebuild the manifest and icons
 ```
+
+## Deployment
+
+One Vercel project. Its **Root Directory** must be `apps/web`, with "Include
+source files outside of the Root Directory" left on so the build can read
+`pnpm-workspace.yaml`, the lockfile and `tsconfig.base.json`. Vercel reads
+`vercel.json` and the nitro config from that root directory only, so with the
+setting unset the `/api/cron/replay` cron and its 300s budget are silently
+dropped.
 
 ## Analytics
 

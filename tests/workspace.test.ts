@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest'
 import {
   REPO_ROOT,
   discoverPackageDirs,
-  globMatches,
   readManifest,
   workspaceConfig,
+  workspaceCovers,
   workspacePackages,
 } from './workspace-layout'
 
@@ -16,7 +16,7 @@ describe('workspace globs', () => {
   it('match every package in the repo', () => {
     const globs = workspaceConfig().packages ?? []
     const unmatched = discoverPackageDirs().filter(
-      (dir) => !globs.some((glob) => globMatches(glob, dir)),
+      (dir) => !workspaceCovers(globs, dir),
     )
 
     expect(unmatched).toEqual([])

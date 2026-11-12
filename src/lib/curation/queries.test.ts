@@ -27,7 +27,7 @@ import type {
 const VIEWER = 'did:plc:alice'
 
 // A cache whose session entry says VIEWER is looking, which is where
-// invalidateCuratedFeeds learns whose landing feed to warm (VEN-1069).
+// invalidateCuratedFeeds learns whose landing feed to warm.
 function seededSession() {
   const client = new QueryClient()
   const user: SessionUser = { did: VIEWER, handle: 'alice.test' }
@@ -67,8 +67,8 @@ const saved: SavedPayload = {
   degraded: false,
 }
 
-// The query react-query hands the staleTime resolver, taken off the real
-// option type so this can't drift from it; only `state.data` is read.
+// The query react-query hands the staleTime resolver, taken off the real option
+// type so this can't drift from it; only `state.data` is read.
 type StaleTimeFn = Extract<
   ReturnType<typeof forYouQuery>['staleTime'],
   (...args: never) => unknown
@@ -102,28 +102,25 @@ function savedStaleTimeFor(
 
 describe('forYouQuery', () => {
   it('keys the entry by the viewer, so a logout cannot serve the wrong feed', () => {
-    // For You is the viewer's own saves and follows. A key without the viewer
-    // would survive a logout in the same tab and hand the next person the
-    // previous one's personal feed.
+    // A key without the viewer would survive a logout in the same tab and hand the
+    // next person the previous one's personal feed.
     const alice = forYouQuery(VIEWER).queryKey
     const bob = forYouQuery('did:plc:bob').queryKey
     expect(alice).not.toEqual(bob)
     expect(alice).toEqual(['for-you', VIEWER])
-    // Signed out the page is a hero beside the public activity column, which
-    // still has to be fetched.
+    // Signed out the page is a hero beside the public activity column, which still
+    // has to be fetched.
     expect(forYouQuery(null).queryKey).toEqual(['for-you', ''])
   })
 
   it('holds a healthy answer long enough for the click after a hover to be free', () => {
-    // "For You" is the landing page, so every hover over the nav used to
-    // run this read and throw it away: the loader called the server fn
-    // directly, so the click that followed re-paid all of it (VEN-860).
+    // "For You" is the landing page, so every hover over the nav used to run this
+    // read and throw it away: the loader called the server fn directly.
     expect(staleTimeFor(payload)).toBeGreaterThan(0)
   })
 
   it('never holds on to a degraded answer, from either column', () => {
     // Both halves render a "couldn't be loaded" panel with nothing to retry
-    // it, so either one degrading has to leave the entry re-readable.
     expect(
       staleTimeFor({ ...payload, feed: { ...payload.feed, degraded: true } }),
     ).toBe(0)
@@ -137,10 +134,9 @@ describe('forYouQuery', () => {
   })
 
   it('never holds on to a feed missing its friend leg (VEN-1017)', () => {
-    // The feed renders, but its own line admits friend activity is missing
-    // and nothing retries the walk inside the window. Asserted on its own
-    // rather than through the activity half, so the refusal survives the two
-    // flags ceasing to share a source.
+    // The feed renders, but its own line admits friend activity is missing and
+    // nothing retries the walk inside the window. Asserted on its own, so the
+    // refusal survives the two flags ceasing to share a source.
     expect(
       staleTimeFor({
         ...payload,
@@ -150,23 +146,18 @@ describe('forYouQuery', () => {
   })
 
   it('never holds on to an answer that disagrees about who is looking', () => {
-    // A transient session-restore failure makes fetchForYou answer as if the
-    // viewer were signed out — an empty feed behind the "Sign in" hero, with
-    // `degraded: false`. Cached under their key, the header would show them
-    // signed in beside a page telling them to sign in, and the root loader
-    // (staleTime Infinity) never changes the key to escape it. The loader used
-    // to re-read on every navigation and recover by itself.
+    // A transient session-restore failure makes fetchForYou answer as if the viewer
+    // were signed out. Cached under their key, the header would show them signed in
+    // beside a page telling them to sign in, and the root loader never re-keys it.
     expect(
       staleTimeFor({
         ...payload,
         feed: { ...payload.feed, signedIn: false, did: undefined },
       }),
     ).toBe(0)
-    // And an answer for a *different* account, which is what an account
-    // switched in another tab produces: same cookie jar, a root match that
-    // never re-reads the session, so this read answers for whoever signed in
-    // last. Under the stale key it would render one account's feed — and its
-    // calendar subscription URL — under the other's handle.
+    // And an answer for a *different* account, which is what an account switched in
+    // another tab produces: under the stale key it would render one account's feed —
+    // and its calendar subscription URL — under the other's handle.
     expect(
       staleTimeFor({
         ...payload,
@@ -176,22 +167,15 @@ describe('forYouQuery', () => {
   })
 
   it('never re-reads on window focus', () => {
-    // A tab parked on For You would otherwise re-pay the app's heaviest read
-    // every time the viewer came back to it. See activityQuery for why that
-    // holds even for the entries staleTime refuses to keep.
+    // A tab parked on For You would otherwise re-pay the app's heaviest read every
+    // time the viewer came back to it.
     expect(forYouQuery(VIEWER).refetchOnWindowFocus).toBe(false)
   })
 
   it('keeps the landing payload past the default five minutes (VEN-1069)', () => {
-    // For You is the first page of every visit. Under the default gcTime the
-    // entry is collected five minutes after the viewer leaves it, so coming
-    // back to the app's front door paid its heaviest read behind a suspense
-    // fallback. Held longer, a return paints the last feed at once while
-    // staleTime's background re-read corrects it. The refusals above are
-    // unaffected: an answer not worth keeping goes stale immediately, so
-    // retention never extends how long a wrong answer is trusted — only how
-    // long one can flash before the read that corrects it, which is the
-    // route loader's documented trade.
+    // Under the default gcTime the entry is collected five minutes after the viewer
+    // leaves, so coming back to the front door paid the heaviest read behind a
+    // suspense fallback. The refusals above are unaffected: a wrong answer is stale.
     expect(forYouQuery(VIEWER).gcTime).toBe(30 * 60_000)
   })
 
@@ -205,8 +189,8 @@ describe('forYouQuery', () => {
         return Promise.resolve(payload)
       },
     }
-    // The router's preload on hover, then the loader run on the click — both
-    // through fetchQuery, which is what the loaders call.
+    // The router's preload on hover, then the loader run on the click — both through
+    // fetchQuery, which is what the loaders call.
     await client.fetchQuery(options)
     await client.fetchQuery(options)
     expect(calls).toBe(1)
@@ -251,8 +235,7 @@ describe('forYouEarlierQuery', () => {
 
   it('keys the entry by the viewer, under the For You prefix', () => {
     // Under the prefix so invalidateCuratedFeeds reaches it — a save or follow
-    // changes exactly what these pages are composed of — and by viewer for the
-    // same reason as every entry here.
+    // changes exactly what these pages are composed of.
     expect(forYouEarlierQuery(VIEWER).queryKey).toEqual([
       'for-you',
       VIEWER,
@@ -267,7 +250,6 @@ describe('forYouEarlierQuery', () => {
     expect(earlierStaleTimeFor(pagesOf(page))).toBeGreaterThan(0)
     expect(earlierStaleTimeFor(undefined)).toBe(0)
     // Any page degrading refuses the whole entry: the pages are one list, and
-    // react-query refetches a stale infinite entry as a whole.
     expect(
       earlierStaleTimeFor(pagesOf(page, { ...page, degraded: true })),
     ).toBe(0)
@@ -298,10 +280,9 @@ describe('forYouEarlierQuery', () => {
   })
 
   it('a write trims the walk to its head, so the re-read is one page', () => {
-    // A stale infinite entry refetches every page it holds, in sequence, each
-    // paying the walk's own PDS reads — so both write paths cut the entry back
-    // to its first page before invalidating, and leave the invalidation mark
-    // standing.
+    // A stale infinite entry refetches every page it holds, in sequence, each paying
+    // the walk's own PDS reads — so both write paths cut the entry back to its first
+    // page before invalidating, and leave the invalidation mark standing.
     for (const write of [
       (client: QueryClient) => invalidateCuratedFeeds(client),
       (client: QueryClient) =>
@@ -335,14 +316,12 @@ describe('forYouEarlierQuery', () => {
   })
 })
 
-// VEN-1000. The Saved page's own entry rather than a selector over For You's:
-// the two reads answer different questions at very different prices — this one
-// is a bookmark walk plus a point read, where For You adds a Bluesky follow
-// walk and two appview fetches for the column beside it.
+// The Saved page's own entry rather than a selector over For You's: the two reads
+// answer different questions at very different prices.
 describe('savedQuery', () => {
   it('keys the entry by the viewer, like the feed it sits beside', () => {
-    // These are one account's bookmarks; an entry that outlived a logout in
-    // the same tab would hand the next person the previous one's saved list.
+    // An entry that outlived a logout in the same tab would hand the next person the
+    // previous one's saved list.
     expect(savedQuery(VIEWER).queryKey).toEqual(['saved', VIEWER])
     expect(savedQuery('did:plc:bob').queryKey).not.toEqual(
       savedQuery(VIEWER).queryKey,
@@ -351,8 +330,8 @@ describe('savedQuery', () => {
   })
 
   it('shares no prefix with the feeds it is invalidated beside', () => {
-    // invalidateCuratedFeeds walks prefixes: an entry nested under another
-    // feed's key would be cancelled and re-read whenever that one was.
+    // invalidateCuratedFeeds walks prefixes: an entry nested under another feed's key
+    // would be cancelled and re-read whenever that one was.
     expect(savedQuery(VIEWER).queryKey[0]).not.toBe(
       forYouQuery(VIEWER).queryKey[0],
     )
@@ -366,23 +345,20 @@ describe('savedQuery', () => {
   })
 
   it('never holds on to a degraded answer', () => {
-    // The page renders a "couldn't be loaded" panel whose only retry is a
-    // refresh, so the entry has to stay re-readable.
+    // The page renders a "couldn't be loaded" panel whose only retry is a refresh.
     expect(savedStaleTimeFor({ ...saved, degraded: true })).toBe(0)
     expect(savedStaleTimeFor(undefined)).toBe(0)
   })
 
   it('never holds on to an answer that disagrees about who is looking', () => {
-    // A degraded session restore answers signed-out under a signed-in key —
-    // the sign-in prompt behind a header that says they are signed in, which
-    // the root loader (staleTime Infinity) never changes the key to escape.
+    // A degraded session restore answers signed-out under a signed-in key, which the
+    // root loader (staleTime Infinity) never changes the key to escape.
     expect(
       savedStaleTimeFor({ ...saved, signedIn: false, did: undefined }),
     ).toBe(0)
-    // And an account switched in another tab: same cookie jar, so this read
-    // answers for whoever signed in last. Under the stale key that is one
-    // person's saved list — and their calendar subscription URL, which is
-    // built from this DID — under the other's handle.
+    // And an account switched in another tab: same cookie jar, so this read answers
+    // for whoever signed in last — one person's saved list, and the calendar URL
+    // built from this DID, under the other's handle.
     expect(savedStaleTimeFor({ ...saved, did: 'did:plc:bob' })).toBe(0)
   })
 
@@ -395,10 +371,9 @@ describe('savedQuery', () => {
 
 describe('invalidateCuratedFeeds', () => {
   it('reaches the saved list, which is exactly what a save changes', () => {
-    // The most direct case of all: unsaving an event from its page and then
-    // opening Saved would otherwise show it still listed for the rest of the
-    // window, with nothing left to correct it — refetchOnWindowFocus is off
-    // on all three of these entries.
+    // The most direct case: unsaving an event from its page and then opening Saved
+    // would otherwise show it still listed for the rest of the window.
+    // refetchOnWindowFocus is off on all three of these entries.
     const client = new QueryClient()
     const { queryKey } = savedQuery(VIEWER)
     client.setQueryData(queryKey, saved)
@@ -408,9 +383,8 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('reaches both feeds, since both are composed of the viewer saves and follows', () => {
-    // Read-your-writes across a navigation. The activity feed is included
-    // because resolveScopedActivity scopes it by the viewer's followed venue
-    // DIDs, so a follow written here changes what that feed contains.
+    // The activity feed is included because resolveScopedActivity scopes it by the
+    // viewer's followed venue DIDs, so a follow written here changes its contents.
     const client = new QueryClient()
     const forYou = forYouQuery(VIEWER).queryKey
     const activity = activityQuery(VIEWER).queryKey
@@ -423,8 +397,8 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('invalidates by prefix, so it needs no viewer to be passed in', () => {
-    // The save controls are rendered for whoever is signed in; making them
-    // pass a DID would be one more way to invalidate the wrong entry.
+    // The save controls render for whoever is signed in; making them pass a DID would
+    // be one more way to invalidate the wrong entry.
     const client = new QueryClient()
     client.setQueryData(forYouQuery(VIEWER).queryKey, payload)
     client.setQueryData(forYouQuery(null).queryKey, payload)
@@ -438,11 +412,9 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('survives a read that was already in flight when the write landed', async () => {
-    // The hazard the cancel exists for (VEN-845, same shape as
-    // patchViewerEventState): the in-flight read resolves with the pre-write
-    // payload and dispatches success, which clears the invalidation just set and
-    // restamps the entry as fresh — so the write would be missing from this feed
-    // for a whole window with nothing left to repair it.
+    // The hazard the cancel exists for: the in-flight read resolves with the
+    // pre-write payload and dispatches success, which clears the invalidation just
+    // set and restamps the entry as fresh.
     const client = new QueryClient()
     const { queryKey } = activityQuery(VIEWER)
     client.setQueryData(queryKey, payload.activity)
@@ -460,11 +432,9 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('does not reject the loader of a feed being read for the first time', () => {
-    // The cancel only touches entries that hold something. query-core resolves a
-    // reverted cancel *to* the previous data and rethrows when there is none, so
-    // cancelling a first load would reject whatever awaits it: the route loader,
-    // for a viewer who saves an event and clicks straight through to a feed they
-    // hadn't opened yet. Neither feed route has an errorComponent.
+    // The cancel only touches entries that hold something: query-core rethrows a
+    // reverted cancel with no previous data, so cancelling a first load would reject
+    // the route loader — and neither feed route has an errorComponent.
     const client = new QueryClient()
     const inFlight = client.fetchQuery({
       queryKey: forYouQuery(VIEWER).queryKey,
@@ -478,11 +448,9 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('leaves the invalidated entry to be read through on the next navigation', async () => {
-    // The pairing the rest of the design rests on: invalidate without
-    // refetching, and the loader's fetchQuery reads through on arrival.
-    // ensureQueryData would hand back the pre-write payload instead and make
-    // the invalidation decorative. (For You is the one exception — see the
-    // background re-read tests below.)
+    // The pairing the rest of the design rests on: invalidate without refetching, and
+    // the loader's fetchQuery reads through on arrival. ensureQueryData would hand
+    // back the pre-write payload and make the invalidation decorative.
     let calls = 0
     const client = new QueryClient()
     const options = {
@@ -500,10 +468,9 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('re-reads an unmounted For You entry in the background (VEN-1069)', async () => {
-    // The landing page is where every visit starts, so it alone does not get
-    // the read-on-arrival treatment: a save or follow made elsewhere re-reads
-    // its payload now, and the navigation back paints a fresh feed from cache
-    // instead of waiting out the app's heaviest read.
+    // The landing page is where every visit starts, so it alone does not get the
+    // read-on-arrival treatment: its payload is re-read now, and the navigation back
+    // paints a fresh feed from cache.
     let calls = 0
     const client = seededSession()
     const options = {
@@ -516,8 +483,7 @@ describe('invalidateCuratedFeeds', () => {
     await client.fetchQuery(options)
     expect(calls).toBe(1)
     invalidateCuratedFeeds(client)
-    // Not immediate: one interaction can invalidate more than once (see the
-    // debounce), so the dispatch rides a short delay.
+    // Not immediate: one interaction can invalidate more than once.
     expect(calls).toBe(1)
     await settled()
     expect(calls).toBe(2)
@@ -528,9 +494,8 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('coalesces a burst of writes into one background read (VEN-1069)', async () => {
-    // /welcome patches the follow list and invalidates the feeds in one
-    // click; three rapid saves are the same shape. One warm-up read that
-    // knows them all, not one per write.
+    // /welcome patches the follow list and invalidates the feeds in one click; three
+    // rapid saves are the same shape. One warm-up read that knows them all.
     let calls = 0
     const client = seededSession()
     const options = {
@@ -549,9 +514,8 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('leaves filtered For You entries to read through on return (VEN-1069)', async () => {
-    // One entry exists per filter the viewer has tried; re-reading each of
-    // them per write would fan a single save out into a dozen feed reads.
-    // Only the unfiltered landing payload is warmed.
+    // One entry exists per filter the viewer has tried; re-reading each per write
+    // would fan a single save out into a dozen feed reads.
     let calls = 0
     const client = seededSession()
     const options = {
@@ -569,11 +533,9 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it("leaves other viewers' entries and the signed-out one alone (VEN-1069)", async () => {
-    // Nothing clears the previous account's entry or the signed-out one on
-    // logout — the per-viewer keys exist because of that — and fetchForYou
-    // answers for whoever the cookie is now. Warming a foreign key would
-    // burn the heaviest read on an answer staleTime refuses and park this
-    // account's payload under the other key.
+    // Nothing clears the previous account's entry or the signed-out one on logout,
+    // and fetchForYou answers for whoever the cookie is now — so warming a foreign
+    // key would park this account's payload under the other one.
     let bobCalls = 0
     let anonCalls = 0
     const client = seededSession()
@@ -600,10 +562,8 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('does not restart a For You read that has nothing to repaint (VEN-1069)', async () => {
-    // An entry holding no payload has nobody to paint for — the next arrival
-    // suspends on the loader's own read either way — and it is where a read
-    // that just *failed* sits, which a per-write background retry would
-    // hammer.
+    // An entry holding no payload has nobody to paint for, and it is where a read
+    // that just *failed* sits, which a per-write background retry would hammer.
     let calls = 0
     const client = seededSession()
     const options = {
@@ -622,11 +582,9 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('does not re-run a read whose last answer came back degraded (VEN-1069)', async () => {
-    // fetchForYou does not reject on backend failure — it resolves a
-    // degraded payload. During a store blip the PDS writes still confirm,
-    // so without this guard every save would re-run the whole read against
-    // the struggling backend to warm an entry the arrival reads through
-    // regardless.
+    // fetchForYou resolves a degraded payload rather than rejecting, and the PDS
+    // writes still confirm during a store blip — so without this guard every save
+    // would re-run the whole read against the struggling backend.
     let calls = 0
     const client = seededSession()
     const options = {
@@ -647,12 +605,9 @@ describe('invalidateCuratedFeeds', () => {
   })
 
   it('does not re-read the feed the viewer is looking at', async () => {
-    // react-query's default here is refetchType 'active', which would make
-    // starring three items in the activity column run three whole fetchForYou
-    // reads — follow walk, appview fetches and all — while the viewer watches.
-    // The repair belongs on the next mount instead — and the background
-    // warm-up (VEN-1069) is for unmounted entries only, so it must not fire
-    // here either.
+    // react-query's default here is refetchType 'active', which would make starring
+    // three items run three whole fetchForYou reads while the viewer watches. The
+    // background warm-up is for unmounted entries only, so it must not fire either.
     let calls = 0
     const client = seededSession()
     const options = {
@@ -694,8 +649,8 @@ describe('patchFollowedVenues', () => {
 
   it('reaches both cached payloads, not just the one that was clicked', () => {
     // A venue can be offered in both places at once — the rail suggests busy
-    // publishers, and a saved event from one of those puts a card for it in
-    // the feed. Patching one leaves the other saying "Follow".
+    // publishers, and a saved event from one puts a card for it in the feed.
+    // Patching one leaves the other saying "Follow".
     const queryClient = seeded()
     patchFollowedVenues(queryClient, VIEWER, ['did:plc:new'], true)
     expect(
@@ -784,11 +739,9 @@ describe('patchFollowedVenues', () => {
   })
 
   it('re-reads the unmounted feed in the background (VEN-1069)', async () => {
-    // The pill on /events, then the click over to For You: inside the 30s
-    // window this entry would otherwise answer from before the follow — and
-    // waiting for the arrival to read through put the app's heaviest read on
-    // the landing page's paint. The activity entry is still only marked: its
-    // route reads through on arrival as before.
+    // The pill on /events, then the click over to For You: inside the 30s window this
+    // entry would otherwise answer from before the follow. The activity entry is
+    // still only marked, and its route reads through on arrival as before.
     let calls = 0
     const client = new QueryClient()
     const options = {
@@ -810,14 +763,10 @@ describe('patchFollowedVenues', () => {
   })
 
   it('replaces an unmounted read from before the follow with a fresh one', async () => {
-    // The hazard the cancel exists for (VEN-845): a read that started before
-    // the write resolves after it, dispatches success, and restamps the entry
-    // as fresh while knowing nothing of the follow. Now that the entry is
-    // re-read rather than left marked (VEN-1069), the cancel is what keeps
-    // the stale read from outliving the debounce — the warm-up deliberately
-    // joins an in-flight read rather than restarting it, so without the
-    // cancel this pre-write read IS what it would join, and its answer
-    // would stand for the whole window.
+    // The hazard the cancel exists for: a read that started before the write resolves
+    // after it and restamps the entry as fresh knowing nothing of the follow. The
+    // warm-up joins an in-flight read rather than restarting it, so without the
+    // cancel that pre-write read IS what it would join.
     let calls = 0
     const stale: ForYouPayload = { ...payload, topics: ['pre-write'] }
     const client = new QueryClient()
@@ -828,7 +777,6 @@ describe('patchFollowedVenues', () => {
       queryFn: () => {
         calls++
         // The first read is from before the follow and slow enough to
-        // outlive the warm-up's debounce; the re-read answers at once.
         return calls === 1
           ? new Promise<ForYouPayload>((resolve) =>
               setTimeout(() => resolve(stale), FOR_YOU_REFETCH_DELAY_MS + 100),
@@ -840,8 +788,7 @@ describe('patchFollowedVenues', () => {
     await inFlight.catch(() => undefined)
     await settled()
     // The pre-write read was cancelled and a second, post-write read ran to
-    // completion: the entry is fresh and holds the re-read's answer, not the
-    // pre-write one's.
+    // completion: the entry holds the re-read's answer, not the pre-write one's.
     expect(calls).toBe(2)
     expect(client.getQueryData(queryKey)?.topics).toEqual([])
     expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false)
@@ -849,7 +796,6 @@ describe('patchFollowedVenues', () => {
 
   it('does nothing to an entry that was never read, or for no dids', () => {
     // A rail that has not fetched yet must not be given a payload made of
-    // one follow.
     const empty = new QueryClient()
     patchFollowedVenues(empty, VIEWER, ['did:plc:new'], true)
     expect(empty.getQueryData(discoveryQuery(VIEWER).queryKey)).toBeUndefined()

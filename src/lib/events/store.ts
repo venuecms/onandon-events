@@ -79,16 +79,10 @@ import type {
   VenueEvent,
 } from './types'
 
-// The event store's entry points. Postgres holds the events (VEN-972); what is
-// left in redis after VEN-980 deleted the redis event leg is the small, hot,
-// genuinely cache-shaped state — the people-activity log, the rsvp/post refs
-// that let a bodyless delete commit find the members it has to drop, and the
-// cross-instance ingest lease.
-//
-// So there is one store per question and no switch. A database is required: the
-// redis/memory fallback for events went with the leg, because two code paths for
-// every read, one of which production never takes, is where the VEN-971 bugs
-// lived.
+// What is left in redis is the hot, cache-shaped state: the people-activity log,
+// the rsvp/post refs a bodyless delete needs to find its members, and the ingest
+// lease. A database is required — the fallback for events went with the redis
+// leg.
 
 const MAX_ACTIVITY = envNumber(process.env.REDIS_MAX_ACTIVITY, 500)
 
@@ -98,38 +92,31 @@ const REDIS_URL = process.env.REDIS_URL
 const BASE_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'venue:v1'
 export const KEY_PREFIX = environmentKey(BASE_KEY_PREFIX)
 
-// People-activity (RSVPs, posts), capacity-capped at MAX_ACTIVITY.
 const SOCIAL_ACTIVITY_KEY = `${KEY_PREFIX}:activity:social`
 
-// Maps an actor's RSVP record to its subject event uri, so deletes and
-// retargets (which carry no record body) can find the log members to drop.
+// Maps an actor's RSVP record to its subject event uri, so a bodyless delete or
+// retarget can find the log members to drop.
 function rsvpKey(actor: string, rkey: string) {
   return `${KEY_PREFIX}:rsvp:${actor}:${rkey}`
 }
 
-// Maps an actor's post record to the exact social-log member its upsert stored.
-// Unlike the RSVP ref, this holds the member itself: posted members carry the
-// text snippet, which a bodyless delete could not reconstruct to ZREM.
+// Holds the member itself, unlike the RSVP ref: posted members carry the text
+// snippet, which a bodyless delete could not reconstruct to ZREM.
 function postKey(actor: string, rkey: string) {
   return `${KEY_PREFIX}:post:${actor}:${rkey}`
 }
 
-// The redis-side state of this module, and all of it. The memory twin exists so
-// a dev box without redis still runs; it is a faithful model of the zset rather
-// than a second implementation of the semantics.
+// The memory twin exists so a dev box without redis still runs; it models the
+// zset rather than re-implementing the semantics.
 type MemoryStore = {
-  // Serialized entry → score, so re-adding an identical member re-scores it
-  // instead of duplicating.
+  // Serialized entry → score, so re-adding an identical member re-scores it instead
+  // of duplicating.
   socialActivity: Map<string, number>
-  // `${actor}\u0000${rkey}` → subject uri, so a bodyless delete can find the
-  // members to drop.
   rsvpRefs: Map<string, string>
-  // Same composite key → the exact social-log member the post's upsert stored.
   postRefs: Map<string, string>
 }
 
-// Exported so tests inject and clean up the exact seams this module reads (the
-// DB_SEAM_KEY pattern in db/client.ts).
+// Exported so tests inject and clean up the exact seams this module reads.
 export const MEMORY_SEAM_KEY = '__venue_events_memory_store__'
 export const REDIS_SEAM_KEY = '__venue_events_redis_client__'
 type G = typeof globalThis &
@@ -170,10 +157,8 @@ export async function getRedisClient(): Promise<RedisClientType | null> {
   }
 }
 
-// A null answer from getDb() means DATABASE_URL is unset, which is not a state
-// this module can serve. Surfaced as a configuration error rather than quietly
-// reading as an empty store, which would look to the ingest pipeline exactly
-// like a network with no events.
+// A null from getDb() means DATABASE_URL is unset — a configuration error, not an
+// empty store, which to the ingest pipeline looks like a network with no events.
 async function requireDb(): Promise<DbClient> {
   const db = await getDb()
   if (!db) {
@@ -182,10 +167,8 @@ async function requireDb(): Promise<DbClient> {
   return db
 }
 
-// The serving horizon every read and the trim share (see horizonClause in
-// db/reads.ts), taken at call time exactly as the trim takes it: the deletes only
-// run at the sweep's cadence, so between sweeps the reads are what keep aged rows
-// out of answers.
+// Taken at call time exactly as the trim takes it: the deletes only run at the
+// sweep's cadence, so between sweeps the reads keep aged rows out of answers.
 function servingCutoffMs(): number {
   return ingestCutoffMs(Date.now())
 }
@@ -201,9 +184,8 @@ function normalizeTags(tags: string[] | undefined | null): string[] {
   return [...out]
 }
 
-// The event record and its extras sidecar live in disjoint rows. Both sides may
-// arrive in any order during replay; because their writes touch different tables
-// there is no read-modify-write race, and the readers join on (did, rkey).
+// Record and sidecar live in disjoint rows and may arrive in any order. Different
+// tables means no read-modify-write race, and readers join on (did, rkey).
 export async function upsertEvent(event: VenueEvent): Promise<void> {
   return upsertEvents([event])
 }
@@ -217,17 +199,13 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
   }
   const db = await requireDb()
   // Failures propagate: the backfill stamps a repo's rev only after a walk whose
-  // upserts all succeeded, so a swallowed failure would become a permanent gap
-  // behind the rev-skip.
+  // upserts all succeeded, so a swallowed one becomes a permanent gap.
   await pgUpsertEvents(db, [...byUri.values()])
 }
 
-// The activity feed's candidate read (VEN-869): the whole social zset,
-// newest-first. Whole rather than a fixed page, because the viewer's follow graph
-// filters these after the read and a page sized before scoping would let one
-// network-wide RSVP burst starve a follower's feed. Entries are not joined to
-// events here — the log may reference events since deleted or aged out, and the
-// read path drops those at hydration.
+// The whole zset rather than a fixed page: the follow graph filters these after
+// the read, and a page sized before scoping would let one network-wide RSVP burst
+// starve a follower's feed.
 export async function loadSocialActivity(): Promise<ActivityEntry[]> {
   const redis = await getRedisClient()
   let raw: Array<{ value: string; score: number }>
@@ -246,8 +224,7 @@ export async function loadSocialActivity(): Promise<ActivityEntry[]> {
     .filter((e): e is ActivityEntry => e !== null)
 }
 
-// Keep the memory social log a faithful zset model. One insert can overflow by
-// at most one, so eviction is a single min-score scan.
+// One insert can overflow by at most one, so eviction is a single min-score scan.
 function pushSocialActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
   const map = m.socialActivity
   map.set(activityMember(entry), activityScore(entry))
@@ -261,14 +238,9 @@ function pushSocialActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
   }
 }
 
-// Whether the store indexes these events — the social log's admission gate, and
-// the trim's test for members whose event has left. Asked of Postgres because
-// that is where events live: before VEN-980 both legs asked redis, which after
-// the write-path cutover held no event keys at all, so every RSVP and post was
-// judged unindexed and the log pruned itself empty on each sweep.
-//
-// The horizon is a parameter rather than re-derived here, so a caller that pins a
-// clock gets one answer from both legs.
+// Asked of Postgres because that is where events live. The horizon is a parameter
+// rather than re-derived here, so a caller that pins a clock gets one answer from
+// both legs.
 async function indexedUris(
   uris: string[],
   cutoffMs: number,
@@ -278,9 +250,8 @@ async function indexedUris(
   return pgExistingEventUris(db, uris, cutoffMs)
 }
 
-// Drop every social member joined to any of these events. Social members carry
-// an actor and so cannot be enumerated from a uri, but the log is
-// capacity-bounded, so one read of it finds them all.
+// Social members carry an actor and so cannot be enumerated from a uri, but the
+// log is capacity-bounded, so one read of it finds them all.
 async function dropSocialMembers(
   uris: string[],
   members?: string[],
@@ -301,9 +272,8 @@ async function dropSocialMembers(
   if (stranded.length) await redis.zRem(SOCIAL_ACTIVITY_KEY, stranded)
 }
 
-// Social members stranded by an RSVP or post write racing their event's removal
-// are invisible to readers — joinActivity drops them — but occupy capacity. One
-// pass per trim bounds their lifetime to the cron interval.
+// Members stranded by a write racing their event's removal are invisible to
+// readers but occupy capacity; one pass per trim bounds their lifetime.
 async function pruneUnjoinableSocial(cutoffMs: number): Promise<void> {
   const redis = await getRedisClient()
   const members = redis
@@ -335,12 +305,9 @@ function memSocialRefKey(actor: string, rkey: string): string {
   return `${actor}\u0000${rkey}`
 }
 
-// RSVP and post-activity writes are read-modify-write, so unlike the append-only
-// event path they must not interleave: the replay loop fires commit writes
-// without awaiting each one, and a create→delete pair for the same record
-// committing in reverse order would leave a ghost item. This process-wide chain
-// applies them in firehose order; the chained volume is small, and
-// cross-instance overlap is already excluded by the ingest lease.
+// Read-modify-write, so unlike the append-only event path these must not
+// interleave: a create→delete pair for one record committing in reverse order
+// would leave a ghost item. The ingest lease excludes cross-instance overlap.
 let socialWriteChain: Promise<void> = Promise.resolve()
 function chainSocialWrite(run: () => Promise<void>): Promise<void> {
   const next = socialWriteChain.then(run, run)
@@ -351,18 +318,15 @@ function chainSocialWrite(run: () => Promise<void>): Promise<void> {
   return next
 }
 
-// Twice the ingest horizon: strictly longer than any member the ref could
-// ever need to clean up can live, with margin for the horizon being raised.
+// Twice the ingest horizon: strictly longer than any member the ref could ever
+// need to clean up can live.
 function socialRefTtlSec(nowMs: number): number {
   return Math.max(60, Math.ceil(((nowMs - ingestCutoffMs(nowMs)) * 2) / 1000))
 }
 
-// Record a network RSVP in the social activity log. Only RSVPs for events the
-// store indexes are kept — one referencing anything else is dropped rather than
-// parked as a permanently unjoinable member in a capacity-bounded log. An RSVP
-// racing its own event's create inside one replay sweep can be dropped by that
-// gate too; a later status change or replay re-fire re-asserts it. A status flip
-// moves the actor's one member between kinds; notgoing clears it.
+// Only RSVPs for events the store indexes are kept — anything else would park a
+// permanently unjoinable member in a capacity-bounded log. A status flip moves
+// the actor's one member between kinds; notgoing clears it.
 export function upsertRsvpActivity(
   input: RsvpActivityUpsert,
   nowMs: number = Date.now(),
@@ -377,10 +341,8 @@ async function applyRsvpUpsert(
   const { actor, rkey, uri, status, createdAt } = input
   const entry = deriveRsvpActivity(status, uri, actor, createdAt, nowMs)
   const redis = await getRedisClient()
-  // One existence probe for both legs, against the store that holds events,
-  // started before the ref read so the two round trips overlap: the replay loop
-  // fires one of these per RSVP commit, so an extra serialized hop is per-commit
-  // latency on the ingest critical path.
+  // One existence probe for both legs, started before the ref read so the two round
+  // trips overlap: the replay loop fires one of these per RSVP commit.
   const indexed =
     entry === null
       ? Promise.resolve(false)
@@ -409,12 +371,11 @@ async function applyRsvpUpsert(
   }
   const key = rsvpKey(actor, rkey)
   const [live, prevUri] = await Promise.all([indexed, redis.get(key)])
-  // Re-derived from `entry` rather than taken straight off the probe, so the
-  // branch below narrows it non-null.
+  // Re-derived from `entry` rather than taken off the probe, so the branch below
+  // narrows it non-null.
   const addable = entry !== null && live
-  // Pure miss — the steady-state majority of network RSVPs, ending here without
-  // paying a write pipeline. Safe because the ref strictly outlives any member it
-  // could need to clean up.
+  // Pure miss — the steady-state majority of network RSVPs. Safe because the ref
+  // strictly outlives any member it could need to clean up.
   if (!prevUri && !addable) return
   const pipe = redis.multi()
   if (prevUri && prevUri !== uri) {
@@ -438,8 +399,7 @@ async function applyRsvpUpsert(
   await pipe.exec()
 }
 
-// An RSVP record was deleted: drop the actor's members for its subject. The
-// commit carries no record body, so the subject comes from the ref written at
+// The commit carries no record body, so the subject comes from the ref written at
 // upsert; no ref means nothing to drop.
 export function deleteRsvpActivity(actor: string, rkey: string): Promise<void> {
   return chainSocialWrite(() => applyRsvpDelete(actor, rkey))
@@ -476,10 +436,7 @@ export type PostActivityUpsert = {
   createdAt: string
 }
 
-// Record a network post quoting an indexed event. Shares the RSVP path's whole
-// contract: only posts about events the store indexes are kept, one racing its
-// own event's create can be dropped, and writes ride the same serialized chain.
-// The ref stores the exact member so the bodyless delete path can ZREM it; an
+// The ref stores the exact member so the bodyless delete path can ZREM it, and an
 // edited post replaces its member rather than accumulating one per version.
 export function upsertPostActivity(
   input: PostActivityUpsert,
@@ -522,10 +479,9 @@ async function applyPostUpsert(
     return
   }
   const key = postKey(actor, rkey)
-  // The full (capacity-bounded) social log rides the read so the write can
-  // enforce one live posted member per (actor, event): the reader dedups to one
-  // item anyway, and without this a post-spamming actor's members would evict
-  // everyone else's.
+  // The full (capacity-bounded) log rides the read so the write can enforce one
+  // live posted member per (actor, event): without it a post-spamming actor's
+  // members would evict everyone else's.
   const [addable, prev, socialMembers] = await Promise.all([
     indexed,
     redis.get(key),
@@ -535,11 +491,9 @@ async function applyPostUpsert(
   // Pure miss — the quoted event is out of horizon or was never indexed.
   if (!prev && !addable && !sameSubject.length) return
   const pipe = redis.multi()
-  // Unconditional, like the RSVP path: a re-fired commit whose event has since
-  // left the store must take the stranded member with the ref, or the member
-  // outlives its only removal route. prev is removed separately from the
-  // same-subject set because a retargeted record's old member is about a
-  // *different* event uri.
+  // Unconditional, like the RSVP path: a re-fired commit whose event has left the
+  // store must take the stranded member with the ref. prev is removed separately,
+  // since a retargeted record's old member is about a different event uri.
   const drops = new Set(sameSubject)
   if (prev) drops.add(prev)
   if (drops.size) pipe.zRem(SOCIAL_ACTIVITY_KEY, [...drops])
@@ -558,8 +512,8 @@ async function applyPostUpsert(
   await pipe.exec()
 }
 
-// The single-record case of the batch below, so there is exactly one
-// implementation of the ref→member removal contract.
+// The single-record case of the batch below, so the ref→member removal contract
+// has exactly one implementation.
 export function deletePostActivity(actor: string, rkey: string): Promise<void> {
   return deletePostActivities([{ actor, rkey }])
 }
@@ -569,12 +523,8 @@ export type PostRef = { actor: string; rkey: string }
 // One MGET per chunk instead of a point GET per delete.
 const POST_DELETE_CHUNK = 500
 
-// Batch form of deletePostActivity, for the posts replay: the socket sees every
-// post delete on the network, and a deep cold-start window carries tens of
-// thousands — probing each with a serialized point GET would hold the cron far
-// past its budget. Deferring deletes to the end of the window is order-safe: a
-// record's delete commit always follows its create/update commits in firehose
-// time, so applying it last converges to the same state.
+// Deferring deletes to the end of the window is order-safe: a record's delete
+// commit always follows its create/update commits in firehose time.
 export function deletePostActivities(refs: PostRef[]): Promise<void> {
   if (!refs.length) return Promise.resolve()
   return chainSocialWrite(() => applyPostDeletes(refs))
@@ -619,8 +569,8 @@ export async function upsertExtras(
   target: ExtrasTarget,
   extras: EventExtras,
 ): Promise<void> {
-  // An empty sidecar means the publisher cleared it, so the row goes. Judged on
-  // the whole unit, since an event can name its venue while crediting nobody.
+  // Judged on the whole unit, since an event can name its venue while crediting
+  // nobody.
   if (!hasExtras(extras)) {
     await deleteExtras(target)
     return
@@ -634,11 +584,9 @@ export async function deleteExtras(target: ExtrasTarget): Promise<void> {
   await pgDeleteExtras(db, target)
 }
 
-// Persist a recovered cid (see resolveSubject). Like the extras sidecar it lives
-// in its own column rather than being written back into the event payload:
-// jetstream may commit a newer version of the record between a read and a write
-// here, and a read-modify-write of the payload would revert that update. An
-// inline cid always wins at read time, so this only fills gaps.
+// Its own column rather than written back into the payload: jetstream may commit
+// a newer version of the record between a read and a write here, which a
+// read-modify-write of the payload would revert.
 export async function setEventCid(uri: string, cid: string): Promise<void> {
   const db = await requireDb()
   await pgSetEventCid(db, uri, cid)
@@ -649,24 +597,17 @@ export async function deleteEvent(uri: string): Promise<void> {
   await pgDeleteEvent(db, uri)
   // After the row is gone, so a reader racing the two sees the event without its
   // activity rather than activity for an event that is gone. Best-effort: the
-  // trim's prune-unjoinable pass is the backstop for a member left behind.
+  // trim's prune-unjoinable pass is the backstop.
   await dropSocialMembers([uri]).catch((err: unknown) => {
     console.error('[store] social cleanup after delete failed', err)
   })
 }
 
-// Bound the store by age: events whose time has fallen behind the ingest horizon
-// are evicted, which turns "max ~1 month" from an ingest-only filter into a
-// store invariant. The count cap the redis keyspace needed is gone with it —
-// Postgres has no memory ceiling to defend (VEN-971). The social log shares that
-// horizon: entries about events old enough to age out are no longer news.
-//
-// Two independent legs, settled rather than sequenced: a pg failure here is a
-// query_timeout on a big delete backlog, and sequencing the social passes behind
-// it would stop the log draining on exactly the sweeps where it matters. The pg
-// error wins, since event retention is the leg the sweep reports and retries on;
-// a redis blip is logged, never propagated.
-//
+// Events whose time has fallen behind the ingest horizon are evicted, which turns
+// "max ~1 month" from an ingest-only filter into a store invariant.
+// Two independent legs, settled rather than sequenced: sequencing the social
+// passes behind a big delete backlog would stop the log draining on exactly the
+// sweeps where it matters. The pg error wins; a redis blip is only logged.
 // Running concurrently means a member whose event this very DELETE removes can
 // survive the sweep; the next one prunes it.
 export async function trimStore(nowMs: number = Date.now()): Promise<void> {
@@ -698,8 +639,6 @@ async function ageOutSocialActivity(cutoffMs: number): Promise<void> {
   await redis.zRemRangeByScore(SOCIAL_ACTIVITY_KEY, '-inf', `(${cutoffMs}`)
 }
 
-// --- event reads -----------------------------------------------------------
-
 export async function loadAllEvents(): Promise<VenueEvent[]> {
   const db = await requireDb()
   return pgLoadAllEvents(db, servingCutoffMs())
@@ -712,7 +651,6 @@ export async function countEvents(): Promise<number> {
   return pgCountEvents(db, servingCutoffMs())
 }
 
-// The modes present in the store, for the feed's mode picker.
 export async function loadModes(): Promise<string[]> {
   const db = await requireDb()
   return pgLoadModes(db, servingCutoffMs())
@@ -722,16 +660,14 @@ export type FeedPage = {
   events: CardEvent[]
   nextCursor: string | null
   matched: number
-  // Whether `matched` is the match count or a floor under it. Always true now
-  // that one WHERE clause answers every filter, but the field is part of the wire
-  // contract and the client renders a floor as "N+".
+  // Always true now that one WHERE clause answers every filter, but the field is
+  // part of the wire contract and the client renders a floor as "N+".
   matchedExact: boolean
   total: number
   modes: string[]
 }
 
-// One page of the feed. `nowMs` must be the clock the cursor pinned (see
-// FeedCursor).
+// `nowMs` must be the clock the cursor pinned (see FeedCursor).
 export async function loadFeedPage(
   filters: EventFilters,
   opts: { cursor?: string | null; limit?: number },
@@ -741,8 +677,6 @@ export async function loadFeedPage(
   return pgLoadFeedPage(db, filters, opts, nowMs, servingCutoffMs())
 }
 
-// The map's read: the plottable events in feed order, plus the counts over the
-// whole match set. `dids` limits it to those repos.
 export async function loadMapEvents(
   filters: EventFilters,
   nowMs: number,
@@ -757,9 +691,8 @@ export async function hasPlottableEvents(dids: string[]): Promise<boolean> {
   return pgHasPlottableEvents(db, dids, servingCutoffMs())
 }
 
-// Point lookup: the first URI with a stored event wins. Callers pass one
-// candidate URI per ingested collection, since the collection isn't recoverable
-// from (did, rkey) alone.
+// Callers pass one candidate URI per ingested collection, since the collection
+// isn't recoverable from (did, rkey) alone.
 export async function loadEventByUris(
   uris: string[],
 ): Promise<VenueEvent | null> {
@@ -768,14 +701,11 @@ export async function loadEventByUris(
   return pgLoadEventByUris(db, uris, servingCutoffMs())
 }
 
-// Exactly the requested URIs, artists joined, misses dropped — never the whole
-// store. For the calendar, which prints the prose.
 export async function loadEventsByUris(uris: string[]): Promise<VenueEvent[]> {
   const db = await requireDb()
   return pgLoadEventsByUris(db, uris, servingCutoffMs())
 }
 
-// The same lookup for pages that list events as cards.
 export async function loadCardEventsByUris(
   uris: string[],
   opts: { sinceMs?: number } = {},
@@ -784,8 +714,6 @@ export async function loadCardEventsByUris(
   return pgLoadCardEventsByUris(db, uris, servingCutoffMs(), opts)
 }
 
-// Locations only, for the venue-name derivation's label batches, over up to
-// VENUE_NAME_SCAN_CAP events per repo (VEN-862).
 export async function loadEventLocationsByUris(
   uris: string[],
 ): Promise<EventLocations[]> {
@@ -793,9 +721,7 @@ export async function loadEventLocationsByUris(
   return pgLoadEventLocationsByUris(db, uris, servingCutoffMs())
 }
 
-// The venue page's identity read (name, site, address — VEN-1075), which also
-// plucks the payload's outbound links; single-DID callers only (see
-// pgLoadEventIdentityByUris).
+// Single-DID callers only (see pgLoadEventIdentityByUris).
 export async function loadEventIdentityByUris(
   uris: string[],
 ): Promise<EventIdentityFields[]> {
@@ -803,14 +729,10 @@ export async function loadEventIdentityByUris(
   return pgLoadEventIdentityByUris(db, uris, servingCutoffMs())
 }
 
-// Which URIs each of these repos published. Every requested DID gets an entry,
-// empty when it published nothing — the difference between "no events" and "not
-// asked about" is load-bearing for every caller.
-//
-// `perDidLimit` stops collecting past that many URIs, for callers whose question
-// is already answered by then: the venue-name derivation gives up above
-// VENUE_NAME_SCAN_CAP, so there is no reason to materialise an aggregator's 50k
-// URIs into an array it will throw away (VEN-862).
+// Every requested DID gets an entry, empty when it published nothing: "no events"
+// and "not asked about" are different answers for every caller.
+// `perDidLimit` stops collecting past that many URIs, so an aggregator's 50k are
+// never materialised into an array the caller throws away.
 export async function loadEventUrisByDids(
   dids: string[],
   opts: { perDidLimit?: number } = {},
@@ -819,8 +741,6 @@ export async function loadEventUrisByDids(
   return pgLoadEventUrisByDids(db, dids, servingCutoffMs(), opts)
 }
 
-// Several repos at once, for the For You feed's followed venues: each repo's
-// first events in feed order, up to the cap.
 export async function loadCardEventsByDids(
   dids: string[],
   perDidLimit: number,
@@ -838,9 +758,7 @@ export async function loadCardEventsByDids(
   )
 }
 
-// One page of the For You feed's past half, most recent first. `nowMs` must be
-// the clock the cursor pinned (see FeedCursor). See
-// pgLoadEarlierCardEventsInScope.
+// `nowMs` must be the clock the cursor pinned (see FeedCursor).
 export async function loadEarlierCardEventsInScope(
   scope: { dids: string[]; uris: string[] },
   opts: { cursor?: string | null; limit?: number },
@@ -856,7 +774,6 @@ export async function loadEarlierCardEventsInScope(
   )
 }
 
-// The For You feed under a filter. See pgLoadCardEventsInScope.
 export async function loadCardEventsInScope(
   filters: EventFilters,
   scope: { dids: string[]; uris: string[] },
@@ -874,7 +791,6 @@ export async function loadCardEventsInScope(
   )
 }
 
-// The tags across the whole For You feed. See pgLoadTagsInScope.
 export async function loadTagsInScope(
   scope: { dids: string[]; uris: string[] },
   limit: number,
@@ -889,20 +805,15 @@ export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
   return pgDidsWithEvents(db, dids, servingCutoffMs())
 }
 
-// 32 getRelationships chunks, comfortably above the ~635 event-publishing repos
-// the relay knows network-wide. A backstop rather than a tuning knob: past what
-// the relationships budget serves the check throws rather than slows, so raising
-// this would switch the leg off instead of widening it.
+// A backstop rather than a tuning knob: past what the relationships budget serves
+// the check throws rather than slows, so raising this would switch the leg off
+// instead of widening it.
 const MAX_EVENT_PUBLISHERS = 30 * 32
 
-// The batch RELATIONSHIPS_BUDGET_MS was sized against: 22 chunks, six waves.
-// The warning is anchored here rather than at the cap because this is where the
-// leg starts to be at risk — past it a slow appview trips the budget for every
-// viewer, and the cap itself only adds silent truncation on top.
+// The batch RELATIONSHIPS_BUDGET_MS was sized against: 22 chunks, six waves. The
+// warning is anchored here because this is where the leg starts to be at risk.
 const PUBLISHERS_WARN_AT = 30 * 22
 
-// Every repo with an event on, busiest first (VEN-1086) — the batch the
-// viewer's follow check is asked about.
 export async function eventPublisherDids(): Promise<string[]> {
   const db = await requireDb()
   const dids = await pgEventPublisherDids(
@@ -911,9 +822,8 @@ export async function eventPublisherDids(): Promise<string[]> {
     MAX_EVENT_PUBLISHERS,
     Date.now(),
   )
-  // Nothing on the page looks wrong in either case, so this is the only place
-  // it is said. The fix is a tighter horizon or a per-viewer narrowing, not a
-  // bigger cap — see MAX_EVENT_PUBLISHERS.
+  // Nothing on the page looks wrong in either case, so this is the only place it is
+  // said. The fix is a tighter horizon or a per-viewer narrowing, not a bigger cap.
   if (dids.length >= PUBLISHERS_WARN_AT) {
     const truncated = dids.length === MAX_EVENT_PUBLISHERS
     console.warn(
@@ -923,17 +833,16 @@ export async function eventPublisherDids(): Promise<string[]> {
   return dids
 }
 
-// Which of these repos hold a venue sidecar — what makes an account offerable,
-// for the onboarding packs that now apply the same gate as the signed-in
-// Follow Suggestions (VEN-1046).
+// What makes an account offerable: the onboarding packs apply the same gate as
+// the signed-in Follow Suggestions.
 export async function didsWithExtras(dids: string[]): Promise<Set<string>> {
   const db = await requireDb()
   return pgDidsWithExtras(db, dids)
 }
 
-// One page of a single repo's events, in the same feed order and under the same
-// keyset cursor as the feed (VEN-862): rendering a repo's whole history put a
-// megabyte of HTML on the wire for an aggregator repo.
+// Paged under the same keyset cursor as the feed: rendering a repo's whole
+// history
+// put a megabyte of HTML on the wire for an aggregator repo.
 export type VenueEventsPage = {
   events: CardEvent[]
   nextCursor: string | null
@@ -950,10 +859,8 @@ export async function loadVenueEventsPage(
   return pgLoadVenueEventsPage(db, did, opts, nowMs, servingCutoffMs())
 }
 
-// Bounded candidate set for facet type-ahead lookups. With a query the tsquery
-// narrows; without one a bounded browse slice serves as the sample — so one
-// keystroke never reads more than `cap` events, independent of whatever filters
-// currently narrow the feed.
+// With a query the tsquery narrows; without one a bounded browse slice is the
+// sample — so one keystroke never reads more than `cap` events.
 export async function facetCandidateEvents(
   q: string,
   cap: number,
@@ -961,8 +868,6 @@ export async function facetCandidateEvents(
   const db = await requireDb()
   return pgFacetCandidateEvents(db, q, cap, Date.now(), servingCutoffMs())
 }
-
-// --- pipeline state --------------------------------------------------------
 
 export async function setMeta(field: string, value: string): Promise<void> {
   const db = await requireDb()
@@ -974,22 +879,16 @@ export async function getMeta(field: string): Promise<string | null> {
   return pgGetMeta(db, field)
 }
 
-// Non-blocking cross-instance lease for the ingest pipeline (VEN-835). The
-// freshness stamp cannot double as this: it leases only REFRESH_MS, while a
-// pipeline runs for minutes, so a later trigger would start a second replay
-// alongside a live walk — the overlap ingestThenTrim's ordering exists to
-// prevent. SET NX PX, so a holder killed mid-pipeline releases on expiry rather
-// than wedging ingestion; there is no unlock, the TTL is the contract. A caller
-// that loses the race skips its run.
-//
+// The freshness stamp cannot double as this: it leases only REFRESH_MS, where a
+// pipeline runs for minutes. SET NX PX, so a holder killed mid-pipeline releases
+// on expiry; there is no unlock, the TTL is the contract.
 // The one key not scoped by environment: it guards the writes to Postgres, and
 // environments that share a redis URL may share a database too.
 const INGEST_LEASE_KEY = `${BASE_KEY_PREFIX}:ingest-lease`
 
-// 'error' is NOT the same as 'held': treating a failed write (maxmemory,
-// read-only replica, MISCONF) as a live lease would make the cron stand down
-// silently and forever, hiding the outage behind a clean skip. Callers proceed on
-// 'error' and let the pipeline surface the real failure.
+// 'error' is NOT the same as 'held': treating a failed write as a live lease
+// would
+// make the cron stand down silently and forever, hiding the outage.
 export type LeaseOutcome = 'acquired' | 'held' | 'error'
 
 export async function acquireIngestLease(ttlMs: number): Promise<LeaseOutcome> {
@@ -1010,26 +909,23 @@ export async function acquireIngestLease(ttlMs: number): Promise<LeaseOutcome> {
 }
 
 // Released on completion, so a pipeline that finishes in 70s doesn't keep the
-// next cron tick standing down for the rest of the TTL. The TTL is only the crash
-// net for a holder that never gets here.
+// next
+// cron tick standing down for the rest of the TTL.
 export async function releaseIngestLease(): Promise<void> {
   const redis = await getRedisClient()
   if (!redis) return
   await redis.del(INGEST_LEASE_KEY).catch(() => undefined)
 }
 
-// Read-only probe for callers that must not *take* the lease: a page render has
-// no business holding it, but it does need to know whether a pipeline is running
-// before it writes.
+// Read-only probe for callers that must not *take* the lease.
 export async function isIngestLeaseHeld(): Promise<boolean> {
   const redis = await getRedisClient()
   if (!redis) return false
   return (await redis.get(INGEST_LEASE_KEY).catch(() => null)) !== null
 }
 
-// Persisted set of repo DIDs to backfill directly via listRecords. Populated from
-// env seeds and from DIDs discovered live on the firehose, so a repo seen once
-// keeps getting fully re-synced regardless of firehose timing.
+// Populated from env seeds and from DIDs discovered live on the firehose, so a
+// repo seen once keeps getting fully re-synced regardless of firehose timing.
 export async function addKnownRepo(did: string): Promise<void> {
   return addKnownRepos([did])
 }
@@ -1047,8 +943,8 @@ export async function getKnownRepos(): Promise<string[]> {
   return pgKnownRepos(db)
 }
 
-// Per-repo timestamp (ms) of the last completed listRecords backfill, so the
-// sweep picks only new or stale repos instead of re-pulling every known repo.
+// So the sweep picks only new or stale repos instead of re-pulling every known
+// one.
 export async function markRepoSynced(
   repo: string,
   atMs: number,
@@ -1074,14 +970,9 @@ export async function getRepoSyncTimes(): Promise<Record<string, number>> {
   return pgRepoSyncTimes(db)
 }
 
-// Cached resolution/sync state for a known repo (VEN-835): the PDS endpoint its
-// DID resolved to (saves a PLC round trip per repo per sweep, re-checked once
-// pdsAt ages past the TTL so a migrated repo can't pin to a retired host that
-// still answers), and the repo rev of the last complete walk (lets the sweep skip
-// the walk when getLatestCommit reports no change). It lives in the same store as
-// the events, so a store that loses events loses its revs with them. `gen` pins
-// that to STORE_GENERATION in db/migrations.ts, which lives with the schema
-// because it must be importable from plain node.
+// The PDS endpoint is re-checked once pdsAt ages past the TTL, so a migrated repo
+// cannot pin to a retired host that still answers. `gen` pins the rev to
+// STORE_GENERATION: a store that loses events loses its revs with them.
 export type RepoState = {
   pds?: string
   // When the PDS endpoint was last resolved from the DID document (ms).
@@ -1089,9 +980,9 @@ export type RepoState = {
   rev?: string
   // The STORE_GENERATION whose complete walk stamped `rev` — see above.
   gen?: number
-  // The presence heal on the walk that stamped `rev` failed. The rev is still
-  // stamped, so this is what tells the next unchanged-skip to retry that one
-  // getRecord.
+  // The rev is still stamped, so this is what tells the next unchanged-skip to
+  // retry
+  // that one getRecord.
   presenceFailed?: true
 }
 
@@ -1102,9 +993,9 @@ export async function getRepoState(did: string): Promise<RepoState> {
   return pgGetRepoState(db, key)
 }
 
-// Bulk read for the sweep: one statement for the whole batch instead of one per
-// repo on each worker's critical path. Scoped to the requested DIDs, since the
-// set grows with network-wide discovery. Unknown DIDs are absent from the result.
+// One statement for the whole batch instead of one per repo on each worker's
+// critical path. Scoped to the requested DIDs, since the set grows with
+// discovery.
 export async function getRepoStates(
   dids: string[],
 ): Promise<Record<string, RepoState>> {
@@ -1122,9 +1013,8 @@ export async function setRepoState(
   await pgSetRepoState(db, key, state)
 }
 
-// Public read mirror of a venue's self-declared presence record (VEN-833). The
-// canonical copy lives in the venue's own repo; this is what public venue pages
-// read, since nothing else in the app resolves arbitrary PDSes at request time.
+// The canonical copy lives in the venue's own repo; this mirror is what public
+// pages read, since nothing else resolves arbitrary PDSes at request time.
 export async function setVenuePresence(
   did: string,
   json: string,
@@ -1132,10 +1022,9 @@ export async function setVenuePresence(
   const key = did.trim()
   if (!key) return
   const db = await requireDb()
-  // Propagating on purpose: the backfill's presence heal reports 'failed' (and
-  // sets presenceFailed, so the rev-skip retries) only when this throws — a
-  // swallowed failure would be stamped as synced and never revisited. The venue
-  // claim bounds and catches it at the call site instead.
+  // Propagating on purpose: the backfill's presence heal reports 'failed' only when
+  // this throws — a swallowed failure would be stamped as synced and never
+  // revisited.
   await pgSetVenuePresence(db, key, json)
 }
 
@@ -1146,9 +1035,8 @@ export async function getVenuePresence(did: string): Promise<string | null> {
   return pgGetVenuePresence(db, key)
 }
 
-// The same question for a set of repos, in one query — the verified tick is asked
-// about every distinct publisher on a page of the feed, and that set is as big as
-// the viewer's follow list (VEN-1032). Only claimed repos are in the map.
+// One query, because the verified tick is asked about every distinct publisher on
+// a page of the feed. Only claimed repos are in the map.
 export async function getVenuePresences(
   dids: string[],
 ): Promise<Map<string, string>> {
@@ -1166,8 +1054,8 @@ export async function loadFollowCandidateRows(
   return pgLoadFollowCandidates(db, near, limit, servingCutoffMs())
 }
 
-// Deleting the presence record from the venue's repo (any atproto client can)
-// must un-claim the page here too, so a mirror entry is never immortal.
+// Deleting the presence record from the venue's repo must un-claim the page here
+// too, so a mirror entry is never immortal.
 export async function deleteVenuePresence(did: string): Promise<void> {
   const key = did.trim()
   if (!key) return

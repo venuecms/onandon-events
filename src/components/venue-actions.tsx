@@ -18,25 +18,18 @@ import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { VenuePresence } from '#/lib/venues/types'
 import { useTranslate } from '#/lib/i18n/context'
 
-// The write behind every follow control: a component-local hope paints the
-// press at once, while `onFollowingChange` — and with it every shared copy
-// of the flag — still fires only after the server confirms, exactly as it
-// always did (VEN-1047). That ordering is load-bearing for the in-feed
-// caller: the discovery rail's change callback runs patchFollowedVenues,
-// which ends in a real For You/activity invalidation, and firing it before
-// the PDS write landed would recompose the feed around a follow that may not
-// exist yet (and pay the app's heaviest read twice per click). A failed
-// write just drops the hope, so the control snaps back.
-//
-// Callers render the returned `following`, not their own copy — that is
-// where the hope lives.
+// The write behind every follow control: a component-local hope paints the press
+// at once, while `onFollowingChange` fires only after the server confirms. That
+// ordering is load-bearing for the rail, whose callback ends in a real For You
+// invalidation. A failed write drops the hope, so the control snaps back.
+// Callers render the returned `following`, not their own copy — that is where the
+// hope lives.
 function useFollowToggle(
   did: string,
   following: boolean,
   onFollowingChange: (did: string, following: boolean) => void,
-  // The event/venue page's post-confirmation invalidation; the rail's
-  // button deliberately passes nothing (see FollowButton on why marking For
-  // You stale mid-read would move the page under the cursor).
+  // The event/venue page's post-confirmation invalidation; the rail's button
+  // deliberately passes nothing.
   onConfirmed?: (following: boolean) => void,
 ) {
   const [pending, setPending] = useState(false)
@@ -58,19 +51,16 @@ function useFollowToggle(
       })
       if (result.ok) {
         onConfirmed?.(result.value)
-        // One place a deliberate follow is counted — after the server
-        // confirms, because counting the hope would count every failed PDS
-        // write. Onboarding follows a whole pack at once through
-        // submitFollowPack, which reports `starter pack followed` instead
-        // and never reaches here. Last, after the invalidation this handler
-        // owes the viewer.
+        // One place a deliberate follow is counted, after the server confirms, because
+        // counting the hope would count every failed PDS write. Onboarding reports
+        // `starter pack followed` instead and never reaches here.
         track('venue follow toggled', { did, following: result.value })
       } else {
         setFailed(true)
       }
     } catch {
-      // A throwing confirm commit: the write landed but the paint-back
-      // didn't; the next read repairs the flag.
+      // A throwing confirm commit: the write landed but the paint-back didn't; the next
+      // read repairs the flag.
       setFailed(true)
     } finally {
       setPending(false)
@@ -80,30 +70,23 @@ function useFollowToggle(
   return { pending, failed, toggle, following: hope ?? following }
 }
 
-// The one follow toggle, used by the venue page (through FollowVenueButton
-// below) and composed into CurationButtons on the event page. Optimistic
-// through useFollowToggle's hope, with the confirmed flag still moving only
-// on the server's answer.
-//
-// Controlled, because the two callers learn `following` at different times:
-// the venue page has it in its loader data, while the event page's copy
-// arrives after mount from the per-viewer query (VEN-861) — `unresolved`
-// covers that gap, since a toggle that doesn't know the current value would
-// re-follow a venue the viewer already follows. `hint` is the signed-out
-// helper text; pass null when the surrounding component renders its own.
-// `pill` renders the event page's frame shape (the buttonVariants pill
-// size, VEN-1044) without the venue page inheriting it.
+// The one follow toggle, used by the venue page and composed into
+// CurationButtons on the event page.
+// Controlled, because the two callers learn `following` at different times: the
+// venue page has it in loader data where the event page's arrives after mount —
+// `unresolved` covers that gap, since a toggle that doesn't know the current
+// value would re-follow a venue the viewer already follows.
+// `pill` renders the event page's frame shape without the venue page inheriting
+// it. `hint` is the signed-out helper text; pass null to render your own.
 export function FollowVenueControl({
   did,
   signedIn,
   following,
   onFollowingChange,
   unresolved = false,
-  // `undefined` means "use the default hint", `null` means "the caller
-  // renders its own" (VEN-1096). It used to be a default parameter holding
-  // the English words, which a translated default cannot be — a default is
-  // evaluated before `t` exists in this scope. The two absent-ish values are
-  // what keep `hint={null}` meaning what it meant.
+  // `undefined` means "use the default hint", `null` means "the caller renders its
+  // own". It used to be a default parameter holding the English words, which a
+  // translated default cannot be — a default is evaluated before `t` exists here.
   hint,
   pill = false,
 }: {
@@ -127,9 +110,8 @@ export function FollowVenueControl({
     did,
     following,
     (_did, next) => onFollowingChange(next),
-    // Followed venues are half of what For You composes and part of what
-    // scopes the activity feed, so both cached feeds are wrong once a
-    // follow is confirmed.
+    // Followed venues are half of what For You composes and part of what scopes the
+    // activity feed, so both cached feeds are wrong once a follow is confirmed.
     () => invalidateCuratedFeeds(queryClient),
   )
 
@@ -141,36 +123,22 @@ export function FollowVenueControl({
           variant={shown ? 'default' : 'outline'}
           disabled={!signedIn || unresolved || pending}
           aria-pressed={shown}
-          // The subject the visible text drops, kept for assistive tech —
-          // the same split FollowButton makes in the rail. It
-          // matters most where the page's own words give out: the event
-          // page's credit falls back to "Venue page" when neither the
-          // sidecar nor the appview names the publisher, and a lone "Follow"
-          // beside that announces nothing.
-          //
-          // "this venue", never the venue's name: `did` is the publishing
-          // *repo*, which since network discovery is often an aggregator
-          // rather than the venue, so a name here would claim more than the
-          // button knows (the note in CurationButtons). Phrased so the
-          // visible word is contained in the spoken one in both states —
-          // "Following"/"Following this venue", "Follow"/"Follow this venue"
-          // — which is what keeps voice control able to match what is on
-          // screen (WCAG 2.5.3).
+          // The subject the visible text drops, kept for assistive tech: it matters most
+          // where the page's own words give out — the credit falls back to "Venue page",
+          // and a lone "Follow" beside that announces nothing.
+          // "this venue", never the venue's name: `did` is the publishing *repo*, often an
+          // aggregator rather than the venue. Phrased so the visible word is contained in
+          // the spoken one in both states, which keeps voice control able to match it.
           aria-label={
             shown ? t('venue.followingThisVenue') : t('venue.followThisVenue')
           }
           onClick={toggle}
         >
           <UserPlus className="size-4" aria-hidden />
-          {/* "Follow", not "Follow venue" (VEN-1055). Both callers put the
-              button in a row that is already about the publisher — the event
-              page's credit sentence, the venue page's own title — so the
-              noun was naming the row it sits in. Note what that does *not*
-              say: the credit's names are the site and the account, and this
-              follows the repo, which may be either; that is why the label
-              above stays "this venue" instead of borrowing a name from the
-              sentence beside it. It pairs with "Following" the way every
-              other follow control in the app does. */}
+          {/* "Follow", not "Follow venue": both callers put the button in a
+              row that is already about the publisher, so the noun was naming
+              the row it sits in. The accessible label stays "this venue"
+              rather than borrowing a name from the sentence beside it. */}
           {shown ? t('venue.following') : t('venue.follow')}
         </Button>
         {!signedIn && hintText ? (
@@ -187,32 +155,16 @@ export function FollowVenueControl({
 }
 
 /**
- * The discovery rail's follow control: the same write as
- * FollowVenueControl, at the size the Follow Suggestions frame draws it.
+ * The discovery rail's follow control: the same write as FollowVenueControl, at
+ * the size the Follow Suggestions frame draws it.
  *
- * The one in-feed follow left. Event cards carried a `FOLLOW` pill of their
- * own from VEN-1032 until VEN-1055 took it off — in For You, a card is a
- * card *because* its publisher is already followed, so the pill mostly
- * offered a thing that was already done. Here the opposite is true: every
- * row in the rail is a venue the viewer does not follow yet.
+ * What it does *not* share is invalidateCuratedFeeds. This one sits beside the
+ * feed being read, and marking For You stale here would re-compose the whole
+ * page around the new follow on the next navigation back — moving what the
+ * viewer was looking at. The caller patches its own cached payload instead.
  *
- * Shares submitFollow with FollowVenueControl, and the same rule about when
- * state moves: it flips on the press and rolls back if the PDS write fails
- * (VEN-1047), so a failure cannot leave a row claiming a follow that does
- * not exist. What it does *not* share is invalidateCuratedFeeds. The control
- * on an event page is a deliberate visit to one venue and re-composing the
- * feed behind it costs nothing the viewer can see; this one sits beside the
- * feed being read, and marking For You stale here would mean the next
- * navigation back re-composed the whole page around the new follow — moving
- * what the viewer was looking at. The caller patches its own cached payload
- * instead, so the row survives a remount, and the feed picks the venue up on
- * its next natural read.
- *
- * Failure is reported by the button snapping back to where it was, with the
- * reason on hover text: there is no room in the rail for a sentence, and the
- * venue page's control is where a viewer who wants one gets it. An error that
- * is only a tooltip is a real limitation, which is why the rollback never
- * leaves the button pretending the write succeeded.
+ * Failure is reported by the button snapping back, with the reason on hover
+ * text: there is no room in the rail for a sentence.
  */
 export function FollowButton({
   did,
@@ -221,22 +173,16 @@ export function FollowButton({
   onFollowingChange,
 }: {
   did: string
-  // What the accessible name calls what this follows, as the object of
-  // "Follow …". Only the word "Follow" fits in the rail, and a column of
-  // buttons that all announce "Follow" names none of them — so the phrase
-  // carries a subject and the visible text stays short. Same reason
-  // VerifiedTick takes a name.
-  //
-  // `did` is the publishing *repo*, which since network discovery is often
-  // an aggregator rather than the venue — CurationButtons has the same note,
-  // and solves it by never naming a venue at all. A caller that cannot say
-  // whose repo this is has to say something else true, not borrow a name
-  // beside it.
+  // What the accessible name calls what this follows. Only the word "Follow" fits
+  // in the rail, and a column of buttons that all announce "Follow" names none of
+  // them. Same reason VerifiedTick takes a name.
+  // `did` is the publishing *repo*, often an aggregator rather than the venue, so a
+  // caller that cannot say whose repo this is has to say something else true
+  // rather than borrow a name beside it.
   subject: string
   following: boolean
-  // Stable across renders, please: the rows are memoised and this prop is
-  // what would defeat it. Callers pass the DID back rather than closing over
-  // one, so a single callback serves the whole rail.
+  // Stable across renders: the rows are memoised and this prop is what would defeat
+  // it. Callers pass the DID back rather than closing over one.
   onFollowingChange: (did: string, following: boolean) => void
 }) {
   const t = useTranslate()
@@ -260,12 +206,10 @@ export function FollowButton({
           ? t('venue.unfollowAction', { subject })
           : t('venue.followAction', { subject })
       }
-      // `aria-disabled` and a guard in the handler, not the `disabled`
-      // attribute. A disabled element is not focusable, so disabling the
-      // button a keyboard viewer just pressed blurs it to <body> — they lose
-      // their place on the page, and the next Tab starts again at the top of
-      // the document. The write is idempotent-ish and short, and the guard
-      // below is what actually stops a second one.
+      // `aria-disabled` and a guard in the handler, not the `disabled` attribute: a
+      // disabled element is not focusable, so disabling the button a keyboard viewer
+      // just pressed blurs it to <body> and the next Tab starts at the top of the
+      // document. The guard below is what actually stops a second write.
       aria-disabled={pending}
       onClick={() => {
         if (pending) return
@@ -278,10 +222,9 @@ export function FollowButton({
   )
 }
 
-// The venue page's follow toggle: its `following` comes from the route
-// loader, so this owns the confirmed value afterwards. Key it by DID — the
-// router reuses the component across param-only navigations, and one
-// venue's follow state must not carry onto another's page.
+// Its `following` comes from the route loader, so this owns the confirmed value
+// afterwards. Keyed by DID — the router reuses the component across param-only
+// navigations, and one venue's follow state must not carry onto another's page.
 export function FollowVenueButton({
   did,
   signedIn,
@@ -306,10 +249,6 @@ export function FollowVenueButton({
 }
 
 // Shown only to the venue account itself (session DID === page DID).
-// Claiming writes the self-declared presence record; re-submitting is an
-// upsert, so the same form serves first claim and later edits. The page
-// header renders from the venue profile query, so a successful save writes
-// into that query rather than keeping a second copy of the presence here.
 export function VenueClaimForm({
   did,
   initialPresence,
@@ -335,9 +274,8 @@ export function VenueClaimForm({
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    // Mirror the server's validation locally so its human-readable messages
-    // stay on the server and anything that reaches the catch below is an
-    // infrastructure failure, not something to echo verbatim.
+    // Mirror the server's validation locally, so its human-readable messages stay on
+    // the server and anything reaching the catch below is an infrastructure failure.
     if (url.trim() && !safeHref(url.trim())) {
       setErrorKey('venue.linkMustBeHttp')
       return
@@ -349,13 +287,10 @@ export function VenueClaimForm({
         data: { did, name, description, url },
       })
       // Written into the query, not refetched: fetchVenueProfile is publicly
-      // CDN-cached, so a refetch here can be answered from the edge with the
-      // pre-claim presence for the rest of the window — the owner would save
-      // and watch their own edit vanish. The write's own return value is the
-      // authoritative read-your-writes (VEN-862). A patch rather than a
-      // replace, because `profile` is the appview's own record and a claim
-      // cannot touch it — but it carries every field a claim *can* change,
-      // so the header can never be left titled from a superseded value.
+      // CDN-cached,
+      // so a refetch can be answered from the edge with the pre-claim presence and the
+      // owner would watch their own edit vanish. A patch rather than a replace, since
+      // `profile` is the appview's own record and a claim cannot touch it.
       queryClient.setQueryData(venueProfileQuery(did).queryKey, (prev) =>
         prev ? { ...prev, known: true, ...saved } : prev,
       )
@@ -373,7 +308,8 @@ export function VenueClaimForm({
 
   function cancel() {
     // Discard typed-but-unsaved edits; otherwise they silently reappear the
-    // next time the editor opens and can be saved by accident.
+    // Discard typed-but-unsaved edits; otherwise they silently reappear the next time
+    // the editor opens and can be saved by accident.
     setName(initialPresence?.name ?? '')
     setDescription(initialPresence?.description ?? '')
     setUrl(initialPresence?.url ?? '')
@@ -431,7 +367,7 @@ export function VenueClaimForm({
       </label>
       <div className="flex items-center gap-2">
         {/* An all-blank claim is rejected server-side (it would un-claim the
-            page); disabling here explains that before a round trip. */}
+                   page); disabling here explains that before a round trip. */}
         <Button size="sm" type="submit" disabled={pending || allBlank}>
           {claimed ? t('curation.save') : t('venue.claimVenue')}
         </Button>

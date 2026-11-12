@@ -90,11 +90,10 @@ describe('composeFeed', () => {
   })
 
   it('matches friend activity by (did, rkey), like a bookmark does', () => {
-    // Reached when the event came in under one collection variant and the
+    // Reached when the event came in under one collection variant and the friend's
+    // activity entry names another: uri equality would show it with the reason
+    // missing.
     // friend's activity entry names another — the store can hold the same
-    // record as both, so a followed venue's leg can supply the event while
-    // the log supplies the other uri. Uri equality would show it with the
-    // friends reason missing.
     const stored = event('e1', VENUE_B, '2026-10-05T20:00:00Z')
     const variant = `at://${VENUE_B}/events.smokesignal.calendar.event/e1`
     const feed = composeFeed([stored], [], [VENUE_B], {
@@ -112,9 +111,8 @@ describe('composeFeed', () => {
   })
 
   it('shows one card for a record the store holds under two collections', () => {
-    // savedCandidateUris fans a bookmark across every ingested collection on
-    // purpose, so the candidates come back as two events for one record —
-    // and every reason here matches collection-blind, so both would qualify.
+    // savedCandidateUris fans a bookmark across every ingested collection on purpose,
+    // so the candidates come back as two events for one record.
     const [a, b] = eventCollections()
     const stored = (collection: string): VenueEvent => ({
       ...event('e1', VENUE_A, '2026-10-05T20:00:00Z'),
@@ -126,10 +124,9 @@ describe('composeFeed', () => {
   })
 
   it('does not put an event already over in the feed on a friend’s account', () => {
-    // A friend's "interested" on a show three days gone would land a card in
+    // A friend's "interested" on a show three days gone is a card the viewer neither
+    // picked nor can act on, where saved and followed are their own choices.
     // the viewer's feed that they neither picked nor can act on. Saved and
-    // followed are the viewer's own choices and still reach "Earlier"; this
-    // leg is algorithmic, so it stops at events that haven't finished.
     const now = Date.parse('2026-10-10T00:00:00Z')
     const past = event('past', VENUE_B, '2026-10-05T20:00:00Z')
     expect(
@@ -171,10 +168,9 @@ describe('composeFeed', () => {
   })
 
   it('keeps a friend’s show that started tonight and carries no end', () => {
-    // The common record shape: a start and no endsAt at all. Judging it on
+    // The common record shape: a start and no endsAt. Judging it on the start alone
+    // dropped an 8pm show out of the feed at 8:01, while it was happening.
     // the start alone dropped an 8pm show out of the feed at 8:01, while it
-    // was happening — so a no-end event gets the day the rest of the UI
-    // buckets by.
     const started = event('tonight', VENUE_B, '2026-10-10T20:00:00Z')
     const duringIt = Date.parse('2026-10-10T22:30:00Z')
     expect(
@@ -215,9 +211,8 @@ describe('composeFeed', () => {
   })
 
   it('keeps an all-day event on its own day', () => {
-    // Date-only is how an all-day event is written, and both halves parse to
-    // the same midnight — so trusting that end would finish the event before
-    // its day began.
+    // Date-only is how an all-day event is written, and both halves parse to the same
+    // midnight — so trusting that end would finish it before its day began.
     const allDay: VenueEvent = {
       ...event('allday', VENUE_B, '2026-10-10'),
       endsAt: '2026-10-10',
@@ -252,9 +247,8 @@ describe('composeFeed', () => {
   })
 
   it('keeps a multi-day all-day run through its own last day', () => {
-    // A date-only end is the same ambiguity as a date-only start, and it
-    // reaches here through a different branch: 'ends 2026-10-12' is Oct 12
-    // 00:00Z by arithmetic, which is still the 11th in California.
+    // A date-only end is the same ambiguity as a date-only start, reached through a
+    // different branch: 'ends 2026-10-12' is still the 11th in California.
     const festival: VenueEvent = {
       ...event('festival', VENUE_B, '2026-10-10'),
       endsAt: '2026-10-12',
@@ -341,9 +335,8 @@ describe('composeFeed', () => {
   })
 
   it('allows for a zoneless end on a record with no start', () => {
-    // The undated branch had no allowance of its own, so a date-only end was
-    // judged at its UTC midnight — finishing an event that still had hours
-    // to run in a western zone.
+    // The undated branch had no allowance of its own, so a date-only end was judged
+    // at its UTC midnight — finishing an event with hours to run in a western zone.
     const endOnly: VenueEvent = {
       ...event('endonly', VENUE_B),
       endsAt: '2026-10-10',

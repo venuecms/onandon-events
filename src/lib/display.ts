@@ -6,33 +6,23 @@ import type { Locale } from '#/lib/i18n/locales'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { CardEvent, EventLocation } from '#/lib/events/types'
 
-// Every formatter takes an optional IANA timeZone. Callers render with 'UTC'
-// during SSR and the first client render, then re-render with the viewer's zone
-// after mount (see useViewerTimeZone), which keeps server and hydration output
-// identical without suppressHydrationWarning.
-//
-// The display formatters also take the viewer's locale (VEN-1096) — a weekday
-// and a month name are copy, and they appear on every event in the app.
+// Callers render with 'UTC' during SSR and the first client render, then the
+// viewer's zone after mount (useViewerTimeZone), so hydration output matches.
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>()
 
-// What `dayKey` is pinned to, deliberately not the viewer's locale: it is a
-// sortable key the grouping logic parses, so it needs one fixed output shape.
-// 'en-GB' gives `dd/mm/yyyy`, which dayKey reverses into ISO. Swedish already
-// formats as `2026-11-10` and Slovak as `10. 11. 2026`, so a viewer locale
-// here would split one day into two.
+// Pinned, not the viewer's locale: dayKey reverses this fixed `dd/mm/yyyy` into
+// ISO, and a Swedish or Slovak shape would split one day into two.
 const KEY_TAG = 'en-GB'
 
 function cachedFormatter(
-  // A BCP-47 tag, not a `Locale`: callers pass `intlTag(locale)` for display
-  // and KEY_TAG for identity.
   locale: string,
   options: Intl.DateTimeFormatOptions,
   timeZone: string | undefined,
   cacheKey: string,
 ): Intl.DateTimeFormat {
-  // The locale belongs in the cache key, or the first language to render a
-  // given shape answers every other language from the cache.
+  // The locale belongs in the key, or the first language to render a given shape
+  // answers every other language from the cache.
   const key = `${cacheKey}|${locale}|${timeZone ?? 'local'}`
   let fmt = formatterCache.get(key)
   if (!fmt) {
@@ -48,11 +38,7 @@ function parseDate(iso: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-// The card's uppercase date line: formatDateTitle with the register applied, so
-// the event page's heading and the card grid cannot drift (VEN-1037).
-//
-// `toUpperCase`, not `toLocaleUpperCase`: the two differ only on Turkish
-// dotless i, which this app ships no catalog for, and a tag Intl accepts but
+// `toUpperCase`, not `toLocaleUpperCase`: a tag Intl accepts but
 // `toLocaleUpperCase` does not would throw.
 export function formatDateLine(
   locale: Locale,
@@ -62,7 +48,6 @@ export function formatDateLine(
   return formatDateTitle(locale, iso, timeZone)?.toUpperCase() ?? null
 }
 
-// The mixed-case editorial date — "Saturday 4 July 2026", "lördag 4 juli 2026".
 export function formatDateTitle(
   locale: Locale,
   iso: string | undefined,
@@ -83,14 +68,8 @@ export function formatDateTitle(
   )
 }
 
-// Relative recency for the venue page's News rail — "12 mins ago". Lowercase;
-// the frame uppercases it in CSS.
-//
-// A month is a twelfth of a year rather than 30 days, or the band just under a
-// year prints a unit that should have rolled over (364 days reads as 12 months).
-// One key per unit rather than a shared "{count} {unit} ago": in Slovak the
-// noun inflects with the number ("1 hodinu" / "2 hodiny" / "5 hodín"), so a
-// unit word cannot be glued onto a number and stay grammatical.
+// A month is a twelfth of a year rather than 30 days, or 364 days prints as 12
+// months. One key per unit, since in Slovak the noun inflects with the number.
 const DAY_AGO_MS = 86_400_000
 const TIME_AGO_STEPS: Array<{ ms: number; key: TimeAgoKey }> = [
   { ms: 60_000, key: 'timeAgo.min' },
@@ -101,8 +80,8 @@ const TIME_AGO_STEPS: Array<{ ms: number; key: TimeAgoKey }> = [
   { ms: 365 * DAY_AGO_MS, key: 'timeAgo.year' },
 ]
 
-// Narrowed to the count-varying recency keys, so a step pointing at a message
-// that takes no `{count}` is a type error rather than a dropped number.
+// Narrowed to the count-varying keys, so a step pointing at a message that takes
+// no `{count}` is a type error rather than a dropped number.
 type TimeAgoKey =
   | 'timeAgo.min'
   | 'timeAgo.hour'
@@ -131,7 +110,7 @@ export function formatTimeAgo(
 }
 
 // `hour12: false` across every language, because the frames print a 24-hour
-// clock. The locale still matters for the separator and the digits.
+// clock. The locale still sets the separator and the digits.
 function formatTime(locale: Locale, d: Date, timeZone?: string): string {
   return cachedFormatter(
     intlTag(locale),
@@ -141,8 +120,7 @@ function formatTime(locale: Locale, d: Date, timeZone?: string): string {
   ).format(d)
 }
 
-// Delegates to the range formatter so the two cannot diverge; a range with no
-// end is exactly the bare start label.
+// Delegates to the range formatter so the two cannot diverge.
 export function formatClock(
   locale: Locale,
   iso: string | undefined,
@@ -173,17 +151,16 @@ export function formatTimeRange(
   const startLabel = formatTime(locale, start, timeZone)
   const end = parseDate(endIso)
   if (!end) return startLabel
-  // An end on a later calendar day gets its date spelled out so multi-day
-  // events don't read as a same-night range.
+  // An end on a later calendar day gets its date spelled out, so multi-day events
+  // don't read as a same-night range.
   if (dayKey(start, timeZone) !== dayKey(end, timeZone)) {
     return `${startLabel} – ${formatShortDate(locale, end, timeZone)} ${formatTime(locale, end, timeZone)}`
   }
   return `${startLabel}–${formatTime(locale, end, timeZone)}`
 }
 
-// The event page's end line: a clock when the event ends the night it starts,
-// the date spelled out when it doesn't. An end with no parseable start keeps the
-// bare clock — with no start there is no range to misread.
+// An end with no parseable start keeps the bare clock: no start, no range to
+// misread.
 export function formatEndTime(
   locale: Locale,
   startIso: string | undefined,
@@ -199,10 +176,8 @@ export function formatEndTime(
   return formatTime(locale, end, timeZone)
 }
 
-// ISO-style YYYY-MM-DD keys compare lexicographically.
-//
-// Pinned to KEY_TAG: this is an identity, not a label, and the `split('/')`
-// below only holds for a `dd/mm/yyyy` locale.
+// ISO-style YYYY-MM-DD keys compare lexicographically. Pinned to KEY_TAG: the
+// `split('/')` below only holds for a `dd/mm/yyyy` locale.
 export function dayKey(d: Date, timeZone?: string): string {
   return cachedFormatter(
     KEY_TAG,
@@ -223,17 +198,10 @@ export type WhenGroups = {
   past: CardEvent[]
 }
 
-// A section carries the key for its heading, not the heading: these are built
-// inside reads that go through the public response cache (lib/cache.ts), where
-// a translated string would be served to every other language.
-//
-// `PlainMessageKey` narrows to the no-params keys, so the component can render
-// `t(section.titleKey)` without the type system demanding every placeholder in
-// the catalog.
+// The key, not the heading: these are built inside reads that go through the
+// public response cache, where a translated string would reach every language.
 export type WhenSection = { titleKey: PlainMessageKey; items: CardEvent[] }
 
-// Fixed titles in fixed order with empty buckets dropped, so a renamed or added
-// bucket cannot drift between routes.
 export function whenSections(
   events: CardEvent[],
   now: Date,
@@ -251,17 +219,12 @@ export function whenSections(
   return sections.filter((s) => s.items.length > 0)
 }
 
-// The one section that holds the past. The landing page splits its feed around
-// exactly this bucket (VEN-1103) — the payload's half drops it and the Earlier
-// walk renders nothing else — so both sides ask this predicate rather than
-// re-spelling the key, and a renamed or split past bucket updates the whole
-// handoff at once.
+// The one section holding the past. Both sides of the landing feed's split ask
+// this rather than re-spelling the key.
 export function isPastSection(section: WhenSection): boolean {
   return section.titleKey === 'when.earlier'
 }
 
-// The non-past buckets flattened in whenSections' order, kept here so a new or
-// renamed bucket updates every consumer of "upcoming".
 export function upcomingEvents(
   events: CardEvent[],
   now: Date,
@@ -271,23 +234,19 @@ export function upcomingEvents(
   return [...groups.today, ...groups.thisWeek, ...groups.later]
 }
 
-// `key` is the dayKey the group formed on, except for the undated group, whose
-// empty string cannot collide with a real day.
+// The undated group's empty string cannot collide with a real day key.
 export type AgendaDay = { key: string; label: string; items: CardEvent[] }
 
-// The gutter label: short weekday, then day.month — "Tue 10.9". The year is
-// added only when the day falls outside `now`'s year: dropping it is what makes
-// a gutter a gutter, but the Saved page keeps events from any year, where a bare
-// "10.9" is ambiguous. `now` is optional for lists that cannot reach one.
+// The year is added only outside `now`'s year: the Saved page keeps events from
+// any year, where a bare "10.9" is ambiguous.
 export function formatAgendaDay(
   locale: Locale,
   d: Date,
   timeZone?: string,
   now?: Date,
 ): string {
-  // The trailing period several languages add ("tis.", "Di.") is stripped —
-  // the numbers after it already use periods, and "tis. 10.9" reads as three
-  // fragments.
+  // The trailing period several languages add ("tis.") is stripped — "tis. 10.9"
+  // reads as three fragments.
   const weekday = cachedFormatter(
     intlTag(locale),
     { weekday: 'short' },
@@ -296,30 +255,24 @@ export function formatAgendaDay(
   )
     .format(d)
     .replace(/\.$/, '')
-  // Read off `dayKey`, which is already fixed-shape YYYY-MM-DD in the right
-  // zone, rather than a second formatter whose `split('/')` would depend on
-  // the locale's date order.
+  // Read off `dayKey` rather than a second formatter, whose `split('/')` would
+  // depend on the locale's date order.
   const [year, month, day] = dayKey(d, timeZone).split('-')
-  // Compared through dayKey so "which year" is asked in the viewer's zone; on 1
-  // January a UTC-keyed comparison puts half the world's today in last year.
+  // Compared through dayKey: on 1 January a UTC-keyed comparison puts half the
+  // world's today in last year.
   const suffix =
     now && year !== dayKey(now, timeZone).slice(0, 4) ? `.${year.slice(2)}` : ''
   // Zeros stripped: dayKey pads both parts, and the gutter prints "10.9".
   return `${weekday} ${Number(day)}.${Number(month)}${suffix}`
 }
 
-// Events reach this group because the record carried no `startsAt` at all.
 // A key rather than a string, because display.test.ts and the agenda component
 // both name this bucket.
 export const AGENDA_UNDATED_KEY = 'when.dateTbc' as const
 
 /**
- * An event list as consecutive days, for the agenda layout.
- *
- * Order is the caller's, both between groups and inside them. Grouping is by key
- * rather than by run, so a list that revisits a day folds back into the first
- * group instead of printing the same date twice. The undated group is always
- * last. `now` only reaches the labels (see formatAgendaDay).
+ * Grouped by key rather than by run, so a list that revisits a day folds back
+ * into the first group instead of printing the same date twice. Undated last.
  */
 export function agendaDays(
   locale: Locale,
@@ -358,12 +311,8 @@ export function agendaDays(
 }
 
 /**
- * whenSections' section order, flattened: today, this week, upcoming, then the
- * past, most recent first (VEN-1032).
- *
- * agendaDays keeps the caller's order on purpose, so without this the Saved
- * page — sorted ascending by start — opens on the oldest event the viewer ever
- * saved. Undated events ride in the upcoming bucket; agendaDays lifts them out.
+ * agendaDays keeps the caller's order, so without this the Saved page — sorted
+ * ascending by start — opens on the oldest event the viewer ever saved.
  */
 export function agendaUpcomingFirst(
   events: CardEvent[],
@@ -374,10 +323,8 @@ export function agendaUpcomingFirst(
   return [...groups.today, ...groups.thisWeek, ...groups.later, ...groups.past]
 }
 
-// Buckets by calendar day in the given zone: today, the following 7 days,
-// everything further out (undated events included), and already-started days.
-// Day keys rather than millisecond arithmetic keep DST transitions from shifting
-// events across section boundaries. The past runs most recent first.
+// Day keys rather than millisecond arithmetic, so a DST transition cannot shift
+// an event across a section boundary. The past runs most recent first.
 export function groupByWhen(
   events: CardEvent[],
   now: Date,
@@ -408,16 +355,8 @@ export function groupByWhen(
   return groups
 }
 
-// Only the default confirmed state stays quiet; the lexicon's other statuses
-// are information the viewer needs.
-// The lexicon's status values, to the key each is said with. `scheduled` is
-// absent because it is the normal case. A publisher can extend the lexicon, so
-// an unrecognised token prints as written — a bug report on the page, where
-// null would drop the one line saying an event is off.
-//
-// A Map, not an object literal: `note` comes off somebody else's PDS, so
-// indexing a plain object with `…#toString` resolves to the function rather
-// than undefined and the fallback below returns a non-string.
+// A Map rather than an object literal: the status comes off somebody else's PDS,
+// where indexing `…#toString` would resolve to the function.
 const STATUS_KEYS = new Map<string, PlainMessageKey>([
   ['cancelled', 'eventStatus.cancelled'],
   ['postponed', 'eventStatus.postponed'],
@@ -436,11 +375,8 @@ export function eventStatusNote(
   return key === undefined ? note : translate(locale, key)
 }
 
-// Chip palette sampled off the "Genres, Artforms & Topics" block of the
-// Riso-Style frames (node 282-4983). The inks come in pairs — a saturated one
-// and a greyed "alt" of the same hue — and keeping both is the point, so don't
-// collapse them as near duplicates. Full literal class strings so the Tailwind
-// scanner picks them up.
+// The inks come in pairs, a saturated one and a greyed "alt" of the same hue —
+// keep both. Full literal class strings so the Tailwind scanner finds them.
 export const TAG_CHIP_CLASSES: readonly string[] = [
   'bg-[#064bac] text-[#dbe6ff]',
   'bg-[#002861] text-[#cfe0ff]',
@@ -457,9 +393,8 @@ export const TAG_CHIP_CLASSES: readonly string[] = [
   'bg-[#65461b] text-[#f4e1c7]',
 ]
 
-// The chip inks again rather than a second palette: an accent is coloured text
-// on light paper, so it has to be a dark ink to stay readable — and the reverse
-// in dark mode.
+// The chip inks again rather than a second palette, so an accent stays readable
+// as coloured text on light paper — and the reverse in dark mode.
 export const VENUE_ACCENT_CLASSES: readonly string[] = [
   'text-[#064bac] dark:text-[#7fb0f5]',
   'text-[#8506ac] dark:text-[#cf8df0]',
@@ -469,33 +404,24 @@ export const VENUE_ACCENT_CLASSES: readonly string[] = [
   'text-[#613800] dark:text-[#d9a866]',
 ]
 
-// TagChip at a larger size, sharing its `rounded-chip` corner. Shared so the
-// wrap cannot drop out of one copy: a tag is free-form text with no break
-// opportunity of its own, in a wrapping flex row where an unbreakable token is
-// also the item's minimum width (VEN-990).
+// Shared so the wrap cannot drop out of one copy: an unbreakable tag is also the
+// flex item's minimum width.
 export const TAG_CHIP_LG_CLASS =
   'rounded-chip px-3 py-1 text-sm font-normal wrap-anywhere'
 
-// The one way an outbound URL is shown: the icon, then the link's own text.
-// `wrap-anywhere`, not `break-words`: the text is a flex item here, and
-// `overflow-wrap: anywhere` is the one that also shrinks min-content, so a long
-// URL wraps inside the row instead of widening it (VEN-990).
+// `wrap-anywhere`, not `break-words`: only `overflow-wrap: anywhere` also
+// shrinks min-content, so a long URL wraps inside the row instead of widening it.
 export const EXTERNAL_LINK_CLASS =
   'inline-flex items-center gap-2 wrap-anywhere text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground'
 
-// Geometry only; the event page's credit glyph shares the size but not the
-// colour.
 export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
 
 // The colour is stated rather than inherited: the frames print this arrow in
-// their fixed red whatever ink the viewer chose (VEN-1044; --highlight in
-// styles.css). Kept out of EXTERNAL_LINK_CLASS, which colours the text too.
+// their fixed red whatever ink the viewer chose.
 export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
 
-// A site link prints its bare domain ("larryscorner.nu ↗") where a ticket link
-// prints its raw URL; a path or query there would be the href repeated, not
-// information (VEN-1075). Only the text is folded — the href keeps the full URL.
-// The fallback returns the input, since callers already gate on safeHref.
+// A site link prints its bare domain where a ticket link prints its raw URL.
+// Only the text is folded — the href keeps the full URL.
 export function siteLabel(url: string): string {
   try {
     return bareHost(new URL(url).hostname)
@@ -504,10 +430,8 @@ export function siteLabel(url: string): string {
   }
 }
 
-// A name that is also a link, sitting in a line beside names that are not, so
-// the underline rests rather than waiting for a hover a touch screen never
-// sends. `wrap-anywhere` because both labels come straight off a record with no
-// cap (VEN-1055).
+// A name that is also a link beside names that are not, so the underline rests
+// rather than waiting for a hover a touch screen never sends.
 export const NAME_LINK_CLASS =
   'wrap-anywhere underline decoration-foreground/30 underline-offset-4 transition hover:decoration-foreground'
 
@@ -528,9 +452,8 @@ function pick(classes: readonly string[], value: string): string {
   return classes[hashString(key) % classes.length]
 }
 
-// Every tag is plain white for now, outlined so a chip on a white page still
-// reads as a chip. TAG_CHIP_CLASSES stays so the coloured chips can come back by
-// returning `pick(TAG_CHIP_CLASSES, tag)` here.
+// Plain white for now. TAG_CHIP_CLASSES stays so the coloured chips can come
+// back by returning `pick(TAG_CHIP_CLASSES, tag)` here.
 export function tagChipClass(_tag: string): string {
   return 'bg-surface text-foreground inset-ring inset-ring-border'
 }
@@ -543,10 +466,8 @@ const SAFE_CID = /^[a-z0-9]+$/i
 
 export type ImageVariant = 'feed_thumbnail' | 'feed_fullsize'
 
-// cdn.bsky.app resolves the DID to its PDS and serves any public blob by
-// (did, cid), so no per-repo PDS resolution is needed. The CDN wants the DID's
-// colons literal, so both pieces are charset-validated instead of
-// percent-encoded — neither set admits a path separator.
+// The CDN wants the DID's colons literal, so both pieces are charset-validated
+// instead of percent-encoded — neither set admits a path separator.
 export function eventImageUrl(
   event: CardEvent,
   variant: ImageVariant = 'feed_fullsize',
@@ -564,43 +485,23 @@ export type EventCover = {
 }
 
 // The flattest cover worth capping a description to, as height ÷ width.
-//
-// A refusal buys the fixed cap rather than no cap (descriptionClip), so the
-// question is whether this row is worth having in place of 32rem. The cover
-// column is ~670px from lg up, so 2:1 is ~334px of prose against the fixed cap's
-// ~512; 3:1 and 6:1 are not the same order. Everything a camera produces clears
-// it (16:9 is 0.56), so what drops to the fixed cap is banners and letterboxes
-// — and they lose nothing, since the cut carries the same fade either way.
 const FLATTEST_CAPPING_COVER = 1 / 2
 
 /**
- * Whether a cover can carry the event description's cap (VEN-1046).
- *
- * The cap is the height of the grid row the cover sits in, so it only works
- * while the cover *reserves* that height before its bytes arrive — the intrinsic
- * ratio its width and height attributes give it. A cover without them is 0px
- * tall until it loads. A refusal falls through to the fixed cap
- * (descriptionClip), and a fallback can still join the row cap by being measured
- * on load rather than declaring up front (coverWithLoadedSize).
+ * Only a cover that declares its dimensions can carry the cap: it has to
+ * reserve the row height before its bytes arrive. A refusal falls through to
+ * the fixed cap.
  */
 export function coverCanCap(cover: EventCover | undefined): boolean {
   if (!cover?.width || !cover.height) return false
   return cover.height / cover.width >= FLATTEST_CAPPING_COVER
 }
 
-/**
- * The size a cover's own bytes turned out to be, tagged with the candidate it
- * was read off (VEN-1065): a cover that fails to load steps the route down to
- * the next candidate, and the dead image's dimensions must not cap against a row
- * height no element has.
- */
 export type LoadedCoverSize = { index: number; width: number; height: number }
 
 /**
- * What a loaded cover element adds to what the route already holds, or null when
- * it adds nothing (VEN-1065): the cover already declares both dimensions, the
- * element reports 0 for either (not a measurement — `naturalWidth` is 0 on an
- * image the browser could not decode), or `loaded` already says exactly this.
+ * Null when it adds nothing — `naturalWidth` is 0 on an image that failed to
+ * decode.
  */
 export function coverSizeOnLoad({
   cover,
@@ -627,12 +528,6 @@ export function coverSizeOnLoad({
   return { index, width, height }
 }
 
-/**
- * The cover as the layout now knows it: the candidate, plus whatever its load
- * taught us about a size it never declared (VEN-1065). Handing the width and
- * height back to the element keeps the reservation true for any later layout of
- * the same hero, where "it is already loaded" is not something CSS can be told.
- */
 export function coverWithLoadedSize(
   cover: EventCover | undefined,
   index: number,
@@ -643,29 +538,12 @@ export function coverWithLoadedSize(
   return { ...cover, width: loaded.width, height: loaded.height }
 }
 
-/**
- * Which cap is holding an event description back (VEN-1065). `'cover'` is the
- * row-height cap of VEN-1046 — the better of the two, because the cut lands on a
- * line the design already draws and it is the only one that reshapes the body
- * (eventDetailCells). `'height'` is a fixed height for prose with no cover to
- * take one from; the reader sees the same fade and the same Read more.
- */
 export type DescriptionClip = 'none' | 'cover' | 'height'
 
 /**
- * Which of those applies right now (VEN-1065).
- *
- * Three ways to the fixed cap: a cover that declares no dimensions to reserve a
- * row height with, an event with no cover at all, and a cover flatter than
- * FLATTEST_CAPPING_COVER. Only the middle is permanent — pass `cover` through
- * coverWithLoadedSize and the first lasts the length of the load.
- *
- * That hand-over moves the page: the facts and the lineup change grid rows with
- * the body's shape (eventDetailCells), roughly a row gap a frame after the hero
- * paints. Accepted, since otherwise a fallback hero is shut out of the row cap
- * for good. It deliberately does not also release `fits`.
- *
- * `fits` and `expanded` are the route's state rather than this function's.
+ * Only "no cover at all" is permanent: pass `cover` through coverWithLoadedSize
+ * and a missing size lasts the length of the load. Deliberately never releases
+ * `fits`.
  */
 export function descriptionClip({
   hasDescription,
@@ -683,15 +561,9 @@ export function descriptionClip({
 }
 
 /**
- * What a capped description's own geometry says about the clip, or null where
- * there is no clip in effect to have a verdict about (VEN-1046).
- *
- * That null is why this is a decision and not a comparison: every class applying
- * the cap is `lg:`-prefixed, so below that breakpoint `scrollHeight ===
- * clientHeight` means "no clip", not "the prose fits" — reported as a verdict it
- * would latch the route's one-way `fits`. Asked of the box's own computed
- * overflow rather than through a matchMedia, so there is no second copy of `lg`
- * to fall out of step with the classes that are the actual condition.
+ * Null where no clip is in effect: every class applying the cap is
+ * `lg:`-prefixed, so below that breakpoint equal scroll and client heights mean
+ * "no clip".
  */
 export function clipVerdict(box: {
   overflowY: string
@@ -705,14 +577,9 @@ export function clipVerdict(box: {
 }
 
 /**
- * Whether a clip verdict can be the cap's last word (VEN-1046).
- *
- * Nothing takes the route's `fits` back, so "the prose fits" waits for the real
- * face: measured against a fallback, a webfont swapping in under
- * `font-display: swap` can only make the prose taller, with nothing left
- * observing it. "It overflows" costs nothing to report early. One other thing
- * releases it — a step down the candidate chain, which retires the cover the
- * verdict was about rather than contradicting it.
+ * "It fits" waits for the real face: a webfont swapping in can only make the
+ * prose taller, with nothing left observing it. "It overflows" is safe to
+ * report early.
  */
 export function clipVerdictIsFinal(
   verdict: boolean,
@@ -722,13 +589,9 @@ export function clipVerdictIsFinal(
 }
 
 /**
- * Pull a clipped description back to its top, answering whether it had been
- * scrolled away from it (VEN-1046).
- *
- * `overflow: hidden` takes the scrollbar away but not the scrollport: tab to a
- * link below the cut, or find-in-page a clipped word, and the UA scrolls the box
- * there with no way for the reader to scroll back. A non-zero scrollTop is the
- * whole signal, and the caller's cue to expand.
+ * `overflow: hidden` takes the scrollbar away but not the scrollport:
+ * find-in-page can scroll a clipped box with no way for the reader to scroll
+ * back.
  */
 export function recoverClippedScroll(box: { scrollTop: number }): boolean {
   if (box.scrollTop === 0) return false
@@ -736,28 +599,23 @@ export function recoverClippedScroll(box: { scrollTop: number }): boolean {
   return true
 }
 
-// venuecms extras sidecars store artist images as site-relative media paths
-// ("sites/<siteId>/media/<file>"), which venuecms serves at
-// www.venuecms.com/media/<path>, so they resolve at display time rather than
-// needing a re-ingest. The charset admits no '%', '..' segment, or empty
-// segment, so nothing can escape the /media/ prefix.
+// venuecms serves these site-relative media paths at www.venuecms.com/media/.
+// The charset admits no '%', '..' or empty segment, so nothing escapes the
+// prefix.
 const VENUECMS_MEDIA_PATH =
   /^sites\/[A-Za-z0-9_-]+\/media(?:\/(?!\.+(?:\/|$))[A-Za-z0-9._-]+)+$/
 
 function artistImageUrl(image: string | undefined): string | undefined {
-  // In practice every absolute URL here points at app.venuecms.com/api/v2/media/,
-  // whose responses a browser will not paint cross-origin; proxiedMediaHref swaps
-  // those for the same path on this origin (see lib/media/url.ts).
+  // Those responses will not paint cross-origin; proxiedMediaHref swaps them for
+  // the same path on this origin.
   const direct = safeHref(image)
   if (direct) return proxiedMediaHref(direct)
   if (!image || !VENUECMS_MEDIA_PATH.test(image)) return undefined
   return `https://www.venuecms.com/media/${image}`
 }
 
-// Cover candidates in preference order: the record's own media[] cover via the
-// blob CDN, then artist images from the extras sidecar. Each carries its own
-// metadata so alt/dimensions never describe a different image than the one
-// rendered; callers step down the list on load errors.
+// Each candidate carries its own metadata, so alt and dimensions cannot describe
+// a different image than the one rendered. Callers step down on load errors.
 export function eventCoverCandidates(
   event: CardEvent,
   variant: ImageVariant,
@@ -790,57 +648,37 @@ export function locationLabel(locations: EventLocation[]): string | null {
 }
 
 /**
- * The venue line under an event's title, and whether it may carry a verified
- * tick (VEN-1032). One rule, because the card and the agenda both draw it and
- * two copies drifted within an hour of being written.
- *
- * Three sources, best first: `event.venueName` from the VenueCMS sidecar, which
- * names the venue that actually put the event on (a VenueCMS site with no
- * atproto account publishes through the shared venuecms.com identity, so ranking
- * the repo first would title all of its events with the aggregator's name);
- * `claimedName`, the publishing repo's own name from its presence record; then
- * the room, via locationLabel.
- *
- * `verified` may only appear when the line printed *is* that repo's own claimed
- * name, since the tick vouches for the publisher. So it refuses a claim with no
- * name of its own, where the line falls through to a room, and a sidecar-named
- * event from a claimed aggregator, where the line names a venue nobody verified.
+ * `verified` may only appear when the printed line *is* the publishing repo's own
+ * claimed name, since the tick vouches for the publisher. The sidecar name leads
+ * because a VenueCMS site with no atproto account publishes through the shared
+ * venuecms.com identity.
  */
 export type VenueLine = { label: string | null; verified: boolean }
 
 export function venueLine(
   event: CardEvent,
-  // undefined when the publisher has not claimed a venue page at all; null
-  // when it has, under no name of its own.
+  // undefined when the publisher has claimed no venue page; null when it has, under
+  // no name of its own.
   claimedName?: string | null,
 ): VenueLine {
   const sidecar = event.venueName ?? null
   const label = sidecar ?? claimedName ?? locationLabel(event.locations)
   return {
     label,
-    // The printed line is what the tick is read against, so the test has to be
-    // about the line.
     verified: typeof claimedName === 'string' && label === claimedName,
   }
 }
 
-// An EventLocation as one full postal line, in postal order. `name` leads
-// because a geocoder resolves it best, and this string is exactly what a map
-// link sends as its `?q=` — so the text the viewer reads and the place the link
-// opens cannot drift apart (VEN-1005).
+// This string is exactly what a map link sends as its `?q=`, so the text read and
+// the place opened cannot drift apart.
 export function addressText(l: EventLocation): string {
   return [l.name, l.street, l.locality, l.region, l.postalCode, l.country]
     .filter((v): v is string => Boolean(v))
     .join(', ')
 }
 
-// The same fields as the frame's stacked block (VEN-1044): the street on its own
-// line, then the town with its code beside it, then whatever the record says
-// past the town. The name is the block's bold heading rather than a row.
-//
-// Trimmed before the emptiness checks, where addressText can stay verbatim: a
-// whitespace-only field costs the joined line a stray comma, but prints as a
-// visibly blank row here.
+// Trimmed before the emptiness checks, unlike addressText: a whitespace-only
+// field prints as a visibly blank row here.
 export function addressRows(l: EventLocation): string[] {
   const part = (v: string | undefined) => v?.trim() ?? ''
   const join = (vals: string[], sep: string) =>

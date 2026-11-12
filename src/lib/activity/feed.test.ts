@@ -28,13 +28,11 @@ function makeEvent(rkey: string): VenueEvent {
 }
 
 // A baseline people-action by a second actor, so tests can hold two
-// actors' entries apart.
 const OTHER = 'did:plc:other'
 
-// Profiles for every actor in a set of entries, so a test about *which*
+// Profiles for every actor in a set of entries, so a test about *which* names a
+// card prints has names to print. A card attaches only actors the page resolved.
 // names a card prints has names to print. A card attaches only actors the
-// page resolved — an unresolved DID has no name and is left to the line's
-// count — so a fixture with no profiles asserts an empty `actors`.
 function resolved(entries: ActivityEntry[]): Map<string, { handle: string }> {
   return new Map(
     entries.map((e) => [e.actor, { handle: `${e.actor.slice(8)}.test` }]),
@@ -71,9 +69,9 @@ describe('joinActivity', () => {
   })
 
   it('keeps only the newest entry per (event, actor) — a flip is one row', () => {
-    // Entries arrive newest-first; an actor's 'interested' and 'going' for
+    // Entries arrive newest-first; an actor's 'interested' and 'going' for the same
+    // event must not render as two rows.
     // the same event must not render as two rows with two independent save
-    // stars.
     const flipped: ActivityEntry = {
       kind: 'interested',
       uri: makeEvent('a').uri,
@@ -95,9 +93,8 @@ describe('joinActivity', () => {
 
   it('resolves an entry naming the other collection variant of its event', () => {
     // The card is keyed collection-blind, so the hydration has to be too: an
+    // exact-uri lookup would leave its total short and its name slots spent.
     // exact-uri lookup would drop these entries out of a card built from the
-    // variant the store holds, leaving its total short and its name slots
-    // spent on people nobody fetched.
     const variant: ActivityEntry = {
       ...entryFor('a'),
       uri: 'at://did:plc:test/events.smokesignal.calendar.event/a',
@@ -116,9 +113,9 @@ describe('joinActivity', () => {
   })
 
   it('carries the name and avatar of a profile, not its description', () => {
-    // A page resolves up to ACTIVITY_LIMIT * CARD_NAME_SLOTS identities and
+    // A page resolves up to ACTIVITY_LIMIT * CARD_NAME_SLOTS identities; shipping the
+    // bio would be bytes the landing page downloads and never shows.
     // prints a name and face from them; shipping the bio would be bytes the
-    // landing page downloads and never shows.
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
       actorProfiles: new Map([
         [
@@ -140,14 +137,13 @@ describe('joinActivity', () => {
   })
 
   it('reads a profile with no name at all as unresolved', () => {
-    // getProfiles can answer with an avatar and nothing printable. That is
+    // getProfiles can answer with an avatar and nothing printable. That is the same
+    // thing as not resolving — null, so nothing reads the field as "has a name".
     // the same thing as not resolving — null, so nothing downstream can read
-    // the field's truthiness as "this actor has a name".
     const items = joinActivity([entryFor('a')], [makeEvent('a')], {
       actorProfiles: new Map([[OTHER, { avatar: 'https://cdn.test/a.jpg' }]]),
     })
-    // No row at all, which is what "unresolved" means to a card: the phrase
-    // reads "Someone is going to:" off the line's count either way.
+    // No row at all, which is what "unresolved" means to a card.
     expect(items[0].lines[0]).toEqual({ kind: 'going', actors: [], total: 1 })
   })
 })
@@ -165,8 +161,8 @@ describe('joinActivity social entries', () => {
   }
 
   it('groups both actors onto one card for one event (VEN-1017)', () => {
-    // One card per event, listing everyone — not a card each, which made a
-    // popular event repeat down the column, quoting the same event N times.
+    // One card per event, listing everyone — not a card each, which made a popular
+    // event repeat down the column.
     const items = joinActivity(
       [socialEntry('a'), entryFor('a')],
       [makeEvent('a')],
@@ -183,9 +179,9 @@ describe('joinActivity social entries', () => {
       at: '2026-10-03T00:00:00.000Z',
       actor: OTHER,
     }
-    // Newest-first: the 'interested' entry arrives before the 'going' one,
+    // Newest-first, and the lines still read going-then-interested: the stronger
+    // signal leads, and the order can't drift with the log.
     // and the lines still read going-then-interested — the stronger signal
-    // leads, and the order can't drift with the log.
     const items = joinActivity(
       [interested, socialEntry('a')],
       [makeEvent('a')],

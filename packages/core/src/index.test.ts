@@ -14,6 +14,6 @@ describe('@atoll/core', () => {
   })
 
   it('loads that entry point', async () => {
-    await expect(import('./index')).resolves.toBeDefined()
+    await expect(import('./index.ts')).resolves.toBeDefined()
   })
 })

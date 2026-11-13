@@ -1,6 +1,9 @@
 import type { ClassValue } from 'clsx'
 import { clsx } from 'clsx'
 import { extendTailwindMerge } from 'tailwind-merge'
+import { isObject } from '@atoll/core/utils'
+
+export { isObject }
 
 // tailwind-merge only knows the keys it ships with, so every value this app
 // adds in `@theme inline` has to be named here. `text-lg` is not in the list
@@ -31,10 +34,6 @@ const twMerge = extendTailwindMerge({
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }
 
 // Marks a promise as having a consumer even on paths that never await it, by

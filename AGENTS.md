@@ -1,8 +1,14 @@
 # onandon
 
-A pnpm workspace: `apps/web` is the deployed app, `apps/api` and `packages/*` are the API being extracted out of it (VEN-1106) and are empty scaffolding for now. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
+A pnpm workspace: `apps/web` is the deployed app and `packages/core` is the backend it calls; `apps/api` and the other packages are the rest of the API extraction (VEN-1106) and are still scaffolding. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
 
-`apps/web` is TanStack Start (React, file-based routes in `apps/web/src/routes/`) + shadcn/ui + Tailwind v4, deployed on Vercel with `apps/web` as the project's root directory (see the README on the setting this depends on). This is NOT Next.js — do not use Next.js APIs or conventions. Server-only logic lives in server functions (`createServerFn`) and server route handlers. The event store is Postgres (`DATABASE_URL`, required): entry points in `apps/web/src/lib/events/store.ts`, SQL in `apps/web/src/lib/db/`. Redis holds the activity log, OAuth sessions, the ingest lease, and a 2-minute read-through cache of public event reads (`apps/web/src/lib/cache.ts`, never session-scoped data). Redis keys go through `environmentKey` (`apps/web/src/lib/redis.ts`): production keys are bare, other environments are prefixed, and only the ingest lease is shared.
+`apps/web` is TanStack Start (React, file-based routes in `apps/web/src/routes/`) + shadcn/ui + Tailwind v4, deployed on Vercel with `apps/web` as the project's root directory (see the README on the setting this depends on). This is NOT Next.js — do not use Next.js APIs or conventions. Server-only logic lives in server functions (`createServerFn`) and server route handlers, which are thin adapters over `@atoll/core`.
+
+`packages/core` (`@atoll/core`) is the backend with no framework attached — db, redis, cache, the event store, ingest, and the appview readers. It may not import react, vite or anything `@tanstack/*` (`packages/core/src/no-frontend.test.ts`, `tests/package-boundaries.test.ts`), every environment variable it reads goes through `packages/core/src/config.ts`, and its modules import each other by relative path with an explicit `.ts` — `#/` is apps/web's alias and would resolve there. Every module is its own entry point: `@atoll/core/events/store`, not a barrel.
+
+The event store is Postgres (`DATABASE_URL`, required): entry points in `packages/core/src/events/store.ts`, SQL in `packages/core/src/db/`. Redis holds the activity log, OAuth sessions, the ingest lease, and a 2-minute read-through cache of public event reads (`packages/core/src/cache.ts`, never session-scoped data). Redis keys go through `environmentKey` (`packages/core/src/redis.ts`): production keys are bare, other environments are prefixed, and only the ingest lease is shared.
+
+While the Hono service does not exist yet, `apps/web` imports `@atoll/core` directly and some browser code reaches its pure modules through re-export shims at the old `#/lib/…` paths. Both arrows are temporary: VEN-1110 moves the shared domain types to `@atoll/contracts`, and VEN-1116 puts the web app behind HTTP.
 
 ## Comments
 

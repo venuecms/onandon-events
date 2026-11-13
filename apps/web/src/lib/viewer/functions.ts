@@ -1,8 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
-import { isEventSaved, isVenueFollowed } from '#/lib/curation/curation'
-import { lookupEvent, toEventRef } from '#/lib/events/lookup'
-import { findViewerRsvp } from '#/lib/rsvp/rsvp'
+import { isEventSaved, isVenueFollowed } from '@atoll/core/curation/curation'
+import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
+import { findViewerRsvp } from '@atoll/core/rsvp/rsvp'
 import {
   SIGNED_OUT_VIEWER_STATE,
   UNRESOLVED_CURATION,

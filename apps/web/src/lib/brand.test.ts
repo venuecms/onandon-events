@@ -13,6 +13,9 @@ import {
 import { en } from '#/lib/i18n/messages'
 
 const SRC = resolve(__dirname, '..')
+// Scanned alongside this app's own source: the SSR'd HTML is assembled from
+// both, and the records whose NSIDs carry the old name moved there (VEN-1108).
+const CORE_SRC = resolve(SRC, '..', '..', '..', 'packages', 'core', 'src')
 
 // A rename is only done if it reached every surface a viewer can read, and
 // those are scattered. `SURFACES` below is the count, not prose. The invariant
@@ -22,18 +25,27 @@ const SRC = resolve(__dirname, '..')
 // the TypeScript parser rather than over the raw text: both names are discussed
 // at length in comments, and a text scan counts those.
 
-/** Every shipped `.ts`/`.tsx` under src — the test files are not surfaces. */
+/**
+ * Every shipped `.ts`/`.tsx` the app renders from, this package's and core's —
+ * the test files are not surfaces, and nor are core's fixtures.
+ */
 function sourceFiles(): string[] {
   const out: string[] = []
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name)
-      if (entry.isDirectory()) walk(path)
-      else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name))
+      if (entry.isDirectory()) {
+        if (entry.name !== 'test') walk(path)
+      } else if (
+        /\.tsx?$/.test(entry.name) &&
+        !/\.test\.tsx?$/.test(entry.name)
+      ) {
         out.push(path)
+      }
     }
   }
   walk(SRC)
+  walk(CORE_SRC)
   return out
 }
 
@@ -51,16 +63,34 @@ function parse(path: string): ts.SourceFile {
   )
 }
 
+/**
+ * Module specifiers are skipped: no viewer reads one, and the workspace
+ * packages are scoped `@atoll/*` (VEN-1107) while the product is not called
+ * that — every `import … from '@atoll/core/…'` would otherwise report as a
+ * leftover of the old name.
+ */
 function literals(path: string): string[] {
   const source = parse(path)
   const out: string[] = []
+  // `parent` is declared non-nullable, but the SourceFile at the top of this
+  // walk has none.
+  const parentOf = (node: ts.Node): ts.Node | undefined => node.parent
   const walk = (node: ts.Node) => {
+    const parent = parentOf(node)
+    const isSpecifier =
+      parent !== undefined &&
+      ((ts.isImportDeclaration(parent) && parent.moduleSpecifier === node) ||
+        (ts.isExportDeclaration(parent) && parent.moduleSpecifier === node) ||
+        (ts.isCallExpression(parent) &&
+          parent.expression.kind === ts.SyntaxKind.ImportKeyword &&
+          parent.arguments[0] === node))
     if (
-      ts.isStringLiteralLike(node) ||
-      ts.isTemplateHead(node) ||
-      ts.isTemplateMiddle(node) ||
-      ts.isTemplateTail(node) ||
-      ts.isJsxText(node)
+      !isSpecifier &&
+      (ts.isStringLiteralLike(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node) ||
+        ts.isJsxText(node))
     ) {
       out.push(node.text)
     }
@@ -93,21 +123,27 @@ function readsBrand(path: string): boolean {
 function spelling(pattern: RegExp): string[] {
   return sourceFiles()
     .filter((path) => literals(path).some((text) => pattern.test(text)))
-    .map((path) => relative(SRC, path).split('\\').join('/'))
+    .map((path) =>
+      relative(path.startsWith(CORE_SRC) ? CORE_SRC : SRC, path)
+        .split('\\')
+        .join('/'),
+    )
     .sort()
 }
 
 // The old name survives as an identifier in these files and nowhere else: the
-// iCalendar UID host, two lexicon NSIDs, and one set of localStorage keys. Each
-// is a key something outside this repo already holds. Deliberately a whole-word
+// iCalendar UID host, one set of localStorage keys, and two lexicon NSIDs
+// (now in packages/core, with the records they name). Each is a key something
+// outside this repo already holds. Paths are relative to whichever package
+// they are in, so `curation/types.ts` is core's. Deliberately a whole-word
 // scan rather than `atoll.events`, which walked past `atoll-saved.ics` in a
 // Content-Disposition header. `\b` still spares `atoll_sid` and
 // `__atoll_venue_label_memo__`, which no viewer can read.
 const IDENTIFIERS_ONLY = [
+  'curation/types.ts',
   'lib/calendar/ics.ts',
-  'lib/curation/types.ts',
   'lib/onboarding/first-run.ts',
-  'lib/venues/types.ts',
+  'venues/types.ts',
 ]
 
 // Any capitalisation of the name that a hardcode would plausibly carry.

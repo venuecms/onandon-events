@@ -13,17 +13,21 @@ Event discovery across the open social web. Aggregates calendar events published
 
 ## Layout
 
-A pnpm workspace (`apps/*`, `packages/*`). Everything the deployed site is
-lives in `apps/web`; the rest is the API being extracted out of it
-(VEN-1106), and is empty scaffolding until then.
+A pnpm workspace (`apps/*`, `packages/*`). What Vercel deploys is `apps/web`
+over `packages/core`; the rest is the API still being extracted (VEN-1106).
 
 ```
 apps/web          the TanStack Start app — what Vercel deploys
 apps/api          the Hono service that will host the API
-packages/core     the backend with no framework attached: db, redis, store, auth
+packages/core     the backend with no framework attached: db, redis, store, ingest
 packages/contracts  zod schemas shared by the API, the client and the web app
 packages/api-client typed fetch client for the API
 ```
+
+`packages/core` holds no react, vite or `@tanstack/*` dependency, and every
+environment variable it reads is declared in `packages/core/src/config.ts`.
+Until the Hono service exists, `apps/web`'s server functions import it
+directly.
 
 ## Development
 

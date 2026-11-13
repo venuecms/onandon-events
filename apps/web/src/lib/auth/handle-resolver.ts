@@ -5,7 +5,7 @@ import {
   XrpcHandleResolver,
 } from '@atproto/oauth-client-node'
 import type { HandleResolver } from '@atproto/oauth-client-node'
-import { DEFAULT_APPVIEW } from '#/lib/events/backfill'
+import { DEFAULT_APPVIEW } from '@atoll/core/events/backfill'
 
 /**
  * Handle → DID resolution for sign-in, authoritative source first.

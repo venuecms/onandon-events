@@ -1,23 +1,27 @@
+// Stays in apps/web while its subjects live in packages/core (VEN-1108): it
+// holds the SQL plottable rule in parity with `isPlottable`, the JS one, and
+// that one belongs to the map layer the front end renders. This is the only
+// package that has both.
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { makeTestEvent } from '#/test/event'
-import { pgliteDb } from '#/test/pglite'
+import { makeTestEvent } from '@atoll/core/test/event'
+import { pgliteDb } from '@atoll/core/test/pglite'
 import { isPlottable } from '#/lib/map/points'
-import { runMigrations } from './migrations'
+import { runMigrations } from '@atoll/core/db/migrations'
 import {
   pgFacetCandidateEvents,
   pgLoadFeedPage,
   pgHasPlottableEvents,
   pgLoadMapEvents,
   pgRepoSweepCandidates,
-} from './reads'
+} from '@atoll/core/db/reads'
 import {
   pgAddKnownRepos,
   pgMarkRepoSynced,
   pgUpsertEvents,
   pgUpsertExtras,
-} from './writes'
-import type { DbClient } from './migrations'
+} from '@atoll/core/db/writes'
+import type { DbClient } from '@atoll/core/db/migrations'
 import type { EventLocation } from '#/lib/events/types'
 
 // What leaves the database for the readers that scan many rows, and what a

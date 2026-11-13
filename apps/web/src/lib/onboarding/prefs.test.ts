@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InMemoryAuthKv } from '#/lib/auth/kv'
-import { environmentKey } from '#/lib/redis'
+import { environmentKey } from '@atoll/core/redis'
 import {
   readDiscoveryPrefs,
   resolvePrefsWrite,

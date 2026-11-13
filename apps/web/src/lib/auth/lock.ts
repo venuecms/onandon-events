@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { requestLocalLock } from '@atproto/oauth-client-node'
 import type { RuntimeLock } from '@atproto/oauth-client-node'
 import { getAuthRedisClient } from '#/lib/auth/redis'
-import { environmentKey } from '#/lib/redis'
+import { environmentKey } from '@atoll/core/redis'
 
 const LOCK_TTL_MS = 30_000
 const ACQUIRE_TIMEOUT_MS = 10_000

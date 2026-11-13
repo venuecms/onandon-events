@@ -8,47 +8,11 @@ import { oauthRequestLock } from '#/lib/auth/lock'
 import { createSessionStore, createStateStore } from '#/lib/auth/oauth-stores'
 import { getAuthRedisClient } from '#/lib/auth/redis'
 import type { AuthRedisClient } from '#/lib/auth/redis'
+import { appUrl } from '@atoll/core/config'
 
-let warnedBadAppUrl = false
-
-/** Public origin of the deployment; loopback OAuth client when unset. */
-export function appUrl(): string | undefined {
-  if (process.env.APP_URL) {
-    // Tolerate a scheme-less value (VERCEL_* vars are scheme-less, which
-    // invites the same mistake in APP_URL). Loopback hosts get http, not
-    // https — guessing https for APP_URL=localhost:3000 would mark the
-    // deployment "secure", emit Secure cookies over http, and break every
-    // dev login silently.
-    const raw = process.env.APP_URL
-    const withScheme = raw.includes('://')
-      ? raw
-      : /^(localhost|127\.)/.test(raw)
-        ? `http://${raw}`
-        : `https://${raw}`
-    // A malformed APP_URL must degrade to the loopback client, not throw
-    // from buildClientMetadata on every request that touches the client.
-    if (!URL.canParse(withScheme)) {
-      if (!warnedBadAppUrl) {
-        warnedBadAppUrl = true
-        console.error(`APP_URL is not a valid URL, ignoring it: ${raw}`)
-      }
-      return undefined
-    }
-    return withScheme
-  }
-  // Production uses the stable alias; previews use their own deployment
-  // URL so OAuth redirects stay on the preview origin.
-  if (
-    process.env.VERCEL_ENV === 'production' &&
-    process.env.VERCEL_PROJECT_PRODUCTION_URL
-  ) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  }
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`
-  }
-  return undefined
-}
+// Undefined origin means the loopback OAuth client, which is what a dev box
+// with nothing configured gets.
+export { appUrl }
 
 export function isSecureDeployment(): boolean {
   const url = appUrl()

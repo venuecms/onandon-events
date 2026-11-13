@@ -16,8 +16,11 @@ export default defineConfig({
     // open popup) asks for it with a `@vitest-environment jsdom` docblock,
     // which costs the rest of the suite nothing.
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
-    // Most store suites boot a fresh WASM Postgres per test. One costs ~0.5s
-    // alone, but several workers booting at once push past vitest's 5s default.
+    // transfer.test.ts boots a fresh WASM Postgres per test, in a
+    // `beforeEach`. One costs ~0.5s alone, but several workers booting at
+    // once — this project's and packages/core's, in the root run — push past
+    // vitest's defaults for both the test and its hooks.
     testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 })

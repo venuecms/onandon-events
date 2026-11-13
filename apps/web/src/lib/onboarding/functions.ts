@@ -1,25 +1,25 @@
 import { createServerFn } from '@tanstack/react-start'
-import { cache } from '#/lib/cache'
+import { cache } from '@atoll/core/cache'
 import { getAuthKv } from '#/lib/auth/oauth'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
-import { followVenues, listFollowedDids } from '#/lib/curation/curation'
+import { followVenues, listFollowedDids } from '@atoll/core/curation/curation'
 import {
   DEFAULT_CITIES,
   cityOptionsForQuery,
   defaultCityOptions,
 } from '#/lib/events/cities'
 import { collectFacetOptions } from '#/lib/events/filter'
-import { ensureFresh } from '#/lib/events/jetstream'
+import { ensureFresh } from '@atoll/core/events/jetstream'
 import {
   didsWithExtras,
   facetCandidateEvents,
   loadFollowCandidateRows,
-} from '#/lib/events/store'
+} from '@atoll/core/events/store'
 import { isDid } from '#/lib/url'
 import { isObject } from '#/lib/utils'
-import { claimedVenueNames, knownVenueDids } from '#/lib/venues/presence'
-import { fetchActorProfiles } from '#/lib/venues/appview'
-import { loadVenueLabels } from '#/lib/venues/label'
+import { claimedVenueNames, knownVenueDids } from '@atoll/core/venues/presence'
+import { fetchActorProfiles } from '@atoll/core/venues/appview'
+import { loadVenueLabels } from '@atoll/core/venues/label'
 import { parseRegion } from './first-run'
 import {
   MAX_PACK_VENUES,

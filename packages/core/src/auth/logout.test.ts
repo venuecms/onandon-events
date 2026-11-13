@@ -34,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
 })
 
 describe('logout', () => {
@@ -83,7 +84,6 @@ describe('logout', () => {
     const { setCookie } = await logout(request('atoll_sid=whatever'))
 
     expect(setCookie).toBe(CLEARED)
-    vi.restoreAllMocks()
   })
 
   it('omits Secure on an insecure deployment', async () => {

@@ -34,9 +34,21 @@ export function sessionIdFrom(request: AuthRequest): string | undefined {
   return cookieValue(request.headers.get('cookie'), SESSION_COOKIE_NAME)
 }
 
-/** Whether a cookie written for this request should carry `Secure`. */
+/**
+ * Whether a cookie written for this request should carry `Secure`.
+ *
+ * `x-forwarded-proto` wins over the url's own scheme, which is what the
+ * framework helper this replaced did and is the only reading that works behind
+ * a proxy that terminates TLS: the request reaching the app is plain http, and
+ * trusting that alone would ship the session cookie unmarked on any deployment
+ * `appUrl()` does not already know to be https.
+ */
 export function requestIsSecure(request: AuthRequest): boolean {
+  const forwarded = request.headers.get('x-forwarded-proto')
+  if (forwarded === 'https') return true
   // A request whose url does not parse is not one a cookie can be scoped to
   // over https on its own evidence; the deployment's own scheme still decides.
-  return isSecureContext(URL.parse(request.url) ?? undefined)
+  return isSecureContext(
+    forwarded === 'http' ? undefined : (URL.parse(request.url) ?? undefined),
+  )
 }

@@ -99,6 +99,30 @@ describe('server-only import protection', () => {
     expect(marked.length).toBeGreaterThan(2)
   })
 
+  // zod is not node-only, so importProtection cannot catch this one: it just
+  // silently lands ~26kB in the browser. The per-domain `types.ts` files are
+  // the widest path to it — most of the UI imports one — and a schema value
+  // re-exported from them rather than a type is indistinguishable at a glance
+  // from the types beside it.
+  it('the per-domain types modules re-export types, never schema values', () => {
+    const offenders: Array<string> = []
+    for (const file of sourceFiles().filter((f) => f.endsWith('/types.ts'))) {
+      const source = readFileSync(file, 'utf8')
+      // The clause is matched as `{…}` or `*` rather than lazily, so one
+      // statement cannot run into the next — a value export from the
+      // zod-free subpath followed by a type export from the root read as a
+      // single offending statement and reported both files.
+      for (const [statement] of source.matchAll(
+        /(?:^|\n)export\s+(?!type\b)(?:\{[^}]*\}|\*)\s+from\s+'@atoll\/contracts'/g,
+      )) {
+        offenders.push(`${file.slice(SRC.length + 1)}: ${statement.trim()}`)
+      }
+    }
+    // The zod-free subpath is fine to export values from; the root entry is
+    // not, and that is the whole distinction.
+    expect(offenders).toEqual([])
+  })
+
   it('the marker import exists in the installed framework', async () => {
     // If the export ever disappears in an upgrade, the poison silently stops
     // guarding the client build — fail loudly here instead.

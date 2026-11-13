@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
-  friendEventLimit,
-  friendOnlyPublishers,
-  toEarlierInput,
-  toFollowInput,
-  toSaveInput,
-} from './functions'
+  earlierInputInputSchema,
+  followInputInputSchema,
+  saveInputInputSchema,
+} from '@atoll/contracts'
+import { friendEventLimit, friendOnlyPublishers } from './functions'
+
+// The coercers these cases were written against are schemas in
+// @atoll/contracts now, parsed here exactly as the server fns parse them. They
+// stay as a second reading of the rules, independent of that package's own
+// equivalence suite.
+
+const toSaveInput = (data: unknown) => saveInputInputSchema.parse(data)
+const toFollowInput = (data: unknown) => followInputInputSchema.parse(data)
+const toEarlierInput = (data: unknown) => earlierInputInputSchema.parse(data)
 
 describe('toSaveInput', () => {
   it('passes through a valid save toggle', () => {
@@ -24,13 +32,16 @@ describe('toSaveInput', () => {
     ).toThrow()
     expect(() =>
       toSaveInput({ did: 'did:plc:abc', rkey: 'xyz', saved: 'yes' }),
-    ).toThrow('saved must be boolean')
+    ).toThrow()
     expect(() => toSaveInput({ did: 'did:plc:abc', rkey: 'xyz' })).toThrow()
   })
 
   it('rejects non-object input instead of crashing', () => {
-    expect(() => toSaveInput(null)).toThrow('invalid save input')
-    expect(() => toSaveInput('save')).toThrow('invalid save input')
+    // The sentence is zod's now, not ours: the shape rules are stated by the
+    // schema rather than by a hand-written guard, and nothing reads the
+    // message (see venue-actions.tsx).
+    expect(() => toSaveInput(null)).toThrow()
+    expect(() => toSaveInput('save')).toThrow()
   })
 })
 
@@ -44,11 +55,11 @@ describe('toFollowInput', () => {
 
   it('rejects missing did and non-boolean following', () => {
     expect(() => toFollowInput({ did: '', following: true })).toThrow()
-    expect(() => toFollowInput({ did: 'did:plc:venue', following: 1 })).toThrow(
-      'following must be boolean',
-    )
+    expect(() =>
+      toFollowInput({ did: 'did:plc:venue', following: 1 }),
+    ).toThrow()
     expect(() => toFollowInput({ did: 'did:plc:venue' })).toThrow()
-    expect(() => toFollowInput(undefined)).toThrow('invalid follow input')
+    expect(() => toFollowInput(undefined)).toThrow()
   })
 })
 
@@ -70,7 +81,7 @@ describe('toEarlierInput (VEN-1103)', () => {
   })
 
   it('rejects non-object input instead of crashing', () => {
-    expect(() => toEarlierInput('page2')).toThrow('invalid earlier input')
+    expect(() => toEarlierInput('page2')).toThrow()
   })
 })
 

@@ -10,7 +10,10 @@ import {
   workspacePackages,
 } from './workspace-layout'
 
-const CATALOGUED = ['typescript', 'vitest', '@types/node']
+// zod sits beside the toolchain rather than in @atoll/contracts alone: the
+// schemas it exports are handed to @hono/zod-openapi in apps/api, and two
+// resolved copies of zod make an `instanceof` check there fail.
+const CATALOGUED = ['typescript', 'vitest', '@types/node', 'zod']
 
 describe('workspace globs', () => {
   it('take every package in the repo into the workspace', () => {
@@ -107,6 +110,64 @@ describe('the workspace root', () => {
 
     expect(config).toContain("'apps/*'")
     expect(config).toContain("'packages/*'")
+  })
+})
+
+describe('@atoll/contracts', () => {
+  const SRC = resolve(REPO_ROOT, 'packages/contracts/src')
+
+  // Every relative import out of a module except the type-only ones, which
+  // erase — `./coerce` takes its EventFilters from the schema module that
+  // defines it and still pulls nothing at runtime.
+  const VALUE_IMPORTS =
+    /(?:^|\n)\s*(?:import|export)\s+(type\s+)?(?:[^'"]*?from\s+)?'([^']+)'/g
+
+  // Walks that graph, so the assertion below is about everything an entry
+  // reaches rather than its own first line.
+  function graphOf(entry: string): Array<string> {
+    const seen = new Set<string>()
+    const walk = (file: string) => {
+      if (seen.has(file)) return
+      seen.add(file)
+      for (const [, typeOnly, specifier] of readFileSync(
+        resolve(SRC, file),
+        'utf8',
+      ).matchAll(VALUE_IMPORTS)) {
+        if (typeOnly || !specifier.startsWith('.')) continue
+        const name = specifier.replace(/^\.\//, '')
+        // Packages under packages/* carry the explicit `.ts` so plain Node can
+        // load them through the exports map; tolerate either spelling.
+        walk(name.endsWith('.ts') ? name : `${name}.ts`)
+      }
+    }
+    walk(entry)
+    return [...seen]
+  }
+
+  function importsZod(file: string): boolean {
+    const source = readFileSync(resolve(SRC, file), 'utf8')
+    return [...source.matchAll(VALUE_IMPORTS)].some(
+      ([, typeOnly, specifier]) => !typeOnly && specifier === 'zod',
+    )
+  }
+
+  it('exposes the zod-free half under its own subpath', () => {
+    expect(readManifest('packages/contracts').exports).toEqual({
+      '.': './src/index.ts',
+      './primitives': './src/primitives-entry.ts',
+    })
+  })
+
+  // apps/web's per-domain `types.ts` files and every route's validateSearch
+  // import this entry. A schema reaching it would put zod — and a parse per
+  // navigation — in front of the whole UI, and the import that did it would
+  // look entirely ordinary.
+  it('keeps zod out of that subpath, transitively', () => {
+    expect(graphOf('primitives-entry.ts').filter(importsZod)).toEqual([])
+  })
+
+  it('still reaches zod from the root entry, or nothing validates', () => {
+    expect(graphOf('index.ts').filter(importsZod).length).toBeGreaterThan(0)
   })
 })
 

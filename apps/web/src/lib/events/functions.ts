@@ -1,55 +1,28 @@
 import { createServerFn } from '@tanstack/react-start'
+import {
+  eventsRequestInputSchema,
+  facetRequestInputSchema,
+} from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
-import { cleanParam, numberParam } from '#/lib/search'
-import { FACET_KINDS, collectFacetOptions, toEventFilters } from './filter'
+import { collectFacetOptions } from './filter'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
-import { clampLimit, normalizePageRequest } from './page'
+import { normalizePageRequest } from './page'
 import {
   countEvents,
   facetCandidateEvents,
   loadFeedPage,
 } from '@atoll/core/events/store'
-import type { FacetKind, FacetOption } from './filter'
-import type { CardEvent, EventFilters, VenueEvent } from './types'
+import type { EventsPayload, FacetOption } from '@atoll/contracts'
+import type { VenueEvent } from './types'
 
-type EventsRequest = EventFilters & {
-  cursor?: string
-  limit?: number
-}
-
-export type EventsPayload = {
-  events: CardEvent[]
-  nextCursor: string | null
-  // How many events match the current filters across all pages — on the
-  // first (cursor-less) page, which is the only one the UI reads it from.
-  // A cursor page counts only from its cursor forward: the streaming walk
-  // starts there, and counting what precedes it would re-read the pages
-  // already served. Read this with `total`/`modes`, not on its own.
-  matched: number
-  // Whether `matched` is that count or a floor under it. Always the count
-  // since Postgres became the store (one WHERE clause answers every filter),
-  // but it stays on the wire: the UI renders a floor as "N+", and a store
-  // that cannot count a filter exactly is the kind of thing that comes back.
-  matchedExact: boolean
-  // Summary fields, present on the first (cursor-less) page only — optional
-  // so a reader of a cursor page is forced to handle their absence instead
-  // of receiving a plausible-looking zero.
-  total?: number
-  modes?: string[]
-}
-
-function toEventsRequest(data: Record<string, unknown>): EventsRequest {
-  return {
-    ...toEventFilters(data),
-    cursor: cleanParam(data.cursor),
-    limit: numberParam(data.limit),
-  }
-}
+export type { EventsPayload } from '@atoll/contracts'
 
 export const fetchEvents = createServerFn({ method: 'GET' })
-  .validator(toEventsRequest)
+  .validator((data: Record<string, unknown>) =>
+    eventsRequestInputSchema.parse(data),
+  )
   .handler(async ({ data }): Promise<EventsPayload> => {
     const { cursor: rawCursor, limit: rawLimit, ...filters } = data
     const { resume, cursor, limit } = normalizePageRequest({
@@ -122,30 +95,6 @@ export const fetchEvents = createServerFn({ method: 'GET' })
 // Candidate events scanned per facet lookup, and the option bounds. The scan
 // cap bounds what one keystroke reads; the limit bounds the response.
 const FACET_SCAN_CAP = 1000
-const DEFAULT_FACET_LIMIT = 20
-const MAX_FACET_LIMIT = 50
-
-type FacetRequest = {
-  facet: FacetKind
-  q: string
-  limit: number
-}
-
-function toFacetRequest(data: Record<string, unknown>): FacetRequest {
-  const facet = data.facet
-  if (typeof facet !== 'string' || !FACET_KINDS.includes(facet as FacetKind)) {
-    throw new Error(`Unknown facet: ${String(facet)}`)
-  }
-  return {
-    facet: facet as FacetKind,
-    q: typeof data.q === 'string' ? data.q.trim() : '',
-    limit: clampLimit(
-      numberParam(data.limit),
-      DEFAULT_FACET_LIMIT,
-      MAX_FACET_LIMIT,
-    ),
-  }
-}
 
 // Type-ahead lookup for the searchable filter pickers. Unlike the feed's
 // facets this is independent of the current filter state: candidates come
@@ -159,7 +108,9 @@ function toFacetRequest(data: Record<string, unknown>): FacetRequest {
 // narrowing what this endpoint accepts is a separate decision about the API
 // surface, not a consequence of dropping the pickers.
 export const fetchFacetOptions = createServerFn({ method: 'GET' })
-  .validator(toFacetRequest)
+  .validator((data: Record<string, unknown>) =>
+    facetRequestInputSchema.parse(data),
+  )
   .handler(async ({ data }): Promise<FacetOption[]> => {
     const options = await cache({
       type: 'facetOptions',

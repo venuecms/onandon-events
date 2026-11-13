@@ -1,94 +1,26 @@
-import type { CardEvent } from '../events/types.ts'
-import type { ActorProfile } from '../venues/types.ts'
+// The activity log's payloads, defined once in @atoll/contracts — see
+// contracts/src/activity.ts for what each field means and why a card's
+// per-kind count and the actors it resolved are deliberately separate.
+export {
+  ACTIVITY_KINDS,
+  RSVP_ACTIVITY_KINDS,
+} from '@atoll/contracts/primitives'
 
-// Activity kinds — all of them people-actions (VEN-869): going/interested
-// derive from community.lexicon.calendar.rsvp records across the network
-// (VEN-840); posted derives from app.bsky.feed.post records whose embed
-// quotes an indexed event (VEN-867). There is no distinct "invite" kind: no
-// invite lexicon has network adoption, so an invite IS a post quoting the
-// event — one kind covers both. Event-record news (added/updated/cancelled/
-// soldout, VEN-848) was removed in VEN-869: the feed shows what people are
-// doing, never event-record housekeeping.
-export const ACTIVITY_KINDS = ['going', 'interested', 'posted'] as const
+export type {
+  ActivityKind,
+  RsvpActivityKind,
+} from '@atoll/contracts/primitives'
 
-export type ActivityKind = (typeof ACTIVITY_KINDS)[number]
+export type {
+  ActivityActor,
+  ActivityActorProfile,
+  ActivityEntry,
+  ActivityItem,
+  ActivityLine,
+  ActivityPayload,
+} from '@atoll/contracts'
 
-// The kinds one RSVP record can produce — the removal set for a status
-// flip, retarget, or delete. Deliberately NOT "every social kind": future
-// social kinds (posts, invites) will carry actors too, and an RSVP change
-// must never clear an actor's post about the same event.
-export const RSVP_ACTIVITY_KINDS = ['going', 'interested'] as const
-export type RsvpActivityKind = (typeof RSVP_ACTIVITY_KINDS)[number]
-
-// One entry in the activity log. `at` orders the feed: the record's own
-// createdAt (so a backfilled historical repo lands in the past, not at the
-// top). `actor` is the DID behind the entry — who RSVPed or posted. `rkey`
-// and `text` exist only on posted entries: the rkey identifies the quoting
-// post record, which is the entry's identity in the log, and the text is its
-// snippet.
-export type ActivityEntry = {
-  kind: ActivityKind
-  uri: string
-  at: string
-  actor: string
-  rkey?: string
-  text?: string
-}
-
-// The only part of a resolved identity a card can use: a name and an avatar.
-// ActorProfile also carries a description, and a page resolves up to
-// ACTIVITY_LIMIT * CARD_NAME_SLOTS of them — shipping that into the landing
-// page's HTML would be bytes a viewer downloads and never sees. Narrowed here
-// rather than at the component, because the cost is serialization, not
-// rendering.
-export type ActivityActorProfile = Pick<
-  ActorProfile,
-  'handle' | 'displayName' | 'avatar'
->
-
-// One person on a card. Null profile when the appview couldn't resolve the
-// DID — the phrase says "Someone" rather than printing a DID.
-export type ActivityActor = {
-  did: string
-  profile: ActivityActorProfile | null
-}
-
-// One kind's worth of people on a card: "44 going…".
-// A card for an event three people are going to and one is interested in has
-// two of these, going first.
-//
-// `total` is how many people the line is about; `actors` is the subset whose
-// identity the page resolved, capped at CARD_NAME_SLOTS per card. They differ
-// on purpose — an event 400 people are going to says so exactly while only
-// a few profiles were fetched or serialized — so the count in a phrase comes
-// from `total`, never from `actors.length`.
-export type ActivityLine = {
-  kind: ActivityKind
-  actors: ActivityActor[]
-  total: number
-}
-
-// One card in the feed. Since VEN-1017 a card is an event, not an entry: all
-// the RSVPs for one event collapse into a single card whose `lines` list
-// everyone, so a popular event appears once instead of repeating the same
-// quoted event down the column. Posts are the exception and stay one card per
-// actor — each carries its own words, which one shared card could only render
-// by nesting a card inside a card.
-//
-// `entry` is the card's newest entry: it orders the card in the feed, and on
-// a post card it is also the post's own text and rkey. Read `lines` for who
-// did what — `entry.kind` is only the newest person's.
-export type ActivityItem = {
-  entry: ActivityEntry
-  event: CardEvent
-  lines: ActivityLine[]
-}
-
-export type ActivityPayload = {
-  signedIn: boolean
-  items: ActivityItem[]
-  degraded: boolean
-}
+import type { ActivityPayload } from '@atoll/contracts'
 
 // The one shape of a degraded activity column — "friends unknown, nothing
 // rendered as healthy" — shared by every handler that turns a failed walk
@@ -97,9 +29,8 @@ export function degradedActivity(signedIn: boolean): ActivityPayload {
   return { signedIn, items: [], degraded: true }
 }
 
-// How many faces a card's pile shows before the rest become an ellipsis circle.
-//
-// Exported because it is also what a card needs identities for:
-// CARD_NAME_SLOTS is derived from it, so raising one raises the other and a
-// page never resolves a profile it can't show.
+// How many faces a card's pile shows before the rest become an ellipsis
+// circle. Not a contract — no response carries it — so it stays here, where
+// the walk derives CARD_NAME_SLOTS from it: raising one raises the other, and
+// a page never resolves a profile it cannot show.
 export const MAX_NAMES = 4

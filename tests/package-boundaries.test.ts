@@ -40,7 +40,16 @@ const BOUNDARIES = new Map<
 >([
   [
     '@atoll/core',
-    { dir: 'packages/core', forbidden: FRONTEND, mayDependOn: [] },
+    {
+      dir: 'packages/core',
+      forbidden: FRONTEND,
+      // The one arrow out of core, and it points at the leaf: contracts
+      // defines every payload the store reads and writes, and core taking
+      // its own copy is how the API's schemas and the store's types drift.
+      // Never the reverse — contracts stays node-free, and its
+      // `mayDependOn` below is empty for that reason.
+      mayDependOn: ['@atoll/contracts'],
+    },
   ],
   [
     '@atoll/api',

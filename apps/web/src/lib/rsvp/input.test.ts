@@ -60,13 +60,16 @@ describe('toRsvpInput', () => {
     for (const knownRkey of ['', 'bad key', 'a/b', '.', '..', 42, {}]) {
       expect(() =>
         toRsvpInput({ did: 'did:plc:abc', rkey: 'xyz', knownRkey }),
-      ).toThrow('invalid rsvp rkey')
+      ).toThrow()
     }
   })
 
   it('rejects non-object input instead of crashing', () => {
-    expect(() => toRsvpInput(null)).toThrow('invalid rsvp input')
-    expect(() => toRsvpInput('going')).toThrow('invalid rsvp input')
+    // The sentence is zod's now, not ours: the shape rules are stated by the
+    // schema rather than by a hand-written guard, and nothing reads the
+    // message (see venue-actions.tsx).
+    expect(() => toRsvpInput(null)).toThrow()
+    expect(() => toRsvpInput('going')).toThrow()
   })
 
   it('rejects qualified token refs on the write path', () => {
@@ -76,6 +79,6 @@ describe('toRsvpInput', () => {
         rkey: 'xyz',
         status: 'community.lexicon.calendar.rsvp#going',
       }),
-    ).toThrow('invalid rsvp status')
+    ).toThrow()
   })
 })

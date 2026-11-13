@@ -1,6 +1,13 @@
 import { haversineKm, locationCoords, usableCoords } from '#/lib/events/filter'
 import { locationLabel } from '#/lib/display'
 import type { Translator } from '#/lib/i18n/translate'
+import type {
+  MapBounds,
+  MapEventPoint,
+  MapEventsData,
+  MapPin,
+  NearPoint,
+} from '@atoll/contracts'
 import type { EventLocation, LeanEvent } from '#/lib/events/types'
 
 // Projection from stored events to map geometry. Pure and client-safe.
@@ -11,69 +18,22 @@ import type { EventLocation, LeanEvent } from '#/lib/events/types'
 // fixed grid, so a pair straddling a cell boundary still splits.
 const PIN_PRECISION = 4
 
-// One plottable event — the feed fields a map card shows, plus coordinates.
-export type MapEventPoint = {
-  uri: string
-  did: string
-  rkey: string
-  name: string
-  startsAt?: string
-  endsAt?: string
-  venue: string | null
-  tags: string[]
-  lat: number
-  lng: number
-}
-
-// Every event at one coordinate. Rendered as a single marker carrying the event
-// count, because a busy venue would otherwise stack unclickable pins.
-export type MapPin = {
-  key: string
-  lat: number
-  lng: number
-  events: MapEventPoint[]
-}
-
-// Which events the map is showing: the viewer's `followed` venues, `all` events
-// matching their filters, or `needs-location` — nothing yet, because they have
-// neither followed events nor a filter, so the page asks where they are.
-export type MapScope = 'followed' | 'all' | 'needs-location'
-
-// The counts are deliberately separate: a map with 40 pins out of 900 matching
-// events is doing its job, because most records carry no coordinates.
-export type MapEventsData = {
-  pins: MapPin[]
-  // Size of the whole index, as the feed reports it.
-  total: number
-  // Events matching the active filters, coordinates or not.
-  matched: number
-  // How many of those could be plotted at all.
-  plottable: number
-  // How many are on the map.
-  plotted: number
-  // Options for the shared filter bar's mode picker, as the feed computes them,
-  // so the bar behaves identically on both routes.
-  modes: string[]
-}
-
-// `scope` sits outside MapEventsData because the data is what the public Redis
-// entry holds, and the scope depends on who is asking.
-export type MapEventsPayload = MapEventsData & { scope: MapScope }
-
-export type MapBounds = {
-  west: number
-  south: number
-  east: number
-  north: number
-}
+// The map's geometry vocabulary, as @atoll/contracts describes it on the wire
+// — including why the counts are separate and why `scope` sits outside the
+// cached half. This module is the projection onto it.
+export type {
+  MapBounds,
+  MapEventPoint,
+  MapEventsData,
+  MapEventsPayload,
+  MapPin,
+  MapScope,
+  NearPoint,
+} from '@atoll/contracts'
 
 export function pinKey(lat: number, lng: number): string {
   return `${lat.toFixed(PIN_PRECISION)},${lng.toFixed(PIN_PRECISION)}`
 }
-
-// A point the geo filter is centred on, when one is active. Passing it in
-// decides which of an event's coordinates to plot.
-export type NearPoint = { lat: number; lng: number }
 
 // Stricter than the geo filter's parse on purpose: maplibre throws on a
 // latitude outside ±90, so a single malformed record would take the whole map

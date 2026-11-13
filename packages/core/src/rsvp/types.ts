@@ -1,25 +1,22 @@
 import type { RecordRef } from '../atproto/session.ts'
+import type {
+  RSVP_COLLECTION,
+  RsvpStatusRef,
+} from '@atoll/contracts/primitives'
 
 // community.lexicon.calendar.rsvp — the lexicon Smoke Signal and atmo.rsvp
-// read and write, so RSVPs made here show up there and vice versa.
-export const RSVP_COLLECTION = 'community.lexicon.calendar.rsvp'
+// read and write, so RSVPs made here show up there and vice versa. The NSID,
+// the status tokens and the viewer's read-side shape are @atoll/contracts'.
+export { RSVP_COLLECTION, RSVP_STATUSES } from '@atoll/contracts/primitives'
 
-export const RSVP_STATUSES = ['going', 'interested', 'notgoing'] as const
-export type RsvpStatus = (typeof RSVP_STATUSES)[number]
+export type { RsvpStatus, RsvpStatusRef } from '@atoll/contracts/primitives'
+export type { ViewerRsvp } from '@atoll/contracts'
 
-export type RsvpStatusRef = `${typeof RSVP_COLLECTION}#${RsvpStatus}`
-
+// Stays here rather than in contracts: `subject` is a strong ref the PDS
+// write needs, not a field any response carries.
 export type RsvpRecord = {
   $type: typeof RSVP_COLLECTION
   subject: RecordRef
   status: RsvpStatusRef
   createdAt: string
-}
-
-// The viewer's existing RSVP in their own repo. `status` is null when the
-// record carries a status token we don't recognize (written by another app);
-// the record still exists and set/clear must target it, not duplicate it.
-export type ViewerRsvp = {
-  rkey: string
-  status: RsvpStatus | null
 }

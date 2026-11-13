@@ -1,6 +1,23 @@
-// Moved to packages/core (VEN-1108). Re-exported from its old path because
-// apps/web's browser code reads it too, and that half of it belongs in
-// packages/contracts rather than in a backend package — VEN-1110 puts it
-// there, and this file is the one place that then changes.
+// Saving an event writes the community bookmark lexicon (subject = the
+// event's at:// URI), so saves made here are readable by any other bookmark
+// client. Following a venue has no community lexicon yet, so it lives in our
+// own namespace with the venue's DID as subject.
+export type {
+  BookmarkRecord,
+  ClaimedVenue,
+  EarlierFeedPayload,
+  EarlierInput,
+  FeedEvent,
+  FeedPayload,
+  FeedReason,
+  FollowInput,
+  FollowRecord,
+  ForYouPayload,
+  SaveInput,
+  SavedPayload,
+} from '@atoll/contracts'
 
-export * from '@atoll/core/curation/types'
+export {
+  BOOKMARK_COLLECTION,
+  FOLLOW_COLLECTION,
+} from '@atoll/contracts/primitives'

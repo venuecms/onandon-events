@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@atoll/contracts": "workspace:*",
     "pg": "^8.23.1",
     "posthog-node": "^5.63.1",
     "redis": "^6.1.0",

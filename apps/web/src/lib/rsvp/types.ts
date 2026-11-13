@@ -1,6 +1,14 @@
-// Moved to packages/core (VEN-1108). Re-exported from its old path because
-// apps/web's browser code reads it too, and that half of it belongs in
-// packages/contracts rather than in a backend package — VEN-1110 puts it
-// there, and this file is the one place that then changes.
+// community.lexicon.calendar.rsvp — the lexicon Smoke Signal and atmo.rsvp
+// read and write, so RSVPs made here show up there and vice versa.
+//
+// RsvpRecord is deliberately absent: `subject` on it is a strong ref the PDS
+// write needs, not a field any response carries, so it stays in @atoll/core
+// beside the writer that builds it.
+export { RSVP_COLLECTION, RSVP_STATUSES } from '@atoll/contracts/primitives'
 
-export * from '@atoll/core/rsvp/types'
+export type {
+  RsvpInput,
+  RsvpStatus,
+  RsvpStatusRef,
+  ViewerRsvp,
+} from '@atoll/contracts'

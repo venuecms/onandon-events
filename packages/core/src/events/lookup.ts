@@ -1,6 +1,8 @@
+import { eventRefInputSchema } from '@atoll/contracts'
 import { ensureFresh } from './jetstream.ts'
 import { atUri, eventCollections } from './parse.ts'
 import { loadEventByUris } from './store.ts'
+import type { EventRef } from '@atoll/contracts'
 import type { VenueEvent } from './types.ts'
 
 // Server-only event lookup helpers shared by the events and rsvp server fns.
@@ -28,9 +30,6 @@ export async function lookupEvent(
 }
 
 // Shared did/rkey coercion for server fns that address one event record.
-export function toEventRef(data: { did: string; rkey: string }): {
-  did: string
-  rkey: string
-} {
-  return { did: String(data.did), rkey: String(data.rkey) }
+export function toEventRef(data: EventRef): EventRef {
+  return eventRefInputSchema.parse(data)
 }

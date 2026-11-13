@@ -1,7 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getSession } from '#/lib/auth/session'
 import { isEventSaved, isVenueFollowed } from '@atoll/core/curation/curation'
-import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
+import { eventRefInputSchema } from '@atoll/contracts'
+import type { EventRef } from '@atoll/contracts'
+import { lookupEvent } from '@atoll/core/events/lookup'
 import { findViewerRsvp } from '@atoll/core/rsvp/rsvp'
 import {
   SIGNED_OUT_VIEWER_STATE,
@@ -19,7 +21,7 @@ import type {
 // fetchViewerCuration), which paid getSession twice — a KV read and, worst
 // case, an OAuth token refresh under a distributed lock — for a single page.
 export const fetchViewerEventState = createServerFn({ method: 'GET' })
-  .validator(toEventRef)
+  .validator((data: EventRef) => eventRefInputSchema.parse(data))
   .handler(async ({ data }): Promise<ViewerEventState> => {
     // Independent lookups; getSession's worst case (token refresh under the
     // distributed lock) must not serialize ahead of a redis point lookup.

@@ -1,28 +1,10 @@
-/**
- * The product name, written once (VEN-1015, renamed again by VEN-1095,
- * respelled as one word by VEN-1102 and lowercased by VEN-1104).
- *
- * Lowercase in every position, including the start of a sentence — which
- * `footer.tagline` is. That is the name, not a typo waiting to be sentence-
- * cased by the next person to read it: capitalising it anywhere would be a
- * second spelling, and the scan in brand.test.ts is deliberately
- * case-insensitive so a re-capitalised hardcode fails rather than blends in.
- *
- * It reaches a viewer from nine places that have no reason to know about
- * each other — the header, the document title, the footer, the onboarding
- * heading, the consent screen their PDS renders from our OAuth client
- * metadata, the calendar file their calendar program imports, the install
- * dialog and home screen label, the Saved page's account of what the index
- * holds, and the title their feed reader files the RSS subscription under —
- * so it lives here and every one of them reads it.
- * brand.test.ts holds that line, and is the authority on the count: this
- * list is prose and drifts, `SURFACES` there does not.
- *
- * Deliberately not the hostname. atoll.events still serves the app and still
- * scopes the iCalendar UIDs; those are identifiers, and renaming an
- * identifier renames nothing while breaking what already points at it.
- */
-export const BRAND_NAME = 'onandon'
+import { BRAND_NAME } from '@atoll/core/brand'
+
+// The name itself lives in @atoll/core, which serves the OAuth client metadata
+// that puts it on a viewer's consent screen. Re-exported here so the surfaces
+// that render it keep one import to reach for; brand.test.ts is the authority
+// on what that set is.
+export { BRAND_NAME }
 
 /**
  * The sentence the install dialog gets.

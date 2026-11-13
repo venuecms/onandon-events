@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { InMemoryAuthKv } from '#/lib/auth/kv'
+import { InMemoryAuthKv } from './kv.ts'
 
 describe('InMemoryAuthKv', () => {
   it('stores and retrieves values', async () => {

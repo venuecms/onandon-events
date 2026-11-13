@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeLoginInput } from '#/lib/auth/handle'
+import { normalizeLoginInput } from './handle.ts'
 
 describe('normalizeLoginInput', () => {
   it('accepts a plain handle', () => {

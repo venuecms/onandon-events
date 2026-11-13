@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TokenRefreshError } from '@atproto/oauth-client-node'
-import { atprotoSessionFromRepo, resolveSession } from '#/lib/auth/session'
-import type { RepoClient, SessionDeps } from '#/lib/auth/session'
-import type { SessionUser } from '#/lib/auth/app-session'
+import { resolveSession } from './session.ts'
+import type { SessionDeps } from './session.ts'
+import { atprotoSessionFromRepo } from '../atproto/session.ts'
+import type { RepoClient } from '../atproto/session.ts'
+import type { SessionUser } from './app-session.ts'
 
 const DID = 'did:plc:viewer'
 const SID = 'sid-1'

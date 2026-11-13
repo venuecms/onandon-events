@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
-import { resolveLocale } from './detect'
+import { localeFromRequest } from './detect'
 import type { Locale } from './locales'
 
 /**
@@ -16,11 +16,5 @@ import type { Locale } from './locales'
  * may translate its own output.
  */
 export const getViewerLocale = createServerFn({ method: 'GET' }).handler(
-  (): Locale => {
-    const headers = getRequest().headers
-    return resolveLocale({
-      cookie: headers.get('cookie'),
-      acceptLanguage: headers.get('accept-language'),
-    })
-  },
+  (): Locale => localeFromRequest(getRequest()),
 )

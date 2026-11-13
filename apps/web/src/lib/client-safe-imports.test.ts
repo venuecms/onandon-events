@@ -12,12 +12,13 @@ import { describe, expect, it } from 'vitest'
 // with the `@tanstack/react-start/server-only` poison. These tests only
 // assert that that configuration stays in place.
 //
-// Most of what it used to guard now lives in packages/core, which cannot
-// carry the poison marker — it is a TanStack import — and whose modules are
-// only checked at all because of the `include` asserted below. The marker
-// scan still has subjects here (the auth modules redis-backed sessions use),
-// and VEN-1116 replaces the whole arrangement with a boundary the client
-// bundle cannot cross at all.
+// Everything this app used to import `redis`, `pg` or `ws` from now lives in
+// packages/core, which cannot carry the poison marker — it is a TanStack
+// import — and whose modules are only checked at all because of the `include`
+// asserted below. What the marker still guards here is the other half: the
+// modules that reach for the request through `@tanstack/react-start/server`,
+// which has no answer in a browser. VEN-1116 replaces the whole arrangement
+// with a boundary the client bundle cannot cross at all.
 
 const ROOT = resolve(__dirname, '..', '..')
 const SRC = resolve(ROOT, 'src')
@@ -92,9 +93,17 @@ describe('server-only import protection', () => {
     expect(offenders).toEqual([])
   })
 
-  it('has marked modules to check, so the scan cannot pass vacuously', () => {
+  it('has sources to check, so a bad walk cannot pass vacuously', () => {
+    expect(sourceFiles().length).toBeGreaterThan(100)
+  })
+
+  // Not the same fact as the rule above, which the app now satisfies by
+  // importing none of those packages at all: this is whether the poison is
+  // still carried anywhere, since an upgrade that quietly stopped applying it
+  // would leave both scans passing on an unguarded bundle.
+  it('still marks modules server-only, so the poison is live', () => {
     const marked = sourceFiles().filter((file) =>
-      usesServerPackage(importedSpecifiers(readFileSync(file, 'utf8'))),
+      importedSpecifiers(readFileSync(file, 'utf8')).includes(MARKER),
     )
     expect(marked.length).toBeGreaterThan(2)
   })

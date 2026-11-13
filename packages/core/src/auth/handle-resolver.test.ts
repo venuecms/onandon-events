@@ -7,7 +7,7 @@ import type {
 import {
   createLoginHandleResolver,
   withResolveDeadline,
-} from '#/lib/auth/handle-resolver'
+} from './handle-resolver.ts'
 
 const DID: AtprotoDid = 'did:plc:urqehlh7mtzmazpzonvctckk'
 const OTHER_DID: AtprotoDid = 'did:plc:z72i7hdynmk6r22z27h6tvur'

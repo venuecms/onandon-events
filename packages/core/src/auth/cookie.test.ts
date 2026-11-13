@@ -3,7 +3,7 @@ import {
   SESSION_COOKIE_NAME,
   clearSessionCookie,
   sessionCookie,
-} from '#/lib/auth/cookie'
+} from './cookie.ts'
 
 describe('sessionCookie', () => {
   it('sets an http-only, lax cookie with the sid', () => {

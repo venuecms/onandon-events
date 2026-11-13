@@ -15,7 +15,8 @@
 // there is nothing here the client cannot read for itself.
 
 import { createIsomorphicFn } from '@tanstack/react-start'
-import { getCookie } from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
+import { cookieValue } from '@atoll/core/http/cookies'
 import {
   LOCATION_COOKIE,
   parseStoredLocation,
@@ -23,13 +24,24 @@ import {
 } from './location-selection'
 import type { LocationSelection } from './location-selection'
 
+/**
+ * The stored value a request carries, which is the whole of what the server
+ * branch below decides (VEN-1109) — `getRequest` only finds the request to
+ * hand it.
+ */
+export function storedLocationCookieOf(request: {
+  headers: Pick<Headers, 'get'>
+}): string | null {
+  return cookieValue(request.headers.get('cookie'), LOCATION_COOKIE) ?? null
+}
+
 // The raw cookie value. Unparsed on purpose: this is also the snapshot the
 // store hook subscribes to, and a string is comparable where a parsed
 // selection is a fresh object every time (see use-stored-location.ts).
 export const readStoredLocationCookie = createIsomorphicFn()
   .server((): string | null => {
     try {
-      return getCookie(LOCATION_COOKIE) ?? null
+      return storedLocationCookieOf(getRequest())
     } catch {
       // No request in scope to read a cookie from. Every other failure to
       // reach the store degrades to "never chose" (see documentJar), and a

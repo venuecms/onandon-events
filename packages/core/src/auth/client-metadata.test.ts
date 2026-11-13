@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildClientMetadata, OAUTH_SCOPE } from '#/lib/auth/client-metadata'
-import { BRAND_NAME } from '#/lib/brand'
+import { buildClientMetadata, OAUTH_SCOPE } from './client-metadata.ts'
+import { BRAND_NAME } from '../brand.ts'
 
 describe('buildClientMetadata', () => {
   it('builds a loopback client when no app url is configured', () => {

@@ -1,9 +1,8 @@
-import '@tanstack/react-start/server-only'
 import { randomBytes } from 'node:crypto'
 import { requestLocalLock } from '@atproto/oauth-client-node'
 import type { RuntimeLock } from '@atproto/oauth-client-node'
-import { getAuthRedisClient } from '#/lib/auth/redis'
-import { environmentKey } from '@atoll/core/redis'
+import { getAuthRedisClient } from './redis.ts'
+import { environmentKey } from '../redis.ts'
 
 const LOCK_TTL_MS = 30_000
 const ACQUIRE_TIMEOUT_MS = 10_000

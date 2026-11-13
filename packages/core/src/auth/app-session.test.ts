@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { InMemoryAuthKv } from '#/lib/auth/kv'
+import { InMemoryAuthKv } from './kv.ts'
 import {
   createAppSession,
   deleteAppSession,
   getAppSession,
   newSessionId,
-} from '#/lib/auth/app-session'
+} from './app-session.ts'
 
 const user = {
   did: 'did:plc:abc',

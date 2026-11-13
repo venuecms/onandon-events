@@ -4,7 +4,7 @@ import {
   followSuggestionsInputInputSchema,
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
-import { getAuthKv } from '#/lib/auth/oauth'
+import { getAuthKv } from '@atoll/core/auth/oauth'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import { followVenues, listFollowedDids } from '@atoll/core/curation/curation'
 import {

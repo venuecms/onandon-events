@@ -7,6 +7,7 @@ import {
   localeCookie,
   localeFromAcceptLanguage,
   localeFromCookies,
+  localeFromRequest,
   resolveLocale,
 } from './detect'
 
@@ -190,5 +191,29 @@ describe('header and cookie edge cases', () => {
     expect(localeFromCookies('venue-locale=%')).toBeNull()
     // And a correctly escaped value still decodes.
     expect(localeFromCookies('venue-locale=%73%76')).toBe('sv')
+  })
+})
+
+describe('localeFromRequest', () => {
+  function request(headers: Record<string, string>) {
+    return new Request('https://atoll.events/', { headers })
+  }
+
+  it('reads the pick a request carries', () => {
+    expect(
+      localeFromRequest(
+        request({ cookie: 'venue-locale=sv', 'accept-language': 'de' }),
+      ),
+    ).toBe('sv')
+  })
+
+  it('falls through to the browser preference with no pick', () => {
+    expect(
+      localeFromRequest(request({ 'accept-language': 'de-AT,de;q=0.9' })),
+    ).toBe('de')
+  })
+
+  it('defaults for a request that says nothing about language', () => {
+    expect(localeFromRequest(request({}))).toBe('en')
   })
 })

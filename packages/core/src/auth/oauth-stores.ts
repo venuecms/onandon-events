@@ -4,9 +4,9 @@ import type {
   NodeSavedState,
   NodeSavedStateStore,
 } from '@atproto/oauth-client-node'
-import { createJsonStore } from '#/lib/auth/kv'
-import type { AuthKv } from '#/lib/auth/kv'
-import { environmentKey } from '@atoll/core/redis'
+import { createJsonStore } from './kv.ts'
+import type { AuthKv } from './kv.ts'
+import { environmentKey } from '../redis.ts'
 
 /** Pending authorization requests are short-lived by design. */
 const STATE_TTL_SECONDS = 60 * 60

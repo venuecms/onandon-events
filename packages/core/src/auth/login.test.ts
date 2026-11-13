@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OAuthResolverError } from '@atproto/oauth-client-node'
 import type { AtprotoDid } from '@atproto/oauth-client-node'
-import { startLogin } from '#/lib/auth/login'
-import type { LoginDeps } from '#/lib/auth/login'
+import { startLogin } from './login.ts'
+import type { LoginDeps } from './login.ts'
 
 const DID: AtprotoDid = 'did:plc:urqehlh7mtzmazpzonvctckk'
 const SOME_DID = `did:plc:${'a'.repeat(24)}`

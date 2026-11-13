@@ -1,4 +1,4 @@
-import type { SessionUser } from '#/lib/auth/app-session'
+import type { SessionUser } from '@atoll/contracts'
 
 // A character that would actually paint: not whitespace, not a format or
 // control code, and not a combining mark with no base to sit on. Zero-width

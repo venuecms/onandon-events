@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { toFollowPackInput } from './functions'
+import { followPackInputInputSchema } from '@atoll/contracts'
 import { MAX_PACK_VENUES } from './packs'
+
+// The coercers these cases were written against are schemas in
+// @atoll/contracts now, parsed here exactly as the server fns parse them. They
+// stay as a second reading of the rules, independent of that package's own
+// equivalence suite.
+
+const toFollowPackInput = (data: unknown) =>
+  followPackInputInputSchema.parse(data)
 
 describe('toFollowPackInput', () => {
   it('passes through the displayed DIDs, deduped', () => {
@@ -28,8 +36,11 @@ describe('toFollowPackInput', () => {
   })
 
   it('rejects non-object input instead of crashing', () => {
-    expect(() => toFollowPackInput(null)).toThrow('invalid pack input')
-    expect(() => toFollowPackInput('most-active')).toThrow('invalid pack input')
+    // The sentence is zod's now, not ours: the shape rules are stated by the
+    // schema rather than by a hand-written guard, and nothing reads the
+    // message (see venue-actions.tsx).
+    expect(() => toFollowPackInput(null)).toThrow()
+    expect(() => toFollowPackInput('most-active')).toThrow()
     expect(() => toFollowPackInput({ dids: 'did:plc:a' })).toThrow(
       'dids are required',
     )

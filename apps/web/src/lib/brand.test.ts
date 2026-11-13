@@ -13,9 +13,17 @@ import {
 import { en } from '#/lib/i18n/messages'
 
 const SRC = resolve(__dirname, '..')
+const PACKAGES = resolve(SRC, '..', '..', '..', 'packages')
 // Scanned alongside this app's own source: the SSR'd HTML is assembled from
-// both, and the records whose NSIDs carry the old name moved there (VEN-1108).
-const CORE_SRC = resolve(SRC, '..', '..', '..', 'packages', 'core', 'src')
+// core's reads too (VEN-1108), and the lexicon NSIDs carrying the old name
+// are declared in contracts, beside the schemas for the records they name.
+// This app's own `src` stays first, so a path that could be
+// matched under two roots is reported relative to it.
+const ROOTS = [
+  SRC,
+  resolve(PACKAGES, 'core', 'src'),
+  resolve(PACKAGES, 'contracts', 'src'),
+]
 
 // A rename is only done if it reached every surface a viewer can read, and
 // those are scattered. `SURFACES` below is the count, not prose. The invariant
@@ -44,8 +52,7 @@ function sourceFiles(): string[] {
       }
     }
   }
-  walk(SRC)
-  walk(CORE_SRC)
+  for (const root of ROOTS) walk(root)
   return out
 }
 
@@ -124,7 +131,7 @@ function spelling(pattern: RegExp): string[] {
   return sourceFiles()
     .filter((path) => literals(path).some((text) => pattern.test(text)))
     .map((path) =>
-      relative(path.startsWith(CORE_SRC) ? CORE_SRC : SRC, path)
+      relative(ROOTS.find((root) => path.startsWith(root)) ?? SRC, path)
         .split('\\')
         .join('/'),
     )
@@ -132,18 +139,18 @@ function spelling(pattern: RegExp): string[] {
 }
 
 // The old name survives as an identifier in these files and nowhere else: the
-// iCalendar UID host, one set of localStorage keys, and two lexicon NSIDs
-// (now in packages/core, with the records they name). Each is a key something
-// outside this repo already holds. Paths are relative to whichever package
-// they are in, so `curation/types.ts` is core's. Deliberately a whole-word
-// scan rather than `atoll.events`, which walked past `atoll-saved.ics` in a
-// Content-Disposition header. `\b` still spares `atoll_sid` and
-// `__atoll_venue_label_memo__`, which no viewer can read.
+// iCalendar UID host, one set of localStorage keys, and two lexicon NSIDs —
+// both now declared once in contracts, which is why this lists one file where
+// it used to list two. Each is a key something outside this repo already
+// holds. Paths are relative to whichever package they are in, so
+// `constants.ts` is contracts'. Deliberately a whole-word scan rather than
+// `atoll.events`, which walked past `atoll-saved.ics` in a Content-Disposition
+// header. `\b` still spares `atoll_sid` and `__atoll_venue_label_memo__`,
+// which no viewer can read.
 const IDENTIFIERS_ONLY = [
-  'curation/types.ts',
+  'constants.ts',
   'lib/calendar/ics.ts',
   'lib/onboarding/first-run.ts',
-  'venues/types.ts',
 ]
 
 // Any capitalisation of the name that a hardcode would plausibly carry.

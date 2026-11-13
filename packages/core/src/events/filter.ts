@@ -1,4 +1,10 @@
-import { cleanParam, numberParam } from '../search.ts'
+import {
+  coerceEventFilters,
+  coerceUrlFilters,
+  coordParam,
+  tagParam,
+} from '@atoll/contracts/primitives'
+import type { FacetKind, FacetOption } from '@atoll/contracts'
 import {
   locationText,
   queryTokens,
@@ -6,6 +12,11 @@ import {
   tokensMatchPrefixes,
 } from './text.ts'
 import type { EventFilters, EventLocation, LeanEvent } from './types.ts'
+
+// The param coercions and the two filter readers below are @atoll/contracts':
+// a feed route's validateSearch and the API's own validation have to be the
+// same rule, or a link that survives a navigation is one the API rejects.
+export { coordParam, tagParam, usableCoords } from '@atoll/contracts/primitives'
 
 // The circle a viewer who never touched the radius searches. Nothing persists
 // the default (see explicitRadiusKm), so this number alone is every located
@@ -15,25 +26,6 @@ export const DEFAULT_RADIUS_KM = 100
 // haversineKm measures on: a covering computed against a different radius would
 // be short by the difference and lose matches at the boundary.
 export const EARTH_RADIUS_KM = 6371
-
-// More than anyone picks by hand: the bound is for a URL anyone can write.
-const MAX_TAG_FILTERS = 50
-
-// One value (every link written before tags were multi-select) or several.
-// Deduped the way tags are stored, lowercased, first spelling kept. Nothing
-// selected is undefined rather than [], so truthiness still means "filtering".
-export function tagParam(value: unknown): string[] | undefined {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const entry of Array.isArray(value) ? value : [value]) {
-    const tag = cleanParam(entry)
-    if (!tag || seen.has(tag.toLowerCase())) continue
-    seen.add(tag.toLowerCase())
-    out.push(tag)
-    if (out.length === MAX_TAG_FILTERS) break
-  }
-  return out.length > 0 ? out : undefined
-}
 
 // Added if it wasn't selected, removed if it was.
 export function toggleTag(
@@ -57,26 +49,14 @@ export const LOCATION_FILTER_KEYS = ['lat', 'lng', 'radius', 'city'] as const
 // validateSearch, which is what makes the geo params unreadable from a URL
 // rather than merely unwritten.
 export function toUrlFilters(data: Record<string, unknown>): EventFilters {
-  return {
-    q: cleanParam(data.q),
-    location: cleanParam(data.location),
-    mode: cleanParam(data.mode),
-    tag: tagParam(data.tag),
-    artist: cleanParam(data.artist),
-  }
+  return coerceUrlFilters(data)
 }
 
 // The whole filter set a feed read takes, URL half plus location. Here rather
 // than in functions.ts so client code can import it without dragging the store
 // into the browser bundle.
 export function toEventFilters(data: Record<string, unknown>): EventFilters {
-  return {
-    ...toUrlFilters(data),
-    lat: numberParam(data.lat),
-    lng: numberParam(data.lng),
-    radius: numberParam(data.radius),
-    city: cleanParam(data.city),
-  }
+  return coerceEventFilters(data)
 }
 
 // Shared so the filter bar, the result summary and the empty-state copy can't
@@ -107,9 +87,13 @@ export function hasSearchFilters(f: EventFilters): boolean {
 // the landing slot, and links to `/?tag=drone` outlive the move. Through
 // toUrlFilters, so a legacy link's `?lat=` is not a filter here. `unknown` on
 // purpose: this reads the raw search of a URL anyone can type, on the
-// highest-traffic path in the app, where throwing is not an option.
+// highest-traffic path in the app, where throwing is not an option. The array
+// has to be excluded explicitly — `typeof [] === 'object'`, and the coercion
+// would read `['tag'].q` as undefined and call the URL unfiltered, which is
+// the right answer by luck rather than by rule.
 export function carriesFilterParams(search: unknown): boolean {
   if (typeof search !== 'object' || search === null) return false
+  if (Array.isArray(search)) return false
   return hasActiveFilters(toUrlFilters(search as Record<string, unknown>))
 }
 
@@ -179,38 +163,12 @@ export function locationCoords(
   return { lat, lng }
 }
 
-export type FacetKind = 'location' | 'tag' | 'artist' | 'city'
-
-export const FACET_KINDS: readonly FacetKind[] = [
-  'location',
-  'tag',
-  'artist',
-  'city',
-]
-
-// `count` is how many of the scanned events carry the value; cities also carry
+// The enum facetRequestInputSchema validates against, so a facet added to one
+// and not the other cannot compile here and 400 at the endpoint. `count` on an
+// option is how many of the scanned events carry the value; cities also carry
 // the coordinates the geo filter needs.
-export type FacetOption = {
-  value: string
-  count: number
-  lat?: number
-  lng?: number
-}
-
-// Coordinates are stored at fixed precision — enough to place a venue to ~10 m,
-// and stable enough that a selected city can be recognized from the coordinates
-// alone, which is what lets the city list compare a stored pick against one.
-export function coordParam(n: number): number {
-  return Number(n.toFixed(4))
-}
-
-// The one answer to "can these coordinates be used as a location": inside WGS84
-// bounds (maplibre throws outside them) and not the 0,0 missing-coordinate
-// sentinel, whose plot drags a viewport into the Atlantic.
-export function usableCoords(lat: number, lng: number): boolean {
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return false
-  return !(lat === 0 && lng === 0)
-}
+export { FACET_KINDS } from '@atoll/contracts/primitives'
+export type { FacetKind, FacetOption } from '@atoll/contracts'
 
 // The one shape for "where", so the store's restore, the welcome screen's
 // region step and the map's own grant cannot drift. `city` is the display label

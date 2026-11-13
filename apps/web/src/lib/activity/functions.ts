@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { isDid } from '#/lib/url'
+import { accountRefInputSchema } from '@atoll/contracts'
 import { getSession } from '#/lib/auth/session'
 import { listFollowedDids } from '@atoll/core/curation/curation'
 import { freshSocialActivity } from '@atoll/core/events/jetstream'
@@ -100,18 +100,6 @@ export const fetchActivity = createServerFn({ method: 'GET' }).handler(
   },
 )
 
-// Junk params must throw here, not surface downstream: the DID is fed into
-// store lookups, and the event page gates its column on the same isDid
-// charset check the venue route 404s on.
-function toAccountRef(data: unknown): { did: string } {
-  const did =
-    typeof data === 'object' && data !== null && 'did' in data ? data.did : null
-  if (typeof did !== 'string' || !isDid(did)) {
-    throw new Error('invalid account ref')
-  }
-  return { did }
-}
-
 // The event page's activity column (VEN-1037): one account's activity, the
 // same for every viewer. Scoped by publisher DID rather than by the
 // viewer's graph — the page is about this account, and a viewer-scoped
@@ -121,7 +109,10 @@ function toAccountRef(data: unknown): { did: string } {
 // also skips the Bluesky follow walk entirely, so this read is cheaper
 // than the personal feed's and has no "friends unknown" degrade of its own.
 export const fetchAccountActivity = createServerFn({ method: 'GET' })
-  .validator(toAccountRef)
+  // Junk params must be rejected here, not surface downstream: the DID is
+  // fed into store lookups, and the event page gates its column on the same
+  // isDid charset check the venue route 404s on.
+  .validator((data: unknown) => accountRefInputSchema.parse(data))
   .handler(async ({ data }): Promise<ActivityPayload> => {
     const sessionPromise = getSession().catch(() => null)
     try {

@@ -6,28 +6,23 @@
 // are preferences about *this app's* feed, not portable social data like
 // follows.
 
+import {
+  discoveryPrefsInputSchema,
+  discoveryPrefsPatchInputSchema,
+} from '@atoll/contracts'
 import { createJsonStore } from '#/lib/auth/kv'
 import { getAuthKv } from '#/lib/auth/oauth'
 import { getAppSessionUser } from '#/lib/auth/session'
 import { environmentKey } from '@atoll/core/redis'
-import { parseInterests, parseRegion } from '#/lib/onboarding/first-run'
-import { isObject } from '#/lib/utils'
-import type { SavedRegion } from '#/lib/onboarding/first-run'
 import type { AuthKv } from '#/lib/auth/kv'
+import type { DiscoveryPrefs, DiscoveryPrefsPatch } from '@atoll/contracts'
 
-export type DiscoveryPrefs = {
-  region: SavedRegion | null
-  interests: string[]
-}
+export type { DiscoveryPrefs, DiscoveryPrefsPatch } from '@atoll/contracts'
 
 // A year without a save and the picks are stale guidance anyway; the TTL
 // keeps prefs for abandoned accounts from accumulating forever in a KV
 // where every other writer bounds its keys.
 const PREFS_TTL_SECONDS = 60 * 60 * 24 * 365
-
-// Bounds the array walk on a public endpoint; the UI can only ever submit
-// MAX_INTERESTS picks, so anything near this limit is a forged payload.
-const MAX_INTERESTS_INPUT = 100
 
 // The auth:* namespace is the one this KV documents and operators scan;
 // same key-record shape as app-session.ts and the oauth stores — including
@@ -48,17 +43,7 @@ const prefsStore = (kv: AuthKv) =>
 // same gates the client applies (parseRegion, normalizeInterests), so a
 // forged request can store nothing the UI couldn't have produced.
 export function toDiscoveryPrefs(data: unknown): DiscoveryPrefs {
-  if (!isObject(data)) throw new Error('invalid prefs input')
-  if (!Array.isArray(data.interests)) throw new Error('interests are required')
-  if (data.interests.length > MAX_INTERESTS_INPUT) {
-    throw new Error('too many interests')
-  }
-  const interests = parseInterests(data.interests)
-  if (interests === null) throw new Error('interests must be strings')
-  return {
-    region: data.region === null ? null : parseRegion(data.region),
-    interests,
-  }
+  return discoveryPrefsInputSchema.parse(data)
 }
 
 // What a save may carry since the welcome screen lost its interests picker
@@ -68,20 +53,8 @@ export function toDiscoveryPrefs(data: unknown): DiscoveryPrefs {
 // so a future editor can still empty the account copy through the same
 // endpoint. The region stays a plain write: the screen still edits it, and
 // a stale copy is one tap to restore.
-export type DiscoveryPrefsPatch = {
-  region: SavedRegion | null
-  interests: string[] | null
-}
-
 export function toDiscoveryPrefsPatch(data: unknown): DiscoveryPrefsPatch {
-  if (!isObject(data)) throw new Error('invalid prefs input')
-  if (data.interests === null || data.interests === undefined) {
-    return {
-      region: data.region === null ? null : parseRegion(data.region),
-      interests: null,
-    }
-  }
-  return toDiscoveryPrefs(data)
+  return discoveryPrefsPatchInputSchema.parse(data)
 }
 
 // The record a patch resolves to. The read is deliberately not swallowed:

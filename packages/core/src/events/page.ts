@@ -1,3 +1,10 @@
+import { clampLimit } from '@atoll/contracts/primitives'
+
+// One clamp for every user-supplied limit: falls back on absent/zero/NaN,
+// truncates, and bounds to [1, max]. In @atoll/contracts because the facet
+// request's schema applies it while coercing.
+export { clampLimit } from '@atoll/contracts/primitives'
+
 export const DEFAULT_PAGE_SIZE = 24
 export const MAX_PAGE_SIZE = 100
 
@@ -71,17 +78,6 @@ export function decodeCursor(
   const uri = uriParts.join('|')
   if (!uri) return null
   return { nowMs, ...keyOf({ t: decodedT, uri }, nowMs) }
-}
-
-// One clamp for every user-supplied limit: falls back on absent/zero/NaN,
-// truncates, and bounds to [1, max].
-export function clampLimit(
-  limit: number | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!limit || !Number.isFinite(limit)) return fallback
-  return Math.min(Math.max(Math.trunc(limit), 1), max)
 }
 
 // The cursor that addresses a feed position — what a page hands back so the

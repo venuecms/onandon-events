@@ -1,16 +1,17 @@
 import { createServerFn } from '@tanstack/react-start'
+import {
+  claimInputInputSchema,
+  venueEventsRequestInputSchema,
+  venueRefInputSchema,
+} from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
 import { isVenueFollowed } from '@atoll/core/curation/curation'
-import { isObject } from '#/lib/utils'
-import { isDid, safeHref } from '#/lib/url'
 import {
   awaitWithBudget,
   getVenueEventsPage,
 } from '@atoll/core/events/jetstream'
-import { cleanParam, numberParam } from '#/lib/search'
-import { cleanStr } from '#/lib/events/parse'
 import { normalizePageRequest } from '#/lib/events/page'
 import {
   addKnownRepo,
@@ -24,13 +25,12 @@ import { loadVenueLabel, venueEventIdentities } from '@atoll/core/venues/label'
 import type { EventVenueIdentity } from '@atoll/core/venues/label'
 import { loadVenueIdentity } from '@atoll/core/venues/presence'
 import { presenceFromRecord } from './profile'
-import { PRESENCE_FIELD_MAX, VENUE_NAME_SCAN_CAP } from './types'
+import { VENUE_NAME_SCAN_CAP } from './types'
 import type {
   VenueClaimResult,
   VenueEventsPayload,
   VenueNewsPayload,
   VenuePageViewer,
-  VenuePresence,
   VenueProfilePayload,
 } from './types'
 
@@ -41,81 +41,13 @@ import type {
 // healed by the firehose/resync.
 const MIRROR_BUDGET_MS = 3_000
 
-export type VenueRef = { did: string }
-export type VenueEventsRequest = VenueRef & {
-  cursor?: string
-  limit?: number
-}
-export type ClaimInput = { did: string; presence: VenuePresence }
-
-export function toVenueRef(data: unknown): VenueRef {
-  if (!isObject(data)) throw new Error('invalid venue ref')
-  const did = typeof data.did === 'string' ? data.did.trim() : ''
-  // Rejecting non-DID strings up front keeps junk route params from turning
-  // into appview lookups, and the shared charset gate keeps separators and
-  // percent-escapes out of store keys and the appview query.
-  if (!isDid(did)) throw new Error('a venue DID is required')
-  return { did }
-}
-
-export function toVenueEventsRequest(data: unknown): VenueEventsRequest {
-  if (!isObject(data)) throw new Error('invalid venue events request')
-  return {
-    ...toVenueRef(data),
-    cursor: cleanParam(data.cursor),
-    limit: numberParam(data.limit),
-  }
-}
-
-function optionalField(
-  value: unknown,
-  label: string,
-  max: number,
-): string | undefined {
-  if (value === undefined || value === null) return undefined
-  if (typeof value !== 'string') throw new Error(`${label} must be a string`)
-  const v = cleanStr(value)
-  if (!v) return undefined
-  if (v.length > max) throw new Error(`${label} is too long`)
-  return v
-}
-
-export function toClaimInput(data: unknown): ClaimInput {
-  if (!isObject(data)) throw new Error('invalid claim input')
-  const { did } = toVenueRef(data)
-  const presence: VenuePresence = {}
-  const name = optionalField(data.name, 'name', PRESENCE_FIELD_MAX.name)
-  if (name) presence.name = name
-  const description = optionalField(
-    data.description,
-    'about',
-    PRESENCE_FIELD_MAX.description,
-  )
-  if (description) presence.description = description
-  const url = optionalField(data.url, 'link', PRESENCE_FIELD_MAX.url)
-  if (url) {
-    // The link renders as an anchor on a public page, so it must pass the
-    // same scheme gate as every other untrusted href — here it is rejected
-    // loudly instead of dropped so the venue knows it didn't save.
-    if (!safeHref(url)) throw new Error('link must be an http(s) URL')
-    presence.url = url
-  }
-  // An all-blank claim would write a record that parses back to null — the
-  // page would treat the venue as unclaimed (and 404 it when it has no
-  // events) while the saved form claims success. Refuse it loudly instead.
-  if (!presence.name && !presence.description && !presence.url) {
-    throw new Error('add a name, about, or link to claim this page')
-  }
-  return { did, presence }
-}
-
 // The public half of a venue page — identity only, the same bytes for every
 // viewer. Split from the viewer half (VEN-862) precisely so it can live in
 // the shared query cache and carry a CDN cache-control: while the one payload
 // carried a `viewer` field it could do neither, and the router's
 // preload-on-intent paid for a second fetch of everything.
 export const fetchVenueProfile = createServerFn({ method: 'GET' })
-  .validator(toVenueRef)
+  .validator((data: unknown) => venueRefInputSchema.parse(data))
   .handler(async ({ data }): Promise<VenueProfilePayload> => {
     const unknown: VenueProfilePayload = {
       did: data.did,
@@ -172,7 +104,7 @@ async function eventVenueIdentityOf(
 // pages, so the first page is preloadable and edge-cacheable and the rest
 // arrive as the viewer scrolls.
 export const fetchVenueEvents = createServerFn({ method: 'GET' })
-  .validator(toVenueEventsRequest)
+  .validator((data: unknown) => venueEventsRequestInputSchema.parse(data))
   .handler(async ({ data }): Promise<VenueEventsPayload> => {
     // One clock for the whole scroll session, read off the cursor — see
     // fetchEvents, whose pages this shares its ordering and cursor with.
@@ -200,7 +132,7 @@ export const fetchVenueEvents = createServerFn({ method: 'GET' })
 // the feed read is the appview's public author feed, so the answer is the
 // same for every viewer and can share their cache entries.
 export const fetchVenueNews = createServerFn({ method: 'GET' })
-  .validator(toVenueRef)
+  .validator((data: unknown) => venueRefInputSchema.parse(data))
   .handler(async ({ data }): Promise<VenueNewsPayload> => {
     const posts = await cache({
       type: 'venueNews',
@@ -228,7 +160,7 @@ export const fetchVenueNews = createServerFn({ method: 'GET' })
 // reach a shared cache — that is the whole reason the two halves are separate
 // server fns rather than one payload.
 export const fetchVenueViewer = createServerFn({ method: 'GET' })
-  .validator(toVenueRef)
+  .validator((data: unknown) => venueRefInputSchema.parse(data))
   .handler(async ({ data }): Promise<VenuePageViewer> => {
     const session = await getSession()
     if (!session) {
@@ -271,7 +203,7 @@ export const fetchVenueViewer = createServerFn({ method: 'GET' })
 // in an object so a later caller can ask for more identity without changing
 // the shape of this response.
 export const fetchVenueLabel = createServerFn({ method: 'GET' })
-  .validator(toVenueRef)
+  .validator((data: unknown) => venueRefInputSchema.parse(data))
   .handler(async ({ data }): Promise<{ label: string | null }> => {
     const label = await loadVenueLabel(data.did)
     // Public and session-free, unlike fetchVenueViewer, which carries viewer
@@ -283,7 +215,7 @@ export const fetchVenueLabel = createServerFn({ method: 'GET' })
   })
 
 export const submitVenueClaim = createServerFn({ method: 'POST' })
-  .validator(toClaimInput)
+  .validator((data: unknown) => claimInputInputSchema.parse(data))
   .handler(async ({ data }): Promise<VenueClaimResult> => {
     const session = await getSession()
     if (!session) throw new Error('Sign in to claim a venue')

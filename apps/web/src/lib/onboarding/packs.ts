@@ -1,6 +1,9 @@
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { LeanEvent } from '#/lib/events/types'
 
+import { MAX_PACK_VENUES } from '@atoll/contracts/primitives'
+import type { StarterPackVenue } from '@atoll/contracts'
+
 // A starter pack is curated as a *rule*, not a list of DIDs: the index is an
 // open firehose whose publishers churn, so a hand-kept DID list would rot
 // within weeks. Each pack's venues are resolved at request time by ranking
@@ -27,16 +30,7 @@ export type StarterPackDef = {
 // One venue inside a resolved pack, as the onboarding payload ships it.
 // `label` is resolved the way the venue page titles itself; null when
 // nothing but the DID identifies the publisher.
-export type StarterPackVenue = {
-  did: string
-  label: string | null
-  eventCount: number
-  // Whether the repo claimed its venue page, so the rows that offer it can
-  // draw a verified tick (VEN-1032). Narrower than "the index knows this
-  // publisher", which is true of everything in a pack by construction — see
-  // claimedVenueDids.
-  claimed: boolean
-}
+export type { StarterPackVenue } from '@atoll/contracts'
 
 export type ResolvedStarterPack = {
   slug: string
@@ -45,7 +39,9 @@ export type ResolvedStarterPack = {
   venues: StarterPackVenue[]
 }
 
-export const MAX_PACK_VENUES = 5
+// In @atoll/contracts because followPackInputSchema enforces it; a second
+// copy here would reject every "Follow all" the moment the two disagreed.
+export { MAX_PACK_VENUES } from '@atoll/contracts/primitives'
 
 // The curated definitions. Themes are broad on purpose: the firehose carries
 // everything from club nights to yoga courses, and a pack that resolves to

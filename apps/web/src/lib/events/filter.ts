@@ -1,6 +1,6 @@
-// Moved to packages/core (VEN-1108). Re-exported from its old path because
-// apps/web's browser code reads it too, and that half of it belongs in
-// packages/contracts rather than in a backend package — VEN-1110 puts it
-// there, and this file is the one place that then changes.
+// Lives in packages/core, re-exported from its old path because apps/web's
+// browser code reads it too. The domain types and the param coercions it used
+// to carry are @atoll/contracts' now; what is left is behaviour the app and
+// the API share, and VEN-1116 is what removes this arrow.
 
 export * from '@atoll/core/events/filter'

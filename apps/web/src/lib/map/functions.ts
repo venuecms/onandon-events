@@ -1,12 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
+import { eventFiltersInputSchema } from '@atoll/contracts'
 import { getSession } from '#/lib/auth/session'
 import { cache } from '@atoll/core/cache'
 import { listFollowedDids } from '@atoll/core/curation/curation'
-import {
-  hasActiveFilters,
-  hasGeoCoords,
-  toEventFilters,
-} from '#/lib/events/filter'
+import { hasActiveFilters, hasGeoCoords } from '#/lib/events/filter'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import {
   countEvents,
@@ -88,7 +85,9 @@ async function readPublicMap(data: EventFilters): Promise<MapEventsPayload> {
 // pinned at the edge. An empty store may be seconds from filling (see
 // fetchEvents), so an empty one is not.
 export const fetchMapEvents = createServerFn({ method: 'GET' })
-  .validator(toEventFilters)
+  .validator((data: Record<string, unknown>) =>
+    eventFiltersInputSchema.parse(data),
+  )
   .handler(async ({ data }): Promise<MapEventsPayload> => {
     const payload = await readPublicMap(data)
     if (payload.total > 0) cachePublicly()
@@ -105,7 +104,9 @@ export const fetchMapEvents = createServerFn({ method: 'GET' })
 // Session-scoped, so nothing built from the follow list may reach Redis or the
 // edge. `readPublicMap` only caches what it reads without one.
 export const fetchFollowedMapEvents = createServerFn({ method: 'GET' })
-  .validator(toEventFilters)
+  .validator((data: Record<string, unknown>) =>
+    eventFiltersInputSchema.parse(data),
+  )
   .handler(async ({ data }): Promise<MapEventsPayload> => {
     const session = await getSession()
     if (!session) return readPublicMap(data)

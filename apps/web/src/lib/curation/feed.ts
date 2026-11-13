@@ -12,13 +12,9 @@ import {
 } from '#/lib/events/parse'
 import type { CardEvent } from '#/lib/events/types'
 import { tagKey } from '#/lib/onboarding/first-run'
+import type { FeedEvent, FeedReason } from '@atoll/contracts'
 
-export type FeedReason = 'saved' | 'following' | 'friends'
-
-export type FeedEvent = {
-  event: CardEvent
-  reasons: FeedReason[]
-}
+export type { FeedEvent, FeedReason } from '@atoll/contracts'
 
 // composeFeed matches bookmarks by (did, rkey) and the collection is not
 // recoverable from a subject alone, so each ingested collection gets a

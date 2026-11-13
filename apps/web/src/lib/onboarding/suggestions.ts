@@ -1,3 +1,4 @@
+import type { FollowSuggestion } from '@atoll/contracts'
 // The discovery rail's Follow Suggestions (VEN-1032): accounts holding a venue
 // sidecar (com.venuecms.event.extras), nearest first, never one the viewer
 // follows. With no region for the viewer it is a varied set of the same accounts.
@@ -25,24 +26,10 @@ export type FollowCandidate = {
   city: string | null
 }
 
-/**
- * One suggestion row. `label` is null when nothing but the DID identifies the
- * publisher, which the rail renders as a shortened DID rather than dropping — a
- * venue with no resolvable name is still followable, and silently hiding it would
- * make the rail shorter for no reason the viewer can see.
- */
-export type FollowSuggestion = {
-  did: string
-  label: string | null
-  avatar: string | null
-  city: string | null
-}
-
-export type FollowSuggestionsPayload = {
-  signedIn: boolean
-  suggestions: FollowSuggestion[]
-  degraded: boolean
-}
+export type {
+  FollowSuggestion,
+  FollowSuggestionsPayload,
+} from '@atoll/contracts'
 
 // FNV-1a. Only has to scatter DIDs evenly and give the same answer every time.
 function scatter(value: string): number {

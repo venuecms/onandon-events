@@ -1,4 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
+import {
+  followPackInputInputSchema,
+  followSuggestionsInputInputSchema,
+} from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { getAuthKv } from '#/lib/auth/oauth'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
@@ -15,18 +19,10 @@ import {
   facetCandidateEvents,
   loadFollowCandidateRows,
 } from '@atoll/core/events/store'
-import { isDid } from '#/lib/url'
-import { isObject } from '#/lib/utils'
 import { claimedVenueNames, knownVenueDids } from '@atoll/core/venues/presence'
 import { fetchActorProfiles } from '@atoll/core/venues/appview'
 import { loadVenueLabels } from '@atoll/core/venues/label'
-import { parseRegion } from './first-run'
-import {
-  MAX_PACK_VENUES,
-  publisherDids,
-  resolvePacks,
-  sidecarVenueEvents,
-} from './packs'
+import { publisherDids, resolvePacks, sidecarVenueEvents } from './packs'
 import {
   readViewerDiscoveryPrefs,
   resolvePrefsWrite,
@@ -37,7 +33,6 @@ import { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } from './suggestions'
 import type { FacetOption } from '#/lib/events/filter'
 import type { LeanEvent } from '#/lib/events/types'
 import type { ResolvedStarterPack, StarterPackVenue } from './packs'
-import type { SavedRegion } from './first-run'
 import type { DiscoveryPrefs } from './prefs'
 import type { FollowSuggestionsPayload } from './suggestions'
 
@@ -82,24 +77,7 @@ export type OnboardingPayload = OnboardingStoreFields & {
   prefs: DiscoveryPrefs | null
 }
 
-export type FollowPackInput = { dids: string[] }
-
-export function toFollowPackInput(data: unknown): FollowPackInput {
-  if (!isObject(data)) throw new Error('invalid pack input')
-  // The client sends the DIDs its pack card displayed, so the viewer follows
-  // exactly what they saw: a re-resolution here could follow publishers the
-  // index ranked up after the card rendered. The handler still verifies each
-  // DID.
-  if (!Array.isArray(data.dids)) throw new Error('dids are required')
-  const dids = [
-    ...new Set(
-      data.dids.filter((d): d is string => typeof d === 'string' && isDid(d)),
-    ),
-  ]
-  if (dids.length === 0) throw new Error('dids are required')
-  if (dids.length > MAX_PACK_VENUES) throw new Error('too many venues')
-  return { dids }
-}
+export type { FollowPackInput } from '@atoll/contracts'
 
 async function storeFields(): Promise<OnboardingStoreFields> {
   let events: LeanEvent[]
@@ -186,20 +164,11 @@ async function resolvePacksWithLabels(
   }))
 }
 
-// The device's region comes from localStorage, so it is viewer input:
-// parseRegion bounds and rounds it, which is also what keeps the cache keys
-// few.
-function toFollowSuggestionsInput(input: unknown): {
-  region: SavedRegion | null
-} {
-  return { region: isObject(input) ? parseRegion(input.region) : null }
-}
-
 // How the rail's suggestions are chosen lives in ./suggestions. The ranked list
 // is public, so it is shared across viewers; who it is filtered for stays out
 // of the cache.
 export const fetchFollowSuggestions = createServerFn({ method: 'GET' })
-  .validator(toFollowSuggestionsInput)
+  .validator((data: unknown) => followSuggestionsInputInputSchema.parse(data))
   .handler(async ({ data }): Promise<FollowSuggestionsPayload> => {
     const sessionPromise = getSession().catch(() => null)
     const followedPromise = sessionPromise.then((session) =>
@@ -301,7 +270,7 @@ export const submitDiscoveryPrefs = createServerFn({ method: 'POST' })
   })
 
 export const submitFollowPack = createServerFn({ method: 'POST' })
-  .validator(toFollowPackInput)
+  .validator((data: unknown) => followPackInputInputSchema.parse(data))
   .handler(async ({ data }): Promise<{ followedDids: string[] }> => {
     const session = await getSession()
     if (!session) throw new Error('Sign in to follow venues')

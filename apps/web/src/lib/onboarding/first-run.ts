@@ -2,9 +2,13 @@
 // account state — onboarding exists precisely for viewers who have no account
 // yet. For signed-in viewers the same picks are also saved to the account.
 
+import {
+  normalizeInterests,
+  parseInterests,
+  parseRegion,
+} from '@atoll/contracts/primitives'
 import { readPref, writePref } from '#/lib/client-prefs'
-import { coordParam, usableCoords } from '#/lib/events/filter'
-import { cleanParam } from '#/lib/search'
+import type { SavedRegion } from '@atoll/contracts/primitives'
 import type { StorageLike } from '#/lib/client-prefs'
 import type { EventFilters } from '#/lib/events/types'
 
@@ -13,16 +17,17 @@ const INTERESTS_KEY = 'atoll:interests'
 const REGION_KEY = 'atoll:region'
 const LOCATION_PROMPT_KEY = 'atoll:location-prompt'
 
-export const MAX_INTERESTS = 8
-// Longer than any real tag; a value past this is index noise or a forged
-// payload, and it would otherwise be stored and rendered verbatim.
-const MAX_INTEREST_LENGTH = 64
-
-// The one identity rule for an interest tag, shared with the welcome screen's
-// chip dedup, so "already selected" and "already saved" cannot disagree.
-export function tagKey(tag: string): string {
-  return tag.trim().toLowerCase()
-}
+// The picks' own normalization lives in @atoll/contracts: localStorage and the
+// account-prefs endpoint pass through the same gates, which is what lets a
+// region read back off this device compare equal to one saved from another.
+export {
+  MAX_INTERESTS,
+  normalizeInterests,
+  parseInterests,
+  parseRegion,
+  tagKey,
+} from '@atoll/contracts/primitives'
+export type { SavedRegion } from '@atoll/contracts/primitives'
 
 // `storage` is a test seam; omitted, the client-prefs default applies.
 export function isOnboarded(storage?: StorageLike | null): boolean {
@@ -45,50 +50,6 @@ export function markLocationPromptSeen(storage?: StorageLike | null): void {
   writePref(LOCATION_PROMPT_KEY, '1', storage)
 }
 
-// Normalized through cleanParam, deduped by tagKey (first spelling wins),
-// capped. Applied on read as well as write, so a hand-edited or stale payload
-// can't balloon the chip row or hold a cap slot with a tag no chip renders.
-export function normalizeInterests(tags: string[]): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const tag of tags) {
-    const value = cleanParam(tag)
-    if (!value || value.length > MAX_INTEREST_LENGTH) continue
-    const key = tagKey(value)
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(value)
-    if (out.length >= MAX_INTERESTS) break
-  }
-  return out
-}
-
-// The region the viewer picked during onboarding, as the feed's geo params.
-// Shared with the account-prefs payload, so parseRegion is the one gate both
-// localStorage and the server fn input pass through.
-export type SavedRegion = { lat: number; lng: number; city?: string }
-
-export function parseRegion(value: unknown): SavedRegion | null {
-  if (typeof value !== 'object' || value === null) return null
-  const { lat, lng, city } = value as {
-    lat?: unknown
-    lng?: unknown
-    city?: unknown
-  }
-  if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
-  if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
-  if (!usableCoords(lat, lng)) return null
-  // coordParam keeps every copy of a region byte-identical to the form every
-  // other store holds, so one read back from storage compares equal to the one
-  // picked.
-  const region: SavedRegion = { lat: coordParam(lat), lng: coordParam(lng) }
-  if (typeof city === 'string') {
-    const cleaned = cleanParam(city)
-    if (cleaned) region.city = cleaned
-  }
-  return region
-}
-
 export function readRegion(storage?: StorageLike | null): SavedRegion | null {
   const raw = readPref(REGION_KEY, storage)
   if (!raw) return null
@@ -109,15 +70,6 @@ export function saveRegion(
     parsed === null ? null : JSON.stringify(parsed),
     storage,
   )
-}
-
-// The one shape gate for an interests payload, shared between localStorage and
-// the account-prefs server fn. null means "not an interests list at all"; the
-// caller decides whether that degrades or rejects.
-export function parseInterests(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null
-  if (!value.every((t): t is string => typeof t === 'string')) return null
-  return normalizeInterests(value)
 }
 
 export function readInterests(storage?: StorageLike | null): string[] {

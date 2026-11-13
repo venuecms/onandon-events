@@ -1,6 +1,8 @@
-// Moved to packages/core (VEN-1108). Re-exported from its old path because
-// apps/web's browser code reads it too, and that half of it belongs in
-// packages/contracts rather than in a backend package — VEN-1110 puts it
-// there, and this file is the one place that then changes.
-
-export * from '@atoll/core/search'
+// Shared normalization for user-supplied filter params. Trims, drops empties,
+// and treats the UI's "all" Select sentinel as unset so the same rule applies
+// at the route boundary and inside server functions.
+//
+// Owned by @atoll/contracts: the schemas that validate the API are built from
+// these, and a route's validateSearch has to agree with them down to the
+// trimming. Re-exported rather than imported at ~40 call sites.
+export { cleanParam, numberParam } from '@atoll/contracts/primitives'

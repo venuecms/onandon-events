@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { loginInputInputSchema } from '@atoll/contracts'
 import {
   getCookie,
   getRequestUrl,
@@ -9,7 +10,6 @@ import type { SessionUser } from '#/lib/auth/app-session'
 import { clearSessionCookie, SESSION_COOKIE_NAME } from '#/lib/auth/cookie'
 import { startLogin } from '#/lib/auth/login'
 import type { StartLoginResult } from '#/lib/auth/login-errors'
-import { sanitizeReturnTo } from '#/lib/auth/return-to'
 import { getAuthKv, getOAuthClient, isSecureContext } from '#/lib/auth/oauth'
 import { createSessionStore } from '#/lib/auth/oauth-stores'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
@@ -21,18 +21,7 @@ export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
  * authorization URL the browser should navigate to.
  */
 export const startAtprotoLogin = createServerFn({ method: 'POST' })
-  .validator((input: unknown): { handle: string; returnTo?: string } => {
-    const record = input as { handle?: unknown; returnTo?: unknown } | null
-    if (typeof record?.handle !== 'string') {
-      throw new Error('expected { handle: string }')
-    }
-    // An unusable returnTo degrades to the default landing rather than
-    // failing the sign-in over a value the user never typed.
-    return {
-      handle: record.handle,
-      returnTo: sanitizeReturnTo(record.returnTo),
-    }
-  })
+  .validator((input: unknown) => loginInputInputSchema.parse(input))
   .handler(async ({ data }): Promise<StartLoginResult> =>
     startLogin(data.handle, data.returnTo),
   )

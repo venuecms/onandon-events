@@ -1,3 +1,4 @@
+import type { LoginErrorCode } from '@atoll/contracts'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 /**
@@ -14,12 +15,7 @@ import type { PlainMessageKey } from '#/lib/i18n/messages'
  * tell, as with a DID) but will not start a session, so promising that
  * waiting or re-typing will help would be false.
  */
-export type LoginErrorCode =
-  'invalid-handle' | 'resolve-failed' | 'unavailable' | 'start-failed' | 'oauth'
-
-export type StartLoginResult =
-  | { ok: true; url: string }
-  | { ok: false; error: Exclude<LoginErrorCode, 'oauth'> }
+export type { LoginErrorCode, StartLoginResult } from '@atoll/contracts'
 
 /**
  * Each failure's catalog key, not its words.

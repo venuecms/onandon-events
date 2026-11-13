@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { toClaimInput, toVenueEventsRequest, toVenueRef } from './functions'
+import {
+  claimInputInputSchema,
+  venueEventsRequestInputSchema,
+  venueRefInputSchema,
+} from '@atoll/contracts'
+
+// The coercers these cases were written against are schemas in
+// @atoll/contracts now, parsed here exactly as the server fns parse them. They
+// stay as a second reading of the rules, independent of that package's own
+// equivalence suite.
+
+const toVenueRef = (data: unknown) => venueRefInputSchema.parse(data)
+const toVenueEventsRequest = (data: unknown) =>
+  venueEventsRequestInputSchema.parse(data)
+const toClaimInput = (data: unknown) => claimInputInputSchema.parse(data)
 
 describe('toVenueRef', () => {
   it('passes through and trims a did', () => {
@@ -14,7 +28,7 @@ describe('toVenueRef', () => {
     )
     expect(() => toVenueRef({ did: '  ' })).toThrow()
     expect(() => toVenueRef({})).toThrow()
-    expect(() => toVenueRef(null)).toThrow('invalid venue ref')
+    expect(() => toVenueRef(null)).toThrow()
   })
 
   it('rejects DIDs that would smuggle separators into urls or store keys', () => {
@@ -50,9 +64,10 @@ describe('toVenueEventsRequest', () => {
     expect(() => toVenueEventsRequest({ did: 'not-a-did' })).toThrow(
       'a venue DID is required',
     )
-    expect(() => toVenueEventsRequest(null)).toThrow(
-      'invalid venue events request',
-    )
+    // The sentence is zod's now, not ours: the shape rules are stated by the
+    // schema rather than by a hand-written guard, and nothing reads the
+    // message (see venue-actions.tsx).
+    expect(() => toVenueEventsRequest(null)).toThrow()
   })
 })
 
@@ -101,7 +116,7 @@ describe('toClaimInput', () => {
     expect(() =>
       toClaimInput({ did: 'did:plc:venue', url: 'javascript:alert(1)' }),
     ).toThrow('link must be an http(s) URL')
-    expect(() => toClaimInput(null)).toThrow('invalid claim input')
+    expect(() => toClaimInput(null)).toThrow()
     expect(() => toClaimInput({ name: 'OHM' })).toThrow(
       'a venue DID is required',
     )

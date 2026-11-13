@@ -1,0 +1,184 @@
+import * as z from 'zod'
+import {
+  isDid,
+  isRecord,
+  MAX_INTERESTS,
+  parseInterests,
+  parseRegion,
+} from './primitives.ts'
+import { MAX_PACK_VENUES } from './constants.ts'
+import { coerced, reject } from './schema.ts'
+import type { CoerceCtx } from './schema.ts'
+
+export type { SavedRegion } from './primitives.ts'
+
+// The region the viewer picked during onboarding, as the feed's geo params.
+// Rounded and bounds-checked by parseRegion, which is the one gate both
+// localStorage and this input pass through.
+export const savedRegionSchema = z
+  .object({
+    lat: z.number(),
+    lng: z.number(),
+    city: z.string().optional(),
+  })
+  .meta({
+    id: 'SavedRegion',
+    example: { lat: 59.3293, lng: 18.0686, city: 'Stockholm' },
+  })
+
+// Discovery preferences saved to the account: the region and interests the
+// viewer picked during onboarding. localStorage already keeps them on the
+// device (see first-run.ts); this copy is what lets the picks survive a new
+// device or browser. Stored app-side in the auth KV rather than the viewer's
+// repo: these are preferences about *this app's* feed, not portable social
+// data like follows.
+export const discoveryPrefsSchema = z
+  .object({
+    region: savedRegionSchema.nullable(),
+    interests: z.array(z.string()).max(MAX_INTERESTS),
+  })
+  .meta({ id: 'DiscoveryPrefs' })
+
+export type DiscoveryPrefs = z.infer<typeof discoveryPrefsSchema>
+
+// Bounds the array walk on a public endpoint; the UI can only ever submit
+// MAX_INTERESTS picks, so anything near this limit is a forged payload.
+const MAX_INTERESTS_INPUT = 100
+
+// Server fns are public endpoints: the payload is normalized through the same
+// gates the client applies (parseRegion, normalizeInterests), so a forged
+// request can store nothing the UI couldn't have produced.
+function coerceDiscoveryPrefs(
+  data: Record<string, unknown>,
+  ctx: CoerceCtx,
+): DiscoveryPrefs {
+  if (!Array.isArray(data.interests)) {
+    return reject(ctx, 'interests are required')
+  }
+  if (data.interests.length > MAX_INTERESTS_INPUT) {
+    return reject(ctx, 'too many interests')
+  }
+  const interests = parseInterests(data.interests)
+  if (interests === null) return reject(ctx, 'interests must be strings')
+  return {
+    region: data.region === null ? null : parseRegion(data.region),
+    interests,
+  }
+}
+
+export const discoveryPrefsInputSchema = coerced(
+  coerceDiscoveryPrefs,
+  discoveryPrefsSchema,
+)
+
+// What a save may carry since the welcome screen lost its interests picker
+// (VEN-1068): `interests: null` is "no opinion" — a device with nothing in
+// localStorage cannot tell "never picked" from "picked on another device",
+// and no UI can re-enter a wiped list — while an explicit [] stays a clear,
+// so a future editor can still empty the account copy through the same
+// endpoint. The region stays a plain write: the screen still edits it, and a
+// stale copy is one tap to restore.
+export const discoveryPrefsPatchSchema = z
+  .object({
+    region: savedRegionSchema.nullable(),
+    interests: z.array(z.string()).max(MAX_INTERESTS).nullable(),
+  })
+  .meta({ id: 'DiscoveryPrefsPatch' })
+
+export type DiscoveryPrefsPatch = z.infer<typeof discoveryPrefsPatchSchema>
+
+export const discoveryPrefsPatchInputSchema = coerced((data, ctx) => {
+  if (data.interests === null || data.interests === undefined) {
+    return {
+      region: data.region === null ? null : parseRegion(data.region),
+      interests: null,
+    }
+  }
+  return coerceDiscoveryPrefs(data, ctx)
+}, discoveryPrefsPatchSchema)
+
+export const followPackInputSchema = z
+  .object({
+    dids: z.array(z.string().refine(isDid)).min(1).max(MAX_PACK_VENUES),
+  })
+  .meta({ id: 'FollowPackInput' })
+
+export type FollowPackInput = z.infer<typeof followPackInputSchema>
+
+export const followPackInputInputSchema = coerced((data, ctx) => {
+  // The client sends the DIDs its pack card displayed, so the viewer follows
+  // exactly what they saw: a re-resolution here could follow publishers the
+  // index ranked up after the card rendered. The handler still verifies each
+  // DID.
+  if (!Array.isArray(data.dids)) return reject(ctx, 'dids are required')
+  const dids = [
+    ...new Set(
+      data.dids.filter((d): d is string => typeof d === 'string' && isDid(d)),
+    ),
+  ]
+  if (dids.length === 0) return reject(ctx, 'dids are required')
+  if (dids.length > MAX_PACK_VENUES) return reject(ctx, 'too many venues')
+  return { dids }
+}, followPackInputSchema)
+
+export const followSuggestionsInputSchema = z
+  .object({ region: savedRegionSchema.nullable() })
+  .meta({ id: 'FollowSuggestionsInput' })
+
+export type FollowSuggestionsInput = z.infer<
+  typeof followSuggestionsInputSchema
+>
+
+// The device's region comes from localStorage, so it is viewer input:
+// parseRegion bounds and rounds it, which is also what keeps the cache keys
+// few. Anything unreadable is "no region" rather than a bad request — this
+// reads a public rail, and a stale device value must not fail the page.
+export const followSuggestionsInputInputSchema = z.pipe(
+  z.unknown().transform((input): FollowSuggestionsInput => ({
+    region: isRecord(input) ? parseRegion(input.region) : null,
+  })),
+  followSuggestionsInputSchema,
+)
+
+export const starterPackVenueSchema = z
+  .object({
+    did: z.string(),
+    label: z.string().nullable(),
+    eventCount: z.number(),
+    // Whether the repo claimed its venue page, so the rows that offer it can
+    // draw a verified tick (VEN-1032). Narrower than "the index knows this
+    // publisher", which is true of everything in a pack by construction.
+    claimed: z.boolean(),
+  })
+  .meta({ id: 'StarterPackVenue' })
+
+export type StarterPackVenue = z.infer<typeof starterPackVenueSchema>
+
+/**
+ * One suggestion row. `label` is null when nothing but the DID identifies the
+ * publisher, which the rail renders as a shortened DID rather than dropping —
+ * a venue with no resolvable name is still followable, and silently hiding it
+ * would make the rail shorter for no reason the viewer can see.
+ */
+export const followSuggestionSchema = z
+  .object({
+    did: z.string(),
+    label: z.string().nullable(),
+    avatar: z.string().nullable(),
+    city: z.string().nullable(),
+  })
+  .meta({ id: 'FollowSuggestion' })
+
+export type FollowSuggestion = z.infer<typeof followSuggestionSchema>
+
+export const followSuggestionsPayloadSchema = z
+  .object({
+    signedIn: z.boolean(),
+    suggestions: z.array(followSuggestionSchema),
+    degraded: z.boolean(),
+  })
+  .meta({ id: 'FollowSuggestionsPayload' })
+
+export type FollowSuggestionsPayload = z.infer<
+  typeof followSuggestionsPayloadSchema
+>

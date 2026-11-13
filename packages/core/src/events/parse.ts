@@ -1,3 +1,4 @@
+import { cleanStr } from '@atoll/contracts/primitives'
 import {
   envNumber,
   eventCollectionsRaw,
@@ -180,11 +181,10 @@ export function hasZoneDesignator(value: string | undefined): boolean {
   return value !== undefined && /(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(value)
 }
 
-export function cleanStr(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  return trimmed ? trimmed : undefined
-}
+// Record-field trimming, as opposed to cleanParam's param normalization:
+// 'all' is a venue's name here, not a sentinel. Owned by @atoll/contracts,
+// where a venue claim's fields are coerced with it.
+export { cleanStr } from '@atoll/contracts/primitives'
 
 export function toMode(value: unknown): EventMode | undefined {
   if (typeof value !== 'string') return undefined

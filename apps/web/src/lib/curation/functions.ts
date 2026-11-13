@@ -1,5 +1,11 @@
 import { createServerFn } from '@tanstack/react-start'
 import {
+  earlierInputInputSchema,
+  eventFiltersInputSchema,
+  followInputInputSchema,
+  saveInputInputSchema,
+} from '@atoll/contracts'
+import {
   ACTIVITY_LIMIT,
   activityActorDids,
   friendActivityUris,
@@ -9,12 +15,10 @@ import { resolveScopedActivity } from '@atoll/core/activity/scope'
 import { fetchActorProfiles } from '@atoll/core/venues/appview'
 import { getSession } from '#/lib/auth/session'
 import { cache } from '@atoll/core/cache'
-import { detach, isObject } from '#/lib/utils'
-import { toEventFilters } from '#/lib/events/filter'
+import { detach } from '#/lib/utils'
 import { ensureFresh, freshSocialActivity } from '@atoll/core/events/jetstream'
 import { lookupEvent } from '@atoll/core/events/lookup'
 import { dedupeByUri, normalizePageRequest } from '#/lib/events/page'
-import { cleanParam } from '#/lib/search'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
@@ -26,7 +30,6 @@ import {
 import { loadFollowedPublishers } from '@atoll/core/graph/follows'
 import { claimedVenueNames, isKnownVenue } from '@atoll/core/venues/presence'
 import { degradedActivity } from '#/lib/activity/types'
-import type { ActivityPayload } from '#/lib/activity/types'
 import {
   listFollowedDids,
   listSavedBookmarks,
@@ -44,8 +47,13 @@ import {
   savedCandidateUris,
 } from './feed'
 import { composeSaved } from './saved'
-import type { FeedEvent } from './feed'
-import type { CardEvent } from '#/lib/events/types'
+import type {
+  ClaimedVenue,
+  EarlierFeedPayload,
+  FeedPayload,
+  ForYouPayload,
+  SavedPayload,
+} from '@atoll/contracts'
 
 // The per-repo read orders started events last (feedOrderSql), so a repo with
 // more upcoming events than its limit loses the show it is running right now.
@@ -86,34 +94,14 @@ const FILTERED_FEED_CAP = 200
 // through them with RAIL_TOPIC_PAGE.
 const FEED_TOPIC_LIMIT = 1000
 
-export type SaveInput = { did: string; rkey: string; saved: boolean }
-export type FollowInput = { did: string; following: boolean }
-
-export function toSaveInput(data: unknown): SaveInput {
-  if (!isObject(data)) throw new Error('invalid save input')
-  const did = typeof data.did === 'string' ? data.did.trim() : ''
-  const rkey = typeof data.rkey === 'string' ? data.rkey.trim() : ''
-  if (!did || !rkey) throw new Error('did and rkey are required')
-  if (typeof data.saved !== 'boolean') throw new Error('saved must be boolean')
-  return { did, rkey, saved: data.saved }
-}
-
-export function toFollowInput(data: unknown): FollowInput {
-  if (!isObject(data)) throw new Error('invalid follow input')
-  const did = typeof data.did === 'string' ? data.did.trim() : ''
-  if (!did) throw new Error('did is required')
-  if (typeof data.following !== 'boolean') {
-    throw new Error('following must be boolean')
-  }
-  return { did, following: data.following }
-}
+export type { FollowInput, SaveInput } from '@atoll/contracts'
 
 function toClaimedVenues(claimed: Map<string, string | null>): ClaimedVenue[] {
   return [...claimed].map(([did, name]) => ({ did, name }))
 }
 
 export const submitSave = createServerFn({ method: 'POST' })
-  .validator(toSaveInput)
+  .validator((data: unknown) => saveInputInputSchema.parse(data))
   .handler(async ({ data }): Promise<{ saved: boolean }> => {
     const session = await getSession()
     if (!session) throw new Error('Sign in to save events')
@@ -130,7 +118,7 @@ export const submitSave = createServerFn({ method: 'POST' })
   })
 
 export const submitFollow = createServerFn({ method: 'POST' })
-  .validator(toFollowInput)
+  .validator((data: unknown) => followInputInputSchema.parse(data))
   .handler(async ({ data }): Promise<{ following: boolean }> => {
     const session = await getSession()
     if (!session) throw new Error('Sign in to follow venues')
@@ -150,22 +138,6 @@ export const submitFollow = createServerFn({ method: 'POST' })
 
 // `name` is null when the presence record carried none (a url alone is a valid
 // claim), which venueLine reads as "no line of its own, so no tick".
-export type ClaimedVenue = { did: string; name: string | null }
-
-export type SavedPayload = {
-  signedIn: boolean
-  did?: string
-  items: CardEvent[]
-  unavailable: number
-  /**
-   * False means `items` is a prefix of the viewer's bookmarks, so neither it nor
-   * `unavailable` is the whole story and the page has to stop claiming it is.
-   */
-  complete: boolean
-  // Pairs rather than a Map, because this crosses a serverFn boundary as JSON.
-  claimedVenues: ClaimedVenue[]
-  degraded: boolean
-}
 
 // Deliberately not a slice of fetchForYou, which also walks the viewer's
 // Bluesky follows and hits two appview endpoints for a column this page never
@@ -231,32 +203,6 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
     }
   },
 )
-
-export type FeedPayload = {
-  signedIn: boolean
-  // Separate from `degraded`, which means the feed has nothing at all: this one
-  // still carries saved events and followed venues.
-  friendsDegraded: boolean
-  did?: string
-  // The upcoming half when this payload is fetchForYou's, the whole feed when
-  // it is fetchForYouFiltered's, whose filter already caps what it reads.
-  items: FeedEvent[]
-  // The one consumer left is DiscoveryRail, which subtracts it so the rail
-  // never offers a venue the viewer already follows.
-  followedDids: string[]
-  // Publishing into the index is not a claim about who you are, so this is
-  // narrower than `knownVenueDids`.
-  claimedVenues: ClaimedVenue[]
-  degraded: boolean
-}
-
-export type ForYouPayload = {
-  feed: FeedPayload
-  activity: ActivityPayload
-  modes: string[]
-  // Read for themselves, because `feed.items` stops at each venue's soonest events.
-  topics: string[]
-}
 
 // Started together so the TTFB pays the slowest of these rather than their sum,
 // and all detach()ed so a sibling's failure cannot escape as an unhandled
@@ -503,31 +449,19 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   },
 )
 
-export type EarlierInput = { cursor?: string }
-
-export function toEarlierInput(data: unknown): EarlierInput {
-  if (data === undefined || data === null) return {}
-  if (!isObject(data)) throw new Error('invalid earlier input')
-  // cleanParam, like the other cursor validators: junk degrades to the first page.
-  const cursor = cleanParam(data.cursor)
-  return cursor === undefined ? {} : { cursor }
-}
-
-export type EarlierFeedPayload = {
-  signedIn: boolean
-  did?: string
-  items: FeedEvent[]
-  // Carries the first page's pinned clock (see FeedCursor), so one scroll
-  // session cannot skip or repeat an event whose start passes mid-session.
-  nextCursor: string | null
-  claimedVenues: ClaimedVenue[]
-  degraded: boolean
-}
+export type {
+  ClaimedVenue,
+  EarlierFeedPayload,
+  EarlierInput,
+  FeedPayload,
+  ForYouPayload,
+  SavedPayload,
+} from '@atoll/contracts'
 
 // Separate from fetchForYou so the landing payload stops carrying every past
 // event in the viewer's scope. Viewer-scoped, so never through cache().
 export const fetchForYouEarlier = createServerFn({ method: 'GET' })
-  .validator(toEarlierInput)
+  .validator((data: unknown) => earlierInputInputSchema.parse(data))
   .handler(async ({ data }): Promise<EarlierFeedPayload> => {
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     // Started before the session for the reason fetchSaved documents: detach
@@ -609,7 +543,9 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
 // description, so a search cannot be answered from the unfiltered payload.
 // Viewer-scoped, so never through cache() or cachePublicly().
 export const fetchForYouFiltered = createServerFn({ method: 'GET' })
-  .validator(toEventFilters)
+  .validator((data: Record<string, unknown>) =>
+    eventFiltersInputSchema.parse(data),
+  )
   .handler(async ({ data }): Promise<FeedPayload> => {
     // Same overlapped reads as fetchForYou — this fn runs on every filter
     // keystroke, so serial round trips here repeat per edit.

@@ -1,6 +1,28 @@
-// Moved to packages/core (VEN-1108). Re-exported from its old path because
-// apps/web's browser code reads it too, and that half of it belongs in
-// packages/contracts rather than in a backend package — VEN-1110 puts it
-// there, and this file is the one place that then changes.
+// A venue is the publishing identity (DID) behind events — the venuecms
+// model, where the venue has its own atproto account and events are published
+// from it. Claiming a venue therefore means signing in AS that DID and
+// writing a self-declared presence record into your own repo; there is no
+// separate link table to get out of sync.
+//
+// See @atoll/contracts/venues for the field caps, the name-scan bound, and
+// why the public and viewer halves of a venue page are separate payloads.
+export type {
+  ActorProfile,
+  ClaimInput,
+  VenueClaimResult,
+  VenueEventsPayload,
+  VenueEventsRequest,
+  VenueNewsPayload,
+  VenuePageViewer,
+  VenuePresence,
+  VenuePresenceRecord,
+  VenueProfilePayload,
+  VenueRef,
+} from '@atoll/contracts'
 
-export * from '@atoll/core/venues/types'
+export {
+  PRESENCE_FIELD_MAX,
+  VENUE_NAME_SCAN_CAP,
+  VENUE_PROFILE_COLLECTION,
+  VENUE_PROFILE_RKEY,
+} from '@atoll/contracts/primitives'

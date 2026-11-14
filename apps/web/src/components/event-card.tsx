@@ -1,6 +1,7 @@
 import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArtistChip, EventWhen, TagChipLink } from '#/components/event-chrome'
+import { GenerativeCover } from '#/components/generative-cover'
 import { VerifiedTick } from '#/components/verified-tick'
 import { eventCoverCandidates, venueLine } from '#/lib/display'
 import { EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
@@ -180,10 +181,15 @@ export const EventCard = memo(function EventCard({
         // this is the layer that squeezes the theme's tightest pair, because it veils
         // the card without veiling the text on it. The veiled-contrast test in
         // theme.test.ts, not this comment, is what will stop the next rise.
-        <div
-          aria-hidden
-          className="riso-grain absolute inset-0 -z-10 opacity-18"
-        />
+        <>
+          {/* Before the grain, which prints over the drawing the way it
+              prints over a photograph. */}
+          <GenerativeCover />
+          <div
+            aria-hidden
+            className="riso-grain absolute inset-0 -z-10 opacity-18"
+          />
+        </>
       )}
 
       {/* No z-index and no `position` on either content block, deliberately.

@@ -1,9 +1,10 @@
 import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArtistChip, EventWhen, TagChipLink } from '#/components/event-chrome'
+import { GenerativeCover } from '#/components/generative-cover'
 import { VerifiedTick } from '#/components/verified-tick'
 import { eventCoverCandidates, venueLine } from '#/lib/display'
-import { EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
+import { COVER_PRINT, EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { CardEvent } from '#/lib/events/types'
 
@@ -49,12 +50,9 @@ const COVER_PHOTO = cn(
   'group-has-focus-visible:grayscale-0 group-has-focus-visible:contrast-100 group-has-focus-visible:opacity-100',
 )
 
-// Everything printed over the cover goes with the filter. Unfiltering the <img> alone
-// would reveal a grained, washed colour photo, which is not the photo.
-const COVER_PRINT = cn(
-  'absolute inset-0 -z-10 transition-opacity duration-75',
-  'group-hover:opacity-0 group-active:opacity-0 group-has-focus-visible:opacity-0',
-)
+// Everything printed over the cover goes with the filter: unfiltering the
+// <img> alone would reveal a grained, washed colour photo, which is not the
+// photo.
 
 // The ink half of the duotone, and the reason the at-rest cover is not a
 // black-and-white photo (VEN-1038). `grayscale` on its own is neutral, and a neutral
@@ -180,10 +178,15 @@ export const EventCard = memo(function EventCard({
         // this is the layer that squeezes the theme's tightest pair, because it veils
         // the card without veiling the text on it. The veiled-contrast test in
         // theme.test.ts, not this comment, is what will stop the next rise.
-        <div
-          aria-hidden
-          className="riso-grain absolute inset-0 -z-10 opacity-18"
-        />
+        <>
+          {/* Before the grain, which prints over the drawing the way it
+              prints over a photograph. */}
+          <GenerativeCover />
+          <div
+            aria-hidden
+            className="riso-grain absolute inset-0 -z-10 opacity-18"
+          />
+        </>
       )}
 
       {/* No z-index and no `position` on either content block, deliberately.

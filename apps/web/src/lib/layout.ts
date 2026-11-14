@@ -23,6 +23,15 @@ export const EVENT_CARD_BOX = 'aspect-[3/4]'
 export const EVENT_CARD_SURFACE =
   'overflow-hidden rounded-none border border-border bg-muted'
 
+// A layer printed over a card's cover, and how it leaves on reveal. The three
+// states are hover (Tailwind gates it behind `hover: hover`), touch press, and
+// keyboard — `has-focus-visible`, never `focus-within`, which also matches a
+// tapped control and latches the reveal on exactly the devices the media query
+// rules out. Shared by the photo card's printed layers and the generative
+// cover's art, so the two cannot drift onto different inputs or speeds.
+export const COVER_PRINT =
+  'absolute inset-0 -z-10 transition-opacity duration-75 group-hover:opacity-0 group-active:opacity-0 group-has-focus-visible:opacity-0'
+
 // Sized against the viewport rather than a fixed height: the heading and filter
 // bar above it leave a plain 70vh map hanging off the bottom of the fold.
 export const MAP_FRAME =

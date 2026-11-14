@@ -11,23 +11,64 @@ Event discovery across the open social web. Aggregates calendar events published
 - Redis (`REDIS_URL`) for the activity log, OAuth sessions, and the ingest
   lease — optional in local dev, where an in-process twin stands in
 
+## Layout
+
+A pnpm workspace (`apps/*`, `packages/*`). What Vercel deploys is `apps/web`
+over `packages/core`; the rest is the API still being extracted (VEN-1106).
+
+```
+apps/web          the TanStack Start app — what Vercel deploys
+apps/api          the Hono service that will host the API
+packages/core     the backend with no framework attached: db, redis, store, ingest
+packages/contracts  zod schemas shared by the API, the client and the web app
+packages/api-client typed fetch client for the API
+```
+
+`packages/core` holds no react, vite or `@tanstack/*` dependency, and every
+environment variable it reads is declared in `packages/core/src/config.ts`.
+Until the Hono service exists, `apps/web`'s server functions import it
+directly.
+
 ## Development
 
 ```bash
 pnpm install
 export DATABASE_URL=postgres://…   # required; migrations run on first use
 pnpm dev        # http://localhost:3000
-pnpm test       # vitest (PGlite in-process, no DATABASE_URL needed)
-pnpm typecheck  # tsc --noEmit
+pnpm test       # vitest across every package (PGlite in-process, no DATABASE_URL needed)
+pnpm typecheck  # tsc --noEmit per package
 pnpm build      # production build (vercel adapter)
-pnpm db:migrate # run migrations ahead of traffic
+pnpm lint       # eslint over the whole repo
+pnpm check      # prettier --check over the whole repo
 ```
+
+`dev`, `build` and `typecheck` fan out with `pnpm -r`; `test` is one vitest
+run over every package. `lint`, `format` and `check` stay repo-wide, since
+there is one eslint config and one prettier config. A single package:
+`pnpm --filter @atoll/web <script>`.
+
+Vite loads `.env` from the app, so a local `.env` belongs in `apps/web/`
+next to `.env.example` — one at the repo root is read by nothing.
+
+```bash
+pnpm --filter @atoll/web db:migrate    # run migrations ahead of traffic
+pnpm --filter @atoll/web generate-pwa  # rebuild the manifest and icons
+```
+
+## Deployment
+
+One Vercel project. Its **Root Directory** must be `apps/web`, with "Include
+source files outside of the Root Directory" left on so the build can read
+`pnpm-workspace.yaml`, the lockfile and `tsconfig.base.json`. Vercel reads
+`vercel.json` and the nitro config from that root directory only, so with the
+setting unset the `/api/cron/replay` cron and its 300s budget are silently
+dropped.
 
 ## Analytics
 
 Cookieless PostHog, off unless configured. Settings live in
-`src/lib/analytics/config.ts`; the event taxonomy in
-`src/lib/analytics/events.ts`.
+`apps/web/src/lib/analytics/config.ts`; the event taxonomy in
+`apps/web/src/lib/analytics/events.ts`.
 
 - `VITE_POSTHOG_KEY` — PostHog project API key. Unset means analytics is
   off, which is the local-dev default.

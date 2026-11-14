@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["**/*.ts", "**/*.tsx"],
+
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    // A `paths` mapping is project-wide, and this program pulls in
+    // packages/core's sources through `@atoll/core/*` — so `#/` must stay out
+    // of that package's own imports, or it would resolve against this app's
+    // `src`. Core uses relative specifiers for exactly that reason.
+    "paths": {
+      "#/*": ["./src/*"],
+      "@/*": ["./src/*"]
+    }
+  }
+}

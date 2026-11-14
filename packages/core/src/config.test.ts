@@ -1,0 +1,208 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  appUrl,
+  appviewUrl,
+  deployEnv,
+  envNumber,
+  knob,
+  knobVariable,
+  parseCsvList,
+  posthogServerConfig,
+  PUBLIC_APPVIEW_URL,
+  redisKeyPrefix,
+} from './config.ts'
+import type { Knob } from './config.ts'
+
+// Every knob, listed again here rather than read off the table: a knob added
+// to config.ts without a line here is one nothing below ever reads.
+const EVERY_KNOB: Array<Knob> = [
+  'pgPoolMax',
+  'pgConnectTimeoutMs',
+  'pgQueryTimeoutMs',
+  'pgGateWaitMs',
+  'redisMaxActivity',
+  'backfillPdsTtlMs',
+  'backfillFetchTimeoutMs',
+  'backfillReconcileMax',
+  'backfillReconcileSweepMax',
+  'backfillResyncMs',
+  'backfillBatchSize',
+  'backfillRetryMs',
+  'backfillSweepDeadlineMs',
+  'backfillStaleMs',
+  'jetstreamHistoryDays',
+  'jetstreamMaxLookbackDays',
+  'jetstreamReplayMs',
+  'jetstreamIdleMs',
+  'jetstreamRefreshMs',
+  'postReplayMs',
+  'postLookbackMin',
+  'ingestLeaseMs',
+  'coldBackfillBatch',
+  'coldSweepBudgetMs',
+  'discoveryIntervalMs',
+]
+
+const OWNED = [
+  'APP_URL',
+  'ATPROTO_APPVIEW_URL',
+  'DEPLOY_ENV',
+  'REDIS_KEY_PREFIX',
+  'VERCEL_ENV',
+  'VERCEL_PROJECT_PRODUCTION_URL',
+  'VERCEL_URL',
+  'VITE_POSTHOG_HOST',
+  'VITE_POSTHOG_KEY',
+  ...EVERY_KNOB.map(knobVariable),
+]
+
+// The suite reads real environment variables, so it has to leave none behind
+// for the store and ingest suites sharing the run.
+afterEach(() => {
+  for (const name of OWNED) delete process.env[name]
+})
+
+describe('envNumber', () => {
+  it('parses a numeric value', () => {
+    expect(envNumber('2500', 50)).toBe(2500)
+    expect(envNumber('0', 50)).toBe(0)
+  })
+
+  it('falls back when unset, empty, or non-numeric', () => {
+    expect(envNumber(undefined, 50)).toBe(50)
+    // Number('') === 0, which would silently disable whatever the variable
+    // configures; a set-but-empty var must mean "use the default".
+    expect(envNumber('', 50)).toBe(50)
+    expect(envNumber('   ', 50)).toBe(50)
+    expect(envNumber('abc', 50)).toBe(50)
+    expect(envNumber('Infinity', 50)).toBe(50)
+  })
+
+  it('falls back on negative values — every consumer is a size or duration', () => {
+    expect(envNumber('-1', 50)).toBe(50)
+    expect(envNumber('-21600000', 50)).toBe(50)
+  })
+})
+
+describe('parseCsvList', () => {
+  it('trims, drops empties and dedupes', () => {
+    expect(parseCsvList(' a , b ,,a ')).toEqual(['a', 'b'])
+    expect(parseCsvList(undefined)).toEqual([])
+    expect(parseCsvList('')).toEqual([])
+  })
+})
+
+describe('the knob table', () => {
+  it('reads each knob from the variable it names', () => {
+    for (const name of EVERY_KNOB) {
+      process.env[knobVariable(name)] = '7'
+      expect(knob(name), name).toBe(7)
+      delete process.env[knobVariable(name)]
+    }
+  })
+
+  // One variable serving two knobs would make an operator's override land in
+  // a place they did not ask for.
+  it('gives every knob its own variable', () => {
+    const variables = EVERY_KNOB.map(knobVariable)
+    expect(new Set(variables).size).toBe(variables.length)
+  })
+
+  // Read per call, not snapshotted at import: a Vite dev server merges `.env`
+  // into process.env after some modules are already loaded.
+  it('reads the variable again on the next call', () => {
+    expect(knob('jetstreamReplayMs')).toBe(55_000)
+    process.env.JETSTREAM_REPLAY_MS = '1000'
+    expect(knob('jetstreamReplayMs')).toBe(1_000)
+  })
+})
+
+describe('deployEnv', () => {
+  it('prefers the neutral name over the Vercel one', () => {
+    process.env.VERCEL_ENV = 'preview'
+    process.env.DEPLOY_ENV = 'production'
+    expect(deployEnv()).toBe('production')
+  })
+
+  it('falls back to the Vercel name, then to development', () => {
+    process.env.VERCEL_ENV = 'preview'
+    expect(deployEnv()).toBe('preview')
+    delete process.env.VERCEL_ENV
+    expect(deployEnv()).toBe('development')
+  })
+})
+
+describe('appUrl', () => {
+  it('takes APP_URL ahead of anything Vercel sets', () => {
+    process.env.VERCEL_URL = 'deployment.vercel.app'
+    process.env.APP_URL = 'https://atoll.example'
+    expect(appUrl()).toBe('https://atoll.example')
+  })
+
+  it('adds https to a scheme-less value, and http to a loopback one', () => {
+    process.env.APP_URL = 'atoll.example'
+    expect(appUrl()).toBe('https://atoll.example')
+    process.env.APP_URL = 'localhost:3000'
+    expect(appUrl()).toBe('http://localhost:3000')
+    process.env.APP_URL = '127.0.0.1:3000'
+    expect(appUrl()).toBe('http://127.0.0.1:3000')
+  })
+
+  it('ignores an unparseable APP_URL rather than throwing', () => {
+    process.env.APP_URL = 'http://'
+    expect(appUrl()).toBeUndefined()
+  })
+
+  it('uses the production alias only in production, else the deployment URL', () => {
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'atoll.example'
+    process.env.VERCEL_URL = 'deployment.vercel.app'
+    process.env.VERCEL_ENV = 'preview'
+    expect(appUrl()).toBe('https://deployment.vercel.app')
+    process.env.VERCEL_ENV = 'production'
+    expect(appUrl()).toBe('https://atoll.example')
+  })
+
+  // DEPLOY_ENV namespaces redis and nothing else. Reading it here would make
+  // setting it on a preview serve that preview the production OAuth identity,
+  // whose redirect_uri points at another host — every login there fails.
+  it('is not retargeted by DEPLOY_ENV', () => {
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'atoll.example'
+    process.env.VERCEL_URL = 'deployment.vercel.app'
+    process.env.VERCEL_ENV = 'preview'
+    process.env.DEPLOY_ENV = 'production'
+    expect(appUrl()).toBe('https://deployment.vercel.app')
+  })
+
+  it('is undefined when nothing configures an origin', () => {
+    expect(appUrl()).toBeUndefined()
+  })
+})
+
+describe('the rest of the surface', () => {
+  it("defaults the appview to Bluesky's public index", () => {
+    expect(appviewUrl()).toBe(PUBLIC_APPVIEW_URL)
+    process.env.ATPROTO_APPVIEW_URL = 'https://appview.example'
+    expect(appviewUrl()).toBe('https://appview.example')
+  })
+
+  it('keeps the store key prefix overridable', () => {
+    expect(redisKeyPrefix()).toBe('venue:v1')
+    process.env.REDIS_KEY_PREFIX = 'other:v9'
+    expect(redisKeyPrefix()).toBe('other:v9')
+  })
+
+  // A key set to whitespace is a misconfiguration, not a configuration: it
+  // would build a PostHog client that silently drops every event.
+  it('reads the PostHog pair the browser bundle already uses, trimmed', () => {
+    expect(posthogServerConfig()).toEqual({
+      key: undefined,
+      host: undefined,
+    })
+    process.env.VITE_POSTHOG_KEY = ' phc_key '
+    process.env.VITE_POSTHOG_HOST = '  '
+    expect(posthogServerConfig()).toEqual({
+      key: 'phc_key',
+      host: undefined,
+    })
+  })
+})

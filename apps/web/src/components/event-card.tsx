@@ -50,9 +50,9 @@ const COVER_PHOTO = cn(
   'group-has-focus-visible:grayscale-0 group-has-focus-visible:contrast-100 group-has-focus-visible:opacity-100',
 )
 
-// Everything printed over the cover goes with the filter (COVER_PRINT, now in
-// lib/layout.ts). Unfiltering the <img> alone would reveal a grained, washed
-// colour photo, which is not the photo.
+// Everything printed over the cover goes with the filter: unfiltering the
+// <img> alone would reveal a grained, washed colour photo, which is not the
+// photo.
 
 // The ink half of the duotone, and the reason the at-rest cover is not a
 // black-and-white photo (VEN-1038). `grayscale` on its own is neutral, and a neutral

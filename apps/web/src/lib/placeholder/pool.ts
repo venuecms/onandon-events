@@ -6,9 +6,12 @@ export const PLACEHOLDER_POOL_SIZE = 20
 type RenderMask = (seed: number) => string | Promise<string>
 type Schedule = (task: () => void) => void
 
+// The timeout bounds the deferral: generation starts while cards are
+// mounting — the least idle moment — and a backgrounded tab may not run an
+// untimed idle callback for minutes.
 const idleSchedule: Schedule = (task) => {
   if (typeof requestIdleCallback === 'function') {
-    requestIdleCallback(() => task())
+    requestIdleCallback(() => task(), { timeout: 500 })
   } else {
     setTimeout(task, 16)
   }
@@ -19,10 +22,7 @@ const idleSchedule: Schedule = (task) => {
 const lazyRender: RenderMask = async (seed) =>
   (await import('./render')).renderPlaceholder(seed)
 
-export type PlaceholderPool = {
-  claim(): Promise<string | null>
-  readonly dead: boolean
-}
+export type PlaceholderPool = { claim(): Promise<string | null> }
 
 export function createPlaceholderPool(
   render: RenderMask,
@@ -39,17 +39,17 @@ export function createPlaceholderPool(
   )
   let started = false
   let cursor = 0
-  let dead = false
 
   const generate = async (i: number) => {
     if (i >= PLACEHOLDER_POOL_SIZE) return
     try {
       resolvers[i](await render(seed + i * 7919))
     } catch (error) {
-      // A render failure (a stale chunk 404ing after a deploy) settles every
-      // remaining slot artless rather than stranding claims as promises that
-      // can never resolve; `dead` lets the next claim start a fresh pool.
-      dead = true
+      // One failure (a stale chunk 404ing after a deploy) settles every
+      // remaining slot artless rather than stranding claims as promises
+      // that can never resolve. No retry: the import would fail the same
+      // way per claim for the rest of the session, and a plain card is the
+      // designed fallback.
       for (let j = i; j < PLACEHOLDER_POOL_SIZE; j++) resolvers[j](null)
       console.error('placeholder pool stopped', error)
       return
@@ -58,9 +58,6 @@ export function createPlaceholderPool(
   }
 
   return {
-    get dead() {
-      return dead
-    },
     claim() {
       if (!started) {
         started = true
@@ -79,11 +76,9 @@ let pool: PlaceholderPool | null = null
  * event can wear a different pattern tomorrow.
  */
 export function claimPlaceholder(): Promise<string | null> {
-  if (!pool || pool.dead) {
-    pool = createPlaceholderPool(
-      lazyRender,
-      Math.floor(Math.random() * 2 ** 31),
-    )
-  }
+  pool ??= createPlaceholderPool(
+    lazyRender,
+    Math.floor(Math.random() * 2 ** 31),
+  )
   return pool.claim()
 }

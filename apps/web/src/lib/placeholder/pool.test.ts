@@ -93,7 +93,6 @@ describe('the placeholder pool', () => {
     expect(pending()).toBe(0)
     await expect(first).resolves.toBeNull()
     await expect(last).resolves.toBeNull()
-    expect(pool.dead).toBe(true)
     expect(quiet).toHaveBeenCalledOnce()
     quiet.mockRestore()
   })

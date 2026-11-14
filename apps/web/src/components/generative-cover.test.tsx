@@ -161,6 +161,17 @@ describe('the generative cover', () => {
       expect(el.className).toContain('duration-75')
       expect(el.className).not.toContain('focus-within:')
     }
+
+    // The legibility budget: the drawing's weight and the standing wash are
+    // what keep the card's never-inverting text readable over the ink, so a
+    // rise here must come through this test, not slip past it.
+    expect(rest.className).toContain('opacity-35')
+    const veil = document.querySelector<HTMLElement>(
+      '[data-slot="generative-cover-veil"]',
+    )!
+    expect(veil.className).toContain('from-background/85')
+    expect(veil.className).toContain('via-background/35')
+    expect(veil.className).not.toContain('group-hover:')
   })
 
   it('keeps every layer behind the card content', async () => {

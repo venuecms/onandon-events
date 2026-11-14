@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { claimPlaceholder } from '#/lib/placeholder/pool'
 import { COVER_PRINT } from '#/lib/layout'
 import { cn } from '#/lib/utils'
@@ -9,10 +9,12 @@ import type { CSSProperties } from 'react'
 // the picked ink, so theme and dark-mode changes repaint with no new drawing.
 const ART_REST = cn(COVER_PRINT, 'opacity-35')
 
-// COVER_PRINT's trio in the opposite direction. Held to 45: the header ink
-// never inverts on this branch, so the drawing may not outweigh the text.
+// cn resolves the opacity conflicts last-wins, so this is COVER_PRINT's trio
+// in the opposite direction. Held to 45: the header ink never inverts on
+// this branch, so the drawing may not outweigh the text.
 const ART_REVEAL = cn(
-  'absolute inset-0 -z-10 opacity-0 transition-opacity duration-75',
+  COVER_PRINT,
+  'opacity-0',
   'group-hover:opacity-45 group-active:opacity-45 group-has-focus-visible:opacity-45',
 )
 
@@ -27,15 +29,11 @@ const ART_VEIL = cn(
 // Like riso-grain, this fails *opaque*: an unfetchable mask (a CSP omitting
 // data:) paints the layer as a solid sheet — see the grain note in styles.css.
 function maskedInk(mask: string, ink: string): CSSProperties {
-  const url = `url("${mask}")`
   return {
     backgroundColor: ink,
-    maskImage: url,
+    maskImage: `url("${mask}")`,
     maskSize: 'cover',
     maskPosition: 'center',
-    WebkitMaskImage: url,
-    WebkitMaskSize: 'cover',
-    WebkitMaskPosition: 'center',
   }
 }
 
@@ -55,29 +53,20 @@ export function GenerativeCover() {
     }
   }, [])
 
-  const styles = useMemo(
-    () =>
-      mask && {
-        rest: maskedInk(mask, 'var(--ink-default)'),
-        reveal: maskedInk(mask, 'var(--foreground)'),
-      },
-    [mask],
-  )
-
-  if (!styles) return null
+  if (!mask) return null
   return (
     <>
       <div
         aria-hidden
         data-slot="generative-cover-rest"
         className={ART_REST}
-        style={styles.rest}
+        style={maskedInk(mask, 'var(--ink-default)')}
       />
       <div
         aria-hidden
         data-slot="generative-cover-reveal"
         className={ART_REVEAL}
-        style={styles.reveal}
+        style={maskedInk(mask, 'var(--foreground)')}
       />
       <div aria-hidden data-slot="generative-cover-veil" className={ART_VEIL} />
     </>

@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 //
-// The generative cover's wiring. The drawing itself is covered by the
-// placeholder lib's node tests; what is asserted here is the contract with
-// the card: nothing in the server markup, a claim per imageless card in
-// display order, the photo card claiming nothing, and the three reveal
-// states on the layers that appear.
+// The wiring with the card; the drawing itself is covered by the placeholder
+// lib's node tests.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -21,12 +18,12 @@ import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 import type { VenueEvent } from '#/lib/events/types'
 
-const claims: Array<(url: string) => void> = []
+const claims: Array<(url: string | null) => void> = []
 
 vi.mock('#/lib/placeholder/pool', () => ({
   claimPlaceholder: vi.fn(
     () =>
-      new Promise<string>((resolve) => {
+      new Promise<string | null>((resolve) => {
         claims.push(resolve)
       }),
   ),
@@ -76,16 +73,11 @@ beforeAll(() => {
 let root: Root | null = null
 let host: HTMLElement | null = null
 
-// Async: the cover reaches the pool through a dynamic import, so the claim
-// lands a microtask after the effects run and an async act is what flushes it.
 async function render(ui: ReactElement) {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   await act(async () => root!.render(ui))
-  // A macrotask, not a bare flush: each cover's claim sits a few microtasks
-  // down its import chain, deeper than one pass of act's queue reaches.
-  await act(async () => await new Promise((r) => setTimeout(r, 0)))
 }
 
 beforeEach(() => {
@@ -163,7 +155,7 @@ describe('the generative cover', () => {
       'group-has-focus-visible',
     ]) {
       expect(rest.className).toContain(`${state}:opacity-0`)
-      expect(reveal.className).toContain(`${state}:opacity-60`)
+      expect(reveal.className).toContain(`${state}:opacity-45`)
     }
     for (const el of [rest, reveal]) {
       expect(el.className).toContain('duration-75')
@@ -187,6 +179,12 @@ describe('the generative cover', () => {
     expect(
       grain.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy()
+  })
+
+  it('stays plain when the pool cannot draw', async () => {
+    await render(<EventCard event={BASE} timeZone="UTC" />)
+    await act(async () => claims[0](null))
+    expect(layers()).toHaveLength(0)
   })
 
   it('drops a claim that lands after the card is gone', async () => {

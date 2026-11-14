@@ -3,21 +3,19 @@ import { createPlaceholderPool, PLACEHOLDER_POOL_SIZE } from './pool'
 
 /**
  * A hand-cranked scheduler: nothing generates until the test drains the
- * queue, which is the "in the background" the pool promises. Draining is
- * async because the pool goes through the renderer's promise between tasks.
+ * queue. Each drained task yields a macrotask, which flushes however many
+ * microtasks the renderer's promise chain needs.
  */
 function manualSchedule() {
   const queue: Array<() => void> = []
-  const settle = async () => {
-    for (let i = 0; i < 5; i++) await Promise.resolve()
-  }
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
   return {
     schedule: (task: () => void) => void queue.push(task),
     drain: async () => {
-      await settle()
+      await tick()
       while (queue.length) {
         queue.shift()!()
-        await settle()
+        await tick()
       }
     },
     pending: () => queue.length,
@@ -49,11 +47,9 @@ describe('the placeholder pool', () => {
     await drain()
     const urls = await Promise.all(claims)
 
-    // Twenty distinct drawings, claimed in order…
     expect(new Set(urls.slice(0, PLACEHOLDER_POOL_SIZE)).size).toBe(
       PLACEHOLDER_POOL_SIZE,
     )
-    // …then the sequence starts over rather than rendering more.
     expect(urls.slice(PLACEHOLDER_POOL_SIZE)).toEqual(
       urls.slice(0, PLACEHOLDER_POOL_SIZE),
     )
@@ -80,17 +76,24 @@ describe('the placeholder pool', () => {
     await expect(first).resolves.toBe('mask:9')
   })
 
-  it('stops after a renderer failure instead of failing twenty times', async () => {
+  it('settles every claim artless after a renderer failure, and says so', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     const render = vi.fn(() => {
-      throw new Error('no 2d context')
+      throw new Error('chunk failed to load')
     })
     const { schedule, drain, pending } = manualSchedule()
     const pool = createPlaceholderPool(render, 1, schedule)
-    void pool.claim()
+    const first = pool.claim()
+    const last = pool.claim()
     await drain()
+
+    // One failure, not twenty: generation stops, nothing is left pending —
+    // a claim that never settles would pin its card's effect forever.
     expect(render).toHaveBeenCalledTimes(1)
     expect(pending()).toBe(0)
+    await expect(first).resolves.toBeNull()
+    await expect(last).resolves.toBeNull()
+    expect(pool.dead).toBe(true)
     expect(quiet).toHaveBeenCalledOnce()
     quiet.mockRestore()
   })

@@ -1,37 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { claimPlaceholder } from '#/lib/placeholder/pool'
+import { COVER_PRINT } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { CSSProperties } from 'react'
 
-// The generative cover for an imageless card (VEN-1121): one mask, two inks.
-// The drawing is a PNG alpha mask over plain colour layers, so the rest state
-// prints in --ink-default (the grain's rule: the picker cannot tint it) and
-// the reveal prints in --foreground, which *is* the picked ink — theme and
-// dark-mode changes repaint it with no new drawing.
-//
-// Same reveal trio as the photo treatment, same speed, and specifically not
-// focus-within — see COVER_PHOTO in event-card.tsx.
-const ART_LAYER = 'absolute inset-0 -z-10 transition-opacity duration-75'
+// One mask, two inks: the rest state prints in --ink-default (the grain's
+// rule — the picker cannot tint it), the reveal in --foreground, which *is*
+// the picked ink, so theme and dark-mode changes repaint with no new drawing.
+const ART_REST = cn(COVER_PRINT, 'opacity-35')
 
-const ART_REST = cn(
-  ART_LAYER,
-  'opacity-50',
-  'group-hover:opacity-0 group-active:opacity-0 group-has-focus-visible:opacity-0',
-)
-
+// COVER_PRINT's trio in the opposite direction. Held to 45: the header ink
+// never inverts on this branch, so the drawing may not outweigh the text.
 const ART_REVEAL = cn(
-  ART_LAYER,
-  'opacity-0',
-  'group-hover:opacity-60 group-active:opacity-60 group-has-focus-visible:opacity-60',
+  'absolute inset-0 -z-10 opacity-0 transition-opacity duration-75',
+  'group-hover:opacity-45 group-active:opacity-45 group-has-focus-visible:opacity-45',
 )
 
-// A standing legibility wash: unlike a photo card the header ink never
-// inverts here, so the title needs its paper in both states.
+// Standing in both states, unlike the photo card's wash: there is no
+// HEADER_INK inversion here, so the title needs its paper on reveal too. The
+// via stop is not 0 — mid-card is where a wrapped title's last lines sit.
 const ART_VEIL = cn(
   'absolute inset-0 -z-10',
-  'bg-gradient-to-b from-background/80 via-background/0 to-background/30',
+  'bg-gradient-to-b from-background/85 via-background/35 to-background/30',
 )
 
+// Like riso-grain, this fails *opaque*: an unfetchable mask (a CSP omitting
+// data:) paints the layer as a solid sheet — see the grain note in styles.css.
 function maskedInk(mask: string, ink: string): CSSProperties {
   const url = `url("${mask}")`
   return {
@@ -54,27 +48,36 @@ export function GenerativeCover() {
   useEffect(() => {
     let live = true
     void claimPlaceholder().then((url) => {
-      if (live) setMask(url)
+      if (live && url) setMask(url)
     })
     return () => {
       live = false
     }
   }, [])
 
-  if (!mask) return null
+  const styles = useMemo(
+    () =>
+      mask && {
+        rest: maskedInk(mask, 'var(--ink-default)'),
+        reveal: maskedInk(mask, 'var(--foreground)'),
+      },
+    [mask],
+  )
+
+  if (!styles) return null
   return (
     <>
       <div
         aria-hidden
         data-slot="generative-cover-rest"
         className={ART_REST}
-        style={maskedInk(mask, 'var(--ink-default)')}
+        style={styles.rest}
       />
       <div
         aria-hidden
         data-slot="generative-cover-reveal"
         className={ART_REVEAL}
-        style={maskedInk(mask, 'var(--foreground)')}
+        style={styles.reveal}
       />
       <div aria-hidden data-slot="generative-cover-veil" className={ART_VEIL} />
     </>

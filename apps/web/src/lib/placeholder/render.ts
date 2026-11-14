@@ -1,30 +1,21 @@
 import { placeholderPaths } from './pattern'
 
-// 3:4, matching EVENT_CARD_BOX. The PNG is used as a CSS mask, so only its
-// alpha channel matters — the ink colour is the masked layer's business,
-// which is how one drawing serves both the black-and-white rest state and
-// the theme-ink reveal, in light and dark mode, without being regenerated.
+// 3:4, matching EVENT_CARD_BOX; `mask-size: cover` absorbs small drift but a
+// ratio change there should be mirrored here or the drawing's edges crop.
 export const PLACEHOLDER_SIZE = { width: 480, height: 640 } as const
 
-/** Browser-only: rasterises one pattern to a data URL for mask-image. */
+// An SVG data URL rather than a rasterised canvas: only the mask's alpha is
+// read, the ink colour is the masked layer's business, and building a string
+// needs no canvas, no main-thread PNG encode, and works identically in node.
 export function renderPlaceholder(seed: number): string {
-  const canvas = document.createElement('canvas')
-  canvas.width = PLACEHOLDER_SIZE.width
-  canvas.height = PLACEHOLDER_SIZE.height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('placeholder: 2d canvas unavailable')
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  ctx.strokeStyle = '#000'
-  for (const path of placeholderPaths({ seed, ...PLACEHOLDER_SIZE })) {
-    if (path.points.length < 2) continue
-    ctx.lineWidth = path.width
-    ctx.beginPath()
-    ctx.moveTo(path.points[0][0], path.points[0][1])
-    for (let i = 1; i < path.points.length; i++) {
-      ctx.lineTo(path.points[i][0], path.points[i][1])
-    }
-    ctx.stroke()
-  }
-  return canvas.toDataURL('image/png')
+  const { width, height } = PLACEHOLDER_SIZE
+  const strokes = placeholderPaths({ seed, width, height })
+    .filter((path) => path.points.length > 1)
+    .map(
+      (path) =>
+        `<polyline fill="none" stroke="#000" stroke-width="${path.width.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" points="${path.points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')}"/>`,
+    )
+    .join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">${strokes}</svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { placeholderPaths } from './pattern'
+import { PLACEHOLDER_SIZE } from './render'
 
-const SIZE = { width: 480, height: 640 }
+const SIZE = PLACEHOLDER_SIZE
 
 describe('placeholderPaths', () => {
   it('is deterministic per seed', () => {

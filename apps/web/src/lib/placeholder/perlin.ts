@@ -29,7 +29,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
 /**
  * Classic 2D Perlin noise over a seeded permutation table. Returns a smooth
- * field in [-1, 1]; same seed, same field.
+ * field bounded by ±√2/2 (unit gradients); same seed, same field.
  */
 export function createPerlin2(seed: number): (x: number, y: number) => number {
   const rng = mulberry32(seed)

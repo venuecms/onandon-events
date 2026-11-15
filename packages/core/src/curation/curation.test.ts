@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AtprotoSession, ListedRecord } from '../atproto/session.ts'
 import {
   buildBookmarkRecord,
@@ -14,6 +14,13 @@ import {
   unsaveEvent,
 } from './curation.ts'
 import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from './types.ts'
+import { resetSubjectsCache } from './viewer-lists.ts'
+
+// listSavedUris and listFollowedDids dedupe concurrent walks process-wide, so
+// without this a fake session's pages would answer a later test's walk.
+afterEach(() => {
+  resetSubjectsCache()
+})
 
 const EVENT_URI = 'at://did:plc:venue/community.lexicon.calendar.event/abc123'
 const VENUE_DID = 'did:plc:venue'
@@ -337,5 +344,82 @@ describe('listSavedUris / listFollowedDids', () => {
       'at://did:plc:other/collection/z',
     ])
     expect(await listFollowedDids(session)).toEqual([VENUE_DID])
+  })
+
+  // The page-load case: the three feed server fns each ask for both
+  // collections at once. With no redis configured here this is the in-flight
+  // map alone — a stored answer would cover the sequential reads too.
+  it('walks the collection once for reads fired together', async () => {
+    const session = fakeSession({
+      [BOOKMARK_COLLECTION]: [[bookmark('r1', EVENT_URI)]],
+      [FOLLOW_COLLECTION]: [[follow('f1', VENUE_DID)]],
+    })
+    const listRecords = vi.spyOn(session, 'listRecords')
+
+    await Promise.all([
+      listSavedUris(session),
+      listSavedUris(session),
+      listSavedUris(session),
+      listFollowedDids(session),
+      listFollowedDids(session),
+    ])
+
+    // One per collection, not one per call.
+    expect(listRecords).toHaveBeenCalledTimes(2)
+  })
+
+  it('re-walks after a save, so the viewer never reads back a stale list', async () => {
+    const session = fakeSession({
+      [BOOKMARK_COLLECTION]: [[bookmark('r1', 'at://did:plc:other/c/z')]],
+    })
+    expect(await listSavedUris(session)).toEqual(['at://did:plc:other/c/z'])
+
+    await saveEvent(session, EVENT_URI)
+    const listRecords = vi.spyOn(session, 'listRecords')
+    await listSavedUris(session)
+
+    expect(listRecords).toHaveBeenCalled()
+  })
+
+  it('re-walks after an unsave', async () => {
+    const session = fakeSession({
+      [BOOKMARK_COLLECTION]: [[bookmark('r1', EVENT_URI)]],
+    })
+    await listSavedUris(session)
+
+    await unsaveEvent(session, 'did:plc:venue', 'abc123')
+    const listRecords = vi.spyOn(session, 'listRecords')
+    await listSavedUris(session)
+
+    expect(listRecords).toHaveBeenCalled()
+  })
+
+  it('re-walks after a follow and after an unfollow', async () => {
+    const session = fakeSession({
+      [FOLLOW_COLLECTION]: [[follow('f1', 'did:plc:already')]],
+    })
+    await listFollowedDids(session)
+
+    await setVenueFollowed(session, VENUE_DID, true)
+    const afterFollow = vi.spyOn(session, 'listRecords')
+    await listFollowedDids(session)
+    expect(afterFollow).toHaveBeenCalled()
+    afterFollow.mockRestore()
+
+    await setVenueFollowed(session, 'did:plc:already', false)
+    const afterUnfollow = vi.spyOn(session, 'listRecords')
+    await listFollowedDids(session)
+    expect(afterUnfollow).toHaveBeenCalled()
+  })
+
+  it('re-walks after a starter pack follow', async () => {
+    const session = fakeSession({ [FOLLOW_COLLECTION]: [[]] })
+    await listFollowedDids(session)
+
+    await followVenues(session, [VENUE_DID, 'did:plc:second'])
+    const listRecords = vi.spyOn(session, 'listRecords')
+    await listFollowedDids(session)
+
+    expect(listRecords).toHaveBeenCalled()
   })
 })

@@ -10,6 +10,7 @@ import {
   posthogServerConfig,
   PUBLIC_APPVIEW_URL,
   redisKeyPrefix,
+  webAppOrigin,
   webOrigins,
 } from './config.ts'
 import type { Knob } from './config.ts'
@@ -214,6 +215,32 @@ describe('webOrigins', () => {
     process.env.WEB_ORIGINS = 'null, app://local, https://atoll.example'
     expect(webOrigins()).not.toContain('null')
     expect(webOrigins()).toContain('https://atoll.example')
+  })
+})
+
+describe('webAppOrigin', () => {
+  // Where a feed item or a calendar entry links to, which once the API is its
+  // own deployment is not where the API is.
+  it('is the first allowed origin, so that list’s order is the front end', () => {
+    process.env.WEB_ORIGINS = 'https://atoll.fm, https://preview.atoll.fm'
+    expect(webAppOrigin()).toBe('https://atoll.fm')
+  })
+
+  it('is the deployment’s own origin while one host serves both', () => {
+    process.env.APP_URL = 'https://atoll.example'
+    expect(webAppOrigin()).toBe('https://atoll.example')
+  })
+
+  // The caller falls back to the request it is answering, which is the only
+  // origin an unconfigured deployment can know.
+  it('is undefined when nothing names a front end', () => {
+    expect(webAppOrigin()).toBeUndefined()
+  })
+
+  it('is never the API’s origin once WEB_ORIGINS names the front end', () => {
+    process.env.APP_URL = 'https://api.atoll.fm'
+    process.env.WEB_ORIGINS = 'https://atoll.fm'
+    expect(webAppOrigin()).toBe('https://atoll.fm')
   })
 })
 

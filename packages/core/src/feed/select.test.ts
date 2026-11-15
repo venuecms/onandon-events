@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { FEED_ITEM_CAP, feedCacheControl, selectFeedEvents } from './select'
-import type { CardEvent } from '#/lib/events/types'
+import { FEED_ITEM_CAP, feedCacheControl, selectFeedEvents } from './select.ts'
+import type { CardEvent } from '../events/types.ts'
 
 const NOW = Date.parse('2026-07-10T12:00:00.000Z')
 

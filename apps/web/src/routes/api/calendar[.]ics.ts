@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { BRAND_SLUG } from '#/lib/brand'
-import { buildCalendar, selectSavedEvents } from '#/lib/calendar/ics'
+import { buildCalendar, selectSavedEvents } from '@atoll/core/calendar/ics'
 import { savedCandidateUris } from '#/lib/curation/feed'
 import { BOOKMARK_COLLECTION } from '#/lib/curation/types'
 import {

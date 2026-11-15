@@ -8,6 +8,8 @@ import { requestId } from './middleware/request-id.ts'
 import { sessionMiddleware } from './middleware/session.ts'
 import { registerActivityRoutes } from './routes/activity.ts'
 import { registerAuthRoutes } from './routes/auth.ts'
+import { calendarHandler, calendarRoute } from './routes/calendar.ts'
+import { replayHandler, replayRoute } from './routes/cron.ts'
 import { registerCurationRoutes } from './routes/curation.ts'
 import {
   eventHandler,
@@ -17,9 +19,17 @@ import {
   facetsHandler,
   facetsRoute,
 } from './routes/events.ts'
+import { feedHandler, feedRoute } from './routes/feed.ts'
 import { healthHandler, healthRoute } from './routes/health.ts'
 import { registerMapRoutes } from './routes/map-viewer.ts'
 import { mapEventsHandler, mapEventsRoute } from './routes/map.ts'
+import { MEDIA_PATH, mediaHandler } from './routes/media.ts'
+import {
+  clientMetadataHandler,
+  clientMetadataRoute,
+  oauthCallbackHandler,
+  oauthCallbackRoute,
+} from './routes/oauth.ts'
 import { registerOnboardingRoutes } from './routes/onboarding-viewer.ts'
 import {
   followSuggestionsHandler,
@@ -39,13 +49,30 @@ import {
   venueProfileHandler,
   venueProfileRoute,
 } from './routes/venues.ts'
+import type { CalendarDeps } from './routes/calendar.ts'
+import type { FeedDeps } from './routes/feed.ts'
 import type { HealthProbes } from './routes/health.ts'
 import type { SessionReaders } from './middleware/session.ts'
+import type { handleMediaProxy } from '@atoll/core/media/proxy'
+import type { completeOAuthCallback } from '@atoll/core/auth/callback'
+import type { forceReplay } from '@atoll/core/events/jetstream'
+import type { appUrl } from '@atoll/core/config'
 import type { Hook } from '@hono/zod-openapi'
 import type { ApiEnv } from './types.ts'
 
+/**
+ * The seams a test substitutes for, and nothing else: every field here is a
+ * network or store call this service makes on its own behalf. A route with no
+ * entry takes its dependencies directly.
+ */
 export interface AppOptions {
   health?: HealthProbes
+  calendar?: Partial<CalendarDeps>
+  feed?: Partial<FeedDeps>
+  media?: typeof handleMediaProxy
+  replay?: typeof forceReplay
+  oauthCallback?: typeof completeOAuthCallback
+  appUrl?: typeof appUrl
   /**
    * Where the viewer comes from. Defaults to core's cookie→KV→OAuth read; a
    * test supplies one so the session surface can be driven without a redis
@@ -109,6 +136,10 @@ export function createApp(options: AppOptions = {}) {
   registerVenueRoutes(app)
   registerMapRoutes(app)
 
+  // Bytes under a greedy wildcard, which no OpenAPI path template can
+  // describe — see routes/media.ts.
+  app.on(['GET', 'HEAD'], MEDIA_PATH, mediaHandler(options.media))
+
   return (
     app
       .openapi(healthRoute, healthHandler(options.health))
@@ -125,6 +156,11 @@ export function createApp(options: AppOptions = {}) {
       .openapi(mapEventsRoute, mapEventsHandler)
       .openapi(onboardingRoute, onboardingHandler)
       .openapi(followSuggestionsRoute, followSuggestionsHandler)
+      .openapi(calendarRoute, calendarHandler(options.calendar))
+      .openapi(feedRoute, feedHandler(options.feed))
+      .openapi(replayRoute, replayHandler(options.replay))
+      .openapi(clientMetadataRoute, clientMetadataHandler(options.appUrl))
+      .openapi(oauthCallbackRoute, oauthCallbackHandler(options.oauthCallback))
   )
 }
 

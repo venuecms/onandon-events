@@ -1,5 +1,5 @@
-import { composeFeed, unfinished } from '#/lib/curation/feed'
-import type { CardEvent } from '#/lib/events/types'
+import { composeFeed, unfinished } from '../curation/feed.ts'
+import type { CardEvent } from '../events/types.ts'
 
 // What the RSS feed is of, and how long a reader may keep it — the two
 // decisions /api/feed.xml makes that are not a store read, kept here where

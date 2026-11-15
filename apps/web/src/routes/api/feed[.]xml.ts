@@ -13,15 +13,15 @@ import {
   loadCardEventsByUris,
   loadEventsByUris,
 } from '@atoll/core/events/store'
-import { buildFeed } from '#/lib/feed/rss'
+import { buildFeed } from '@atoll/core/feed/rss'
 import {
   FEED_ITEM_CAP,
   feedCacheControl,
   selectFeedEvents,
-} from '#/lib/feed/select'
+} from '@atoll/core/feed/select'
 import { isDid } from '#/lib/url'
 import { claimedVenueNames } from '@atoll/core/venues/presence'
-import type { RssEvent } from '#/lib/feed/rss'
+import type { RssEvent } from '@atoll/core/feed/rss'
 
 // Public RSS feed of one account's For You feed, keyed by DID so a reader can
 // poll it without cookies — the same bargain /api/calendar.ics makes, and safe

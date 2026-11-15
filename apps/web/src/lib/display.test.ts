@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from '#/lib/i18n/translate'
+import { eventStatusSlug } from '@atoll/core/display/event'
 import {
   AGENDA_UNDATED_KEY,
   agendaDays,
@@ -166,6 +167,24 @@ describe('eventStatusNote', () => {
     expect(
       eventStatusNote('en', 'community.lexicon.calendar.event#planned'),
     ).toBe('planned')
+  })
+
+  // The RSS feed prints eventStatusSlug directly rather than carrying the
+  // catalogs across the package boundary (packages/core/src/feed/rss.ts). That
+  // is only the English note for as long as the English note *is* the slug, so
+  // the two are pinned together here: an en copy change that would quietly
+  // turn a subscriber's "CANCELLED" into a lexicon token fails this instead.
+  it('is the bare slug in English, which is what the RSS feed prints', () => {
+    for (const status of [
+      'cancelled',
+      'postponed',
+      'planned',
+      'rescheduled',
+      'soldout',
+    ]) {
+      const token = `community.lexicon.calendar.event#${status}`
+      expect(eventStatusNote('en', token)).toBe(eventStatusSlug(token))
+    }
   })
 })
 

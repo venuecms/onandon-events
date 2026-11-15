@@ -210,6 +210,24 @@ export function webOrigins(): string[] {
   return [...out]
 }
 
+/**
+ * Origin of the front end that the links in a generated document point at.
+ *
+ * Not `appUrl()`, which is this *service's* origin: once the API is its own
+ * deployment, an event page does not live there, and a calendar entry or a
+ * feed item resolving to `api.…/events/…` is a dead link in every subscriber's
+ * reader — written once and kept, since a reader files the first copy of an
+ * item it sees.
+ *
+ * The first `WEB_ORIGINS` entry, so the ordering of that list is load-bearing:
+ * it is an allowlist for CORS and CSRF, and the canonical front end leads it.
+ * With nothing configured it is `appUrl()` through that list's own fallback,
+ * which is right for the single-origin deployment that exists until VEN-1116.
+ */
+export function webAppOrigin(): string | undefined {
+  return webOrigins()[0]
+}
+
 /** Bluesky's public appview, the default for every unauthenticated read. */
 export const PUBLIC_APPVIEW_URL = 'https://public.api.bsky.app'
 

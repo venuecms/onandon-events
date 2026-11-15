@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildCalendar, icsEscape, icsUtc, selectSavedEvents } from './ics'
-import { BRAND_NAME } from '#/lib/brand'
-import type { VenueEvent } from '#/lib/events/types'
+import { buildCalendar, icsEscape, icsUtc, selectSavedEvents } from './ics.ts'
+import { BRAND_NAME } from '../brand.ts'
+import type { VenueEvent } from '../events/types.ts'
 
 function makeEvent(overrides: Partial<VenueEvent> = {}): VenueEvent {
   return {

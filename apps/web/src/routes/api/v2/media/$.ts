@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { handleMediaProxy } from '#/lib/media/proxy'
+import { handleMediaProxy } from '@atoll/core/media/proxy'
 
 // Same-origin mirror of app.venuecms.com/api/v2/media/<path>. The path is
 // deliberately identical to the upstream's, so a record's media URL only ever

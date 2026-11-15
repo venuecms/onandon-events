@@ -1,7 +1,7 @@
-import { BRAND_NAME } from '#/lib/brand'
-import { refKey, refKeysOf, startInstantMs } from '#/lib/events/parse'
-import { markdownToPlainText } from '#/lib/markdown'
-import type { VenueEvent } from '#/lib/events/types'
+import { BRAND_NAME } from '../brand.ts'
+import { refKey, refKeysOf, startInstantMs } from '../events/parse.ts'
+import { markdownToPlainText } from '../markdown.ts'
+import type { VenueEvent } from '../events/types.ts'
 
 // iCalendar (RFC 5545) export of saved events. Pure string assembly with no
 // server imports so it stays unit-testable and client-safe; the /api route

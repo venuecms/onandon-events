@@ -1,16 +1,18 @@
 # onandon
 
-A pnpm workspace: `apps/web` is the deployed app and `packages/core` is the backend it calls; `apps/api` and the other packages are the rest of the API extraction (VEN-1106) and are still scaffolding. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
+A pnpm workspace: `apps/web` is the deployed app and `packages/core` is the backend it calls; `apps/api` is the Hono service the same backend is being moved behind (VEN-1106), serving `/healthz` and the infra routes — ics, RSS, media, cron, OAuth — with the RPC surface still to come. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
 
 `apps/web` is TanStack Start (React, file-based routes in `apps/web/src/routes/`) + shadcn/ui + Tailwind v4, deployed on Vercel with `apps/web` as the project's root directory (see the README on the setting this depends on). This is NOT Next.js — do not use Next.js APIs or conventions. Server-only logic lives in server functions (`createServerFn`) and server route handlers, which are thin adapters over `@atoll/core`.
 
-`packages/core` (`@atoll/core`) is the backend with no framework attached — db, redis, cache, the event store, ingest, the appview readers, and auth. It may not import react, vite or anything `@tanstack/*` (`packages/core/src/no-frontend.test.ts`, `tests/package-boundaries.test.ts`), every environment variable it reads goes through `packages/core/src/config.ts`, and its modules import each other by relative path with an explicit `.ts` — `#/` is apps/web's alias and would resolve there. Every module is its own entry point: `@atoll/core/events/store`, not a barrel.
+`packages/core` (`@atoll/core`) is the backend with no framework attached — db, redis, cache, the event store, ingest, the appview readers, auth, and the renderers both front ends share (`markdown`, `calendar/ics`, `feed/rss`, `display/*`). It carries no message catalogs: anything locale-dependent takes the locale as a parameter, and the copy stays in apps/web. It may not import react, vite or anything `@tanstack/*` (`packages/core/src/no-frontend.test.ts`, `tests/package-boundaries.test.ts`), every environment variable it reads goes through `packages/core/src/config.ts`, and its modules import each other by relative path with an explicit `.ts` — `#/` is apps/web's alias and would resolve there. Every module is its own entry point: `@atoll/core/events/store`, not a barrel.
 
 Core never reaches for an ambient request. Anything that needs one takes a `Request` (`AuthRequest` in `packages/core/src/auth/request.ts` is the structural slice it reads) and returns the `Set-Cookie` the caller owes the response; apps/web's server fns pass `getRequest()` in and apply what comes back. CSRF is the one piece that stayed with the framework — `apps/web/src/start.ts` — and `apps/api/README.md` says what the Hono equivalent has to cover.
 
 The event store is Postgres (`DATABASE_URL`, required): entry points in `packages/core/src/events/store.ts`, SQL in `packages/core/src/db/`. Redis holds the activity log, OAuth sessions, the ingest lease, and a 2-minute read-through cache of public event reads (`packages/core/src/cache.ts`, never session-scoped data). Redis keys go through `environmentKey` (`packages/core/src/redis.ts`): production keys are bare, other environments are prefixed, and only the ingest lease is shared.
 
-While the Hono service does not exist yet, `apps/web` imports `@atoll/core` directly and some browser code reaches its pure modules through re-export shims at the old `#/lib/…` paths. Both arrows are temporary: VEN-1110 moves the shared domain types to `@atoll/contracts`, and VEN-1116 puts the web app behind HTTP.
+Until the web app is behind HTTP, `apps/web` imports `@atoll/core` directly and some browser code reaches its pure modules through re-export shims at the old `#/lib/…` paths. Both arrows are temporary: VEN-1116 is what removes them.
+
+The infra routes are served by both apps at the same URLs, deliberately: the apps/web copies stay until VEN-1116 routes traffic. A change to what one of them serves belongs in `@atoll/core`, where both read it, rather than in either route file.
 
 ## Comments
 

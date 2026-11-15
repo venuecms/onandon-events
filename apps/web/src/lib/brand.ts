@@ -46,22 +46,7 @@ export function shortName(name: string): string {
 
 export const BRAND_SHORT_NAME = shortName(BRAND_NAME)
 
-/**
- * The name as a filename can carry it — derived rather than spelled a second
- * time, so the two cannot drift.
- *
- * The character class is the point as much as the slug: this ends up inside
- * a `Content-Disposition: filename="…"` quoted string, where a quote or a
- * control character would break the header, and on the viewer's disk, where
- * a slash would not survive. Collapsing everything that is not a letter or a
- * digit leaves nothing that either one has to worry about. It was load-bearing
- * under VEN-1095, whose name held an ampersand between two spaces; VEN-1102
- * respelled that as the single word `onandon`, so the collapse is back to
- * being defensive — kept because the name a rename picks is not this file's
- * to assume. Since VEN-1104 the `toLowerCase` is a no-op for the same reason:
- * the slug has to be lowercase whatever casing the name arrives in, and that
- * the two now agree is a property of this name, not of the derivation.
- */
-export const BRAND_SLUG = BRAND_NAME.toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-')
-  .replace(/^-|-$/g, '')
+// Derived in @atoll/core, where the calendar export that puts it in a
+// Content-Disposition header now lives. Re-exported so the PWA manifest and
+// the export button keep one import to reach for.
+export { BRAND_SLUG } from '@atoll/core/brand'

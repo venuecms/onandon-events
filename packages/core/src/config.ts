@@ -131,24 +131,25 @@ let warnedBadAppUrl = false
  * guessing https for `APP_URL=localhost:3000` would mark the deployment secure,
  * emit Secure cookies over http, and break every dev login silently.
  */
+function withScheme(raw: string): string {
+  if (raw.includes('://')) return raw
+  return /^(localhost|127\.)/.test(raw) ? `http://${raw}` : `https://${raw}`
+}
+
 export function appUrl(): string | undefined {
   const raw = env('APP_URL')
   if (raw) {
-    const withScheme = raw.includes('://')
-      ? raw
-      : /^(localhost|127\.)/.test(raw)
-        ? `http://${raw}`
-        : `https://${raw}`
+    const url = withScheme(raw)
     // A malformed APP_URL degrades to no configured origin rather than
     // throwing from every request that builds a URL from it.
-    if (!URL.canParse(withScheme)) {
+    if (!URL.canParse(url)) {
       if (!warnedBadAppUrl) {
         warnedBadAppUrl = true
         console.error(`APP_URL is not a valid URL, ignoring it: ${raw}`)
       }
       return undefined
     }
-    return withScheme
+    return url
   }
   // `VERCEL_ENV`, not `deployEnv()`: this branch picks between two Vercel
   // variables, so the condition is Vercel's own notion of production.
@@ -177,6 +178,12 @@ let warnedBadWebOrigin = false
  * CORS permits and CSRF rejects is a feature that half works. Falling back to
  * `appUrl()` keeps a single-origin deployment — which is what exists until
  * VEN-1116 — working with nothing set.
+ *
+ * Scheme-less values are tolerated on the same terms as `APP_URL`, which is
+ * the variable an operator copies this one from. A bare `atoll.fm` dropped
+ * instead would leave the allowlist empty with the fallback already skipped —
+ * CORS blocking the front end and every cookie-bearing mutation answering 403,
+ * behind a single console line.
  */
 export function webOrigins(): string[] {
   const configured = parseCsvList(env('WEB_ORIGINS'))
@@ -184,7 +191,7 @@ export function webOrigins(): string[] {
   const out = new Set<string>()
   for (const value of raw) {
     if (!value) continue
-    const origin = URL.parse(value)?.origin
+    const origin = URL.parse(withScheme(value))?.origin
     // `null` is what a non-special scheme parses to, and it is also the literal
     // an opaque origin sends; allowlisting it would match those requests.
     if (!origin || origin === 'null') {

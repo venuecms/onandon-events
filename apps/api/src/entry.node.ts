@@ -16,9 +16,12 @@ const DEFAULT_PORT = 3001
 const loaded = loadLocalEnv()
 if (loaded.length > 0) console.info(`loaded ${loaded.join(', ')}`)
 
-const port = Number(process.env.PORT ?? DEFAULT_PORT)
-if (!Number.isInteger(port) || port < 0 || port > 65535) {
-  throw new Error(`PORT is not a port number: ${process.env.PORT}`)
+// `Number('')` is 0, which the range check below accepts and node binds as
+// "any free port" — so a set-but-empty PORT has to mean unset, not 0.
+const configuredPort = process.env.PORT?.trim()
+const port = configuredPort ? Number(configuredPort) : DEFAULT_PORT
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error(`PORT is not a port number: ${configuredPort}`)
 }
 
 const { createApp } = await import('./app.ts')

@@ -4,11 +4,17 @@ import { failFastRedisClient } from '@atoll/core/redis'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// Shallow on purpose: one round trip to each dependency, no store read, no
-// migration of its own. A health check that exercises the app is a health
-// check that fails when a feature does, and a load balancer then pulls an
-// instance that was serving everything else fine.
+// Shallow on purpose: one round trip to each dependency and no store read. A
+// health check that exercises the app is a health check that fails when a
+// feature does, and a load balancer then pulls an instance that was serving
+// everything else fine.
 export const HEALTH_TIMEOUT_MS = 2_000
+
+// The db probe goes through getDb(), which migrates on a process's first call
+// — the same cost the first real request pays, and behind an advisory lock a
+// concurrent deploy can hold. So this budget covers a migration, and an
+// instance that has not finished one genuinely cannot serve a query yet.
+export const HEALTH_DB_TIMEOUT_MS = 10_000
 
 const checkSchema = z.object({
   status: z.enum(['ok', 'down', 'skipped']),
@@ -17,7 +23,7 @@ const checkSchema = z.object({
 
 const healthSchema = z
   .object({
-    status: z.enum(['ok', 'down']),
+    status: z.enum(['ok', 'degraded', 'down']),
     checks: z.object({ db: checkSchema, redis: checkSchema }),
   })
   .openapi('Health')
@@ -35,40 +41,39 @@ export interface HealthProbes {
 
 const defaultRedis = failFastRedisClient('health')
 
-function withTimeout<T>(work: Promise<T>, label: string): Promise<T> {
+function withTimeout<T>(
+  work: Promise<T>,
+  label: string,
+  budgetMs: number,
+): Promise<T> {
   return Promise.race([
     work,
     new Promise<never>((_, reject) => {
       const timer = setTimeout(
-        () =>
-          reject(
-            new Error(`${label} did not answer in ${HEALTH_TIMEOUT_MS}ms`),
-          ),
-        HEALTH_TIMEOUT_MS,
+        () => reject(new Error(`${label} did not answer in ${budgetMs}ms`)),
+        budgetMs,
       )
       timer.unref()
     }),
   ])
 }
 
-function down(error: unknown): Check {
-  return {
-    status: 'down',
-    detail: error instanceof Error ? error.message : String(error),
-  }
+// The caught error is logged, never returned: this endpoint is public and
+// unauthenticated, and a pg failure's message carries the host and the role it
+// tried to authenticate as. Same rule `toProblem` applies to a 5xx.
+function down(label: string, error: unknown): Check {
+  console.error(`[healthz] ${label} probe failed`, error)
+  return { status: 'down', detail: 'did not answer' }
 }
 
-// Postgres is the event store, so no connection is a failure. Redis holds the
-// activity log, sessions and a cache — losing it degrades features rather than
-// the service, and a deployment without one is a supported configuration.
 async function checkDb(): Promise<Check> {
   try {
-    const db = await withTimeout(getDb(), 'postgres')
+    const db = await withTimeout(getDb(), 'postgres', HEALTH_DB_TIMEOUT_MS)
     if (!db) return { status: 'down', detail: 'DATABASE_URL is not configured' }
-    await withTimeout(db.query('select 1'), 'postgres')
+    await withTimeout(db.query('select 1'), 'postgres', HEALTH_TIMEOUT_MS)
     return { status: 'ok' }
   } catch (error) {
-    return down(error)
+    return down('postgres', error)
   }
 }
 
@@ -76,14 +81,28 @@ async function checkRedis(
   getRedis: () => Promise<RedisPing | null>,
 ): Promise<Check> {
   try {
-    const client = await withTimeout(getRedis(), 'redis')
+    const client = await withTimeout(getRedis(), 'redis', HEALTH_TIMEOUT_MS)
     if (!client)
       return { status: 'skipped', detail: 'REDIS_URL is not configured' }
-    await withTimeout(Promise.resolve(client.ping()), 'redis')
+    await withTimeout(
+      Promise.resolve(client.ping()),
+      'redis',
+      HEALTH_TIMEOUT_MS,
+    )
     return { status: 'ok' }
   } catch (error) {
-    return down(error)
+    return down('redis', error)
   }
+}
+
+// Postgres is the event store, so no connection means this instance cannot
+// serve and must leave the rotation. Redis holds the activity log, sessions
+// and a cache: losing it degrades features rather than the service, and
+// answering 503 for it would pull every instance out over a blip while the
+// read path was fine. So a dead redis is `degraded` — reported, and still 200.
+function overall(db: Check, redis: Check): 'ok' | 'degraded' | 'down' {
+  if (db.status !== 'ok') return 'down'
+  return redis.status === 'down' ? 'degraded' : 'ok'
 }
 
 export const healthRoute = createRoute({
@@ -93,7 +112,7 @@ export const healthRoute = createRoute({
   summary: 'Liveness and dependency check',
   responses: {
     200: {
-      description: 'Every dependency answered',
+      description: 'The instance can serve; redis may be degraded',
       content: { 'application/json': { schema: healthSchema } },
     },
     503: {
@@ -109,10 +128,10 @@ export function healthHandler(
   const getRedis = probes.getRedis ?? defaultRedis
   return async (c) => {
     const [db, redis] = await Promise.all([checkDb(), checkRedis(getRedis)])
-    const status = db.status === 'ok' && redis.status !== 'down' ? 'ok' : 'down'
+    const status = overall(db, redis)
     return c.json(
       { status, checks: { db, redis } } as const,
-      status === 'ok' ? 200 : 503,
+      status === 'down' ? 503 : 200,
       {
         'cache-control': 'no-store',
       },

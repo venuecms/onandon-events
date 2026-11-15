@@ -195,15 +195,25 @@ describe('webOrigins', () => {
     expect(webOrigins()).toEqual([])
   })
 
-  it('drops a value that is not an origin rather than allowing it', () => {
-    process.env.WEB_ORIGINS = 'atoll.fm, https://atoll.example'
+  // Tolerated on the same terms as APP_URL, the variable this one is copied
+  // from. Dropping it would leave the list empty with the fallback already
+  // skipped: CORS blocks the front end and every mutation answers 403.
+  it('reads a scheme-less value the way APP_URL does', () => {
+    process.env.WEB_ORIGINS = 'atoll.fm, localhost:3000'
+    expect(webOrigins()).toEqual(['https://atoll.fm', 'http://localhost:3000'])
+  })
+
+  it('drops a value that is not an origin at all', () => {
+    process.env.WEB_ORIGINS = 'http://, https://atoll.example'
     expect(webOrigins()).toEqual(['https://atoll.example'])
   })
 
-  // The literal an opaque origin (a sandboxed iframe, a file:// page) sends.
+  // `null` is the literal an opaque origin (a sandboxed iframe, a file:// page)
+  // sends, and what a non-special scheme parses to. Neither may ever match.
   it('never allows the string null', () => {
-    process.env.WEB_ORIGINS = 'null'
-    expect(webOrigins()).toEqual([])
+    process.env.WEB_ORIGINS = 'null, app://local, https://atoll.example'
+    expect(webOrigins()).not.toContain('null')
+    expect(webOrigins()).toContain('https://atoll.example')
   })
 })
 

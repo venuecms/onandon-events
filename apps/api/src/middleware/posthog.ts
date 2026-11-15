@@ -9,10 +9,19 @@ export interface ExceptionSink {
 
 // Flushed per capture because a serverless instance is frozen the moment the
 // response is written, and a buffered event never leaves.
+//
+// The whole thing is swallowed, `captureException` included: reporting is not
+// what the request is for, and a throw here would replace the real problem
+// document with a generic 500 — or, on the catch path below, lose the original
+// error before it could be rethrown.
 async function report(sink: ExceptionSink | null, error: unknown) {
   if (!sink) return
-  sink.captureException(error)
-  await sink.flush().catch(() => {})
+  try {
+    sink.captureException(error)
+    await sink.flush()
+  } catch (reportingError) {
+    console.error('posthog capture failed', reportingError)
+  }
 }
 
 /**

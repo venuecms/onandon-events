@@ -27,29 +27,17 @@ describe('requestId', () => {
     expect(await a.text()).not.toBe(await b.text())
   })
 
-  it('honours an inbound id, so a trace survives the hop from the front end', async () => {
+  // A public caller choosing the id a 5xx is correlated by is worth more to an
+  // attacker than a cross-service trace is to us; the front end reads ours off
+  // the response instead.
+  it('never takes the id a caller asked for', async () => {
     const response = await app().request('/', {
-      headers: { [REQUEST_ID_HEADER]: 'web-abc-123' },
+      headers: { [REQUEST_ID_HEADER]: 'chosen-by-the-caller' },
     })
 
-    expect(await response.text()).toBe('web-abc-123')
-  })
-
-  // The value reaches a log line and a response header, so a client-chosen one
-  // has to be bounded and boring or it is a forgery vector in both.
-  it('replaces an inbound id carrying anything but id characters', async () => {
-    const response = await app().request('/', {
-      headers: { [REQUEST_ID_HEADER]: 'a b\tc' },
-    })
-
-    expect(await response.text()).not.toBe('a b\tc')
-  })
-
-  it('replaces an inbound id longer than an id', async () => {
-    const response = await app().request('/', {
-      headers: { [REQUEST_ID_HEADER]: 'x'.repeat(129) },
-    })
-
-    expect(await response.text()).not.toContain('xxx'.repeat(40))
+    expect(await response.text()).not.toBe('chosen-by-the-caller')
+    expect(response.headers.get(REQUEST_ID_HEADER)).not.toBe(
+      'chosen-by-the-caller',
+    )
   })
 })

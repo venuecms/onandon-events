@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FakeRedis } from '@atoll/core/test/fake-redis'
 import { usePgStore } from '@atoll/core/test/store-fixture'
 import { createApp } from '../app.ts'
@@ -44,7 +44,9 @@ describe('the service, booted against the fixtures', () => {
     })
   })
 
-  it('reports down when redis is configured but will not answer', async () => {
+  // Losing redis degrades features, not the service, so it must not pull every
+  // instance out of rotation — the failure is reported and still answered 200.
+  it('reports degraded, not down, when redis will not answer', async () => {
     const response = await createApp({
       health: {
         getRedis: async () => ({
@@ -53,11 +55,32 @@ describe('the service, booted against the fixtures', () => {
       },
     }).request('/healthz')
 
-    expect(response.status).toBe(503)
+    expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
-      status: 'down',
+      status: 'degraded',
       checks: { db: { status: 'ok' }, redis: { status: 'down' } },
     })
+  })
+
+  // The endpoint is public and unauthenticated, and a pg failure's message
+  // names the host and the role it tried to authenticate as.
+  it('never puts the underlying error in the response', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const secret = 'password authentication failed for user "atoll"'
+
+    const response = await createApp({
+      health: {
+        getRedis: async () => ({
+          ping: () => Promise.reject(new Error(secret)),
+        }),
+      },
+    }).request('/healthz')
+
+    expect(JSON.stringify(await response.json())).not.toContain('password')
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('redis'),
+      expect.any(Error),
+    )
   })
 })
 

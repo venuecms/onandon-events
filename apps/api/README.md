@@ -43,8 +43,24 @@ CSRF follows the session read, because what it protects is the cookie that
 read uses. PostHog is innermost, so what it reports is a handler failing
 rather than a request the service deliberately refused.
 
+The request id is always minted here and never read off the request: this
+service is public, so an inbound one is a value any caller chooses, and it
+reaches the log line a 5xx is correlated by. A caller that wants to tie its
+own log to ours reads the id off the response.
+
 `requireCronSecret()` (`src/middleware/cron.ts`) is a route-level helper, not
 part of the chain — VEN-1114's cron routes take it.
+
+### Health
+
+`GET /healthz` pings Postgres and redis. Postgres down is `down` and 503: the
+instance cannot serve and should leave the rotation. Redis down is `degraded`
+and 200 — it costs the activity log, sessions and the cache, but answering 503
+would pull every instance out over a blip while the read path was fine. No
+`REDIS_URL` at all is `skipped`. The underlying error is logged and never put
+in the response; the endpoint is public and a pg failure names the host and
+the role. The db probe goes through `getDb()`, so on a process's first call it
+also runs the migrator — hence its longer budget.
 
 ### Errors
 

@@ -3,15 +3,14 @@ import type { ApiEnv } from '../types.ts'
 
 export const REQUEST_ID_HEADER = 'x-request-id'
 
-// An inbound id is honoured so a trace survives the hop from the front end,
-// but only in this shape: the value reaches a log line and a response header,
-// and an unbounded one a client chose is how both get forged.
-const PLAUSIBLE_ID = /^[\w.:-]{1,128}$/
-
+// Always minted here, never taken from the request. This service is public, so
+// an inbound id is a value any caller chooses — and it reaches a log line that
+// a 5xx is correlated by, where a forged or deliberately colliding one is
+// worth more to an attacker than a trace is to us. A caller that wants to tie
+// its own log to ours reads the id off the response instead, which is the
+// direction that needs no trust.
 export const requestId = createMiddleware<ApiEnv>(async (c, next) => {
-  const inbound = c.req.header(REQUEST_ID_HEADER)
-  const id =
-    inbound && PLAUSIBLE_ID.test(inbound) ? inbound : crypto.randomUUID()
+  const id = crypto.randomUUID()
   c.set('requestId', id)
   await next()
   c.res.headers.set(REQUEST_ID_HEADER, id)

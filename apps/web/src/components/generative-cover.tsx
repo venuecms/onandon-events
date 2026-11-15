@@ -28,25 +28,34 @@ const ART_REVEAL_B = cn(
   'group-hover:opacity-30 group-active:opacity-30 group-has-focus-visible:opacity-30',
 )
 
-// The plates drift through register and out the far side while one of the
-// three reveal states holds, and are *paused* the rest of the time rather
-// than dropped: no transition can carry a plate home from a removed
-// animation — Chrome restyles it with none — so dropping it would jump the
-// plate the whole travel the moment a pointer left.
-const PLATE = 'absolute inset-0 -z-10'
+// The plates sit misregistered at rest and slide into register on the same
+// three states as the ink reveal. Still a transition, and still on
+// `translate`, because this is the half that has to come *back*: an
+// animation that is simply dropped gets no transition out of Chrome at all,
+// and the plate would jump home.
+const PLATE = cn(
+  'absolute inset-0 -z-10 transition-transform duration-700 ease-out',
+  'motion-safe:group-hover:translate-x-0 motion-safe:group-hover:translate-y-0',
+  'motion-safe:group-active:translate-x-0 motion-safe:group-active:translate-y-0',
+  'motion-safe:group-has-focus-visible:translate-x-0 motion-safe:group-has-focus-visible:translate-y-0',
+)
 
-// Both plates run the one keyframe pair, b backwards, so one set of offsets
-// serves both and each plate pauses its first frame on its own rest offset.
-// generative-cover-drift.test.ts holds that pairing against styles.css.
+// The other half: the same travel again, looping for as long as the state
+// holds, on `transform` so it composes with the slide above instead of
+// fighting it. Paused rather than dropped between reveals — so a plate stops
+// where it is rather than jumping — and every keyframe pair starts at `none`
+// and runs *away* from register, which is what makes an arbitrary pause
+// point safe: the plate can only ever be left misregistered, never sharp.
+const DRIFT =
+  'motion-safe:paused motion-safe:group-hover:running motion-safe:group-active:running motion-safe:group-has-focus-visible:running'
+
 export const PLATES = {
   a: {
     shift: cn(
       PLATE,
       '-translate-x-1 translate-y-0.5',
-      'motion-safe:animate-cover-drift motion-safe:paused',
-      'motion-safe:group-hover:running',
-      'motion-safe:group-active:running',
-      'motion-safe:group-has-focus-visible:running',
+      'motion-safe:animate-cover-drift',
+      DRIFT,
     ),
     rest: ART_REST,
     reveal: ART_REVEAL,
@@ -55,10 +64,8 @@ export const PLATES = {
     shift: cn(
       PLATE,
       'translate-x-1 -translate-y-0.5',
-      'motion-safe:animate-cover-drift-reverse motion-safe:paused',
-      'motion-safe:group-hover:running',
-      'motion-safe:group-active:running',
-      'motion-safe:group-has-focus-visible:running',
+      'motion-safe:animate-cover-drift-reverse',
+      DRIFT,
     ),
     rest: ART_REST_B,
     reveal: ART_REVEAL_B,

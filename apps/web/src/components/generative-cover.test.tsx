@@ -227,14 +227,20 @@ describe('the generative cover', () => {
       // motion-safe on the animation itself, so reduced motion gets no
       // animation at all and the plate keeps the rest offsets above.
       expect(classes).toContain(`motion-safe:${animation}`)
+      // Paused, not absent: the drift is what loops while a state holds, and
+      // dropping it on the way out would jump the plate rather than stop it.
       expect(classes).toContain('motion-safe:paused')
       for (const state of REVEAL_STATES) {
+        // motion-safe: under reduced motion the plates hold their rest
+        // offsets rather than snapping — transition-none would still jump.
+        expect(classes).toContain(`motion-safe:${state}:translate-x-0`)
+        expect(classes).toContain(`motion-safe:${state}:translate-y-0`)
         expect(classes).toContain(`motion-safe:${state}:running`)
       }
-      // Paused and not dropped, so there is nothing for a transition to
-      // carry back and no transition here to imply otherwise.
-      expect(classes).not.toContain('transition-')
-      expect(classes).not.toContain('motion-safe:group-hover:translate-x-0')
+      // The slide into register is still the transition, because it is the
+      // half that has to come back when the pointer leaves.
+      expect(classes).toContain('transition-transform')
+      expect(classes).toContain('duration-700')
     }
   })
 

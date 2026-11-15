@@ -4,6 +4,7 @@ import { EventFilters } from './event-filters'
 import {
   ActivityItemsSkeleton,
   ActivitySkeleton,
+  AgendaSkeleton,
   EventDetailSkeleton,
   EventGridSkeleton,
   FeedSkeleton,
@@ -55,6 +56,7 @@ const SKELETONS: Array<[string, ReactElement]> = [
   ['EventDetailSkeleton', <EventDetailSkeleton />],
   ['VenueSkeleton', <VenueSkeleton />],
   ['EventGridSkeleton', <EventGridSkeleton />],
+  ['AgendaSkeleton', <AgendaSkeleton />],
 ]
 
 // The other half (VEN-1076): stand-ins for one panel inside a section that is
@@ -144,11 +146,21 @@ describe('page skeletons', () => {
       ['FeedSkeleton', <FeedSkeleton view="list" />],
       ['VenueSkeleton', <VenueSkeleton view="list" />],
       ['EventGridSkeleton', <EventGridSkeleton view="list" />],
+      ['AgendaSkeleton', <AgendaSkeleton view="list" />],
     ] as Array<[string, ReactElement]>) {
       const html = renderToStaticMarkup(element)
       expect(html, name).toContain(AGENDA_COLUMNS)
       expect(html, name).not.toContain('data-slot="event-card-skeleton"')
     }
+  })
+
+  it('the saved skeleton stands in for cards once images are on', () => {
+    // The other direction of the same rule: an agenda placeholder resolving
+    // into a card grid is as much a shape swap as the reverse.
+    const html = renderToStaticMarkup(<AgendaSkeleton view="grid" />)
+    expect(html).toContain(EVENT_GRID)
+    expect(html).toContain('data-slot="event-card-skeleton"')
+    expect(html).not.toContain(AGENDA_COLUMNS)
   })
 
   it('the feed skeleton reserves the filter row the real bar fills', () => {

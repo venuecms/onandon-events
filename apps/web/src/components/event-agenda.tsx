@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { VerifiedTick } from '#/components/verified-tick'
-import { formatTimeRange, venueLine } from '#/lib/display'
+import { claimedNameFor, formatTimeRange, venueLine } from '#/lib/display'
 import { useLocale } from '#/lib/i18n/context'
 import { AGENDA_COLUMNS, AGENDA_GAP } from '#/lib/layout'
 import type { AgendaDay } from '#/lib/display'
@@ -12,8 +12,8 @@ import type { CardEvent } from '#/lib/events/types'
  *
  * A list rather than a grid of cards, and the difference is what it is for.
  * A card grid answers "what is on"; an agenda answers "what is on *when*",
- * which is the question a list of your own events is read with. So this is the
- * Saved page's layout, and what every other surface falls back to when the
+ * which is the question a list of your own events is read with. So it is the
+ * Saved page's layout, and what every surface — Saved included — draws when the
  * viewer turns Images off.
  *
  * Deliberately photoless. The frames draw no covers here and the reason
@@ -62,11 +62,7 @@ export function EventAgenda({
                 key={event.uri}
                 event={event}
                 timeZone={timeZone}
-                claimedName={
-                  claimedNames?.has(event.did)
-                    ? (claimedNames.get(event.did) ?? null)
-                    : undefined
-                }
+                claimedName={claimedNameFor(claimedNames, event.did)}
               />
             ))}
           </ul>

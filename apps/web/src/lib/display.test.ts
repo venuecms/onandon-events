@@ -4,7 +4,6 @@ import {
   AGENDA_UNDATED_KEY,
   agendaDays,
   agendaFromSections,
-  agendaUpcomingFirst,
   clipVerdict,
   clipVerdictIsFinal,
   coverCanCap,
@@ -402,6 +401,32 @@ describe('whenSections', () => {
     ])
   })
 
+  it('leads with what is coming, whatever order it was handed', () => {
+    // The Saved page's bucketing, and the reason it is bucketed at all:
+    // composeSaved sorts ascending by start, so the raw list leads with history
+    // and a viewer with any of it would open on the oldest thing they ever
+    // saved. Both shapes read this order — the grid as its sections, the agenda
+    // as those sections flattened — so neither page can land somewhere else.
+    const sections = whenSections(
+      [
+        event({ rkey: 'long-past', startsAt: '2026-01-01T20:00:00Z' }),
+        event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
+        event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
+        event({ rkey: 'week', startsAt: '2026-10-06T20:00:00Z' }),
+        event({ rkey: 'later', startsAt: '2026-11-20T20:00:00Z' }),
+      ],
+      now,
+      'UTC',
+    )
+    expect(sections.flatMap((s) => s.items.map((e) => e.rkey))).toEqual([
+      'today',
+      'week',
+      'later',
+      'past',
+      'long-past',
+    ])
+  })
+
   it('returns no sections for no events', () => {
     expect(whenSections([], now, 'UTC')).toEqual([])
   })
@@ -582,54 +607,6 @@ describe('venueLine', () => {
       label: null,
       verified: false,
     })
-  })
-})
-
-describe('agendaUpcomingFirst', () => {
-  const now = new Date('2026-10-03T12:00:00Z')
-
-  it('opens on what is coming, not on the oldest thing in the list', () => {
-    // The Saved page's own order: composeSaved sorts ascending by start, so the
-    // raw list leads with history.
-    const ordered = agendaUpcomingFirst(
-      [
-        event({ rkey: 'long-past', startsAt: '2026-01-01T20:00:00Z' }),
-        event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
-        event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
-        event({ rkey: 'week', startsAt: '2026-10-06T20:00:00Z' }),
-        event({ rkey: 'later', startsAt: '2026-11-20T20:00:00Z' }),
-      ],
-      now,
-      'UTC',
-    )
-    expect(ordered.map((e) => e.rkey)).toEqual([
-      'today',
-      'week',
-      'later',
-      'past',
-      'long-past',
-    ])
-  })
-
-  it('is whenSections’ order flattened, so the two pages agree', () => {
-    // The grid and the agenda show the same saved list; the day a reader
-    // scrolls to must not depend on which one they opened.
-    const events = [
-      event({ rkey: 'past', startsAt: '2026-10-01T20:00:00Z' }),
-      event({ rkey: 'today', startsAt: '2026-10-03T20:00:00Z' }),
-      event({ rkey: 'undated' }),
-    ]
-    expect(agendaUpcomingFirst(events, now, 'UTC').map((e) => e.rkey)).toEqual(
-      whenSections(events, now, 'UTC').flatMap((s) =>
-        s.items.map((e) => e.rkey),
-      ),
-    )
-  })
-
-  it('keeps an already-ordered list alone, and copes with an empty one', () => {
-    expect(agendaUpcomingFirst([], now, 'UTC')).toEqual([])
-    const upcoming = [event({ rkey: 'a', startsAt: '2026-10-03T20:00:00Z' })]
-    expect(agendaUpcomingFirst(upcoming, now, 'UTC')).toEqual(upcoming)
   })
 })
 

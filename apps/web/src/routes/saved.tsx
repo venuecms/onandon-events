@@ -8,12 +8,14 @@ import {
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense, useMemo } from 'react'
 import { CalendarExport } from '#/components/calendar-export'
-import { EventAgenda } from '#/components/event-agenda'
+import { FeedBody } from '#/components/feed-body'
 import { AgendaSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { BRAND_NAME } from '#/lib/brand'
-import { agendaDays, agendaUpcomingFirst } from '#/lib/display'
-import { useLocale, useTranslate } from '#/lib/i18n/context'
+import { whenSections } from '#/lib/display'
+import { useTranslate } from '#/lib/i18n/context'
+import { EVENT_GRID } from '#/lib/layout'
+import { useFeedView } from '#/lib/curation/feed-view'
 import { savedQuery } from '#/lib/curation/queries'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
@@ -56,9 +58,10 @@ function SavedFrame({ children }: { children: ReactNode }) {
 // match resolves — not while the payload loads, which SavedPage's boundary
 // owns.
 function SavedPending() {
+  const { view } = useFeedView()
   return (
     <SavedFrame>
-      <AgendaSkeleton />
+      <AgendaSkeleton view={view} />
     </SavedFrame>
   )
 }
@@ -94,12 +97,13 @@ function SavedError({ reset }: ErrorComponentProps) {
 // useSuspenseQuery would put the read back on the SSR path.
 function SavedPage() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
+  const { view } = useFeedView()
   return (
     <SavedFrame>
       {viewerDid === null ? (
         <SignedOutSaved />
       ) : (
-        <Suspense fallback={<AgendaSkeleton />}>
+        <Suspense fallback={<AgendaSkeleton view={view} />}>
           <SavedList viewerDid={viewerDid} />
         </Suspense>
       )}
@@ -139,7 +143,6 @@ function SavedList({ viewerDid }: { viewerDid: string }) {
 
 function SavedBody({ payload }: { payload: SavedPayload }) {
   const t = useTranslate()
-  const locale = useLocale()
   const { signedIn, did, items, unavailable, complete, degraded } = payload
   const truncated = t('saved.truncated', { brand: BRAND_NAME })
   const shortfallNote = t('saved.unavailable', {
@@ -147,20 +150,15 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
     brand: BRAND_NAME,
   })
   const timeZone = useViewerTimeZone()
-  // A day-keyed agenda rather than the card grid every browsing feed uses: this
-  // is the viewer's own list, read to plan around, so the date on every row
-  // answers "when". Ordered before grouping, because composeSaved sorts
-  // ascending by start and a viewer with any history would otherwise open on
-  // their oldest save.
-  const days = useMemo(() => {
-    const now = new Date()
-    return agendaDays(
-      locale,
-      agendaUpcomingFirst(items, now, timeZone),
-      timeZone,
-      now,
-    )
-  }, [locale, items, timeZone])
+  const { view } = useFeedView()
+  // Bucketed rather than left in payload order, which composeSaved sorts
+  // ascending by start: either shape would otherwise open a viewer with any
+  // history on the oldest thing they ever saved. The clock is kept because the
+  // agenda's year suffixes must not disagree with the headings above them.
+  const { sections, now } = useMemo(() => {
+    const clock = new Date()
+    return { sections: whenSections(items, clock, timeZone), now: clock }
+  }, [items, timeZone])
   const claimedNames = useMemo(
     () => new Map(payload.claimedVenues.map((v) => [v.did, v.name])),
     [payload.claimedVenues],
@@ -223,9 +221,12 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
           </p>
         </div>
       ) : (
-        <EventAgenda
-          days={days}
+        <FeedBody
+          view={view}
+          sections={sections}
           timeZone={timeZone}
+          now={now}
+          gridClassName={EVENT_GRID}
           claimedNames={claimedNames}
         />
       )}

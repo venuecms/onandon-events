@@ -186,14 +186,22 @@ export function EventGridSkeleton({
 }
 
 // On the same gutter track as EventAgenda's. Four days of two, which is roughly
-// a screenful — a short placeholder collapses the scroll height.
-export function AgendaSkeleton({ days = 4 }: { days?: number }) {
+// a screenful — a short placeholder collapses the scroll height — and the card
+// count that stands in for it is the same events, two to a day.
+export function AgendaSkeleton({
+  days = 4,
+  view = DEFAULT_FEED_VIEW,
+}: { days?: number; view?: FeedView } = {}) {
   return (
     <Placeholder
       label="skeleton.savedEvents"
-      className={`flex flex-col ${AGENDA_GAP}`}
+      className={view === 'list' ? `flex flex-col ${AGENDA_GAP}` : undefined}
     >
-      <AgendaBars days={days} />
+      {view === 'list' ? (
+        <AgendaBars days={days} />
+      ) : (
+        <Section count={days * 2} />
+      )}
     </Placeholder>
   )
 }

@@ -15,6 +15,13 @@ import { resolveScopedActivity } from '@atoll/core/activity/scope'
 import { fetchActorProfiles } from '@atoll/core/venues/appview'
 import { getSession } from '#/lib/auth/session'
 import { cache } from '@atoll/core/cache'
+import {
+  captureServerLatency,
+  createTimings,
+  spanProperties,
+} from '@atoll/core/analytics/latency'
+import type { Timings } from '@atoll/core/analytics/latency'
+import { filterProperties } from '#/lib/analytics/events'
 import { detach } from '#/lib/utils'
 import { ensureFresh, freshSocialActivity } from '@atoll/core/events/jetstream'
 import { lookupEvent } from '@atoll/core/events/lookup'
@@ -98,6 +105,21 @@ export type { FollowInput, SaveInput } from '@atoll/contracts'
 
 function toClaimedVenues(claimed: Map<string, string | null>): ClaimedVenue[] {
   return [...claimed].map(([did, name]) => ({ did, name }))
+}
+
+// Reported from both the answer and the degraded return: a feed that failed is
+// the latency most worth seeing, and leaving it out would report only the
+// requests that went well.
+function reportLatency(
+  event: string,
+  timings: Timings,
+  properties: Record<string, number | boolean | string>,
+): void {
+  captureServerLatency(event, {
+    ...spanProperties(timings.spans()),
+    ...properties,
+    total_ms: Math.round(timings.totalMs()),
+  })
 }
 
 export const submitSave = createServerFn({ method: 'POST' })
@@ -204,30 +226,46 @@ export const fetchSaved = createServerFn({ method: 'GET' }).handler(
   },
 )
 
+// Each leg is timed from its own start rather than from the gather, so a span
+// is that leg's cost and not how long it waited for the session.
+//
 // Started together so the TTFB pays the slowest of these rather than their sum,
 // and all detach()ed so a sibling's failure cannot escape as an unhandled
 // rejection. Awaits still see the real outcome.
-function startForYouReads() {
-  const sessionPromise = getSession().catch(() => null)
-  const candidatesPromise = freshSocialActivity()
+function startForYouReads(timings: Timings) {
+  const sessionPromise = timings
+    .track('session', getSession())
+    .catch(() => null)
+  const candidatesPromise = timings.track('activity', freshSocialActivity())
   const savedPromise = detach(
-    sessionPromise.then((s) => (s ? listSavedUris(s) : [])),
+    sessionPromise.then((s) =>
+      s ? timings.track('saved', listSavedUris(s)) : [],
+    ),
   )
   const followedPromise = detach(
-    sessionPromise.then((s) => (s ? listFollowedDids(s) : [])),
+    sessionPromise.then((s) =>
+      s ? timings.track('followed', listFollowedDids(s)) : [],
+    ),
   )
   // Hoisted like the venue walk: started inside the resolver it would queue
   // behind the activity read. Rejects rather than answering empty, so
   // resolveScopedActivity can tell the two apart.
   const friendPublishersPromise = detach(
-    sessionPromise.then((s) => (s ? loadFollowedPublishers(s.did) : [])),
+    sessionPromise.then((s) =>
+      s
+        ? timings.track('friend_publishers', loadFollowedPublishers(s.did))
+        : [],
+    ),
   )
   const scopedPromise = detach(
     Promise.all([candidatesPromise, sessionPromise]).then(([candidates, s]) =>
-      resolveScopedActivity(s, candidates, ACTIVITY_LIMIT, {
-        listFollowedDids: () => followedPromise,
-        loadFollowedPublishers: () => friendPublishersPromise,
-      }),
+      timings.track(
+        'scope',
+        resolveScopedActivity(s, candidates, ACTIVITY_LIMIT, {
+          listFollowedDids: () => followedPromise,
+          loadFollowedPublishers: () => friendPublishersPromise,
+        }),
+      ),
     ),
   )
   // The rejection absorbed: a failed read costs this leg, not the page.
@@ -256,13 +294,14 @@ function startForYouReads() {
 // bookmarks once instead of two fns independently paying both.
 export const fetchForYou = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ForYouPayload> => {
+    const timings = createTimings()
     const {
       sessionPromise,
       savedPromise,
       scopedPromise,
       friendPublishersPromise,
       publishersFailedPromise,
-    } = startForYouReads()
+    } = startForYouReads(timings)
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       // It owns the venue-follow walk — returned as followedDids — and degrades
@@ -335,37 +374,61 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         // The activity entries unbounded — joinActivity needs their rows
         // however old the log reaches — where the bookmarks take the same floor
         // as the per-repo reads.
-        loadCardEventsByUris(entries.map((e) => e.uri)),
-        loadCardEventsByUris(savedCandidates, { sinceMs }),
-        loadCardEventsByDids(followedDids, FOLLOWED_VENUE_EVENT_CAP, now, {
-          sinceMs,
-        }),
+        timings.track(
+          'store_entries',
+          loadCardEventsByUris(entries.map((e) => e.uri)),
+        ),
+        timings.track(
+          'store_saved',
+          loadCardEventsByUris(savedCandidates, { sinceMs }),
+        ),
+        timings.track(
+          'store_repo',
+          loadCardEventsByDids(followedDids, FOLLOWED_VENUE_EVENT_CAP, now, {
+            sinceMs,
+          }),
+        ),
         // No floor: the friend legs have no Earlier counterpart, so
         // keepInUpcomingFeed admits their past items while unfinished and a
         // floor would pre-empt it.
-        loadCardEventsByDids(
-          friendOnlyDids,
-          friendEventLimit(friendOnlyDids.length),
-          now,
+        timings.track(
+          'store_friend',
+          loadCardEventsByDids(
+            friendOnlyDids,
+            friendEventLimit(friendOnlyDids.length),
+            now,
+          ),
         ),
         // Resolves what it can and never throws, so it rides the same gather.
-        fetchActorProfiles(activityActorDids(entries, priority)),
+        timings.track(
+          'profiles',
+          fetchActorProfiles(activityActorDids(entries, priority)),
+        ),
         // A flaky presence mirror costs the ticks, which are decoration, where
         // `degraded` means the page could not be loaded at all.
-        claimedVenueNames(claimCandidates).catch(
-          () => new Map<string, string | null>(),
+        timings.track(
+          'presence',
+          claimedVenueNames(claimCandidates).catch(
+            () => new Map<string, string | null>(),
+          ),
         ),
         // Nothing renders the bar signed out, where this page is a hero.
         session
-          ? cache({
-              type: 'facetOptions',
-              params: ['modes'],
-              keep: (found) => found.length > 0,
-              fetch: loadModes,
-            }).catch(() => [])
+          ? timings.track(
+              'modes',
+              cache({
+                type: 'facetOptions',
+                params: ['modes'],
+                keep: (found) => found.length > 0,
+                fetch: loadModes,
+              }).catch(() => []),
+            )
           : [],
         session
-          ? loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => [])
+          ? timings.track(
+              'topics',
+              loadTagsInScope(feedScope, FEED_TOPIC_LIMIT).catch(() => []),
+            )
           : [],
       ])
       const events = dedupeByUri([
@@ -401,6 +464,14 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
         )
         for (const [did, name] of topUp) claimed.set(did, name)
       }
+      reportLatency('for you feed served', timings, {
+        signed_in: signedIn,
+        degraded: false,
+        friends_degraded: scoped.degraded || publishersFailed,
+        item_count: items.length,
+        followed_count: followedDids.length,
+        saved_count: savedUris.length,
+      })
       return {
         modes,
         topics,
@@ -428,6 +499,15 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       // A flaky viewer PDS or store degrades the page rather than crashing the route.
       session ??= await sessionPromise
       const signedIn = session !== null
+      reportLatency('for you feed served', timings, {
+        signed_in: signedIn,
+        degraded: true,
+        // The real value, unlike the payload's: a friend leg that failed is
+        // often why this request degraded at all, and reporting false here
+        // would hide exactly the correlation the metric is for.
+        friends_degraded: await publishersFailedPromise,
+        item_count: 0,
+      })
       return {
         modes: [],
         topics: [],
@@ -463,15 +543,21 @@ export type {
 export const fetchForYouEarlier = createServerFn({ method: 'GET' })
   .validator((data: unknown) => earlierInputInputSchema.parse(data))
   .handler(async ({ data }): Promise<EarlierFeedPayload> => {
+    const timings = createTimings()
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     // Started before the session for the reason fetchSaved documents: detach
     // keeps the signed-out return from leaking an unhandled rejection.
-    const freshness = detach(ensureFresh())
+    const freshness = detach(timings.track('freshness', ensureFresh()))
     try {
-      session = await getSession()
+      session = await timings.track('session', getSession())
       // The route only mounts the Earlier section signed in, so this is a
       // contract rather than a page state.
       if (!session) {
+        reportLatency('for you earlier served', timings, {
+          signed_in: false,
+          degraded: false,
+          item_count: 0,
+        })
         return {
           signedIn: false,
           items: [],
@@ -480,13 +566,14 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
           degraded: false,
         }
       }
-      // Re-walked per page on purpose: the scope must reflect the viewer's
+      // Re-read per page on purpose: the scope must reflect the viewer's
       // bookmarks and follows at the moment of the fetch — the cursor pins the
-      // clock, not the scope — and a page only fires on an explicit scroll.
+      // clock, not the scope. These go through the viewer-list cache, so a
+      // scroll costs the PDS walk only when nothing is stored for them.
       const [, savedUris, followedDids] = await Promise.all([
         freshness,
-        listSavedUris(session),
-        listFollowedDids(session),
+        timings.track('saved', listSavedUris(session)),
+        timings.track('followed', listFollowedDids(session)),
       ])
       const scope = {
         dids: followedDids,
@@ -500,10 +587,9 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
         cursor: data.cursor,
       })
       const nowMs = resume?.nowMs ?? Date.now()
-      const page = await loadEarlierCardEventsInScope(
-        scope,
-        { cursor, limit },
-        nowMs,
+      const page = await timings.track(
+        'store_earlier',
+        loadEarlierCardEventsInScope(scope, { cursor, limit }, nowMs),
       )
       // Its ascending re-sort is moot — the client sections the page by day and
       // orders the past bucket itself.
@@ -511,10 +597,19 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
       // After the composition and gated on it: a page names at most a page's
       // worth of publishers, and a missing tick is a decoration.
       const claimed = items.length
-        ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
-            () => new Map<string, string | null>(),
+        ? await timings.track(
+            'presence',
+            claimedVenueNames(items.map((i) => i.event.did)).catch(
+              () => new Map<string, string | null>(),
+            ),
           )
         : new Map<string, string | null>()
+      reportLatency('for you earlier served', timings, {
+        signed_in: true,
+        degraded: false,
+        item_count: items.length,
+        first_page: cursor === undefined,
+      })
       return {
         signedIn: true,
         did: session.did,
@@ -528,6 +623,11 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
       // boundary into the route's error component, which would replace the
       // whole landing page. nextCursor null, so a degraded page also ends the
       // walk.
+      reportLatency('for you earlier served', timings, {
+        signed_in: session !== null,
+        degraded: true,
+        item_count: 0,
+      })
       return {
         signedIn: session !== null,
         did: session?.did,
@@ -549,6 +649,7 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<FeedPayload> => {
     // Same overlapped reads as fetchForYou — this fn runs on every filter
     // keystroke, so serial round trips here repeat per edit.
+    const timings = createTimings()
     const {
       sessionPromise,
       candidatesPromise,
@@ -556,7 +657,7 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
       scopedPromise,
       friendPublishersPromise,
       publishersFailedPromise,
-    } = startForYouReads()
+    } = startForYouReads(timings)
     let session: Awaited<ReturnType<typeof getSession>> | null = null
     try {
       session = await sessionPromise
@@ -566,6 +667,12 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         // and a down store has to report `degraded` rather than a healthy empty
         // feed.
         await candidatesPromise
+        reportLatency('for you filtered served', timings, {
+          signed_in: false,
+          degraded: false,
+          friends_degraded: false,
+          item_count: 0,
+        })
         return {
           signedIn: false,
           items: [],
@@ -585,17 +692,20 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
       const { followedDids, friendDids, entries } = scoped
       const friendUris = friendActivityUris(entries, friendDids)
       const now = Date.now()
-      const events = await loadCardEventsInScope(
-        data,
-        {
-          // Both DID legs: a filter over the feed has to reach the
-          // friend-published events in it, or searching would hide cards that
-          // clearing the box brings back.
-          dids: [...new Set([...followedDids, ...friendPublisherDids])],
-          uris: [...savedCandidateUris(savedUris), ...friendUris],
-        },
-        FILTERED_FEED_CAP,
-        now,
+      const events = await timings.track(
+        'store_filtered',
+        loadCardEventsInScope(
+          data,
+          {
+            // Both DID legs: a filter over the feed has to reach the
+            // friend-published events in it, or searching would hide cards that
+            // clearing the box brings back.
+            dids: [...new Set([...followedDids, ...friendPublisherDids])],
+            uris: [...savedCandidateUris(savedUris), ...friendUris],
+          },
+          FILTERED_FEED_CAP,
+          now,
+        ),
       )
       const items = composeFeed(
         events,
@@ -609,10 +719,22 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
       // over the whole follow list per keystroke would dwarf the serial round
       // trip it saves.
       const claimed = items.length
-        ? await claimedVenueNames(items.map((i) => i.event.did)).catch(
-            () => new Map<string, string | null>(),
+        ? await timings.track(
+            'presence',
+            claimedVenueNames(items.map((i) => i.event.did)).catch(
+              () => new Map<string, string | null>(),
+            ),
           )
         : new Map<string, string | null>()
+      reportLatency('for you filtered served', timings, {
+        signed_in: true,
+        degraded: false,
+        friends_degraded: scoped.degraded || publishersFailed,
+        item_count: items.length,
+        // The client's own count, not Object.keys: the schema fills every
+        // filter key with undefined, so a key being present means nothing.
+        filter_count: filterProperties(data).filter_count,
+      })
       return {
         signedIn: true,
         did: session.did,
@@ -624,6 +746,12 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
       }
     } catch {
       session ??= await sessionPromise
+      reportLatency('for you filtered served', timings, {
+        signed_in: session !== null,
+        degraded: true,
+        friends_degraded: await publishersFailedPromise,
+        item_count: 0,
+      })
       return {
         signedIn: session !== null,
         did: session?.did,

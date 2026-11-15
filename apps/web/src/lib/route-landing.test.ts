@@ -482,16 +482,14 @@ describe('the landing page', () => {
     })
   })
 
-  // VEN-1117: the feed draws as cards or as the Saved page's agenda. VEN-1127
-  // moved the control into the account menu and made it govern every card
-  // surface, so there is nothing left of it on the feed's own heading.
+  // Whether an event surface draws cards or the Saved page's agenda. The
+  // control is in the account menu (images-menu-item.test.tsx); these hold the
+  // surfaces that have to obey it.
   describe('the Images setting', () => {
-    it('is read by the feed, and no longer drawn on it', () => {
+    it('is read by the feed, not drawn on it', () => {
       const feed = component(read('routes', 'index.tsx'), 'YourFeed')
       expect(feed).toContain('useFeedView()')
       expect(feed).toContain('<CalendarExport')
-      // The switch lives in the account menu now (images-menu-item.test.tsx):
-      // it is a site-wide setting, not a property of this one feed.
       expect(read('routes', 'index.tsx')).not.toContain('<FeedViewSwitch')
     })
 
@@ -512,9 +510,8 @@ describe('the landing page', () => {
     })
 
     it('reaches the signed-out feed too', () => {
-      // "All card views" is the setting's whole claim (VEN-1127): the public
-      // column goes through FeedBody like the signed-in one, so EventSections
-      // is no longer reachable from this file at all.
+      // The public column goes through FeedBody like the signed-in one, so
+      // EventSections is no longer reachable from this file at all.
       const source = read('routes', 'index.tsx')
       expect(source).not.toContain('<EventSections')
       expect(component(source, 'PublicFeedColumn')).toContain('<FeedBody')

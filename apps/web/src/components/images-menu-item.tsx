@@ -5,11 +5,9 @@ import { useTranslate } from '#/lib/i18n/context'
 import { cn } from '#/lib/utils'
 
 // The Images row of the account menu: on, every event surface draws its card
-// grid; off, each one falls back to the Saved page's agenda list (VEN-1127).
-//
-// A switch rather than the pair of layout buttons this replaces, and in the
-// menu rather than on the feed's heading: it is a setting that governs every
-// card on the site, not a property of the one feed it used to ride.
+// grid; off, each one falls back to the Saved page's agenda list. In the menu
+// rather than on a feed heading because it governs every card on the site, not
+// one feed's layout.
 export function ImagesMenuItem() {
   const t = useTranslate()
   const switchId = useId()

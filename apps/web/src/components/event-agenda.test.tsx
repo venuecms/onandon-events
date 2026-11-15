@@ -126,10 +126,6 @@ describe('the agenda list', () => {
     expect(render([])).toBe(`<div class="flex flex-col ${AGENDA_GAP}"></div>`)
   })
 
-  // VEN-1127. Saved mostly holds one event per day, so its rows were spaced by
-  // the step between days; the For You feed in the same component packs several
-  // into one day, and that inner step was a quarter of it — two surfaces built
-  // from EventAgenda that did not read as the same list. One value for both.
   it('steps between the rows of a day exactly as it steps between days', () => {
     const html = render([
       event({ rkey: 'a', name: 'First', startsAt: '2026-09-10T19:00:00Z' }),

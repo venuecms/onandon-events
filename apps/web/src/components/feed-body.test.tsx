@@ -120,11 +120,6 @@ describe('the For You feed body', () => {
     expect(html).not.toContain('data-slot="feed-card"')
   })
 
-  // VEN-1127. "The Saved page's list" is the claim the list view is built on,
-  // and it was only true of the markup, not of what a reader sees: the two
-  // surfaces fed the same component different day shapes. Comparing the agenda
-  // this renders against the one Saved renders over the same events is the
-  // assertion that cannot drift.
   it('draws the same list Saved draws, row for row', () => {
     const feed = render('list')
     const saved = renderToStaticMarkup(

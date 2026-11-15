@@ -95,7 +95,7 @@ export function FeedBody({
           />
         </div>
       ))}
-      {/* Nothing to hang it on, and it is the way back to the other shape. */}
+      {/* Nothing to hang it on, and the export has to stay on the page. */}
       {groups.length === 0 && aside ? (
         <div className="flex justify-end">{aside}</div>
       ) : null}

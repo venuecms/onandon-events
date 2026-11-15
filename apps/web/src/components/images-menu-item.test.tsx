@@ -98,14 +98,15 @@ describe('where it is mounted', () => {
   })
 
   // This menu is the only control for a setting that reaches the signed-out
-  // feeds too, so a viewer who turned images off and signed out would be left
-  // reading text lists for a year with nothing on the page to undo it.
-  it('is cleared on the way out, with the other device-local picks', () => {
+  // feeds too, and its cookie outlives a session by months — so it is cleared
+  // on the absence of a session rather than on the press of Sign out, which an
+  // expired session and a shared browser never reach.
+  it('is cleared wherever the header finds nobody signed in', () => {
+    expect(header).toContain('if (!user) clearFeedView()')
     const signOut = header.slice(
       header.indexOf('async function handleSignOut'),
       header.indexOf('} catch (error)'),
     )
-    expect(signOut).toContain('clearFeedView()')
     expect(signOut).toContain('clearSavedPicks()')
     expect(signOut).toContain('clearLocationSelection()')
   })
@@ -117,6 +118,41 @@ describe('clearing the setting', () => {
     expect(readFeedView()).toBe('list')
     clearFeedView()
     expect(readFeedView()).toBe(DEFAULT_FEED_VIEW)
-    expect(readFeedView()).toBe('grid')
+  })
+
+  it('deletes the cookie rather than writing the default over it', () => {
+    // A year-long cookie from the account that just left is not something to
+    // leave on a shared browser.
+    saveFeedView('list')
+    expect(document.cookie).toContain('venue-feed-view=list')
+    clearFeedView()
+    expect(document.cookie).not.toContain('venue-feed-view=')
+  })
+
+  it('writes nothing when there is nothing to clear', () => {
+    // It runs on every signed-out page load, where almost always no cookie was
+    // ever set.
+    clearFeedView()
+    let writes = 0
+    const descriptor = Object.getOwnPropertyDescriptor(
+      Document.prototype,
+      'cookie',
+    )
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: () => '',
+      set: () => {
+        writes++
+      },
+    })
+    try {
+      clearFeedView()
+      expect(writes).toBe(0)
+    } finally {
+      delete (document as Partial<Document>).cookie
+      if (descriptor) {
+        Object.defineProperty(Document.prototype, 'cookie', descriptor)
+      }
+    }
   })
 })

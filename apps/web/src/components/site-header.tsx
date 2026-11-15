@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
@@ -88,10 +88,6 @@ function AccountMenu({ user }: { user: SessionUser }) {
       // store: without this, the restore would hand the next viewer the
       // previous one's city.
       clearLocationSelection()
-      // And the Images setting, which this menu is the only control for: it
-      // governs the signed-out feeds too, so leaving it set would strand a
-      // viewer in text lists with no way back to the covers.
-      clearFeedView()
     } catch (error) {
       console.error('sign out failed', error)
     } finally {
@@ -188,6 +184,14 @@ function AccountMenu({ user }: { user: SessionUser }) {
 
 export function SiteHeader({ user }: { user: SessionUser | null }) {
   const t = useTranslate()
+  // The account menu is the only control for the Images setting, and its cookie
+  // outlives a session by months — so a viewer with no session has one they
+  // cannot reach. Cleared here rather than in handleSignOut because this covers
+  // an expired or revoked session and the next person on a shared browser too,
+  // not just the viewer who pressed Sign out.
+  useEffect(() => {
+    if (!user) clearFeedView()
+  }, [user])
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-6">

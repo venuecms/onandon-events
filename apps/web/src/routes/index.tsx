@@ -616,9 +616,8 @@ function EarlierSections({
           renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
         />
       ) : headingAside ? (
-        // Still drawn with nothing to head: this half carries the view switch
-        // whenever the upcoming half is empty, and a pager with no way back to
-        // the other shape is a one-way door.
+        // Still drawn with nothing to head: this half carries the export
+        // whenever the upcoming half is empty.
         <div className="flex justify-end">{headingAside}</div>
       ) : null}
       {tail}

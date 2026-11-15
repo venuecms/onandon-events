@@ -170,11 +170,8 @@ export const AGENDA_COLUMNS =
   'flex flex-col gap-2 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-6'
 
 // One value for the step between days *and* the step between the rows inside a
-// day, so the list reads at one rhythm whatever the events do. The Saved page
-// mostly holds one event per day, so its rows were separated by the day step
-// while a feed of the same events in the same component packed several into one
-// day at a quarter of it — two surfaces built from EventAgenda that did not
-// look like the same list (VEN-1127).
+// day: the agenda is read on surfaces that hold one event per day and on
+// surfaces that hold six, and two steps make those look like different lists.
 export const AGENDA_GAP = 'gap-6'
 
 // The Follow Suggestions panel: the shadcn Card flattened to the frames'

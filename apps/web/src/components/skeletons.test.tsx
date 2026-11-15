@@ -139,9 +139,6 @@ describe('page skeletons', () => {
   // those were removed, and on a phone the row is a column — so each phantom
   // pill was a 36px band the feed dropped through once the real bar arrived,
   // the same jump the silhouette exists to prevent, only upwards.
-  // VEN-1127: every stand-in for a surface the Images setting governs has to
-  // be shaped to it, or a card-grid placeholder resolves into a text list —
-  // the shape swap the cookie behind `view` exists to prevent.
   it('stands in for the shape the viewer actually reads', () => {
     for (const [name, element] of [
       ['FeedSkeleton', <FeedSkeleton view="list" />],

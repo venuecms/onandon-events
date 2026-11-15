@@ -67,6 +67,8 @@ pub struct EventLocation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub longitude: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub altitude: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub street: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locality: Option<String>,
@@ -76,6 +78,18 @@ pub struct EventLocation {
     pub country: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub postal_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
+    // Aliased because this struct reads both sides: a stored payload spells it
+    // camelCase, the lexicon record it came from spells it `fsq_place_id`.
+    #[serde(
+        default,
+        alias = "fsq_place_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fsq_place_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h3: Option<String>,
 }
 
 impl EventLocation {
@@ -201,6 +215,22 @@ mod tests {
         assert_eq!(e.mode, Some(EventMode::Inperson));
         assert_eq!(e.locations[0].postal_code.as_deref(), Some("10243"));
         assert_eq!(e.source, EventSource::Atproto);
+    }
+
+    #[test]
+    fn reads_a_foursquare_place_id_from_either_spelling() {
+        let record: EventLocation =
+            serde_json::from_str(r#"{"fsq_place_id": "4b05", "name": "Berghain"}"#)
+                .expect("parses");
+        let stored: EventLocation =
+            serde_json::from_str(r#"{"fsqPlaceId": "4b05", "name": "Berghain"}"#)
+                .expect("parses");
+        assert_eq!(record.fsq_place_id.as_deref(), Some("4b05"));
+        assert_eq!(record, stored);
+        assert_eq!(
+            serde_json::to_string(&record).expect("serializes"),
+            r#"{"name":"Berghain","fsqPlaceId":"4b05"}"#
+        );
     }
 
     #[test]

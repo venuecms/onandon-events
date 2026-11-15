@@ -194,6 +194,28 @@ export function toMode(value: unknown): EventMode | undefined {
   return undefined
 }
 
+// Every field the `locations[]` union can carry, read by field name rather
+// than by `$type`. The tag is routinely absent — the smokesignal variant is
+// ingested on that tolerance alone — and each key below belongs to exactly one
+// variant anyway, so an entry that writes it means that variant's field.
+const LOCATION_FIELDS = [
+  ['name', 'name'],
+  ['latitude', 'latitude'],
+  ['longitude', 'longitude'],
+  ['altitude', 'altitude'],
+  ['street', 'street'],
+  ['locality', 'locality'],
+  ['region', 'region'],
+  ['country', 'country'],
+  ['postalCode', 'postalCode'],
+  ['uri', 'uri'],
+  ['fsq_place_id', 'fsqPlaceId'],
+] as const satisfies ReadonlyArray<readonly [string, keyof EventLocation]>
+
+// The one variant the rule above cannot reach: `value` names nothing on its
+// own, so reading it as an H3 cell takes the tag saying it is one.
+const HTHREE_TYPE = 'community.lexicon.location.hthree'
+
 export function toLocations(value: unknown): EventLocation[] {
   if (!Array.isArray(value)) return []
   const out: EventLocation[] = []
@@ -201,22 +223,14 @@ export function toLocations(value: unknown): EventLocation[] {
     if (!raw || typeof raw !== 'object') continue
     const r = raw as Record<string, unknown>
     const loc: EventLocation = {}
-    const name = cleanStr(r.name)
-    if (name) loc.name = name
-    const latitude = cleanStr(r.latitude)
-    if (latitude) loc.latitude = latitude
-    const longitude = cleanStr(r.longitude)
-    if (longitude) loc.longitude = longitude
-    const street = cleanStr(r.street)
-    if (street) loc.street = street
-    const locality = cleanStr(r.locality)
-    if (locality) loc.locality = locality
-    const region = cleanStr(r.region)
-    if (region) loc.region = region
-    const country = cleanStr(r.country)
-    if (country) loc.country = country
-    const postalCode = cleanStr(r.postalCode)
-    if (postalCode) loc.postalCode = postalCode
+    for (const [key, field] of LOCATION_FIELDS) {
+      const v = cleanStr(r[key])
+      if (v) loc[field] = v
+    }
+    if (r.$type === HTHREE_TYPE) {
+      const h3 = cleanStr(r.value)
+      if (h3) loc.h3 = h3
+    }
     if (Object.keys(loc).length > 0) out.push(loc)
   }
   return out

@@ -24,8 +24,8 @@ export type MapTarget = {
 
 // One place under the event cover, and where it opens. `map` is null for a line
 // that is not an address at all: `locations[]` is a union and toLocations() drops
-// the `$type`, so a virtual event's `#uri` entry arrives here as nothing but a
-// name — and a map search for "Jitsi" is a worse answer than no link.
+// the `$type`, so a virtual event's `#uri` entry arrives here as a name and a url
+// — and a map search for "Jitsi" is a worse answer than no link.
 //
 // `label` is the whole address joined on one line, because it is what a map
 // provider is sent and what the fold and the dedup key on. The page prints
@@ -40,7 +40,7 @@ export type AddressLine = {
 type Coords = { lat: number; lng: number }
 
 // Whether an entry locates a place precisely enough to send someone to. A `#uri`
-// entry and a legacy name-only entry both reduce to a bare name, and nothing
+// entry and a legacy name-only entry carry no address between them, and nothing
 // about a name says it is somewhere you can go.
 //
 // A country alone is the exception: `country` is the address variant's one

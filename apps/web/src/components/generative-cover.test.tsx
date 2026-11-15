@@ -99,6 +99,17 @@ async function settle(index: number) {
 const layers = () =>
   document.querySelectorAll<HTMLElement>('[data-slot^="generative-cover"]')
 
+const plate = (name: string) =>
+  document.querySelector<HTMLElement>(`[data-slot="generative-cover-${name}"]`)
+
+const classList = (el: HTMLElement) => el.className.split(/\s+/)
+
+const REVEAL_STATES = [
+  'group-hover',
+  'group-active',
+  'group-has-focus-visible',
+] as const
+
 describe('the generative cover', () => {
   it('adds nothing to the server markup of an imageless card', () => {
     const html = renderToStaticMarkup(<GenerativeCover />)
@@ -106,21 +117,41 @@ describe('the generative cover', () => {
     expect(claimPlaceholder).not.toHaveBeenCalled()
   })
 
-  it('claims one drawing per imageless card, in display order', async () => {
+  it('claims two drawings per imageless card, in display order', async () => {
     await render(
       <>
         <EventCard event={BASE} timeZone="UTC" />
         <EventCard event={{ ...BASE, rkey: 'other' }} timeZone="UTC" />
       </>,
     )
-    expect(claimPlaceholder).toHaveBeenCalledTimes(2)
+    expect(claimPlaceholder).toHaveBeenCalledTimes(4)
     expect(layers()).toHaveLength(0)
 
-    await settle(0)
-    await settle(1)
+    for (let i = 0; i < 4; i++) await settle(i)
     expect(
-      document.querySelectorAll('[data-slot="generative-cover-rest"]'),
+      document.querySelectorAll('[data-slot="generative-cover-plate-a"]'),
     ).toHaveLength(2)
+    expect(
+      document.querySelectorAll('[data-slot="generative-cover-plate-b"]'),
+    ).toHaveLength(2)
+    const masks = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-slot^="generative-cover-plate"]',
+      ),
+      (el) => el.style.maskImage,
+    )
+    expect(masks).toEqual(
+      [0, 1, 2, 3].map((i) => `url("data:image/png;base64,mask${i}")`),
+    )
+  })
+
+  it('prints the first plate without waiting for the second', async () => {
+    await render(<EventCard event={BASE} timeZone="UTC" />)
+    await settle(0)
+    expect(plate('plate-a')).not.toBeNull()
+    expect(plate('plate-b')).toBeNull()
+    await settle(1)
+    expect(plate('plate-b')).not.toBeNull()
   })
 
   it('claims nothing for a card with a photo', async () => {
@@ -136,36 +167,38 @@ describe('the generative cover', () => {
   it('prints in black and white at rest and lets the ink through on hover', async () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
     await settle(0)
+    await settle(1)
 
-    const rest = document.querySelector<HTMLElement>(
-      '[data-slot="generative-cover-rest"]',
-    )!
-    const reveal = document.querySelector<HTMLElement>(
-      '[data-slot="generative-cover-reveal"]',
-    )!
+    for (const [name, restOpacity, revealOpacity] of [
+      ['plate-a', 'opacity-35', 'opacity-45'],
+      ['plate-b', 'opacity-20', 'opacity-30'],
+    ] as const) {
+      const rest = plate(name)!.querySelector<HTMLElement>(
+        '[data-slot="generative-cover-rest"]',
+      )!
+      const reveal = plate(name)!.querySelector<HTMLElement>(
+        '[data-slot="generative-cover-reveal"]',
+      )!
 
-    // The rest layer is the un-themed ink; the reveal layer is the theme's.
-    expect(rest.style.backgroundColor).toBe('var(--ink-default)')
-    expect(reveal.style.backgroundColor).toBe('var(--foreground)')
+      // The rest layer is the un-themed ink; the reveal layer is the theme's.
+      expect(rest.style.backgroundColor).toBe('var(--ink-default)')
+      expect(reveal.style.backgroundColor).toBe('var(--foreground)')
 
-    // The same three ways in as the photo reveal, and never focus-within.
-    for (const state of [
-      'group-hover',
-      'group-active',
-      'group-has-focus-visible',
-    ]) {
-      expect(rest.className).toContain(`${state}:opacity-0`)
-      expect(reveal.className).toContain(`${state}:opacity-45`)
+      // The same three ways in as the photo reveal, and never focus-within.
+      for (const state of REVEAL_STATES) {
+        expect(rest.className).toContain(`${state}:opacity-0`)
+        expect(reveal.className).toContain(`${state}:${revealOpacity}`)
+      }
+      for (const el of [rest, reveal]) {
+        expect(el.className).toContain('duration-75')
+        expect(el.className).not.toContain('focus-within:')
+      }
+
+      // The legibility budget: the drawings' weight and the standing wash are
+      // what keep the card's never-inverting text readable over the ink, so a
+      // rise here must come through this test, not slip past it.
+      expect(rest.className).toContain(restOpacity)
     }
-    for (const el of [rest, reveal]) {
-      expect(el.className).toContain('duration-75')
-      expect(el.className).not.toContain('focus-within:')
-    }
-
-    // The legibility budget: the drawing's weight and the standing wash are
-    // what keep the card's never-inverting text readable over the ink, so a
-    // rise here must come through this test, not slip past it.
-    expect(rest.className).toContain('opacity-35')
     const veil = document.querySelector<HTMLElement>(
       '[data-slot="generative-cover-veil"]',
     )!
@@ -174,10 +207,36 @@ describe('the generative cover', () => {
     expect(veil.className).not.toContain('group-hover:')
   })
 
+  it('misregisters the plates at rest and slides them together on hover', async () => {
+    await render(<EventCard event={BASE} timeZone="UTC" />)
+    await settle(0)
+    await settle(1)
+
+    const a = classList(plate('plate-a')!)
+    const b = classList(plate('plate-b')!)
+
+    // Opposite rest offsets, so the pair registers mid-card.
+    expect(a).toContain('-translate-x-1')
+    expect(a).toContain('translate-y-0.5')
+    expect(b).toContain('translate-x-1')
+    expect(b).toContain('-translate-y-0.5')
+
+    for (const classes of [a, b]) {
+      for (const state of REVEAL_STATES) {
+        // motion-safe: under reduced motion the plates hold their rest
+        // offsets rather than snapping — transition-none would still jump.
+        expect(classes).toContain(`motion-safe:${state}:translate-x-0`)
+        expect(classes).toContain(`motion-safe:${state}:translate-y-0`)
+      }
+      expect(classes).toContain('transition-transform')
+    }
+  })
+
   it('keeps every layer behind the card content', async () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
     await settle(0)
-    expect(layers()).toHaveLength(3)
+    await settle(1)
+    expect(layers()).toHaveLength(7)
     for (const el of Array.from(layers())) {
       const z = el.className.match(/(?<=\s|^)-?z-\[?[\w.]+/g) ?? []
       expect(z.length).toBeGreaterThan(0)
@@ -194,17 +253,44 @@ describe('the generative cover', () => {
 
   it('stays plain when the pool cannot draw', async () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
-    await act(async () => claims[0](null))
+    await act(async () => {
+      claims[0](null)
+      claims[1](null)
+    })
     expect(layers()).toHaveLength(0)
+  })
+
+  it('prints one plate when the pool dies after the first drawing', async () => {
+    await render(<EventCard event={BASE} timeZone="UTC" />)
+    await act(async () => {
+      claims[0]('data:image/png;base64,mask0')
+      claims[1](null)
+    })
+    expect(plate('plate-a')).not.toBeNull()
+    expect(plate('plate-b')).toBeNull()
+    expect(plate('veil')).not.toBeNull()
+  })
+
+  it('keeps a live second drawing when the first claim is dead', async () => {
+    // Reachable when a card's pair straddles the pool's wrap: dead slots are
+    // a suffix of one lap, so the next lap's slot can still be live.
+    await render(<EventCard event={BASE} timeZone="UTC" />)
+    await act(async () => {
+      claims[0](null)
+      claims[1]('data:image/png;base64,mask1')
+    })
+    expect(plate('plate-a')).not.toBeNull()
+    expect(plate('plate-b')).toBeNull()
   })
 
   it('drops a claim that lands after the card is gone', async () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
-    expect(claims).toHaveLength(1)
+    expect(claims).toHaveLength(2)
     act(() => root!.unmount())
     // Resolving now must not warn about a state update on an unmounted
     // component — the effect's cleanup dropped the claim.
     await settle(0)
+    await settle(1)
     expect(layers()).toHaveLength(0)
   })
 })

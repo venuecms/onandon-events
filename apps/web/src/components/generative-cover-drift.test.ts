@@ -100,7 +100,7 @@ const PLATE_DRIFTS = [
 ] as const
 
 describe('the generative cover plates drift', () => {
-  it('runs each plate away from register, by a fraction of its rest offset', async () => {
+  it('sweeps each plate a whole rest offset back the way it came', async () => {
     for (const [slot, name] of PLATE_DRIFTS) {
       const { from, to } = keyframeEnds(name)
       expect(from, `${name} from`).toBe('none')
@@ -114,14 +114,30 @@ describe('the generative cover plates drift', () => {
         const at = spacingSteps(rest[i])
         const by = spacingSteps(drift[i])
         const where = `${name} ${axis}`
-        // The loop is only ever paused, so every point on it is a state a
-        // card can be left in: away from register rather than across it, and
-        // short of a whole offset, which both doubled the misregistration and
-        // put a plate held past one traverse back where it started.
-        expect(Math.sign(by), where).toBe(Math.sign(at))
-        expect(Math.abs(by), where).toBeGreaterThan(0)
-        expect(Math.abs(by), where).toBeLessThan(Math.abs(at))
+        // Against the rest offset and equal to it, which is what carries the
+        // pair through register and out the mirrored side: the full
+        // misregistration, twice a traverse, instead of a fraction of it that
+        // never leaves the registered look.
+        //
+        // It is also what bounds the pause. The drift rides on `transform`
+        // and the plate's way home rides on `translate`, so a plate stopped
+        // part-way keeps its share of the drift for as long as the card sits
+        // unhovered: rest + drift, which with this sign and size is
+        // `at * (1 - f)` for f in [0, 1] — somewhere between register and
+        // rest, and never past either.
+        expect(Math.sign(by), where).toBe(-Math.sign(at))
+        expect(Math.abs(by), where).toBe(Math.abs(at))
       }
+    }
+  })
+
+  it('opens the reveal too slowly to read as a snap', async () => {
+    for (const [slot] of PLATE_DRIFTS) {
+      const css = await build(PLATES[slot].shift.split(/\s+/))
+      const ms = Number(css.match(/transition-duration:\s*([\d.]+)ms/)?.[1])
+      // The slide is the one motion a hover starts with, so it sets whether
+      // the card reads as drifting or as snapping into place (VEN-1126).
+      expect(ms, slot).toBeGreaterThanOrEqual(1200)
     }
   })
 

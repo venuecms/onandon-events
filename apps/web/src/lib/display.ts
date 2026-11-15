@@ -679,7 +679,6 @@ export type VenueLine = { label: string | null; verified: boolean }
  * because a VenueCMS site with no atproto account publishes through the shared
  * venuecms.com identity.
  */
-
 export function venueLine(
   event: CardEvent,
   // undefined when the publisher has claimed no venue page; null when it has,

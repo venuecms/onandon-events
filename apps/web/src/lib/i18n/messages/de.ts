@@ -44,6 +44,8 @@ export const de = {
   'theme.reset': 'Zurücksetzen',
   'theme.lowContrast': 'Text ist in dieser Farbe schwer zu lesen.',
 
+  'images.label': 'Bilder',
+
   'smash.mode': 'Zerstörmodus',
   'smash.stop': 'Zerstören beenden',
 
@@ -402,10 +404,6 @@ export const de = {
   'home.buildFeedBefore':
     'Speichere eine Veranstaltung oder folge einem Ort von einer beliebigen',
   'home.buildFeedAfter': 'um deinen Feed aufzubauen',
-
-  'home.viewLabel': 'Feed-Layout',
-  'home.viewGrid': 'Als Karten anzeigen',
-  'home.viewList': 'Als Liste anzeigen',
 
   'map.needsLocation':
     'Teile deinen Standort oder wähle eine Stadt, um zu sehen, was in der Nähe ist.',

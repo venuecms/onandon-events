@@ -3,7 +3,7 @@ import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventCard } from '#/components/event-card'
-import { EventSections } from '#/components/event-sections'
+import { FeedBody } from '#/components/feed-body'
 import { InfinitePager } from '#/components/infinite-pager'
 import { MapPlaceLink } from '#/components/map-link'
 import { VenueNews } from '#/components/venue-news'
@@ -19,6 +19,7 @@ import {
 } from '#/lib/display'
 import { addressLines } from '#/lib/map/links'
 import { FEED_EMPTY_PANEL, VENUE_COLUMNS, VENUE_FEED_GRID } from '#/lib/layout'
+import { useFeedView } from '#/lib/curation/feed-view'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -101,8 +102,15 @@ export const Route = createFileRoute('/venues/$did')({
   // is what keeps an owner out of a 404 on their own claim form. Streaming it
   // would flush a venue page and a 200 before any of that was settled. So the
   // wait stays, and the click is acknowledged by a skeleton instead.
-  pendingComponent: VenueSkeleton,
+  pendingComponent: VenuePending,
 })
+
+// A wrapper rather than the skeleton itself: the stand-in has to be shaped to
+// the viewer's Images setting, and a route's pendingComponent takes no props.
+function VenuePending() {
+  const { view } = useFeedView()
+  return <VenueSkeleton view={view} />
+}
 
 function VenuePage() {
   const t = useTranslate()
@@ -145,9 +153,18 @@ function VenuePage() {
   const addressTarget = address
     ? (addressLines([address])[0]?.map ?? null)
     : null
-  const sections = useMemo(
-    () => whenSections(events, new Date(), timeZone),
-    [events, timeZone],
+  // The clock the sections were bucketed against, kept for the agenda's year
+  // suffixes.
+  const { sections, now } = useMemo(() => {
+    const clock = new Date()
+    return { sections: whenSections(events, clock, timeZone), now: clock }
+  }, [events, timeZone])
+  const { view } = useFeedView()
+  // The venue's claimed name on its own events, whichever shape they draw in —
+  // the tick the For You feed's cards and rows both buy from it.
+  const claimedNames = useMemo(
+    () => new Map([[did, page.presence ? (page.presence.name ?? null) : null]]),
+    [did, page.presence],
   )
 
   return (
@@ -251,12 +268,13 @@ function VenuePage() {
               <p>{t('venue.noEvents')}</p>
             </div>
           ) : (
-            <EventSections
+            <FeedBody
+              view={view}
               sections={sections}
               timeZone={timeZone}
+              now={now}
               gridClassName={VENUE_FEED_GRID}
-              // The venue's claimed name on its own cards, the way the For
-              // You feed labels them — the tick it buys is the frame's.
+              claimedNames={claimedNames}
               renderItem={(event) => (
                 <EventCard
                   event={event}

@@ -18,6 +18,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 const { EventAgenda } = await import('./event-agenda')
 const { agendaDays } = await import('#/lib/display')
+const { AGENDA_GAP } = await import('#/lib/layout')
 
 function event(overrides: Partial<VenueEvent>): VenueEvent {
   return {
@@ -122,6 +123,18 @@ describe('the agenda list', () => {
   })
 
   it('renders nothing for no days', () => {
-    expect(render([])).toBe('<div class="flex flex-col gap-6"></div>')
+    expect(render([])).toBe(`<div class="flex flex-col ${AGENDA_GAP}"></div>`)
+  })
+
+  it('steps between the rows of a day exactly as it steps between days', () => {
+    const html = render([
+      event({ rkey: 'a', name: 'First', startsAt: '2026-09-10T19:00:00Z' }),
+      event({ rkey: 'b', name: 'Second', startsAt: '2026-09-10T21:00:00Z' }),
+      event({ rkey: 'c', name: 'Third', startsAt: '2026-09-11T19:00:00Z' }),
+    ])
+    // The rows of a day, and the days themselves. AGENDA_COLUMNS' own gap-2 is
+    // the below-sm stack of the gutter over the rows, a different axis.
+    expect(html.match(/<ul class="flex flex-col gap-6">/g)).toHaveLength(2)
+    expect(html).toContain(`<div class="flex flex-col ${AGENDA_GAP}">`)
   })
 })

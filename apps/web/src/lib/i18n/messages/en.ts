@@ -49,6 +49,9 @@ export const en = {
   'theme.reset': 'Reset',
   'theme.lowContrast': 'Text is hard to read in this colour.',
 
+  // images
+  'images.label': 'Images',
+
   // smash
   'smash.mode': 'Smash mode',
   'smash.stop': 'Stop smashing',
@@ -422,10 +425,6 @@ export const en = {
   'home.trySearchBefore': 'Try the same search across',
   'home.buildFeedBefore': 'Save an event or follow a venue from any',
   'home.buildFeedAfter': 'to build your feed',
-
-  'home.viewLabel': 'Feed layout',
-  'home.viewGrid': 'Show as cards',
-  'home.viewList': 'Show as a list',
 
   'map.needsLocation':
     'Share your location or pick a city to see what’s nearby.',

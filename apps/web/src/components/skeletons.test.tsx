@@ -21,6 +21,7 @@ import {
   DISCOVERY_RAIL_ASIDE,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
+  AGENDA_COLUMNS,
   EVENT_DETAIL_COLUMNS,
   EVENT_GRID,
   LANDING_COLUMNS,
@@ -138,6 +139,18 @@ describe('page skeletons', () => {
   // those were removed, and on a phone the row is a column — so each phantom
   // pill was a 36px band the feed dropped through once the real bar arrived,
   // the same jump the silhouette exists to prevent, only upwards.
+  it('stands in for the shape the viewer actually reads', () => {
+    for (const [name, element] of [
+      ['FeedSkeleton', <FeedSkeleton view="list" />],
+      ['VenueSkeleton', <VenueSkeleton view="list" />],
+      ['EventGridSkeleton', <EventGridSkeleton view="list" />],
+    ] as Array<[string, ReactElement]>) {
+      const html = renderToStaticMarkup(element)
+      expect(html, name).toContain(AGENDA_COLUMNS)
+      expect(html, name).not.toContain('data-slot="event-card-skeleton"')
+    }
+  })
+
   it('the feed skeleton reserves the filter row the real bar fills', () => {
     const skeleton = renderToStaticMarkup(<FeedSkeleton />)
     const bar = renderToStaticMarkup(

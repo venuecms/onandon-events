@@ -22,9 +22,7 @@ import { DiscoveryRail } from '#/components/discovery-rail'
 import { CalendarExport } from '#/components/calendar-export'
 import { EventCard } from '#/components/event-card'
 import { EventFilters } from '#/components/event-filters'
-import { EventSections } from '#/components/event-sections'
 import { FeedBody } from '#/components/feed-body'
-import { FeedViewSwitch } from '#/components/feed-view-switch'
 import {
   FollowNothingNote,
   InterestChips,
@@ -372,13 +370,19 @@ const NO_FILTERS: Filters = {}
 
 function PublicFeedColumn({ timeZone }: { timeZone: string }) {
   const t = useTranslate()
+  const { view } = useFeedView()
   const { data, isPending } = useInfiniteQuery(eventsInfiniteQuery(NO_FILTERS))
   const events = data?.pages[0]?.events
-  const sections = useMemo(
-    () => (events ? whenSections(events, new Date(), timeZone) : []),
-    [events, timeZone],
-  )
-  if (isPending) return <FeedColumnSkeleton />
+  // The clock the sections were bucketed against, kept for the agenda's year
+  // suffixes.
+  const { sections, now } = useMemo(() => {
+    const clock = new Date()
+    return {
+      sections: events ? whenSections(events, clock, timeZone) : [],
+      now: clock,
+    }
+  }, [events, timeZone])
+  if (isPending) return <FeedColumnSkeleton view={view} />
   if (sections.length === 0) {
     return (
       <div className={FEED_EMPTY_PANEL}>
@@ -388,9 +392,11 @@ function PublicFeedColumn({ timeZone }: { timeZone: string }) {
   }
   return (
     <div className="flex flex-col gap-8">
-      <EventSections
+      <FeedBody
+        view={view}
         sections={sections}
         timeZone={timeZone}
+        now={now}
         gridClassName={LANDING_FEED_GRID}
       />
       <Link to="/events" className="text-sm font-semibold hover:underline">
@@ -439,7 +445,7 @@ function YourFeed({
   const t = useTranslate()
   const filtered = hasActiveFilters(search)
   const { did, items, degraded, friendsDegraded } = payload
-  const { view, setView } = useFeedView()
+  const { view } = useFeedView()
 
   // Grouping works on the bare events; the reasons are joined back by uri.
   const reasonsByUri = useMemo(
@@ -514,16 +520,9 @@ function YourFeed({
         </p>
       </div>
     )
-  // The export and the view switch ride the first heading on the page, so a
-  // feed of all history keeps both.
-  const feedAside = (
-    // A div, not a span: the export is a <p>, which no phrasing element may
-    // hold.
-    <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-      {did ? <CalendarExport did={did} compact rss /> : null}
-      <FeedViewSwitch view={view} onChange={setView} />
-    </div>
-  )
+  // The export rides the first heading on the page, so a feed of all history
+  // keeps it.
+  const feedAside = did ? <CalendarExport did={did} compact rss /> : null
   return (
     <div className="flex flex-col gap-8">
       {degraded ? (
@@ -617,9 +616,8 @@ function EarlierSections({
           renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
         />
       ) : headingAside ? (
-        // Still drawn with nothing to head: this half carries the view switch
-        // whenever the upcoming half is empty, and a pager with no way back to
-        // the other shape is a one-way door.
+        // Still drawn with nothing to head: this half carries the export
+        // whenever the upcoming half is empty.
         <div className="flex justify-end">{headingAside}</div>
       ) : null}
       {tail}

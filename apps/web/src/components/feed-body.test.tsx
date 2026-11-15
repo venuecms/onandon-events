@@ -23,6 +23,8 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const { FeedBody } = await import('./feed-body')
+const { EventAgenda } = await import('./event-agenda')
+const { agendaDays } = await import('#/lib/display')
 
 const NOW = new Date('2026-10-03T12:00:00Z')
 
@@ -118,9 +120,26 @@ describe('the For You feed body', () => {
     expect(html).not.toContain('data-slot="feed-card"')
   })
 
+  it('draws the same list Saved draws, row for row', () => {
+    const feed = render('list')
+    const saved = renderToStaticMarkup(
+      <EventAgenda
+        days={agendaDays(
+          'en',
+          SECTIONS.flatMap((s) => s.items),
+          'UTC',
+          NOW,
+        )}
+        timeZone="UTC"
+        claimedNames={new Map()}
+      />,
+    )
+    expect(feed).toContain(saved)
+  })
+
   it('keeps the heading aside on the page in both shapes', () => {
-    // It carries the view switch itself: a list view that dropped it would be
-    // a one-way door.
+    // The calendar export rides it, and a list view that dropped it would
+    // leave the feed with no way to export.
     const aside = <span data-slot="feed-aside" />
     expect(render('grid', aside)).toContain('data-slot="feed-aside"')
     expect(render('list', aside)).toContain('data-slot="feed-aside"')

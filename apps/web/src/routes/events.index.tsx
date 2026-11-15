@@ -2,7 +2,7 @@ import { useSuspenseInfiniteQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { Suspense, useCallback, useMemo, useState } from 'react'
 import { EventFilters } from '#/components/event-filters'
-import { EventSections } from '#/components/event-sections'
+import { FeedBody } from '#/components/feed-body'
 import { InfinitePager } from '#/components/infinite-pager'
 import { InterestChips, WelcomeNudge } from '#/components/onboarding'
 import {
@@ -11,6 +11,8 @@ import {
   TextLinesSkeleton,
 } from '#/components/skeletons'
 import { whenSections } from '#/lib/display'
+import { EVENT_GRID } from '#/lib/layout'
+import { useFeedView } from '#/lib/curation/feed-view'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import { Button } from '#/components/ui/button'
@@ -85,10 +87,11 @@ function FeedError({ reset }: ErrorComponentProps) {
 // Reached while this route's own component chunk downloads — the loader no
 // longer waits for anything — so it stands in for the whole body at once.
 function AllEventsPending() {
+  const { view } = useFeedView()
   return (
     <div className="flex flex-col gap-8">
       <WelcomeNudge />
-      <FeedSkeleton />
+      <FeedSkeleton view={view} />
     </div>
   )
 }
@@ -108,6 +111,7 @@ function AllEvents() {
   const filters = useLocatedFilters(search)
   const navigate = useNavigate({ from: Route.fullPath })
   const [typing, setTyping] = useState(false)
+  const { view } = useFeedView()
   // No read of the feed up here any more: this component used to run a second
   // observer purely to shape the filter bar's facet pickers. The bar is now the
   // search box, which needs nothing from the page.
@@ -162,9 +166,9 @@ function AllEvents() {
       <InterestChips tag={search.tag} onApply={apply} />
 
       {typing ? (
-        <EventGridSkeleton />
+        <EventGridSkeleton view={view} />
       ) : (
-        <Suspense fallback={<EventGridSkeleton />}>
+        <Suspense fallback={<EventGridSkeleton view={view} />}>
           <EventResults search={filters} />
         </Suspense>
       )}
@@ -218,14 +222,17 @@ function EventResults({ search }: { search: Filters }) {
     [data.pages],
   )
   const hasFilters = hasActiveFilters(search)
+  const { view } = useFeedView()
 
   // SSR and the first client render group in UTC so hydration matches the
   // server HTML structurally; the hook flips to the viewer's zone after mount.
   const timeZone = useViewerTimeZone()
-  const sections = useMemo(
-    () => whenSections(events, new Date(), timeZone),
-    [events, timeZone],
-  )
+  // The clock the sections were bucketed against, kept for the agenda's year
+  // suffixes.
+  const { sections, now } = useMemo(() => {
+    const clock = new Date()
+    return { sections: whenSections(events, clock, timeZone), now: clock }
+  }, [events, timeZone])
 
   return (
     <div className="flex flex-col gap-8">
@@ -233,7 +240,13 @@ function EventResults({ search }: { search: Filters }) {
           that failed with nothing to show must not also claim to be looking for
           more. The pager below states that failure and owns the retry. */}
       {events.length > 0 ? (
-        <EventSections sections={sections} timeZone={timeZone} />
+        <FeedBody
+          view={view}
+          sections={sections}
+          timeZone={timeZone}
+          now={now}
+          gridClassName={EVENT_GRID}
+        />
       ) : error ? null : (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
           {/* A page can come back empty with a cursor still to follow: a narrow

@@ -3,6 +3,7 @@ import {
   ACTIVITY_CARD_SURFACE,
   ACTIVITY_COLUMN_ASIDE,
   AGENDA_COLUMNS,
+  AGENDA_GAP,
   COLUMN_TITLE_GAP,
   DISCOVERY_RAIL_ASIDE,
   EVENT_CARD_BOX,
@@ -161,10 +162,25 @@ function FilterBar() {
   )
 }
 
-export function EventGridSkeleton({ count = 12 }: { count?: number }) {
+// Shaped to the viewer's Images setting for the reason FeedColumnBars is: a
+// card-grid stand-in that resolves into a text list is the shape swap the
+// cookie behind `view` exists to prevent.
+export function EventGridSkeleton({
+  count = 12,
+  view = DEFAULT_FEED_VIEW,
+}: {
+  count?: number
+  view?: FeedView
+} = {}) {
   return (
     <Placeholder label="skeleton.events">
-      <Cards count={count} />
+      {view === 'list' ? (
+        <div className={`flex flex-col ${AGENDA_GAP}`}>
+          <AgendaBars days={Math.ceil(count / 2)} />
+        </div>
+      ) : (
+        <Cards count={count} />
+      )}
     </Placeholder>
   )
 }
@@ -173,7 +189,10 @@ export function EventGridSkeleton({ count = 12 }: { count?: number }) {
 // a screenful — a short placeholder collapses the scroll height.
 export function AgendaSkeleton({ days = 4 }: { days?: number }) {
   return (
-    <Placeholder label="skeleton.savedEvents" className="flex flex-col gap-6">
+    <Placeholder
+      label="skeleton.savedEvents"
+      className={`flex flex-col ${AGENDA_GAP}`}
+    >
       <AgendaBars days={days} />
     </Placeholder>
   )
@@ -188,7 +207,7 @@ function AgendaBars({ days }: { days: number }) {
       {Array.from({ length: days }, (_, d) => (
         <div key={d} className={AGENDA_COLUMNS}>
           <Bar className="h-6 w-20" />
-          <div className="flex flex-col gap-2">
+          <div className={`flex flex-col ${AGENDA_GAP}`}>
             <Bar className="h-6 w-full max-w-md" />
             <Bar className="h-6 w-full max-w-sm" />
           </div>
@@ -212,15 +231,23 @@ export function TextLinesSkeleton({ widths }: { widths: string[] }) {
 
 // Twelve cards, not one — the first page is a screenful, and a short
 // placeholder collapses the scroll height and bounces the footer.
-export function FeedSkeleton() {
+export function FeedSkeleton({
+  view = DEFAULT_FEED_VIEW,
+}: { view?: FeedView } = {}) {
   return (
     <Placeholder label="skeleton.events" className="flex flex-col gap-8">
       <Bar className="mt-2 h-4 w-64" />
       <FilterBar />
-      <div className="flex flex-col gap-10">
-        <Section count={8} />
-        <Section count={4} />
-      </div>
+      {view === 'list' ? (
+        <div className={`flex flex-col ${AGENDA_GAP}`}>
+          <AgendaBars days={6} />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-10">
+          <Section count={8} />
+          <Section count={4} />
+        </div>
+      )}
     </Placeholder>
   )
 }
@@ -284,7 +311,7 @@ export function EarlierSectionSkeleton({
   return (
     <PanelPlaceholder label="when.earlier">
       {view === 'list' ? (
-        <div className="flex flex-col gap-6">
+        <div className={`flex flex-col ${AGENDA_GAP}`}>
           <AgendaBars days={2} />
         </div>
       ) : (
@@ -300,7 +327,7 @@ export function EarlierSectionSkeleton({
 function FeedColumnBars({ view }: { view: FeedView }) {
   if (view === 'list') {
     return (
-      <div className="flex flex-col gap-6">
+      <div className={`flex flex-col ${AGENDA_GAP}`}>
         <AgendaBars days={4} />
       </div>
     )
@@ -534,7 +561,9 @@ export function EventDetailSkeleton() {
 // The rail's stand-in is a heading over one text line, because that *is* the
 // rail's first real paint — the news read is primed but not awaited.
 // Card-shaped bars here would collapse on the swap and grow back.
-export function VenueSkeleton() {
+export function VenueSkeleton({
+  view = DEFAULT_FEED_VIEW,
+}: { view?: FeedView } = {}) {
   return (
     <Placeholder label="skeleton.venue" className="flex flex-col gap-8">
       <div className="flex items-center gap-4">
@@ -545,7 +574,13 @@ export function VenueSkeleton() {
         </div>
       </div>
       <div className={VENUE_COLUMNS}>
-        <Section count={6} gridClassName={VENUE_FEED_GRID} />
+        {view === 'list' ? (
+          <div className={`flex flex-col ${AGENDA_GAP}`}>
+            <AgendaBars days={4} />
+          </div>
+        ) : (
+          <Section count={6} gridClassName={VENUE_FEED_GRID} />
+        )}
         <NewsColumnBars />
       </div>
     </Placeholder>

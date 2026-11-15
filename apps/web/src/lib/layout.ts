@@ -169,6 +169,11 @@ export function eventDetailCells(capped: boolean): EventDetailCells {
 export const AGENDA_COLUMNS =
   'flex flex-col gap-2 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-6'
 
+// One value for the step between days *and* the step between the rows inside a
+// day: the agenda is read on surfaces that hold one event per day and on
+// surfaces that hold six, and two steps make those look like different lists.
+export const AGENDA_GAP = 'gap-6'
+
 // The Follow Suggestions panel: the shadcn Card flattened to the frames'
 // square, borderless grey one. Its own py-6, gap-6 and px-6 are the frame's
 // 24px insets, so only the chrome is set.

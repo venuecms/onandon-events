@@ -231,15 +231,23 @@ export function TextLinesSkeleton({ widths }: { widths: string[] }) {
 
 // Twelve cards, not one — the first page is a screenful, and a short
 // placeholder collapses the scroll height and bounces the footer.
-export function FeedSkeleton() {
+export function FeedSkeleton({
+  view = DEFAULT_FEED_VIEW,
+}: { view?: FeedView } = {}) {
   return (
     <Placeholder label="skeleton.events" className="flex flex-col gap-8">
       <Bar className="mt-2 h-4 w-64" />
       <FilterBar />
-      <div className="flex flex-col gap-10">
-        <Section count={8} />
-        <Section count={4} />
-      </div>
+      {view === 'list' ? (
+        <div className={`flex flex-col ${AGENDA_GAP}`}>
+          <AgendaBars days={6} />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-10">
+          <Section count={8} />
+          <Section count={4} />
+        </div>
+      )}
     </Placeholder>
   )
 }
@@ -553,7 +561,9 @@ export function EventDetailSkeleton() {
 // The rail's stand-in is a heading over one text line, because that *is* the
 // rail's first real paint — the news read is primed but not awaited.
 // Card-shaped bars here would collapse on the swap and grow back.
-export function VenueSkeleton() {
+export function VenueSkeleton({
+  view = DEFAULT_FEED_VIEW,
+}: { view?: FeedView } = {}) {
   return (
     <Placeholder label="skeleton.venue" className="flex flex-col gap-8">
       <div className="flex items-center gap-4">
@@ -564,7 +574,13 @@ export function VenueSkeleton() {
         </div>
       </div>
       <div className={VENUE_COLUMNS}>
-        <Section count={6} gridClassName={VENUE_FEED_GRID} />
+        {view === 'list' ? (
+          <div className={`flex flex-col ${AGENDA_GAP}`}>
+            <AgendaBars days={4} />
+          </div>
+        ) : (
+          <Section count={6} gridClassName={VENUE_FEED_GRID} />
+        )}
         <NewsColumnBars />
       </div>
     </Placeholder>

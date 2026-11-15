@@ -73,6 +73,14 @@ export function saveFeedView(view: FeedView): void {
   for (const notify of [...watchers]) notify()
 }
 
+// Signing out has to take it with the rest of the viewer's prefs: the only
+// control for it is in the account menu, so a viewer who turned images off and
+// signed out would be left reading text lists for a year with nothing on the
+// page to undo it.
+export function clearFeedView(): void {
+  saveFeedView(DEFAULT_FEED_VIEW)
+}
+
 export function useFeedView(): {
   view: FeedView
   setView: (view: FeedView) => void

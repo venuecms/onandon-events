@@ -87,10 +87,11 @@ function FeedError({ reset }: ErrorComponentProps) {
 // Reached while this route's own component chunk downloads — the loader no
 // longer waits for anything — so it stands in for the whole body at once.
 function AllEventsPending() {
+  const { view } = useFeedView()
   return (
     <div className="flex flex-col gap-8">
       <WelcomeNudge />
-      <FeedSkeleton />
+      <FeedSkeleton view={view} />
     </div>
   )
 }

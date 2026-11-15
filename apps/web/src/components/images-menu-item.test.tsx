@@ -18,7 +18,7 @@ vi.mock('#/lib/curation/stored-feed-view', () => ({
 }))
 
 const { ImagesMenuItem } = await import('./images-menu-item')
-const { DEFAULT_FEED_VIEW, readFeedView, saveFeedView } =
+const { clearFeedView, DEFAULT_FEED_VIEW, readFeedView, saveFeedView } =
   await import('#/lib/curation/feed-view')
 
 type ActGlobal = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -95,5 +95,28 @@ describe('where it is mounted', () => {
   it('sits in the account menu, beside the other preferences', () => {
     const popover = header.slice(header.indexOf('<PopoverContent'))
     expect(popover).toMatch(/<ImagesMenuItem\s*\/>/)
+  })
+
+  // This menu is the only control for a setting that reaches the signed-out
+  // feeds too, so a viewer who turned images off and signed out would be left
+  // reading text lists for a year with nothing on the page to undo it.
+  it('is cleared on the way out, with the other device-local picks', () => {
+    const signOut = header.slice(
+      header.indexOf('async function handleSignOut'),
+      header.indexOf('} catch (error)'),
+    )
+    expect(signOut).toContain('clearFeedView()')
+    expect(signOut).toContain('clearSavedPicks()')
+    expect(signOut).toContain('clearLocationSelection()')
+  })
+})
+
+describe('clearing the setting', () => {
+  it('puts images back on', () => {
+    saveFeedView('list')
+    expect(readFeedView()).toBe('list')
+    clearFeedView()
+    expect(readFeedView()).toBe(DEFAULT_FEED_VIEW)
+    expect(readFeedView()).toBe('grid')
   })
 })

@@ -102,8 +102,15 @@ export const Route = createFileRoute('/venues/$did')({
   // is what keeps an owner out of a 404 on their own claim form. Streaming it
   // would flush a venue page and a 200 before any of that was settled. So the
   // wait stays, and the click is acknowledged by a skeleton instead.
-  pendingComponent: VenueSkeleton,
+  pendingComponent: VenuePending,
 })
+
+// A wrapper rather than the skeleton itself: the stand-in has to be shaped to
+// the viewer's Images setting, and a route's pendingComponent takes no props.
+function VenuePending() {
+  const { view } = useFeedView()
+  return <VenueSkeleton view={view} />
+}
 
 function VenuePage() {
   const t = useTranslate()

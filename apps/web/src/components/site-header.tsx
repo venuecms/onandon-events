@@ -21,6 +21,7 @@ import {
 import { logout } from '#/lib/auth/functions'
 import { resetSessionQuery } from '#/lib/auth/session-query'
 import { BRAND_NAME } from '#/lib/brand'
+import { clearFeedView } from '#/lib/curation/feed-view'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { useTranslate } from '#/lib/i18n/context'
 import { clearLocationSelection } from '#/lib/events/location-selection'
@@ -87,6 +88,10 @@ function AccountMenu({ user }: { user: SessionUser }) {
       // store: without this, the restore would hand the next viewer the
       // previous one's city.
       clearLocationSelection()
+      // And the Images setting, which this menu is the only control for: it
+      // governs the signed-out feeds too, so leaving it set would strand a
+      // viewer in text lists with no way back to the covers.
+      clearFeedView()
     } catch (error) {
       console.error('sign out failed', error)
     } finally {

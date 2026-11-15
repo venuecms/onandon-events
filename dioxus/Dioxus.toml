@@ -1,5 +1,0 @@
-[application]
-name = "venue-events-dioxus"
-
-[web.app]
-title = "VENUE.events — live event listings from AT Proto"

@@ -241,12 +241,24 @@ describe('addressLines', () => {
     ).toEqual([search(FULL)])
   })
 
-  // An entry that is nothing but a name is not an address. `locations[]` is a
-  // union and toLocations() drops the `$type`, so a virtual event's `#uri`
-  // entry arrives here as `{ name: 'Jitsi' }` — and a map search for a
-  // videoconference is a worse answer than the plain text it used to be.
+  // An entry that names no address is not an address. `locations[]` is a union
+  // and toLocations() drops the `$type`, so a virtual event's `#uri` entry
+  // arrives here as a name and a url — and a map search for a videoconference
+  // is a worse answer than the plain text it used to be.
   it('does not link a line that is nothing but a name', () => {
     expect(addressLines([{ name: 'Jitsi' }])).toEqual([text('Jitsi')])
+    expect(
+      addressLines([{ name: 'Jitsi', uri: 'https://meet.example.org/drone' }]),
+    ).toEqual([text('Jitsi')])
+  })
+
+  // The identifier members locate a place without describing one, so there is
+  // no line to draw: a label built from them would print an opaque id, and a
+  // map search for it finds nothing.
+  it('draws no line for an entry that is only an identifier', () => {
+    expect(
+      addressLines([{ fsqPlaceId: '4b05' }, { h3: '8a194ad3056ffff' }]),
+    ).toEqual([])
   })
 
   // `country` is the address variant's one required field, so `{country}` is

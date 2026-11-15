@@ -97,12 +97,22 @@ fn opt_str(v: &Value, field: &str) -> Option<String> {
 
 /// Locations deserialize through the EventLocation serde derive so the field
 /// list cannot drift from the stored shape; entries with no usable field drop.
+///
+/// The H3 cell is the one field the derive cannot reach: the lexicon calls it
+/// `value`, which names nothing on its own, so it takes the `$type` saying it
+/// is a cell — the same gate parse.ts applies.
 fn to_locations(value: &Value) -> Vec<EventLocation> {
     let Some(arr) = value.as_array() else {
         return vec![];
     };
     arr.iter()
-        .filter_map(|raw| serde_json::from_value::<EventLocation>(raw.clone()).ok())
+        .filter_map(|raw| {
+            let mut loc = serde_json::from_value::<EventLocation>(raw.clone()).ok()?;
+            if opt_str(raw, "$type").as_deref() == Some("community.lexicon.location.hthree") {
+                loc.h3 = opt_str(raw, "value").filter(|v| !v.is_empty());
+            }
+            Some(loc)
+        })
         .filter(|l| *l != EventLocation::default())
         .collect()
 }
@@ -664,6 +674,21 @@ mod tests {
         assert_eq!(e.uris.len(), 1);
         assert_eq!(e.uris[0].name, None);
         assert_eq!(e.tags, vec!["drone", "ambient"]);
+    }
+
+    #[test]
+    fn to_event_reads_an_h3_cell_only_from_a_tagged_entry() {
+        let record = json!({
+            "name": "Show",
+            "createdAt": "2026-08-01T00:00:00Z",
+            "locations": [
+                {"$type": "community.lexicon.location.hthree", "value": "8a194ad3056ffff"},
+                {"value": "not-a-cell"}
+            ]
+        });
+        let e = to_event(COLLECTION, "did:plc:x", "rk", None, &record).expect("event");
+        assert_eq!(e.locations.len(), 1);
+        assert_eq!(e.locations[0].h3.as_deref(), Some("8a194ad3056ffff"));
     }
 
     #[test]

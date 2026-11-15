@@ -69,13 +69,19 @@ function icsStatus(status: string | undefined): string {
   return 'CONFIRMED'
 }
 
+// The first entry that names a place, not the first entry: `locations[]` is a
+// union, and its coordinate and identifier members carry nothing a calendar
+// program can print. One of those leading the array is ordinary, and taking it
+// on position alone exported a VEVENT with no LOCATION beside an address the
+// record plainly held.
 function locationText(event: VenueEvent): string | null {
-  const loc = event.locations.at(0)
-  if (!loc) return null
-  const parts = [loc.name, loc.street, loc.locality, loc.country].filter(
-    (p): p is string => typeof p === 'string' && p.length > 0,
-  )
-  return parts.length > 0 ? parts.join(', ') : null
+  for (const loc of event.locations) {
+    const parts = [loc.name, loc.street, loc.locality, loc.country].filter(
+      (p): p is string => typeof p === 'string' && p.length > 0,
+    )
+    if (parts.length > 0) return parts.join(', ')
+  }
+  return null
 }
 
 function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {

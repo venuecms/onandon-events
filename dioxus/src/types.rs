@@ -223,8 +223,7 @@ mod tests {
             serde_json::from_str(r#"{"fsq_place_id": "4b05", "name": "Berghain"}"#)
                 .expect("parses");
         let stored: EventLocation =
-            serde_json::from_str(r#"{"fsqPlaceId": "4b05", "name": "Berghain"}"#)
-                .expect("parses");
+            serde_json::from_str(r#"{"fsqPlaceId": "4b05", "name": "Berghain"}"#).expect("parses");
         assert_eq!(record.fsq_place_id.as_deref(), Some("4b05"));
         assert_eq!(record, stored);
         assert_eq!(

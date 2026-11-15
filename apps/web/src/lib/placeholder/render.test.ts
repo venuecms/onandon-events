@@ -27,6 +27,34 @@ describe('renderPlaceholder', () => {
     expect(payload).not.toMatch(/["<>#]/)
   })
 
+  it('ships no stripe that lies entirely outside the viewBox', () => {
+    const { width, height } = PLACEHOLDER_SIZE
+    for (const seed of [3, 17, 99, 1121, 2026]) {
+      const url = renderPlaceholder(seed)
+      const svg = decodeURIComponent(url.slice(url.indexOf(',') + 1))
+      const polylines = [...svg.matchAll(/points='([^']*)'/g)]
+      expect(polylines.length).toBeGreaterThan(0)
+      for (const [, attr] of polylines) {
+        const nums = attr.split(' ').map(Number)
+        let visible = false
+        for (let i = 0; i < nums.length; i += 2) {
+          // Generous margin: a stroke paints at most half its width plus the
+          // round linecap past its last point.
+          if (
+            nums[i] >= -8 &&
+            nums[i] <= width + 8 &&
+            nums[i + 1] >= -8 &&
+            nums[i + 1] <= height + 8
+          ) {
+            visible = true
+            break
+          }
+        }
+        expect(visible).toBe(true)
+      }
+    }
+  })
+
   it('is deterministic per seed and distinct across seeds', () => {
     expect(renderPlaceholder(7)).toBe(renderPlaceholder(7))
     expect(renderPlaceholder(7)).not.toBe(renderPlaceholder(8))

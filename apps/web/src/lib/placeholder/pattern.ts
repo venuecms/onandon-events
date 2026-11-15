@@ -18,10 +18,15 @@ export type PatternOptions = {
 
 const SAMPLE_STEP = 8
 
+// Stripe spacing bounds in px, exported with the ink fractions so the tests
+// derive their density and width bounds from the same knobs.
+export const SPACING_MIN = 5
+export const SPACING_MAX = 9
+
 // Fractions of the stripe spacing. Past ~0.4 of its gap a stroke reads as a
 // bar, not a line.
-const INK_BASE = 0.3
-const INK_SWAY = 0.12
+export const INK_BASE = 0.3
+export const INK_SWAY = 0.12
 const BRANCH_INK = 0.6
 
 // The narrowest card (layout.ts) paints this 480-wide field at ~0.58 scale
@@ -45,7 +50,7 @@ export function placeholderPaths({
   const toXY = (u: number, v: number): [number, number] =>
     vertical ? [v, u] : [u, v]
 
-  const spacing = 5 + rng() * 4
+  const spacing = SPACING_MIN + rng() * (SPACING_MAX - SPACING_MIN)
   const amplitude = spacing * (5 + rng() * 4)
   // `along` sets the wavelength; `across` sets how quickly neighbouring
   // stripes fall out of step — low enough that the field reads as one
@@ -55,10 +60,12 @@ export function placeholderPaths({
 
   const paths: PlaceholderPath[] = []
   for (let v = -amplitude; v <= breadth + amplitude; v += spacing) {
-    const lineWidth = Math.max(
-      MIN_STROKE,
-      spacing * (INK_BASE + INK_SWAY * noise(v * 0.02, 311.7)),
-    )
+    // The sway rides on top of the floor rather than inside the clamp: at
+    // 5–9px spacing the base ink sits near MIN_STROKE, and clamping a
+    // centred sway would flatten most of a dense field to one width.
+    const sway = noise(v * 0.02, 311.7) / Math.SQRT2 + 0.5
+    const lineWidth =
+      Math.max(MIN_STROKE, spacing * INK_BASE) + spacing * INK_SWAY * sway
     const line: Array<[number, number]> = []
     for (let u = 0; u <= length; u += SAMPLE_STEP) {
       const wave =

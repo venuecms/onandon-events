@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_STROKE, placeholderPaths } from './pattern'
+import {
+  INK_BASE,
+  INK_SWAY,
+  MIN_STROKE,
+  placeholderPaths,
+  SPACING_MAX,
+} from './pattern'
 import { PLACEHOLDER_SIZE } from './render'
 
 const SIZE = PLACEHOLDER_SIZE
@@ -22,9 +28,9 @@ describe('placeholderPaths', () => {
   it('lays down a stripe field dense enough to read as one', () => {
     for (const seed of SEEDS) {
       const paths = placeholderPaths({ seed, ...SIZE })
-      // Spacing tops out at 9px across the field's short side plus the
-      // amplitude margins, so even the sparsest drawing clears 70 stripes.
-      expect(paths.length).toBeGreaterThan(70)
+      // The main stripes alone cover the field's short side plus the
+      // amplitude margins; branches only ever add to that.
+      expect(paths.length).toBeGreaterThan(SIZE.width / SPACING_MAX)
       for (const path of paths) {
         expect(path.points.length).toBeGreaterThan(1)
       }
@@ -54,29 +60,38 @@ describe('placeholderPaths', () => {
     for (const seed of SEEDS) {
       const widths = placeholderPaths({ seed, ...SIZE }).map((p) => p.width)
       expect(Math.min(...widths)).toBeGreaterThanOrEqual(MIN_STROKE)
-      // Spacing tops out at 9; past ~0.4 of that a stroke reads as a bar.
-      expect(Math.max(...widths)).toBeLessThanOrEqual(4)
+      expect(Math.max(...widths)).toBeLessThanOrEqual(
+        SPACING_MAX * (INK_BASE + INK_SWAY),
+      )
+    }
+  })
+
+  it('keeps the ink swaying: dense fields do not flatten to the floor', () => {
+    for (const seed of SEEDS) {
+      const paths = placeholderPaths({ seed, ...SIZE })
+      // Branches are short; everything longer is a main stripe, and a main
+      // pinned exactly to MIN_STROKE means the clamp ate its width sway.
+      const mains = paths.filter((p) => p.points.length > 40)
+      const pinned = mains.filter((p) => p.width === MIN_STROKE)
+      expect(pinned.length).toBeLessThan(mains.length / 10)
     }
   })
 
   it('bends: the stripes are pronounced waves, not rules', () => {
     for (const seed of SEEDS) {
       const paths = placeholderPaths({ seed, ...SIZE })
-      // Across the whole drawing, the cross-axis displacement within a stripe
-      // has to move — a field of straight lines means the noise went dead.
-      const wobbles = paths.map(({ points }) => {
-        const across = points.map(([x, y]) =>
-          // Whichever axis varies less within the path is the cross axis.
-          spread(points.map(([px]) => px)) < spread(points.map(([, py]) => py))
-            ? x
-            : y,
-        )
-        return spread(across)
-      })
+      // The axis that varies less within a stripe is its cross axis, so the
+      // smaller spread is the stripe's sway — dead noise would leave it flat.
+      const wobbles = paths.map(({ points }) =>
+        Math.min(
+          spread(points.map(([x]) => x)),
+          spread(points.map(([, y]) => y)),
+        ),
+      )
       // Not just one bent stripe: the typical stripe must sway well past its
-      // own 5–9px spacing, or the field reads as combed rather than wavy.
-      const sorted = [...wobbles].sort((a, b) => a - b)
-      expect(sorted[Math.floor(sorted.length / 2)]).toBeGreaterThan(25)
+      // own spacing, or the field reads as combed rather than wavy.
+      wobbles.sort((a, b) => a - b)
+      expect(wobbles[Math.floor(wobbles.length / 2)]).toBeGreaterThan(25)
     }
   })
 })

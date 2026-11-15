@@ -29,23 +29,42 @@ const ART_REVEAL_B = cn(
 )
 
 // The plates sit misregistered at rest and slide into register on the same
-// three states as the ink reveal — slower than the 75ms crossfade so the
-// travel reads. Under reduced motion they hold still instead of jumping.
+// three states as the ink reveal. A transition, on `translate`, because this
+// is the half that has to come *back*: Chrome gives a dropped animation no
+// transition at all, so a plate animated home would jump there.
 const PLATE = cn(
-  'absolute inset-0 -z-10 transition-transform duration-300 ease-out',
+  'absolute inset-0 -z-10 transition-transform duration-700 ease-out',
   'motion-safe:group-hover:translate-x-0 motion-safe:group-hover:translate-y-0',
   'motion-safe:group-active:translate-x-0 motion-safe:group-active:translate-y-0',
   'motion-safe:group-has-focus-visible:translate-x-0 motion-safe:group-has-focus-visible:translate-y-0',
 )
 
-const PLATES = {
+// The other half: a loop for as long as the state holds, on `transform` so it
+// composes with the slide rather than fighting it. Paused and not dropped
+// between reveals, so a plate stops where it is instead of jumping — which
+// makes its far end the furthest a card can be left from rest, and is why the
+// keyframes run only half an offset (styles.css).
+const DRIFT =
+  'motion-safe:paused motion-safe:group-hover:running motion-safe:group-active:running motion-safe:group-has-focus-visible:running'
+
+export const PLATES = {
   a: {
-    shift: cn(PLATE, '-translate-x-1 translate-y-0.5'),
+    shift: cn(
+      PLATE,
+      '-translate-x-1 translate-y-0.5',
+      'motion-safe:animate-cover-drift',
+      DRIFT,
+    ),
     rest: ART_REST,
     reveal: ART_REVEAL,
   },
   b: {
-    shift: cn(PLATE, 'translate-x-1 -translate-y-0.5'),
+    shift: cn(
+      PLATE,
+      'translate-x-1 -translate-y-0.5',
+      'motion-safe:animate-cover-drift-reverse',
+      DRIFT,
+    ),
     rest: ART_REST_B,
     reveal: ART_REVEAL_B,
   },

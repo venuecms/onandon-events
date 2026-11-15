@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ts from 'typescript'
 import { REPO_ROOT, isOwnCheckout } from './workspace-layout'
@@ -29,7 +29,7 @@ function prose(line: string): string {
 export type LongComment = CommentBlock & { file: string }
 
 function scriptKind(fileName: string): ts.ScriptKind {
-  return fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  return /\.[jt]sx$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
 }
 
 /**
@@ -98,23 +98,26 @@ export function commentBlocks(
 /** Generated, so its comments are not anyone's to shorten. */
 const GENERATED = /(^|\/)routeTree\.gen\.ts$/
 
-/** Repo-relative `.ts`/`.tsx` paths, committed or not, minus `.trees/` checkouts. */
+const SOURCE = /\.([cm]?[jt]s|[jt]sx)$/
+
+/** Repo-relative source paths, committed or not, minus `.trees/` checkouts. */
 export function sourceFiles(): Array<string> {
   const listed = execFileSync(
     'git',
     ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
     { cwd: REPO_ROOT, encoding: 'utf8' },
   )
-  return listed
-    .split('\0')
-    .filter(
-      (path) =>
-        /\.tsx?$/.test(path) &&
-        !path.includes('node_modules/') &&
-        !GENERATED.test(path) &&
-        !isOwnCheckout(path),
-    )
-    .sort()
+  const paths = listed.split('\0').filter(
+    (path) =>
+      SOURCE.test(path) &&
+      !path.includes('node_modules/') &&
+      !GENERATED.test(path) &&
+      !isOwnCheckout(path) &&
+      // `--cached` lists a file deleted but not staged, and lists a conflicted
+      // path once per stage.
+      existsSync(resolve(REPO_ROOT, path)),
+  )
+  return [...new Set(paths)].sort()
 }
 
 /**
@@ -144,8 +147,8 @@ export function longCommentsByArea(): Map<string, Array<LongComment>> {
 }
 
 /**
- * A ratchet, not a target: pushing one up fails, and so does leaving slack
- * behind, so these only ever go down.
+ * A ratchet, not a target. Moving a module between areas moves its share from
+ * one cap to another, which `TOTAL` holds to no net growth.
  */
 export const BUDGET: Record<string, number> = {
   'apps/api': 1,
@@ -156,3 +159,6 @@ export const BUDGET: Record<string, number> = {
   root: 1,
   tests: 6,
 }
+
+/** What the caps may add up to, so raising one means lowering another. */
+export const TOTAL = 1415

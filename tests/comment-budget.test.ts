@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   BUDGET,
   LONG_COMMENT_LINES,
+  TOTAL,
   commentBlocks,
   longCommentsByArea,
 } from './comment-budget'
@@ -25,7 +26,8 @@ describe('commentBlocks', () => {
     const slashes = blocks('// one\n// two\n// three\n// four\n')
     const stars = blocks('/**\n * one\n * two\n * three\n * four\n */\n')
 
-    expect(stars[0]?.lines).toBe(slashes[0]?.lines)
+    expect(slashes).toEqual([{ line: 1, lines: 4 }])
+    expect(stars[0]?.lines).toBe(4)
   })
 
   it('keeps a run joined across a bare separator line', () => {
@@ -124,19 +126,31 @@ describe('the comment budget', () => {
     it(`keeps ${area} within ${cap} comments over ${LONG_COMMENT_LINES} lines`, () => {
       const found = counted.get(area) ?? []
 
+      const longest = [...found].sort((a, b) => b.lines - a.lines).slice(0, 15)
+
       expect(
         found.length,
         found.length > cap
-          ? `${area} grew to ${found.length}. Shorten the comments this branch ` +
-              `added rather than raising the cap. Comments on consecutive ` +
-              `lines count as one block:\n${found
-                .slice(0, 20)
+          ? `${area} grew to ${found.length}. Shorten the comments this ` +
+              `branch added rather than raising the cap; comments on ` +
+              `consecutive lines count as one block. The longest here:\n` +
+              longest
                 .map((at) => `  ${at.file}:${at.line} (${at.lines} lines)`)
-                .join('\n')}`
+                .join('\n')
           : undefined,
       ).toBeLessThanOrEqual(cap)
     })
   }
+
+  it('caps the whole repo, so a move between areas cannot add any', () => {
+    const sum = Object.values(BUDGET).reduce((total, cap) => total + cap, 0)
+
+    expect(
+      sum,
+      `Raising a cap means lowering another by as much. A module moved ` +
+        `between areas keeps the total; new comments do not.`,
+    ).toBeLessThanOrEqual(TOTAL)
+  })
 
   it('is ratcheted down to what the repo actually holds', () => {
     const slack = Object.entries(BUDGET).filter(

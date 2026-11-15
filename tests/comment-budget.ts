@@ -125,16 +125,28 @@ export function sourceFiles(): Array<string> {
  * essay added in one package cannot hide behind a cleanup in another.
  */
 export function areaOf(path: string): string {
-  if (!path.includes('/')) return 'root'
-  const [first, second] = path.split('/')
-  return first === 'apps' || first === 'packages' ? `${first}/${second}` : first
+  const segments = path.split('/')
+  if (segments.length < 2) return 'root'
+  const [first, second] = segments
+  if (first === 'apps' || first === 'packages') {
+    // `apps/vitest.shared.ts` belongs to no package.
+    return segments.length > 2 ? `${first}/${second}` : 'root'
+  }
+  return first
 }
 
 /** A Map, not an object: an area is a path segment, and `constructor` is one. */
 export function longCommentsByArea(): Map<string, Array<LongComment>> {
   const byArea = new Map<string, Array<LongComment>>()
   for (const file of sourceFiles()) {
-    const text = readFileSync(resolve(REPO_ROOT, file), 'utf8')
+    // Listed a moment ago; a branch switch underneath the run can still take
+    // it away before the read.
+    let text: string
+    try {
+      text = readFileSync(resolve(REPO_ROOT, file), 'utf8')
+    } catch {
+      continue
+    }
     const long = commentBlocks(text, file).filter(
       (block) => block.lines > LONG_COMMENT_LINES,
     )

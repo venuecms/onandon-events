@@ -3,6 +3,7 @@ import {
   BUDGET,
   LONG_COMMENT_LINES,
   TOTAL,
+  areaOf,
   commentBlocks,
   longCommentsByArea,
 } from './comment-budget'
@@ -115,11 +116,32 @@ describe('commentBlocks', () => {
   })
 })
 
+describe('areaOf', () => {
+  it('names the package a file sits in', () => {
+    expect(areaOf('apps/web/src/lib/x.ts')).toBe('apps/web')
+    expect(areaOf('packages/core/src/x.ts')).toBe('packages/core')
+    expect(areaOf('tests/x.ts')).toBe('tests')
+  })
+
+  it('puts a file belonging to no package at the root', () => {
+    expect(areaOf('eslint.config.js')).toBe('root')
+    expect(areaOf('apps/vitest.shared.ts')).toBe('root')
+    expect(areaOf('packages/tsconfig.base.json')).toBe('root')
+  })
+})
+
 describe('the comment budget', () => {
   const counted = longCommentsByArea()
 
   it('covers every area the budget names', () => {
-    expect([...counted.keys()].sort()).toEqual(Object.keys(BUDGET).sort())
+    const uncapped = [...counted.keys()].filter((area) => !(area in BUDGET))
+    const empty = Object.keys(BUDGET).filter((area) => !counted.has(area))
+
+    expect(
+      { uncapped, empty },
+      `Give a new area a cap of 0 in BUDGET and shorten what it holds, or ` +
+        `drop a cap whose area is gone and lower TOTAL by it.`,
+    ).toEqual({ uncapped: [], empty: [] })
   })
 
   for (const [area, cap] of Object.entries(BUDGET)) {
@@ -153,14 +175,19 @@ describe('the comment budget', () => {
   })
 
   it('is ratcheted down to what the repo actually holds', () => {
-    const slack = Object.entries(BUDGET).filter(
-      ([area, cap]) => cap - (counted.get(area)?.length ?? 0) > 5,
-    )
+    const held = (area: string) => counted.get(area)?.length ?? 0
+    const sum = Object.values(BUDGET).reduce((total, cap) => total + cap, 0)
+    const slack: Array<[string, number]> = [
+      ...Object.entries(BUDGET).filter(([area, cap]) => cap - held(area) > 5),
+      // TOTAL too, or a cleanup banks headroom a later branch spends by
+      // raising a cap back up.
+      ...(TOTAL - sum > 5 ? [['TOTAL', TOTAL] as [string, number]] : []),
+    ]
 
     expect(
       slack,
       `Comments were removed without lowering the cap. Set ${slack
-        .map(([area]) => `${area} to ${counted.get(area)?.length ?? 0}`)
+        .map(([area]) => `${area} to ${area === 'TOTAL' ? sum : held(area)}`)
         .join(', ')}.`,
     ).toEqual([])
   })

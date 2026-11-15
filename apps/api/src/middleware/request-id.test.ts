@@ -40,4 +40,18 @@ describe('requestId', () => {
       'chosen-by-the-caller',
     )
   })
+
+  // One request misses the cache and every hit behind it would be handed that
+  // request's id as its own, for the whole stale window.
+  it('stays off a response the CDN will hold', async () => {
+    const instance = new Hono<ApiEnv>().use(requestId)
+    instance.get('/events', (c) => {
+      c.header('cdn-cache-control', 'public, s-maxage=30')
+      return c.text('cached')
+    })
+
+    expect(
+      (await instance.request('/events')).headers.get(REQUEST_ID_HEADER),
+    ).toBeNull()
+  })
 })

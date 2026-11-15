@@ -61,6 +61,14 @@ export function sessionMiddleware(readers: SessionReaders = DEFAULT_READERS) {
 
     await next()
 
+    // Settled first: a handler that calls `viewer()` without awaiting it — to
+    // start the lookup beside another read, or by forgetting — would otherwise
+    // have the teardown cookie assigned after this line and dropped, leaving
+    // the browser re-presenting a sid that no longer resolves. Both promises
+    // already swallow their own failure.
+    await viewer
+    await user
+
     if (setCookie) c.res.headers.append('set-cookie', setCookie)
   })
 }

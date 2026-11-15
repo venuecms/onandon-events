@@ -44,11 +44,20 @@ describe('requireCronSecret', () => {
 
   // Parity with the route this replaces, which is what lets a dev box trigger
   // a replay by hand — and a hole on a deployment, hence the warning.
+  //
+  // Re-imported, because the "warn once" flag is module state: asserting it
+  // against the module this file already loaded would pass or fail on whether
+  // some earlier test had tripped it.
   it('leaves the route open when no secret is configured, and says so', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.stubEnv('CRON_SECRET', '')
+    vi.resetModules()
+    const fresh = await import('./cron.ts')
 
-    expect((await get()).status).toBe(200)
+    const instance = new Hono<ApiEnv>()
+    instance.get('/cron/replay', fresh.requireCronSecret(), (c) => c.text('ok'))
+
+    expect((await instance.request('/cron/replay')).status).toBe(200)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('CRON_SECRET'))
   })
 })

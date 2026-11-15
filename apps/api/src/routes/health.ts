@@ -35,7 +35,12 @@ export interface RedisPing {
 }
 
 export interface HealthProbes {
-  /** Defaults to core's pooled client; the globalThis seam still applies. */
+  /**
+   * Defaults to a fail-fast client of this probe's own — core's three clients
+   * expose no ping and have deliberately different failure postures, so this
+   * proves redis is reachable rather than that any one of them is healthy.
+   * The db probe needs no seam: `getDb()` reads the globalThis one.
+   */
   getRedis?: () => Promise<RedisPing | null>
 }
 

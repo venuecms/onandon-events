@@ -105,6 +105,27 @@ describe('sessionMiddleware', () => {
     )
   })
 
+  // A handler may start the lookup beside another read and never await it —
+  // or simply forget. The teardown cookie must survive either.
+  it('applies the Set-Cookie even when the handler never awaited the read', async () => {
+    const app = appWith(
+      readers({
+        readSession: async () => ({
+          value: null,
+          setCookie: 'atoll_sid=; Max-Age=0',
+        }),
+      }),
+    )
+    app.get('/', (c) => {
+      void c.var.viewer()
+      return c.text('ok')
+    })
+
+    expect((await app.request('/')).headers.get('set-cookie')).toBe(
+      'atoll_sid=; Max-Age=0',
+    )
+  })
+
   it('writes no cookie for a request that never read the session', async () => {
     const app = appWith(
       readers({

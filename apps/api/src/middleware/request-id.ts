@@ -13,5 +13,10 @@ export const requestId = createMiddleware<ApiEnv>(async (c, next) => {
   const id = crypto.randomUUID()
   c.set('requestId', id)
   await next()
-  c.res.headers.set(REQUEST_ID_HEADER, id)
+  // Not onto a response the CDN will hold: the id belongs to the one request
+  // that happened to miss, and every hit for the next two minutes would report
+  // it as its own.
+  if (!c.res.headers.has('cdn-cache-control')) {
+    c.res.headers.set(REQUEST_ID_HEADER, id)
+  }
 })

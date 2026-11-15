@@ -240,7 +240,7 @@ describe('the generative cover', () => {
       // The slide into register is still the transition, because it is the
       // half that has to come back when the pointer leaves.
       expect(classes).toContain('transition-transform')
-      expect(classes).toContain('duration-700')
+      expect(classes).toContain('duration-[1600ms]')
     }
   })
 

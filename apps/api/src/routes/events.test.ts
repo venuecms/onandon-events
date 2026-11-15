@@ -193,6 +193,15 @@ describe('GET /v1/events/facets', () => {
     expect(cdnPolicy(response)).toBeNull()
   })
 
+  // The caller's number, not the resolved one: clampLimit truncates it, and
+  // the sibling feed route accepts the same value.
+  it('rounds a fractional limit instead of refusing it', async () => {
+    const response = await app.request('/v1/events/facets?facet=city&limit=1.5')
+
+    expect(response.status).toBe(200)
+    expect((await response.json()) as FacetOption[]).toHaveLength(1)
+  })
+
   it('rejects a facet kind the store has no index for', async () => {
     const response = await app.request('/v1/events/facets?facet=colour')
 
@@ -229,7 +238,12 @@ describe('GET /v1/events/{did}/{rkey}', () => {
     const response = await app.request('/v1/events/not-a-did/berlin')
 
     expect(response.status).toBe(400)
-    expect(await response.json()).toMatchObject({ code: 'bad_request' })
+    // The same code and shape the venue reads answer, so one malformed DID
+    // reads the same to a client whichever route it reached.
+    expect(await response.json()).toMatchObject({
+      code: 'validation_failed',
+      issues: [{ path: 'did', message: 'an event DID is required' }],
+    })
   })
 
   // The server fn answered a miss with null for a route that renders a

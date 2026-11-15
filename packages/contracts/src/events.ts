@@ -319,7 +319,10 @@ export const facetQuerySchema = z
   .object({
     facet: facetKindSchema,
     q: z.string().optional(),
-    limit: z.number().int().optional(),
+    // Not `.int()`: this is the number the caller sent, and `clampLimit`
+    // truncates it. Demanding a whole one here would 400 a `?limit=10.5` that
+    // every sibling route rounds and serves.
+    limit: z.number().optional(),
   })
   .meta({ id: 'FacetQuery', example: { facet: 'city', q: 'sto' } })
 

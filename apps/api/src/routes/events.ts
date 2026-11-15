@@ -16,7 +16,7 @@ import { lookupEvent } from '@atoll/core/events/lookup'
 import { normalizePageRequest } from '@atoll/core/events/page'
 import { countEvents, loadFeedPage } from '@atoll/core/events/store'
 import { publicCache } from '../cache-policy.ts'
-import { badRequest, notFound, problemSchema } from '../errors.ts'
+import { ApiError, notFound, problemSchema } from '../errors.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -171,7 +171,17 @@ export const eventHandler: RouteHandler<typeof eventRoute, ApiEnv> = async (
   // numeric rkey addresses the record it meant to. A DID is not like that:
   // these are path segments anyone can write, and the venue reads already
   // refuse a junk one rather than spending two point reads on it.
-  if (!isDid(did)) throw badRequest('an event DID is required')
+  //
+  // Raised as the validation failure it is, not a bare bad_request, so one
+  // malformed DID reads the same to a client whichever route it reached.
+  if (!isDid(did)) {
+    throw new ApiError(
+      400,
+      'validation_failed',
+      'The request did not match the schema for this route.',
+      { issues: [{ path: 'did', message: 'an event DID is required' }] },
+    )
+  }
   const event = await cache({
     type: 'event',
     params: [did, rkey],

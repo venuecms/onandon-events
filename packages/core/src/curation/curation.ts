@@ -4,6 +4,7 @@ import { parseAtUri } from '../events/parse.ts'
 import type { AtprotoSession } from '../atproto/session.ts'
 import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from './types.ts'
 import type { BookmarkRecord, FollowRecord } from './types.ts'
+import { cachedSubjects, invalidateSubjects } from './viewer-lists.ts'
 
 // Same availability trade as the RSVP module: "one record per subject" is an
 // application invariant, so finding it means scanning the viewer's collection.
@@ -124,11 +125,18 @@ export async function saveEvent(
     BOOKMARK_COLLECTION,
     ref ? bookmarkMatcher(ref.did, ref.rkey) : (s) => s === eventUri,
   )
-  if (existing.length > 0) return
-  await session.createRecord({
-    collection: BOOKMARK_COLLECTION,
-    record: buildBookmarkRecord(eventUri, now.toISOString()),
-  })
+  // In a finally, so a throw mid-write and the already-saved return drop the
+  // cached list too: the first may have landed the record anyway, and the
+  // second means a cached list that omits it has gone stale.
+  try {
+    if (existing.length > 0) return
+    await session.createRecord({
+      collection: BOOKMARK_COLLECTION,
+      record: buildBookmarkRecord(eventUri, now.toISOString()),
+    })
+  } finally {
+    await invalidateSubjects(session.did, BOOKMARK_COLLECTION)
+  }
 }
 
 // Deletes every bookmark for the event, including duplicates written by
@@ -144,7 +152,11 @@ export async function unsaveEvent(
     BOOKMARK_COLLECTION,
     bookmarkMatcher(did, rkey),
   )
-  await deleteAll(session, BOOKMARK_COLLECTION, rkeys)
+  try {
+    await deleteAll(session, BOOKMARK_COLLECTION, rkeys)
+  } finally {
+    await invalidateSubjects(session.did, BOOKMARK_COLLECTION)
+  }
 }
 
 export async function isVenueFollowed(
@@ -176,7 +188,11 @@ export async function setVenueFollowed(
     FOLLOW_COLLECTION,
     (subject) => subject === venueDid,
   )
-  await deleteAll(session, FOLLOW_COLLECTION, existing)
+  try {
+    await deleteAll(session, FOLLOW_COLLECTION, existing)
+  } finally {
+    await invalidateSubjects(session.did, FOLLOW_COLLECTION)
+  }
 }
 
 // Follow several venues with one collection scan: setVenueFollowed per DID
@@ -193,19 +209,23 @@ export async function followVenues(
 ): Promise<void> {
   const wanted = new Set(venueDids)
   if (wanted.size === 0) return
-  for await (const entry of subjectEntries(session, FOLLOW_COLLECTION)) {
-    wanted.delete(entry.subject)
-    if (wanted.size === 0) return
+  try {
+    for await (const entry of subjectEntries(session, FOLLOW_COLLECTION)) {
+      wanted.delete(entry.subject)
+      if (wanted.size === 0) return
+    }
+    const createdAt = now.toISOString()
+    await Promise.all(
+      [...wanted].map((did) =>
+        session.createRecord({
+          collection: FOLLOW_COLLECTION,
+          record: buildFollowRecord(did, createdAt),
+        }),
+      ),
+    )
+  } finally {
+    await invalidateSubjects(session.did, FOLLOW_COLLECTION)
   }
-  const createdAt = now.toISOString()
-  await Promise.all(
-    [...wanted].map((did) =>
-      session.createRecord({
-        collection: FOLLOW_COLLECTION,
-        record: buildFollowRecord(did, createdAt),
-      }),
-    ),
-  )
 }
 
 export type SubjectList = {
@@ -233,10 +253,15 @@ async function listSubjects(
 // The viewer's saved subjects may include bookmarks to non-event URIs written
 // by other bookmark clients; callers intersect with the event store, so those
 // fall out naturally.
-export async function listSavedUris(
-  session: AtprotoSession,
-): Promise<string[]> {
-  return (await listSubjects(session, BOOKMARK_COLLECTION)).subjects
+//
+// Cached, unlike listSavedBookmarks below: this is the feed's read, called
+// several times per page load, and it drops the `complete` flag anyway.
+export function listSavedUris(session: AtprotoSession): Promise<string[]> {
+  return cachedSubjects(
+    session.did,
+    BOOKMARK_COLLECTION,
+    async () => (await listSubjects(session, BOOKMARK_COLLECTION)).subjects,
+  )
 }
 
 // The same walk, for the one caller that reports on the collection rather than
@@ -250,8 +275,10 @@ export async function listSavedBookmarks(
   return listSubjects(session, BOOKMARK_COLLECTION)
 }
 
-export async function listFollowedDids(
-  session: AtprotoSession,
-): Promise<string[]> {
-  return (await listSubjects(session, FOLLOW_COLLECTION)).subjects
+export function listFollowedDids(session: AtprotoSession): Promise<string[]> {
+  return cachedSubjects(
+    session.did,
+    FOLLOW_COLLECTION,
+    async () => (await listSubjects(session, FOLLOW_COLLECTION)).subjects,
+  )
 }

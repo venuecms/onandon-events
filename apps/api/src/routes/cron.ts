@@ -55,17 +55,12 @@ export function replayHandler(
       // response — Vercel's cron log is the only signal that the ingest
       // pipeline is broken.
       //
-      // The stage *names* reach the response; their messages only reach the
-      // log. apps/web returned the whole report, which on a store failure is
-      // a pg error naming the host and the role, and this route answers
-      // unauthenticated whenever CRON_SECRET is unset.
-      const stages = Object.keys(result.failed ?? {})
+      // Which stage, and what it said, reach the log alone: a 5xx withholds
+      // its detail, and apps/web returned the whole report — on a store
+      // failure a pg error naming the host and the role, from a route that
+      // answers unauthenticated whenever CRON_SECRET is unset.
       console.error('[cron/replay] ingest failed', result)
-      throw new ApiError(
-        500,
-        'ingest_failed',
-        `ingest stages failed: ${stages.join(', ') || 'unknown'}`,
-      )
+      throw new ApiError(500, 'ingest_failed', 'the ingest run did not finish')
     }
     return c.json({ ...result, ok: true as const }, 200, {
       'cache-control': 'no-store',

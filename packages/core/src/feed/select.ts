@@ -1,5 +1,6 @@
 import { composeFeed, unfinished } from '../curation/feed.ts'
-import type { CardEvent } from '../events/types.ts'
+import type { CardEvent, VenueEvent } from '../events/types.ts'
+import type { RssEvent } from './rss.ts'
 
 // What the RSS feed is of, and how long a reader may keep it — the two
 // decisions /api/feed.xml makes that are not a store read, kept here where
@@ -88,4 +89,59 @@ export function feedCacheControl(requested: number, found: number): string {
   return requested > 0 && found === 0
     ? 'no-store'
     : 'public, max-age=300, s-maxage=300'
+}
+
+/**
+ * The rows one unattended poll may read per followed venue.
+ *
+ * FEED_ITEM_CAP each while the list is short, which is what the For You page
+ * reads and enough for a viewer who follows one venue to fill the feed from
+ * it alone. Past that the *product* is what matters: the feed route takes no
+ * cookie, so anyone can ask for anybody's feed as often as a junk query
+ * parameter defeats the CDN, and a repo holding the follow walk's full five
+ * thousand records would otherwise fan out to a quarter of a million card
+ * rows per request. Beyond fifty venues each is read less deeply instead —
+ * a venue's furthest-out events can then be missing from the feed, which is
+ * the same thing the per-venue cap already does on the page, and never a
+ * venue missing altogether.
+ */
+export function venueEventLimit(followed: number): number {
+  const VENUE_ROW_BUDGET = 50 * FEED_ITEM_CAP
+  return Math.max(
+    1,
+    Math.min(FEED_ITEM_CAP, Math.floor(VENUE_ROW_BUDGET / followed)),
+  )
+}
+
+/**
+ * The items' own prose, which the cards the feed is composed from do not
+ * carry. One point read of exactly the URIs that will be printed — the feed is
+ * composed from card rows because that is what the followed-venue leg can be
+ * read as, and an item with only a title is barely an item.
+ *
+ * Order is the caller's and misses fall back to the card: an event evicted
+ * between the two reads still appears, with the date and venue line it already
+ * has.
+ *
+ * A failed read is the same fallback for every item rather than a failed poll,
+ * which is what `ok` is for: this is the heaviest query of the request — full
+ * payloads, which is exactly what the card rows exist to avoid — so it is the
+ * one most likely to time out on its own, and a feed of items without their
+ * prose is worth more to a subscriber than a 500. The reads that decide
+ * *which* items there are do fail the poll, deliberately, in the route.
+ */
+export async function attachProse(
+  events: RssEvent[],
+  loadByUris: (uris: string[]) => Promise<VenueEvent[]>,
+): Promise<{ items: RssEvent[]; ok: boolean }> {
+  if (events.length === 0) return { items: events, ok: true }
+  const full = await loadByUris(events.map((event) => event.uri)).then(
+    (rows) => ({ rows, ok: true }),
+    () => ({ rows: [] as VenueEvent[], ok: false }),
+  )
+  const byUri = new Map(full.rows.map((event) => [event.uri, event]))
+  return {
+    items: events.map((event) => byUri.get(event.uri) ?? event),
+    ok: full.ok,
+  }
 }

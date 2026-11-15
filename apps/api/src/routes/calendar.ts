@@ -1,8 +1,12 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { BOOKMARK_COLLECTION, isDid } from '@atoll/contracts/primitives'
 import { BRAND_SLUG } from '@atoll/core/brand'
-import { buildCalendar, selectSavedEvents } from '@atoll/core/calendar/ics'
-import { savedCandidateUris } from '@atoll/core/curation/feed'
+import {
+  buildCalendar,
+  calendarCacheControl,
+  selectSavedEvents,
+} from '@atoll/core/calendar/ics'
+import { recordSubjects, savedCandidateUris } from '@atoll/core/curation/feed'
 import {
   listAllRecords,
   resolvePds,
@@ -92,9 +96,7 @@ export function calendarHandler(
     if (failed) {
       throw new ApiError(502, 'upstream_partial', 'The PDS read was partial')
     }
-    const subjects = records.flatMap((rec) =>
-      typeof rec.value.subject === 'string' ? [rec.value.subject] : [],
-    )
+    const subjects = recordSubjects(records)
     // Only the rows this calendar can show, and only once the bookmarks are
     // known: calendar apps poll this unattended, per subscriber.
     await ensureFreshFn()
@@ -106,14 +108,7 @@ export function calendarHandler(
     return c.body(body, 200, {
       'content-type': 'text/calendar; charset=utf-8',
       'content-disposition': `inline; filename="${BRAND_SLUG}-saved.ics"`,
-      // s-maxage so the CDN answers repeat polls too: max-age alone only
-      // spares a client that keeps its own copy. Bookmarks that found no
-      // events may mean a cold store, and pinning that empty calendar would
-      // drop every event from a subscriber's app.
-      'cache-control':
-        candidates.length && !stored.length
-          ? 'no-store'
-          : 'public, max-age=300, s-maxage=300',
+      'cache-control': calendarCacheControl(candidates.length, stored.length),
     })
   }
 }

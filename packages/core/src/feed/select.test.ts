@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { FEED_ITEM_CAP, feedCacheControl, selectFeedEvents } from './select.ts'
-import type { CardEvent } from '../events/types.ts'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  attachProse,
+  FEED_ITEM_CAP,
+  feedCacheControl,
+  selectFeedEvents,
+  venueEventLimit,
+} from './select.ts'
+import type { CardEvent, VenueEvent } from '../events/types.ts'
+import type { RssEvent } from './rss.ts'
 
 const NOW = Date.parse('2026-07-10T12:00:00.000Z')
 
@@ -178,5 +185,91 @@ describe('feedCacheControl', () => {
     // The cold-store case: the viewer has bookmarks, the store has not warmed
     // up, and a cached empty feed would outlive the reason it was empty.
     expect(feedCacheControl(12, 0)).toBe('no-store')
+  })
+})
+
+describe('venueEventLimit', () => {
+  it('reads a single followed venue to the feed’s own depth', () => {
+    expect(venueEventLimit(1)).toBe(FEED_ITEM_CAP)
+  })
+
+  it('keeps the full depth while the list is short', () => {
+    expect(venueEventLimit(50)).toBe(FEED_ITEM_CAP)
+  })
+
+  // A repo holding the follow walk's full five thousand records would
+  // otherwise fan out to a quarter of a million card rows for one poll.
+  it('reads a long list less deeply rather than dropping venues', () => {
+    expect(venueEventLimit(200)).toBe(12)
+    expect(venueEventLimit(5000)).toBe(1)
+  })
+
+  it('never asks the store for nothing, however long the list', () => {
+    expect(venueEventLimit(1_000_000)).toBe(1)
+  })
+})
+
+describe('attachProse', () => {
+  const card = (rkey: string): RssEvent => ({
+    uri: `at://did:plc:v/community.lexicon.calendar.event/${rkey}`,
+    did: 'did:plc:v',
+    rkey,
+    name: `Event ${rkey}`,
+    createdAt: '2026-07-01T10:00:00.000Z',
+    locations: [],
+    tags: [],
+    source: 'atproto',
+  })
+
+  it('spares the store a read when there is nothing to describe', async () => {
+    const loadByUris = vi.fn(async () => [])
+
+    expect(await attachProse([], loadByUris)).toEqual({ items: [], ok: true })
+    expect(loadByUris).not.toHaveBeenCalled()
+  })
+
+  it('asks for exactly the uris that will be printed', async () => {
+    const loadByUris = vi.fn(async () => [])
+
+    await attachProse([card('r1'), card('r2')], loadByUris)
+
+    expect(loadByUris).toHaveBeenCalledWith([card('r1').uri, card('r2').uri])
+  })
+
+  it('puts the full payload in the caller’s order', async () => {
+    // What the store answers with is a full payload, not a card.
+    const full: VenueEvent = {
+      ...card('r2'),
+      uris: [],
+      description: 'Doors at 19:00',
+    }
+
+    const { items, ok } = await attachProse(
+      [card('r1'), card('r2')],
+      async () => [full],
+    )
+
+    expect(ok).toBe(true)
+    expect(items.map((item) => item.rkey)).toEqual(['r1', 'r2'])
+    expect(items[1].description).toBe('Doors at 19:00')
+  })
+
+  // An event evicted between the two reads still appears, with the date and
+  // venue line the card already has.
+  it('falls back to the card for an event the point read missed', async () => {
+    const { items } = await attachProse([card('r1')], async () => [])
+
+    expect(items).toEqual([card('r1')])
+  })
+
+  // A feed of items without their prose is worth more to a subscriber than a
+  // 500; `ok` is what keeps that answer off the CDN.
+  it('reports a failed read rather than failing the poll', async () => {
+    const { items, ok } = await attachProse([card('r1')], async () => {
+      throw new Error('statement timeout')
+    })
+
+    expect(ok).toBe(false)
+    expect(items).toEqual([card('r1')])
   })
 })

@@ -2,6 +2,7 @@ import { createRoute, z } from '@hono/zod-openapi'
 import { completeOAuthCallback } from '@atoll/core/auth/callback'
 import { buildClientMetadata } from '@atoll/core/auth/client-metadata'
 import { appUrl } from '@atoll/core/config'
+import { contentOrigin } from './origin.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -68,9 +69,11 @@ export function oauthCallbackHandler(
     // stranded on a blank callback URL has no way back into the flow.
     const { location, setCookie } = await complete(c.req.raw)
     if (setCookie !== undefined) c.header('set-cookie', setCookie)
-    // No `Location` rewriting: core resolves it through `sanitizeReturnTo`,
-    // which keeps it a path on this deployment's front end.
-    c.header('location', location)
+    // Resolved against the front end, not against this service. Core answers
+    // with a path — `sanitizeReturnTo` is what keeps it one — and a bare path
+    // in `Location` resolves against the origin that sent it, which once the
+    // API is its own host is a 404 at the end of every sign-in.
+    c.header('location', new URL(location, contentOrigin(c.req.url)).toString())
     // CSRF does not name this route as an exemption and must not have to: the
     // `state` parameter the authorization server echoes is its own anti-forgery
     // token, and a GET carries no ambient authority to borrow in the first

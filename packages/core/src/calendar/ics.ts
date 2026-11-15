@@ -149,6 +149,22 @@ export function buildCalendar(
 // Through the shared identity helpers, the same rule composeFeed and the
 // activity cards use: bookmarks match by (did, rkey), not exact uri, so one
 // written under another collection variant of the record still counts.
+/**
+ * How long a calendar poll's answer may be kept.
+ *
+ * s-maxage so the CDN answers repeat polls too: max-age alone only spares a
+ * client that keeps its own copy. `requested` is how many bookmarked events
+ * the store was asked about and `found` how many it answered with — bookmarks
+ * that resolved to nothing may mean a store that has not warmed up, and
+ * pinning that empty calendar would drop every event from a subscriber's app
+ * for the whole window.
+ */
+export function calendarCacheControl(requested: number, found: number): string {
+  return requested > 0 && found === 0
+    ? 'no-store'
+    : 'public, max-age=300, s-maxage=300'
+}
+
 export function selectSavedEvents(
   events: VenueEvent[],
   savedUris: Iterable<string>,

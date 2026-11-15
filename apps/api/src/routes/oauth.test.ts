@@ -86,11 +86,46 @@ describe('GET /oauth/callback', () => {
       setCookie: 'atoll_sid=abc; Path=/; HttpOnly; SameSite=Lax',
     })
 
-    const response = await app.request('/oauth/callback?code=xyz&state=s')
+    const response = await app.request(
+      'http://web.example/oauth/callback?code=xyz&state=s',
+    )
 
     expect(response.status).toBe(302)
-    expect(response.headers.get('location')).toBe('/saved')
+    // No front end configured, so the request's own origin — which is the
+    // single-origin deployment apps/web is still.
+    expect(response.headers.get('location')).toBe('http://web.example/saved')
     expect(response.headers.get('set-cookie')).toContain('atoll_sid=abc')
+  })
+
+  // Core answers with a path, and a bare path in `Location` resolves against
+  // the origin that sent it — which once the API is its own host is a 404 at
+  // the end of every sign-in.
+  it('sends the browser to the front end, not back to this service', async () => {
+    vi.stubEnv('WEB_ORIGINS', 'https://onandon.example')
+    const { app } = callbackApp({ location: '/saved' })
+
+    const response = await app.request(
+      'https://api.onandon.example/oauth/callback?code=xyz',
+    )
+
+    expect(response.headers.get('location')).toBe(
+      'https://onandon.example/saved',
+    )
+  })
+
+  it('keeps the query a returnTo carried', async () => {
+    vi.stubEnv('WEB_ORIGINS', 'https://onandon.example')
+    const { app } = callbackApp({
+      location: '/login?error=oauth&returnTo=%2Fx',
+    })
+
+    const response = await app.request(
+      'https://api.onandon.example/oauth/callback',
+    )
+
+    expect(response.headers.get('location')).toBe(
+      'https://onandon.example/login?error=oauth&returnTo=%2Fx',
+    )
   })
 
   it('hands core the request, which is where the code and state are', async () => {
@@ -108,10 +143,14 @@ describe('GET /oauth/callback', () => {
   it('sets no cookie on the failure path, and still sends the browser onward', async () => {
     const { app } = callbackApp({ location: '/login?error=oauth' })
 
-    const response = await app.request('/oauth/callback?error=access_denied')
+    const response = await app.request(
+      'http://web.example/oauth/callback?error=access_denied',
+    )
 
     expect(response.status).toBe(302)
-    expect(response.headers.get('location')).toBe('/login?error=oauth')
+    expect(response.headers.get('location')).toBe(
+      'http://web.example/login?error=oauth',
+    )
     expect(response.headers.get('set-cookie')).toBeNull()
   })
 

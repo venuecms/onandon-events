@@ -1,7 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { BRAND_SLUG } from '#/lib/brand'
-import { buildCalendar, selectSavedEvents } from '@atoll/core/calendar/ics'
-import { savedCandidateUris } from '#/lib/curation/feed'
+import {
+  buildCalendar,
+  calendarCacheControl,
+  selectSavedEvents,
+} from '@atoll/core/calendar/ics'
+import { recordSubjects, savedCandidateUris } from '#/lib/curation/feed'
 import { BOOKMARK_COLLECTION } from '#/lib/curation/types'
 import {
   listAllRecords,
@@ -41,9 +45,7 @@ export const Route = createFileRoute('/api/calendar.ics')({
         if (failed) {
           return Response.json({ error: 'pds unavailable' }, { status: 502 })
         }
-        const subjects = records.flatMap((rec) =>
-          typeof rec.value.subject === 'string' ? [rec.value.subject] : [],
-        )
+        const subjects = recordSubjects(records)
         // Only the rows this calendar can show, and only once the bookmarks
         // are known: calendar apps poll this unattended, per subscriber.
         await ensureFresh()
@@ -57,14 +59,10 @@ export const Route = createFileRoute('/api/calendar.ics')({
           headers: {
             'content-type': 'text/calendar; charset=utf-8',
             'content-disposition': `inline; filename="${BRAND_SLUG}-saved.ics"`,
-            // s-maxage so the CDN answers repeat polls too: max-age alone
-            // only spares a client that keeps its own copy. Bookmarks that
-            // found no events may mean a cold store, and pinning that empty
-            // calendar would drop every event from a subscriber's app.
-            'cache-control':
-              candidates.length && !stored.length
-                ? 'no-store'
-                : 'public, max-age=300, s-maxage=300',
+            'cache-control': calendarCacheControl(
+              candidates.length,
+              stored.length,
+            ),
           },
         })
       },

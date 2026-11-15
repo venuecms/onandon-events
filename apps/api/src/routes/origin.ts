@@ -1,4 +1,6 @@
-import { webAppOrigin } from '@atoll/core/config'
+import { appUrl, webAppOrigin } from '@atoll/core/config'
+
+let warnedAboutOwnOrigin = false
 
 /**
  * The origin a generated document's links point at.
@@ -13,5 +15,17 @@ import { webAppOrigin } from '@atoll/core/config'
  * single-origin case apps/web is still in.
  */
 export function contentOrigin(requestUrl: string): string {
-  return webAppOrigin() ?? new URL(requestUrl).origin
+  const origin = webAppOrigin()
+  // `WEB_ORIGINS` unset leaves `webAppOrigin()` falling back to this service's
+  // own origin, which in this app is never the answer: it puts `api.…/events/…`
+  // in every subscriber's reader, where it is kept rather than re-fetched, and
+  // lands a finished sign-in on a 404. Loud, because the links are already
+  // written by the time anyone notices.
+  if (origin !== undefined && origin === appUrl() && !warnedAboutOwnOrigin) {
+    warnedAboutOwnOrigin = true
+    console.error(
+      `WEB_ORIGINS does not name the front end, so generated links point at this service (${origin})`,
+    )
+  }
+  return origin ?? new URL(requestUrl).origin
 }

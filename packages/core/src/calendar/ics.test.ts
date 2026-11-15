@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildCalendar, icsEscape, icsUtc, selectSavedEvents } from './ics.ts'
+import {
+  buildCalendar,
+  calendarCacheControl,
+  icsEscape,
+  icsUtc,
+  selectSavedEvents,
+} from './ics.ts'
 import { BRAND_NAME } from '../brand.ts'
 import type { VenueEvent } from '../events/types.ts'
 
@@ -295,5 +301,21 @@ describe('buildCalendar', () => {
     // rather than an update.
     const ics = buildCalendar([makeEvent({})], OPTS)
     expect(ics).toContain('UID:did:plc:abc.rkey1@atoll.events\r\n')
+  })
+})
+
+describe('calendarCacheControl', () => {
+  it('lets the CDN answer repeat polls', () => {
+    expect(calendarCacheControl(3, 3)).toBe('public, max-age=300, s-maxage=300')
+  })
+
+  // Pinning a calendar built from a store that had not warmed up would drop
+  // every event from a subscriber's app for the whole window.
+  it('refuses to pin a calendar whose bookmarks all resolved to nothing', () => {
+    expect(calendarCacheControl(3, 0)).toBe('no-store')
+  })
+
+  it('pins an empty calendar for an account that saved nothing', () => {
+    expect(calendarCacheControl(0, 0)).toBe('public, max-age=300, s-maxage=300')
   })
 })

@@ -9,7 +9,7 @@ import {
   localeFromCookies,
   localeFromRequest,
   resolveLocale,
-} from './detect'
+} from './detect.ts'
 
 describe('localeFromCookies', () => {
   it('reads the pick out of a cookie header beside others', () => {

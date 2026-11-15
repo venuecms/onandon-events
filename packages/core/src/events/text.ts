@@ -6,6 +6,19 @@ export function locationText(l: EventLocation): string[] {
   )
 }
 
+// The first entry that names somewhere, as one line. Narrower than
+// locationText, which exists to be indexed: the region is left out because a
+// caption reads "Fylkingen, Stockholm, SE" without it.
+export function locationLabel(locations: EventLocation[]): string | null {
+  for (const l of locations) {
+    const parts = [l.name, l.locality, l.country].filter((v): v is string =>
+      Boolean(v),
+    )
+    if (parts.length) return parts.join(', ')
+  }
+  return null
+}
+
 // Fold case and diacritics ("Malmö" → "malmo") and split on anything that is
 // not a letter or digit, so queries typed without accents still match.
 export function tokenize(text: string): string[] {

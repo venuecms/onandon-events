@@ -1,12 +1,12 @@
 import { createServerFn } from '@tanstack/react-start'
+import { getRequest } from '@tanstack/react-start/server'
 import {
   followPackInputInputSchema,
   followSuggestionsInputInputSchema,
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
-import { getAuthKv } from '@atoll/core/auth/oauth'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
-import { followVenues, listFollowedDids } from '@atoll/core/curation/curation'
+import { listFollowedDids } from '@atoll/core/curation/curation'
 import {
   DEFAULT_CITIES,
   cityOptionsForQuery,
@@ -19,21 +19,23 @@ import {
   facetCandidateEvents,
   loadFollowCandidateRows,
 } from '@atoll/core/events/store'
-import { claimedVenueNames, knownVenueDids } from '@atoll/core/venues/presence'
+import { claimedVenueNames } from '@atoll/core/venues/presence'
 import { fetchActorProfiles } from '@atoll/core/venues/appview'
 import { loadVenueLabels } from '@atoll/core/venues/label'
 import { publisherDids, resolvePacks, sidecarVenueEvents } from './packs'
 import {
   readViewerDiscoveryPrefs,
-  resolvePrefsWrite,
   toDiscoveryPrefsPatch,
-  writeDiscoveryPrefs,
-} from './prefs'
+} from '@atoll/core/onboarding/prefs'
+import {
+  submitDiscoveryPrefs as writeDiscoveryPrefs,
+  submitFollowPack as followPack,
+} from '@atoll/core/onboarding/submit'
 import { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } from './suggestions'
 import type { FacetOption } from '#/lib/events/filter'
 import type { LeanEvent } from '#/lib/events/types'
 import type { ResolvedStarterPack, StarterPackVenue } from './packs'
-import type { DiscoveryPrefs } from './prefs'
+import type { DiscoveryPrefs } from '@atoll/contracts'
 import type { FollowSuggestionsPayload } from './suggestions'
 
 // Interest options no longer render on /welcome; their consumer is the
@@ -174,7 +176,7 @@ export const fetchFollowSuggestions = createServerFn({ method: 'GET' })
     const followedPromise = sessionPromise.then((session) =>
       session ? listFollowedDids(session).catch(() => []) : [],
     )
-    const prefsPromise = readViewerDiscoveryPrefs()
+    const prefsPromise = readViewerDiscoveryPrefs(getRequest())
     try {
       const [session, followedDids, prefs] = await Promise.all([
         sessionPromise,
@@ -228,7 +230,7 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
     const followedPromise = sessionPromise.then((session) =>
       session ? listFollowedDids(session).catch(() => []) : [],
     )
-    const prefsPromise = readViewerDiscoveryPrefs()
+    const prefsPromise = readViewerDiscoveryPrefs(getRequest())
     const [fields, session, followedDids, prefs] = await Promise.all([
       // Public, so shared across viewers; the viewer's own fields stay outside.
       cache({
@@ -251,37 +253,14 @@ export const fetchOnboarding = createServerFn({ method: 'GET' }).handler(
   },
 )
 
-// "Save my filters": the region and interests the viewer picked, written to the
-// account. Gated on the app session only — enough trust for app-side
-// preferences, which never touch the viewer's repo; repo writes keep paying for
-// getSession. The patch contract: null interests preserve the stored copy, []
-// clears it, and the region writes through.
 export const submitDiscoveryPrefs = createServerFn({ method: 'POST' })
   .validator(toDiscoveryPrefsPatch)
   .handler(async ({ data }): Promise<void> => {
-    const user = await getAppSessionUser()
-    if (!user) throw new Error('Sign in to save your picks')
-    const kv = getAuthKv()
-    await writeDiscoveryPrefs(
-      kv,
-      user.did,
-      await resolvePrefsWrite(kv, user.did, data),
-    )
+    await writeDiscoveryPrefs(await getAppSessionUser(), data)
   })
 
 export const submitFollowPack = createServerFn({ method: 'POST' })
   .validator((data: unknown) => followPackInputInputSchema.parse(data))
-  .handler(async ({ data }): Promise<{ followedDids: string[] }> => {
-    const session = await getSession()
-    if (!session) throw new Error('Sign in to follow venues')
-    // Server fns are public endpoints: each DID must be one the index knows
-    // before it can be written into the viewer's repo. A venue whose events
-    // aged out between render and click drops out; only an entirely unknown set
-    // is an error. The DIDs actually followed go back, so the client can update
-    // its set without a re-fetch.
-    const knownSet = await knownVenueDids(data.dids)
-    const known = data.dids.filter((did) => knownSet.has(did))
-    if (known.length === 0) throw new Error('Venue not found')
-    await followVenues(session, known)
-    return { followedDids: known }
-  })
+  .handler(({ data }): Promise<{ followedDids: string[] }> =>
+    followPack(getSession, data),
+  )

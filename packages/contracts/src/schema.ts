@@ -21,13 +21,19 @@ import { isRecord } from './primitives.ts'
 // would turn a malformed request into a 500 instead of the 400 it is.
 export type CoerceCtx = z.core.$RefinementCtx
 
+// Spelled as the pipe `z.preprocess` is shorthand for, rather than as
+// `z.preprocess` itself. Same parse, but a `ZodPreprocess` carries a
+// `reverseTransform` whose type is not assignable to zod-to-openapi's
+// `RouteParameter`, so apps/api could not hand these to `createRoute` as a
+// route's params or query — which is the one place they were meant to go.
 export function coerced<TShape extends z.ZodType>(
   coerce: (data: Record<string, unknown>, ctx: CoerceCtx) => unknown,
   shape: TShape,
 ) {
-  return z.preprocess(
-    (raw, ctx) =>
+  return z.pipe(
+    z.transform((raw: unknown, ctx: CoerceCtx) =>
       isRecord(raw) && !Array.isArray(raw) ? coerce(raw, ctx) : raw,
+    ),
     shape,
   )
 }

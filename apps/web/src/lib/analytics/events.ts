@@ -1,4 +1,8 @@
-import { effectiveRadiusKm, hasGeoCoords } from '#/lib/events/filter'
+import {
+  activeFilterCount,
+  effectiveRadiusKm,
+  hasGeoCoords,
+} from '#/lib/events/filter'
 import type { EventFilters } from '#/lib/events/types'
 import type { RsvpStatus } from '#/lib/rsvp/types'
 
@@ -123,13 +127,7 @@ export function filterProperties(search: EventFilters): FilterProperties {
     props.radius_km = effectiveRadiusKm(search)
   }
 
-  props.filter_count =
-    (props.location ? 1 : 0) +
-    (props.tag ? 1 : 0) +
-    (props.artist ? 1 : 0) +
-    (props.mode ? 1 : 0) +
-    (geo ? 1 : 0) +
-    (props.has_query ? 1 : 0)
+  props.filter_count = activeFilterCount(search)
 
   return props
 }

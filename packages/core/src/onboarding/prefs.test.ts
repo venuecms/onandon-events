@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { InMemoryAuthKv } from '@atoll/core/auth/kv'
-import { environmentKey } from '@atoll/core/redis'
+import { InMemoryAuthKv } from '../auth/kv.ts'
+import { environmentKey } from '../redis.ts'
 import {
   readDiscoveryPrefs,
   resolvePrefsWrite,
   toDiscoveryPrefs,
   toDiscoveryPrefsPatch,
   writeDiscoveryPrefs,
-} from './prefs'
+} from './prefs.ts'
 
 const DID = 'did:plc:alice'
 

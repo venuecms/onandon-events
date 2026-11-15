@@ -31,6 +31,23 @@ const CACHEABLE_METHODS = new Set(['GET', 'HEAD'])
  * the error for the whole window, which is the second rule `cachePublicly`
  * carried in prose.
  */
+/**
+ * The opposite policy, stated rather than left to a default: this answer
+ * belongs to one viewer and nothing between us and them may keep a copy.
+ *
+ * `publicCache` protects the CDN we configure; this protects every cache we do
+ * not — a corporate proxy, a browser's bfcache, a `fetch` behind a shared
+ * worker. A session-scoped answer with no `Cache-Control` at all is one a
+ * heuristic cache is free to store, and the symptom would again be one
+ * viewer's saved events served to another.
+ */
+export function noStore(): MiddlewareHandler<ApiEnv> {
+  return createMiddleware<ApiEnv>(async (c, next) => {
+    await next()
+    c.res.headers.set('cache-control', 'no-store')
+  })
+}
+
 export function publicCache(): MiddlewareHandler<ApiEnv> {
   return createMiddleware<ApiEnv>(async (c, next) => {
     await next()

@@ -1,0 +1,180 @@
+import { z } from '@hono/zod-openapi'
+import { HTTPException } from 'hono/http-exception'
+import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
+import type { Context, ErrorHandler, NotFoundHandler } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import type { ApiEnv } from './types.ts'
+
+export const PROBLEM_CONTENT_TYPE = 'application/problem+json'
+
+// RFC 9457. `code` is the addition: `status` is too coarse for a client to
+// branch on and `type` is a URI nobody has minted yet, so the stable machine
+// name lives in its own field.
+export const problemSchema = z
+  .object({
+    type: z.string(),
+    title: z.string(),
+    status: z.number().int(),
+    code: z.string(),
+    detail: z.string().optional(),
+    requestId: z.string().optional(),
+    issues: z
+      .array(z.object({ path: z.string(), message: z.string() }))
+      .optional(),
+  })
+  .openapi('Problem')
+
+export type Problem = z.infer<typeof problemSchema>
+
+export interface ProblemIssue {
+  path: string
+  message: string
+}
+
+/**
+ * An error a handler means to become a response. Everything else reaching the
+ * error handler is a bug and answers 500 with its message withheld.
+ */
+export class ApiError extends Error {
+  readonly status: ContentfulStatusCode
+  readonly code: string
+  readonly issues?: Array<ProblemIssue>
+
+  constructor(
+    status: ContentfulStatusCode,
+    code: string,
+    message: string,
+    options: { cause?: unknown; issues?: Array<ProblemIssue> } = {},
+  ) {
+    super(message, { cause: options.cause })
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.issues = options.issues
+  }
+}
+
+export const badRequest = (message: string, issues?: Array<ProblemIssue>) =>
+  new ApiError(400, 'bad_request', message, { issues })
+export const unauthorized = (message = 'Authentication required') =>
+  new ApiError(401, 'unauthorized', message)
+export const forbidden = (message: string) =>
+  new ApiError(403, 'forbidden', message)
+export const notFound = (message = 'Not found') =>
+  new ApiError(404, 'not_found', message)
+
+const TITLES = new Map<number, string>([
+  [400, 'Bad Request'],
+  [401, 'Unauthorized'],
+  [403, 'Forbidden'],
+  [404, 'Not Found'],
+  [405, 'Method Not Allowed'],
+  [409, 'Conflict'],
+  [422, 'Unprocessable Content'],
+  [429, 'Too Many Requests'],
+  [500, 'Internal Server Error'],
+  [502, 'Bad Gateway'],
+  [503, 'Service Unavailable'],
+  [504, 'Gateway Timeout'],
+])
+
+function titleFor(status: number): string {
+  return TITLES.get(status) ?? 'Error'
+}
+
+function issuesOf(error: z.ZodError): Array<ProblemIssue> {
+  return error.issues.map((issue) => ({
+    path: issue.path.join('.'),
+    message: issue.message,
+  }))
+}
+
+/**
+ * The response an error becomes.
+ *
+ * No 5xx carries its message, whoever raised it. A 4xx is addressed to the
+ * caller and says what to fix; a 5xx is addressed to us, and the text that
+ * reaches it is a pg error naming the host and the role, or a PDS response
+ * body. Being deliberate about the status does not make the message public.
+ */
+export function toProblem(error: unknown): Problem {
+  if (error instanceof ApiError) {
+    const serverFault = error.status >= 500
+    return {
+      type: 'about:blank',
+      title: titleFor(error.status),
+      status: error.status,
+      code: error.code,
+      ...(serverFault ? {} : { detail: error.message }),
+      ...(error.issues ? { issues: error.issues } : {}),
+    }
+  }
+  if (error instanceof z.ZodError) {
+    return {
+      type: 'about:blank',
+      title: titleFor(400),
+      status: 400,
+      code: 'validation_failed',
+      detail: 'The request did not match the schema for this route.',
+      issues: issuesOf(error),
+    }
+  }
+  // "The appview is slow right now", which is a gateway timeout and not this
+  // service failing; a client may retry it.
+  if (error instanceof RelationshipsBudgetError) {
+    return {
+      type: 'about:blank',
+      title: titleFor(504),
+      status: 504,
+      code: 'upstream_timeout',
+      detail: error.message,
+    }
+  }
+  if (error instanceof HTTPException) {
+    return {
+      type: 'about:blank',
+      title: titleFor(error.status),
+      status: error.status,
+      code: error.status >= 500 ? 'internal_error' : 'request_rejected',
+      detail: error.status >= 500 ? undefined : error.message,
+    }
+  }
+  return {
+    type: 'about:blank',
+    title: titleFor(500),
+    status: 500,
+    code: 'internal_error',
+  }
+}
+
+// Annotated rather than inferred: `ApiVariables` describes what a handler can
+// rely on, and these two run for errors raised before the request-id
+// middleware did.
+function currentRequestId(c: Context<ApiEnv>): string | undefined {
+  return c.var.requestId
+}
+
+function problemResponse(c: Context<ApiEnv>, problem: Problem): Response {
+  const requestId = currentRequestId(c)
+  return c.json<Problem>(
+    requestId ? { ...problem, requestId } : problem,
+    problem.status as ContentfulStatusCode,
+    { 'content-type': PROBLEM_CONTENT_TYPE, 'cache-control': 'no-store' },
+  )
+}
+
+export const errorHandler: ErrorHandler<ApiEnv> = (error, c) => {
+  const problem = toProblem(error)
+  // Logged here rather than at the throw: this is the one place that knows
+  // the request id the response carries, which is what ties the two together.
+  if (problem.status >= 500) {
+    console.error(
+      `[${currentRequestId(c) ?? '-'}] ${c.req.method} ${c.req.path}`,
+      error,
+    )
+  }
+  return problemResponse(c, problem)
+}
+
+export const notFoundHandler: NotFoundHandler<ApiEnv> = (c) =>
+  problemResponse(c, toProblem(notFound(`No route for ${c.req.path}`)))

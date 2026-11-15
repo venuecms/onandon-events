@@ -1,0 +1,81 @@
+# Deploying @atoll/api
+
+**Nothing here has been applied.** No agent touches production; these are the
+exact steps and values for scazan to run. Until they are, `apps/api` is built
+and tested in CI and deployed nowhere, and `apps/web` keeps serving the API
+in-process exactly as it does today.
+
+**Wait for VEN-1114 before creating the project.** `vercel.json` already
+carries the cron, but the replay route it calls does not exist until that task
+lands — a project created now would run a job that 404s every five minutes,
+and `apps/web`'s `/api/cron/replay` is still the only thing ingesting. If you
+want an earlier deploy to smoke-test `/healthz`, delete the `crons` block
+first and put it back with VEN-1114.
+
+## 1. A second Vercel project
+
+The repo is a pnpm workspace with two deployable apps, and a Vercel project
+builds one root directory. apps/web already points at `apps/web`
+(VEN-1107), so the API is a second project over the same repo.
+
+- **New Project** → import `venuecms/venue-events`.
+- **Root Directory**: `apps/api`. Leave "Include files outside the root
+  directory" **on** — the build needs `packages/*` and the lockfile.
+- **Framework Preset**: Other.
+- **Build Command**: none (the `api/` functions are built from source).
+- **Install Command**: default (`pnpm install`); the root `packageManager`
+  pins pnpm 10.34.3.
+- **Production Branch**: `main`, matching apps/web.
+
+`apps/api/vercel.json` then supplies the rest:
+
+- `crons` — `/api/cron/replay` every five minutes, the same schedule
+  `apps/web/vercel.json` has today.
+- `functions` — `maxDuration: 300` on `api/cron/replay.ts` alone. The replay
+  drains the firehose for ~55s and then backfills every known repo, so it
+  needs the long budget; nothing else should get it, which is why the cron is
+  its own function file rather than a path inside the catch-all.
+- `rewrites` — everything that is not a function file goes to the catch-all,
+  so the Hono app owns paths outside `/api` (`/healthz`, and `/oauth/*` when
+  VEN-1114 moves it).
+
+**Unverified**, since this has never been deployed: that Vercel's router
+prefers `api/cron/replay.ts` over `api/[[...route]].ts`, and that the rewrite
+leaves both function paths alone. First deploy should check `/healthz`
+answers, that `/api/cron/replay` reports a 300s duration in the function log,
+and that a path outside `/api` routes at all. If the rewrite swallows the cron
+path, the fallback is to drop `rewrites` and keep every route under `/api`.
+
+## 2. Environment variables
+
+Same values as apps/web unless noted. Set for Production, Preview and
+Development.
+
+| Variable                                | Notes                                                                                                                                                                                                                                                           |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                          | Required. Same Postgres as apps/web — it is one event store, not two.                                                                                                                                                                                           |
+| `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                              |
+| `CRON_SECRET`                           | **Check this is set.** An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                   |
+| `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api.atoll.fm`). Not the web app's.                                                                                                                                                                      |
+| `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain, plus any preview domain that must work. CORS and CSRF both read it. Unset falls back to `APP_URL`, which would reject the web app.                  |
+| `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | Same project as apps/web, so server captures land in one place.                                                                                                                                                                                                 |
+| `DEPLOY_ENV`                            | Only if preview deploys should not share production's redis keys beyond what `VERCEL_ENV` already gives. Production must be `production` (or unset, with `VERCEL_ENV=production`) or sessions and the activity log move to a prefixed namespace and look empty. |
+
+Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
+`packages/core/src/config.ts` and only needs setting to change it.
+
+## 3. Decisions to make before the cutover (VEN-1116)
+
+- **Which domain the API gets.** A subdomain of the web app's registrable
+  domain (`api.atoll.fm` beside `atoll.fm`) keeps `atoll_sid` same-site, so
+  `SameSite=Lax` stays a real backstop under the CSRF check. A separate domain
+  needs `SameSite=None; Secure` on the cookie and a `Domain` attribute, after
+  which the origin allowlist is the only CSRF layer left. The cookie
+  attributes are in `@atoll/core/auth/cookie` and follow from this choice.
+- **The OAuth client identity.** `/oauth/client-metadata.json` pins the app
+  origin, so moving `/oauth/*` to the API origin changes the atproto client
+  identity and invalidates existing grants. VEN-1114 stages it behind env;
+  the switch is coordinated, not incidental.
+- **Who runs the cron.** Once VEN-1114 lands, the schedule should exist in
+  exactly one project. Removing the `crons` block from `apps/web/vercel.json`
+  is the second half of that move.

@@ -6,17 +6,22 @@
   "exports": {
     ".": "./src/app.ts"
   },
-  "imports": {
-    "#/*": "./src/*"
-  },
   "scripts": {
+    "dev": "node --watch src/entry.node.ts",
+    "start": "node src/entry.node.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "hono": "^4.13.18"
+    "@atoll/contracts": "workspace:*",
+    "@atoll/core": "workspace:*",
+    "@hono/node-server": "^2.1.8",
+    "@hono/zod-openapi": "^1.6.3",
+    "hono": "^4.13.18",
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.14",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

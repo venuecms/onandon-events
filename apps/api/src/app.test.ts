@@ -1,11 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { createApp } from './app'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp } from './app.ts'
+import { PROBLEM_CONTENT_TYPE } from './errors.ts'
 
 const manifest = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 ) as { exports: Record<string, string> }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('@atoll/api', () => {
   it('points its exports map at the module this test loads', () => {
@@ -16,14 +21,103 @@ describe('@atoll/api', () => {
 })
 
 describe('createApp', () => {
-  it('answers /health with ok', async () => {
-    const response = await createApp().request('/health')
+  it('answers an unknown path with a problem document, not an HTML 404', async () => {
+    const response = await createApp().request('/nope')
 
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ status: 'ok' })
+    expect(response.status).toBe(404)
+    expect(response.headers.get('content-type')).toContain(PROBLEM_CONTENT_TYPE)
+    expect(await response.json()).toMatchObject({
+      status: 404,
+      code: 'not_found',
+    })
   })
 
-  it('answers an unknown path with 404', async () => {
-    expect((await createApp().request('/nope')).status).toBe(404)
+  it('gives every response a request id', async () => {
+    const response = await createApp().request('/nope')
+
+    const body = (await response.json()) as { requestId?: string }
+
+    expect(response.headers.get('x-request-id')).toMatch(/^[\w-]{8,}$/)
+    expect(body.requestId).toBe(response.headers.get('x-request-id'))
+  })
+
+  it('serves the OpenAPI document the routes define themselves', () => {
+    const app = createApp()
+    app.doc('/openapi.json', {
+      openapi: '3.1.0',
+      info: { title: 't', version: '0' },
+    })
+
+    expect(
+      app.getOpenAPI31Document({
+        openapi: '3.1.0',
+        info: { title: 't', version: '0' },
+      }).paths,
+    ).toHaveProperty('/healthz')
+  })
+
+  // The viewer readers are what every later route reads; a request that never
+  // asks must not have paid for a session lookup.
+  it('leaves the session unread until a handler asks for it', async () => {
+    const app = createApp()
+    let sessionRead: boolean | undefined
+    app.get('/probe', (c) => {
+      sessionRead = c.var.sessionRead()
+      return c.text('ok')
+    })
+
+    await app.request('/probe')
+
+    expect(sessionRead).toBe(false)
+  })
+})
+
+describe('createApp error mapping', () => {
+  it('turns an unexpected throw into a 500 that withholds its message', async () => {
+    const app = createApp()
+    app.get('/boom', () => {
+      throw new Error('connection string postgres://secret@host/db')
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const response = await app.request('/boom')
+    const body = await response.json()
+
+    expect(response.status).toBe(500)
+    expect(body).toMatchObject({ status: 500, code: 'internal_error' })
+    expect(JSON.stringify(body)).not.toContain('secret')
+  })
+
+  it('never lets an error response be cached', async () => {
+    const response = await createApp().request('/nope')
+
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+})
+
+describe('createApp CORS', () => {
+  it('echoes an allowed origin with credentials', async () => {
+    vi.stubEnv('WEB_ORIGINS', 'https://web.example')
+
+    const response = await createApp().request('/healthz', {
+      headers: { origin: 'https://web.example' },
+    })
+
+    expect(response.headers.get('access-control-allow-origin')).toBe(
+      'https://web.example',
+    )
+    expect(response.headers.get('access-control-allow-credentials')).toBe(
+      'true',
+    )
+  })
+
+  it('tells an unlisted origin nothing, rather than a wildcard', async () => {
+    vi.stubEnv('WEB_ORIGINS', 'https://web.example')
+
+    const response = await createApp().request('/healthz', {
+      headers: { origin: 'https://evil.example' },
+    })
+
+    expect(response.headers.get('access-control-allow-origin')).toBeNull()
   })
 })

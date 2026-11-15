@@ -15,8 +15,11 @@ const SWEEP_EVERY_N_WRITES = 50
 export class InMemoryAuthKv implements AuthKv {
   private entries = new Map<string, { value: string; expiresAt?: number }>()
   private writesSinceSweep = 0
+  private readonly now: () => number
 
-  constructor(private readonly now: () => number = () => Date.now()) {}
+  constructor(now: () => number = () => Date.now()) {
+    this.now = now
+  }
 
   /**
    * Expired entries are normally dropped on read, but keys that are never

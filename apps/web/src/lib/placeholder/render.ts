@@ -28,9 +28,9 @@ export function renderPlaceholder(seed: number): string {
     .filter((path) => path.points.length > 1)
     .map(
       (path) =>
-        `<polyline fill='none' stroke='black' stroke-width='${path.width.toFixed(1)}' stroke-linecap='round' stroke-linejoin='round' points='${path.points.map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' ')}'/>`,
+        `<polyline stroke-width='${path.width.toFixed(1)}' points='${path.points.map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' ')}'/>`,
     )
     .join('')
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'>${strokes}</svg>`
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'><g fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'>${strokes}</g></svg>`
   return `data:image/svg+xml;utf8,${escapeSvg(svg)}`
 }

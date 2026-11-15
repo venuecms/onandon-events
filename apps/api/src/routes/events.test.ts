@@ -222,6 +222,16 @@ describe('GET /v1/events/{did}/{rkey}', () => {
     expect(cdnPolicy(response)).toContain('s-maxage')
   })
 
+  // A junk path segment should not reach the store at all: the venue reads
+  // refuse one for the same reason, and a 404 here is deliberately uncacheable
+  // so every repeat would pay for the reads again.
+  it('refuses a DID-shaped segment that is not a DID', async () => {
+    const response = await app.request('/v1/events/not-a-did/berlin')
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'bad_request' })
+  })
+
   // The server fn answered a miss with null for a route that renders a
   // not-found page; over HTTP that is a 404. It stays dynamic either way — an
   // event that lands moments later must not be 404 from the edge all window.

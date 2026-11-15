@@ -6,7 +6,7 @@ import {
   FACET_KINDS,
   LEAN_EVENT_OMITS,
 } from './constants.ts'
-import { cleanParam, clampLimit, numberParam } from './primitives.ts'
+import { cleanParam, cleanStr, clampLimit, numberParam } from './primitives.ts'
 import { coerced, omitMask } from './schema.ts'
 
 export const eventModeSchema = z
@@ -310,6 +310,38 @@ export const facetRequestInputSchema = coerced(
   }),
   facetRequestSchema,
 )
+
+// The same request as a query string carries it. Only the facet kind is
+// required: `facetRequest` is the *resolved* shape, where the blank query and
+// the clamped limit the coercion supplies are always present, so documenting
+// a route with it would publish two required params the server does not need.
+export const facetQuerySchema = z
+  .object({
+    facet: facetKindSchema,
+    q: z.string().optional(),
+    limit: z.number().int().optional(),
+  })
+  .meta({ id: 'FacetQuery', example: { facet: 'city', q: 'sto' } })
+
+export type FacetQuery = z.infer<typeof facetQuerySchema>
+
+export const facetQueryInputSchema = coerced(
+  (data) => ({
+    facet: data.facet,
+    q: cleanStr(data.q),
+    limit: numberParam(data.limit),
+  }),
+  facetQuerySchema,
+)
+
+/** The resolved request those params describe — one definition of the bounds. */
+export function facetRequestOf(query: FacetQuery): FacetRequest {
+  return {
+    facet: query.facet,
+    q: query.q?.trim() ?? '',
+    limit: clampLimit(query.limit, DEFAULT_FACET_LIMIT, MAX_FACET_LIMIT),
+  }
+}
 
 export const eventRefSchema = z
   .object({ did: z.string(), rkey: z.string() })

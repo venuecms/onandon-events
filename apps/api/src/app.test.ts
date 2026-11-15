@@ -20,6 +20,22 @@ describe('@atoll/api', () => {
   })
 })
 
+interface DocParam {
+  name: string
+  in: string
+  required?: boolean
+  schema?: unknown
+}
+
+function queryParams(path: string): Map<string, DocParam> {
+  const paths = createApp().getOpenAPI31Document({
+    openapi: '3.1.0',
+    info: { title: 't', version: '0' },
+  }).paths
+  const params = (paths?.[path]?.get?.parameters ?? []) as Array<DocParam>
+  return new Map(params.filter((p) => p.in === 'query').map((p) => [p.name, p]))
+}
+
 describe('createApp', () => {
   it('answers an unknown path with a problem document, not an HTML 404', async () => {
     const response = await createApp().request('/nope')
@@ -83,18 +99,27 @@ describe('createApp', () => {
   // The query coercions are the contract a client reads: `?lat=52.5` has to
   // document itself as a number, or a generated client sends it as a string.
   it('documents a coerced query param as the type it validates to', () => {
-    const paths = createApp().getOpenAPI31Document({
-      openapi: '3.1.0',
-      info: { title: 't', version: '0' },
-    }).paths
-    const params = paths?.['/v1/events']?.get?.parameters ?? []
+    const params = queryParams('/v1/events')
 
-    expect(params).toContainEqual(
-      expect.objectContaining({ name: 'lat', in: 'query' }),
-    )
-    expect(params).toContainEqual(
-      expect.objectContaining({ name: 'tag', in: 'query' }),
-    )
+    expect(params.get('lat')).toMatchObject({
+      required: false,
+      schema: { type: 'number' },
+    })
+    expect(params.get('tag')).toMatchObject({
+      required: false,
+      schema: { type: 'array', items: { type: 'string' } },
+    })
+  })
+
+  // A param the coercion supplies is one a client never has to: documenting
+  // the *resolved* request would publish `q` and `limit` as required and make
+  // a generated client demand two values the server defaults.
+  it('documents only the params a caller must actually send', () => {
+    const params = queryParams('/v1/events/facets')
+
+    expect(params.get('facet')).toMatchObject({ required: true })
+    expect(params.get('q')).toMatchObject({ required: false })
+    expect(params.get('limit')).toMatchObject({ required: false })
   })
 
   // The viewer readers are what every later route reads; a request that never

@@ -1,7 +1,6 @@
 import * as z from 'zod'
 import { facetOptionSchema } from './events.ts'
 import {
-  cleanParam,
   isDid,
   isRecord,
   MAX_INTERESTS,
@@ -144,20 +143,23 @@ export const followSuggestionsInputInputSchema = z.pipe(
   followSuggestionsInputSchema,
 )
 
-// The same input as a query string carries it: three flat params, because a
-// nested object has no encoding a URL and an OpenAPI parameter agree on. The
-// schema above reads `region` as a member of a structured payload, so a route
+// The same input as a query string carries it: flat params, because a nested
+// object has no encoding a URL and an OpenAPI parameter agree on. The schema
+// above reads `region` as a member of a structured payload, so a route
 // validating a query with it would read every request as having no region at
 // all — and silently, since no region is a legitimate answer.
+//
+// Coordinates only. The region's `city` is display-only everywhere it travels,
+// and the rail reads nothing but the point, so publishing it here would be a
+// parameter that changes no answer.
 export const followSuggestionsQuerySchema = z
   .object({
     lat: z.number().optional(),
     lng: z.number().optional(),
-    city: z.string().optional(),
   })
   .meta({
     id: 'FollowSuggestionsQuery',
-    example: { lat: 59.3293, lng: 18.0686, city: 'Stockholm' },
+    example: { lat: 59.3293, lng: 18.0686 },
   })
 
 export type FollowSuggestionsQuery = z.infer<
@@ -165,11 +167,7 @@ export type FollowSuggestionsQuery = z.infer<
 >
 
 export const followSuggestionsQueryInputSchema = coerced(
-  (data) => ({
-    lat: numberParam(data.lat),
-    lng: numberParam(data.lng),
-    city: cleanParam(data.city),
-  }),
+  (data) => ({ lat: numberParam(data.lat), lng: numberParam(data.lng) }),
   followSuggestionsQuerySchema,
 )
 

@@ -4,21 +4,19 @@ import {
   eventsPayloadSchema,
   eventsRequestInputSchema,
   facetOptionSchema,
-  facetRequestInputSchema,
+  facetQueryInputSchema,
+  facetRequestOf,
+  isDid,
   venueEventSchema,
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
-import { collectFacetOptions } from '@atoll/core/events/filter'
+import { loadFacetOptions } from '@atoll/core/events/facets'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent } from '@atoll/core/events/lookup'
 import { normalizePageRequest } from '@atoll/core/events/page'
-import {
-  countEvents,
-  facetCandidateEvents,
-  loadFeedPage,
-} from '@atoll/core/events/store'
+import { countEvents, loadFeedPage } from '@atoll/core/events/store'
 import { publicCache } from '../cache-policy.ts'
-import { notFound, problemSchema } from '../errors.ts'
+import { badRequest, notFound, problemSchema } from '../errors.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -115,17 +113,13 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
   )
 }
 
-// Candidate events scanned per facet lookup. The scan cap bounds what one
-// keystroke reads; the request's own limit bounds the response.
-const FACET_SCAN_CAP = 1000
-
 export const facetsRoute = createRoute({
   method: 'get',
   path: '/v1/events/facets',
   tags: ['events'],
   summary: 'Type-ahead options for a filter picker',
   middleware: [publicCache()] as const,
-  request: { query: facetRequestInputSchema },
+  request: { query: facetQueryInputSchema },
   responses: {
     200: {
       description: 'The matching options, most common first',
@@ -140,19 +134,7 @@ export const facetsRoute = createRoute({
 export const facetsHandler: RouteHandler<typeof facetsRoute, ApiEnv> = async (
   c,
 ) => {
-  const { facet, q, limit } = c.req.valid('query')
-  const options = await cache({
-    type: 'facetOptions',
-    params: [facet, q, limit],
-    keep: (found) => found.length > 0,
-    fetch: async () =>
-      collectFacetOptions(
-        await facetCandidateEvents(q, FACET_SCAN_CAP),
-        facet,
-        q,
-        limit,
-      ),
-  })
+  const options = await loadFacetOptions(facetRequestOf(c.req.valid('query')))
   // No options means either a cold store or a query that matches nothing, and
   // this endpoint cannot tell them apart — the type-ahead's candidate set is
   // capped, so an empty result is not evidence the store is empty. Caching it
@@ -173,6 +155,7 @@ export const eventRoute = createRoute({
       description: 'The event',
       content: { 'application/json': { schema: venueEventSchema } },
     },
+    400: { description: 'The path segment is not a DID', content: PROBLEM },
     404: {
       description: 'No event at that DID and rkey has been indexed',
       content: PROBLEM,
@@ -184,6 +167,11 @@ export const eventHandler: RouteHandler<typeof eventRoute, ApiEnv> = async (
   c,
 ) => {
   const { did, rkey } = c.req.valid('param')
+  // `eventRef` stringifies rather than gating, because a client sending a
+  // numeric rkey addresses the record it meant to. A DID is not like that:
+  // these are path segments anyone can write, and the venue reads already
+  // refuse a junk one rather than spending two point reads on it.
+  if (!isDid(did)) throw badRequest('an event DID is required')
   const event = await cache({
     type: 'event',
     params: [did, rkey],

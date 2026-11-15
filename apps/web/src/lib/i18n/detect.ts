@@ -124,3 +124,18 @@ export function resolveLocale(headers: {
     DEFAULT_LOCALE
   )
 }
+
+/**
+ * The same answer for a request object. Takes the request rather than reaching
+ * for the framework's ambient one (VEN-1109), so whatever ends up serving the
+ * locale — a TanStack server fn today, a Hono route after VEN-1111 — is only
+ * the thing that *finds* the request.
+ */
+export function localeFromRequest(request: {
+  headers: Pick<Headers, 'get'>
+}): Locale {
+  return resolveLocale({
+    cookie: request.headers.get('cookie'),
+    acceptLanguage: request.headers.get('accept-language'),
+  })
+}

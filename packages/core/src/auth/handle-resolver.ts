@@ -1,11 +1,10 @@
-import '@tanstack/react-start/server-only'
 import {
   AtprotoHandleResolverNode,
   CachedHandleResolver,
   XrpcHandleResolver,
 } from '@atproto/oauth-client-node'
 import type { HandleResolver } from '@atproto/oauth-client-node'
-import { DEFAULT_APPVIEW } from '@atoll/core/events/backfill'
+import { DEFAULT_APPVIEW } from '../events/backfill.ts'
 
 /**
  * Handle → DID resolution for sign-in, authoritative source first.

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
@@ -127,6 +127,15 @@ function readsBrand(path: string): boolean {
   return found
 }
 
+/** A SURFACES entry resolved against the root that holds it. */
+function surfacePath(surface: string): string {
+  const path = ROOTS.map((root) => join(root, surface)).find((candidate) =>
+    existsSync(candidate),
+  )
+  if (path === undefined) throw new Error(`no surface at ${surface}`)
+  return path
+}
+
 function spelling(pattern: RegExp): string[] {
   return sourceFiles()
     .filter((path) => literals(path).some((text) => pattern.test(text)))
@@ -179,12 +188,15 @@ const PREVIOUS_SPELLINGS = [
 
 // Where the name is allowed to reach a viewer. Each must read it from brand.ts
 // rather than spell it, which is what makes the scan above cover them.
+// Relative to whichever root holds it, like the paths `spelling` reports: the
+// consent screen is rendered from OAuth client metadata, which is core's since
+// VEN-1109.
 const SURFACES = [
   'components/site-header.tsx',
   'routes/__root.tsx',
   'routes/welcome.tsx',
   'routes/api/calendar[.]ics.ts',
-  'lib/auth/client-metadata.ts',
+  'auth/client-metadata.ts',
   'lib/calendar/ics.ts',
   // The install dialog and the label under the home screen icon.
   'lib/pwa/manifest.ts',
@@ -196,8 +208,11 @@ const SURFACES = [
 ]
 
 describe('product name', () => {
+  // core's, not this app's: the name is served to a viewer's PDS as OAuth
+  // client metadata, so it has to live where the backend can read it, and
+  // `lib/brand.ts` re-exports it from there.
   it('is spelled in exactly one place', () => {
-    expect(spelling(SECOND_SPELLING)).toEqual(['lib/brand.ts'])
+    expect(spelling(SECOND_SPELLING)).toEqual(['brand.ts'])
   })
 
   it('leaves the old name behind only where it is an identifier', () => {
@@ -257,14 +272,15 @@ describe('product name', () => {
   })
 
   it.each(SURFACES)('%s reads the shared name', (surface) => {
-    expect(readsBrand(join(SRC, surface))).toBe(true)
+    expect(readsBrand(surfacePath(surface))).toBe(true)
   })
 
   it('is not satisfied by a file that merely discusses brand.ts', () => {
     // The negative control the check above needs: it read the raw source once,
     // and a surface passed on the strength of a comment naming the module it
-    // had chosen not to import.
-    expect(readsBrand(join(SRC, 'lib/brand.ts'))).toBe(false)
+    // had chosen not to import. core's brand.ts is where the name is spelled,
+    // so it names this app's copy in prose and imports nothing.
+    expect(readsBrand(join(ROOTS[1], 'brand.ts'))).toBe(false)
   })
 
   it('reads as a product name, not a hostname', () => {

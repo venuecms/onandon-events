@@ -1,7 +1,6 @@
-import '@tanstack/react-start/server-only'
 import { randomBytes } from 'node:crypto'
-import type { AuthKv } from '#/lib/auth/kv'
-import { environmentKey } from '@atoll/core/redis'
+import type { AuthKv } from './kv.ts'
+import { environmentKey } from '../redis.ts'
 import type { SessionUser } from '@atoll/contracts'
 
 // The app's own session record, keyed by the random sid in the browser

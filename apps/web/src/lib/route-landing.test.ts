@@ -519,8 +519,13 @@ describe('the landing page', () => {
     })
 
     it('reaches every other surface that draws covers', () => {
-      // Each of these drew a card grid with no way to turn the images off.
-      for (const route of ['events.index.tsx', 'venues.$did.tsx']) {
+      // Each of these drew a card grid with no way to turn the images off —
+      // except Saved, which drew the list and had no way to turn them on.
+      for (const route of [
+        'events.index.tsx',
+        'venues.$did.tsx',
+        'saved.tsx',
+      ]) {
         const source = read('routes', route)
         expect(source, route).toContain('useFeedView()')
         expect(source, route).toContain('<FeedBody')
@@ -549,10 +554,12 @@ describe('the landing page', () => {
     })
 
     it('is the Saved page’s list, from the one component that draws it', () => {
-      // Not a second agenda that drifts from it: both pages reach EventAgenda,
-      // and the feed does it through FeedBody rather than by hand.
+      // Not a second agenda that drifts from it: every page that draws the
+      // list reaches EventAgenda through FeedBody rather than by hand, which
+      // is also what keeps the setting able to reshape all of them.
       expect(read('components', 'feed-body.tsx')).toContain('<EventAgenda')
-      expect(read('routes', 'saved.tsx')).toContain('<EventAgenda')
+      expect(read('routes', 'saved.tsx')).toContain('<FeedBody')
+      expect(read('routes', 'saved.tsx')).not.toContain('<EventAgenda')
       expect(read('routes', 'index.tsx')).not.toContain('<EventAgenda')
     })
   })

@@ -1,10 +1,9 @@
-import '@tanstack/react-start/server-only'
 import { OAuthResolverError } from '@atproto/oauth-client-node'
 import type { HandleResolver } from '@atproto/oauth-client-node'
-import { normalizeLoginInput } from '#/lib/auth/handle'
-import { getHandleResolver } from '#/lib/auth/handle-resolver'
-import type { StartLoginResult } from '#/lib/auth/login-errors'
-import { getOAuthClient } from '#/lib/auth/oauth'
+import { normalizeLoginInput } from './handle.ts'
+import { getHandleResolver } from './handle-resolver.ts'
+import type { StartLoginResult } from '@atoll/contracts'
+import { getOAuthClient } from './oauth.ts'
 
 export interface LoginDeps {
   resolveHandle: HandleResolver['resolve']

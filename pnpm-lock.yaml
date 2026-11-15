@@ -239,6 +239,15 @@ importers:
       '@atoll/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@atproto/api':
+        specifier: ^0.23.0
+        version: 0.23.0
+      '@atproto/oauth-client-node':
+        specifier: ^0.5.9
+        version: 0.5.9
+      '@atproto/syntax':
+        specifier: ^0.7.6
+        version: 0.7.6
       pg:
         specifier: ^8.23.1
         version: 8.23.1

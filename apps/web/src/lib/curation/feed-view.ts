@@ -78,6 +78,12 @@ export function saveFeedView(view: FeedView): void {
 // with images off has no way to undo it. Called from the sign-out path, beside
 // the saved picks and the location selection.
 //
+// Only from there, and not from "the header has no user": getCurrentUser
+// answers null for an unreachable store as well as for a signed-out viewer
+// (see auth/session-query.ts), so that test would delete a signed-in viewer's
+// setting during an outage. A session that lapses without a Sign out therefore
+// keeps the cookie until they sign in again, which is the trade.
+//
 // Deletes the cookie rather than writing the default over it, like
 // clearLocationSelection: a year-long cookie from the account that just left is
 // not something to leave behind.

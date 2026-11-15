@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { placeholderPaths } from './pattern'
+import { MIN_STROKE, placeholderPaths } from './pattern'
 import { PLACEHOLDER_SIZE } from './render'
 
 const SIZE = PLACEHOLDER_SIZE
+
+const SEEDS = [3, 17, 99, 1121, 2026]
 
 describe('placeholderPaths', () => {
   it('is deterministic per seed', () => {
@@ -18,7 +20,7 @@ describe('placeholderPaths', () => {
   })
 
   it('lays down a stripe field dense enough to read as one', () => {
-    for (const seed of [3, 17, 99, 2026]) {
+    for (const seed of SEEDS) {
       const paths = placeholderPaths({ seed, ...SIZE })
       // Spacing tops out at 14px across the field's short side plus the
       // amplitude margins, so even the sparsest drawing clears 30 stripes.
@@ -46,6 +48,15 @@ describe('placeholderPaths', () => {
     const spansX = Math.min(...xs) <= 0 && Math.max(...xs) >= SIZE.width - 8
     const spansY = Math.min(...ys) <= 0 && Math.max(...ys) >= SIZE.height - 8
     expect(spansX || spansY).toBe(true)
+  })
+
+  it('keeps the ink fine: strokes never crowd out the paper between them', () => {
+    for (const seed of SEEDS) {
+      const widths = placeholderPaths({ seed, ...SIZE }).map((p) => p.width)
+      expect(Math.min(...widths)).toBeGreaterThanOrEqual(MIN_STROKE)
+      // Spacing tops out at 14; past ~0.4 of that a stroke reads as a bar.
+      expect(Math.max(...widths)).toBeLessThanOrEqual(6)
+    }
   })
 
   it('bends: the stripes are waves, not rules', () => {

@@ -206,7 +206,7 @@ describe('the generative cover', () => {
     expect(veil.className).not.toContain('group-hover:')
   })
 
-  it('misregisters the plates at rest and slides them together on hover', async () => {
+  it('misregisters the plates at rest and drifts them on a loop on hover', async () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
     await settle(0)
     await settle(1)
@@ -220,14 +220,21 @@ describe('the generative cover', () => {
     expect(b).toContain('translate-x-1')
     expect(b).toContain('-translate-y-0.5')
 
-    for (const classes of [a, b]) {
+    for (const [classes, animation] of [
+      [a, 'animate-cover-drift'],
+      [b, 'animate-cover-drift-reverse'],
+    ] as const) {
+      // motion-safe on the animation itself, so reduced motion gets no
+      // animation at all and the plate keeps the rest offsets above.
+      expect(classes).toContain(`motion-safe:${animation}`)
+      expect(classes).toContain('motion-safe:paused')
       for (const state of REVEAL_STATES) {
-        // motion-safe: under reduced motion the plates hold their rest
-        // offsets rather than snapping — transition-none would still jump.
-        expect(classes).toContain(`motion-safe:${state}:translate-x-0`)
-        expect(classes).toContain(`motion-safe:${state}:translate-y-0`)
+        expect(classes).toContain(`motion-safe:${state}:running`)
       }
-      expect(classes).toContain('transition-transform')
+      // Paused and not dropped, so there is nothing for a transition to
+      // carry back and no transition here to imply otherwise.
+      expect(classes).not.toContain('transition-')
+      expect(classes).not.toContain('motion-safe:group-hover:translate-x-0')
     }
   })
 

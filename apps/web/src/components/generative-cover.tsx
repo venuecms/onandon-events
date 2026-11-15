@@ -28,24 +28,38 @@ const ART_REVEAL_B = cn(
   'group-hover:opacity-30 group-active:opacity-30 group-has-focus-visible:opacity-30',
 )
 
-// The plates sit misregistered at rest and slide into register on the same
-// three states as the ink reveal — slower than the 75ms crossfade so the
-// travel reads. Under reduced motion they hold still instead of jumping.
-const PLATE = cn(
-  'absolute inset-0 -z-10 transition-transform duration-300 ease-out',
-  'motion-safe:group-hover:translate-x-0 motion-safe:group-hover:translate-y-0',
-  'motion-safe:group-active:translate-x-0 motion-safe:group-active:translate-y-0',
-  'motion-safe:group-has-focus-visible:translate-x-0 motion-safe:group-has-focus-visible:translate-y-0',
-)
+// The plates drift through register and out the far side while one of the
+// three reveal states holds, and are *paused* the rest of the time rather
+// than dropped: no transition can carry a plate home from a removed
+// animation — Chrome restyles it with none — so dropping it would jump the
+// plate the whole travel the moment a pointer left.
+const PLATE = 'absolute inset-0 -z-10'
 
-const PLATES = {
+// Both plates run the one keyframe pair, b backwards, so one set of offsets
+// serves both and each plate pauses its first frame on its own rest offset.
+// generative-cover-drift.test.ts holds that pairing against styles.css.
+export const PLATES = {
   a: {
-    shift: cn(PLATE, '-translate-x-1 translate-y-0.5'),
+    shift: cn(
+      PLATE,
+      '-translate-x-1 translate-y-0.5',
+      'motion-safe:animate-cover-drift motion-safe:paused',
+      'motion-safe:group-hover:running',
+      'motion-safe:group-active:running',
+      'motion-safe:group-has-focus-visible:running',
+    ),
     rest: ART_REST,
     reveal: ART_REVEAL,
   },
   b: {
-    shift: cn(PLATE, 'translate-x-1 -translate-y-0.5'),
+    shift: cn(
+      PLATE,
+      'translate-x-1 -translate-y-0.5',
+      'motion-safe:animate-cover-drift-reverse motion-safe:paused',
+      'motion-safe:group-hover:running',
+      'motion-safe:group-active:running',
+      'motion-safe:group-has-focus-visible:running',
+    ),
     rest: ART_REST_B,
     reveal: ART_REVEAL_B,
   },

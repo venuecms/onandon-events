@@ -69,13 +69,19 @@ function icsStatus(status: string | undefined): string {
   return 'CONFIRMED'
 }
 
+// The first entry that names a place, not the first entry: `locations[]` is a
+// union whose coordinate and identifier members carry nothing to print, and
+// either of those routinely leads the array.
 function locationText(event: VenueEvent): string | null {
-  const loc = event.locations.at(0)
-  if (!loc) return null
-  const parts = [loc.name, loc.street, loc.locality, loc.country].filter(
-    (p): p is string => typeof p === 'string' && p.length > 0,
-  )
-  return parts.length > 0 ? parts.join(', ') : null
+  for (const loc of event.locations) {
+    // Trimmed before the emptiness test, as addressRows is: a whitespace-only
+    // field would otherwise end the scan on a line that prints as nothing.
+    const parts = [loc.name, loc.street, loc.locality, loc.country]
+      .map((p) => p?.trim() ?? '')
+      .filter((p) => p.length > 0)
+    if (parts.length > 0) return parts.join(', ')
+  }
+  return null
 }
 
 function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {

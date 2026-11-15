@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   REPO_ROOT,
+  discoverCargoManifests,
   discoverPackageDirs,
   readManifest,
   workspaceConfig,
@@ -103,6 +104,12 @@ describe('the workspace root', () => {
       lint: 'eslint',
       check: 'prettier --check .',
     })
+  })
+
+  // Every gate above fans out with `pnpm -r`, which reaches pnpm packages and
+  // nothing else. A second toolchain in the repo is code no gate ever runs.
+  it('holds no toolchain the gates cannot reach', () => {
+    expect(discoverCargoManifests()).toEqual([])
   })
 
   it('runs one vitest over every package', () => {

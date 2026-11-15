@@ -81,6 +81,13 @@ describe('commentBlocks', () => {
     expect(blocks(text)).toEqual([{ line: 3, lines: 4 }])
   })
 
+  it('does not charge a JSX comment for its container braces', () => {
+    const text =
+      'const el = (\n  <p>\n    {/*\n      one\n      two\n      three\n    */}\n  </p>\n)\n'
+
+    expect(blocks(text)).toEqual([{ line: 3, lines: 3 }])
+  })
+
   it('sees a comment in a JSX expression container', () => {
     const text =
       'const el = (\n  <p>\n    {/* one\n      two\n      three\n      four */}\n  </p>\n)\n'
@@ -189,18 +196,20 @@ describe('the comment budget', () => {
 
   it('is ratcheted down to what the repo actually holds', () => {
     const held = (area: string) => counted.get(area)?.length ?? 0
-    const sum = Object.values(BUDGET).reduce((total, cap) => total + cap, 0)
+    // Against what the repo holds, not against BUDGET, or lowering an area
+    // would only then reveal that TOTAL needs lowering too.
+    const heldSum = Object.keys(BUDGET).reduce((sum, a) => sum + held(a), 0)
     const slack: Array<[string, number]> = [
       ...Object.entries(BUDGET).filter(([area, cap]) => cap - held(area) > 5),
-      // TOTAL too, or a cleanup banks headroom a later branch spends by
-      // raising a cap back up.
-      ...(TOTAL - sum > 5 ? [['TOTAL', TOTAL] as [string, number]] : []),
+      ...(TOTAL - heldSum > 5 ? [['TOTAL', TOTAL] as [string, number]] : []),
     ]
 
     expect(
       slack,
       `Comments were removed without lowering the cap. Set ${slack
-        .map(([area]) => `${area} to ${area === 'TOTAL' ? sum : held(area)}`)
+        .map(
+          ([area]) => `${area} to ${area === 'TOTAL' ? heldSum : held(area)}`,
+        )
         .join(', ')}.`,
     ).toEqual([])
   })

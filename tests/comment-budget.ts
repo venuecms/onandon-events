@@ -14,8 +14,11 @@ export type CommentBlock = {
   lines: number
 }
 
-const DELIMITER = /^\s*(\/\*+|\*+\/|\*|\/\/+)\s*/
-const TRAILING_CLOSE = /\*+\/\s*$/
+// The `{`/`}` of a JSX container are punctuation too, or `{/*` would read as
+// prose and charge a conforming comment two lines it does not have.
+const DELIMITER = /^\s*\{?\s*(\/\*+|\*+\/|\*|\/\/+)\s*/
+const TRAILING_CLOSE = /\*+\/\s*\}?\s*$/
+const BARE_CLOSE = /^\s*\}\s*$/
 
 function prose(line: string): string {
   let rest = line
@@ -23,7 +26,7 @@ function prose(line: string): string {
     rest = next
     next = rest.replace(DELIMITER, '')
   }
-  return rest.replace(TRAILING_CLOSE, '').trim()
+  return rest.replace(TRAILING_CLOSE, '').replace(BARE_CLOSE, '').trim()
 }
 
 export type LongComment = CommentBlock & { file: string }

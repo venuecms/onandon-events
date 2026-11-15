@@ -45,12 +45,12 @@ export function placeholderPaths({
   const toXY = (u: number, v: number): [number, number] =>
     vertical ? [v, u] : [u, v]
 
-  const spacing = 7 + rng() * 7
-  const amplitude = spacing * (2 + rng() * 3)
+  const spacing = 5 + rng() * 4
+  const amplitude = spacing * (5 + rng() * 4)
   // `along` sets the wavelength; `across` sets how quickly neighbouring
   // stripes fall out of step — low enough that the field reads as one
   // gesture rather than static.
-  const along = 0.0025 + rng() * 0.0045
+  const along = 0.005 + rng() * 0.004
   const across = 0.008 + rng() * 0.018
 
   const paths: PlaceholderPath[] = []
@@ -63,12 +63,12 @@ export function placeholderPaths({
     for (let u = 0; u <= length; u += SAMPLE_STEP) {
       const wave =
         amplitude * noise(u * along, v * across) +
-        amplitude * 0.4 * noise(u * along * 2.7, v * across * 2.7 + 97.3)
+        amplitude * 0.55 * noise(u * along * 2.7, v * across * 2.7 + 97.3)
       line.push([u, v + wave])
     }
     paths.push({ width: lineWidth, points: line.map(([u, w]) => toXY(u, w)) })
 
-    if (rng() < 0.2 && line.length > 8) {
+    if (rng() < 0.3 && line.length > 8) {
       const start = 2 + Math.floor(rng() * (line.length - 8))
       const end = Math.min(line.length, start + 8 + Math.floor(rng() * 20))
       const drift = (rng() < 0.5 ? -1 : 1) * spacing * 0.14

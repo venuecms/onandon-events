@@ -47,6 +47,8 @@ export const sv = {
   'theme.reset': 'Återställ',
   'theme.lowContrast': 'Texten är svårläst i den här färgen.',
 
+  'images.label': 'Bilder',
+
   'smash.mode': 'Krossläge',
   'smash.stop': 'Sluta krossa',
 
@@ -379,10 +381,6 @@ export const sv = {
   'home.trySearchBefore': 'Prova samma sökning i',
   'home.buildFeedBefore': 'Spara ett evenemang eller följ en plats från någon',
   'home.buildFeedAfter': 'för att bygga ditt flöde',
-
-  'home.viewLabel': 'Flödets layout',
-  'home.viewGrid': 'Visa som kort',
-  'home.viewList': 'Visa som lista',
 
   'map.needsLocation':
     'Dela din plats eller välj en stad för att se vad som finns i närheten.',

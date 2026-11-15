@@ -482,15 +482,17 @@ describe('the landing page', () => {
     })
   })
 
-  // VEN-1117: the feed draws as cards or as the Saved page's agenda.
-  describe('the feed view switch', () => {
-    it('rides the feed track, beside the export it shares a heading with', () => {
-      // In the track, not in the preamble above the three columns: there it
-      // would sit at the full page width, over the discovery rail.
+  // VEN-1117: the feed draws as cards or as the Saved page's agenda. VEN-1127
+  // moved the control into the account menu and made it govern every card
+  // surface, so there is nothing left of it on the feed's own heading.
+  describe('the Images setting', () => {
+    it('is read by the feed, and no longer drawn on it', () => {
       const feed = component(read('routes', 'index.tsx'), 'YourFeed')
       expect(feed).toContain('useFeedView()')
-      expect(feed).toContain('<FeedViewSwitch')
       expect(feed).toContain('<CalendarExport')
+      // The switch lives in the account menu now (images-menu-item.test.tsx):
+      // it is a site-wide setting, not a property of this one feed.
+      expect(read('routes', 'index.tsx')).not.toContain('<FeedViewSwitch')
     })
 
     it('draws both halves of the feed in the shape that is picked', () => {
@@ -500,8 +502,8 @@ describe('the landing page', () => {
       expect(component(source, 'YourFeed')).toContain('<FeedBody')
       expect(component(source, 'EarlierSections')).toContain('<FeedBody')
       expect(component(source, 'EarlierFeed')).toContain('view={view}')
-      // And the switch reaches the aside both halves hand on, so the way back
-      // is on the page whichever half is carrying it.
+      // And the export reaches the aside both halves hand on, so it is on the
+      // page whichever half is carrying it.
       expect(
         source.match(
           /headingAside={sections\.length > 0 \? undefined : feedAside}/g,
@@ -509,12 +511,29 @@ describe('the landing page', () => {
       ).toHaveLength(2)
     })
 
-    it('leaves the signed-out feed the one shape it has', () => {
-      // The pref is a signed-in viewer's; the public column keeps the grid, so
-      // EventSections is reachable from exactly one place in this file.
+    it('reaches the signed-out feed too', () => {
+      // "All card views" is the setting's whole claim (VEN-1127): the public
+      // column goes through FeedBody like the signed-in one, so EventSections
+      // is no longer reachable from this file at all.
       const source = read('routes', 'index.tsx')
-      expect(source.match(/<EventSections/g)).toHaveLength(1)
-      expect(component(source, 'PublicFeedColumn')).toContain('<EventSections')
+      expect(source).not.toContain('<EventSections')
+      expect(component(source, 'PublicFeedColumn')).toContain('<FeedBody')
+      expect(component(source, 'PublicFeedColumn')).toContain('useFeedView()')
+    })
+
+    it('reaches every other surface that draws covers', () => {
+      // Each of these drew a card grid with no way to turn the images off.
+      for (const route of ['events.index.tsx', 'venues.$did.tsx']) {
+        const source = read('routes', route)
+        expect(source, route).toContain('useFeedView()')
+        expect(source, route).toContain('<FeedBody')
+        expect(source, route).not.toContain('<EventSections')
+      }
+      // The event page's "more from this account" rail is a bare card loop
+      // rather than sections, so it reaches EventAgenda directly.
+      const detail = read('routes', 'events.$did.$rkey.tsx')
+      expect(detail).toContain('useFeedView()')
+      expect(detail).toContain('<EventAgenda')
     })
 
     it('decides the shape on the server, not after hydration', () => {

@@ -55,6 +55,8 @@ export const sk = {
   'theme.reset': 'Obnoviť',
   'theme.lowContrast': 'Text sa v tejto farbe ťažko číta.',
 
+  'images.label': 'Obrázky',
+
   'smash.mode': 'Režim rozbíjania',
   'smash.stop': 'Prestať rozbíjať',
 
@@ -465,10 +467,6 @@ export const sk = {
   'home.buildFeedBefore':
     'Ulož si podujatie alebo začni sledovať miesto z ktorejkoľvek',
   'home.buildFeedAfter': 'a vytvor si tak svoj kanál',
-
-  'home.viewLabel': 'Rozloženie kanála',
-  'home.viewGrid': 'Zobraziť ako karty',
-  'home.viewList': 'Zobraziť ako zoznam',
 
   'map.needsLocation':
     'Zdieľaj svoju polohu alebo vyber mesto, aby si videl, čo je v okolí.',

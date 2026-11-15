@@ -51,6 +51,8 @@ export const es = {
   'theme.reset': 'Restablecer',
   'theme.lowContrast': 'El texto es difícil de leer en este color.',
 
+  'images.label': 'Imágenes',
+
   'smash.mode': 'Modo demolición',
   'smash.stop': 'Dejar de demoler',
 
@@ -433,10 +435,6 @@ export const es = {
   'home.trySearchBefore': 'Prueba la misma búsqueda en',
   'home.buildFeedBefore': 'Guarda un evento o sigue un lugar desde cualquier',
   'home.buildFeedAfter': 'para construir tu feed',
-
-  'home.viewLabel': 'Diseño del feed',
-  'home.viewGrid': 'Ver como tarjetas',
-  'home.viewList': 'Ver como lista',
 
   'map.needsLocation':
     'Comparte tu ubicación o elige una ciudad para ver qué hay cerca.',

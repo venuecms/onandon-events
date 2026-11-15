@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { CityFilter } from '#/components/city-filter'
+import { ImagesMenuItem } from '#/components/images-menu-item'
 import { SmashMenuItem } from '#/components/smash-menu-item'
 import { ThemeMenuItem } from '#/components/theme-menu-item'
 import { Button } from '#/components/ui/button'
@@ -163,6 +164,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
             @{user.handle}
           </p>
         </div>
+        <ImagesMenuItem />
         <ThemeMenuItem />
         <SmashMenuItem onPicked={() => setMenuOpen(false)} />
         <Button

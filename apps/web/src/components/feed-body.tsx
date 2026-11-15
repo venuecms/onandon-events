@@ -40,7 +40,10 @@ export function FeedBody({
   timeZone: string
   now: Date
   gridClassName: string
-  claimedNames: ReadonlyMap<string, string | null>
+  // Optional for the reason it is on EventAgenda: most surfaces do not know
+  // which venues claimed a page, and a tick nobody can vouch for is worse than
+  // none.
+  claimedNames?: ReadonlyMap<string, string | null>
   aside?: ReactNode
   renderItem?: (event: CardEvent) => ReactNode
 }) {

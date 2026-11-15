@@ -1,0 +1,156 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import ts from 'typescript'
+import { REPO_ROOT, isOwnCheckout } from './workspace-layout'
+
+/** AGENTS.md: "three is already long, and anything past that needs a reason". */
+export const LONG_COMMENT_LINES = 3
+
+export type CommentBlock = {
+  /** 1-based line the block starts on. */
+  line: number
+  /** Lines carrying prose, so a JSDoc is not charged for its own delimiters. */
+  lines: number
+}
+
+const DELIMITER = /^\s*(\/\*+|\*+\/|\*|\/\/+)\s*/
+const TRAILING_CLOSE = /\*+\/\s*$/
+
+function prose(line: string): string {
+  let rest = line
+  for (let next = rest.replace(DELIMITER, ''); next !== rest;) {
+    rest = next
+    next = rest.replace(DELIMITER, '')
+  }
+  return rest.replace(TRAILING_CLOSE, '').trim()
+}
+
+export type LongComment = CommentBlock & { file: string }
+
+function scriptKind(fileName: string): ts.ScriptKind {
+  return fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+}
+
+/**
+ * Comments grouped into the runs of lines they occupy, through the TypeScript
+ * parser so a `//` inside a string is not one. One sharing a line with code
+ * counts only on the lines it spills onto.
+ */
+export function commentBlocks(
+  text: string,
+  fileName: string,
+): Array<CommentBlock> {
+  const source = ts.createSourceFile(
+    fileName,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(fileName),
+  )
+
+  const ranges = new Map<number, ts.CommentRange>()
+  const collect = (found: Array<ts.CommentRange> | undefined) => {
+    for (const range of found ?? []) ranges.set(range.pos, range)
+  }
+  const visit = (node: ts.Node) => {
+    collect(ts.getLeadingCommentRanges(text, node.getFullStart()))
+    collect(ts.getTrailingCommentRanges(text, node.end))
+    node.forEachChild(visit)
+  }
+  visit(source)
+  collect(
+    ts.getLeadingCommentRanges(text, source.endOfFileToken.getFullStart()),
+  )
+
+  const lineStarts = source.getLineStarts()
+  const occupied = new Set<number>()
+  for (const range of ranges.values()) {
+    const first = source.getLineAndCharacterOfPosition(range.pos).line
+    const last = source.getLineAndCharacterOfPosition(range.end).line
+    const ownsFirst = text.slice(lineStarts[first], range.pos).trim() === ''
+    for (let line = ownsFirst ? first : first + 1; line <= last; line++) {
+      occupied.add(line)
+    }
+  }
+
+  const lineText = (line: number) =>
+    text.slice(lineStarts[line], lineStarts[line + 1] ?? text.length)
+
+  const runs: Array<CommentBlock & { last: number }> = []
+  for (const line of [...occupied].sort((a, b) => a - b)) {
+    const carries = prose(lineText(line)) !== '' ? 1 : 0
+    const current = runs.at(-1)
+    if (current && current.last === line - 1) {
+      current.last = line
+      current.lines += carries
+    } else {
+      runs.push({ line: line + 1, last: line, lines: carries })
+    }
+  }
+  return runs
+    .filter((run) => run.lines > 0)
+    .map(({ line, lines }) => ({ line, lines }))
+}
+
+/** Generated, so its comments are not anyone's to shorten. */
+const GENERATED = /(^|\/)routeTree\.gen\.ts$/
+
+/** Repo-relative `.ts`/`.tsx` paths, committed or not, minus `.trees/` checkouts. */
+export function sourceFiles(): Array<string> {
+  const listed = execFileSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  )
+  return listed
+    .split('\0')
+    .filter(
+      (path) =>
+        /\.tsx?$/.test(path) &&
+        !path.includes('node_modules/') &&
+        !GENERATED.test(path) &&
+        !isOwnCheckout(path),
+    )
+    .sort()
+}
+
+/**
+ * The area a file is budgeted under. Per area rather than one total, so an
+ * essay added in one package cannot hide behind a cleanup in another.
+ */
+export function areaOf(path: string): string {
+  if (!path.includes('/')) return 'root'
+  const [first, second] = path.split('/')
+  return first === 'apps' || first === 'packages' ? `${first}/${second}` : first
+}
+
+/** A Map, not an object: an area is a path segment, and `constructor` is one. */
+export function longCommentsByArea(): Map<string, Array<LongComment>> {
+  const byArea = new Map<string, Array<LongComment>>()
+  for (const file of sourceFiles()) {
+    const text = readFileSync(resolve(REPO_ROOT, file), 'utf8')
+    const long = commentBlocks(text, file).filter(
+      (block) => block.lines > LONG_COMMENT_LINES,
+    )
+    const area = areaOf(file)
+    const found = byArea.get(area) ?? []
+    found.push(...long.map((block) => ({ ...block, file })))
+    byArea.set(area, found)
+  }
+  return byArea
+}
+
+/**
+ * A ratchet, not a target: pushing one up fails, and so does leaving slack
+ * behind, so these only ever go down.
+ */
+export const BUDGET: Record<string, number> = {
+  'apps/api': 1,
+  'apps/web': 1039,
+  'packages/api-client': 0,
+  'packages/contracts': 56,
+  'packages/core': 275,
+  root: 1,
+  tests: 6,
+}

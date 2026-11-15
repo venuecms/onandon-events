@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import {
+  BUDGET,
+  LONG_COMMENT_LINES,
+  commentBlocks,
+  longCommentsByArea,
+} from './comment-budget'
+
+const blocks = (text: string) => commentBlocks(text, 'fixture.tsx')
+
+describe('commentBlocks', () => {
+  it('measures a run of line comments as one block', () => {
+    expect(blocks('// one\n// two\n// three\nconst a = 1\n')).toEqual([
+      { line: 1, lines: 3 },
+    ])
+  })
+
+  it('does not charge a JSDoc for its own delimiters', () => {
+    expect(blocks('/**\n * one\n * two\n */\nconst a = 1\n')).toEqual([
+      { line: 1, lines: 2 },
+    ])
+  })
+
+  it('counts the same prose the same in either comment style', () => {
+    const slashes = blocks('// one\n// two\n// three\n// four\n')
+    const stars = blocks('/**\n * one\n * two\n * three\n * four\n */\n')
+
+    expect(stars[0]?.lines).toBe(slashes[0]?.lines)
+  })
+
+  it('keeps a run joined across a bare separator line', () => {
+    expect(blocks('// one\n//\n// two\n')).toEqual([{ line: 1, lines: 2 }])
+  })
+
+  it('splits a run at a blank line', () => {
+    expect(blocks('// one\n// two\n\n// three\n')).toEqual([
+      { line: 1, lines: 2 },
+      { line: 4, lines: 1 },
+    ])
+  })
+
+  it('splits a run at a line of code', () => {
+    expect(blocks('// one\nconst a = 1\n// two\n')).toEqual([
+      { line: 1, lines: 1 },
+      { line: 3, lines: 1 },
+    ])
+  })
+
+  it('joins a block comment to the line comments around it', () => {
+    expect(blocks('// one\n/* two\n three */\n// four\n')).toEqual([
+      { line: 1, lines: 4 },
+    ])
+  })
+
+  it('ignores a comment opener inside a string', () => {
+    expect(blocks('const url = "https://example.com//x"\n')).toEqual([])
+    expect(blocks("const s = '/* not a comment */'\n")).toEqual([])
+  })
+
+  it('ignores a comment opener inside JSX text', () => {
+    expect(blocks('const el = <p>half // half</p>\n')).toEqual([])
+  })
+
+  it('does not count a comment trailing code', () => {
+    expect(blocks('const a = 1 // note\nconst b = 2 // note\n')).toEqual([])
+  })
+
+  it('counts the lines a comment trailing code spills onto', () => {
+    expect(blocks('const a = 1 /* one\n two\n three */\n')).toEqual([
+      { line: 2, lines: 2 },
+    ])
+  })
+
+  it('reads a .ts generic rather than failing to parse it', () => {
+    const text = '// one\nexport const id = <T,>(v: T): T => v\n'
+    expect(commentBlocks(text, 'generic.ts')).toEqual([{ line: 1, lines: 1 }])
+  })
+})
+
+describe('the comment budget', () => {
+  const counted = longCommentsByArea()
+
+  it('covers every area the budget names', () => {
+    expect([...counted.keys()].sort()).toEqual(Object.keys(BUDGET).sort())
+  })
+
+  for (const [area, cap] of Object.entries(BUDGET)) {
+    it(`keeps ${area} within ${cap} comments over ${LONG_COMMENT_LINES} lines`, () => {
+      const found = counted.get(area) ?? []
+
+      expect(
+        found.length,
+        found.length > cap
+          ? `${area} grew to ${found.length}. Shorten the comments this branch ` +
+              `added rather than raising the cap:\n${found
+                .slice(0, 20)
+                .map((at) => `  ${at.file}:${at.line} (${at.lines} lines)`)
+                .join('\n')}`
+          : undefined,
+      ).toBeLessThanOrEqual(cap)
+    })
+  }
+
+  it('is ratcheted down to what the repo actually holds', () => {
+    const slack = Object.entries(BUDGET).filter(
+      ([area, cap]) => cap - (counted.get(area)?.length ?? 0) > 5,
+    )
+
+    expect(
+      slack,
+      `Comments were removed without lowering the cap. Set ${slack
+        .map(([area]) => `${area} to ${counted.get(area)?.length ?? 0}`)
+        .join(', ')}.`,
+    ).toEqual([])
+  })
+})

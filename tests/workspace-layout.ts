@@ -44,7 +44,7 @@ export function workspaceConfig(): WorkspaceConfig {
 }
 
 /** A `.trees/<branch>/` worktree is a whole second checkout of this repo. */
-function isOwnCheckout(dir: string): boolean {
+export function isOwnCheckout(dir: string): boolean {
   const segments = dir.split('/')
   return segments.some((_, index) =>
     existsSync(

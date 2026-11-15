@@ -21,6 +21,7 @@ import {
   spanProperties,
 } from '@atoll/core/analytics/latency'
 import type { Timings } from '@atoll/core/analytics/latency'
+import { filterProperties } from '#/lib/analytics/events'
 import { detach } from '#/lib/utils'
 import { ensureFresh, freshSocialActivity } from '@atoll/core/events/jetstream'
 import { lookupEvent } from '@atoll/core/events/lookup'
@@ -501,7 +502,10 @@ export const fetchForYou = createServerFn({ method: 'GET' }).handler(
       reportLatency('for you feed served', timings, {
         signed_in: signedIn,
         degraded: true,
-        friends_degraded: false,
+        // The real value, unlike the payload's: a friend leg that failed is
+        // often why this request degraded at all, and reporting false here
+        // would hide exactly the correlation the metric is for.
+        friends_degraded: await publishersFailedPromise,
         item_count: 0,
       })
       return {
@@ -562,9 +566,10 @@ export const fetchForYouEarlier = createServerFn({ method: 'GET' })
           degraded: false,
         }
       }
-      // Re-walked per page on purpose: the scope must reflect the viewer's
+      // Re-read per page on purpose: the scope must reflect the viewer's
       // bookmarks and follows at the moment of the fetch — the cursor pins the
-      // clock, not the scope — and a page only fires on an explicit scroll.
+      // clock, not the scope. These go through the viewer-list cache, so a
+      // scroll costs the PDS walk only when nothing is stored for them.
       const [, savedUris, followedDids] = await Promise.all([
         freshness,
         timings.track('saved', listSavedUris(session)),
@@ -726,7 +731,9 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         degraded: false,
         friends_degraded: scoped.degraded || publishersFailed,
         item_count: items.length,
-        filter_count: Object.keys(data).length,
+        // The client's own count, not Object.keys: the schema fills every
+        // filter key with undefined, so a key being present means nothing.
+        filter_count: filterProperties(data).filter_count,
       })
       return {
         signedIn: true,
@@ -742,7 +749,7 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
       reportLatency('for you filtered served', timings, {
         signed_in: session !== null,
         degraded: true,
-        friends_degraded: false,
+        friends_degraded: await publishersFailedPromise,
         item_count: 0,
       })
       return {

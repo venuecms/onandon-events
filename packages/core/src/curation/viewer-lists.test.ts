@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cachedSubjects,
   invalidateSubjects,
-  resetSubjectsMemory,
+  resetSubjectsCache,
   subjectsKey,
 } from './viewer-lists.ts'
 import type { SubjectsCacheDeps } from './viewer-lists.ts'
@@ -27,7 +27,7 @@ function fakeDeps(): SubjectsCacheDeps & { store: Map<string, string> } {
 }
 
 afterEach(() => {
-  resetSubjectsMemory()
+  resetSubjectsCache()
 })
 
 describe('cachedSubjects', () => {
@@ -62,7 +62,7 @@ describe('cachedSubjects', () => {
   it('reads another instance’s stored answer without walking', async () => {
     const deps = fakeDeps()
     await cachedSubjects(VIEWER, COLLECTION, async () => ['at://stored'], deps)
-    resetSubjectsMemory()
+    resetSubjectsCache()
 
     const load = vi.fn(async () => ['at://walked'])
     const answer = await cachedSubjects(VIEWER, COLLECTION, load, deps)
@@ -171,31 +171,60 @@ describe('invalidateSubjects', () => {
     expect(deps.store.size).toBe(1)
   })
 
-  it('clears this process even when the shared drop fails', async () => {
+  it('never lets a failed drop reach the write that triggered it', async () => {
     const deps = fakeDeps()
-    const load = vi
-      .fn<() => Promise<string[]>>()
-      .mockResolvedValueOnce(['at://before'])
-      .mockResolvedValueOnce(['at://after'])
-    await cachedSubjects(VIEWER, COLLECTION, load, deps)
-
+    await cachedSubjects(VIEWER, COLLECTION, async () => ['at://before'], deps)
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    await invalidateSubjects(VIEWER, COLLECTION, {
-      ...deps,
-      dropCached: async () => {
-        throw new Error('redis down')
-      },
-      // A failed drop must not leave the stale entry readable either.
-      readCached: async () => null,
-    })
 
+    // Best effort by design: the entry then stands until its TTL, which is what
+    // keeps that TTL short.
     await expect(
-      cachedSubjects(VIEWER, COLLECTION, load, {
+      invalidateSubjects(VIEWER, COLLECTION, {
         ...deps,
-        readCached: async () => null,
+        dropCached: async () => {
+          throw new Error('redis down')
+        },
       }),
-    ).resolves.toEqual(['at://after'])
+    ).resolves.toBeUndefined()
+
     error.mockRestore()
+  })
+
+  it('drops an entry it stored while the invalidation was landing', async () => {
+    const deps = fakeDeps()
+    let writeStarted: () => void = () => undefined
+    const started = new Promise<void>((resolve) => {
+      writeStarted = resolve
+    })
+    let releaseWrite: () => void = () => undefined
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve
+    })
+    const slowWrite: SubjectsCacheDeps = {
+      ...deps,
+      writeCached: async (key, raw) => {
+        writeStarted()
+        await writeGate
+        deps.store.set(key, raw)
+      },
+    }
+
+    // The narrow window the post-write check exists for: the walk has finished
+    // and passed the pre-write check, its store write is in flight, and the
+    // save lands inside it — so the write re-creates the key the invalidation
+    // just dropped.
+    const reading = cachedSubjects(
+      VIEWER,
+      COLLECTION,
+      async () => ['at://before-the-save'],
+      slowWrite,
+    )
+    await started
+    await invalidateSubjects(VIEWER, COLLECTION, deps)
+    releaseWrite()
+    await reading
+
+    expect(deps.store.size).toBe(0)
   })
 
   it('does not let a walk already in flight cache its pre-write answer', async () => {

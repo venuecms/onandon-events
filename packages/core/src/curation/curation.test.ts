@@ -14,12 +14,12 @@ import {
   unsaveEvent,
 } from './curation.ts'
 import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from './types.ts'
-import { resetSubjectsMemory } from './viewer-lists.ts'
+import { resetSubjectsCache } from './viewer-lists.ts'
 
-// listSavedUris and listFollowedDids read through a process-wide cache, so
+// listSavedUris and listFollowedDids dedupe concurrent walks process-wide, so
 // without this a fake session's pages would answer a later test's walk.
 afterEach(() => {
-  resetSubjectsMemory()
+  resetSubjectsCache()
 })
 
 const EVENT_URI = 'at://did:plc:venue/community.lexicon.calendar.event/abc123'
@@ -346,16 +346,26 @@ describe('listSavedUris / listFollowedDids', () => {
     expect(await listFollowedDids(session)).toEqual([VENUE_DID])
   })
 
-  it('walks the collection once across repeated reads', async () => {
+  // The page-load case: the three feed server fns each ask for both
+  // collections at once. With no redis configured here this is the in-flight
+  // map alone — a stored answer would cover the sequential reads too.
+  it('walks the collection once for reads fired together', async () => {
     const session = fakeSession({
       [BOOKMARK_COLLECTION]: [[bookmark('r1', EVENT_URI)]],
+      [FOLLOW_COLLECTION]: [[follow('f1', VENUE_DID)]],
     })
     const listRecords = vi.spyOn(session, 'listRecords')
 
-    await listSavedUris(session)
-    await listSavedUris(session)
+    await Promise.all([
+      listSavedUris(session),
+      listSavedUris(session),
+      listSavedUris(session),
+      listFollowedDids(session),
+      listFollowedDids(session),
+    ])
 
-    expect(listRecords).toHaveBeenCalledTimes(1)
+    // One per collection, not one per call.
+    expect(listRecords).toHaveBeenCalledTimes(2)
   })
 
   it('re-walks after a save, so the viewer never reads back a stale list', async () => {

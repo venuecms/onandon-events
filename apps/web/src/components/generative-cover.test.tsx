@@ -206,7 +206,7 @@ describe('the generative cover', () => {
     expect(veil.className).not.toContain('group-hover:')
   })
 
-  it('misregisters the plates at rest and slides them together on hover', async () => {
+  it('misregisters the plates at rest and drifts them on a loop on hover', async () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
     await settle(0)
     await settle(1)
@@ -220,14 +220,27 @@ describe('the generative cover', () => {
     expect(b).toContain('translate-x-1')
     expect(b).toContain('-translate-y-0.5')
 
-    for (const classes of [a, b]) {
+    for (const [classes, animation] of [
+      [a, 'animate-cover-drift'],
+      [b, 'animate-cover-drift-reverse'],
+    ] as const) {
+      // motion-safe on the animation itself, so reduced motion gets no
+      // animation at all and the plate keeps the rest offsets above.
+      expect(classes).toContain(`motion-safe:${animation}`)
+      // Paused, not absent: the drift is what loops while a state holds, and
+      // dropping it on the way out would jump the plate rather than stop it.
+      expect(classes).toContain('motion-safe:paused')
       for (const state of REVEAL_STATES) {
         // motion-safe: under reduced motion the plates hold their rest
         // offsets rather than snapping — transition-none would still jump.
         expect(classes).toContain(`motion-safe:${state}:translate-x-0`)
         expect(classes).toContain(`motion-safe:${state}:translate-y-0`)
+        expect(classes).toContain(`motion-safe:${state}:running`)
       }
+      // The slide into register is still the transition, because it is the
+      // half that has to come back when the pointer leaves.
       expect(classes).toContain('transition-transform')
+      expect(classes).toContain('duration-700')
     }
   })
 

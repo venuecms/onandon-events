@@ -156,21 +156,24 @@ describe('the generative cover plates drift', () => {
       expect(stopAt(stops, 100, name).transform, `${name} 100%`).toBe('none')
 
       // The easing lives on the stops rather than the shorthand, and it is
-      // what makes the rest ends a dwell rather than a moment in passing:
-      // leaving 0% flat and arriving at 100% flat holds the cycle near `none`
-      // for most of its length, which is where a pause wants to land it.
+      // what makes the rest ends a dwell rather than a moment in passing.
+      // Both control points of the outward segment sit on the floor and both
+      // of the return's on the ceiling, which pins the whole cycle's shape:
+      // it can only crawl away from `none` and coast back into it, crossing
+      // the peak at its quickest.
+      //
+      // Each end of that has to be asserted. Pinning only the `none` ends
+      // still admits ease-in-out pairs, which dwell at the peak just as long
+      // — and a cycle that lingers there is one that leaves paused plates at
+      // twice the designed misregistration, which is the whole reason a full
+      // offset of travel is affordable here.
       const out = bezier(stopAt(stops, 0, name).timing, `${name} 0%`)
       const back = bezier(stopAt(stops, 50, name).timing, `${name} 50%`)
-      expect(out.y1, `${name} 0% leaves flat`).toBe(0)
-      expect(back.y2, `${name} 50% arrives flat`).toBe(1)
-      // Inside the unit square on both, so neither segment overshoots a stop
-      // into a transform the ends and the direction above never accounted
-      // for — an idle plate past 100% would settle sharper than rest.
-      for (const { y1, y2 } of [out, back]) {
-        for (const y of [y1, y2]) {
-          expect(y, `${name} control point`).toBeGreaterThanOrEqual(0)
-          expect(y, `${name} control point`).toBeLessThanOrEqual(1)
-        }
+      for (const y of [out.y1, out.y2]) {
+        expect(y, `${name} 0% crawls away from rest`).toBe(0)
+      }
+      for (const y of [back.y1, back.y2]) {
+        expect(y, `${name} 50% coasts back into rest`).toBe(1)
       }
     }
   })

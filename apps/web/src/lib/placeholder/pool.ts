@@ -1,11 +1,11 @@
 // PLACEHOLDER_POOL_SIZE drawings, generated one idle slice at a time after
-// the first claim and dealt out in claim order, wrapping.
-//
-// Odd on purpose: a card claims two adjacent slots, so an even pool would
-// deal identical pairs every wrap; an odd one shifts the pairing each lap.
-export const PLACEHOLDER_POOL_SIZE = 21
+// the first claim and dealt as same-orientation pairs, wrapping. Each
+// orientation's half is odd on purpose: an even half would deal identical
+// pairs every wrap; an odd one shifts the pairing each lap.
+const ORIENTATION_POOL_SIZE = 11
+export const PLACEHOLDER_POOL_SIZE = ORIENTATION_POOL_SIZE * 2
 
-type RenderMask = (seed: number) => string | Promise<string>
+type RenderMask = (seed: number, vertical: boolean) => string | Promise<string>
 type Schedule = (task: () => void) => void
 
 // The timeout bounds the deferral: generation starts while cards are
@@ -21,10 +21,31 @@ const idleSchedule: Schedule = (task) => {
 
 // The drawing code rides this import's lazy chunk rather than every page
 // with a card on it.
-const lazyRender: RenderMask = async (seed) =>
-  (await import('./render')).renderPlaceholder(seed)
+const lazyRender: RenderMask = async (seed, vertical) =>
+  (await import('./render')).renderPlaceholder(seed, vertical)
 
-export type PlaceholderPool = { claim(): Promise<string | null> }
+// The halves interleave — vertical drawings fill the even slots — and claim
+// n deals two adjacent slots of the half it alternates onto.
+const verticalAt = (slot: number) => slot % 2 === 0
+const slotOf = (half: number, k: number) =>
+  (k % ORIENTATION_POOL_SIZE) * 2 + half
+const pairSlots = (claim: number) => {
+  const half = claim % 2
+  return [slotOf(half, claim - half), slotOf(half, claim - half + 1)]
+}
+
+// Generation walks the slots in claim order, so a card's second plate lands
+// one idle slice after its first instead of up to a lap away.
+const GENERATION_ORDER: number[] = []
+for (let claim = 0; GENERATION_ORDER.length < PLACEHOLDER_POOL_SIZE; claim++) {
+  for (const slot of pairSlots(claim)) {
+    if (!GENERATION_ORDER.includes(slot)) GENERATION_ORDER.push(slot)
+  }
+}
+
+export type MaskPair = [Promise<string | null>, Promise<string | null>]
+
+export type PlaceholderPool = { claimPair(): MaskPair }
 
 export function createPlaceholderPool(
   render: RenderMask,
@@ -40,32 +61,36 @@ export function createPlaceholderPool(
       }),
   )
   let started = false
-  let cursor = 0
+  let claims = 0
 
-  const generate = async (i: number) => {
-    if (i >= PLACEHOLDER_POOL_SIZE) return
+  const generate = async (n: number) => {
+    if (n >= PLACEHOLDER_POOL_SIZE) return
+    const slot = GENERATION_ORDER[n]
     try {
-      resolvers[i](await render(seed + i * 7919))
+      resolvers[slot](await render(seed + slot * 7919, verticalAt(slot)))
     } catch (error) {
       // One failure (a stale chunk 404ing after a deploy) settles every
       // remaining slot artless rather than stranding claims as promises
       // that can never resolve. No retry: the import would fail the same
       // way per claim for the rest of the session, and a plain card is the
       // designed fallback.
-      for (let j = i; j < PLACEHOLDER_POOL_SIZE; j++) resolvers[j](null)
+      for (let m = n; m < PLACEHOLDER_POOL_SIZE; m++) {
+        resolvers[GENERATION_ORDER[m]](null)
+      }
       console.error('placeholder pool stopped', error)
       return
     }
-    schedule(() => void generate(i + 1))
+    schedule(() => void generate(n + 1))
   }
 
   return {
-    claim() {
+    claimPair() {
       if (!started) {
         started = true
         schedule(() => void generate(0))
       }
-      return slots[cursor++ % PLACEHOLDER_POOL_SIZE]
+      const [a, b] = pairSlots(claims++)
+      return [slots[a], slots[b]]
     },
   }
 }
@@ -73,14 +98,14 @@ export function createPlaceholderPool(
 let pool: PlaceholderPool | null = null
 
 /**
- * The next placeholder mask, dealt sequentially, or null when drawing is
- * impossible. The seed is drawn once per pool, not per event, so the same
- * event can wear a different pattern tomorrow.
+ * Two placeholder masks sharing one stripe orientation, or nulls when
+ * drawing is impossible. The seed is drawn once per pool, not per event, so
+ * the same event can wear a different pattern tomorrow.
  */
-export function claimPlaceholder(): Promise<string | null> {
+export function claimPlaceholderPair(): MaskPair {
   pool ??= createPlaceholderPool(
     lazyRender,
     Math.floor(Math.random() * 2 ** 31),
   )
-  return pool.claim()
+  return pool.claimPair()
 }

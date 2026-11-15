@@ -14,6 +14,8 @@ export type PatternOptions = {
   seed: number
   width: number
   height: number
+  /** Stripes run top-to-bottom rather than across. */
+  vertical: boolean
 }
 
 const SAMPLE_STEP = 8
@@ -39,13 +41,13 @@ export function placeholderPaths({
   seed,
   width,
   height,
+  vertical,
 }: PatternOptions): PlaceholderPath[] {
   const rng = mulberry32(seed)
   const noise = createPerlin2(Math.floor(rng() * 2 ** 31))
 
   // Everything below works in (u, v) space — u along a stripe, v across the
   // field — and toXY is the only place that knows which way the stripes run.
-  const vertical = rng() < 0.5
   const length = vertical ? height : width
   const breadth = vertical ? width : height
   const toXY = (u: number, v: number): [number, number] =>

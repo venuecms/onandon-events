@@ -88,6 +88,22 @@ describe('csrfProtection', () => {
     expect(response.status).toBe(200)
   })
 
+  // Behind a proxy that terminates TLS the request reaching the process is
+  // plain http; trusting its own scheme would reject every same-origin
+  // mutation the browser labels https.
+  it('reads its own origin through x-forwarded-proto', async () => {
+    const response = await app([]).request('http://api.example/thing', {
+      method: 'POST',
+      headers: {
+        cookie: SESSION,
+        origin: 'https://api.example',
+        'x-forwarded-proto': 'https',
+      },
+    })
+
+    expect(response.status).toBe(200)
+  })
+
   // No cookie means no ambient authority to borrow. `/api/cron/replay`
   // (bearer) and anything a third party calls land here, which is why neither
   // needs an exemption list.

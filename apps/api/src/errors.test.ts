@@ -70,12 +70,27 @@ describe('toProblem', () => {
     })
   })
 
-  // The same rule for a 5xx the service raised deliberately: a message written
-  // for an operator is still a message written for a log.
+  // The same rule for a 5xx the service raised deliberately: being sure of the
+  // status does not make the message public, and the text that reaches a 5xx
+  // is a pg error naming the host and the role.
   it('withholds the message of a 5xx HTTPException too', () => {
     expect(
       toProblem(new HTTPException(502, { message: 'upstream said no' })).detail,
     ).toBeUndefined()
+  })
+
+  it('withholds the message of a 5xx ApiError too', () => {
+    const problem = toProblem(
+      new ApiError(
+        502,
+        'upstream_failed',
+        'pg: no pg_hba.conf entry for host "10.0.0.4", user "atoll"',
+      ),
+    )
+
+    expect(problem.status).toBe(502)
+    expect(problem.code).toBe('upstream_failed')
+    expect(problem.detail).toBeUndefined()
   })
 
   it('titles a status it has no phrase for rather than omitting one', () => {

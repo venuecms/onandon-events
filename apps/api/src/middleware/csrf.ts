@@ -2,6 +2,7 @@ import { createMiddleware } from 'hono/factory'
 import { webOrigins } from '@atoll/core/config'
 import { SESSION_COOKIE_NAME } from '@atoll/core/auth/cookie'
 import { cookieValue } from '@atoll/core/http/cookies'
+import { requestIsSecure } from '@atoll/core/auth/request'
 import { forbidden } from '../errors.ts'
 import type { ApiEnv } from '../types.ts'
 
@@ -33,13 +34,25 @@ function originOf(value: string | undefined): string | null {
   return origin && origin !== 'null' ? origin : null
 }
 
+// The request's own origin, as the browser saw it. Not `URL.parse(c.req.url)
+// .origin`: behind a proxy that terminates TLS the request reaching this
+// process is plain http, so that would trust `http://host` while the browser
+// sends `Origin: https://host` — and every same-origin mutation 403s.
+function selfOrigin(request: Request): string | null {
+  const host = URL.parse(request.url)?.host
+  if (!host) return null
+  return `${requestIsSecure(request) ? 'https' : 'http'}://${host}`
+}
+
 export function csrfProtection(allowed: () => Array<string> = webOrigins) {
   return createMiddleware<ApiEnv>(async (c, next) => {
     if (SAFE_METHODS.has(c.req.method)) return next()
     const cookie = c.req.header('cookie')
     if (cookieValue(cookie, SESSION_COOKIE_NAME) === undefined) return next()
 
-    const trusted = new Set([...allowed(), originOf(c.req.url)].filter(Boolean))
+    const trusted = new Set(
+      [...allowed(), selfOrigin(c.req.raw)].filter(Boolean),
+    )
     const origin = originOf(c.req.header('origin'))
     if (origin) {
       if (trusted.has(origin)) return next()

@@ -90,18 +90,22 @@ function issuesOf(error: z.ZodError): Array<ProblemIssue> {
 }
 
 /**
- * The response an error becomes. 5xx from an unrecognized throw withholds its
- * message: it is the one case whose text was never written for a reader, and
- * a connection string or a SQL fragment is exactly what ends up in it.
+ * The response an error becomes.
+ *
+ * No 5xx carries its message, whoever raised it. A 4xx is addressed to the
+ * caller and says what to fix; a 5xx is addressed to us, and the text that
+ * reaches it is a pg error naming the host and the role, or a PDS response
+ * body. Being deliberate about the status does not make the message public.
  */
 export function toProblem(error: unknown): Problem {
   if (error instanceof ApiError) {
+    const serverFault = error.status >= 500
     return {
       type: 'about:blank',
       title: titleFor(error.status),
       status: error.status,
       code: error.code,
-      detail: error.message,
+      ...(serverFault ? {} : { detail: error.message }),
       ...(error.issues ? { issues: error.issues } : {}),
     }
   }

@@ -5,8 +5,12 @@ exact steps and values for scazan to run. Until they are, `apps/api` is built
 and tested in CI and deployed nowhere, and `apps/web` keeps serving the API
 in-process exactly as it does today.
 
-Do not move the cron yet. The replay route itself arrives in VEN-1114, and
-until then `apps/web`'s `/api/cron/replay` is the only thing ingesting.
+**Wait for VEN-1114 before creating the project.** `vercel.json` already
+carries the cron, but the replay route it calls does not exist until that task
+lands — a project created now would run a job that 404s every five minutes,
+and `apps/web`'s `/api/cron/replay` is still the only thing ingesting. If you
+want an earlier deploy to smoke-test `/healthz`, delete the `crons` block
+first and put it back with VEN-1114.
 
 ## 1. A second Vercel project
 

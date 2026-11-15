@@ -24,9 +24,9 @@ deliberately no `#/` alias here (that one is apps/web's) and no alias in
 `vitest.config.ts`, so a module vitest loads is one node can load too.
 
 For the same reason `@atoll/core` may use no TypeScript that node's strip-only
-mode rejects — a parameter property, an enum, a namespace. The guard is
-`packages/core/src/node-loadable.test.ts`; without it the symptom is a boot
-that never happens.
+mode rejects — a parameter property, an enum, a namespace — and neither may
+`@atoll/contracts`. The guard is `tests/node-loadable.test.ts`; without it the
+symptom is a boot that never happens.
 
 **The node entry imports the app dynamically.** Static imports are evaluated
 before the entry's body runs, and core snapshots some variables at module

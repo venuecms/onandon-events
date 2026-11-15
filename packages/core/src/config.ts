@@ -120,22 +120,24 @@ export function deployEnv(): string {
 let warnedBadAppUrl = false
 
 /**
- * Public origin of the deployment, scheme included, or undefined when nothing
- * configures one. `APP_URL` is the neutral name; the Vercel variables are the
- * fallback the deployed app runs on today — production uses the stable alias so
- * OAuth redirects keep a single client identity, previews use their own
- * deployment URL so a redirect stays on the preview origin.
- *
- * A scheme-less value is tolerated (the Vercel variables are scheme-less, which
- * invites the same mistake in `APP_URL`). Loopback hosts get http, not https:
- * guessing https for `APP_URL=localhost:3000` would mark the deployment secure,
- * emit Secure cookies over http, and break every dev login silently.
+ * A scheme-less value is tolerated throughout (the Vercel variables are
+ * scheme-less, which invites the same mistake in `APP_URL` and `WEB_ORIGINS`).
+ * Loopback hosts get http, not https: guessing https for `localhost:3000`
+ * would mark the deployment secure, emit Secure cookies over http, and break
+ * every dev login silently.
  */
 function withScheme(raw: string): string {
   if (raw.includes('://')) return raw
   return /^(localhost|127\.)/.test(raw) ? `http://${raw}` : `https://${raw}`
 }
 
+/**
+ * Public origin of the deployment, scheme included, or undefined when nothing
+ * configures one. `APP_URL` is the neutral name; the Vercel variables are the
+ * fallback the deployed app runs on today — production uses the stable alias so
+ * OAuth redirects keep a single client identity, previews use their own
+ * deployment URL so a redirect stays on the preview origin.
+ */
 export function appUrl(): string | undefined {
   const raw = env('APP_URL')
   if (raw) {

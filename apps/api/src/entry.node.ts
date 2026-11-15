@@ -16,8 +16,8 @@ const DEFAULT_PORT = 3001
 const loaded = loadLocalEnv()
 if (loaded.length > 0) console.info(`loaded ${loaded.join(', ')}`)
 
-// `Number('')` is 0, which the range check below accepts and node binds as
-// "any free port" — so a set-but-empty PORT has to mean unset, not 0.
+// `Number('')` is 0, and node binds 0 as "any free port" — so a set-but-empty
+// PORT has to mean unset rather than reach the check at all.
 const configuredPort = process.env.PORT?.trim()
 const port = configuredPort ? Number(configuredPort) : DEFAULT_PORT
 if (!Number.isInteger(port) || port < 1 || port > 65535) {

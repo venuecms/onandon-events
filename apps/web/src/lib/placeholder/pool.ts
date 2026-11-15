@@ -1,7 +1,9 @@
 // PLACEHOLDER_POOL_SIZE drawings, generated one idle slice at a time after
 // the first claim and dealt out in claim order, wrapping.
-
-export const PLACEHOLDER_POOL_SIZE = 20
+//
+// Odd on purpose: a card claims two adjacent slots, so an even pool would
+// deal identical pairs every wrap; an odd one shifts the pairing each lap.
+export const PLACEHOLDER_POOL_SIZE = 21
 
 type RenderMask = (seed: number) => string | Promise<string>
 type Schedule = (task: () => void) => void

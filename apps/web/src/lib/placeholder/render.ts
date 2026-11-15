@@ -5,7 +5,7 @@ import { placeholderPaths } from './pattern'
 export const PLACEHOLDER_SIZE = { width: 480, height: 640 } as const
 
 // Whole px only — sub-px coordinates are invisible at mask scale (see
-// MIN_STROKE) and the pool retains twenty of these strings per session.
+// MIN_STROKE) and the pool retains a session's worth of these strings.
 const fmt = (n: number) => String(Math.round(n))
 
 // Minimal escaping, not encodeURIComponent, which would also encode every

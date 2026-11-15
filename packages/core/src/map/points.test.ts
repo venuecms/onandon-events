@@ -5,7 +5,7 @@ import {
   toMapPins,
   toMapPoints,
 } from './points.ts'
-import type { VenueEvent } from '../events/types.ts'
+import type { VenueEvent } from '@atoll/contracts'
 
 function makeEvent(overrides: Partial<VenueEvent>): VenueEvent {
   return {

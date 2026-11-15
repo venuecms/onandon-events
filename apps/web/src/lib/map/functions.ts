@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { eventFiltersInputSchema } from '@atoll/contracts'
-import { readFollowedMapEvents, readPublicMap } from '@atoll/core/map/read'
+import { loadPublicMap, readFollowedMapEvents } from '@atoll/core/map/read'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
 import type { MapEventsPayload } from './points'
@@ -18,7 +18,7 @@ export const fetchMapEvents = createServerFn({ method: 'GET' })
     eventFiltersInputSchema.parse(data),
   )
   .handler(async ({ data }): Promise<MapEventsPayload> => {
-    const payload = await readPublicMap(data)
+    const payload = await loadPublicMap(data)
     if (payload.total > 0) cachePublicly()
     return payload
   })

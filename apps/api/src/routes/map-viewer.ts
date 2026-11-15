@@ -1,0 +1,41 @@
+import { createRoute } from '@hono/zod-openapi'
+import {
+  eventFiltersInputSchema,
+  mapEventsPayloadSchema,
+} from '@atoll/contracts'
+import { readFollowedMapEvents } from '@atoll/core/map/read'
+import { noStore } from '../cache-policy.ts'
+import { REQUEST_PROBLEMS, json } from './viewer-route.ts'
+import type { OpenAPIHono } from '@hono/zod-openapi'
+import type { ApiEnv } from '../types.ts'
+
+export const followedMapEventsRoute = createRoute({
+  method: 'get',
+  path: '/v1/map/events/followed',
+  tags: ['map'],
+  summary: 'The map of events from venues the viewer follows',
+  middleware: [noStore()],
+  request: { query: eventFiltersInputSchema },
+  responses: {
+    ...REQUEST_PROBLEMS,
+    200: json(
+      'Pins, with `scope` saying whether they are the followed set or the public fallback',
+      mapEventsPayloadSchema,
+    ),
+  },
+})
+
+/**
+ * A viewer whose followed venues have nothing plottable falls through to the
+ * public map, which is cached — but this route is not, and must not be: what
+ * it answers depends on a follow list, including the fact that the fallback
+ * was taken.
+ */
+export function registerMapRoutes(app: OpenAPIHono<ApiEnv>): void {
+  app.openapi(followedMapEventsRoute, async (c) =>
+    c.json(
+      await readFollowedMapEvents(c.var.viewerOrThrow, c.req.valid('query')),
+      200,
+    ),
+  )
+}

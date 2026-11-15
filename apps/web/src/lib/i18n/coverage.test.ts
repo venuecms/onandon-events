@@ -8,7 +8,7 @@
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { en } from './messages'
-import { eachNode, parse, sourceFiles, SRC } from '#/test/source-scan'
+import { CORE_SRC, eachNode, parse, sourceFiles, SRC } from '#/test/source-scan'
 import { join, relative } from 'node:path'
 import type { MessageKey } from './messages'
 
@@ -21,10 +21,17 @@ function isCatalog(path: string): boolean {
 
 type Offender = { where: string; text: string }
 
-/** Every string literal in the app's own source, catalogs excluded. */
+/**
+ * Every string literal in the app's own source and in `@atoll/core`'s,
+ * catalogs excluded.
+ *
+ * Core because a key travels through data as well as through a `t(…)` call: a
+ * starter pack's `titleKey` is resolved on the server into a payload the card
+ * translates, and the pack definitions are core's.
+ */
 function literalsOutsideCatalogs(): Set<string> {
   const out = new Set<string>()
-  for (const path of sourceFiles()) {
+  for (const path of [...sourceFiles(), ...sourceFiles(CORE_SRC)]) {
     if (isCatalog(path)) continue
     eachNode(parse(path), (node) => {
       if (

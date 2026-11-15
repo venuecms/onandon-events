@@ -3,9 +3,9 @@
 The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
 builds it; `src/entry.node.ts` serves it under plain node and
 `src/entry.vercel.ts` under Vercel, and those two entries are the only files
-that know which. Today it serves `GET /healthz` and the viewer/session surface
-under `/v1`; the public reads land in VEN-1112, the infra routes (ics, feed,
-media, cron, OAuth) in VEN-1114 and the OpenAPI document in VEN-1115.
+that know which. It serves `GET /healthz` and, under `/v1`, the public reads
+and the viewer/session surface; the infra routes (ics, feed, media, cron,
+OAuth) land in VEN-1114 and the served OpenAPI document in VEN-1115.
 
 ```
 pnpm --filter @atoll/api dev     # node --watch, reads .env, port 3001
@@ -47,6 +47,9 @@ The request id is always minted here and never read off the request: this
 service is public, so an inbound one is a value any caller chooses, and it
 reaches the log line a 5xx is correlated by. A caller that wants to tie its
 own log to ours reads the id off the response.
+
+`cachePolicy` sits between the id and CORS; see Cache policy below for why it
+is in the chain rather than on the routes that use it.
 
 `requireCronSecret()` (`src/middleware/cron.ts`) is a route-level helper, not
 part of the chain — VEN-1114's cron routes take it.
@@ -112,7 +115,27 @@ sentence a viewer reads is "Sign in to save events" and not "Unauthorized".
 
 **None of these may carry `publicCache()`.** They all vary by viewer, so each
 takes `noStore()` instead; `src/routes/no-public-cache.test.ts` asserts no
-route module in that directory so much as imports the public policy.
+session route module so much as imports the public policy. Three domains have
+a public half as well — the map, the welcome screen and a venue page — and the
+viewer half of each is its own `-viewer.ts` module, so that check stays a
+whole-file one.
+
+### Public reads
+
+`/v1` is the public, cacheable half of the surface: the feed and its facets,
+one event, the four reads a venue page makes, the map, and the welcome
+screen's packs and suggestions. Each wraps the same `@atoll/core` call its
+server fn in apps/web wraps, through the same `cache()` entry — the API and
+the app read the same Redis entries, so neither warms a cache the other
+cannot use.
+
+Two differences from the server fns, both forced by HTTP. An event the index
+has never seen is a 404 here where the fn answered `null`, because its caller
+was a route that renders a not-found page. And `/v1/onboarding` and
+`/v1/onboarding/follow-suggestions` carry only the public half of what their
+fns return: who is asking — their follows, their saved region, whether they
+are signed in — is the viewer surface's above, and is what lets these two
+carry a CDN policy their fns never could.
 
 ### Cache policy
 
@@ -123,6 +146,14 @@ viewer-varying answer held at the CDN is one viewer's saved events served to
 another, and a silently skipped header is a bug nobody would trace back.
 Headers land only on a 2xx GET: pinning a 404 at the edge holds the error for
 the whole window.
+
+_Which_ 2xx is the handler's call, through `c.var.cachePublicly()` — the
+second half of what `cachePublicly()` did. An empty feed may be a store that
+ingestion fills seconds from now, a venue with no events one whose first lands
+in a moment, and the edge would hold either for the whole window. So a handler
+vouches for the answers worth keeping, and `cachePolicy` (the base chain)
+makes vouching on a route with no `publicCache()` a throw rather than a
+response that silently never reaches the edge.
 
 ### CSRF
 

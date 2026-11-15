@@ -1,33 +1,23 @@
 import { haversineKm, locationCoords, usableCoords } from '../events/filter.ts'
-import { locationLabel } from '../events/text.ts'
+import { locationLabel } from '../events/location.ts'
 import type {
+  EventLocation,
+  LeanEvent,
   MapEventPoint,
   MapEventsData,
   MapPin,
   NearPoint,
 } from '@atoll/contracts'
-import type { EventLocation, LeanEvent } from '../events/types.ts'
 
-// Projection from stored events to map geometry. Pure and client-safe.
+// Projection from stored events to map geometry. Pure, and the half of the
+// old apps/web module that answers a request — the camera and the marker
+// labels stayed with the component that draws them.
 
 // Coordinates are grouped to 4 decimal places, about 10 m: a venue's records
 // repeat its coordinate but not always from the same geocoder, and two pins
 // that close are one indistinguishable blob with the lower one unclickable. A
 // fixed grid, so a pair straddling a cell boundary still splits.
 const PIN_PRECISION = 4
-
-// The map's geometry vocabulary, as @atoll/contracts describes it on the wire
-// — including why the counts are separate and why `scope` sits outside the
-// cached half. This module is the projection onto it.
-export type {
-  MapBounds,
-  MapEventPoint,
-  MapEventsData,
-  MapEventsPayload,
-  MapPin,
-  MapScope,
-  NearPoint,
-} from '@atoll/contracts'
 
 export function pinKey(lat: number, lng: number): string {
   return `${lat.toFixed(PIN_PRECISION)},${lng.toFixed(PIN_PRECISION)}`

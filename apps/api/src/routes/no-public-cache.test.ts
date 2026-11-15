@@ -16,17 +16,28 @@ import type { ApiEnv } from '../types.ts'
 
 const ROUTE_DIR = new URL('.', import.meta.url).pathname
 
+// Three domains have a public half and a viewer half, and they are separate
+// modules so the import check below stays a whole-file one: `-viewer.ts` is
+// the half that may not be cached.
 const SESSION_ROUTE_FILES = [
   'activity.ts',
   'auth.ts',
   'curation.ts',
-  'map.ts',
-  'onboarding.ts',
+  'map-viewer.ts',
+  'onboarding-viewer.ts',
   'rsvp.ts',
-  'venues.ts',
+  'venues-viewer.ts',
 ]
 
-const NOT_A_SESSION_ROUTE = ['health.ts', 'session-fixture.ts', 'viewer-route.ts']
+const NOT_A_SESSION_ROUTE = [
+  'events.ts',
+  'health.ts',
+  'map.ts',
+  'onboarding.ts',
+  'session-fixture.ts',
+  'venues.ts',
+  'viewer-route.ts',
+]
 
 describe('the session surface carries no public cache policy', () => {
   // Source-level, because a runtime check can only catch a route a test

@@ -1,11 +1,14 @@
 import * as z from 'zod'
+import { facetOptionSchema } from './events.ts'
 import {
   isDid,
   isRecord,
   MAX_INTERESTS,
+  numberParam,
   parseInterests,
   parseRegion,
 } from './primitives.ts'
+import type { SavedRegion } from './primitives.ts'
 import { MAX_PACK_VENUES } from './constants.ts'
 import { coerced, reject } from './schema.ts'
 import type { CoerceCtx } from './schema.ts'
@@ -140,6 +143,43 @@ export const followSuggestionsInputInputSchema = z.pipe(
   followSuggestionsInputSchema,
 )
 
+// The same input as a query string carries it: flat params, because a nested
+// object has no encoding a URL and an OpenAPI parameter agree on. The schema
+// above reads `region` as a member of a structured payload, so a route
+// validating a query with it would read every request as having no region at
+// all — and silently, since no region is a legitimate answer.
+//
+// Coordinates only. The region's `city` is display-only everywhere it travels,
+// and the rail reads nothing but the point, so publishing it here would be a
+// parameter that changes no answer.
+export const followSuggestionsQuerySchema = z
+  .object({
+    lat: z.number().optional(),
+    lng: z.number().optional(),
+  })
+  .meta({
+    id: 'FollowSuggestionsQuery',
+    example: { lat: 59.3293, lng: 18.0686 },
+  })
+
+export type FollowSuggestionsQuery = z.infer<
+  typeof followSuggestionsQuerySchema
+>
+
+export const followSuggestionsQueryInputSchema = coerced(
+  (data) => ({ lat: numberParam(data.lat), lng: numberParam(data.lng) }),
+  followSuggestionsQuerySchema,
+)
+
+// The region those params describe, through the same gate the structured
+// input passes: coordinates outside WGS84, the 0,0 sentinel, or a missing half
+// are "no region" rather than a bad request.
+export function regionFromQuery(
+  query: FollowSuggestionsQuery,
+): SavedRegion | null {
+  return parseRegion(query)
+}
+
 export const starterPackVenueSchema = z
   .object({
     did: z.string(),
@@ -171,14 +211,64 @@ export const followSuggestionSchema = z
 
 export type FollowSuggestion = z.infer<typeof followSuggestionSchema>
 
-export const followSuggestionsPayloadSchema = z
+/**
+ * The ranked rail itself. Separate from the payload below for the reason
+ * MapEventsData is separate from MapEventsPayload: this half is the same for
+ * every viewer and may be shared, while `signedIn` is a fact about who asked.
+ *
+ * `degraded` is a read that failed rather than a network with nothing in it —
+ * the rail offers a retry for one and an empty state for the other.
+ */
+export const followSuggestionsDataSchema = z
   .object({
-    signedIn: z.boolean(),
     suggestions: z.array(followSuggestionSchema),
     degraded: z.boolean(),
   })
+  .meta({ id: 'FollowSuggestionsData' })
+
+export type FollowSuggestionsData = z.infer<typeof followSuggestionsDataSchema>
+
+export const followSuggestionsPayloadSchema = followSuggestionsDataSchema
+  .extend({ signedIn: z.boolean() })
   .meta({ id: 'FollowSuggestionsPayload' })
 
 export type FollowSuggestionsPayload = z.infer<
   typeof followSuggestionsPayloadSchema
 >
+
+/**
+ * One starter pack as the onboarding payload ships it. The keys are catalog
+ * keys rather than words: this payload is cached and shared across languages,
+ * so a translated title would be written into a shared entry under one
+ * viewer's language (see @atoll/core/onboarding/packs). The wire type is a
+ * plain string — which key strings are valid is apps/web's catalog to say.
+ */
+export const starterPackSchema = z
+  .object({
+    slug: z.string(),
+    titleKey: z.string(),
+    descriptionKey: z.string(),
+    venues: z.array(starterPackVenueSchema),
+  })
+  .meta({ id: 'StarterPack' })
+
+export type StarterPack = z.infer<typeof starterPackSchema>
+
+/**
+ * The half of the welcome screen that comes off the event store — the same
+ * bytes for every viewer, so it is the half that caches. Who is asking (their
+ * follows, their saved preferences) is a separate read.
+ *
+ * `degraded` means the store or the pack resolution failed; the cities survive
+ * it either way, because they are curated rather than scanned.
+ */
+export const onboardingCatalogSchema = z
+  .object({
+    packs: z.array(starterPackSchema),
+    interestOptions: z.array(facetOptionSchema),
+    cityOptions: z.array(facetOptionSchema),
+    degraded: z.boolean(),
+  })
+  .meta({ id: 'OnboardingCatalog' })
+
+export type OnboardingCatalog = z.infer<typeof onboardingCatalogSchema>

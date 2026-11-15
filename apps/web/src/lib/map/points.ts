@@ -1,11 +1,25 @@
-// The projection from stored events onto map geometry lives in packages/core,
-// re-exported from its old path because the map components read it too. What
-// stays here is the camera and the marker's label, which belong to maplibre.
-
 import type { Translator } from '#/lib/i18n/translate'
 import type { MapBounds, MapPin } from '@atoll/contracts'
 
+// What the map component itself needs: the camera and the marker labels. The
+// projection from stored events to pins answers an API request too, so it
+// lives in packages/core and is re-exported here for the browser code that
+// reads it.
+
 export * from '@atoll/core/map/points'
+
+// The map's geometry vocabulary, as @atoll/contracts describes it on the wire
+// — including why the counts are separate and why `scope` sits outside the
+// cached half.
+export type {
+  MapBounds,
+  MapEventPoint,
+  MapEventsData,
+  MapEventsPayload,
+  MapPin,
+  MapScope,
+  NearPoint,
+} from '@atoll/contracts'
 
 // What the camera should be fitted for right now, or null to hold still. While
 // a new filter's read is in flight the map still holds the previous filter's

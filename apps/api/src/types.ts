@@ -27,6 +27,12 @@ export interface ApiVariables {
   /** Who the cookie says the viewer is, from one KV read and no grant. */
   viewerUser: () => Promise<SessionUser | null>
   sessionRead: () => boolean
+  /**
+   * Mark this answer worth holding at the CDN. Only `publicCache()` honours
+   * it; off a route that does not carry that middleware this throws, because
+   * a handler that believes it is caching and isn't would never find out.
+   */
+  cachePublicly: () => void
 }
 
 export interface ApiEnv {

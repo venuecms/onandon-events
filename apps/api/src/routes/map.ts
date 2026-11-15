@@ -3,39 +3,45 @@ import {
   eventFiltersInputSchema,
   mapEventsPayloadSchema,
 } from '@atoll/contracts'
-import { readFollowedMapEvents } from '@atoll/core/map/read'
-import { noStore } from '../cache-policy.ts'
-import { REQUEST_PROBLEMS, json } from './viewer-route.ts'
-import type { OpenAPIHono } from '@hono/zod-openapi'
+import { loadPublicMap } from '@atoll/core/map/read'
+import { publicCache } from '../cache-policy.ts'
+import { problemSchema } from '../errors.ts'
+import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-export const followedMapEventsRoute = createRoute({
+// The public leg only. The followed map reads the viewer's follow list and is
+// session surface, so it stays out — and this route carrying `publicCache()`
+// is what makes reaching for a session on it a throw rather than a silently
+// poisoned entry.
+
+export const mapEventsRoute = createRoute({
   method: 'get',
-  path: '/v1/map/events/followed',
+  path: '/v1/map/events',
   tags: ['map'],
-  summary: 'The map of events from venues the viewer follows',
-  middleware: [noStore()],
+  summary: 'The public map for a set of filters',
+  middleware: [publicCache()] as const,
   request: { query: eventFiltersInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
-    200: json(
-      'Pins, with `scope` saying whether they are the followed set or the public fallback',
-      mapEventsPayloadSchema,
-    ),
+    200: {
+      description:
+        "The pins and the index-wide counts. `scope` is 'needs-location' when nothing is filtered — there is nothing to plot yet and the page asks for a location",
+      content: { 'application/json': { schema: mapEventsPayloadSchema } },
+    },
+    400: {
+      description: 'The filters did not parse',
+      content: { 'application/problem+json': { schema: problemSchema } },
+    },
   },
 })
 
-/**
- * A viewer whose followed venues have nothing plottable falls through to the
- * public map, which is cached — but this route is not, and must not be: what
- * it answers depends on a follow list, including the fact that the fallback
- * was taken.
- */
-export function registerMapRoutes(app: OpenAPIHono<ApiEnv>): void {
-  app.openapi(followedMapEventsRoute, async (c) =>
-    c.json(
-      await readFollowedMapEvents(c.var.viewerOrThrow, c.req.valid('query')),
-      200,
-    ),
-  )
+export const mapEventsHandler: RouteHandler<
+  typeof mapEventsRoute,
+  ApiEnv
+> = async (c) => {
+  const payload = await loadPublicMap(c.req.valid('query'))
+  // The index-wide total, not the match count: an empty store may be seconds
+  // from filling, while a filter that matches nothing against a populated one
+  // is a real answer. So even a 'needs-location' response caches.
+  if (payload.total > 0) c.var.cachePublicly()
+  return c.json(payload, 200)
 }

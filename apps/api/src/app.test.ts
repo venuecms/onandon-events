@@ -20,6 +20,22 @@ describe('@atoll/api', () => {
   })
 })
 
+interface DocParam {
+  name: string
+  in: string
+  required?: boolean
+  schema?: unknown
+}
+
+function queryParams(path: string): Map<string, DocParam> {
+  const paths = createApp().getOpenAPI31Document({
+    openapi: '3.1.0',
+    info: { title: 't', version: '0' },
+  }).paths
+  const params = (paths?.[path]?.get?.parameters ?? []) as Array<DocParam>
+  return new Map(params.filter((p) => p.in === 'query').map((p) => [p.name, p]))
+}
+
 describe('createApp', () => {
   it('answers an unknown path with a problem document, not an HTML 404', async () => {
     const response = await createApp().request('/nope')
@@ -54,6 +70,76 @@ describe('createApp', () => {
         info: { title: 't', version: '0' },
       }).paths,
     ).toHaveProperty('/healthz')
+  })
+
+  // Every route, registered — the document the client generator and the spec
+  // endpoint (VEN-1115) will both read. A route that compiles but was never
+  // handed to `app` serves 404 and documents nothing.
+  it('registers every route under /v1', () => {
+    const paths = createApp().getOpenAPI31Document({
+      openapi: '3.1.0',
+      info: { title: 't', version: '0' },
+    }).paths
+
+    expect(Object.keys(paths ?? {}).sort()).toEqual([
+      '/healthz',
+      '/v1/accounts/{did}/activity',
+      '/v1/activity',
+      '/v1/auth/login',
+      '/v1/auth/logout',
+      '/v1/auth/session',
+      '/v1/events',
+      '/v1/events/facets',
+      '/v1/events/{did}/{rkey}',
+      '/v1/events/{did}/{rkey}/viewer-state',
+      '/v1/feed/for-you',
+      '/v1/feed/for-you/earlier',
+      '/v1/feed/for-you/filtered',
+      '/v1/follows',
+      '/v1/map/events',
+      '/v1/map/events/followed',
+      '/v1/onboarding',
+      '/v1/onboarding/follow-pack',
+      '/v1/onboarding/follow-suggestions',
+      '/v1/onboarding/prefs',
+      '/v1/rsvps',
+      '/v1/saved',
+      '/v1/saves',
+      '/v1/venues/{did}',
+      '/v1/venues/{did}/claim',
+      '/v1/venues/{did}/events',
+      '/v1/venues/{did}/label',
+      '/v1/venues/{did}/news',
+      '/v1/venues/{did}/viewer',
+      '/v1/viewer',
+      '/v1/viewer/locale',
+    ])
+  })
+
+  // The query coercions are the contract a client reads: `?lat=52.5` has to
+  // document itself as a number, or a generated client sends it as a string.
+  it('documents a coerced query param as the type it validates to', () => {
+    const params = queryParams('/v1/events')
+
+    expect(params.get('lat')).toMatchObject({
+      required: false,
+      schema: { type: 'number' },
+    })
+    expect(params.get('tag')).toMatchObject({
+      required: false,
+      schema: { type: 'array', items: { type: 'string' } },
+    })
+  })
+
+  // A param the coercion supplies is one a client never has to: documenting
+  // the *resolved* request would publish `q` and `limit` as required and make
+  // a generated client demand two values the server defaults.
+  it('documents only the params a caller must actually send', () => {
+    const params = queryParams('/v1/events/facets')
+
+    expect(params.get('facet')).toMatchObject({ required: true })
+    expect(params.get('q')).toMatchObject({ required: false })
+    expect(params.get('limit')).toMatchObject({ required: false })
   })
 
   // The viewer readers are what every later route reads; a request that never

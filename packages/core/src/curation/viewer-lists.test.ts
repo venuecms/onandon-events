@@ -83,7 +83,12 @@ describe('cachedSubjects', () => {
 
   it('keeps viewers and collections apart', async () => {
     const deps = fakeDeps()
-    const mine = await cachedSubjects(VIEWER, COLLECTION, async () => ['a'], deps)
+    const mine = await cachedSubjects(
+      VIEWER,
+      COLLECTION,
+      async () => ['a'],
+      deps,
+    )
     const theirs = await cachedSubjects(
       'did:plc:other',
       COLLECTION,
@@ -113,9 +118,9 @@ describe('cachedSubjects', () => {
       cachedSubjects(VIEWER, COLLECTION, load, deps),
     ).rejects.toThrow('pds down')
 
-    await expect(cachedSubjects(VIEWER, COLLECTION, load, deps)).resolves.toEqual(
-      ['at://back'],
-    )
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, load, deps),
+    ).resolves.toEqual(['at://back'])
   })
 
   it('answers from the walk when the cache is unreachable', async () => {
@@ -246,7 +251,12 @@ describe('invalidateSubjects', () => {
   it('leaves another viewer’s entry alone', async () => {
     const deps = fakeDeps()
     await cachedSubjects(VIEWER, COLLECTION, async () => ['mine'], deps)
-    await cachedSubjects('did:plc:other', COLLECTION, async () => ['theirs'], deps)
+    await cachedSubjects(
+      'did:plc:other',
+      COLLECTION,
+      async () => ['theirs'],
+      deps,
+    )
 
     await invalidateSubjects(VIEWER, COLLECTION, deps)
 

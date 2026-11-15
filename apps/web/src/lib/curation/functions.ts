@@ -251,7 +251,9 @@ function startForYouReads(timings: Timings) {
   // resolveScopedActivity can tell the two apart.
   const friendPublishersPromise = detach(
     sessionPromise.then((s) =>
-      s ? timings.track('friend_publishers', loadFollowedPublishers(s.did)) : [],
+      s
+        ? timings.track('friend_publishers', loadFollowedPublishers(s.did))
+        : [],
     ),
   )
   const scopedPromise = detach(
@@ -724,7 +726,7 @@ export const fetchForYouFiltered = createServerFn({ method: 'GET' })
         degraded: false,
         friends_degraded: scoped.degraded || publishersFailed,
         item_count: items.length,
-        filter_count: Object.values(data).filter((v) => v !== undefined).length,
+        filter_count: Object.keys(data).length,
       })
       return {
         signedIn: true,

@@ -89,16 +89,18 @@ describe('spanProperties', () => {
   })
 
   it('marks a failed span so a fast failure is not read as a fast leg', () => {
-    expect(spanProperties([{ name: 'followed', ms: 3, failed: true }])).toEqual({
-      followed_ms: 3,
-      followed_failed: true,
-    })
+    expect(spanProperties([{ name: 'followed', ms: 3, failed: true }])).toEqual(
+      {
+        followed_ms: 3,
+        followed_failed: true,
+      },
+    )
   })
 
   it('rounds to whole milliseconds', () => {
-    expect(spanProperties([{ name: 'store', ms: 12.7, failed: false }])).toEqual(
-      { store_ms: 13 },
-    )
+    expect(
+      spanProperties([{ name: 'store', ms: 12.7, failed: false }]),
+    ).toEqual({ store_ms: 13 })
   })
 })
 
@@ -109,7 +111,11 @@ describe('captureServerLatency', () => {
 
     expect(capture).toHaveBeenCalledTimes(1)
     const [payload] = capture.mock.calls[0] as [
-      { event: string; distinctId: string; properties: Record<string, unknown> },
+      {
+        event: string
+        distinctId: string
+        properties: Record<string, unknown>
+      },
     ]
     expect(payload.event).toBe('for you feed served')
     expect(payload.properties.total_ms).toBe(900)

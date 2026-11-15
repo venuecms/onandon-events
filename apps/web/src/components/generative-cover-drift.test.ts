@@ -35,6 +35,36 @@ function keyframeEnds(name: string): { from: string; to: string } {
   return { from: end('from'), to: end('to') }
 }
 
+/** Compared without whitespace, which prettier wraps where it likes. */
+const squash = (value: string) => value.replace(/\s+/g, '')
+
+/**
+ * How many --spacing steps one length expression is.
+ *
+ * Both sides of the geometry below are compared as these numbers rather than
+ * as text: Tailwind spells one step `var(--spacing)` and every other multiple
+ * `calc(var(--spacing) * n)`, and matching a keyframe to that spelling by
+ * hand would turn a Tailwind release that normalised either form into a red
+ * build with nothing about the drawing changed.
+ */
+function spacingSteps(expression: string): number {
+  // Squashed, since prettier wraps the keyframes' calls where it likes and
+  // Tailwind spaces its operators where it likes.
+  const value = squash(expression)
+  if (value === 'var(--spacing)') return 1
+  const match = value.match(/^calc\(var\(--spacing\)\*(-?[\d.]+)\)$/)
+  if (!match) throw new Error(`not a multiple of --spacing: ${expression}`)
+  return Number(match[1])
+}
+
+/** The x and y of a `translate(x, y)`, which hold no commas of their own. */
+function translateArgs(transform: string): [string, string] {
+  const match = transform.match(/^translate\((.+)\)$/)
+  const parts = match?.[1].split(',')
+  if (parts?.length !== 2) throw new Error(`not a translate(): ${transform}`)
+  return [parts[0], parts[1]]
+}
+
 // Read off the same `style` export condition the `@import` in styles.css
 // resolves through — the package exposes nothing else, so `require.resolve`
 // throws on the bare specifier and on the file under it alike.
@@ -78,27 +108,39 @@ async function restOffset(classes: string): Promise<[string, string]> {
   return [x[1].trim(), y[1].trim()]
 }
 
-/** Compared without whitespace, which prettier wraps where it likes. */
-const squash = (value: string) => value.replace(/\s+/g, '')
-
 const PLATE_DRIFTS = [
   ['a', 'cover-drift'],
   ['b', 'cover-drift-reverse'],
 ] as const
 
 describe('the generative cover plates drift', () => {
-  it('runs each plate away from register, by its own rest offset', async () => {
+  it('runs each plate away from register, by a fraction of its rest offset', async () => {
     for (const [slot, name] of PLATE_DRIFTS) {
       const { from, to } = keyframeEnds(name)
       // Starting at `none` is what keeps an untouched card exactly as it
       // renders today: the drift contributes nothing until it is run.
       expect(from, `${name} from`).toBe('none')
-      // And the far end repeats the plate's own misregistration rather than
-      // crossing to the other side of register, so pausing the loop at an
-      // arbitrary point can only ever leave the pair further apart — never
-      // stopped in register, looking permanently hovered.
-      const [x, y] = await restOffset(PLATES[slot].shift)
-      expect(squash(to), `${name} to`).toBe(squash(`translate(${x}, ${y})`))
+
+      const rest = await restOffset(PLATES[slot].shift)
+      const drift = translateArgs(squash(to))
+      for (const [axis, i] of [
+        ['x', 0],
+        ['y', 1],
+      ] as const) {
+        const at = spacingSteps(rest[i])
+        const by = spacingSteps(drift[i])
+        const where = `${name} ${axis}`
+        // Away from register, not across it: the loop is only ever paused,
+        // so every point on it has to be a state a card can be left in, and
+        // a drift that crossed over would leave cards looking sharp.
+        expect(Math.sign(by), where).toBe(Math.sign(at))
+        // And short of a whole offset. The far end is the furthest from rest
+        // a pause can strand a card, and at a whole offset it both doubled
+        // the misregistration and cancelled the slide it rides on — a hover
+        // held past one traverse put the plate back where it started.
+        expect(Math.abs(by), where).toBeGreaterThan(0)
+        expect(Math.abs(by), where).toBeLessThan(Math.abs(at))
+      }
     }
   })
 

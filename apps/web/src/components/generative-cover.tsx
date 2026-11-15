@@ -40,12 +40,11 @@ const PLATE = cn(
   'motion-safe:group-has-focus-visible:translate-x-0 motion-safe:group-has-focus-visible:translate-y-0',
 )
 
-// The other half: the same travel again, looping for as long as the state
-// holds, on `transform` so it composes with the slide above instead of
-// fighting it. Paused rather than dropped between reveals — so a plate stops
-// where it is rather than jumping — and every keyframe pair starts at `none`
-// and runs *away* from register, which is what makes an arbitrary pause
-// point safe: the plate can only ever be left misregistered, never sharp.
+// The other half: a loop for as long as the state holds, on `transform` so it
+// composes with the slide above instead of fighting it. Paused rather than
+// dropped between reveals — a plate stops where it is rather than jumping —
+// which makes its far end the furthest a card can be left from rest, so the
+// keyframes run only half a rest offset, and away from register.
 const DRIFT =
   'motion-safe:paused motion-safe:group-hover:running motion-safe:group-active:running motion-safe:group-has-focus-visible:running'
 

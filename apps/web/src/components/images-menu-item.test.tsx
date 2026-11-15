@@ -98,17 +98,18 @@ describe('where it is mounted', () => {
   })
 
   // This menu is the only control for a setting that reaches the signed-out
-  // feeds too, and its cookie outlives a session by months — so it is cleared
-  // on the absence of a session rather than on the press of Sign out, which an
-  // expired session and a shared browser never reach.
-  it('is cleared wherever the header finds nobody signed in', () => {
-    expect(header).toContain('if (!user) clearFeedView()')
+  // feeds too, so it leaves with the other device-local picks — and from the
+  // same place they do, after a logout that actually succeeded. A null `user`
+  // is not the same fact: a failed session read answers that too.
+  it('is cleared on the way out, with the other device-local picks', () => {
     const signOut = header.slice(
       header.indexOf('async function handleSignOut'),
       header.indexOf('} catch (error)'),
     )
+    expect(signOut).toContain('clearFeedView()')
     expect(signOut).toContain('clearSavedPicks()')
     expect(signOut).toContain('clearLocationSelection()')
+    expect(header).not.toContain('if (!user) clearFeedView()')
   })
 })
 

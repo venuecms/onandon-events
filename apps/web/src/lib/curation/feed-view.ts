@@ -74,10 +74,9 @@ export function saveFeedView(view: FeedView): void {
   for (const notify of [...watchers]) notify()
 }
 
-// The only control for this is in the account menu, so a viewer with no session
-// has no way to undo it — and the cookie outlives a session by months. Called
-// wherever the header finds nobody signed in, which covers an explicit sign-out,
-// an expired session and the next person on a shared browser alike.
+// The only control for this is in the account menu, so a viewer who signs out
+// with images off has no way to undo it. Called from the sign-out path, beside
+// the saved picks and the location selection.
 //
 // Deletes the cookie rather than writing the default over it, like
 // clearLocationSelection: a year-long cookie from the account that just left is
@@ -87,8 +86,7 @@ export function clearFeedView(): void {
   const held = documentView
   documentView = null
   // Nothing stored and nothing picked for this document: no cookie to delete,
-  // and no subscriber whose answer would change. Every signed-out page load
-  // lands here.
+  // and no subscriber whose answer would change.
   if (stored == null && (held === null || held === DEFAULT_FEED_VIEW)) return
   try {
     document.cookie = `${FEED_VIEW_COOKIE}=; max-age=0; path=/; samesite=lax`

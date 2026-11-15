@@ -15,18 +15,33 @@ export const eventModeSchema = z
 
 export type { EventMode } from './constants.ts'
 
+// One entry of `community.lexicon.calendar.event#locations` — a union of five
+// variants — flattened to the union of their fields. Which variant it was is
+// not kept: publishers omit the `$type` too often to rely on it.
+//
 // Coordinates stay strings: that is how the lexicon publishes them, and
 // re-typing them here would make this schema reject records the index holds.
+//
+// No reader resolves the three identifiers yet. They are parsed anyway because
+// ingest is the only moment they exist — one dropped here is gone until the
+// network is backfilled again.
 export const eventLocationSchema = z
   .object({
     name: z.string().optional(),
     latitude: z.string().optional(),
     longitude: z.string().optional(),
+    altitude: z.string().optional(),
     street: z.string().optional(),
     locality: z.string().optional(),
     region: z.string().optional(),
     country: z.string().optional(),
     postalCode: z.string().optional(),
+    // community.lexicon.calendar.event#uri — where a virtual event happens.
+    uri: z.string().optional(),
+    // community.lexicon.location.fsq#fsq_place_id, a Foursquare OS Places id.
+    fsqPlaceId: z.string().optional(),
+    // community.lexicon.location.hthree#value, an H3 cell index.
+    h3: z.string().optional(),
   })
   .meta({
     id: 'EventLocation',

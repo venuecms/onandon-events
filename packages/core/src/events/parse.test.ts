@@ -231,11 +231,74 @@ describe('toLocations', () => {
         $type: 'community.lexicon.location.geo',
         latitude: '59.315',
         longitude: '18.032',
+        altitude: '12',
         name: 'Fylkingen',
       },
     ])
     expect(locations).toEqual([
-      { name: 'Fylkingen', latitude: '59.315', longitude: '18.032' },
+      {
+        name: 'Fylkingen',
+        latitude: '59.315',
+        longitude: '18.032',
+        altitude: '12',
+      },
+    ])
+  })
+
+  it('parses community.lexicon.location.fsq entries', () => {
+    const locations = toLocations([
+      {
+        $type: 'community.lexicon.location.fsq',
+        fsq_place_id: '4b0588b6f964a52096f022e3',
+        latitude: '59.315',
+        longitude: '18.032',
+        name: 'Fylkingen',
+      },
+    ])
+    expect(locations).toEqual([
+      {
+        name: 'Fylkingen',
+        latitude: '59.315',
+        longitude: '18.032',
+        fsqPlaceId: '4b0588b6f964a52096f022e3',
+      },
+    ])
+  })
+
+  it('parses community.lexicon.location.hthree entries', () => {
+    const locations = toLocations([
+      {
+        $type: 'community.lexicon.location.hthree',
+        value: '8a194ad3056ffff',
+        name: 'Fylkingen',
+      },
+    ])
+    expect(locations).toEqual([{ name: 'Fylkingen', h3: '8a194ad3056ffff' }])
+  })
+
+  it('reads an h3 cell only from a tagged entry', () => {
+    expect(toLocations([{ value: '8a194ad3056ffff' }])).toEqual([])
+    expect(
+      toLocations([
+        {
+          $type: 'events.smokesignal.calendar.event#location',
+          value: 'whatever',
+          name: 'Somewhere',
+        },
+      ]),
+    ).toEqual([{ name: 'Somewhere' }])
+  })
+
+  it('keeps the url of a community.lexicon.calendar.event#uri entry', () => {
+    const locations = toLocations([
+      {
+        $type: 'community.lexicon.calendar.event#uri',
+        uri: 'https://meet.example.org/drone',
+        name: 'Jitsi',
+      },
+    ])
+    expect(locations).toEqual([
+      { name: 'Jitsi', uri: 'https://meet.example.org/drone' },
     ])
   })
 

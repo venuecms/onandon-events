@@ -137,6 +137,45 @@ describe('buildCalendar', () => {
     expect(ics).toContain('STATUS:CONFIRMED\r\n')
   })
 
+  it('takes LOCATION from the first entry that names a place', () => {
+    const ics = buildCalendar(
+      [
+        makeEvent({
+          locations: [
+            { fsqPlaceId: '4b0588b6f964a52096f022e3' },
+            { latitude: '59.315', longitude: '18.032' },
+            { street: 'Torkel Knutssonsgatan 2', locality: 'Stockholm' },
+          ],
+        }),
+      ],
+      OPTS,
+    )
+    expect(ics).toContain('LOCATION:Torkel Knutssonsgatan 2\\, Stockholm\r\n')
+  })
+
+  it('does not let a blank field end the scan', () => {
+    const ics = buildCalendar(
+      [
+        makeEvent({
+          locations: [
+            { name: '  ' },
+            { street: 'Torkel Knutssonsgatan 2', locality: 'Stockholm' },
+          ],
+        }),
+      ],
+      OPTS,
+    )
+    expect(ics).toContain('LOCATION:Torkel Knutssonsgatan 2\\, Stockholm\r\n')
+  })
+
+  it('omits LOCATION when no entry names a place', () => {
+    const ics = buildCalendar(
+      [makeEvent({ locations: [{ h3: '8a194ad3056ffff' }] })],
+      OPTS,
+    )
+    expect(ics).not.toContain('LOCATION:')
+  })
+
   it('marks lexicon-cancelled events as CANCELLED', () => {
     const ics = buildCalendar(
       [

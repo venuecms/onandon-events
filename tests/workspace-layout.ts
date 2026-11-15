@@ -44,8 +44,8 @@ export function workspaceConfig(): WorkspaceConfig {
 }
 
 /** A `.trees/<branch>/` worktree is a whole second checkout of this repo. */
-function isOwnCheckout(dir: string): boolean {
-  const segments = dir.split('/')
+function isOwnCheckout(path: string): boolean {
+  const segments = path.split('/')
   return segments.some((_, index) =>
     existsSync(
       resolve(REPO_ROOT, segments.slice(0, index + 1).join('/'), '.git'),
@@ -53,12 +53,8 @@ function isOwnCheckout(dir: string): boolean {
   )
 }
 
-/**
- * Every directory holding a package.json, committed or not, found
- * independently of the workspace globs — so a package added outside them
- * fails rather than going quietly missing from `pnpm -r`.
- */
-export function discoverPackageDirs(): Array<string> {
+/** Every file matching a pathspec, committed or not, in this checkout alone. */
+function repoFiles(pathspec: string): Array<string> {
   const listed = execFileSync(
     'git',
     [
@@ -68,16 +64,31 @@ export function discoverPackageDirs(): Array<string> {
       '--others',
       '--exclude-standard',
       '--',
-      '*/package.json',
+      pathspec,
     ],
     { cwd: REPO_ROOT, encoding: 'utf8' },
   )
   return listed
     .split('\0')
     .filter((path) => path !== '' && !path.includes('node_modules/'))
-    .map((path) => dirname(path))
-    .filter((dir) => !isOwnCheckout(dir))
+    .filter((path) => !isOwnCheckout(path))
     .sort()
+}
+
+/**
+ * Every directory holding a package.json, found independently of the
+ * workspace globs — so a package added outside them fails rather than going
+ * quietly missing from `pnpm -r`.
+ */
+export function discoverPackageDirs(): Array<string> {
+  return repoFiles('*/package.json')
+    .map((path) => dirname(path))
+    .sort()
+}
+
+/** Cargo manifests, the one second toolchain this repo has carried before. */
+export function discoverCargoManifests(): Array<string> {
+  return repoFiles('*Cargo.toml')
 }
 
 export function workspacePackages(): Array<WorkspacePackage> {

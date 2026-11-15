@@ -10,6 +10,7 @@ import {
   posthogServerConfig,
   PUBLIC_APPVIEW_URL,
   redisKeyPrefix,
+  webOrigins,
 } from './config.ts'
 import type { Knob } from './config.ts'
 
@@ -53,6 +54,7 @@ const OWNED = [
   'VERCEL_URL',
   'VITE_POSTHOG_HOST',
   'VITE_POSTHOG_KEY',
+  'WEB_ORIGINS',
   ...EVERY_KNOB.map(knobVariable),
 ]
 
@@ -175,6 +177,33 @@ describe('appUrl', () => {
 
   it('is undefined when nothing configures an origin', () => {
     expect(appUrl()).toBeUndefined()
+  })
+})
+
+describe('webOrigins', () => {
+  it('normalizes each configured value to a bare origin', () => {
+    process.env.WEB_ORIGINS = 'https://atoll.fm/, https://www.atoll.fm/x?y=1'
+    expect(webOrigins()).toEqual(['https://atoll.fm', 'https://www.atoll.fm'])
+  })
+
+  it('falls back to the deployment origin when nothing is configured', () => {
+    process.env.APP_URL = 'https://atoll.example'
+    expect(webOrigins()).toEqual(['https://atoll.example'])
+  })
+
+  it('answers empty when neither is configured, so nothing is allowed', () => {
+    expect(webOrigins()).toEqual([])
+  })
+
+  it('drops a value that is not an origin rather than allowing it', () => {
+    process.env.WEB_ORIGINS = 'atoll.fm, https://atoll.example'
+    expect(webOrigins()).toEqual(['https://atoll.example'])
+  })
+
+  // The literal an opaque origin (a sandboxed iframe, a file:// page) sends.
+  it('never allows the string null', () => {
+    process.env.WEB_ORIGINS = 'null'
+    expect(webOrigins()).toEqual([])
   })
 })
 

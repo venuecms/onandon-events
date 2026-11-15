@@ -1,0 +1,53 @@
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+
+// The node entry loads `.env` before it builds the app. Static imports are
+// evaluated first whatever order the body is written in, and core modules
+// snapshot their variable at module scope (`db/client.ts` reads DATABASE_URL
+// there) — so a static import of the app here means the service boots with
+// none of the file's configuration, reporting an unconfigured database while
+// the file sits right beside it. Nothing about that failure points here,
+// which is why it is a guard and not a comment.
+
+function staticImports(path: string): Array<string> {
+  const source = ts.createSourceFile(
+    path,
+    readFileSync(new URL(path, import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  )
+  const out: Array<string> = []
+  source.forEachChild((node) => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      out.push(node.moduleSpecifier.text)
+    }
+  })
+  return out
+}
+
+describe('the node entry', () => {
+  it('does not import the app statically, so .env is read first', () => {
+    expect(staticImports('./entry.node.ts')).not.toContain('./app.ts')
+  })
+
+  it('reads the parser correctly, so the guard is not vacuous', () => {
+    expect(staticImports('./entry.node.ts')).toContain('./env.ts')
+  })
+})
+
+describe('the vercel entry', () => {
+  // The platform populates the environment before the process starts, so this
+  // one has nothing to load and may import the app directly. What it must not
+  // do is let anything else learn it is on Vercel.
+  it('is the only module that imports a vercel adapter', () => {
+    expect(staticImports('./entry.vercel.ts')).toContain('hono/vercel')
+    expect(
+      staticImports('./app.ts').some((name) => name.includes('vercel')),
+    ).toBe(false)
+  })
+})

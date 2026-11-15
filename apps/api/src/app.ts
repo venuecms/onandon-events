@@ -1,15 +1,63 @@
-import { Hono } from 'hono'
+import { OpenAPIHono } from '@hono/zod-openapi'
+import { ApiError, errorHandler, notFoundHandler } from './errors.ts'
+import { corsMiddleware } from './middleware/cors.ts'
+import { csrfProtection } from './middleware/csrf.ts'
+import { posthogCapture } from './middleware/posthog.ts'
+import { requestId } from './middleware/request-id.ts'
+import { sessionMiddleware } from './middleware/session.ts'
+import { healthHandler, healthRoute } from './routes/health.ts'
+import type { HealthProbes } from './routes/health.ts'
+import type { Hook } from '@hono/zod-openapi'
+import type { ApiEnv } from './types.ts'
 
-// The Hono service that will host the whole API surface. A placeholder until
-// VEN-1111 gives it middleware, env loading, error mapping and its Node and
-// Vercel entries; the routes themselves land in VEN-1112 through VEN-1114.
-//
-// A factory rather than a module-level app: the entries need to build one
-// after reading config, and a test needs one that outlives no other test.
-//
-// Routes are chained and the return type left inferred, which is what carries
-// the route shape into `hc<typeof createApp>` for the client in VEN-1116; an
-// explicit `: Hono` erases it.
-export function createApp() {
-  return new Hono().get('/health', (c) => c.json({ status: 'ok' }))
+export interface AppOptions {
+  health?: HealthProbes
 }
+
+// zod-openapi answers a failed `createRoute` validation itself unless a hook
+// takes it; taking it is what keeps a validation failure the same problem
+// document as every other error, request id included.
+const validationHook: Hook<unknown, ApiEnv, string, unknown> = (result) => {
+  if (!result.success) {
+    throw new ApiError(
+      400,
+      'validation_failed',
+      'The request did not match the schema for this route.',
+      {
+        cause: result.error,
+        issues: result.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      },
+    )
+  }
+}
+
+/**
+ * The service. A factory rather than a module-level app: the entries build one
+ * after loading config, and a test needs one no other test shares.
+ *
+ * Middleware order is load-bearing. The request id comes first so every log
+ * line and every error response carries one. CORS precedes the session so a
+ * rejected preflight never touches the session store. CSRF follows the session
+ * read, because what it protects is the cookie that read uses. PostHog is
+ * innermost of the four, so what it reports is a handler failing rather than a
+ * request this service deliberately refused.
+ */
+export function createApp(options: AppOptions = {}) {
+  const app = new OpenAPIHono<ApiEnv>({ defaultHook: validationHook })
+
+  app.onError(errorHandler)
+  app.notFound(notFoundHandler)
+
+  app.use(requestId)
+  app.use(corsMiddleware())
+  app.use(sessionMiddleware())
+  app.use(csrfProtection())
+  app.use(posthogCapture())
+
+  return app.openapi(healthRoute, healthHandler(options.health))
+}
+
+export type ApiApp = ReturnType<typeof createApp>

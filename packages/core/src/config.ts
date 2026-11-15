@@ -166,6 +166,41 @@ export function cronSecret(): string | undefined {
   return env('CRON_SECRET')
 }
 
+let warnedBadWebOrigin = false
+
+/**
+ * Origins a browser front end may call the API from, normalized to bare
+ * origins so a configured `https://atoll.fm/` still matches an `Origin:
+ * https://atoll.fm` header.
+ *
+ * One list, because CORS and the CSRF check must read the same one: an origin
+ * CORS permits and CSRF rejects is a feature that half works. Falling back to
+ * `appUrl()` keeps a single-origin deployment — which is what exists until
+ * VEN-1116 — working with nothing set.
+ */
+export function webOrigins(): string[] {
+  const configured = parseCsvList(env('WEB_ORIGINS'))
+  const raw = configured.length > 0 ? configured : [appUrl() ?? '']
+  const out = new Set<string>()
+  for (const value of raw) {
+    if (!value) continue
+    const origin = URL.parse(value)?.origin
+    // `null` is what a non-special scheme parses to, and it is also the literal
+    // an opaque origin sends; allowlisting it would match those requests.
+    if (!origin || origin === 'null') {
+      if (!warnedBadWebOrigin) {
+        warnedBadWebOrigin = true
+        console.error(
+          `WEB_ORIGINS holds a value that is not an origin: ${value}`,
+        )
+      }
+      continue
+    }
+    out.add(origin)
+  }
+  return [...out]
+}
+
 /** Bluesky's public appview, the default for every unauthenticated read. */
 export const PUBLIC_APPVIEW_URL = 'https://public.api.bsky.app'
 

@@ -4,9 +4,9 @@ import { placeholderPaths } from './pattern'
 // `mask-size: cover` would silently crop a drawing at any other ratio.
 export const PLACEHOLDER_SIZE = { width: 480, height: 640 } as const
 
-// Along-axis samples land on integers, so the decimal is only spent where
-// it carries information.
-const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
+// Whole px only — sub-px coordinates are invisible at mask scale (see
+// MIN_STROKE) and the pool retains a session's worth of these strings.
+const fmt = (n: number) => String(Math.round(n))
 
 // Minimal escaping, not encodeURIComponent, which would also encode every
 // separator and roughly half-again the string: only the characters that can
@@ -28,9 +28,9 @@ export function renderPlaceholder(seed: number): string {
     .filter((path) => path.points.length > 1)
     .map(
       (path) =>
-        `<polyline fill='none' stroke='black' stroke-width='${path.width.toFixed(2)}' stroke-linecap='round' stroke-linejoin='round' points='${path.points.map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' ')}'/>`,
+        `<polyline stroke-width='${path.width.toFixed(1)}' points='${path.points.map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' ')}'/>`,
     )
     .join('')
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'>${strokes}</svg>`
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'><g fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'>${strokes}</g></svg>`
   return `data:image/svg+xml;utf8,${escapeSvg(svg)}`
 }

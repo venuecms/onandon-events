@@ -1,14 +1,13 @@
-import '@tanstack/react-start/server-only'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
-import { buildClientMetadata } from '#/lib/auth/client-metadata'
-import { getHandleResolver } from '#/lib/auth/handle-resolver'
-import { InMemoryAuthKv } from '#/lib/auth/kv'
-import type { AuthKv } from '#/lib/auth/kv'
-import { oauthRequestLock } from '#/lib/auth/lock'
-import { createSessionStore, createStateStore } from '#/lib/auth/oauth-stores'
-import { getAuthRedisClient } from '#/lib/auth/redis'
-import type { AuthRedisClient } from '#/lib/auth/redis'
-import { appUrl } from '@atoll/core/config'
+import { buildClientMetadata } from './client-metadata.ts'
+import { getHandleResolver } from './handle-resolver.ts'
+import { InMemoryAuthKv } from './kv.ts'
+import type { AuthKv } from './kv.ts'
+import { oauthRequestLock } from './lock.ts'
+import { createSessionStore, createStateStore } from './oauth-stores.ts'
+import { getAuthRedisClient } from './redis.ts'
+import type { AuthRedisClient } from './redis.ts'
+import { appUrl, isProductionBuild } from '../config.ts'
 
 // Undefined origin means the loopback OAuth client, which is what a dev box
 // with nothing configured gets.
@@ -56,7 +55,7 @@ async function resolveKv(): Promise<AuthKv> {
     // state and every login would flakily dead-end. Fail loudly instead of
     // presenting a misconfiguration as an intermittent OAuth bug — callers
     // already degrade (pages render signed out, login surfaces an error).
-    if (process.env.NODE_ENV === 'production') {
+    if (isProductionBuild()) {
       throw new Error(
         'REDIS_URL is not configured: OAuth state and sessions cannot be stored in instance memory in production',
       )

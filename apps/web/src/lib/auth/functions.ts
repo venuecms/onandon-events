@@ -1,18 +1,11 @@
 import { createServerFn } from '@tanstack/react-start'
 import { loginInputInputSchema } from '@atoll/contracts'
-import {
-  getCookie,
-  getRequestUrl,
-  setResponseHeader,
-} from '@tanstack/react-start/server'
-import { deleteAppSession, getAppSession } from '#/lib/auth/app-session'
-import type { SessionUser } from '#/lib/auth/app-session'
-import { clearSessionCookie, SESSION_COOKIE_NAME } from '#/lib/auth/cookie'
-import { startLogin } from '#/lib/auth/login'
-import type { StartLoginResult } from '#/lib/auth/login-errors'
-import { getAuthKv, getOAuthClient, isSecureContext } from '#/lib/auth/oauth'
-import { createSessionStore } from '#/lib/auth/oauth-stores'
+import { getRequest } from '@tanstack/react-start/server'
+import { startLogin } from '@atoll/core/auth/login'
+import { logout as endSession } from '@atoll/core/auth/logout'
+import { applySetCookie } from '#/lib/http/cookies'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
+import type { SessionUser, StartLoginResult } from '@atoll/contracts'
 
 export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
 
@@ -60,54 +53,9 @@ export const hasActiveSession = createServerFn({ method: 'GET' }).handler(
   async (): Promise<boolean> => (await getSession()) !== null,
 )
 
-const REVOKE_TIMEOUT_MS = 2000
-
 export const logout = createServerFn({ method: 'POST' }).handler(
   async (): Promise<void> => {
-    const sid = getCookie(SESSION_COOKIE_NAME)
-    try {
-      if (sid) {
-        const kv = getAuthKv()
-        // Sequential on purpose: if DEL raced ahead of GET the user would
-        // come back null and upstream revocation would be skipped.
-        const user = await getAppSession(kv, sid)
-        await deleteAppSession(kv, sid)
-        if (user) {
-          // Best-effort upstream revocation, bounded so a slow PDS can't
-          // stall sign-out. revoke() deletes the stored tokens itself in a
-          // finally; the del below is the backstop for the timeout path.
-          // The timer must be cleared or the won race leaves the lambda's
-          // event loop busy for the full 2s on every sign-out.
-          let timer: ReturnType<typeof setTimeout> | undefined
-          try {
-            await Promise.race([
-              getOAuthClient()
-                .revoke(user.did)
-                .catch((error) =>
-                  console.warn('oauth session revoke failed', error),
-                ),
-              new Promise((resolve) => {
-                timer = setTimeout(resolve, REVOKE_TIMEOUT_MS)
-              }),
-            ])
-          } finally {
-            clearTimeout(timer)
-          }
-          try {
-            await createSessionStore(kv).del(user.did)
-          } catch (error) {
-            console.warn('oauth session cleanup failed', error)
-          }
-        }
-      }
-    } catch (error) {
-      // Whatever happens to the session store, the browser cookie gets
-      // cleared below so the user is signed out from their point of view.
-      console.error('logout cleanup failed', error)
-    }
-    setResponseHeader(
-      'Set-Cookie',
-      clearSessionCookie({ secure: isSecureContext(getRequestUrl()) }),
-    )
+    const { setCookie } = await endSession(getRequest())
+    applySetCookie(setCookie)
   },
 )

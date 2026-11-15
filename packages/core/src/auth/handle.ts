@@ -1,5 +1,5 @@
 import { isValidHandle } from '@atproto/syntax'
-import { isDid } from '#/lib/url'
+import { isDid } from '../url.ts'
 
 /**
  * Normalize what a user typed into the sign-in form to something

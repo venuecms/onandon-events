@@ -1,6 +1,5 @@
-import '@tanstack/react-start/server-only'
-import { failFastRedisClient } from '@atoll/core/redis'
-import type { FailFastRedisClient } from '@atoll/core/redis'
+import { failFastRedisClient } from '../redis.ts'
+import type { FailFastRedisClient } from '../redis.ts'
 
 // Auth keeps its own connection instead of sharing the event store's: the
 // store's client tolerates long offline queues during ingest, while auth

@@ -10,11 +10,11 @@ import {
   discoveryPrefsInputSchema,
   discoveryPrefsPatchInputSchema,
 } from '@atoll/contracts'
-import { createJsonStore } from '#/lib/auth/kv'
-import { getAuthKv } from '#/lib/auth/oauth'
+import { createJsonStore } from '@atoll/core/auth/kv'
+import { getAuthKv } from '@atoll/core/auth/oauth'
 import { getAppSessionUser } from '#/lib/auth/session'
 import { environmentKey } from '@atoll/core/redis'
-import type { AuthKv } from '#/lib/auth/kv'
+import type { AuthKv } from '@atoll/core/auth/kv'
 import type { DiscoveryPrefs, DiscoveryPrefsPatch } from '@atoll/contracts'
 
 export type { DiscoveryPrefs, DiscoveryPrefsPatch } from '@atoll/contracts'

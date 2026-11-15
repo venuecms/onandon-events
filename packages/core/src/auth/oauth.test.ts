@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appUrl, isSecureContext } from '#/lib/auth/oauth'
+import { appUrl, isSecureContext } from './oauth.ts'
 
 function stubEnv(vars: Record<string, string | undefined>) {
   // Pin every variable appUrl() reads so ambient Vercel/dev env can't leak

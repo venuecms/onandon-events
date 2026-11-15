@@ -1,6 +1,6 @@
 import { buildAtprotoLoopbackClientMetadata } from '@atproto/oauth-client-node'
 import type { OAuthClientMetadataInput } from '@atproto/oauth-client-node'
-import { BRAND_NAME } from '#/lib/brand'
+import { BRAND_NAME } from '../brand.ts'
 
 export const OAUTH_SCOPE = 'atproto transition:generic'
 export const CALLBACK_PATH = '/oauth/callback'

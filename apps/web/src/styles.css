@@ -254,37 +254,54 @@
   --color-sidebar-ring: var(--sidebar-ring);
 
   /* A generative cover's plates, drifting for as long as a card is hovered.
-     The pair moves against itself over a whole misregistration, so a traverse
-     carries the drawing from register out to the mirrored offset and the next
-     one brings it back — the sharpness, not the ~8px of travel, is what makes
-     the loop legible at this speed. `alternate`, never a plain restart, which
-     would jump the travel every cycle. */
-  --animate-cover-drift: cover-drift 5s ease-in-out infinite alternate;
-  --animate-cover-drift-reverse: cover-drift-reverse 5s ease-in-out infinite
-    alternate;
+     The pair moves against itself over a whole misregistration, so the drawing
+     breathes ~9px out of register and back while the hover holds. The
+     keyframes return to their own start, so the loop needs no `alternate` and
+     a restart lands where the last cycle ended. */
+  --animate-cover-drift: cover-drift 7s linear infinite;
+  --animate-cover-drift-reverse: cover-drift-reverse 7s linear infinite;
 }
 
 /* `transform`, not the `translate` the plates' offsets and slide use in
-   generative-cover.tsx: these ride on top of those. Each runs from `none`
-   against its own plate's rest offset by exactly that offset, which is what
-   bounds the pause — a plate stopped part-way holds rest + drift, and at this
-   sign and size that is only ever between register and rest.
-   generative-cover-drift.test.ts holds the direction and the magnitude. */
+   generative-cover.tsx: these ride on top of those. A plate's way home is the
+   `translate` transition and the drift is only ever paused, so whatever
+   `transform` it stops on it keeps for as long as the card sits unhovered —
+   an idle plate shows rest + drift. Both ends of the round trip are therefore
+   `none`, and the quartic easings lean the cycle towards them — a plate
+   paused at a random moment usually holds within a pixel of the exact rest
+   offset, though one left at the peak holds a whole offset past it. Every
+   control point
+   stays within the unit square, so neither segment overshoots a stop. The mid
+   stop runs *along* its plate's offset, never against it, so even an unlucky
+   pause leaves the drawing further out of register and never sharper than
+   rest. Quartic and not quintic because the dwell has to stop short of
+   holding still: the drift is meant to read as continuous (VEN-1126).
+   generative-cover-drift.test.ts holds the ends, the direction and the easing. */
 @keyframes cover-drift {
-  from {
+  0% {
     transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0);
   }
-  to {
-    transform: translate(var(--spacing), calc(var(--spacing) * -0.5));
+  50% {
+    transform: translate(calc(var(--spacing) * -1), calc(var(--spacing) * 0.5));
+    animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 
 @keyframes cover-drift-reverse {
-  from {
+  0% {
     transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0);
   }
-  to {
-    transform: translate(calc(var(--spacing) * -1), calc(var(--spacing) * 0.5));
+  50% {
+    transform: translate(var(--spacing), calc(var(--spacing) * -0.5));
+    animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 

@@ -45,8 +45,8 @@ const PLATE = cn(
 // The other half: a loop for as long as the state holds, on `transform` so it
 // composes with the slide rather than fighting it. Paused and not dropped
 // between reveals, so a plate stops where it is instead of jumping — which is
-// why the keyframes run back against the rest offset (styles.css): a plate
-// left part-way through one lands between register and rest, never past them.
+// what the keyframes are shaped around (styles.css): they round-trip through
+// `none` and dwell there, so a paused plate nearly always holds exact rest.
 const DRIFT =
   'motion-safe:paused motion-safe:group-hover:running motion-safe:group-active:running motion-safe:group-has-focus-visible:running'
 

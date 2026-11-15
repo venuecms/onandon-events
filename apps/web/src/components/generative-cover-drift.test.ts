@@ -21,19 +21,32 @@ function shorthand(name: string): string {
   return match[1].replace(/\s+/g, ' ').trim()
 }
 
-function keyframeEnds(name: string): { from: string; to: string } {
+type Stop = { transform: string; timing: string | null }
+
+/** Every `<n>% { … }` stop of a @keyframes block, keyed by its percentage. */
+function keyframeStops(name: string): Map<number, Stop> {
   const block = STYLES.match(
     new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`),
   )?.[0]
   if (!block) throw new Error(`styles.css has no @keyframes ${name}`)
-  const end = (which: 'from' | 'to') => {
-    const match = block.match(
-      new RegExp(`\\b${which}\\s*\\{\\s*transform:\\s*([^;]+);`),
-    )
-    if (!match) throw new Error(`@keyframes ${name} has no \`${which}\``)
-    return match[1]
+  const stops = new Map<number, Stop>()
+  for (const [, at, body] of block.matchAll(/(\d+)%\s*\{([^}]*)\}/g)) {
+    const transform = body.match(/transform:\s*([^;]+);/)?.[1]
+    if (!transform)
+      throw new Error(`@keyframes ${name} ${at}% has no transform`)
+    stops.set(Number(at), {
+      transform: squash(transform),
+      timing: body.match(/animation-timing-function:\s*([^;]+);/)?.[1] ?? null,
+    })
   }
-  return { from: squash(end('from')), to: squash(end('to')) }
+  if (!stops.size) throw new Error(`@keyframes ${name} has no percentage stops`)
+  return stops
+}
+
+function stopAt(stops: Map<number, Stop>, at: number, name: string): Stop {
+  const stop = stops.get(at)
+  if (!stop) throw new Error(`@keyframes ${name} has no ${at}% stop`)
+  return stop
 }
 
 const squash = (value: string) => value.replace(/\s+/g, '')
@@ -48,6 +61,16 @@ function spacingSteps(expression: string): number {
   const match = value.match(/^calc\(var\(--spacing\)\*(-?[\d.]+)\)$/)
   if (!match) throw new Error(`not a multiple of --spacing: ${expression}`)
   return Number(match[1])
+}
+
+/** The two control points of a `cubic-bezier(x1, y1, x2, y2)`. */
+function bezier(
+  timing: string | null,
+  where: string,
+): { y1: number; y2: number } {
+  const args = timing?.match(/^cubic-bezier\((.+)\)$/)?.[1].split(',')
+  if (args?.length !== 4) throw new Error(`${where}: not a cubic-bezier`)
+  return { y1: Number(args[1]), y2: Number(args[3]) }
 }
 
 /** The x and y of a `translate(x, y)`, which hold no commas of their own. */
@@ -100,13 +123,11 @@ const PLATE_DRIFTS = [
 ] as const
 
 describe('the generative cover plates drift', () => {
-  it('sweeps each plate a whole rest offset back the way it came', async () => {
+  it('carries each plate a whole rest offset further out of register and back', async () => {
     for (const [slot, name] of PLATE_DRIFTS) {
-      const { from, to } = keyframeEnds(name)
-      expect(from, `${name} from`).toBe('none')
-
+      const stops = keyframeStops(name)
       const rest = await restOffset(PLATES[slot].shift)
-      const drift = translateArgs(to)
+      const drift = translateArgs(stopAt(stops, 50, name).transform)
       for (const [axis, i] of [
         ['x', 0],
         ['y', 1],
@@ -114,30 +135,56 @@ describe('the generative cover plates drift', () => {
         const at = spacingSteps(rest[i])
         const by = spacingSteps(drift[i])
         const where = `${name} ${axis}`
-        // Against the rest offset and equal to it, which is what carries the
-        // pair through register and out the mirrored side: the full
-        // misregistration, twice a traverse, instead of a fraction of it that
-        // never leaves the registered look.
-        //
-        // It is also what bounds the pause. The drift rides on `transform`
-        // and the plate's way home rides on `translate`, so a plate stopped
-        // part-way keeps its share of the drift for as long as the card sits
-        // unhovered: rest + drift, which with this sign and size is
-        // `at * (1 - f)` for f in [0, 1] — somewhere between register and
-        // rest, and never past either.
-        expect(Math.sign(by), where).toBe(-Math.sign(at))
+        // Along the rest offset, never against it: an idle plate holds
+        // rest + drift, so the far stop is the one place a pause can leave a
+        // card looking unlike its neighbours. Running out rather than back
+        // keeps that card further out of register, which is the look it has
+        // anyway — running back would let it settle sharp, or past sharp.
+        expect(Math.sign(by), where).toBe(Math.sign(at))
         expect(Math.abs(by), where).toBe(Math.abs(at))
       }
     }
   })
 
-  it('opens the reveal too slowly to read as a snap', async () => {
+  it('starts and ends each cycle at the rest offset, and dwells there', () => {
+    for (const [, name] of PLATE_DRIFTS) {
+      const stops = keyframeStops(name)
+      // A round trip, so the pause that the drift can only ever be put into
+      // lands on `none` — the plate's own rest offset — far more often than
+      // anywhere else, and so a restart has nothing to jump over.
+      expect(stopAt(stops, 0, name).transform, `${name} 0%`).toBe('none')
+      expect(stopAt(stops, 100, name).transform, `${name} 100%`).toBe('none')
+
+      // The easing lives on the stops rather than the shorthand, and it is
+      // what makes the rest ends a dwell rather than a moment in passing:
+      // leaving 0% flat and arriving at 100% flat holds the cycle near `none`
+      // for most of its length, which is where a pause wants to land it.
+      const out = bezier(stopAt(stops, 0, name).timing, `${name} 0%`)
+      const back = bezier(stopAt(stops, 50, name).timing, `${name} 50%`)
+      expect(out.y1, `${name} 0% leaves flat`).toBe(0)
+      expect(back.y2, `${name} 50% arrives flat`).toBe(1)
+      // Inside the unit square on both, so neither segment overshoots a stop
+      // into a transform the ends and the direction above never accounted
+      // for — an idle plate past 100% would settle sharper than rest.
+      for (const { y1, y2 } of [out, back]) {
+        for (const y of [y1, y2]) {
+          expect(y, `${name} control point`).toBeGreaterThanOrEqual(0)
+          expect(y, `${name} control point`).toBeLessThanOrEqual(1)
+        }
+      }
+    }
+  })
+
+  it('opens the reveal too slowly to read as a snap, and not so slowly it lags', async () => {
     for (const [slot] of PLATE_DRIFTS) {
       const css = await build(PLATES[slot].shift.split(/\s+/))
       const ms = Number(css.match(/transition-duration:\s*([\d.]+)ms/)?.[1])
       // The slide is the one motion a hover starts with, so it sets whether
-      // the card reads as drifting or as snapping into place (VEN-1126).
+      // the card reads as drifting or as snapping into place (VEN-1126) —
+      // and, at the top, whether the drawing arrives after the pointer has
+      // already moved on.
       expect(ms, slot).toBeGreaterThanOrEqual(1200)
+      expect(ms, slot).toBeLessThanOrEqual(2500)
     }
   })
 
@@ -146,7 +193,9 @@ describe('the generative cover plates drift', () => {
       const animation = shorthand(name)
       expect(animation).toContain(`${name} `)
       expect(animation).toContain('infinite')
-      expect(animation.endsWith('alternate'), animation).toBe(true)
+      // No `alternate`: the keyframes already return to their start, and
+      // alternating would halve the stop that the easing is fitted to.
+      expect(animation, name).not.toContain('alternate')
       const seconds = Number(animation.match(/\b([\d.]+)s\b/)?.[1] ?? NaN)
       // A floor and a ceiling, like the grain's strength: a loop fast enough
       // reads as a twitch, and one slow enough as nothing moving at all.

@@ -1,7 +1,12 @@
 import { useMemo } from 'react'
 import { EventAgenda } from '#/components/event-agenda'
+import { EventCard } from '#/components/event-card'
 import { EventSections } from '#/components/event-sections'
-import { agendaFromSections, isPastSection } from '#/lib/display'
+import {
+  agendaFromSections,
+  claimedNameFor,
+  isPastSection,
+} from '#/lib/display'
 import { useLocale, useTranslate } from '#/lib/i18n/context'
 import { COLUMN_TITLE, COLUMN_TITLE_GAP } from '#/lib/layout'
 import type { ReactNode } from 'react'
@@ -12,16 +17,18 @@ import type { CardEvent } from '#/lib/events/types'
 import type { FeedView } from '#/lib/curation/feed-view'
 
 /**
- * The For You feed in whichever shape the viewer picked (VEN-1117): the grouped
- * card grid, or the Saved page's agenda over the same sections.
+ * Any list of events in whichever shape the viewer picked (VEN-1117): the
+ * grouped card grid, or the agenda over the same sections.
  *
  * One component for both, so the upcoming half and the paginated Earlier half
- * cannot end up in different shapes — and so the agenda really is the Saved
- * page's, not a second list that drifts from it.
+ * cannot end up in different shapes — and so every surface's list is the same
+ * list, which is why the Saved page draws through this too rather than keeping
+ * the agenda it started as.
  *
  * `renderItem` is the grid's alone. The agenda rows have no slot for the feed's
  * reason badges, which is the trade the list is for: six rows of type instead of
- * six cards.
+ * six cards. Without one the grid draws the plain card, which is the only way
+ * `claimedNames` reaches both shapes.
  */
 export function FeedBody({
   view,
@@ -60,13 +67,27 @@ export function FeedBody({
     [view, locale, sections, timeZone, now],
   )
   if (view === 'grid') {
+    // EventSections' own default card knows nothing of the claim map, so a
+    // caller that hands one over gets a card that does. A `renderItem` of the
+    // caller's own wins: it is drawing its own card and makes its own claims.
+    const card =
+      renderItem ??
+      (claimedNames === undefined
+        ? undefined
+        : (event: CardEvent) => (
+            <EventCard
+              event={event}
+              timeZone={timeZone}
+              claimedName={claimedNameFor(claimedNames, event.did)}
+            />
+          ))
     return (
       <EventSections
         sections={sections}
         timeZone={timeZone}
         gridClassName={gridClassName}
         headingAside={aside}
-        renderItem={renderItem}
+        renderItem={card}
       />
     )
   }

@@ -311,19 +311,6 @@ export function agendaDays(
 }
 
 /**
- * agendaDays keeps the caller's order, so without this the Saved page — sorted
- * ascending by start — opens on the oldest event the viewer ever saved.
- */
-export function agendaUpcomingFirst(
-  events: CardEvent[],
-  now: Date,
-  timeZone?: string,
-): CardEvent[] {
-  const groups = groupByWhen(events, now, timeZone)
-  return [...groups.today, ...groups.thisWeek, ...groups.later, ...groups.past]
-}
-
-/**
  * The same events a grouped grid would draw, as agenda days — the adapter for a
  * feed that offers both shapes. Flattened rather than re-bucketed, because the
  * sections already carry the order the list wants, and a day straddling two of
@@ -677,6 +664,19 @@ export function locationLabel(locations: EventLocation[]): string | null {
  * because a VenueCMS site with no atproto account publishes through the shared
  * venuecms.com identity.
  */
+/**
+ * One venue's entry in a whole list's claim map, in the three states venueLine
+ * reads: a name, `null` for a claim made under no name, `undefined` for a
+ * publisher that claimed nothing. A Map miss answers `undefined` for the last
+ * two alike, which would tick a venue nobody can vouch for.
+ */
+export function claimedNameFor(
+  claimedNames: ReadonlyMap<string, string | null> | undefined,
+  did: string,
+): string | null | undefined {
+  return claimedNames?.has(did) ? (claimedNames.get(did) ?? null) : undefined
+}
+
 export type VenueLine = { label: string | null; verified: boolean }
 
 export function venueLine(

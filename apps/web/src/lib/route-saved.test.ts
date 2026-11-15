@@ -86,32 +86,28 @@ describe('the Saved page', () => {
   })
 })
 
-// VEN-1032: the Saved page is an agenda keyed by day, not the card grid every
-// browsing feed uses. Two things about that are easy to lose in an edit and
-// invisible without a browser, so they are asserted on the source the same
-// way the rest of this file is.
-describe('the Saved agenda', () => {
+// VEN-1032 made the Saved page an agenda keyed by day; VEN-1127 put the shape
+// behind the viewer's Images setting, so this page draws whichever shape every
+// other feed draws. What is easy to lose in an edit and invisible without a
+// browser is that it reads the setting at all, and that both its stand-ins read
+// it too.
+describe('the Saved list', () => {
   const source = read('routes', 'saved.tsx')
 
-  it('orders the list before grouping it', () => {
-    // composeSaved sorts ascending by start and agendaDays keeps the caller's
-    // order, so a bare `agendaDays(items)` opens a viewer with any history on
-    // the oldest thing they ever saved. The grid hid that by bucketing
-    // "Earlier" last; a day-keyed list has nowhere to hide it.
-    expect(source).toContain('agendaUpcomingFirst(items')
+  it('draws through the one component that owns both shapes', () => {
+    // So the Saved list and the feed's list cannot drift — a second agenda
+    // call site here is how they did before. What each shape renders is
+    // asserted on the real output in routes/saved.test.tsx.
+    expect(source).toContain('<FeedBody')
+    expect(source).not.toContain('<EventAgenda')
   })
 
-  it('hands the gutter a `now`, so a day in another year says which', () => {
-    // The third argument is the whole of formatAgendaDay's year suffix, and
-    // this is the one page it was written for — a saved list holds events
-    // from any year, and the grid it replaced printed the full date on every
-    // card. It was dropped once already, silently.
-    // Whitespace-normalised, so prettier rewrapping the call is not a
-    // failure; the last argument is what this is about. `locale` leads since
-    // VEN-1096 — the gutter's weekday is translated, so agendaDays needs the
-    // viewer's language as well as their zone.
-    expect(source.replace(/\s+/g, ' ')).toMatch(
-      /agendaDays\( locale, agendaUpcomingFirst\(.*?\), timeZone, now, \)/,
-    )
+  it('shapes both of its stand-ins to the setting', () => {
+    // The route's pendingComponent and the payload boundary's fallback. A
+    // card-grid placeholder that resolves into a text list is the shape swap
+    // the cookie behind the setting exists to prevent, and this page has two
+    // places to get it wrong — only one of which a render of the route reaches.
+    expect(source).toContain('<AgendaSkeleton view={view} />')
+    expect(source).not.toContain('<AgendaSkeleton />')
   })
 })

@@ -137,6 +137,26 @@ describe('the For You feed body', () => {
     expect(feed).toContain(saved)
   })
 
+  it('ticks the same venues in both shapes', () => {
+    // The claim map is the list's, not the row's, so a surface that hands one
+    // over means it in whichever shape the viewer reads — turning Images on
+    // used to drop the tick, because only the agenda consulted it.
+    const claimed = new Map([['did:plc:venue', 'Fylkingen']])
+    const ticked = (view: 'grid' | 'list') =>
+      renderToStaticMarkup(
+        <FeedBody
+          view={view}
+          sections={SECTIONS}
+          timeZone="UTC"
+          now={NOW}
+          gridClassName={LANDING_FEED_GRID}
+          claimedNames={claimed}
+        />,
+      ).match(/aria-label="[^"]*Fylkingen[^"]*"/g)
+    expect(ticked('list')).toHaveLength(2)
+    expect(ticked('grid')).toHaveLength(2)
+  })
+
   it('keeps the heading aside on the page in both shapes', () => {
     // The calendar export rides it, and a list view that dropped it would
     // leave the feed with no way to export.

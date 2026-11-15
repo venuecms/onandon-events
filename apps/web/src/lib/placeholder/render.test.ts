@@ -4,7 +4,8 @@ import { PLACEHOLDER_SIZE, renderPlaceholder } from './render'
 
 const SEEDS = [3, 17, 99, 1121, 2026]
 
-const svgOf = (url: string) => decodeURIComponent(url.slice(url.indexOf(',') + 1))
+const svgOf = (url: string) =>
+  decodeURIComponent(url.slice(url.indexOf(',') + 1))
 
 describe('renderPlaceholder', () => {
   it('draws at the ratio EVENT_CARD_BOX lays the card out in', () => {
@@ -16,7 +17,7 @@ describe('renderPlaceholder', () => {
   })
 
   it('returns a decodable SVG data URL dense enough to read as a field', () => {
-    const url = renderPlaceholder(1121)
+    const url = renderPlaceholder(1121, true)
     expect(url.startsWith('data:image/svg+xml;utf8,')).toBe(true)
     const svg = svgOf(url)
     expect(svg).toContain(
@@ -37,29 +38,33 @@ describe('renderPlaceholder', () => {
     // linecap past its last point.
     const MARGIN = 8
     for (const seed of SEEDS) {
-      const url = renderPlaceholder(seed)
-      // Twenty of these strings live for the whole session (pool.ts) and each
-      // is inlined into card styles — unbounded growth must fail loudly.
-      expect(url.length).toBeLessThan(100_000)
-      const polylines = [...svgOf(url).matchAll(/points='([^']*)'/g)]
-      expect(polylines.length).toBeGreaterThan(0)
-      for (const [, attr] of polylines) {
-        const nums = attr.split(' ').map(Number)
-        const visible = nums.some(
-          (x, i) =>
-            i % 2 === 0 &&
-            x >= -MARGIN &&
-            x <= width + MARGIN &&
-            nums[i + 1] >= -MARGIN &&
-            nums[i + 1] <= height + MARGIN,
-        )
-        expect(visible).toBe(true)
+      for (const vertical of [true, false]) {
+        const url = renderPlaceholder(seed, vertical)
+        // The pool (pool.ts) retains every one of these strings for the whole
+        // session and each is inlined into card styles — unbounded growth
+        // must fail loudly.
+        expect(url.length).toBeLessThan(100_000)
+        const polylines = [...svgOf(url).matchAll(/points='([^']*)'/g)]
+        expect(polylines.length).toBeGreaterThan(0)
+        for (const [, attr] of polylines) {
+          const nums = attr.split(' ').map(Number)
+          const visible = nums.some(
+            (x, i) =>
+              i % 2 === 0 &&
+              x >= -MARGIN &&
+              x <= width + MARGIN &&
+              nums[i + 1] >= -MARGIN &&
+              nums[i + 1] <= height + MARGIN,
+          )
+          expect(visible).toBe(true)
+        }
       }
     }
   })
 
-  it('is deterministic per seed and distinct across seeds', () => {
-    expect(renderPlaceholder(7)).toBe(renderPlaceholder(7))
-    expect(renderPlaceholder(7)).not.toBe(renderPlaceholder(8))
+  it('is deterministic per seed, distinct across seeds and orientations', () => {
+    expect(renderPlaceholder(7, true)).toBe(renderPlaceholder(7, true))
+    expect(renderPlaceholder(7, true)).not.toBe(renderPlaceholder(8, true))
+    expect(renderPlaceholder(7, true)).not.toBe(renderPlaceholder(7, false))
   })
 })

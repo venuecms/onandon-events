@@ -22,9 +22,9 @@ const escapeSvg = (svg: string) =>
 // An SVG data URL rather than a rasterised canvas: only the mask's alpha is
 // read, the ink colour is the masked layer's business, and building a string
 // needs no canvas, no main-thread PNG encode, and works identically in node.
-export function renderPlaceholder(seed: number): string {
+export function renderPlaceholder(seed: number, vertical: boolean): string {
   const { width, height } = PLACEHOLDER_SIZE
-  const strokes = placeholderPaths({ seed, width, height })
+  const strokes = placeholderPaths({ seed, width, height, vertical })
     .filter((path) => path.points.length > 1)
     .map(
       (path) =>

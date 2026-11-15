@@ -60,7 +60,7 @@ export function placeholderPaths({
   // The sway fills only the headroom under INK_BASE + INK_SWAY of the gap,
   // so ink never crowds past that fraction even when the floor wins the base.
   const inkBase = Math.max(MIN_STROKE, spacing * INK_BASE)
-  const inkHeadroom = spacing * (INK_BASE + INK_SWAY) - inkBase
+  const inkHeadroom = Math.max(0, spacing * (INK_BASE + INK_SWAY) - inkBase)
   // `along` sets the wavelength; `across` sets how quickly neighbouring
   // stripes fall out of step — low enough that the field reads as one
   // gesture rather than static.

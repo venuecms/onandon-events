@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_STROKE, placeholderPaths, SPACING_MAX } from './pattern'
+import { MIN_STROKE, placeholderPaths } from './pattern'
 import { PLACEHOLDER_SIZE } from './render'
 
 const SIZE = PLACEHOLDER_SIZE
@@ -22,11 +22,9 @@ describe('placeholderPaths', () => {
   it('lays down a stripe field dense enough to read as one', () => {
     for (const seed of SEEDS) {
       const paths = placeholderPaths({ seed, ...SIZE })
-      // The main stripes alone cover the field's short side plus the
-      // amplitude margins; branches only ever add to that.
-      expect(paths.length).toBeGreaterThan(
-        Math.min(SIZE.width, SIZE.height) / SPACING_MAX,
-      )
+      // A perceptual floor, like the width cap below: fewer stripes than
+      // this stops reading as a field no matter where the knobs sit.
+      expect(paths.length).toBeGreaterThan(70)
       for (const path of paths) {
         expect(path.points.length).toBeGreaterThan(1)
       }
@@ -56,8 +54,7 @@ describe('placeholderPaths', () => {
     for (const seed of SEEDS) {
       const widths = placeholderPaths({ seed, ...SIZE }).map((p) => p.width)
       expect(Math.min(...widths)).toBeGreaterThanOrEqual(MIN_STROKE)
-      // A perceptual cap, deliberately not derived from the pattern's knobs:
-      // a knob retune that pushes strokes into bar territory must fail here.
+      // An independent perceptual cap — do not derive it from the knobs.
       expect(Math.max(...widths)).toBeLessThanOrEqual(4)
     }
   })
@@ -67,9 +64,11 @@ describe('placeholderPaths', () => {
     const MAIN_STRIPE_POINTS = 40
     for (const seed of SEEDS) {
       const paths = placeholderPaths({ seed, ...SIZE })
-      const mains = paths.filter((p) => p.points.length > MAIN_STRIPE_POINTS)
-      // A main pinned exactly to MIN_STROKE means a clamp ate its width sway.
-      expect(mains.filter((p) => p.width === MIN_STROKE)).toHaveLength(0)
+      const widths = paths
+        .filter((p) => p.points.length > MAIN_STRIPE_POINTS)
+        .map((p) => p.width)
+      expect(Math.min(...widths)).toBeGreaterThan(MIN_STROKE)
+      expect(spread(widths)).toBeGreaterThan(0.2)
     }
   })
 
@@ -84,8 +83,7 @@ describe('placeholderPaths', () => {
           spread(points.map(([, y]) => y)),
         ),
       )
-      // Not just one bent stripe: the typical stripe must sway well past its
-      // own spacing, or the field reads as combed rather than wavy.
+      // Median, not max: one bent stripe must not carry the field.
       wobbles.sort((a, b) => a - b)
       expect(wobbles[Math.floor(wobbles.length / 2)]).toBeGreaterThan(25)
     }

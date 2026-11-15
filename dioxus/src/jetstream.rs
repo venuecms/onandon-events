@@ -92,27 +92,46 @@ fn cold_wait_ms() -> u64 {
 // ---------------------------------------------------------------------------
 
 fn opt_str(v: &Value, field: &str) -> Option<String> {
-    v.get(field).and_then(Value::as_str).map(str::to_owned)
+    v.get(field)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
-/// Locations deserialize through the EventLocation serde derive so the field
-/// list cannot drift from the stored shape; entries with no usable field drop.
+/// `locations[]` is a union, read by field name rather than by `$type`: the tag
+/// is routinely absent, and every key below belongs to exactly one variant —
+/// except `value`, which names nothing on its own and so takes the tag.
 ///
-/// The H3 cell is the one field the derive cannot reach: the lexicon calls it
-/// `value`, which names nothing on its own, so it takes the `$type` saying it
-/// is a cell — the same gate parse.ts applies.
+/// Field by field rather than through the serde derive, as parse.ts does: a
+/// record is not the stored shape, and one numeric `altitude` made the derive
+/// reject the whole entry.
+fn to_location(raw: &Value) -> EventLocation {
+    EventLocation {
+        name: opt_str(raw, "name"),
+        latitude: opt_str(raw, "latitude"),
+        longitude: opt_str(raw, "longitude"),
+        altitude: opt_str(raw, "altitude"),
+        street: opt_str(raw, "street"),
+        locality: opt_str(raw, "locality"),
+        region: opt_str(raw, "region"),
+        country: opt_str(raw, "country"),
+        postal_code: opt_str(raw, "postalCode"),
+        uri: opt_str(raw, "uri"),
+        fsq_place_id: opt_str(raw, "fsq_place_id"),
+        h3: match opt_str(raw, "$type").as_deref() {
+            Some("community.lexicon.location.hthree") => opt_str(raw, "value"),
+            _ => None,
+        },
+    }
+}
+
 fn to_locations(value: &Value) -> Vec<EventLocation> {
     let Some(arr) = value.as_array() else {
         return vec![];
     };
     arr.iter()
-        .filter_map(|raw| {
-            let mut loc = serde_json::from_value::<EventLocation>(raw.clone()).ok()?;
-            if opt_str(raw, "$type").as_deref() == Some("community.lexicon.location.hthree") {
-                loc.h3 = opt_str(raw, "value").filter(|v| !v.is_empty());
-            }
-            Some(loc)
-        })
+        .map(to_location)
         .filter(|l| *l != EventLocation::default())
         .collect()
 }
@@ -674,6 +693,22 @@ mod tests {
         assert_eq!(e.uris.len(), 1);
         assert_eq!(e.uris[0].name, None);
         assert_eq!(e.tags, vec!["drone", "ambient"]);
+    }
+
+    #[test]
+    fn to_event_keeps_a_location_whose_neighbouring_field_is_not_a_string() {
+        let record = json!({
+            "name": "Show",
+            "createdAt": "2026-08-01T00:00:00Z",
+            "locations": [
+                {"name": "Fylkingen", "latitude": "59.315", "altitude": 12}
+            ]
+        });
+        let e = to_event(COLLECTION, "did:plc:x", "rk", None, &record).expect("event");
+        assert_eq!(e.locations.len(), 1);
+        assert_eq!(e.locations[0].name.as_deref(), Some("Fylkingen"));
+        assert_eq!(e.locations[0].latitude.as_deref(), Some("59.315"));
+        assert_eq!(e.locations[0].altitude, None);
     }
 
     #[test]

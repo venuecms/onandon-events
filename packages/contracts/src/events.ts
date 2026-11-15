@@ -15,18 +15,16 @@ export const eventModeSchema = z
 
 export type { EventMode } from './constants.ts'
 
-// One entry of `community.lexicon.calendar.event#locations`, flattened: the
-// record writes a union of five variants, and this is the union of their
-// fields. Which variant an entry was is not kept — publishers omit the `$type`
-// often enough that the app could not rely on it, and nothing downstream asks.
+// One entry of `community.lexicon.calendar.event#locations` — a union of five
+// variants — flattened to the union of their fields. Which variant it was is
+// not kept: publishers omit the `$type` too often to rely on it.
 //
 // Coordinates stay strings: that is how the lexicon publishes them, and
 // re-typing them here would make this schema reject records the index holds.
 //
-// The three identifier fields locate a place without describing it, and no
-// reader resolves them yet. They are parsed anyway because ingest is the only
-// moment they exist: a field dropped here is gone from the index until the
-// whole network is backfilled again.
+// No reader resolves the three identifiers yet. They are parsed anyway because
+// ingest is the only moment they exist — one dropped here is gone until the
+// network is backfilled again.
 export const eventLocationSchema = z
   .object({
     name: z.string().optional(),

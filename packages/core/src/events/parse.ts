@@ -194,10 +194,9 @@ export function toMode(value: unknown): EventMode | undefined {
   return undefined
 }
 
-// Every field the `locations[]` union can carry, read by field name rather
-// than by `$type`. The tag is routinely absent — the smokesignal variant is
-// ingested on that tolerance alone — and each key below belongs to exactly one
-// variant anyway, so an entry that writes it means that variant's field.
+// Every field the `locations[]` union can carry, read by field name rather than
+// by `$type`: the tag is routinely absent, and each key below belongs to
+// exactly one variant anyway.
 const LOCATION_FIELDS = [
   ['name', 'name'],
   ['latitude', 'latitude'],

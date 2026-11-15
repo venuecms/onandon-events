@@ -70,10 +70,8 @@ function icsStatus(status: string | undefined): string {
 }
 
 // The first entry that names a place, not the first entry: `locations[]` is a
-// union, and its coordinate and identifier members carry nothing a calendar
-// program can print. One of those leading the array is ordinary, and taking it
-// on position alone exported a VEVENT with no LOCATION beside an address the
-// record plainly held.
+// union whose coordinate and identifier members carry nothing to print, and
+// either of those routinely leads the array.
 function locationText(event: VenueEvent): string | null {
   for (const loc of event.locations) {
     const parts = [loc.name, loc.street, loc.locality, loc.country].filter(

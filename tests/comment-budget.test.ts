@@ -52,13 +52,49 @@ describe('commentBlocks', () => {
     ])
   })
 
-  it('ignores a comment opener inside a string', () => {
-    expect(blocks('const url = "https://example.com//x"\n')).toEqual([])
-    expect(blocks("const s = '/* not a comment */'\n")).toEqual([])
+  it('ignores lines of a template literal that look like comments', () => {
+    const text =
+      'const url = `\n//calendar.google.com/one\n//calendar.google.com/two\n//calendar.google.com/three\n`\n'
+
+    expect(blocks(text)).toEqual([])
+  })
+
+  it('ignores a block-comment opener owning a line inside a string', () => {
+    const text = 'const s = `\n/* one\n * two\n * three */\n`\n'
+
+    expect(blocks(text)).toEqual([])
   })
 
   it('ignores a comment opener inside JSX text', () => {
-    expect(blocks('const el = <p>half // half</p>\n')).toEqual([])
+    const text = 'const el = (\n  <p>\n    half // half\n  </p>\n)\n'
+
+    expect(blocks(text)).toEqual([])
+  })
+
+  it('sees a comment at the tail of a block, below the last statement', () => {
+    const text =
+      'function f() {\n  run()\n  // one\n  // two\n  // three\n  // four\n}\n'
+
+    expect(blocks(text)).toEqual([{ line: 3, lines: 4 }])
+  })
+
+  it('sees a comment in a JSX expression container', () => {
+    const text =
+      'const el = (\n  <p>\n    {/* one\n      two\n      three\n      four */}\n  </p>\n)\n'
+
+    expect(blocks(text)).toEqual([{ line: 3, lines: 4 }])
+  })
+
+  it('sees a comment after the last element of a literal', () => {
+    const text = 'const xs = [\n  1,\n  // one\n  // two\n]\n'
+
+    expect(blocks(text)).toEqual([{ line: 3, lines: 2 }])
+  })
+
+  it('sees a comment in an empty catch', () => {
+    const text = 'try {\n  run()\n} catch {\n  // one\n  // two\n}\n'
+
+    expect(blocks(text)).toEqual([{ line: 4, lines: 2 }])
   })
 
   it('does not count a comment trailing code', () => {
@@ -92,7 +128,8 @@ describe('the comment budget', () => {
         found.length,
         found.length > cap
           ? `${area} grew to ${found.length}. Shorten the comments this branch ` +
-              `added rather than raising the cap:\n${found
+              `added rather than raising the cap. Comments on consecutive ` +
+              `lines count as one block:\n${found
                 .slice(0, 20)
                 .map((at) => `  ${at.file}:${at.line} (${at.lines} lines)`)
                 .join('\n')}`

@@ -53,22 +53,24 @@ export function commentBlocks(
   const collect = (found: Array<ts.CommentRange> | undefined) => {
     for (const range of found ?? []) ranges.set(range.pos, range)
   }
+  // getChildren, not forEachChild: a comment at the tail of a block or inside
+  // a `{/* … */}` is trivia of a punctuation token, which forEachChild skips.
   const visit = (node: ts.Node) => {
     collect(ts.getLeadingCommentRanges(text, node.getFullStart()))
     collect(ts.getTrailingCommentRanges(text, node.end))
-    node.forEachChild(visit)
+    for (const child of node.getChildren(source)) visit(child)
   }
   visit(source)
-  collect(
-    ts.getLeadingCommentRanges(text, source.endOfFileToken.getFullStart()),
-  )
 
   const lineStarts = source.getLineStarts()
   const occupied = new Set<number>()
   for (const range of ranges.values()) {
     const first = source.getLineAndCharacterOfPosition(range.pos).line
     const last = source.getLineAndCharacterOfPosition(range.end).line
-    const ownsFirst = text.slice(lineStarts[first], range.pos).trim() === ''
+    // A lone `{` is the JSX expression container, punctuation rather than the
+    // code that makes a comment a trailing note.
+    const before = text.slice(lineStarts[first], range.pos).trim()
+    const ownsFirst = before === '' || before === '{'
     for (let line = ownsFirst ? first : first + 1; line <= last; line++) {
       occupied.add(line)
     }
@@ -147,7 +149,7 @@ export function longCommentsByArea(): Map<string, Array<LongComment>> {
  */
 export const BUDGET: Record<string, number> = {
   'apps/api': 1,
-  'apps/web': 1039,
+  'apps/web': 1076,
   'packages/api-client': 0,
   'packages/contracts': 56,
   'packages/core': 275,

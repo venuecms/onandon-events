@@ -14,6 +14,13 @@ import type { ApiEnv } from './types.ts'
 // saved events — a failure nobody would trace back to a missing header. A
 // route that legitimately varies by viewer must not carry this middleware at
 // all.
+//
+// Which *answers* are worth holding is the handler's call, and `cachePublicly`
+// carried that too: an empty feed may be a store ingestion is about to fill, a
+// missing event one that lands a second from now, and pinning either at the
+// edge outlives the thing it is wrong about by the whole window. So the route
+// declares itself public here and the handler says which of its answers to
+// keep, exactly as the server fns did.
 
 export class PublicCacheViolation extends Error {
   constructor(message: string) {
@@ -25,14 +32,40 @@ export class PublicCacheViolation extends Error {
 const CACHEABLE_METHODS = new Set(['GET', 'HEAD'])
 
 /**
- * Mark a route's answers publicly cacheable at the CDN.
+ * The default `c.var.cachePublicly`, for every route that is not public.
  *
- * Headers land only on a 2xx: pinning a 404 or a 500 at the edge would hold
- * the error for the whole window, which is the second rule `cachePublicly`
- * carried in prose.
+ * Part of the base chain so the variable is always there to call, and so
+ * calling it on a route that forgot `publicCache()` is the loud failure rather
+ * than a response that silently never reaches the edge.
+ */
+export const cachePolicy: MiddlewareHandler<ApiEnv> = createMiddleware<ApiEnv>(
+  async (c, next) => {
+    c.set('cachePublicly', () => {
+      throw new PublicCacheViolation(
+        `${c.req.method} ${c.req.path} marked its answer cacheable but does not carry publicCache()`,
+      )
+    })
+    await next()
+  },
+)
+
+/**
+ * Let a route's handler mark an answer publicly cacheable at the CDN.
+ *
+ * Headers land only on a 2xx the handler asked to keep: pinning a 404 or a 500
+ * at the edge would hold the error for the whole window, which is the second
+ * rule `cachePublicly` carried in prose.
  */
 export function publicCache(): MiddlewareHandler<ApiEnv> {
   return createMiddleware<ApiEnv>(async (c, next) => {
+    // A box rather than a `let`: TypeScript narrows a local to `false` when
+    // the only write is inside a closure it cannot see run, which makes the
+    // check below read as dead code.
+    const vouched = { for: false }
+    c.set('cachePublicly', () => {
+      vouched.for = true
+    })
+
     await next()
 
     const sessionRead = c.var.sessionRead
@@ -53,6 +86,7 @@ export function publicCache(): MiddlewareHandler<ApiEnv> {
         `${c.req.method} ${c.req.path} sets a cookie and may not be cached publicly`,
       )
     }
+    if (!vouched.for) return
     if (!CACHEABLE_METHODS.has(c.req.method)) return
     if (c.res.status < 200 || c.res.status >= 300) return
 

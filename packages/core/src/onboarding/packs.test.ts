@@ -5,9 +5,9 @@ import {
   publisherDids,
   resolvePacks,
   sidecarVenueEvents,
-} from './packs'
-import type { StarterPackDef } from './packs'
-import type { VenueEvent } from '#/lib/events/types'
+} from './packs.ts'
+import type { StarterPackDef } from './packs.ts'
+import type { VenueEvent } from '@atoll/contracts'
 
 function event(
   did: string,

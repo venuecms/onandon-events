@@ -3,9 +3,9 @@
 The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
 builds it; `src/entry.node.ts` serves it under plain node and
 `src/entry.vercel.ts` under Vercel, and those two entries are the only files
-that know which. Routes land in VEN-1112 (public reads), VEN-1113
-(viewer/session), VEN-1114 (ics, feed, media, cron, OAuth) and the OpenAPI
-document in VEN-1115; today it serves `GET /healthz`.
+that know which. It serves `GET /healthz` and the public reads under `/v1`;
+the viewer/session surface lands in VEN-1113, the rest (ics, feed, media,
+cron, OAuth) in VEN-1114, and the served OpenAPI document in VEN-1115.
 
 ```
 pnpm --filter @atoll/api dev     # node --watch, reads .env, port 3001
@@ -48,6 +48,9 @@ service is public, so an inbound one is a value any caller chooses, and it
 reaches the log line a 5xx is correlated by. A caller that wants to tie its
 own log to ours reads the id off the response.
 
+`cachePolicy` sits between the id and CORS; see Cache policy below for why it
+is in the chain rather than on the routes that use it.
+
 `requireCronSecret()` (`src/middleware/cron.ts`) is a route-level helper, not
 part of the chain — VEN-1114's cron routes take it.
 
@@ -78,6 +81,23 @@ leaves the viewer reading as signed out, not every page 500ing. The
 `Set-Cookie` core hands back (the teardown that clears `atoll_sid` when the
 grant is provably gone) is applied after the handler.
 
+### Public reads
+
+`/v1` is the public, cacheable half of the surface: the feed and its facets,
+one event, the four reads a venue page makes, the map, and the welcome
+screen's packs and suggestions. Each wraps the same `@atoll/core` call its
+server fn in apps/web wraps, through the same `cache()` entry — the API and
+the app read the same Redis entries, so neither warms a cache the other
+cannot use.
+
+Two differences from the server fns, both forced by HTTP. An event the index
+has never seen is a 404 here where the fn answered `null`, because its caller
+was a route that renders a not-found page. And `/v1/onboarding` and
+`/v1/onboarding/follow-suggestions` carry only the public half of what their
+fns return: who is asking — their follows, their saved region, whether they
+are signed in — is VEN-1113's, and is what lets these two carry a CDN policy
+their fns never could.
+
 ### Cache policy
 
 `publicCache()` (`src/cache-policy.ts`) is what replaces `cachePublicly()`.
@@ -87,6 +107,14 @@ viewer-varying answer held at the CDN is one viewer's saved events served to
 another, and a silently skipped header is a bug nobody would trace back.
 Headers land only on a 2xx GET: pinning a 404 at the edge holds the error for
 the whole window.
+
+_Which_ 2xx is the handler's call, through `c.var.cachePublicly()` — the
+second half of what `cachePublicly()` did. An empty feed may be a store that
+ingestion fills seconds from now, a venue with no events one whose first lands
+in a moment, and the edge would hold either for the whole window. So a handler
+vouches for the answers worth keeping, and `cachePolicy` (the base chain)
+makes vouching on a route with no `publicCache()` a throw rather than a
+response that silently never reaches the edge.
 
 ### CSRF
 

@@ -1,15 +1,14 @@
 import * as z from 'zod'
-import { cardEventSchema, eventLocationSchema } from './events.ts'
+import {
+  cardEventSchema,
+  coercePageRequest,
+  eventLocationSchema,
+  pageRequestSchema,
+} from './events.ts'
 import type { VENUE_PROFILE_COLLECTION } from './constants.ts'
 import { PRESENCE_FIELD_MAX } from './constants.ts'
 import { venuePostSchema } from './posts.ts'
-import {
-  cleanParam,
-  cleanStr,
-  isDid,
-  numberParam,
-  safeHref,
-} from './primitives.ts'
+import { cleanStr, isDid, safeHref } from './primitives.ts'
 import { coerced, reject } from './schema.ts'
 
 // The editable part of the venue's self-declared presence.
@@ -118,6 +117,16 @@ export const venueEventsPayloadSchema = z
 
 export type VenueEventsPayload = z.infer<typeof venueEventsPayloadSchema>
 
+// The identity-only slice, for a caller that links to a venue and needs its
+// label to name the same entity the link lands on (VEN-844). An object rather
+// than a bare string so a later caller can ask for more identity without
+// changing the shape of this response.
+export const venueLabelPayloadSchema = z
+  .object({ label: z.string().nullable() })
+  .meta({ id: 'VenueLabelPayload', example: { label: 'Fylkingen' } })
+
+export type VenueLabelPayload = z.infer<typeof venueLabelPayloadSchema>
+
 // Rejecting non-DID strings up front keeps junk route params from turning
 // into appview lookups, and the shared charset gate keeps separators and
 // percent-escapes out of store keys and the appview query.
@@ -134,20 +143,13 @@ function coerceVenueRef(data: Record<string, unknown>): { did: string } {
 export const venueRefInputSchema = coerced(coerceVenueRef, venueRefSchema)
 
 export const venueEventsRequestSchema = venueRefSchema
-  .extend({
-    cursor: z.string().optional(),
-    limit: z.number().optional(),
-  })
+  .extend(pageRequestSchema.shape)
   .meta({ id: 'VenueEventsRequest' })
 
 export type VenueEventsRequest = z.infer<typeof venueEventsRequestSchema>
 
 export const venueEventsRequestInputSchema = coerced(
-  (data) => ({
-    ...coerceVenueRef(data),
-    cursor: cleanParam(data.cursor),
-    limit: numberParam(data.limit),
-  }),
+  (data) => ({ ...coerceVenueRef(data), ...coercePageRequest(data) }),
   venueEventsRequestSchema,
 )
 

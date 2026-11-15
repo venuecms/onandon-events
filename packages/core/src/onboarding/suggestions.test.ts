@@ -4,8 +4,8 @@ import {
   rankFollowCandidates,
   suggestionLabel,
   visibleSuggestions,
-} from './suggestions'
-import type { FollowCandidate, FollowSuggestion } from './suggestions'
+} from './suggestions.ts'
+import type { FollowCandidate, FollowSuggestion } from './suggestions.ts'
 
 function candidate(did: string, km: number | null = null): FollowCandidate {
   return { did, km, city: null }

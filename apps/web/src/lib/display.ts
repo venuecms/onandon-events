@@ -1,3 +1,4 @@
+import { locationLabel } from '@atoll/core/events/location'
 import { translate } from '#/lib/i18n/translate'
 import { proxiedMediaHref } from '#/lib/media/url'
 import { bareHost, isDid, safeHref } from '#/lib/url'
@@ -648,15 +649,9 @@ export function eventCoverCandidates(
   return covers
 }
 
-export function locationLabel(locations: EventLocation[]): string | null {
-  for (const l of locations) {
-    const parts = [l.name, l.locality, l.country].filter((v): v is string =>
-      Boolean(v),
-    )
-    if (parts.length) return parts.join(', ')
-  }
-  return null
-}
+// In packages/core because the map projection names a pin with it, and that
+// projection answers an API request as well as a render.
+export { locationLabel }
 
 /**
  * One venue's entry in a whole list's claim map, as venueLine's `claimedName`.

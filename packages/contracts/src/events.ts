@@ -208,21 +208,36 @@ export const eventFiltersInputSchema = coerced(
   eventFiltersSchema,
 )
 
-export const eventsRequestSchema = eventFiltersSchema
-  .extend({
+// Where a page starts and how long it is, on its own: the venue page's events
+// take these off the query string while the DID comes off the path, so the
+// two halves of that request cannot be one schema. Defined once and extended
+// by the requests that carry filters or a DID alongside them.
+export const pageRequestSchema = z
+  .object({
     cursor: z.string().optional(),
     limit: z.number().optional(),
   })
+  .meta({ id: 'PageRequest' })
+
+export type PageRequest = z.infer<typeof pageRequestSchema>
+
+export function coercePageRequest(data: Record<string, unknown>): PageRequest {
+  return { cursor: cleanParam(data.cursor), limit: numberParam(data.limit) }
+}
+
+export const pageRequestInputSchema = coerced(
+  coercePageRequest,
+  pageRequestSchema,
+)
+
+export const eventsRequestSchema = eventFiltersSchema
+  .extend(pageRequestSchema.shape)
   .meta({ id: 'EventsRequest' })
 
 export type EventsRequest = z.infer<typeof eventsRequestSchema>
 
 export const eventsRequestInputSchema = coerced(
-  (data) => ({
-    ...coerceEventFilters(data),
-    cursor: cleanParam(data.cursor),
-    limit: numberParam(data.limit),
-  }),
+  (data) => ({ ...coerceEventFilters(data), ...coercePageRequest(data) }),
   eventsRequestSchema,
 )
 

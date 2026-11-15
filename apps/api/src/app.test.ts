@@ -56,6 +56,47 @@ describe('createApp', () => {
     ).toHaveProperty('/healthz')
   })
 
+  // Every public read, registered — the document the client generator and the
+  // spec endpoint (VEN-1115) will both read. A route that compiles but was
+  // never chained onto `app` serves 404 and documents nothing.
+  it('registers every public read under /v1', () => {
+    const paths = createApp().getOpenAPI31Document({
+      openapi: '3.1.0',
+      info: { title: 't', version: '0' },
+    }).paths
+
+    expect(Object.keys(paths ?? {}).sort()).toEqual([
+      '/healthz',
+      '/v1/events',
+      '/v1/events/facets',
+      '/v1/events/{did}/{rkey}',
+      '/v1/map/events',
+      '/v1/onboarding',
+      '/v1/onboarding/follow-suggestions',
+      '/v1/venues/{did}',
+      '/v1/venues/{did}/events',
+      '/v1/venues/{did}/label',
+      '/v1/venues/{did}/news',
+    ])
+  })
+
+  // The query coercions are the contract a client reads: `?lat=52.5` has to
+  // document itself as a number, or a generated client sends it as a string.
+  it('documents a coerced query param as the type it validates to', () => {
+    const paths = createApp().getOpenAPI31Document({
+      openapi: '3.1.0',
+      info: { title: 't', version: '0' },
+    }).paths
+    const params = paths?.['/v1/events']?.get?.parameters ?? []
+
+    expect(params).toContainEqual(
+      expect.objectContaining({ name: 'lat', in: 'query' }),
+    )
+    expect(params).toContainEqual(
+      expect.objectContaining({ name: 'tag', in: 'query' }),
+    )
+  })
+
   // The viewer readers are what every later route reads; a request that never
   // asks must not have paid for a session lookup.
   it('leaves the session unread until a handler asks for it', async () => {

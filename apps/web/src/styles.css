@@ -254,21 +254,19 @@
   --color-sidebar-ring: var(--sidebar-ring);
 
   /* A generative cover's plates, drifting for as long as a card is hovered.
-     The plates move against each other, so a traverse opens and closes ~4.5px
-     between them — the whole of the slide it loops over, which used to cross
-     in 300ms. `alternate`, so the pair never jumps the travel to restart. */
+     The pair moves against itself, so a traverse opens and closes ~4.5px
+     between the plates. `alternate`, never a plain restart, which would jump
+     the travel every cycle. */
   --animate-cover-drift: cover-drift 4s ease-in-out infinite alternate;
   --animate-cover-drift-reverse: cover-drift-reverse 4s ease-in-out infinite
     alternate;
 }
 
-/* `transform`, not `translate`: the plates' rest offsets and their slide into
-   register are translate utilities in generative-cover.tsx, and these ride on
-   top of those. Each starts at `none` and runs out along its own plate's
-   misregistration, by *half* a rest offset — the loop is only ever paused, so
-   its far end is also the furthest a card can be left from its rest state,
-   and a whole offset there both doubled that and undid the slide it rides on.
-   generative-cover-drift.test.ts holds the direction and the fraction. */
+/* `transform`, not the `translate` the plates' offsets and slide use in
+   generative-cover.tsx: these ride on top of those. Each runs from `none` out
+   along its own plate's misregistration, by half an offset — the loop is only
+   ever paused, so its far end is the furthest a card can be left from rest.
+   generative-cover-drift.test.ts holds that direction and that fraction. */
 @keyframes cover-drift {
   from {
     transform: none;

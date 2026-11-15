@@ -4,22 +4,23 @@ import { compile } from 'tailwindcss'
 import { describe, expect, it } from 'vitest'
 import { PLATES } from './generative-cover'
 
-// The plates' motion is split across two files — the offsets, the states and
-// the slide into register are classes in generative-cover.tsx, the drift that
-// loops on top of them is @keyframes in styles.css — and neither half says
-// anything about the other. Nothing in jsdom can see the join: a drift that
-// has turned around and now runs *towards* register still renders a
-// correct-looking class attribute, and leaves plates paused in register.
+// The plates' motion is half classes in generative-cover.tsx and half
+// @keyframes in styles.css, and neither half says anything about the other.
+// Nothing in jsdom can see the join: a drift that has turned around and now
+// runs towards register still renders a correct-looking class attribute.
 const STYLES = readFileSync(resolve(__dirname, '..', 'styles.css'), 'utf8')
 
-/** The `animation` shorthand one `--animate-*` theme entry names. */
+// The block verbatim, and the only place below that reads a theme entry: a
+// `--animate-*` moved out of it keeps its value but stops being a utility.
+const THEME_BLOCK = STYLES.match(/@theme inline \{[\s\S]*?\n\}/)?.[0]
+
 function shorthand(name: string): string {
-  const match = STYLES.match(new RegExp(`--animate-${name}:\\s*([^;]+);`))
-  if (!match) throw new Error(`styles.css has no --animate-${name}`)
+  if (!THEME_BLOCK) throw new Error('styles.css has no @theme inline block')
+  const match = THEME_BLOCK.match(new RegExp(`--animate-${name}:\\s*([^;]+);`))
+  if (!match) throw new Error(`@theme inline has no --animate-${name}`)
   return match[1].replace(/\s+/g, ' ').trim()
 }
 
-/** One keyframe block's two ends, as the `transform` each declares. */
 function keyframeEnds(name: string): { from: string; to: string } {
   const block = STYLES.match(
     new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`),
@@ -30,26 +31,18 @@ function keyframeEnds(name: string): { from: string; to: string } {
       new RegExp(`\\b${which}\\s*\\{\\s*transform:\\s*([^;]+);`),
     )
     if (!match) throw new Error(`@keyframes ${name} has no \`${which}\``)
-    return match[1].replace(/\s+/g, ' ').trim()
+    return match[1]
   }
-  return { from: end('from'), to: end('to') }
+  return { from: squash(end('from')), to: squash(end('to')) }
 }
 
-/** Compared without whitespace, which prettier wraps where it likes. */
 const squash = (value: string) => value.replace(/\s+/g, '')
 
-/**
- * How many --spacing steps one length expression is.
- *
- * Both sides of the geometry below are compared as these numbers rather than
- * as text: Tailwind spells one step `var(--spacing)` and every other multiple
- * `calc(var(--spacing) * n)`, and matching a keyframe to that spelling by
- * hand would turn a Tailwind release that normalised either form into a red
- * build with nothing about the drawing changed.
- */
+// Compared as numbers, not as text: Tailwind spells one step
+// `var(--spacing)` and every other multiple `calc(var(--spacing) * n)`, so a
+// keyframe hand-fitted to that spelling reds the build on a Tailwind release
+// that normalises either form, with no geometry changed.
 function spacingSteps(expression: string): number {
-  // Squashed, since prettier wraps the keyframes' calls where it likes and
-  // Tailwind spaces its operators where it likes.
   const value = squash(expression)
   if (value === 'var(--spacing)') return 1
   const match = value.match(/^calc\(var\(--spacing\)\*(-?[\d.]+)\)$/)
@@ -59,43 +52,36 @@ function spacingSteps(expression: string): number {
 
 /** The x and y of a `translate(x, y)`, which hold no commas of their own. */
 function translateArgs(transform: string): [string, string] {
-  const match = transform.match(/^translate\((.+)\)$/)
-  const parts = match?.[1].split(',')
+  const parts = transform.match(/^translate\((.+)\)$/)?.[1].split(',')
   if (parts?.length !== 2) throw new Error(`not a translate(): ${transform}`)
   return [parts[0], parts[1]]
 }
 
-// Read off the same `style` export condition the `@import` in styles.css
-// resolves through — the package exposes nothing else, so `require.resolve`
-// throws on the bare specifier and on the file under it alike.
-const TW_ANIMATE_DIR = resolve(__dirname, '../../node_modules/tw-animate-css')
-
+// By the `style` export condition the `@import` in styles.css resolves
+// through; the package exposes nothing `require.resolve` can reach.
 function twAnimateStylesheet(): string {
+  const dir = resolve(__dirname, '../../node_modules/tw-animate-css')
   const manifest: unknown = JSON.parse(
-    readFileSync(resolve(TW_ANIMATE_DIR, 'package.json'), 'utf8'),
+    readFileSync(resolve(dir, 'package.json'), 'utf8'),
   )
   const style = (manifest as { exports?: Record<string, { style?: string }> })
     .exports?.['.']?.style
   if (!style) throw new Error('tw-animate-css exports no stylesheet')
-  return readFileSync(resolve(TW_ANIMATE_DIR, style), 'utf8')
+  return readFileSync(resolve(dir, style), 'utf8')
 }
 
-// The real declarations, so what compiles below is what the stylesheet says,
-// against a stand-in for the theme the app gets from `@import 'tailwindcss'`
-// — these candidates need the spacing scale and one easing curve out of it,
-// and `running` and `paused` out of the plugin styles.css imports next to it.
-const THEME = `${twAnimateStylesheet()}
-@theme inline {
-  --animate-cover-drift: ${shorthand('cover-drift')};
-  --animate-cover-drift-reverse: ${shorthand('cover-drift-reverse')};
-}
+// The app's own theme block, plus stand-ins for what it gets from
+// `@import 'tailwindcss'` and the plugin beside it. Only the ratios between
+// --spacing multiples are asserted, so its value here need not be the real one.
+const SHEET = `${twAnimateStylesheet()}
+${THEME_BLOCK ?? ''}
 @theme {
   --spacing: 0.25rem;
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
 }`
 
 const build = async (candidates: string[]) =>
-  (await compile(`${THEME} @tailwind utilities;`)).build(candidates)
+  (await compile(`${SHEET} @tailwind utilities;`)).build(candidates)
 
 const isOffset = (candidate: string) => /^-?translate-/.test(candidate)
 
@@ -117,12 +103,10 @@ describe('the generative cover plates drift', () => {
   it('runs each plate away from register, by a fraction of its rest offset', async () => {
     for (const [slot, name] of PLATE_DRIFTS) {
       const { from, to } = keyframeEnds(name)
-      // Starting at `none` is what keeps an untouched card exactly as it
-      // renders today: the drift contributes nothing until it is run.
       expect(from, `${name} from`).toBe('none')
 
       const rest = await restOffset(PLATES[slot].shift)
-      const drift = translateArgs(squash(to))
+      const drift = translateArgs(to)
       for (const [axis, i] of [
         ['x', 0],
         ['y', 1],
@@ -130,14 +114,11 @@ describe('the generative cover plates drift', () => {
         const at = spacingSteps(rest[i])
         const by = spacingSteps(drift[i])
         const where = `${name} ${axis}`
-        // Away from register, not across it: the loop is only ever paused,
-        // so every point on it has to be a state a card can be left in, and
-        // a drift that crossed over would leave cards looking sharp.
+        // The loop is only ever paused, so every point on it is a state a
+        // card can be left in: away from register rather than across it, and
+        // short of a whole offset, which both doubled the misregistration and
+        // put a plate held past one traverse back where it started.
         expect(Math.sign(by), where).toBe(Math.sign(at))
-        // And short of a whole offset. The far end is the furthest from rest
-        // a pause can strand a card, and at a whole offset it both doubled
-        // the misregistration and cancelled the slide it rides on — a hover
-        // held past one traverse put the plate back where it started.
         expect(Math.abs(by), where).toBeGreaterThan(0)
         expect(Math.abs(by), where).toBeLessThan(Math.abs(at))
       }
@@ -148,15 +129,11 @@ describe('the generative cover plates drift', () => {
     for (const [, name] of PLATE_DRIFTS) {
       const animation = shorthand(name)
       expect(animation).toContain(`${name} `)
-      // The whole point of the slow travel: it has to keep going for as long
-      // as the pointer is on the card, and turn around rather than jump the
-      // travel to restart a cycle.
       expect(animation).toContain('infinite')
       expect(animation.endsWith('alternate'), animation).toBe(true)
       const seconds = Number(animation.match(/\b([\d.]+)s\b/)?.[1] ?? NaN)
-      // A floor and a ceiling, like the grain's strength: the one-shot slide
-      // this loops over took 300ms and a loop that fast reads as a twitch,
-      // while one slow enough reads as nothing moving at all.
+      // A floor and a ceiling, like the grain's strength: a loop fast enough
+      // reads as a twitch, and one slow enough as nothing moving at all.
       expect(seconds, name).toBeGreaterThanOrEqual(3)
       expect(seconds, name).toBeLessThanOrEqual(10)
     }
@@ -165,12 +142,16 @@ describe('the generative cover plates drift', () => {
   it('pauses the drift between reveals instead of dropping it', async () => {
     for (const [slot, name] of PLATE_DRIFTS) {
       const css = await build(PLATES[slot].shift.split(/\s+/))
+      // After the shorthand, which carries an implicit `running` that would
+      // otherwise reset this and leave every imageless card drifting unhovered.
+      expect(css.indexOf('animation-play-state: paused'), slot).toBeGreaterThan(
+        css.indexOf(`animation: ${name} `),
+      )
       expect(css, slot).toContain(`animation: ${name} `)
       expect(css, slot).toContain('animation-play-state: paused')
-      // One per reveal state. Dropping the animation rather than pausing it
-      // is what makes a plate jump the travel it had covered the moment a
-      // pointer leaves: Chrome runs no transition out of an animation that
-      // has gone away, however long the `transition-transform` on the plate.
+      // Dropping rather than pausing is what makes a plate jump the travel it
+      // had covered: Chrome runs no transition out of an animation that has
+      // gone away, however long the `transition-transform` on the plate.
       expect(css.match(/animation-play-state: running/g), slot).toHaveLength(3)
     }
   })
@@ -178,18 +159,17 @@ describe('the generative cover plates drift', () => {
   it('still carries the slide into register on a transition', async () => {
     for (const [slot] of PLATE_DRIFTS) {
       const css = await build(PLATES[slot].shift.split(/\s+/))
-      // `translate` and not `transform`, which the drift owns — the two
-      // compose, and only this half is a transition, so only this half can
-      // come back when the pointer leaves.
+      // `translate`, not the `transform` the drift owns: the two compose, and
+      // only a transition can come back when the pointer leaves.
       expect(css, slot).toContain('transition-property: transform, translate')
       expect(css.match(/--tw-translate-[xy]: 0px;/g), slot).toHaveLength(6)
     }
   })
 
   it('leaves none of the classes on a plate generating nothing', async () => {
-    // Against the zero-candidate build, not against `{`: the plugin
-    // stylesheet above emits `@property` blocks whatever the candidates are,
-    // so an output "containing a rule" says nothing about this candidate.
+    // Against the zero-candidate build: the plugin stylesheet emits
+    // `@property` blocks whatever the candidates are, so an output holding a
+    // rule says nothing about this candidate.
     const baseline = await build([])
     const dud: string[] = []
     for (const [slot] of PLATE_DRIFTS) {
@@ -197,9 +177,6 @@ describe('the generative cover plates drift', () => {
         if ((await build([candidate])) === baseline) dud.push(candidate)
       }
     }
-    // An `animate-*` naming a theme entry that is not there compiles to
-    // nothing at all, silently, and the plate then renders exactly as it does
-    // today minus every trace of the motion.
     expect(dud).toEqual([])
   })
 })

@@ -29,10 +29,9 @@ const ART_REVEAL_B = cn(
 )
 
 // The plates sit misregistered at rest and slide into register on the same
-// three states as the ink reveal. Still a transition, and still on
-// `translate`, because this is the half that has to come *back*: an
-// animation that is simply dropped gets no transition out of Chrome at all,
-// and the plate would jump home.
+// three states as the ink reveal. A transition, on `translate`, because this
+// is the half that has to come *back*: Chrome gives a dropped animation no
+// transition at all, so a plate animated home would jump there.
 const PLATE = cn(
   'absolute inset-0 -z-10 transition-transform duration-700 ease-out',
   'motion-safe:group-hover:translate-x-0 motion-safe:group-hover:translate-y-0',
@@ -41,10 +40,10 @@ const PLATE = cn(
 )
 
 // The other half: a loop for as long as the state holds, on `transform` so it
-// composes with the slide above instead of fighting it. Paused rather than
-// dropped between reveals — a plate stops where it is rather than jumping —
-// which makes its far end the furthest a card can be left from rest, so the
-// keyframes run only half a rest offset, and away from register.
+// composes with the slide rather than fighting it. Paused and not dropped
+// between reveals, so a plate stops where it is instead of jumping — which
+// makes its far end the furthest a card can be left from rest, and is why the
+// keyframes run only half an offset (styles.css).
 const DRIFT =
   'motion-safe:paused motion-safe:group-hover:running motion-safe:group-active:running motion-safe:group-has-focus-visible:running'
 

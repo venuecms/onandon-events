@@ -1,17 +1,18 @@
-// Which shape the For You feed draws in: the card grid it has always drawn, or
-// the Saved page's agenda list (VEN-1117).
+// The Images setting: whether an event surface draws its card grid or the
+// Saved page's agenda list.
 //
 // A cookie rather than localStorage, for the reason the location selection is
-// one (see events/location-selection.ts): the feed is server-rendered, so the
-// shape is decided on both sides of the SSR boundary, and localStorage exists
-// in only one of them. Answering `grid` on the server would put a full card
-// grid — cover images and all — in the HTML of every list viewer's page load,
-// to be thrown away at hydration.
+// one (see events/location-selection.ts): these surfaces are server-rendered,
+// so the shape is decided on both sides of the SSR boundary and localStorage
+// exists in only one of them. Answering `grid` on the server would put a full
+// card grid — cover images and all — in the HTML of every list viewer's page
+// load, to be thrown away at hydration.
 //
-// The theme's prefs stay in localStorage because they ride every page,
-// including the publicly cached ones; this rides the signed-in feed, whose HTML
-// is per-viewer already. Not HttpOnly, by design: the switch writes it from a
-// click handler.
+// Safe on the public routes it now also governs because nothing here sets a
+// document-level Cache-Control: only server-fn responses are cached, so the
+// HTML may vary by viewer. The theme's prefs stay in localStorage because they
+// are applied before first paint, which no server read can do. Not HttpOnly, by
+// design: the switch writes it from a click handler.
 
 import { useCallback, useSyncExternalStore } from 'react'
 import { FEED_VIEW_COOKIE, readFeedViewCookie } from './stored-feed-view'
@@ -70,6 +71,34 @@ export function saveFeedView(view: FeedView): void {
   }
   // A copy, so a watcher unsubscribing in its own callback cannot skip the next
   // one.
+  for (const notify of [...watchers]) notify()
+}
+
+// The only control for this is in the account menu, so a viewer who signs out
+// with images off has no way to undo it. Called from the sign-out path, beside
+// the saved picks and the location selection.
+//
+// Only from there, and not from "the header has no user": getCurrentUser
+// answers null for an unreachable store as well as for a signed-out viewer
+// (see auth/session-query.ts), so that test would delete a signed-in viewer's
+// setting during an outage. A session that lapses without a Sign out therefore
+// keeps the cookie until they sign in again, which is the trade.
+//
+// Deletes the cookie rather than writing the default over it, like
+// clearLocationSelection: a year-long cookie from the account that just left is
+// not something to leave behind.
+export function clearFeedView(): void {
+  const stored = readFeedViewCookie()
+  const held = documentView
+  documentView = null
+  // Nothing stored and nothing picked for this document: no cookie to delete,
+  // and no subscriber whose answer would change.
+  if (stored == null && (held === null || held === DEFAULT_FEED_VIEW)) return
+  try {
+    document.cookie = `${FEED_VIEW_COOKIE}=; max-age=0; path=/; samesite=lax`
+  } catch {
+    // Nowhere to clear. The reset above holds for this document.
+  }
   for (const notify of [...watchers]) notify()
 }
 

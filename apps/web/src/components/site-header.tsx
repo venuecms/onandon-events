@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { CityFilter } from '#/components/city-filter'
+import { ImagesMenuItem } from '#/components/images-menu-item'
 import { SmashMenuItem } from '#/components/smash-menu-item'
 import { ThemeMenuItem } from '#/components/theme-menu-item'
 import { Button } from '#/components/ui/button'
@@ -20,6 +21,7 @@ import {
 import { logout } from '#/lib/auth/functions'
 import { resetSessionQuery } from '#/lib/auth/session-query'
 import { BRAND_NAME } from '#/lib/brand'
+import { clearFeedView } from '#/lib/curation/feed-view'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { useTranslate } from '#/lib/i18n/context'
 import { clearLocationSelection } from '#/lib/events/location-selection'
@@ -86,6 +88,11 @@ function AccountMenu({ user }: { user: SessionUser }) {
       // store: without this, the restore would hand the next viewer the
       // previous one's city.
       clearLocationSelection()
+      // And the Images setting, whose only control is this menu. Gated on the
+      // successful logout above like its siblings: `user` being null is not
+      // the same fact — a failed session read answers that too, and deleting a
+      // signed-in viewer's pref over a store blip is worse than keeping it.
+      clearFeedView()
     } catch (error) {
       console.error('sign out failed', error)
     } finally {
@@ -163,6 +170,7 @@ function AccountMenu({ user }: { user: SessionUser }) {
             @{user.handle}
           </p>
         </div>
+        <ImagesMenuItem />
         <ThemeMenuItem />
         <SmashMenuItem onPicked={() => setMenuOpen(false)} />
         <Button

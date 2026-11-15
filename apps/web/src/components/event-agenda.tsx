@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { VerifiedTick } from '#/components/verified-tick'
 import { formatTimeRange, venueLine } from '#/lib/display'
 import { useLocale } from '#/lib/i18n/context'
-import { AGENDA_COLUMNS } from '#/lib/layout'
+import { AGENDA_COLUMNS, AGENDA_GAP } from '#/lib/layout'
 import type { AgendaDay } from '#/lib/display'
 import type { CardEvent } from '#/lib/events/types'
 
@@ -12,9 +12,9 @@ import type { CardEvent } from '#/lib/events/types'
  *
  * A list rather than a grid of cards, and the difference is what it is for.
  * A card grid answers "what is on"; an agenda answers "what is on *when*",
- * which is the question a list of your own events is read with. So this is
- * the Saved page's layout, and EventSections stays the one for every feed
- * that is being browsed rather than planned around.
+ * which is the question a list of your own events is read with. So this is the
+ * Saved page's layout, and what every other surface falls back to when the
+ * viewer turns Images off.
  *
  * Deliberately photoless. The frames draw no covers here and the reason
  * holds beyond the frames: a day with six rows in it is six lines of type,
@@ -36,7 +36,7 @@ export function EventAgenda({
   claimedNames?: ReadonlyMap<string, string | null>
 }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className={`flex flex-col ${AGENDA_GAP}`}>
       {days.map((day) => (
         // `key` is the dayKey, not the label: two different days in two
         // zones can print the same gutter text, and the undated group's key
@@ -56,7 +56,7 @@ export function EventAgenda({
           <h3 className="font-display text-lg font-bold text-muted-foreground">
             {day.label}
           </h3>
-          <ul className="flex flex-col gap-2">
+          <ul className={`flex flex-col ${AGENDA_GAP}`}>
             {day.items.map((event) => (
               <AgendaRow
                 key={event.uri}

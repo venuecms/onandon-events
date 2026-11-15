@@ -12,12 +12,14 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { ActivityAside } from '#/components/activity-column'
 import { DiscoveryRail } from '#/components/discovery-rail'
+import { EventAgenda } from '#/components/event-agenda'
 import { EventCard } from '#/components/event-card'
 import { AnnotationArrow, TagChipLink } from '#/components/event-chrome'
 import { EventDescription } from '#/components/event-description'
 import { EventDetailSkeleton } from '#/components/skeletons'
 import {
   EXTERNAL_LINK_CLASS,
+  agendaDays,
   EXTERNAL_LINK_ICON_CLASS,
   coverSizeOnLoad,
   coverWithLoadedSize,
@@ -30,6 +32,7 @@ import {
   formatTimeRange,
   upcomingEvents,
 } from '#/lib/display'
+import { useFeedView } from '#/lib/curation/feed-view'
 import { useLocale, useTranslate } from '#/lib/i18n/context'
 import {
   COLUMN_TITLE,
@@ -557,15 +560,20 @@ function MoreEventsFromAccount({
   const { data, isError } = useQuery(
     venueEventsPreviewQuery(did, MORE_EVENTS_PAGE),
   )
-  const events = useMemo(
-    () =>
-      upcomingEvents(
-        (data?.events ?? []).filter((e) => e.uri !== excludeUri),
-        new Date(),
-        timeZone,
-      ).slice(0, MORE_EVENTS_LIMIT),
-    [data, excludeUri, timeZone],
-  )
+  const { view } = useFeedView()
+  const locale = useLocale()
+  const { events, days } = useMemo(() => {
+    const now = new Date()
+    const upcoming = upcomingEvents(
+      (data?.events ?? []).filter((e) => e.uri !== excludeUri),
+      now,
+      timeZone,
+    ).slice(0, MORE_EVENTS_LIMIT)
+    return {
+      events: upcoming,
+      days: agendaDays(locale, upcoming, timeZone, now),
+    }
+  }, [data, excludeUri, timeZone, locale])
   const name = title ?? t('event.thisAccount')
   // Hoisted out of the JSX: both of these carry `name`, an account title with
   // no length cap, and layout-overflow.test.ts registers such a site by the
@@ -581,11 +589,15 @@ function MoreEventsFromAccount({
           that has plenty. */}
       {data ? (
         events.length ? (
-          <div className={LANDING_FEED_GRID}>
-            {events.map((e) => (
-              <EventCard key={e.uri} event={e} timeZone={timeZone} />
-            ))}
-          </div>
+          view === 'list' ? (
+            <EventAgenda days={days} timeZone={timeZone} />
+          ) : (
+            <div className={LANDING_FEED_GRID}>
+              {events.map((e) => (
+                <EventCard key={e.uri} event={e} timeZone={timeZone} />
+              ))}
+            </div>
+          )
         ) : (
           <p className="text-sm text-muted-foreground">
             {t('event.moreFromAccount')}

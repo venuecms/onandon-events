@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 //
-// The live half of the preference: a press is not a navigation, so what makes
-// the feed redraw is the subscription, and what makes the next visit open the
-// same way is a cookie this suite needs a document to have.
+// The live half of the preference: the switch sits in the account menu and the
+// feeds it governs are elsewhere on the page, so what redraws them is the
+// subscription, and what makes the next visit open the same way is a cookie
+// this suite needs a document to have.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { FeedViewSwitch } from '#/components/feed-view-switch'
+import { ImagesMenuItem } from '#/components/images-menu-item'
 import { FeedBody } from '#/components/feed-body'
 import { readCookieValue } from '#/lib/events/location-selection'
 import { whenSections } from '#/lib/display'
-import { LANDING_FEED_GRID } from '#/lib/layout'
+import { AGENDA_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
 import { en } from '#/lib/i18n/messages/en'
 import type { Root } from 'react-dom/client'
 import type { ComponentProps, ReactNode } from 'react'
@@ -25,9 +26,13 @@ const FEED_VIEW_COOKIE = 'venue-feed-view'
 // "never picked". The client branch is what a browser runs and what these
 // assertions are about, so it is wired up here by hand — the same stand-in
 // use-stored-location.test.tsx makes for the location's reader.
+//
+// The name is written out rather than read from the const above: ImagesMenuItem
+// pulls feed-view.ts in through a static import, so this factory runs before
+// the module body that declares it.
 vi.mock('./stored-feed-view', () => ({
-  FEED_VIEW_COOKIE,
-  readFeedViewCookie: () => readCookieValue(document.cookie, FEED_VIEW_COOKIE),
+  FEED_VIEW_COOKIE: 'venue-feed-view',
+  readFeedViewCookie: () => readCookieValue(document.cookie, 'venue-feed-view'),
 }))
 
 // The agenda's rows are Links, and a Link outside a RouterProvider throws on
@@ -83,11 +88,11 @@ const SECTIONS = whenSections(
   'UTC',
 )
 
-// The switch inside the feed it redraws, which is the whole of the focus
-// problem below: the two shapes are different components, so a press unmounts
-// the control that was pressed.
-function Harness() {
-  const { view, setView } = useFeedView()
+// The switch and a feed as two separate subscribers, which is the arrangement
+// the store exists for: the control lives in the header and every card surface
+// on the page has to redraw from a press on it.
+function Feed() {
+  const { view } = useFeedView()
   return (
     <FeedBody
       view={view}
@@ -95,12 +100,19 @@ function Harness() {
       timeZone="UTC"
       now={NOW}
       gridClassName={LANDING_FEED_GRID}
-      claimedNames={new Map()}
-      aside={<FeedViewSwitch view={view} onChange={setView} />}
       // A plain row in place of EventCard, which carries pressable controls of
       // its own that the queries below would pick up.
       renderItem={(card) => <div>{card.name}</div>}
     />
+  )
+}
+
+function Harness() {
+  return (
+    <>
+      <ImagesMenuItem />
+      <Feed />
+    </>
   )
 }
 
@@ -118,72 +130,68 @@ function unmount() {
   host = null
 }
 
-function button(label: string): HTMLButtonElement {
-  const found = host?.querySelector(`button[aria-label="${label}"]`)
-  expect(found, label).toBeTruthy()
+function images(): HTMLButtonElement {
+  const found = host?.querySelector('button[role="switch"]')
+  expect(found, en['images.label']).toBeTruthy()
   return found as HTMLButtonElement
 }
 
-function pressed(): string[] {
-  return [...(host?.querySelectorAll('button[aria-pressed="true"]') ?? [])].map(
-    (el) => el.getAttribute('aria-label') ?? '',
-  )
+function on(): boolean {
+  return images().getAttribute('aria-checked') === 'true'
 }
 
-describe('picking a feed shape', () => {
-  it('redraws under the new shape', () => {
+describe('the Images setting', () => {
+  it('is on to begin with', () => {
     mount()
-    expect(pressed()).toEqual([en['home.viewGrid']])
-    act(() => button(en['home.viewList']).click())
-    expect(pressed()).toEqual([en['home.viewList']])
-    // Out of the store, not component state: the feed's two halves subscribe
-    // separately, and a later mount has to agree with the one that was pressed.
-    unmount()
-    mount()
-    expect(pressed()).toEqual([en['home.viewList']])
-  })
-
-  it('goes back', () => {
-    mount()
-    act(() => button(en['home.viewList']).click())
-    act(() => button(en['home.viewGrid']).click())
-    expect(pressed()).toEqual([en['home.viewGrid']])
-    // The grid really did come back, not just the pressed state.
+    expect(on()).toBe(true)
     expect(host?.innerHTML).toContain(LANDING_FEED_GRID)
   })
 
-  it('keeps focus on the switch it redrew the page from', () => {
-    // The two shapes are different components, so the press unmounts the button
-    // that was clicked and focus falls to <body> — from where a keyboard viewer
-    // would have to tab the whole document to reach the switch again.
+  it('redraws every feed on the page as a list when it goes off', () => {
     mount()
-    const list = button(en['home.viewList'])
-    list.focus()
-    act(() => list.click())
-    expect(document.activeElement).toBe(button(en['home.viewList']))
-    // And back, where the grid's own subtree is the one being rebuilt.
-    const grid = button(en['home.viewGrid'])
-    act(() => grid.click())
-    expect(document.activeElement).toBe(button(en['home.viewGrid']))
+    act(() => images().click())
+    expect(on()).toBe(false)
+    // The feed is a separate subscriber to the same store, so this is the
+    // press reaching a component the switch does not render.
+    expect(host?.innerHTML).toContain(AGENDA_COLUMNS)
+    expect(host?.innerHTML).not.toContain(LANDING_FEED_GRID)
   })
 
-  it('does not steal focus from the page on a plain render', () => {
-    // The restore is a press's business only: a feed that re-rendered for any
-    // other reason must not pull focus out of whatever the viewer was using.
+  it('holds across a remount', () => {
+    // Out of the store, not component state: a later mount has to agree with
+    // the press that came before it.
     mount()
-    const elsewhere = document.createElement('input')
-    document.body.append(elsewhere)
-    elsewhere.focus()
-    act(() => root?.render(<Harness />))
-    expect(document.activeElement).toBe(elsewhere)
-    elsewhere.remove()
+    act(() => images().click())
+    unmount()
+    mount()
+    expect(on()).toBe(false)
+    expect(host?.innerHTML).toContain(AGENDA_COLUMNS)
+  })
+
+  it('goes back on', () => {
+    mount()
+    act(() => images().click())
+    act(() => images().click())
+    expect(on()).toBe(true)
+    expect(host?.innerHTML).toContain(LANDING_FEED_GRID)
+  })
+
+  it('keeps focus on the switch, which no press unmounts', () => {
+    // The control sits outside the feeds it redraws, so unlike the heading
+    // switch it replaced it survives its own press — and a keyboard viewer can
+    // toggle it twice without tabbing back.
+    mount()
+    const control = images()
+    control.focus()
+    act(() => control.click())
+    expect(document.activeElement).toBe(images())
   })
 
   it('writes a cookie the next document can read', () => {
     // The whole reason this is not localStorage: the server renders the feed,
     // and this is what it reads to render the right shape.
     mount()
-    act(() => button(en['home.viewList']).click())
+    act(() => images().click())
     expect(document.cookie).toContain(`${FEED_VIEW_COOKIE}=list`)
     expect(readFeedView()).toBe('list')
   })
@@ -205,8 +213,8 @@ describe('picking a feed shape', () => {
     })
     try {
       mount()
-      act(() => button(en['home.viewList']).click())
-      expect(pressed()).toEqual([en['home.viewList']])
+      act(() => images().click())
+      expect(on()).toBe(false)
     } finally {
       delete (document as Partial<Document>).cookie
       if (descriptor) {

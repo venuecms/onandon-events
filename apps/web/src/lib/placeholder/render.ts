@@ -1,30 +1,13 @@
-import { placeholderPaths, type PlaceholderPath } from './pattern'
+import { placeholderPaths } from './pattern'
 
 // 3:4, matching EVENT_CARD_BOX — render.test.ts holds the two together;
 // `mask-size: cover` would silently crop a drawing at any other ratio.
 export const PLACEHOLDER_SIZE = { width: 480, height: 640 } as const
 
-// Whole px only: the mask paints at under 1 CSS px per field px (see
-// MIN_STROKE), so sub-px coordinates are invisible bytes — and the pool
-// retains twenty of these strings for the whole session.
+// Whole px only: the mask paints at around 1 CSS px per field px or less
+// (see MIN_STROKE), so sub-px coordinates are invisible bytes — and the
+// pool retains twenty of these strings for the whole session.
 const fmt = (n: number) => String(Math.round(n))
-
-// The amplitude overscan spawns stripes well off-canvas whose wave never
-// re-enters the box; a stripe beyond one edge at every sample cannot paint.
-// (One edge at a time: samples sit 8px apart, far too close to jump the box.)
-const offCanvas = (
-  { width: stroke, points }: PlaceholderPath,
-  width: number,
-  height: number,
-) => {
-  const m = stroke / 2 + 1
-  return (
-    points.every(([x]) => x < -m) ||
-    points.every(([x]) => x > width + m) ||
-    points.every(([, y]) => y < -m) ||
-    points.every(([, y]) => y > height + m)
-  )
-}
 
 // Minimal escaping, not encodeURIComponent, which would also encode every
 // separator and roughly half-again the string: only the characters that can
@@ -43,7 +26,7 @@ const escapeSvg = (svg: string) =>
 export function renderPlaceholder(seed: number): string {
   const { width, height } = PLACEHOLDER_SIZE
   const strokes = placeholderPaths({ seed, width, height })
-    .filter((path) => path.points.length > 1 && !offCanvas(path, width, height))
+    .filter((path) => path.points.length > 1)
     .map(
       (path) =>
         `<polyline fill='none' stroke='black' stroke-width='${path.width.toFixed(2)}' stroke-linecap='round' stroke-linejoin='round' points='${path.points.map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' ')}'/>`,

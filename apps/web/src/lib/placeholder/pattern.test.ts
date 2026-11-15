@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  INK_BASE,
-  INK_SWAY,
-  MIN_STROKE,
-  placeholderPaths,
-  SPACING_MAX,
-} from './pattern'
+import { MIN_STROKE, placeholderPaths, SPACING_MAX } from './pattern'
 import { PLACEHOLDER_SIZE } from './render'
 
 const SIZE = PLACEHOLDER_SIZE
@@ -30,7 +24,9 @@ describe('placeholderPaths', () => {
       const paths = placeholderPaths({ seed, ...SIZE })
       // The main stripes alone cover the field's short side plus the
       // amplitude margins; branches only ever add to that.
-      expect(paths.length).toBeGreaterThan(SIZE.width / SPACING_MAX)
+      expect(paths.length).toBeGreaterThan(
+        Math.min(SIZE.width, SIZE.height) / SPACING_MAX,
+      )
       for (const path of paths) {
         expect(path.points.length).toBeGreaterThan(1)
       }
@@ -60,20 +56,20 @@ describe('placeholderPaths', () => {
     for (const seed of SEEDS) {
       const widths = placeholderPaths({ seed, ...SIZE }).map((p) => p.width)
       expect(Math.min(...widths)).toBeGreaterThanOrEqual(MIN_STROKE)
-      expect(Math.max(...widths)).toBeLessThanOrEqual(
-        SPACING_MAX * (INK_BASE + INK_SWAY),
-      )
+      // A perceptual cap, deliberately not derived from the pattern's knobs:
+      // a knob retune that pushes strokes into bar territory must fail here.
+      expect(Math.max(...widths)).toBeLessThanOrEqual(4)
     }
   })
 
   it('keeps the ink swaying: dense fields do not flatten to the floor', () => {
+    // Branches top out well under this; everything longer is a main stripe.
+    const MAIN_STRIPE_POINTS = 40
     for (const seed of SEEDS) {
       const paths = placeholderPaths({ seed, ...SIZE })
-      // Branches are short; everything longer is a main stripe, and a main
-      // pinned exactly to MIN_STROKE means the clamp ate its width sway.
-      const mains = paths.filter((p) => p.points.length > 40)
-      const pinned = mains.filter((p) => p.width === MIN_STROKE)
-      expect(pinned.length).toBeLessThan(mains.length / 10)
+      const mains = paths.filter((p) => p.points.length > MAIN_STRIPE_POINTS)
+      // A main pinned exactly to MIN_STROKE means a clamp ate its width sway.
+      expect(mains.filter((p) => p.width === MIN_STROKE)).toHaveLength(0)
     }
   })
 

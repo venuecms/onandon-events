@@ -34,8 +34,8 @@ function scriptKind(fileName: string): ts.ScriptKind {
 
 /**
  * Comments grouped into the runs of lines they occupy, through the TypeScript
- * parser so a `//` inside a string is not one. One sharing a line with code
- * counts only on the lines it spills onto.
+ * parser so a `//` inside a string is not one. One opened after code starts a
+ * run of its own, so trailing notes do not read as a single comment.
  */
 export function commentBlocks(
   text: string,
@@ -63,7 +63,7 @@ export function commentBlocks(
   visit(source)
 
   const lineStarts = source.getLineStarts()
-  const occupied = new Set<number>()
+  const occupied = new Map<number, { afterCode: boolean }>()
   for (const range of ranges.values()) {
     const first = source.getLineAndCharacterOfPosition(range.pos).line
     const last = source.getLineAndCharacterOfPosition(range.end).line
@@ -71,8 +71,10 @@ export function commentBlocks(
     // code that makes a comment a trailing note.
     const before = text.slice(lineStarts[first], range.pos).trim()
     const ownsFirst = before === '' || before === '{'
-    for (let line = ownsFirst ? first : first + 1; line <= last; line++) {
-      occupied.add(line)
+    for (let line = first; line <= last; line++) {
+      if (!occupied.has(line)) {
+        occupied.set(line, { afterCode: line === first && !ownsFirst })
+      }
     }
   }
 
@@ -80,10 +82,12 @@ export function commentBlocks(
     text.slice(lineStarts[line], lineStarts[line + 1] ?? text.length)
 
   const runs: Array<CommentBlock & { last: number }> = []
-  for (const line of [...occupied].sort((a, b) => a - b)) {
+  for (const [line, { afterCode }] of [...occupied].sort(([a], [b]) => a - b)) {
     const carries = prose(lineText(line)) !== '' ? 1 : 0
     const current = runs.at(-1)
-    if (current && current.last === line - 1) {
+    // A comment opening after code starts its own block: a run of trailing
+    // notes is not one comment.
+    if (current && current.last === line - 1 && !afterCode) {
       current.last = line
       current.lines += carries
     } else {

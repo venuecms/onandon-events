@@ -100,14 +100,23 @@ describe('commentBlocks', () => {
     expect(blocks(text)).toEqual([{ line: 4, lines: 2 }])
   })
 
-  it('does not count a comment trailing code', () => {
-    expect(blocks('const a = 1 // note\nconst b = 2 // note\n')).toEqual([])
+  it('keeps a run of trailing notes as separate one-line blocks', () => {
+    expect(blocks('const a = 1 // note\nconst b = 2 // note\n')).toEqual([
+      { line: 1, lines: 1 },
+      { line: 2, lines: 1 },
+    ])
   })
 
-  it('counts the lines a comment trailing code spills onto', () => {
-    expect(blocks('const a = 1 /* one\n two\n three */\n')).toEqual([
-      { line: 2, lines: 2 },
-    ])
+  it('counts the first line of a comment opened after code', () => {
+    const text = 'const t = 5 /* one\n two\n three\n four */\n'
+
+    expect(blocks(text)).toEqual([{ line: 1, lines: 4 }])
+  })
+
+  it('counts a long comment passed as an argument', () => {
+    const text = 'f(/* one\n two\n three\n four */)\n'
+
+    expect(blocks(text)).toEqual([{ line: 1, lines: 4 }])
   })
 
   it('reads a .ts generic rather than failing to parse it', () => {
@@ -134,7 +143,9 @@ describe('the comment budget', () => {
   const counted = longCommentsByArea()
 
   it('covers every area the budget names', () => {
-    const uncapped = [...counted.keys()].filter((area) => !(area in BUDGET))
+    const uncapped = [...counted.keys()].filter(
+      (area) => !Object.hasOwn(BUDGET, area),
+    )
     const empty = Object.keys(BUDGET).filter((area) => !counted.has(area))
 
     expect(
@@ -153,9 +164,11 @@ describe('the comment budget', () => {
       expect(
         found.length,
         found.length > cap
-          ? `${area} grew to ${found.length}. Shorten the comments this ` +
+          ? `${area} grew to ${found.length} from ${cap}. Shorten what this ` +
               `branch added rather than raising the cap; comments on ` +
-              `consecutive lines count as one block. The longest here:\n` +
+              `consecutive lines count as one block. Below are the area's ` +
+              `longest, which need not be the new ones — \`git diff\` names ` +
+              `those:\n` +
               longest
                 .map((at) => `  ${at.file}:${at.line} (${at.lines} lines)`)
                 .join('\n')

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { claimPlaceholder } from '#/lib/placeholder/pool'
+import { claimPlaceholderPair } from '#/lib/placeholder/pool'
 import { COVER_PRINT } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { CSSProperties } from 'react'
@@ -107,8 +107,7 @@ export function GenerativeCover() {
     const add = (url: string | null) => {
       if (live && url) setMasks((prev) => [...prev, url])
     }
-    void claimPlaceholder().then(add)
-    void claimPlaceholder().then(add)
+    for (const claim of claimPlaceholderPair()) void claim.then(add)
     return () => {
       live = false
     }

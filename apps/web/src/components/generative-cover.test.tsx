@@ -20,14 +20,13 @@ import type { VenueEvent } from '#/lib/events/types'
 
 const claims: Array<(url: string | null) => void> = []
 
-vi.mock('#/lib/placeholder/pool', () => ({
-  claimPlaceholder: vi.fn(
-    () =>
-      new Promise<string | null>((resolve) => {
-        claims.push(resolve)
-      }),
-  ),
-}))
+vi.mock('#/lib/placeholder/pool', () => {
+  const slot = () =>
+    new Promise<string | null>((resolve) => {
+      claims.push(resolve)
+    })
+  return { claimPlaceholderPair: vi.fn(() => [slot(), slot()]) }
+})
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -47,7 +46,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 const { GenerativeCover } = await import('./generative-cover')
 const { EventCard } = await import('./event-card')
-const { claimPlaceholder } = await import('#/lib/placeholder/pool')
+const { claimPlaceholderPair } = await import('#/lib/placeholder/pool')
 
 const BASE: VenueEvent = {
   uri: 'at://did:plc:venue/community.lexicon.calendar.event/show',
@@ -82,7 +81,7 @@ async function render(ui: ReactElement) {
 
 beforeEach(() => {
   claims.length = 0
-  vi.mocked(claimPlaceholder).mockClear()
+  vi.mocked(claimPlaceholderPair).mockClear()
 })
 
 afterEach(() => {
@@ -114,17 +113,17 @@ describe('the generative cover', () => {
   it('adds nothing to the server markup of an imageless card', () => {
     const html = renderToStaticMarkup(<GenerativeCover />)
     expect(html).toBe('')
-    expect(claimPlaceholder).not.toHaveBeenCalled()
+    expect(claimPlaceholderPair).not.toHaveBeenCalled()
   })
 
-  it('claims two drawings per imageless card, in display order', async () => {
+  it('claims one pair per imageless card, in display order', async () => {
     await render(
       <>
         <EventCard event={BASE} timeZone="UTC" />
         <EventCard event={{ ...BASE, rkey: 'other' }} timeZone="UTC" />
       </>,
     )
-    expect(claimPlaceholder).toHaveBeenCalledTimes(4)
+    expect(claimPlaceholderPair).toHaveBeenCalledTimes(2)
     expect(layers()).toHaveLength(0)
 
     for (let i = 0; i < 4; i++) await settle(i)
@@ -161,7 +160,7 @@ describe('the generative cover', () => {
         timeZone="UTC"
       />,
     )
-    expect(claimPlaceholder).not.toHaveBeenCalled()
+    expect(claimPlaceholderPair).not.toHaveBeenCalled()
   })
 
   it('prints in black and white at rest and lets the ink through on hover', async () => {

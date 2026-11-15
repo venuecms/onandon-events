@@ -12,21 +12,31 @@ import type { ApiApp } from '../app.ts'
 // the fns they come from never called `cachePublicly()`.
 
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
-const SIDECAR = 'did:plc:sidecar'
+const STOCKHOLM = { lat: 59.3293, lng: 18.0686 }
+const BERLIN = { lat: 52.52, lng: 13.405 }
+// Two offerable publishers, far enough apart that "nearest first" has an
+// order to get wrong, and one that holds no sidecar and is never offered.
+const NEAR_STOCKHOLM = 'did:plc:fylkingen'
+const NEAR_BERLIN = 'did:plc:berghain'
 const BARE = 'did:plc:bare'
 
-function musicEvent(did: string, rkey: string, locality: string) {
+function musicEvent(
+  did: string,
+  rkey: string,
+  locality: string,
+  at: { lat: number; lng: number },
+) {
   return makeTestEvent(did, rkey, {
     name: `Event ${rkey}`,
     createdAt: '2026-10-01T00:00:00.000Z',
     startsAt: '2026-10-04T20:00:00.000Z',
     locations: [
       {
-        name: 'Fylkingen',
+        name: locality,
         locality,
         country: 'SE',
-        latitude: '59.315',
-        longitude: '18.032',
+        latitude: String(at.lat),
+        longitude: String(at.lng),
       },
     ],
     tags: ['music', 'concert'],
@@ -45,16 +55,19 @@ async function seed() {
   app = await freshApp()
   const store = await import('@atoll/core/events/store')
   await store.upsertEvents([
-    musicEvent(SIDECAR, 'sc1', 'Stockholm'),
-    musicEvent(SIDECAR, 'sc2', 'Stockholm'),
-    musicEvent(BARE, 'b1', 'Malmö'),
+    musicEvent(NEAR_STOCKHOLM, 'sthlm1', 'Stockholm', STOCKHOLM),
+    musicEvent(NEAR_STOCKHOLM, 'sthlm2', 'Stockholm', STOCKHOLM),
+    musicEvent(NEAR_BERLIN, 'berlin1', 'Berlin', BERLIN),
+    musicEvent(BARE, 'b1', 'Malmö', { lat: 55.605, lng: 13.0038 }),
   ])
-  await store.upsertExtras(
-    { did: SIDECAR, rkey: 'sc1' },
-    { artists: [], venueName: 'Fylkingen' },
-  )
+  for (const [did, rkey] of [
+    [NEAR_STOCKHOLM, 'sthlm1'],
+    [NEAR_BERLIN, 'berlin1'],
+  ]) {
+    await store.upsertExtras({ did, rkey }, { artists: [], venueName: 'Hall' })
+  }
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    Response.json({ handle: 'fylkingen.example', displayName: 'Fylkingen' }),
+    Response.json({ handle: 'venue.example', displayName: 'Venue' }),
   )
 }
 
@@ -71,7 +84,9 @@ describe('GET /v1/onboarding against a populated store', () => {
     expect(body.degraded).toBe(false)
     expect(body.packs.map((p) => p.slug)).toContain('music')
     const music = body.packs.find((p) => p.slug === 'music')
-    expect(music?.venues.map((v) => v.did)).toEqual([SIDECAR])
+    expect(music?.venues.map((v) => v.did).sort()).toEqual(
+      [NEAR_BERLIN, NEAR_STOCKHOLM].sort(),
+    )
   })
 
   // Keys rather than words: this payload is cached and shared across
@@ -151,23 +166,52 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
     expect(response.status).toBe(200)
     const body = (await response.json()) as FollowSuggestionsData
     expect(body.degraded).toBe(false)
-    expect(body.suggestions.map((s) => s.did)).toEqual([SIDECAR])
+    expect(body.suggestions.map((s) => s.did).sort()).toEqual(
+      [NEAR_BERLIN, NEAR_STOCKHOLM].sort(),
+    )
+    expect(body.suggestions.map((s) => s.did)).not.toContain(BARE)
     expect(cdnPolicy(response)).toContain('s-maxage')
+  })
+
+  // The region decides the order, so it has to survive the query string. The
+  // server fn reads it as a nested object off a structured payload, which no
+  // URL can carry — validating the query with that schema would read every
+  // request as having no region, and silently, since no region is a legitimate
+  // answer.
+  it('ranks nearest-first around the region in the query string', async () => {
+    const fromStockholm = (await (
+      await app.request(
+        `/v1/onboarding/follow-suggestions?lat=${STOCKHOLM.lat}&lng=${STOCKHOLM.lng}`,
+      )
+    ).json()) as FollowSuggestionsData
+    expect(fromStockholm.suggestions.map((s) => s.did)).toEqual([
+      NEAR_STOCKHOLM,
+      NEAR_BERLIN,
+    ])
+
+    const fromBerlin = (await (
+      await app.request(
+        `/v1/onboarding/follow-suggestions?lat=${BERLIN.lat}&lng=${BERLIN.lng}`,
+      )
+    ).json()) as FollowSuggestionsData
+    expect(fromBerlin.suggestions.map((s) => s.did)).toEqual([
+      NEAR_BERLIN,
+      NEAR_STOCKHOLM,
+    ])
   })
 
   it('is the ranking the store rows and the ranker produce for no viewer', async () => {
     const { loadFollowCandidateRows } = await import('@atoll/core/events/store')
     const { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } =
       await import('@atoll/core/onboarding/suggestions')
-    const near = { lat: 59.3293, lng: 18.0686 }
     const expected = rankFollowCandidates(
-      await loadFollowCandidateRows(near, FOLLOW_CANDIDATE_CAP),
+      await loadFollowCandidateRows(STOCKHOLM, FOLLOW_CANDIDATE_CAP),
       [],
       '',
     )
 
     const response = await app.request(
-      '/v1/onboarding/follow-suggestions?lat=59.3293&lng=18.0686',
+      `/v1/onboarding/follow-suggestions?lat=${STOCKHOLM.lat}&lng=${STOCKHOLM.lng}`,
     )
 
     const body = (await response.json()) as FollowSuggestionsData
@@ -184,15 +228,15 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
   // rail, and a stale device value must not fail the page.
   it('takes an unreadable region as no region at all', async () => {
     const response = await app.request(
-      '/v1/onboarding/follow-suggestions?lat=notanumber',
+      '/v1/onboarding/follow-suggestions?lat=notanumber&lng=18.0686',
     )
 
     expect(response.status).toBe(200)
     expect(
-      ((await response.json()) as FollowSuggestionsData).suggestions.map(
-        (s) => s.did,
-      ),
-    ).toEqual([SIDECAR])
+      ((await response.json()) as FollowSuggestionsData).suggestions
+        .map((s) => s.did)
+        .sort(),
+    ).toEqual([NEAR_BERLIN, NEAR_STOCKHOLM].sort())
   })
 })
 

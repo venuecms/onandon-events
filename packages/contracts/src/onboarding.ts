@@ -1,12 +1,15 @@
 import * as z from 'zod'
 import { facetOptionSchema } from './events.ts'
 import {
+  cleanParam,
   isDid,
   isRecord,
   MAX_INTERESTS,
+  numberParam,
   parseInterests,
   parseRegion,
 } from './primitives.ts'
+import type { SavedRegion } from './primitives.ts'
 import { MAX_PACK_VENUES } from './constants.ts'
 import { coerced, reject } from './schema.ts'
 import type { CoerceCtx } from './schema.ts'
@@ -140,6 +143,44 @@ export const followSuggestionsInputInputSchema = z.pipe(
   })),
   followSuggestionsInputSchema,
 )
+
+// The same input as a query string carries it: three flat params, because a
+// nested object has no encoding a URL and an OpenAPI parameter agree on. The
+// schema above reads `region` as a member of a structured payload, so a route
+// validating a query with it would read every request as having no region at
+// all — and silently, since no region is a legitimate answer.
+export const followSuggestionsQuerySchema = z
+  .object({
+    lat: z.number().optional(),
+    lng: z.number().optional(),
+    city: z.string().optional(),
+  })
+  .meta({
+    id: 'FollowSuggestionsQuery',
+    example: { lat: 59.3293, lng: 18.0686, city: 'Stockholm' },
+  })
+
+export type FollowSuggestionsQuery = z.infer<
+  typeof followSuggestionsQuerySchema
+>
+
+export const followSuggestionsQueryInputSchema = coerced(
+  (data) => ({
+    lat: numberParam(data.lat),
+    lng: numberParam(data.lng),
+    city: cleanParam(data.city),
+  }),
+  followSuggestionsQuerySchema,
+)
+
+// The region those params describe, through the same gate the structured
+// input passes: coordinates outside WGS84, the 0,0 sentinel, or a missing half
+// are "no region" rather than a bad request.
+export function regionFromQuery(
+  query: FollowSuggestionsQuery,
+): SavedRegion | null {
+  return parseRegion(query)
+}
 
 export const starterPackVenueSchema = z
   .object({

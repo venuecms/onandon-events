@@ -99,8 +99,6 @@ beforeEach(() => {
 
 describe('the Saved page', () => {
   it('draws the card grid when images are on', () => {
-    // VEN-1127: Saved was the one surface that stayed a text list whatever the
-    // setting said.
     const html = renderToStaticMarkup(<Saved />)
     expect(html).toContain(EVENT_GRID)
     expect(html).not.toContain(AGENDA_COLUMNS)

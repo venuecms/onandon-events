@@ -139,8 +139,7 @@ describe('the For You feed body', () => {
 
   it('ticks the same venues in both shapes', () => {
     // The claim map is the list's, not the row's, so a surface that hands one
-    // over means it in whichever shape the viewer reads — turning Images on
-    // used to drop the tick, because only the agenda consulted it.
+    // over means it in whichever shape the viewer reads it in.
     const claimed = new Map([['did:plc:venue', 'Fylkingen']])
     const ticked = (view: 'grid' | 'list') =>
       renderToStaticMarkup(

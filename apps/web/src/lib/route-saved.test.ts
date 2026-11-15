@@ -86,18 +86,15 @@ describe('the Saved page', () => {
   })
 })
 
-// VEN-1032 made the Saved page an agenda keyed by day; VEN-1127 put the shape
-// behind the viewer's Images setting, so this page draws whichever shape every
-// other feed draws. What is easy to lose in an edit and invisible without a
-// browser is that it reads the setting at all, and that both its stand-ins read
-// it too.
+// The Saved page draws whichever shape the viewer's Images setting asks for,
+// like every other feed. What each shape looks like is asserted on the real
+// output in routes/saved.test.tsx; what is left here is structural — that the
+// setting is read at all, and that both of the page's stand-ins read it too.
 describe('the Saved list', () => {
   const source = read('routes', 'saved.tsx')
 
   it('draws through the one component that owns both shapes', () => {
-    // So the Saved list and the feed's list cannot drift — a second agenda
-    // call site here is how they did before. What each shape renders is
-    // asserted on the real output in routes/saved.test.tsx.
+    // A second agenda call site here is how the two lists would drift.
     expect(source).toContain('<FeedBody')
     expect(source).not.toContain('<EventAgenda')
   })

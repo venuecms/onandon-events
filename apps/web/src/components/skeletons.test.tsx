@@ -155,9 +155,8 @@ describe('page skeletons', () => {
   })
 
   it('the saved skeleton stands in for cards once images are on', () => {
-    // The other direction, and only this stand-in has it: Saved was a list
-    // whatever the setting said, so an agenda placeholder resolving into a card
-    // grid is the swap it is now exposed to.
+    // The other direction of the same rule: an agenda placeholder resolving
+    // into a card grid is as much a shape swap as the reverse.
     const html = renderToStaticMarkup(<AgendaSkeleton view="grid" />)
     expect(html).toContain(EVENT_GRID)
     expect(html).toContain('data-slot="event-card-skeleton"')

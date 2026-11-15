@@ -21,9 +21,8 @@ import type { FeedView } from '#/lib/curation/feed-view'
  * grouped card grid, or the agenda over the same sections.
  *
  * One component for both, so the upcoming half and the paginated Earlier half
- * cannot end up in different shapes — and so every surface's list is the same
- * list, which is why the Saved page draws through this too rather than keeping
- * the agenda it started as.
+ * cannot end up in different shapes — and so every surface that offers both,
+ * Saved included, offers the same two.
  *
  * `renderItem` is the grid's alone. The agenda rows have no slot for the feed's
  * reason badges, which is the trade the list is for: six rows of type instead of

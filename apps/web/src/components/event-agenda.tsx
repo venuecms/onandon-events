@@ -12,9 +12,9 @@ import type { CardEvent } from '#/lib/events/types'
  *
  * A list rather than a grid of cards, and the difference is what it is for.
  * A card grid answers "what is on"; an agenda answers "what is on *when*",
- * which is the question a list of your own events is read with. So this was the
- * Saved page's layout first, and it is what every surface — Saved included —
- * draws when the viewer turns Images off.
+ * which is the question a list of your own events is read with. So it is the
+ * Saved page's layout, and what every surface — Saved included — draws when the
+ * viewer turns Images off.
  *
  * Deliberately photoless. The frames draw no covers here and the reason
  * holds beyond the frames: a day with six rows in it is six lines of type,

@@ -554,9 +554,9 @@ describe('the landing page', () => {
     })
 
     it('is the Saved page’s list, from the one component that draws it', () => {
-      // Not a second agenda that drifts from it. The Saved page used to reach
-      // EventAgenda itself, which is how it ended up the one surface the
-      // setting could not reshape; it now goes through FeedBody like the rest.
+      // Not a second agenda that drifts from it: every page that draws the
+      // list reaches EventAgenda through FeedBody rather than by hand, which
+      // is also what keeps the setting able to reshape all of them.
       expect(read('components', 'feed-body.tsx')).toContain('<EventAgenda')
       expect(read('routes', 'saved.tsx')).toContain('<FeedBody')
       expect(read('routes', 'saved.tsx')).not.toContain('<EventAgenda')

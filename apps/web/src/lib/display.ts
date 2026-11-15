@@ -659,16 +659,10 @@ export function locationLabel(locations: EventLocation[]): string | null {
 }
 
 /**
- * `verified` may only appear when the printed line *is* the publishing repo's own
- * claimed name, since the tick vouches for the publisher. The sidecar name leads
- * because a VenueCMS site with no atproto account publishes through the shared
- * venuecms.com identity.
- */
-/**
- * One venue's entry in a whole list's claim map, in the three states venueLine
- * reads: a name, `null` for a claim made under no name, `undefined` for a
- * publisher that claimed nothing. A Map miss answers `undefined` for the last
- * two alike, which would tick a venue nobody can vouch for.
+ * One venue's entry in a whole list's claim map, as venueLine's `claimedName`.
+ * A plain `get` would answer `undefined` for a claim made under no name as well
+ * as for a publisher the map has never heard of, which is the one distinction
+ * the map is keeping.
  */
 export function claimedNameFor(
   claimedNames: ReadonlyMap<string, string | null> | undefined,
@@ -678,6 +672,13 @@ export function claimedNameFor(
 }
 
 export type VenueLine = { label: string | null; verified: boolean }
+
+/**
+ * `verified` may only appear when the printed line *is* the publishing repo's own
+ * claimed name, since the tick vouches for the publisher. The sidecar name leads
+ * because a VenueCMS site with no atproto account publishes through the shared
+ * venuecms.com identity.
+ */
 
 export function venueLine(
   event: CardEvent,

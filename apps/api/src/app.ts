@@ -1,11 +1,37 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
+import { cachePolicy } from './cache-policy.ts'
 import { ApiError, errorHandler, notFoundHandler } from './errors.ts'
 import { corsMiddleware } from './middleware/cors.ts'
 import { csrfProtection } from './middleware/csrf.ts'
 import { posthogCapture } from './middleware/posthog.ts'
 import { requestId } from './middleware/request-id.ts'
 import { sessionMiddleware } from './middleware/session.ts'
+import {
+  eventHandler,
+  eventRoute,
+  eventsHandler,
+  eventsRoute,
+  facetsHandler,
+  facetsRoute,
+} from './routes/events.ts'
 import { healthHandler, healthRoute } from './routes/health.ts'
+import { mapEventsHandler, mapEventsRoute } from './routes/map.ts'
+import {
+  followSuggestionsHandler,
+  followSuggestionsRoute,
+  onboardingHandler,
+  onboardingRoute,
+} from './routes/onboarding.ts'
+import {
+  venueEventsHandler,
+  venueEventsRoute,
+  venueLabelHandler,
+  venueLabelRoute,
+  venueNewsHandler,
+  venueNewsRoute,
+  venueProfileHandler,
+  venueProfileRoute,
+} from './routes/venues.ts'
 import type { HealthProbes } from './routes/health.ts'
 import type { Hook } from '@hono/zod-openapi'
 import type { ApiEnv } from './types.ts'
@@ -52,12 +78,29 @@ export function createApp(options: AppOptions = {}) {
   app.notFound(notFoundHandler)
 
   app.use(requestId)
+  app.use(cachePolicy)
   app.use(corsMiddleware())
   app.use(sessionMiddleware())
   app.use(csrfProtection())
   app.use(posthogCapture())
 
-  return app.openapi(healthRoute, healthHandler(options.health))
+  return (
+    app
+      .openapi(healthRoute, healthHandler(options.health))
+      // `/v1/events/facets` before `/v1/events/{did}/{rkey}`: the two cannot
+      // collide (one segment against two), but the public reads read best in
+      // the order a client meets them.
+      .openapi(eventsRoute, eventsHandler)
+      .openapi(facetsRoute, facetsHandler)
+      .openapi(eventRoute, eventHandler)
+      .openapi(venueProfileRoute, venueProfileHandler)
+      .openapi(venueEventsRoute, venueEventsHandler)
+      .openapi(venueNewsRoute, venueNewsHandler)
+      .openapi(venueLabelRoute, venueLabelHandler)
+      .openapi(mapEventsRoute, mapEventsHandler)
+      .openapi(onboardingRoute, onboardingHandler)
+      .openapi(followSuggestionsRoute, followSuggestionsHandler)
+  )
 }
 
 export type ApiApp = ReturnType<typeof createApp>

@@ -21,13 +21,23 @@ import { isRecord } from './primitives.ts'
 // would turn a malformed request into a 500 instead of the 400 it is.
 export type CoerceCtx = z.core.$RefinementCtx
 
+//
+// `z.pipe(z.unknown().transform(…), shape)` rather than the `z.preprocess`
+// that says the same thing: only the pipe is a `ZodPipe` the OpenAPI registry
+// accepts as a route's `request.query`. A preprocess types its reverse
+// transform against the shape's own output, which makes it unassignable to
+// the registry's `ZodObject | ZodPipe` — a type error at every route, for a
+// schema that behaves identically.
 export function coerced<TShape extends z.ZodType>(
   coerce: (data: Record<string, unknown>, ctx: CoerceCtx) => unknown,
   shape: TShape,
 ) {
-  return z.preprocess(
-    (raw, ctx) =>
-      isRecord(raw) && !Array.isArray(raw) ? coerce(raw, ctx) : raw,
+  return z.pipe(
+    z
+      .unknown()
+      .transform((raw, ctx) =>
+        isRecord(raw) && !Array.isArray(raw) ? coerce(raw, ctx) : raw,
+      ),
     shape,
   )
 }

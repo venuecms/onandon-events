@@ -22,8 +22,10 @@ export type PatternOptions = {
 }
 
 // One candidate dot per cell; the jitter below keeps the lattice from
-// showing through the clouds. Half the pitch is four times the candidates.
-const CELL = 3.5
+// showing through the clouds. This pitch is the floor: the narrowest card
+// paints it at ~1 CSS px, so halving it again would print the field as a
+// flat wash rather than dots.
+const CELL = 1.75
 
 // The floor leaves near-bare paper inside the thin parts of a cloud; the
 // ceiling keeps even the densest cloud a speckle rather than a solid. The
@@ -36,12 +38,11 @@ const KEEP_CEIL = 0.95
 const KEEP_MIN = 0.12
 
 // The narrowest card (layout.ts) paints this 480-wide field at ~0.58 scale
-// via `mask-size: cover`, so a dot under ~1.9 here lands below one CSS px and
-// washes out at the rest state's 35% opacity. The ceiling is the other
-// constraint and it is CELL: a dot wider than the pitch merges with its
-// neighbours into blots, and the texture has to stay dots.
-export const MIN_DOT = 1.9
-const MAX_DOT = 3
+// via `mask-size: cover`, so these are roughly 0.9-1.5 CSS px: fine enough
+// that the paper still shows between dots at this pitch, heavy enough that
+// they do not wash out at the rest state's 35% opacity.
+export const MIN_DOT = 1.6
+const MAX_DOT = 2.5
 
 export function placeholderDots({
   seed,

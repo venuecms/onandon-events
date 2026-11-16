@@ -107,6 +107,11 @@ export class FakeRedis {
   private sets = new Map<string, Set<string>>()
   private hashes = new Map<string, Map<string, string>>()
 
+  // What a health check calls, and the cheapest command that proves a live
+  // connection rather than a reachable socket.
+  async ping(): Promise<string> {
+    return 'PONG'
+  }
   // Event/extras loads mGet many keys at once; the returned array is
   // position-aligned with the input, with null for missing keys.
   async mGet(keys: string[]): Promise<(string | null)[]> {

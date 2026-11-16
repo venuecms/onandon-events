@@ -1,15 +1,131 @@
-import { Hono } from 'hono'
+import { OpenAPIHono } from '@hono/zod-openapi'
+import { cachePolicy } from './cache-policy.ts'
+import { ApiError, errorHandler, notFoundHandler } from './errors.ts'
+import { corsMiddleware } from './middleware/cors.ts'
+import { csrfProtection } from './middleware/csrf.ts'
+import { posthogCapture } from './middleware/posthog.ts'
+import { requestId } from './middleware/request-id.ts'
+import { sessionMiddleware } from './middleware/session.ts'
+import { registerActivityRoutes } from './routes/activity.ts'
+import { registerAuthRoutes } from './routes/auth.ts'
+import { registerCurationRoutes } from './routes/curation.ts'
+import {
+  eventHandler,
+  eventRoute,
+  eventsHandler,
+  eventsRoute,
+  facetsHandler,
+  facetsRoute,
+} from './routes/events.ts'
+import { healthHandler, healthRoute } from './routes/health.ts'
+import { registerMapRoutes } from './routes/map-viewer.ts'
+import { mapEventsHandler, mapEventsRoute } from './routes/map.ts'
+import { registerOnboardingRoutes } from './routes/onboarding-viewer.ts'
+import {
+  followSuggestionsHandler,
+  followSuggestionsRoute,
+  onboardingHandler,
+  onboardingRoute,
+} from './routes/onboarding.ts'
+import { registerRsvpRoutes } from './routes/rsvp.ts'
+import { registerVenueRoutes } from './routes/venues-viewer.ts'
+import {
+  venueEventsHandler,
+  venueEventsRoute,
+  venueLabelHandler,
+  venueLabelRoute,
+  venueNewsHandler,
+  venueNewsRoute,
+  venueProfileHandler,
+  venueProfileRoute,
+} from './routes/venues.ts'
+import type { HealthProbes } from './routes/health.ts'
+import type { SessionReaders } from './middleware/session.ts'
+import type { Hook } from '@hono/zod-openapi'
+import type { ApiEnv } from './types.ts'
 
-// The Hono service that will host the whole API surface. A placeholder until
-// VEN-1111 gives it middleware, env loading, error mapping and its Node and
-// Vercel entries; the routes themselves land in VEN-1112 through VEN-1114.
-//
-// A factory rather than a module-level app: the entries need to build one
-// after reading config, and a test needs one that outlives no other test.
-//
-// Routes are chained and the return type left inferred, which is what carries
-// the route shape into `hc<typeof createApp>` for the client in VEN-1116; an
-// explicit `: Hono` erases it.
-export function createApp() {
-  return new Hono().get('/health', (c) => c.json({ status: 'ok' }))
+export interface AppOptions {
+  health?: HealthProbes
+  /**
+   * Where the viewer comes from. Defaults to core's cookie→KV→OAuth read; a
+   * test supplies one so the session surface can be driven without a redis
+   * and a live atproto grant.
+   */
+  session?: SessionReaders
 }
+
+// zod-openapi answers a failed `createRoute` validation itself unless a hook
+// takes it; taking it is what keeps a validation failure the same problem
+// document as every other error, request id included.
+const validationHook: Hook<unknown, ApiEnv, string, unknown> = (result) => {
+  if (!result.success) {
+    throw new ApiError(
+      400,
+      'validation_failed',
+      'The request did not match the schema for this route.',
+      {
+        cause: result.error,
+        issues: result.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      },
+    )
+  }
+}
+
+/**
+ * The service. A factory rather than a module-level app: the entries build one
+ * after loading config, and a test needs one no other test shares.
+ *
+ * Middleware order is load-bearing. The request id comes first so every log
+ * line and every error response carries one. CORS precedes the session so a
+ * rejected preflight never touches the session store. CSRF follows the session
+ * read, because what it protects is the cookie that read uses. PostHog is
+ * innermost of the four, so what it reports is a handler failing rather than a
+ * request this service deliberately refused.
+ */
+export function createApp(options: AppOptions = {}) {
+  const app = new OpenAPIHono<ApiEnv>({ defaultHook: validationHook })
+
+  app.onError(errorHandler)
+  app.notFound(notFoundHandler)
+
+  app.use(requestId)
+  app.use(cachePolicy)
+  app.use(corsMiddleware())
+  app.use(sessionMiddleware(options.session))
+  app.use(csrfProtection())
+  app.use(posthogCapture())
+
+  // The viewer/session surface. Each module carries its own `noStore()` rather
+  // than a `/v1/*` policy here, because the public reads share that prefix and
+  // opt into the opposite one.
+  registerAuthRoutes(app)
+  registerCurationRoutes(app)
+  registerActivityRoutes(app)
+  registerRsvpRoutes(app)
+  registerOnboardingRoutes(app)
+  registerVenueRoutes(app)
+  registerMapRoutes(app)
+
+  return (
+    app
+      .openapi(healthRoute, healthHandler(options.health))
+      // `/v1/events/facets` before `/v1/events/{did}/{rkey}`: the two cannot
+      // collide (one segment against two), but the public reads read best in
+      // the order a client meets them.
+      .openapi(eventsRoute, eventsHandler)
+      .openapi(facetsRoute, facetsHandler)
+      .openapi(eventRoute, eventHandler)
+      .openapi(venueProfileRoute, venueProfileHandler)
+      .openapi(venueEventsRoute, venueEventsHandler)
+      .openapi(venueNewsRoute, venueNewsHandler)
+      .openapi(venueLabelRoute, venueLabelHandler)
+      .openapi(mapEventsRoute, mapEventsHandler)
+      .openapi(onboardingRoute, onboardingHandler)
+      .openapi(followSuggestionsRoute, followSuggestionsHandler)
+  )
+}
+
+export type ApiApp = ReturnType<typeof createApp>

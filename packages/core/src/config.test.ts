@@ -10,6 +10,7 @@ import {
   posthogServerConfig,
   PUBLIC_APPVIEW_URL,
   redisKeyPrefix,
+  webOrigins,
 } from './config.ts'
 import type { Knob } from './config.ts'
 
@@ -53,6 +54,7 @@ const OWNED = [
   'VERCEL_URL',
   'VITE_POSTHOG_HOST',
   'VITE_POSTHOG_KEY',
+  'WEB_ORIGINS',
   ...EVERY_KNOB.map(knobVariable),
 ]
 
@@ -175,6 +177,43 @@ describe('appUrl', () => {
 
   it('is undefined when nothing configures an origin', () => {
     expect(appUrl()).toBeUndefined()
+  })
+})
+
+describe('webOrigins', () => {
+  it('normalizes each configured value to a bare origin', () => {
+    process.env.WEB_ORIGINS = 'https://atoll.fm/, https://www.atoll.fm/x?y=1'
+    expect(webOrigins()).toEqual(['https://atoll.fm', 'https://www.atoll.fm'])
+  })
+
+  it('falls back to the deployment origin when nothing is configured', () => {
+    process.env.APP_URL = 'https://atoll.example'
+    expect(webOrigins()).toEqual(['https://atoll.example'])
+  })
+
+  it('answers empty when neither is configured, so nothing is allowed', () => {
+    expect(webOrigins()).toEqual([])
+  })
+
+  // Tolerated on the same terms as APP_URL, the variable this one is copied
+  // from. Dropping it would leave the list empty with the fallback already
+  // skipped: CORS blocks the front end and every mutation answers 403.
+  it('reads a scheme-less value the way APP_URL does', () => {
+    process.env.WEB_ORIGINS = 'atoll.fm, localhost:3000'
+    expect(webOrigins()).toEqual(['https://atoll.fm', 'http://localhost:3000'])
+  })
+
+  it('drops a value that is not an origin at all', () => {
+    process.env.WEB_ORIGINS = 'http://, https://atoll.example'
+    expect(webOrigins()).toEqual(['https://atoll.example'])
+  })
+
+  // `null` is the literal an opaque origin (a sandboxed iframe, a file:// page)
+  // sends, and what a non-special scheme parses to. Neither may ever match.
+  it('never allows the string null', () => {
+    process.env.WEB_ORIGINS = 'null, app://local, https://atoll.example'
+    expect(webOrigins()).not.toContain('null')
+    expect(webOrigins()).toContain('https://atoll.example')
   })
 })
 

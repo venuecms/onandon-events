@@ -1,0 +1,71 @@
+import { createRoute, z } from '@hono/zod-openapi'
+import {
+  discoveryPrefsPatchInputSchema,
+  followPackInputInputSchema,
+} from '@atoll/contracts'
+import {
+  submitDiscoveryPrefs,
+  submitFollowPack,
+} from '@atoll/core/onboarding/submit'
+import { noStore } from '../cache-policy.ts'
+import {
+  NOT_FOUND_PROBLEM,
+  REQUEST_PROBLEMS,
+  json,
+  jsonBody,
+} from './viewer-route.ts'
+import type { OpenAPIHono } from '@hono/zod-openapi'
+import type { ApiEnv } from '../types.ts'
+
+const ONBOARDING_TAG = 'onboarding'
+
+const followPackResultSchema = z
+  .object({ followedDids: z.array(z.string()) })
+  .meta({ id: 'FollowPackResult' })
+
+export const prefsRoute = createRoute({
+  method: 'post',
+  path: '/v1/onboarding/prefs',
+  tags: [ONBOARDING_TAG],
+  summary: "Save the viewer's region and interests to their account",
+  middleware: [noStore()],
+  request: { body: jsonBody(discoveryPrefsPatchInputSchema) },
+  responses: {
+    ...REQUEST_PROBLEMS,
+    204: { description: 'The picks were written' },
+  },
+})
+
+export const followPackRoute = createRoute({
+  method: 'post',
+  path: '/v1/onboarding/follow-pack',
+  tags: [ONBOARDING_TAG],
+  summary: 'Follow every venue in a starter pack the index still knows',
+  middleware: [noStore()],
+  request: { body: jsonBody(followPackInputInputSchema) },
+  responses: {
+    ...REQUEST_PROBLEMS,
+    ...NOT_FOUND_PROBLEM,
+    200: json('The DIDs actually followed', followPackResultSchema),
+  },
+})
+
+/**
+ * The two submits are gated differently on purpose. Preferences are app-side
+ * state in our own KV, so the app-session cookie is trust enough; following a
+ * pack writes records into the viewer's repo, so it pays for the full session
+ * restore like every other repo write.
+ */
+export function registerOnboardingRoutes(app: OpenAPIHono<ApiEnv>): void {
+  app.openapi(prefsRoute, async (c) => {
+    await submitDiscoveryPrefs(await c.var.viewerUser(), c.req.valid('json'))
+    return c.body(null, 204)
+  })
+
+  app.openapi(followPackRoute, async (c) =>
+    c.json(
+      await submitFollowPack(c.var.viewerOrThrow, c.req.valid('json')),
+      200,
+    ),
+  )
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { eventCollections } from '#/lib/events/parse'
-import type { VenueEvent } from '#/lib/events/types'
-import { composeSaved } from './saved'
+import { eventCollections } from '../events/parse.ts'
+import type { VenueEvent } from '../events/types.ts'
+import { composeSaved } from './saved.ts'
 
 function event(rkey: string, did: string, startsAt?: string): VenueEvent {
   return {

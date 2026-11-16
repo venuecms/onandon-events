@@ -5,15 +5,11 @@ import {
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
-import { collectFacetOptions } from './filter'
+import { loadFacetOptions } from '@atoll/core/events/facets'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
 import { normalizePageRequest } from './page'
-import {
-  countEvents,
-  facetCandidateEvents,
-  loadFeedPage,
-} from '@atoll/core/events/store'
+import { countEvents, loadFeedPage } from '@atoll/core/events/store'
 import type { EventsPayload, FacetOption } from '@atoll/contracts'
 import type { VenueEvent } from './types'
 
@@ -92,10 +88,6 @@ export const fetchEvents = createServerFn({ method: 'GET' })
     }
   })
 
-// Candidate events scanned per facet lookup, and the option bounds. The scan
-// cap bounds what one keystroke reads; the limit bounds the response.
-const FACET_SCAN_CAP = 1000
-
 // Type-ahead lookup for the searchable filter pickers. Unlike the feed's
 // facets this is independent of the current filter state: candidates come
 // straight from the store (the tsquery when a query is typed, a bounded
@@ -112,18 +104,7 @@ export const fetchFacetOptions = createServerFn({ method: 'GET' })
     facetRequestInputSchema.parse(data),
   )
   .handler(async ({ data }): Promise<FacetOption[]> => {
-    const options = await cache({
-      type: 'facetOptions',
-      params: [data.facet, data.q, data.limit],
-      keep: (found) => found.length > 0,
-      fetch: async () =>
-        collectFacetOptions(
-          await facetCandidateEvents(data.q, FACET_SCAN_CAP),
-          data.facet,
-          data.q,
-          data.limit,
-        ),
-    })
+    const options = await loadFacetOptions(data)
     // No options means either a cold store or a query that matches nothing,
     // and this endpoint cannot tell them apart — the type-ahead's candidate
     // set is capped, so an empty result is not evidence the store is empty.

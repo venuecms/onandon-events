@@ -1,10 +1,4 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src/**/*.ts", "vitest.config.ts"],
-
-  "compilerOptions": {
-    "paths": {
-      "#/*": ["./src/*"]
-    }
-  }
+  "include": ["src/**/*.ts", "api/**/*.ts", "vitest.config.ts"]
 }

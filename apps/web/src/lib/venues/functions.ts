@@ -7,25 +7,17 @@ import {
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
-import { isVenueFollowed } from '@atoll/core/curation/curation'
-import {
-  awaitWithBudget,
-  getVenueEventsPage,
-} from '@atoll/core/events/jetstream'
+import { getVenueEventsPage } from '@atoll/core/events/jetstream'
 import { normalizePageRequest } from '#/lib/events/page'
-import {
-  addKnownRepo,
-  loadEventUrisByDids,
-  setVenuePresence,
-} from '@atoll/core/events/store'
 import { fetchVenuePosts } from '@atoll/core/posts/author-feed'
 import { fetchActorProfile } from '@atoll/core/venues/appview'
-import { claimVenue } from './claim'
+import {
+  readVenueViewer,
+  submitVenueClaim as writeVenueClaim,
+} from '@atoll/core/venues/viewer'
 import { loadVenueLabel, venueEventIdentities } from '@atoll/core/venues/label'
 import type { EventVenueIdentity } from '@atoll/core/venues/label'
 import { loadVenueIdentity } from '@atoll/core/venues/presence'
-import { presenceFromRecord } from './profile'
-import { VENUE_NAME_SCAN_CAP } from './types'
 import type {
   VenueClaimResult,
   VenueEventsPayload,
@@ -33,13 +25,6 @@ import type {
   VenuePageViewer,
   VenueProfilePayload,
 } from './types'
-
-// Longest a claim response waits on its store mirrors. Generous for a
-// healthy store (two fast writes) while keeping a wedged one — redis or the
-// VEN-972 Postgres leg — from pushing the whole server fn past its platform
-// budget; an abandoned mirror either completes in the background or is
-// healed by the firehose/resync.
-const MIRROR_BUDGET_MS = 3_000
 
 // The public half of a venue page — identity only, the same bytes for every
 // viewer. Split from the viewer half (VEN-862) precisely so it can live in
@@ -161,42 +146,9 @@ export const fetchVenueNews = createServerFn({ method: 'GET' })
 // server fns rather than one payload.
 export const fetchVenueViewer = createServerFn({ method: 'GET' })
   .validator((data: unknown) => venueRefInputSchema.parse(data))
-  .handler(async ({ data }): Promise<VenuePageViewer> => {
-    const session = await getSession()
-    if (!session) {
-      return {
-        signedIn: false,
-        following: false,
-        isOwner: false,
-        ownerProfile: null,
-      }
-    }
-    const isOwner = session.did === data.did
-    const [following, ownerProfile] = await Promise.all([
-      // Follow state is decoration; a failing viewer PDS must not take the
-      // venue page down.
-      isVenueFollowed(session, data.did).catch(() => false),
-      // The venue account's own appview identity, so an event-less, unclaimed
-      // venue does not reach its claim form as a bare DID — the public half
-      // refuses to resolve a DID this app does not know yet, which is what
-      // keeps it from being an open profile-lookup proxy. Resolving your own
-      // profile is not that proxy.
-      //
-      // Unconditional for an owner, not gated on "did the public half decline"
-      // (VEN-862): that gate dropped the header's avatar and handle the moment
-      // the owner claimed the venue, since claiming is exactly what makes it
-      // known. It also cost a whole-order-index scan per owner page view. The
-      // price is that an owner of a *known* venue resolves their own profile
-      // in both halves and the component uses the public one — one extra
-      // appview getProfile, on your own page, in exchange for dropping an
-      // index scan and a header that blanked itself on claim. A failure here
-      // is cosmetic — the claim form does not depend on it.
-      isOwner
-        ? fetchActorProfile(data.did).catch(() => null)
-        : Promise.resolve(null),
-    ])
-    return { signedIn: true, following, isOwner, ownerProfile }
-  })
+  .handler(({ data }): Promise<VenuePageViewer> =>
+    readVenueViewer(getSession, data),
+  )
 
 // Identity-only slice of the venue page, for callers that link to a venue and
 // need its label to name the same entity the link lands on (VEN-844). Wrapped
@@ -216,74 +168,6 @@ export const fetchVenueLabel = createServerFn({ method: 'GET' })
 
 export const submitVenueClaim = createServerFn({ method: 'POST' })
   .validator((data: unknown) => claimInputInputSchema.parse(data))
-  .handler(async ({ data }): Promise<VenueClaimResult> => {
-    const session = await getSession()
-    if (!session) throw new Error('Sign in to claim a venue')
-    // The only control check that needs no out-of-band verification: you
-    // claim a venue by being signed in as its DID (the venuecms model).
-    if (session.did !== data.did) {
-      throw new Error('Only the venue account itself can claim this page')
-    }
-    const record = await claimVenue(session, data.presence)
-    // After the canonical repo write: mirror as a read-your-writes fast path
-    // (the firehose keeps it in sync from here — see applyCommit), and
-    // register the repo durably so the resync sweep can heal this mirror
-    // even when the firehose never carries the commit (VEN-843). Both are
-    // best-effort and budget-bounded: the claim already succeeded in the
-    // canonical repo, the response below carries the presence without a
-    // re-read, and the firehose/resync heal whichever mirror leg a store
-    // outage drops — so neither a mirror failure nor a slow Postgres leg
-    // (the dual-write of VEN-972) may fail or stall a claim the user's own
-    // repo accepted.
-    await awaitWithBudget(
-      Promise.all([
-        addKnownRepo(data.did).catch(() => undefined),
-        setVenuePresence(data.did, JSON.stringify(record)).catch(
-          (err: unknown) => {
-            console.error('venue presence mirror failed after claim', err)
-          },
-        ),
-      ]),
-      MIRROR_BUDGET_MS,
-    )
-    // Returned, not re-read: fetchVenueProfile carries this presence and is
-    // publicly CDN-cached (VEN-862), so a refetch right after the write can
-    // be answered from the edge with the pre-claim value for the length of
-    // the window. The owner's read-your-writes has to come from the write
-    // itself. Parsed through the same reader the mirror goes through, so the
-    // form can never show a shape the page would not.
-    const presence = presenceFromRecord(record)
-    // The event-derived name travels with it, because the claim can change
-    // it: loadVenueIdentity skips the index read entirely while a claimed
-    // name is in place, so clearing that name makes a name the page had been
-    // answering `null` for reachable again. Returning both keeps the caller's
-    // cache patch total — a partial one would leave the header titled from a
-    // value the server has already superseded.
-    //
-    // Read off the store directly rather than through loadVenueIdentity: that
-    // path carries an ensureFresh, and a cold store would spend the rest of
-    // this invocation on an inline backfill sweep *after* the PDS write has
-    // already landed. The index is whatever it is; this name is derived from
-    // events, which a claim does not touch.
-    //
-    // And nothing past the write may throw, for the same reason: both reads
-    // are after the point of no return, so a store blip here would reject the
-    // server fn and tell the owner "Could not save your venue page" about a
-    // claim that fully succeeded. Degrading to null costs venueTitle's third
-    // fallback for one render.
-    return {
-      presence,
-      eventVenueName: presence?.name ? null : await claimedEventName(data.did),
-    }
-  })
-
-async function claimedEventName(did: string): Promise<string | null> {
-  try {
-    const byDid = await loadEventUrisByDids([did], {
-      perDidLimit: VENUE_NAME_SCAN_CAP,
-    })
-    return (await eventVenueIdentityOf(did, byDid.get(did) ?? [])).name
-  } catch {
-    return null
-  }
-}
+  .handler(({ data }): Promise<VenueClaimResult> =>
+    writeVenueClaim(getSession, data),
+  )

@@ -30,8 +30,16 @@ import ts from 'typescript'
 /** The `src` directory this module lives in. */
 export const SRC = resolve(__dirname, '..')
 
-/** Every `.ts`/`.tsx` under src, minus the test files, as absolute paths. */
-export function sourceFiles(): string[] {
+/**
+ * `@atoll/core`'s source. A guard about this app's copy has to read it too:
+ * a catalog key travels through data as well as through a `t(…)` call — a
+ * starter pack names its title with one — and since VEN-1112 the packs are
+ * core's, so that key's only mention in the workspace is over there.
+ */
+export const CORE_SRC = resolve(SRC, '../../../packages/core/src')
+
+/** Every `.ts`/`.tsx` under a root, minus the test files, as absolute paths. */
+export function sourceFiles(root: string = SRC): string[] {
   const out: string[] = []
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -41,7 +49,7 @@ export function sourceFiles(): string[] {
         out.push(path)
     }
   }
-  walk(SRC)
+  walk(root)
   return out
 }
 

@@ -1,0 +1,160 @@
+import { createRoute, z } from '@hono/zod-openapi'
+import {
+  earlierFeedPayloadSchema,
+  earlierInputInputSchema,
+  eventFiltersInputSchema,
+  feedPayloadSchema,
+  followInputInputSchema,
+  forYouPayloadSchema,
+  saveInputInputSchema,
+  savedPayloadSchema,
+} from '@atoll/contracts'
+import {
+  readForYou,
+  readForYouEarlier,
+  readForYouFiltered,
+  readSaved,
+} from '@atoll/core/curation/for-you'
+import { submitFollow, submitSave } from '@atoll/core/curation/submit'
+import { noStore } from '../cache-policy.ts'
+import {
+  NOT_FOUND_PROBLEM,
+  REQUEST_PROBLEMS,
+  VIEWER_TAG,
+  json,
+  jsonBody,
+} from './viewer-route.ts'
+import type { OpenAPIHono } from '@hono/zod-openapi'
+import type { ApiEnv } from '../types.ts'
+
+const CURATION_TAG = 'curation'
+
+const savedResultSchema = z
+  .object({ saved: z.boolean() })
+  .meta({ id: 'SaveResult' })
+
+const followResultSchema = z
+  .object({ following: z.boolean() })
+  .meta({ id: 'FollowResult' })
+
+export const saveRoute = createRoute({
+  method: 'post',
+  path: '/v1/saves',
+  tags: [CURATION_TAG],
+  summary: "Bookmark an event in the viewer's repo, or remove the bookmark",
+  middleware: [noStore()],
+  request: { body: jsonBody(saveInputInputSchema) },
+  responses: {
+    ...REQUEST_PROBLEMS,
+    ...NOT_FOUND_PROBLEM,
+    200: json('The bookmark state after the write', savedResultSchema),
+  },
+})
+
+export const followRoute = createRoute({
+  method: 'post',
+  path: '/v1/follows',
+  tags: [CURATION_TAG],
+  summary: 'Follow or unfollow a publishing venue',
+  middleware: [noStore()],
+  request: { body: jsonBody(followInputInputSchema) },
+  responses: {
+    ...REQUEST_PROBLEMS,
+    ...NOT_FOUND_PROBLEM,
+    200: json('The follow state after the write', followResultSchema),
+  },
+})
+
+export const savedRoute = createRoute({
+  method: 'get',
+  path: '/v1/saved',
+  tags: [CURATION_TAG, VIEWER_TAG],
+  summary: "The events the viewer has bookmarked",
+  middleware: [noStore()],
+  responses: {
+    ...REQUEST_PROBLEMS,
+    200: json(
+      'The saved list, or a degraded one when it could not be read',
+      savedPayloadSchema,
+    ),
+  },
+})
+
+export const forYouRoute = createRoute({
+  method: 'get',
+  path: '/v1/feed/for-you',
+  tags: [CURATION_TAG, VIEWER_TAG],
+  summary: "The viewer's feed, its activity column and its facets",
+  middleware: [noStore()],
+  responses: {
+    ...REQUEST_PROBLEMS,
+    200: json('The upcoming half of the feed', forYouPayloadSchema),
+  },
+})
+
+export const forYouEarlierRoute = createRoute({
+  method: 'get',
+  path: '/v1/feed/for-you/earlier',
+  tags: [CURATION_TAG, VIEWER_TAG],
+  summary: "One page of the feed's past half",
+  middleware: [noStore()],
+  request: { query: earlierInputInputSchema },
+  responses: {
+    ...REQUEST_PROBLEMS,
+    200: json('A page, with the cursor for the next', earlierFeedPayloadSchema),
+  },
+})
+
+export const forYouFilteredRoute = createRoute({
+  method: 'get',
+  path: '/v1/feed/for-you/filtered',
+  tags: [CURATION_TAG, VIEWER_TAG],
+  summary: "The viewer's feed narrowed by the feed filters",
+  middleware: [noStore()],
+  request: { query: eventFiltersInputSchema },
+  responses: {
+    ...REQUEST_PROBLEMS,
+    200: json('The whole filtered feed, not a page', feedPayloadSchema),
+  },
+})
+
+/**
+ * None of these may carry `publicCache()`.
+ *
+ * Every one is built from the viewer's own bookmarks, follows and social
+ * graph, so an entry held at the CDN is one viewer's saved events served to
+ * another. The policy in cache-policy.ts makes that an error rather than a
+ * convention — a route here that reached for it would throw on its first
+ * request, not quietly ship.
+ */
+export function registerCurationRoutes(app: OpenAPIHono<ApiEnv>): void {
+  app.openapi(saveRoute, async (c) =>
+    c.json(await submitSave(c.var.viewerOrThrow, c.req.valid('json')), 200),
+  )
+
+  app.openapi(followRoute, async (c) =>
+    c.json(await submitFollow(c.var.viewerOrThrow, c.req.valid('json')), 200),
+  )
+
+  app.openapi(savedRoute, async (c) =>
+    c.json(await readSaved(c.var.viewerOrThrow), 200),
+  )
+
+  app.openapi(forYouRoute, async (c) =>
+    c.json(await readForYou(c.var.viewerOrThrow), 200),
+  )
+
+  app.openapi(forYouEarlierRoute, async (c) =>
+    c.json(
+      await readForYouEarlier(c.var.viewerOrThrow, c.req.valid('query')),
+      200,
+    ),
+  )
+
+  app.openapi(forYouFilteredRoute, async (c) =>
+    c.json(
+      await readForYouFiltered(c.var.viewerOrThrow, c.req.valid('query')),
+      200,
+    ),
+  )
+}

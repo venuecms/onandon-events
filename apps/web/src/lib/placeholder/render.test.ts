@@ -64,8 +64,9 @@ describe('renderPlaceholder', () => {
         const url = renderPlaceholder(seed, variant)
         // The pool (pool.ts) retains every one of these strings for the whole
         // session and each is inlined into card styles — unbounded growth
-        // must fail loudly.
-        expect(url.length).toBeLessThan(35_000)
+        // must fail loudly. The density retune took these from ~28KB to
+        // ~100KB (max 115,115 over 120), which is what sized the pool.
+        expect(url.length).toBeLessThan(130_000)
         const dots = dotsOf(svgOf(url))
         expect(dots.length).toBeGreaterThan(0)
         for (const dot of dots) {

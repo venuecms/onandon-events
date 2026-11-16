@@ -1,9 +1,9 @@
 // PLACEHOLDER_POOL_SIZE drawings, generated one idle slice at a time after
-// the first claim and dealt as same-variant pairs, wrapping. Each variant's
-// half is odd on purpose: an even half would deal identical pairs every
-// wrap; an odd one shifts the pairing each lap.
-const VARIANT_POOL_SIZE = 11
-export const PLACEHOLDER_POOL_SIZE = VARIANT_POOL_SIZE * 2
+// the first claim and dealt in order, wrapping. Twelve and not more because
+// a drawing is a ~100KB string the pool retains for the session (render.ts),
+// and a card wears one: twelve is what a feed scrolls through before it
+// repeats.
+export const PLACEHOLDER_POOL_SIZE = 12
 
 type RenderMask = (seed: number, variant: boolean) => string | Promise<string>
 type Schedule = (task: () => void) => void
@@ -24,27 +24,11 @@ const idleSchedule: Schedule = (task) => {
 const lazyRender: RenderMask = async (seed, variant) =>
   (await import('./render')).renderPlaceholder(seed, variant)
 
-// The halves interleave — one variant's drawings fill the even slots — and
-// claim n deals two adjacent slots of the half it alternates onto.
+// Alternating, so two slots dealt back to back draw from decorrelated fields
+// rather than from one seed sequence.
 const variantAt = (slot: number) => slot % 2 === 0
-const slotOf = (half: number, k: number) => (k % VARIANT_POOL_SIZE) * 2 + half
-const pairSlots = (claim: number) => {
-  const half = claim % 2
-  return [slotOf(half, claim - half), slotOf(half, claim - half + 1)]
-}
 
-// Generation walks the slots in claim order, so a card's second plate lands
-// one idle slice after its first instead of up to a lap away.
-const GENERATION_ORDER: number[] = []
-for (let claim = 0; GENERATION_ORDER.length < PLACEHOLDER_POOL_SIZE; claim++) {
-  for (const slot of pairSlots(claim)) {
-    if (!GENERATION_ORDER.includes(slot)) GENERATION_ORDER.push(slot)
-  }
-}
-
-export type MaskPair = [Promise<string | null>, Promise<string | null>]
-
-export type PlaceholderPool = { claimPair(): MaskPair }
+export type PlaceholderPool = { claim: () => Promise<string | null> }
 
 export function createPlaceholderPool(
   render: RenderMask,
@@ -62,9 +46,8 @@ export function createPlaceholderPool(
   let started = false
   let claims = 0
 
-  const generate = async (n: number) => {
-    if (n >= PLACEHOLDER_POOL_SIZE) return
-    const slot = GENERATION_ORDER[n]
+  const generate = async (slot: number) => {
+    if (slot >= PLACEHOLDER_POOL_SIZE) return
     try {
       resolvers[slot](await render(seed + slot * 7919, variantAt(slot)))
     } catch (error) {
@@ -73,23 +56,20 @@ export function createPlaceholderPool(
       // that can never resolve. No retry: the import would fail the same
       // way per claim for the rest of the session, and a plain card is the
       // designed fallback.
-      for (let m = n; m < PLACEHOLDER_POOL_SIZE; m++) {
-        resolvers[GENERATION_ORDER[m]](null)
-      }
+      for (let m = slot; m < PLACEHOLDER_POOL_SIZE; m++) resolvers[m](null)
       console.error('placeholder pool stopped', error)
       return
     }
-    schedule(() => void generate(n + 1))
+    schedule(() => void generate(slot + 1))
   }
 
   return {
-    claimPair() {
+    claim() {
       if (!started) {
         started = true
         schedule(() => void generate(0))
       }
-      const [a, b] = pairSlots(claims++)
-      return [slots[a], slots[b]]
+      return slots[claims++ % PLACEHOLDER_POOL_SIZE]
     },
   }
 }
@@ -97,14 +77,14 @@ export function createPlaceholderPool(
 let pool: PlaceholderPool | null = null
 
 /**
- * Two placeholder masks sharing one drawing family, or nulls when drawing
- * is impossible. The seed is drawn once per pool, not per event, so the
- * same event can wear a different pattern tomorrow.
+ * One placeholder mask, or null when drawing is impossible. The seed is
+ * drawn once per pool, not per event, so the same event can wear a different
+ * pattern tomorrow.
  */
-export function claimPlaceholderPair(): MaskPair {
+export function claimPlaceholder(): Promise<string | null> {
   pool ??= createPlaceholderPool(
     lazyRender,
     Math.floor(Math.random() * 2 ** 31),
   )
-  return pool.claimPair()
+  return pool.claim()
 }

@@ -4,27 +4,21 @@ import { COVER_PRINT } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { CSSProperties } from 'react'
 
-// Each plate is one mask in two inks: the rest state prints in --ink-default
-// (the grain's rule — the picker cannot tint it), the reveal in --foreground,
-// which *is* the picked ink, so theme and dark-mode changes repaint with no
-// new drawing.
-const ART_REST = cn(COVER_PRINT, 'opacity-35')
-
-// cn resolves the opacity conflicts last-wins, so this is COVER_PRINT's trio
-// in the opposite direction. Held to 45: the header ink never inverts on
-// this branch, so the drawing may not outweigh the text.
-const ART_REVEAL = cn(
+// One ink layer per plate, in --foreground — the picked ink itself — so the
+// speckle wears the theme at rest. cn resolves the reveal trio against
+// COVER_PRINT's fade-out last-wins, turning it into a deepen; held to 45 so
+// the drawing cannot outweigh the card's never-inverting text.
+const ART_INK = cn(
   COVER_PRINT,
-  'opacity-0',
+  'opacity-35',
   'group-hover:opacity-45 group-active:opacity-45 group-has-focus-visible:opacity-45',
 )
 
 // Plate b prints lighter, so the pair reads as one drawing with a shadow
 // pass rather than twice the ink over the card's text.
-const ART_REST_B = cn(COVER_PRINT, 'opacity-20')
-const ART_REVEAL_B = cn(
+const ART_INK_B = cn(
   COVER_PRINT,
-  'opacity-0',
+  'opacity-20',
   'group-hover:opacity-30 group-active:opacity-30 group-has-focus-visible:opacity-30',
 )
 
@@ -58,8 +52,7 @@ export const PLATES = {
       'motion-safe:animate-cover-drift',
       DRIFT,
     ),
-    rest: ART_REST,
-    reveal: ART_REVEAL,
+    ink: ART_INK,
   },
   b: {
     shift: cn(
@@ -68,8 +61,7 @@ export const PLATES = {
       'motion-safe:animate-cover-drift-reverse',
       DRIFT,
     ),
-    rest: ART_REST_B,
-    reveal: ART_REVEAL_B,
+    ink: ART_INK_B,
   },
 } as const
 
@@ -83,8 +75,6 @@ const ART_VEIL = cn(
 
 // Like riso-grain, this fails *opaque*: an unfetchable mask (a CSP omitting
 // data:) paints the layer as a solid sheet — see the grain note in styles.css.
-// On the wrapper, not the ink layers, so each card holds one copy per plate
-// of a multi-KB string instead of two.
 function plateMask(mask: string): CSSProperties {
   return {
     maskImage: `url("${mask}")`,
@@ -94,7 +84,7 @@ function plateMask(mask: string): CSSProperties {
 }
 
 function Plate({ mask, slot }: { mask: string; slot: 'a' | 'b' }) {
-  const { shift, rest, reveal } = PLATES[slot]
+  const { shift, ink } = PLATES[slot]
   return (
     <div
       aria-hidden
@@ -103,13 +93,8 @@ function Plate({ mask, slot }: { mask: string; slot: 'a' | 'b' }) {
       style={plateMask(mask)}
     >
       <div
-        data-slot="generative-cover-rest"
-        className={rest}
-        style={{ backgroundColor: 'var(--ink-default)' }}
-      />
-      <div
-        data-slot="generative-cover-reveal"
-        className={reveal}
+        data-slot="generative-cover-ink"
+        className={ink}
         style={{ backgroundColor: 'var(--foreground)' }}
       />
     </div>

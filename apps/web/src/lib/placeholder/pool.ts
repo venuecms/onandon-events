@@ -98,7 +98,7 @@ export function createPlaceholderPool(
 let pool: PlaceholderPool | null = null
 
 /**
- * Two placeholder masks sharing one stripe orientation, or nulls when
+ * Two placeholder masks sharing one grain orientation, or nulls when
  * drawing is impossible. The seed is drawn once per pool, not per event, so
  * the same event can wear a different pattern tomorrow.
  */

@@ -163,7 +163,7 @@ describe('the generative cover', () => {
     expect(claimPlaceholderPair).not.toHaveBeenCalled()
   })
 
-  it('prints in black and white at rest and lets the ink through on hover', async () => {
+  it('prints in the theme ink at rest and deepens it on hover', async () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
     await settle(0)
     await settle(1)
@@ -172,31 +172,25 @@ describe('the generative cover', () => {
       ['plate-a', 'opacity-35', 'opacity-45'],
       ['plate-b', 'opacity-20', 'opacity-30'],
     ] as const) {
-      const rest = plate(name)!.querySelector<HTMLElement>(
-        '[data-slot="generative-cover-rest"]',
-      )!
-      const reveal = plate(name)!.querySelector<HTMLElement>(
-        '[data-slot="generative-cover-reveal"]',
+      const ink = plate(name)!.querySelector<HTMLElement>(
+        '[data-slot="generative-cover-ink"]',
       )!
 
-      // The rest layer is the un-themed ink; the reveal layer is the theme's.
-      expect(rest.style.backgroundColor).toBe('var(--ink-default)')
-      expect(reveal.style.backgroundColor).toBe('var(--foreground)')
+      expect(ink.style.backgroundColor).toBe('var(--foreground)')
 
       // The same three ways in as the photo reveal, and never focus-within.
       for (const state of REVEAL_STATES) {
-        expect(rest.className).toContain(`${state}:opacity-0`)
-        expect(reveal.className).toContain(`${state}:${revealOpacity}`)
+        expect(ink.className).toContain(`${state}:${revealOpacity}`)
+        expect(ink.className).not.toContain(`${state}:opacity-0`)
       }
-      for (const el of [rest, reveal]) {
-        expect(el.className).toContain('duration-75')
-        expect(el.className).not.toContain('focus-within:')
-      }
+      expect(ink.className).toContain('duration-75')
+      expect(ink.className).not.toContain('focus-within:')
 
       // The legibility budget: the drawings' weight and the standing wash are
       // what keep the card's never-inverting text readable over the ink, so a
-      // rise here must come through this test, not slip past it.
-      expect(rest.className).toContain(restOpacity)
+      // rise here must come through this test, not slip past it. An exact
+      // token, not a substring a variant-prefixed copy could satisfy.
+      expect(classList(ink)).toContain(restOpacity)
     }
     const veil = document.querySelector<HTMLElement>(
       '[data-slot="generative-cover-veil"]',
@@ -248,7 +242,7 @@ describe('the generative cover', () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
     await settle(0)
     await settle(1)
-    expect(layers()).toHaveLength(7)
+    expect(layers()).toHaveLength(5)
     for (const el of Array.from(layers())) {
       const z = el.className.match(/(?<=\s|^)-?z-\[?[\w.]+/g) ?? []
       expect(z.length).toBeGreaterThan(0)

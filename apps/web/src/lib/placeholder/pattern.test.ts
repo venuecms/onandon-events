@@ -1,59 +1,49 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_STROKE, placeholderPaths } from './pattern'
+import { MIN_DOT, placeholderDots } from './pattern'
 import { PLACEHOLDER_SIZE } from './render'
 
 const SIZE = PLACEHOLDER_SIZE
 
 const SEEDS = [3, 17, 99, 1121, 2026]
-const ORIENTATIONS = [true, false]
+const VARIANTS = [true, false]
 
-const field = (seed: number, vertical: boolean) =>
-  placeholderPaths({ seed, vertical, ...SIZE })
+const field = (seed: number, variant: boolean) =>
+  placeholderDots({ seed, variant, ...SIZE })
 
-describe('placeholderPaths', () => {
+describe('placeholderDots', () => {
   it('is deterministic per seed', () => {
     expect(field(1121, true)).toEqual(field(1121, true))
     expect(field(1121, false)).toEqual(field(1121, false))
   })
 
-  it('draws a different field from a different seed', () => {
+  it('draws a different field from a different seed or variant', () => {
     expect(field(1, false)).not.toEqual(field(2, false))
+    expect(field(1, false)).not.toEqual(field(1, true))
   })
 
-  it('lays down enough specks to read as a texture', () => {
+  it('lays down enough dots to read as a dense texture', () => {
     for (const seed of SEEDS) {
-      for (const vertical of ORIENTATIONS) {
-        // Fitted: the current knobs put 1083-1403 specks in a field
-        // (measured over 400); retune the knobs and this floor moves too.
-        expect(field(seed, vertical).length).toBeGreaterThan(800)
+      for (const variant of VARIANTS) {
+        // Fitted: the current knobs put 2254-2990 dots in a field (measured
+        // over 400); retune the knobs and this floor moves too. It sits at
+        // roughly twice the speckle predecessor on purpose — the dots carry
+        // less ink each, so the density is what keeps the texture legible.
+        expect(field(seed, variant).length).toBeGreaterThan(1800)
       }
     }
   })
 
-  it('keeps every speck a speck: nothing long enough to read as a line', () => {
-    for (const seed of SEEDS) {
-      for (const vertical of ORIENTATIONS) {
-        for (const { points } of field(seed, vertical)) {
-          expect(spread(points.map(([x]) => x))).toBeLessThan(14)
-          expect(spread(points.map(([, y]) => y))).toBeLessThan(14)
-        }
+  it('keeps every dot finite and the field reaching every edge', () => {
+    for (const variant of VARIANTS) {
+      const dots = field(7, variant)
+      for (const { diameter, at } of dots) {
+        expect(Number.isFinite(diameter)).toBe(true)
+        expect(diameter).toBeGreaterThan(0)
+        expect(Number.isFinite(at[0])).toBe(true)
+        expect(Number.isFinite(at[1])).toBe(true)
       }
-    }
-  })
-
-  it('keeps every point finite and the specks reaching every edge', () => {
-    for (const vertical of ORIENTATIONS) {
-      const paths = field(7, vertical)
-      for (const { width, points } of paths) {
-        expect(Number.isFinite(width)).toBe(true)
-        expect(width).toBeGreaterThan(0)
-        for (const [x, y] of points) {
-          expect(Number.isFinite(x)).toBe(true)
-          expect(Number.isFinite(y)).toBe(true)
-        }
-      }
-      const xs = paths.flatMap((p) => p.points.map(([x]) => x))
-      const ys = paths.flatMap((p) => p.points.map(([, y]) => y))
+      const xs = dots.map(({ at }) => at[0])
+      const ys = dots.map(({ at }) => at[1])
       expect(Math.min(...xs)).toBeLessThan(16)
       expect(Math.max(...xs)).toBeGreaterThan(SIZE.width - 16)
       expect(Math.min(...ys)).toBeLessThan(16)
@@ -69,8 +59,8 @@ describe('placeholderPaths', () => {
     const DEPTH = 40
     const WINDOW = 160
     for (const seed of SEEDS) {
-      for (const vertical of ORIENTATIONS) {
-        const paths = field(seed, vertical)
+      for (const variant of VARIANTS) {
+        const dots = field(seed, variant)
         const bands: Array<(p: [number, number]) => number | null> = [
           ([x, y]) => (y < DEPTH ? x : null),
           ([x, y]) => (y > SIZE.height - DEPTH ? x : null),
@@ -79,8 +69,8 @@ describe('placeholderPaths', () => {
         ]
         bands.forEach((pick, band) => {
           const run = band < 2 ? SIZE.width : SIZE.height
-          const hits = paths
-            .map((p) => pick(p.points[0]))
+          const hits = dots
+            .map((d) => pick(d.at))
             .filter((h): h is number => h !== null)
           for (let start = 0; start + WINDOW <= run; start += 20) {
             const inked = hits.some((t) => t >= start && t < start + WINDOW)
@@ -91,14 +81,14 @@ describe('placeholderPaths', () => {
     }
   })
 
-  it('keeps the ink fine: specks never crowd out the paper between them', () => {
+  it('keeps the ink fine: dots never crowd out the paper between them', () => {
     for (const seed of SEEDS) {
-      for (const vertical of ORIENTATIONS) {
-        const widths = field(seed, vertical).map((p) => p.width)
-        expect(Math.min(...widths)).toBeGreaterThanOrEqual(MIN_STROKE)
+      for (const variant of VARIANTS) {
+        const diameters = field(seed, variant).map((d) => d.diameter)
+        expect(Math.min(...diameters)).toBeGreaterThanOrEqual(MIN_DOT)
         // An independent perceptual cap — do not derive it from the knobs.
-        expect(Math.max(...widths)).toBeLessThanOrEqual(4)
-        expect(spread(widths)).toBeGreaterThan(0.5)
+        expect(Math.max(...diameters)).toBeLessThanOrEqual(4)
+        expect(spread(diameters)).toBeGreaterThan(0.5)
       }
     }
   })
@@ -109,36 +99,23 @@ describe('placeholderPaths', () => {
     const ROWS = SIZE.height / MACRO
     const clamp = (n: number, max: number) => Math.min(Math.max(n, 0), max)
     for (const seed of SEEDS) {
-      for (const vertical of ORIENTATIONS) {
+      for (const variant of VARIANTS) {
         const cells = Array.from({ length: COLS * ROWS }, () => 0)
-        for (const { points } of field(seed, vertical)) {
-          const [x, y] = points[0]
+        for (const { at } of field(seed, variant)) {
           cells[
-            clamp(Math.floor(x / MACRO), COLS - 1) * ROWS +
-              clamp(Math.floor(y / MACRO), ROWS - 1)
+            clamp(Math.floor(at[0] / MACRO), COLS - 1) * ROWS +
+              clamp(Math.floor(at[1] / MACRO), ROWS - 1)
           ]++
         }
         const mean = cells.reduce((a, b) => a + b, 0) / cells.length
         const deviation = Math.sqrt(
           cells.reduce((a, b) => a + (b - mean) ** 2, 0) / cells.length,
         )
-        // Measured, not derived: a flat keep at this density peaks at 0.19
+        // Measured, not derived: a flat keep at this density peaks at 0.14
         // over 400 trials of this exact statistic, and real fields bottom
-        // out at 0.28 over 400 — 0.23 splits the gap. Sampling noise alone
+        // out at 0.27 over 400 — 0.20 splits the gap. Sampling noise alone
         // clears half of it, so do not lower this to make a retune pass.
-        expect(deviation / mean).toBeGreaterThan(0.23)
-      }
-    }
-  })
-
-  it('lies with the grain: every speck stretches along the declared axis', () => {
-    for (const seed of SEEDS) {
-      for (const vertical of ORIENTATIONS) {
-        for (const { points } of field(seed, vertical)) {
-          const dx = spread(points.map(([x]) => x))
-          const dy = spread(points.map(([, y]) => y))
-          expect(vertical ? dy > dx : dx > dy).toBe(true)
-        }
+        expect(deviation / mean).toBeGreaterThan(0.2)
       }
     }
   })

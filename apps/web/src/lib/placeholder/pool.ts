@@ -1,9 +1,9 @@
 // PLACEHOLDER_POOL_SIZE drawings, generated one idle slice at a time after
-// the first claim and dealt in order, wrapping. Twelve and not more because
-// a drawing is a ~100KB string the pool retains for the session (render.ts),
-// and a card wears one: twelve is what a feed scrolls through before it
-// repeats.
-export const PLACEHOLDER_POOL_SIZE = 12
+// the first claim and dealt in order, wrapping. Eight and not more because a
+// drawing is a ~390KB string the pool retains for the session (render.ts),
+// and a card wears one: eight distinct drawings for ~3MB is the trade the
+// dot pitch leaves room for.
+export const PLACEHOLDER_POOL_SIZE = 8
 
 type RenderMask = (seed: number, variant: boolean) => string | Promise<string>
 type Schedule = (task: () => void) => void

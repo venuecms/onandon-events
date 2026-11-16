@@ -24,11 +24,10 @@ describe('placeholderDots', () => {
   it('lays down enough dots to read as a dense texture', () => {
     for (const seed of SEEDS) {
       for (const variant of VARIANTS) {
-        // Fitted: the current knobs put 9186-12066 dots in a field (measured
-        // over 120); retune the knobs and this floor moves too. It sits at
-        // four times the pitch the dots landed at first (VEN-1142) — they
-        // carry little ink each, so density is what makes the texture read.
-        expect(field(seed, variant).length).toBeGreaterThan(7500)
+        // Fitted: the current knobs put 37619-50390 dots in a field (measured
+        // over 120); retune the knobs and this floor moves too. They carry
+        // little ink each, so density is what makes the texture read.
+        expect(field(seed, variant).length).toBeGreaterThan(30_000)
       }
     }
   })

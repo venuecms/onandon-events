@@ -168,9 +168,13 @@ function FilterBar() {
 export function EventGridSkeleton({
   count = 12,
   view = DEFAULT_FEED_VIEW,
+  // The row width the real grid will land on, where that is not the full-width
+  // one: a placeholder on a different ladder re-flows every card on the swap.
+  gridClassName,
 }: {
   count?: number
   view?: FeedView
+  gridClassName?: string
 } = {}) {
   return (
     <Placeholder label="skeleton.events">
@@ -179,7 +183,7 @@ export function EventGridSkeleton({
           <AgendaBars days={Math.ceil(count / 2)} />
         </div>
       ) : (
-        <Cards count={count} />
+        <Cards count={count} gridClassName={gridClassName} />
       )}
     </Placeholder>
   )
@@ -504,12 +508,12 @@ export function FollowSuggestionsSkeleton({
   )
 }
 
-// Only ever the index's cloud: a viewer with a feed is handed their own tags
-// with nothing to wait for. So the small chip, not the large one.
-export function TopicCloudSkeleton() {
+// `chip` for the same reason TopicCloudBars takes one: the rail's cloud links
+// out on the index's 20px chip, and All Events' filters on the 28px one.
+export function TopicCloudSkeleton({ chip = 'h-5' }: { chip?: string } = {}) {
   return (
     <PanelPlaceholder label="skeleton.topics">
-      <TopicCloudBars chip="h-5" />
+      <TopicCloudBars chip={chip} />
     </PanelPlaceholder>
   )
 }

@@ -12,6 +12,10 @@ import {
   FEED_EMPTY_PANEL,
   LANDING_COLUMNS,
   LANDING_FEED_GRID,
+  SEARCH_COLUMNS,
+  SEARCH_FEED_GRID,
+  SEARCH_TAGS_ASIDE,
+  SEARCH_TAGS_MEDIA,
   TITLELESS_COLUMN_OFFSET,
   VENUE_COLUMNS,
   VENUE_FEED_GRID,
@@ -268,6 +272,99 @@ describe('the landing feed grid', () => {
     // And it is a real ladder — `grid gap-5` alone would pass the line above
     // with a one-column feed nobody asked for.
     expect(landing).toBeGreaterThan(1)
+  })
+})
+
+// Two thirds for the cards and a third for the tag cloud, which is three
+// numbers written in four places: the track list, the breakpoint the tracks
+// appear at, the one the cloud is painted at, and the one it fetches at.
+describe('the All Events columns', () => {
+  /** The `grid` token itself, which carries the breakpoint the tracks start at. */
+  function gridToken(classes: string): string {
+    const token = classes
+      .split(/\s+/)
+      .find((candidate) => /^(\w+:)?grid$/.test(candidate))
+    expect(token, classes).toBeTruthy()
+    return token as string
+  }
+
+  it('gives the cards two thirds of the row and the cloud the third', () => {
+    const tracks = SEARCH_COLUMNS.split(/\s+/).find((token) =>
+      /^(\w+:)?grid-cols-\[/.test(token),
+    )
+    expect(tracks, SEARCH_COLUMNS).toBeTruthy()
+    const fractions = [...(tracks as string).matchAll(/([\d.]+)fr/g)].map(
+      (match) => Number(match[1]),
+    )
+    expect(fractions).toHaveLength(2)
+    expect(fractions[0] / fractions[1]).toBe(2)
+  })
+
+  it('paints the cloud only at a width the grid has a track for', () => {
+    // A column painted where the grid is still a single stacked cell lands
+    // under the feed as a full-width block — the rail's failure, on this page.
+    expect(SEARCH_TAGS_ASIDE.match(/^hidden (\w+):block$/)?.[1]).toBe(
+      splitVariants(gridToken(SEARCH_COLUMNS)).prefix.replace(':', ''),
+    )
+  })
+
+  it('starts the first card row level with the cloud’s title', () => {
+    // The cards track has no title of its own, so it wears the offset — which
+    // only lines up while the two breakpoints are the same one.
+    expect(splitVariants(TITLELESS_COLUMN_OFFSET).prefix).toBe(
+      splitVariants(gridToken(SEARCH_COLUMNS)).prefix,
+    )
+  })
+
+  it('fetches at the width Tailwind gives that breakpoint', () => {
+    // The class and the media query are the same decision with nothing at
+    // runtime able to compare them. This is what compares them.
+    const require = createRequire(import.meta.url)
+    const theme = readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8')
+    const prefix = splitVariants(gridToken(SEARCH_COLUMNS)).prefix.replace(
+      ':',
+      '',
+    )
+    const width = theme
+      .match(new RegExp(`--breakpoint-${prefix}:\\s*([^;]+);`))?.[1]
+      .trim()
+    expect(width).toBeTruthy()
+    expect(SEARCH_TAGS_MEDIA).toBe(`(min-width: ${width})`)
+    // Only true while styles.css leaves that breakpoint alone.
+    expect(readFileSync(resolve(SRC, 'styles.css'), 'utf8')).not.toContain(
+      `--breakpoint-${prefix}`,
+    )
+  })
+
+  it('hands the skeleton the same row width the feed will land on', () => {
+    // Which of the two grids All Events is on moves with the tag column, so
+    // the placeholder cannot carry a constant of its own: one that stayed on
+    // EVENT_GRID would re-flow every card the moment the real feed arrived.
+    const source = parse(resolve(SRC, 'routes', 'events.index.tsx'))
+    const widths = new Set<string>()
+    eachNode(source, (node) => {
+      if (!ts.isJsxAttribute(node)) return
+      if (node.name.getText() !== 'gridClassName') return
+      // Only the page's own, not EventResults forwarding its prop onward.
+      if (enclosingFunction(node) !== 'AllEvents') return
+      const value = node.initializer
+      expect(value && ts.isJsxExpression(value), 'a literal row width').toBe(
+        true,
+      )
+      widths.add((value as ts.JsxExpression).expression?.getText() ?? '')
+    })
+    // The skeleton's two branches and the feed itself, all off one name.
+    expect(widths.size).toBe(1)
+    expect([...widths][0]).toBeTruthy()
+  })
+
+  it('waits for xl before putting three cards in two thirds of the row', () => {
+    // Three across at lg would be a 198px card. The exact ladder, not just the
+    // cap, since EVENT_GRID satisfies a cap-only check.
+    expect(columnLadder(SEARCH_FEED_GRID)).toEqual([
+      { from: 640, cols: 2 },
+      { from: 1280, cols: WIDEST_ROW },
+    ])
   })
 })
 

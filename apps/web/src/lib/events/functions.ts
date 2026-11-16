@@ -1,16 +1,24 @@
 import { createServerFn } from '@tanstack/react-start'
 import {
+  createEventInputInputSchema,
   eventsRequestInputSchema,
   facetRequestInputSchema,
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
+import { createEvent as publishEvent } from '@atoll/core/events/create'
 import { loadFacetOptions } from '@atoll/core/events/facets'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
 import { normalizePageRequest } from './page'
 import { countEvents, loadFeedPage } from '@atoll/core/events/store'
-import type { EventsPayload, FacetOption } from '@atoll/contracts'
+import { getSession } from '#/lib/auth/session'
+import type {
+  CreateEventInput,
+  CreatedEvent,
+  EventsPayload,
+  FacetOption,
+} from '@atoll/contracts'
 import type { VenueEvent } from './types'
 
 export type { EventsPayload } from '@atoll/contracts'
@@ -127,3 +135,11 @@ export const fetchEvent = createServerFn({ method: 'GET' })
     if (event) cachePublicly()
     return event
   })
+
+// The compose dialog's write. Never cached — it writes the viewer's own repo,
+// and the reads around it are the ones that carry a policy.
+export const createEvent = createServerFn({ method: 'POST' })
+  .validator((data: CreateEventInput) =>
+    createEventInputInputSchema.parse(data),
+  )
+  .handler(({ data }): Promise<CreatedEvent> => publishEvent(getSession, data))

@@ -276,6 +276,28 @@ export const en = {
   'location.permissionNote': 'Your browser will ask for permission next.',
   'location.waiting': 'Waiting for your browser…',
   'location.share': 'Share my location',
+  // compose The Add-an-event modal (VEN-1143) and the plus that opens it.
+  'compose.add': 'Add an event',
+  'compose.body':
+    'Published to your own account, and listed on {brand} right away.',
+  'compose.name': 'Title',
+  'compose.namePlaceholder': 'What is happening?',
+  'compose.description': 'Description',
+  'compose.descriptionPlaceholder':
+    'Who is playing, what to expect, how to get in.',
+  'compose.location': 'Location',
+  'compose.locationPlaceholder': 'Venue, city',
+  'compose.startsAt': 'Starts',
+  'compose.tags': 'Tags',
+  'compose.tagsPlaceholder': 'Add a tag and press Enter',
+  'compose.removeTag': 'Remove {tag}',
+  'compose.cover': 'Image',
+  'compose.imageUnreadable': 'That file could not be read as an image.',
+  'compose.imageTooLarge': 'That image is too large. Try a smaller one.',
+  'compose.failed': 'The event could not be published. Try again.',
+  'compose.publish': 'Publish',
+  'compose.publishing': 'Publishing…',
+
   'publisher.listedBy': 'Event listed by',
   'publisher.via': 'via',
 

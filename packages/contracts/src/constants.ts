@@ -13,6 +13,41 @@ export const RSVP_STATUSES = ['going', 'interested', 'notgoing'] as const
 export type RsvpStatus = (typeof RSVP_STATUSES)[number]
 export type RsvpStatusRef = `${typeof RSVP_COLLECTION}#${RsvpStatus}`
 
+// community.lexicon.calendar.event — the collection an event composed here is
+// published into, and the first one core ingests. Named here rather than in
+// core's parse.ts so what the compose form writes and what the index reads
+// cannot become two strings.
+export const EVENT_COLLECTION = 'community.lexicon.calendar.event'
+
+// Caps on what the compose form writes into the author's repo. Shared with the
+// form so client maxLength and server validation can't drift, the way
+// PRESENCE_FIELD_MAX is.
+export const EVENT_FIELD_MAX = {
+  name: 300,
+  description: 3000,
+  location: 200,
+  tag: 64,
+  alt: 1000,
+} as const
+
+export const EVENT_TAGS_MAX = 10
+
+// The cover a compose request may carry, as decoded bytes. The form downscales
+// before it encodes, so this is a backstop against a hand-built request rather
+// than a limit a viewer meets — and it has to be one, since the bytes travel
+// base64 inside a JSON body that a serverless platform caps at a few MB.
+export const EVENT_IMAGE_BYTES_MAX = 1_000_000
+
+// What the author's PDS is offered as a cover. Narrower than `image/*` on
+// purpose: the form re-encodes whatever was picked, so this is the set it
+// produces, and anything else is a hand-built request.
+export const EVENT_IMAGE_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const
+export type EventImageMimeType = (typeof EVENT_IMAGE_MIME_TYPES)[number]
+
 // Saving an event writes the community bookmark lexicon (subject = the
 // event's at:// URI), so saves made here are readable by any other bookmark
 // client. Following a venue has no community lexicon yet, so it lives in our

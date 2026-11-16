@@ -1,0 +1,116 @@
+import { Buffer } from 'node:buffer'
+import { EVENT_COLLECTION } from '@atoll/contracts/primitives'
+import { requireSession } from '../auth/viewer.ts'
+import { parseAtUri, toEvent } from './parse.ts'
+import { addKnownRepo, upsertEvent } from './store.ts'
+import type { AtprotoSession, UploadedBlob } from '../atproto/session.ts'
+import type { ReadViewerSession } from '../auth/viewer.ts'
+import type {
+  CreateEventInput,
+  CreatedEvent,
+  EventCover,
+} from '@atoll/contracts'
+
+// The one `locations[]` variant a line of free text belongs to. Its lexicon
+// makes `country` required and the form does not ask for one, so what goes out
+// is an address carrying only the name the author wrote — the same partial
+// entry half the network publishes, and what toLocations reads back.
+const ADDRESS_TYPE = 'community.lexicon.location.address'
+
+// Venue's media extension to the calendar lexicon, and the shape toImage reads
+// first. Composing here has to write what this app already ingests, or the
+// author's own cover would be invisible on the page they land on.
+const IMAGE_EMBED_TYPE = 'app.bsky.embed.images#image'
+
+export function buildEventRecord(
+  input: CreateEventInput,
+  cover: UploadedBlob | null,
+  now: Date,
+): Record<string, unknown> {
+  const record: Record<string, unknown> = {
+    $type: EVENT_COLLECTION,
+    name: input.name,
+    createdAt: now.toISOString(),
+  }
+  if (input.description) record.description = input.description
+  if (input.startsAt) record.startsAt = input.startsAt
+  if (input.location) {
+    record.locations = [{ $type: ADDRESS_TYPE, name: input.location }]
+  }
+  if (input.tags.length > 0) record.tags = input.tags
+  if (cover) {
+    // `alt` is required by the embed lexicon and empty is a valid answer: the
+    // form asks for one and most authors will not write it.
+    const media: Record<string, unknown> = {
+      $type: IMAGE_EMBED_TYPE,
+      image: cover,
+      alt: input.image?.alt ?? '',
+    }
+    const width = input.image?.width
+    const height = input.image?.height
+    if (width && height) media.aspectRatio = { width, height }
+    record.media = [media]
+  }
+  return record
+}
+
+async function uploadCover(
+  session: AtprotoSession,
+  cover: EventCover,
+): Promise<UploadedBlob> {
+  return session.uploadBlob({
+    // Copied out of the Buffer it decodes through: a Buffer's backing store is
+    // a shared pool, and these bytes outlive this call inside a request body.
+    bytes: new Uint8Array(Buffer.from(cover.base64, 'base64')),
+    mimeType: cover.mimeType,
+  })
+}
+
+/**
+ * Index the record the author just wrote, so it is on the page they are sent
+ * to.
+ *
+ * Ingest reaches it on its own — the firehose carries the write and the
+ * backfill walks the repo — but not before this call returns, and an event
+ * missing from its own URL reads as a publish that failed. A failure here is
+ * logged rather than raised for the same reason in reverse: the record is
+ * already in the author's repo, so the write did succeed, and ingest is what
+ * repairs the index.
+ */
+async function indexCreated(
+  did: string,
+  rkey: string,
+  cid: string,
+  record: Record<string, unknown>,
+): Promise<void> {
+  const event = toEvent(EVENT_COLLECTION, did, rkey, cid, record)
+  if (!event) return
+  try {
+    await Promise.all([upsertEvent(event), addKnownRepo(did)])
+  } catch (error) {
+    console.error('indexing a composed event failed', error)
+  }
+}
+
+/** Publish an event to the viewer's own repo, and index what was written. */
+export async function createEvent(
+  getSession: ReadViewerSession,
+  input: CreateEventInput,
+  now: Date = new Date(),
+): Promise<CreatedEvent> {
+  const session = await requireSession(getSession, 'Sign in to add an event')
+  // Before the record, so a cover that the PDS refuses fails the compose
+  // rather than publishing an event whose image never arrives.
+  const cover = input.image ? await uploadCover(session, input.image) : null
+  const record = buildEventRecord(input, cover, now)
+  const ref = await session.createRecord({
+    collection: EVENT_COLLECTION,
+    record,
+  })
+  const created = parseAtUri(ref.uri)
+  if (!created) {
+    throw new Error(`the PDS answered with an unusable uri: ${ref.uri}`)
+  }
+  await indexCreated(created.did, created.rkey, ref.cid, record)
+  return { did: created.did, rkey: created.rkey, uri: ref.uri }
+}

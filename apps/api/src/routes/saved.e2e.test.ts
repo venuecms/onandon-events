@@ -31,6 +31,7 @@ function viewerWithBookmarks(records: ListedRecord[]): AtprotoSession {
     deleteRecord: vi.fn(),
     listRecords: async ({ collection }) =>
       collection === BOOKMARK_COLLECTION ? { records } : { records: [] },
+    uploadBlob: vi.fn(),
   }
 }
 

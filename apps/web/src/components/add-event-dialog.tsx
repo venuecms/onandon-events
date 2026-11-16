@@ -1,0 +1,297 @@
+import { useId, useState } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { LoaderCircleIcon, Plus, X } from 'lucide-react'
+import { Button } from '#/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '#/components/ui/dialog'
+import { Input } from '#/components/ui/input'
+import { Textarea } from '#/components/ui/textarea'
+import { BRAND_NAME } from '#/lib/brand'
+import {
+  addTag,
+  composeInput,
+  coverPreviewSrc,
+  EMPTY_DRAFT,
+  removeTag,
+  tagsAtCap,
+} from '#/lib/events/compose'
+import { readCover } from '#/lib/events/cover'
+import { createEvent } from '#/lib/events/functions'
+import { useTranslate } from '#/lib/i18n/context'
+import { EVENT_FIELD_MAX } from '@atoll/contracts/primitives'
+import type { ComposeDraft } from '#/lib/events/compose'
+import type { CoverFailure } from '#/lib/events/cover'
+import type { PlainMessageKey } from '#/lib/i18n/messages'
+
+const FIELD_CLASS = 'flex flex-col gap-1.5'
+const LABEL_CLASS = 'text-sm font-medium'
+// The chip holds a tag the viewer typed, so it has to be able to break one —
+// the hazard layout-overflow.test.ts exists for.
+const CHIP_CLASS =
+  'inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary py-0.5 pr-1 pl-2.5 text-xs wrap-anywhere'
+
+const COVER_FAILURE_KEYS = {
+  unreadable: 'compose.imageUnreadable',
+  tooLarge: 'compose.imageTooLarge',
+} as const satisfies Record<CoverFailure, PlainMessageKey>
+
+/**
+ * Compose an event into the viewer's own repo (VEN-1143) — the basics only:
+ * what it is called, what it is, where and when, a cover and some tags.
+ *
+ * Controlled, because the trigger lives in the header beside the account menu
+ * while the modal is a portal, and because every way out of it (Escape, the
+ * overlay, Cancel) has to be the same answer.
+ */
+export function AddEventDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const t = useTranslate()
+  const router = useRouter()
+  const field = useId()
+  const [draft, setDraft] = useState<ComposeDraft>(EMPTY_DRAFT)
+  const [tagDraft, setTagDraft] = useState('')
+  const [coverFailure, setCoverFailure] = useState<CoverFailure | null>(null)
+  const [publishing, setPublishing] = useState(false)
+  const [failed, setFailed] = useState(false)
+  // Null until there is a title, which is what the submit button reads: the
+  // form and the server agree on what a composable draft is because this is
+  // the same function that builds the request.
+  const input = composeInput(draft)
+
+  function edit(patch: Partial<ComposeDraft>) {
+    setDraft((current) => ({ ...current, ...patch }))
+  }
+
+  function commitTag() {
+    if (!tagDraft.trim()) return
+    edit({ tags: addTag(draft.tags, tagDraft) })
+    setTagDraft('')
+  }
+
+  async function pickCover(file: File | undefined) {
+    setCoverFailure(null)
+    if (!file) {
+      edit({ cover: null })
+      return
+    }
+    const result = await readCover(file)
+    if (!result.ok) {
+      setCoverFailure(result.reason)
+      return
+    }
+    edit({ cover: result.cover })
+  }
+
+  async function publish() {
+    if (!input || publishing) return
+    setPublishing(true)
+    setFailed(false)
+    try {
+      const created = await createEvent({ data: input })
+      setDraft(EMPTY_DRAFT)
+      setTagDraft('')
+      onOpenChange(false)
+      // Straight to the event, which is the only confirmation worth giving:
+      // the record is published and here is the page it published to.
+      await router.navigate({
+        to: '/events/$did/$rkey',
+        params: { did: created.did, rkey: created.rkey },
+      })
+    } catch (error) {
+      console.error('publishing an event failed', error)
+      setFailed(true)
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg" data-smash="menu">
+        <DialogTitle>{t('compose.add')}</DialogTitle>
+        <DialogDescription>
+          {t('compose.body', { brand: BRAND_NAME })}
+        </DialogDescription>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void publish()
+          }}
+        >
+          <div className={FIELD_CLASS}>
+            <label className={LABEL_CLASS} htmlFor={`${field}-name`}>
+              {t('compose.name')}
+            </label>
+            <Input
+              id={`${field}-name`}
+              value={draft.name}
+              maxLength={EVENT_FIELD_MAX.name}
+              required
+              placeholder={t('compose.namePlaceholder')}
+              onChange={(event) => edit({ name: event.target.value })}
+            />
+          </div>
+
+          <div className={FIELD_CLASS}>
+            <label className={LABEL_CLASS} htmlFor={`${field}-description`}>
+              {t('compose.description')}
+            </label>
+            <Textarea
+              id={`${field}-description`}
+              rows={3}
+              value={draft.description}
+              maxLength={EVENT_FIELD_MAX.description}
+              placeholder={t('compose.descriptionPlaceholder')}
+              onChange={(event) => edit({ description: event.target.value })}
+            />
+          </div>
+
+          <div className="flex flex-col gap-4 sm:flex-row">
+            <div className={`${FIELD_CLASS} min-w-0 flex-1`}>
+              <label className={LABEL_CLASS} htmlFor={`${field}-location`}>
+                {t('compose.location')}
+              </label>
+              <Input
+                id={`${field}-location`}
+                value={draft.location}
+                maxLength={EVENT_FIELD_MAX.location}
+                placeholder={t('compose.locationPlaceholder')}
+                onChange={(event) => edit({ location: event.target.value })}
+              />
+            </div>
+            <div className={`${FIELD_CLASS} min-w-0 flex-1`}>
+              <label className={LABEL_CLASS} htmlFor={`${field}-starts`}>
+                {t('compose.startsAt')}
+              </label>
+              {/* Zoneless by construction; composeInput resolves it against
+                  the browser's zone, which is the one it was picked in. */}
+              <Input
+                id={`${field}-starts`}
+                type="datetime-local"
+                value={draft.startsAt}
+                onChange={(event) => edit({ startsAt: event.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className={FIELD_CLASS}>
+            <label className={LABEL_CLASS} htmlFor={`${field}-tags`}>
+              {t('compose.tags')}
+            </label>
+            {draft.tags.length > 0 ? (
+              <ul className="flex flex-wrap gap-1.5">
+                {draft.tags.map((tag) => (
+                  <li key={tag} className={CHIP_CLASS}>
+                    {tag}
+                    <button
+                      type="button"
+                      aria-label={t('compose.removeTag', { tag })}
+                      className="rounded-full p-0.5 text-muted-foreground transition hover:text-foreground"
+                      onClick={() => edit({ tags: removeTag(draft.tags, tag) })}
+                    >
+                      <X className="size-3" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {/* Enter commits a chip rather than the form — the submit is the
+                one button at the bottom, and a half-typed tag is not a
+                publish. */}
+            <Input
+              id={`${field}-tags`}
+              value={tagDraft}
+              maxLength={EVENT_FIELD_MAX.tag}
+              disabled={tagsAtCap(draft.tags)}
+              placeholder={t('compose.tagsPlaceholder')}
+              onChange={(event) => setTagDraft(event.target.value)}
+              onBlur={commitTag}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ',') return
+                event.preventDefault()
+                commitTag()
+              }}
+            />
+          </div>
+
+          <div className={FIELD_CLASS}>
+            <label className={LABEL_CLASS} htmlFor={`${field}-cover`}>
+              {t('compose.cover')}
+            </label>
+            <Input
+              id={`${field}-cover`}
+              type="file"
+              accept="image/*"
+              className="h-auto py-1.5"
+              onChange={(event) => void pickCover(event.target.files?.[0])}
+            />
+            {draft.cover ? (
+              <img
+                src={coverPreviewSrc(draft.cover)}
+                alt=""
+                className="mt-1 max-h-40 w-full rounded-md object-cover ring-1 ring-border"
+              />
+            ) : null}
+            {coverFailure ? (
+              <p className="text-sm text-destructive" role="alert">
+                {t(COVER_FAILURE_KEYS[coverFailure])}
+              </p>
+            ) : null}
+          </div>
+
+          {failed ? (
+            <p className="text-sm text-destructive" role="alert">
+              {t('compose.failed')}
+            </p>
+          ) : null}
+
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={!input || publishing}>
+              {publishing ? (
+                <LoaderCircleIcon className="animate-spin" aria-hidden />
+              ) : null}
+              {publishing ? t('compose.publishing') : t('compose.publish')}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The header's plus, and the dialog it opens. */
+export function AddEventControl() {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button
+        variant="secondary"
+        size="icon-sm"
+        aria-label={t('compose.add')}
+        title={t('compose.add')}
+        onClick={() => setOpen(true)}
+      >
+        <Plus aria-hidden />
+      </Button>
+      <AddEventDialog open={open} onOpenChange={setOpen} />
+    </>
+  )
+}

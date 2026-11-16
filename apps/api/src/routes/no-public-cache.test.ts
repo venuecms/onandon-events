@@ -23,6 +23,7 @@ const SESSION_ROUTE_FILES = [
   'activity.ts',
   'auth.ts',
   'curation.ts',
+  'events-viewer.ts',
   'map-viewer.ts',
   'onboarding-viewer.ts',
   'rsvp.ts',

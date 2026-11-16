@@ -262,6 +262,28 @@ export const es = {
   'location.permissionNote': 'Tu navegador te pedirá permiso a continuación.',
   'location.waiting': 'Esperando a tu navegador…',
   'location.share': 'Compartir mi ubicación',
+  // compose
+  'compose.add': 'Añadir un evento',
+  'compose.body':
+    'Se publica en tu propia cuenta y aparece en {brand} al instante.',
+  'compose.name': 'Título',
+  'compose.namePlaceholder': '¿Qué va a pasar?',
+  'compose.description': 'Descripción',
+  'compose.descriptionPlaceholder': 'Quién toca, qué esperar, cómo entrar.',
+  'compose.location': 'Ubicación',
+  'compose.locationPlaceholder': 'Sala, ciudad',
+  'compose.startsAt': 'Empieza',
+  'compose.tags': 'Etiquetas',
+  'compose.tagsPlaceholder': 'Escribe una etiqueta y pulsa Intro',
+  'compose.removeTag': 'Quitar {tag}',
+  'compose.cover': 'Imagen',
+  'compose.imageUnreadable': 'No se pudo leer ese archivo como imagen.',
+  'compose.imageTooLarge':
+    'Esa imagen es demasiado grande. Prueba con una más pequeña.',
+  'compose.failed': 'No se pudo publicar el evento. Inténtalo de nuevo.',
+  'compose.publish': 'Publicar',
+  'compose.publishing': 'Publicando…',
+
   'publisher.listedBy': 'Evento publicado por',
   'publisher.via': 'vía',
 

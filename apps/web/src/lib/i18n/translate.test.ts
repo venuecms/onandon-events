@@ -68,6 +68,8 @@ describe('translate', () => {
       // the events listing prints ("24+"), and the plotted-of-matched count.
       where: 'Berghain',
       plotted: 9,
+      // The compose dialog's chip, named on the button that removes it.
+      tag: 'drone',
     }
     for (const locale of SUPPORTED_LOCALES) {
       for (const key of Object.keys(CATALOGS[locale])) {

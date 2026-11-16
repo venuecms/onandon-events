@@ -4,6 +4,10 @@ import {
   CARD_EVENT_OMITS,
   cardEventSchema,
   claimInputInputSchema,
+  createEventInputInputSchema,
+  EVENT_FIELD_MAX,
+  EVENT_IMAGE_BYTES_MAX,
+  EVENT_TAGS_MAX,
   discoveryPrefsInputSchema,
   eventFiltersInputSchema,
   eventsRequestInputSchema,
@@ -57,6 +61,54 @@ describe('rejection', () => {
       { dids: Array.from({ length: 9 }, (_, i) => `did:plc:a${i}`) },
     ],
     ['facet: unknown kind', facetRequestInputSchema, { facet: 'venue' }],
+    ['compose: no title', createEventInputInputSchema, { name: '   ' }],
+    [
+      'compose: over-long title',
+      createEventInputInputSchema,
+      { name: 'x'.repeat(EVENT_FIELD_MAX.name + 1) },
+    ],
+    [
+      'compose: too many tags',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        tags: Array.from({ length: EVENT_TAGS_MAX + 1 }, (_, i) => `t${i}`),
+      },
+    ],
+    [
+      'compose: a wall clock with no zone',
+      createEventInputInputSchema,
+      { name: 'Show', startsAt: '2026-12-01T20:00' },
+    ],
+    [
+      'compose: a cover that is not an object',
+      createEventInputInputSchema,
+      { name: 'Show', image: 'data:image/png;base64,iVBOR' },
+    ],
+    [
+      'compose: a cover in an unsupported format',
+      createEventInputInputSchema,
+      { name: 'Show', image: { base64: 'AAAA', mimeType: 'image/gif' } },
+    ],
+    [
+      'compose: a cover that is not base64',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        image: { base64: 'not base64!', mimeType: 'image/jpeg' },
+      },
+    ],
+    [
+      'compose: a cover over the byte cap',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        image: {
+          base64: 'A'.repeat(4 * Math.ceil(EVENT_IMAGE_BYTES_MAX / 3) + 4),
+          mimeType: 'image/jpeg',
+        },
+      },
+    ],
   ]
 
   it.each(rejecting)(
@@ -261,6 +313,49 @@ describe('coerced inputs keep the keys their coercers set', () => {
       'radius',
       'tag',
     ])
+  })
+
+  it('composes a title-only event, with tags as an empty list', () => {
+    expect(
+      createEventInputInputSchema.parse({ name: '  Drone night  ' }),
+    ).toEqual({
+      name: 'Drone night',
+      description: undefined,
+      location: undefined,
+      startsAt: undefined,
+      tags: [],
+      image: undefined,
+    })
+  })
+
+  it('normalizes the tags a viewer typed', () => {
+    expect(
+      createEventInputInputSchema.parse({
+        name: 'Show',
+        tags: ['  #Drone ', 'drone', '', 'Noise'],
+      }).tags,
+    ).toEqual(['Drone', 'Noise'])
+  })
+
+  it('keeps a cover whole', () => {
+    expect(
+      createEventInputInputSchema.parse({
+        name: 'Show',
+        image: {
+          base64: 'AAAA',
+          mimeType: 'image/jpeg',
+          alt: ' a poster ',
+          width: 1600,
+          height: 900,
+        },
+      }).image,
+    ).toEqual({
+      base64: 'AAAA',
+      mimeType: 'image/jpeg',
+      alt: 'a poster',
+      width: 1600,
+      height: 900,
+    })
   })
 
   it('fills the paging keys too', () => {

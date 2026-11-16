@@ -1,4 +1,4 @@
-import { cleanStr } from '@atoll/contracts/primitives'
+import { cleanStr, EVENT_COLLECTION } from '@atoll/contracts/primitives'
 import {
   envNumber,
   eventCollectionsRaw,
@@ -19,10 +19,9 @@ import type {
 // Venue's companion record: published on the same rkey as the calendar event
 // so consumers can correlate by (repo, rkey) even without the `event` ref.
 export const EXTRAS_COLLECTION = 'com.venuecms.event.extras'
-const PRIMARY_EVENT_COLLECTION = 'community.lexicon.calendar.event'
 
 export const DEFAULT_EVENT_COLLECTIONS = [
-  PRIMARY_EVENT_COLLECTION,
+  EVENT_COLLECTION,
   'events.smokesignal.calendar.event',
 ]
 

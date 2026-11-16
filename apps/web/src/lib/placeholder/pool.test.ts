@@ -22,9 +22,9 @@ function manualSchedule() {
   }
 }
 
-const render = (seed: number, vertical: boolean) =>
-  `mask:${seed}:${vertical ? 'v' : 'h'}`
-const orientation = (url: string | null) => url?.split(':')[2]
+const render = (seed: number, variant: boolean) =>
+  `mask:${seed}:${variant ? 'a' : 'b'}`
+const familyOf = (url: string | null) => url?.split(':')[2]
 
 describe('the placeholder pool', () => {
   it('generates nothing until the first claim, then the whole pool in the background', async () => {
@@ -40,7 +40,7 @@ describe('the placeholder pool', () => {
     expect(spy).toHaveBeenCalledTimes(PLACEHOLDER_POOL_SIZE)
   })
 
-  it('deals distinct same-orientation pairs, wrapping over the whole pool', async () => {
+  it('deals distinct same-family pairs, wrapping over the whole pool', async () => {
     const spy = vi.fn(render)
     const { schedule, drain } = manualSchedule()
     const pool = createPlaceholderPool(spy, 100, schedule)
@@ -56,7 +56,7 @@ describe('the placeholder pool', () => {
 
     for (let i = 0; i < urls.length; i += 2) {
       expect(urls[i]).not.toBe(urls[i + 1])
-      expect(orientation(urls[i])).toBe(orientation(urls[i + 1]))
+      expect(familyOf(urls[i])).toBe(familyOf(urls[i + 1]))
     }
     // Nothing is re-dealt before the wrap, which starts two slots early:
     // each half's last pair reaches back to its first slot.
@@ -64,7 +64,7 @@ describe('the placeholder pool', () => {
       PLACEHOLDER_POOL_SIZE - 2,
     )
     expect(new Set(urls).size).toBe(PLACEHOLDER_POOL_SIZE)
-    expect(new Set(urls.map(orientation))).toEqual(new Set(['v', 'h']))
+    expect(new Set(urls.map(familyOf))).toEqual(new Set(['a', 'b']))
     await expect(Promise.all(again.flat())).resolves.toEqual(urls)
     expect(spy).toHaveBeenCalledTimes(PLACEHOLDER_POOL_SIZE)
   })
@@ -74,19 +74,19 @@ describe('the placeholder pool', () => {
     const pool = createPlaceholderPool(render, 5, schedule)
     const [first] = pool.claimPair()
     await drain()
-    await expect(first).resolves.toBe('mask:5:v')
+    await expect(first).resolves.toBe('mask:5:a')
   })
 
   it('takes a renderer that resolves asynchronously', async () => {
     const { schedule, drain } = manualSchedule()
     const pool = createPlaceholderPool(
-      (seed, vertical) => Promise.resolve(render(seed, vertical)),
+      (seed, variant) => Promise.resolve(render(seed, variant)),
       9,
       schedule,
     )
     const [first] = pool.claimPair()
     await drain()
-    await expect(first).resolves.toBe('mask:9:v')
+    await expect(first).resolves.toBe('mask:9:a')
   })
 
   it('settles every claim artless after a renderer failure, and says so', async () => {

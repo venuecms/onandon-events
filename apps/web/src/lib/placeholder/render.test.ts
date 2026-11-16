@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EVENT_CARD_BOX } from '#/lib/layout'
-import { placeholderPaths } from './pattern'
+import { placeholderDots } from './pattern'
 import { PLACEHOLDER_SIZE, renderPlaceholder } from './render'
 
 const SEEDS = [3, 17, 99, 1121, 2026]
@@ -8,8 +8,8 @@ const SEEDS = [3, 17, 99, 1121, 2026]
 const svgOf = (url: string) =>
   decodeURIComponent(url.slice(url.indexOf(',') + 1))
 
-// Every `M x y L x y` subpath across the drawing's width-bucketed paths.
-const specksOf = (svg: string) =>
+// Every `M x yh0` subpath across the drawing's width-bucketed paths.
+const dotsOf = (svg: string) =>
   [...svg.matchAll(/d='([^']*)'/g)].flatMap(([, d]) =>
     d.split('M').filter(Boolean),
   )
@@ -23,16 +23,16 @@ describe('renderPlaceholder', () => {
     )
   })
 
-  it('returns a decodable SVG data URL carrying every speck', () => {
+  it('returns a decodable SVG data URL carrying every dot', () => {
     const url = renderPlaceholder(1121, true)
     expect(url.startsWith('data:image/svg+xml;utf8,')).toBe(true)
     const svg = svgOf(url)
     expect(svg).toContain(
       `viewBox='0 0 ${PLACEHOLDER_SIZE.width} ${PLACEHOLDER_SIZE.height}'`,
     )
-    // Rendering is lossless: one subpath per generated speck.
-    expect(specksOf(svg)).toHaveLength(
-      placeholderPaths({ seed: 1121, vertical: true, ...PLACEHOLDER_SIZE })
+    // Rendering is lossless: one subpath per generated dot.
+    expect(dotsOf(svg)).toHaveLength(
+      placeholderDots({ seed: 1121, variant: true, ...PLACEHOLDER_SIZE })
         .length,
     )
     expect(svg).not.toContain('NaN')
@@ -42,41 +42,44 @@ describe('renderPlaceholder', () => {
     expect(payload).not.toMatch(/["<>#]/)
   })
 
-  it('ships no speck that lies entirely outside the viewBox', () => {
+  it('draws dots only: every subpath is zero-length under a round cap', () => {
+    // The dot IS the linecap — a zero-length subpath paints a disc of
+    // diameter stroke-width. Any line command with extent here would put
+    // strokes back into a texture the issue asked to be dots.
+    for (const seed of SEEDS) {
+      const svg = svgOf(renderPlaceholder(seed, seed % 2 === 0))
+      expect(svg).toContain("stroke-linecap='round'")
+      for (const dot of dotsOf(svg)) {
+        expect(dot).toMatch(/^\d+ \d+h0$/)
+      }
+    }
+  })
+
+  it('ships no dot that lies outside the viewBox', () => {
     const { width, height } = PLACEHOLDER_SIZE
-    // Generous margin: a stroke paints at most half its width plus the round
-    // linecap past its endpoints.
+    // Generous margin: a dot paints half its stroke width past its centre.
     const MARGIN = 8
     for (const seed of SEEDS) {
-      for (const vertical of [true, false]) {
-        const url = renderPlaceholder(seed, vertical)
+      for (const variant of [true, false]) {
+        const url = renderPlaceholder(seed, variant)
         // The pool (pool.ts) retains every one of these strings for the whole
         // session and each is inlined into card styles — unbounded growth
         // must fail loudly.
         expect(url.length).toBeLessThan(35_000)
-        const specks = specksOf(svgOf(url))
-        expect(specks.length).toBeGreaterThan(0)
-        for (const speck of specks) {
-          const nums = speck
-            .split(/[L\s]+/)
-            .filter(Boolean)
-            .map(Number)
-          expect(nums).toHaveLength(4)
-          const visible = nums.some(
-            (x, i) =>
-              i % 2 === 0 &&
-              x >= -MARGIN &&
-              x <= width + MARGIN &&
-              nums[i + 1] >= -MARGIN &&
-              nums[i + 1] <= height + MARGIN,
-          )
-          expect(visible).toBe(true)
+        const dots = dotsOf(svgOf(url))
+        expect(dots.length).toBeGreaterThan(0)
+        for (const dot of dots) {
+          const [x, y] = dot.replace(/h0$/, '').split(' ').map(Number)
+          expect(x).toBeGreaterThanOrEqual(-MARGIN)
+          expect(x).toBeLessThanOrEqual(width + MARGIN)
+          expect(y).toBeGreaterThanOrEqual(-MARGIN)
+          expect(y).toBeLessThanOrEqual(height + MARGIN)
         }
       }
     }
   })
 
-  it('is deterministic per seed, distinct across seeds and orientations', () => {
+  it('is deterministic per seed, distinct across seeds and variants', () => {
     expect(renderPlaceholder(7, true)).toBe(renderPlaceholder(7, true))
     expect(renderPlaceholder(7, true)).not.toBe(renderPlaceholder(8, true))
     expect(renderPlaceholder(7, true)).not.toBe(renderPlaceholder(7, false))

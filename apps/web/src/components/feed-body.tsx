@@ -9,6 +9,7 @@ import {
 } from '#/lib/display'
 import { useLocale, useTranslate } from '#/lib/i18n/context'
 import { COLUMN_TITLE, COLUMN_TITLE_GAP } from '#/lib/layout'
+import { cn } from '#/lib/utils'
 import type { ReactNode } from 'react'
 import type { AgendaDay, WhenSection } from '#/lib/display'
 import type { Locale } from '#/lib/i18n/locales'
@@ -40,6 +41,7 @@ export function FeedBody({
   claimedNames,
   aside,
   renderItem,
+  titleless,
 }: {
   view: FeedView
   sections: WhenSection[]
@@ -52,6 +54,10 @@ export function FeedBody({
   claimedNames?: ReadonlyMap<string, string | null>
   aside?: ReactNode
   renderItem?: (event: CardEvent) => ReactNode
+  // TITLELESS_COLUMN_OFFSET, from a track standing beside a titled column. Only
+  // the agenda spends it: the grid's day headings are a title row of their own,
+  // and wearing both would drop it a second one below the column beside it.
+  titleless?: string
 }) {
   const t = useTranslate()
   const locale = useLocale()
@@ -90,8 +96,12 @@ export function FeedBody({
       />
     )
   }
+  // The same condition the first group's heading row is drawn on below: an
+  // all-past agenda is headed "Earlier", and taking the offset as well would
+  // drop it the second title row this prop exists to prevent.
+  const headed = groups.length > 0 && Boolean(groups[0].titleKey || aside)
   return (
-    <div className="flex flex-col gap-10">
+    <div className={cn('flex flex-col gap-10', !headed && titleless)}>
       {groups.map((group, index) => (
         <div key={group.key} className={`flex flex-col ${COLUMN_TITLE_GAP}`}>
           {/* The same heading row EventSections draws, so the aside sits where

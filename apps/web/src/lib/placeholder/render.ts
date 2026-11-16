@@ -24,13 +24,24 @@ const escapeSvg = (svg: string) =>
 // needs no canvas, no main-thread PNG encode, and works identically in node.
 export function renderPlaceholder(seed: number, vertical: boolean): string {
   const { width, height } = PLACEHOLDER_SIZE
-  const strokes = placeholderPaths({ seed, width, height, vertical })
-    .filter((path) => path.points.length > 1)
+  // One <path> per stroke width rather than one element per speck: the fixed
+  // per-element markup would otherwise be ~73% of a string the pool keeps for
+  // the whole session. Round linecaps paint per subpath, so the specks look
+  // the same either way.
+  const buckets = new Map<string, string[]>()
+  for (const path of placeholderPaths({ seed, width, height, vertical })) {
+    const [[x1, y1], [x2, y2]] = path.points
+    const stroke = path.width.toFixed(1)
+    const specks = buckets.get(stroke) ?? []
+    specks.push(`M${fmt(x1)} ${fmt(y1)}L${fmt(x2)} ${fmt(y2)}`)
+    buckets.set(stroke, specks)
+  }
+  const strokes = [...buckets]
     .map(
-      (path) =>
-        `<polyline stroke-width='${path.width.toFixed(1)}' points='${path.points.map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' ')}'/>`,
+      ([stroke, specks]) =>
+        `<path stroke-width='${stroke}' d='${specks.join('')}'/>`,
     )
     .join('')
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'><g fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'>${strokes}</g></svg>`
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'><g fill='none' stroke='black' stroke-linecap='round'>${strokes}</g></svg>`
   return `data:image/svg+xml;utf8,${escapeSvg(svg)}`
 }

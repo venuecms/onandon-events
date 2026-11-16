@@ -10,8 +10,14 @@ import {
   FeedSkeleton,
   TextLinesSkeleton,
 } from '#/components/skeletons'
+import { SearchTags, useSearchTags } from '#/components/search-tags'
 import { whenSections } from '#/lib/display'
-import { EVENT_GRID } from '#/lib/layout'
+import {
+  EVENT_GRID,
+  SEARCH_COLUMNS,
+  SEARCH_FEED_GRID,
+  TITLELESS_COLUMN_OFFSET,
+} from '#/lib/layout'
 import { useFeedView } from '#/lib/curation/feed-view'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -143,6 +149,12 @@ function AllEvents() {
   // where as well as what, and the location is no longer in the URL.
   const { apply } = useTrackedFilters(filters, navigateApply)
 
+  // Up here rather than inside the column, because whether there is a third
+  // column at all is what decides the width of the grid beside it.
+  const { tags, pending: tagsPending } = useSearchTags()
+  const tagColumn = tagsPending || tags.length > 0
+  const grid = tagColumn ? SEARCH_FEED_GRID : EVENT_GRID
+
   return (
     <div className="flex flex-col gap-8">
       <WelcomeNudge />
@@ -165,13 +177,32 @@ function AllEvents() {
 
       <InterestChips tag={search.tag} onApply={apply} />
 
-      {typing ? (
-        <EventGridSkeleton view={view} />
-      ) : (
-        <Suspense fallback={<EventGridSkeleton view={view} />}>
-          <EventResults search={filters} />
-        </Suspense>
-      )}
+      {/* Two tracks only while there is a cloud to fill the second: on a cold
+          index the read comes back empty, and a reserved track would leave a
+          third of the row blank for it. */}
+      <div className={tagColumn ? SEARCH_COLUMNS : undefined}>
+        {/* The cards track carries no title, so it wears the 40px the cloud's
+            spends on one. */}
+        <div className={tagColumn ? TITLELESS_COLUMN_OFFSET : undefined}>
+          {typing ? (
+            <EventGridSkeleton view={view} gridClassName={grid} />
+          ) : (
+            <Suspense
+              fallback={<EventGridSkeleton view={view} gridClassName={grid} />}
+            >
+              <EventResults search={filters} gridClassName={grid} />
+            </Suspense>
+          )}
+        </div>
+        {tagColumn ? (
+          <SearchTags
+            tags={tags}
+            pending={tagsPending}
+            tag={search.tag}
+            onApply={apply}
+          />
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -208,7 +239,13 @@ function FeedSummary({ search }: { search: Filters }) {
   )
 }
 
-function EventResults({ search }: { search: Filters }) {
+function EventResults({
+  search,
+  gridClassName,
+}: {
+  search: Filters
+  gridClassName: string
+}) {
   const t = useTranslate()
   // Suspense on the *first* page only, which is what useSuspenseInfiniteQuery
   // means here: it throws through `defaultThrowOnError` on `data ===
@@ -245,7 +282,7 @@ function EventResults({ search }: { search: Filters }) {
           sections={sections}
           timeZone={timeZone}
           now={now}
-          gridClassName={EVENT_GRID}
+          gridClassName={gridClassName}
         />
       ) : error ? null : (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">

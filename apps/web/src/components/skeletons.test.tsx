@@ -19,6 +19,7 @@ import {
 import {
   ACTIVITY_CARD_SURFACE,
   ACTIVITY_COLUMN_ASIDE,
+  COLUMN_TITLE_GAP,
   DISCOVERY_RAIL_ASIDE,
   EVENT_CARD_BOX,
   EVENT_CARD_SURFACE,
@@ -29,6 +30,7 @@ import {
   LANDING_FEED_GRID,
   MAP_FRAME,
   RAIL_PANEL,
+  TITLELESS_COLUMN_OFFSET,
   VENUE_COLUMNS,
   VENUE_FEED_GRID,
 } from '#/lib/layout'
@@ -108,6 +110,27 @@ describe('page skeletons', () => {
     expect(html).toContain(EVENT_CARD_SURFACE)
     // One card per count, so a caller can match the page it stands in for.
     expect(html.match(/data-slot="event-card-skeleton"/g)).toHaveLength(4)
+  })
+
+  it('the event grid skeleton reserves the day heading too', () => {
+    // The grid it stands in for is grouped by day, so a placeholder of bare
+    // cards puts its first row a title row above the one the feed lands on —
+    // and beside the All Events tag cloud, 40px above the cloud's title.
+    const html = renderToStaticMarkup(<EventGridSkeleton count={4} />)
+    expect(html).toContain(`flex flex-col ${COLUMN_TITLE_GAP}`)
+    const heading = html.match(/class="[^"]*animate-pulse[^"]*"/)
+    expect(heading?.index).toBeLessThan(html.indexOf(EVENT_GRID))
+  })
+
+  it('the event grid skeleton spends a titleless offset the way the feed does', () => {
+    // FeedBody wears it in list view only — the grid's day heading is the
+    // title row — and a stand-in on the other branch is a 40px jump on swap.
+    const offset = (view: 'grid' | 'list') =>
+      renderToStaticMarkup(
+        <EventGridSkeleton view={view} titleless={TITLELESS_COLUMN_OFFSET} />,
+      ).includes(TITLELESS_COLUMN_OFFSET)
+    expect(offset('list')).toBe(true)
+    expect(offset('grid')).toBe(false)
   })
 
   it.each(SKELETONS)('%s draws bars you can see', (_name, element) => {

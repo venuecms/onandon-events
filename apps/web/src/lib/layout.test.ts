@@ -308,12 +308,55 @@ describe('the All Events columns', () => {
     )
   })
 
-  it('starts the first card row level with the cloud’s title', () => {
-    // The cards track has no title of its own, so it wears the offset — which
-    // only lines up while the two breakpoints are the same one.
+  it('starts the feed track level with the cloud’s title', () => {
+    // The shapes in that track with no heading of their own wear the offset,
+    // which only lines up while the two breakpoints are the same one.
     expect(splitVariants(TITLELESS_COLUMN_OFFSET).prefix).toBe(
       splitVariants(gridToken(SEARCH_COLUMNS)).prefix,
     )
+  })
+
+  it('offers the offset to the track rather than wearing it', () => {
+    // The regression: the whole track wore `lg:mt-10` while the grid inside it
+    // also drew a day heading, so "Today" sat a title row below the cloud's.
+    // Which shapes spend it is theirs to decide, so the page may name it once
+    // — as the `titleless` it hands down — and nowhere else.
+    const source = parse(resolve(SRC, 'routes', 'events.index.tsx'))
+    const named: string[] = []
+    const offered: string[] = []
+    eachNode(source, (node) => {
+      if (ts.isJsxAttribute(node) && node.name.getText() === 'titleless') {
+        offered.push(node.getText())
+      }
+      if (!ts.isIdentifier(node)) return
+      if (node.text !== 'TITLELESS_COLUMN_OFFSET') return
+      // The import itself is not a use.
+      if (ts.isImportSpecifier(node.parent)) return
+      named.push(enclosingFunction(node))
+    })
+    expect(named).toEqual(['AllEvents'])
+    // Both stand-ins, the results boundary, and the feed inside it — each
+    // handed the one name rather than a constant of its own.
+    expect(offered).toEqual(Array(4).fill('titleless={titleless}'))
+  })
+
+  it('spends it on both of the shapes that draw no heading at all', () => {
+    // The two EventResults paints itself: the empty panel, and the wrapper
+    // around a stranded pager whose failure line is then the track's top row.
+    // FeedBody and the stand-ins are covered by their own suites; these two
+    // are written here and rendered by no test.
+    const source = parse(resolve(SRC, 'routes', 'events.index.tsx'))
+    const spent: string[] = []
+    eachNode(source, (node) => {
+      if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node))
+        return
+      if (enclosingFunction(node) !== 'EventResults') return
+      const className = classNameOf(node)?.getText() ?? ''
+      if (/\btitleless\b/.test(className)) spent.push(className)
+    })
+    expect(spent).toHaveLength(2)
+    expect(spent.filter((c) => c.includes('EMPTY_PANEL'))).toHaveLength(1)
+    expect(spent.filter((c) => c.includes('stranded'))).toHaveLength(1)
   })
 
   it('fetches at the width Tailwind gives that breakpoint', () => {

@@ -1,6 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { AGENDA_COLUMNS, LANDING_FEED_GRID } from '#/lib/layout'
+import {
+  AGENDA_COLUMNS,
+  LANDING_FEED_GRID,
+  TITLELESS_COLUMN_OFFSET,
+} from '#/lib/layout'
 import { isPastSection, whenSections } from '#/lib/display'
 import { en } from '#/lib/i18n/messages/en'
 import type { WhenSection } from '#/lib/display'
@@ -179,6 +183,42 @@ describe('the For You feed body', () => {
     expect(html.indexOf(en['when.earlier'])).toBeLessThan(
       html.indexOf('Thu 1.10'),
     )
+  })
+
+  it('wears a titleless track’s offset in list view only', () => {
+    // Beside a titled column, what starts the track is the grid's day heading
+    // — so the grid must not also take the offset standing in for one, which
+    // would drop "Today" a title row below the column next to it.
+    const offset = (view: 'grid' | 'list') =>
+      renderToStaticMarkup(
+        <FeedBody
+          view={view}
+          sections={SECTIONS}
+          timeZone="UTC"
+          now={NOW}
+          gridClassName={LANDING_FEED_GRID}
+          titleless={TITLELESS_COLUMN_OFFSET}
+        />,
+      ).includes(TITLELESS_COLUMN_OFFSET)
+    expect(offset('list')).toBe(true)
+    expect(offset('grid')).toBe(false)
+  })
+
+  it('drops the offset once the agenda heads itself', () => {
+    // An all-past list is headed "Earlier", which is a title row of its own —
+    // the same double row the grid branch is kept clear of.
+    const html = renderToStaticMarkup(
+      <FeedBody
+        view="list"
+        sections={WITH_PAST.filter(isPastSection)}
+        timeZone="UTC"
+        now={NOW}
+        gridClassName={LANDING_FEED_GRID}
+        titleless={TITLELESS_COLUMN_OFFSET}
+      />,
+    )
+    expect(html).toContain(en['when.earlier'])
+    expect(html).not.toContain(TITLELESS_COLUMN_OFFSET)
   })
 
   it('heads nothing when the whole list is still to come', () => {

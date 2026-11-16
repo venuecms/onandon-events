@@ -3,9 +3,9 @@
 The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
 builds it; `src/entry.node.ts` serves it under plain node and
 `src/entry.vercel.ts` under Vercel, and those two entries are the only files
-that know which. It serves `GET /healthz` and the public reads under `/v1`;
-the viewer/session surface lands in VEN-1113, the rest (ics, feed, media,
-cron, OAuth) in VEN-1114, and the served OpenAPI document in VEN-1115.
+that know which. It serves `GET /healthz` and, under `/v1`, the public reads
+and the viewer/session surface; the infra routes (ics, feed, media, cron,
+OAuth) land in VEN-1114 and the served OpenAPI document in VEN-1115.
 
 ```
 pnpm --filter @atoll/api dev     # node --watch, reads .env, port 3001
@@ -81,6 +81,45 @@ leaves the viewer reading as signed out, not every page 500ing. The
 `Set-Cookie` core hands back (the teardown that clears `atoll_sid` when the
 grant is provably gone) is applied after the handler.
 
+`c.var.viewerOrThrow()` is the same restore, rejecting when the session store
+could not answer, and it is what the core readers take. Several of them tell a
+signed-out viewer apart from an unreadable one in their payload — `/v1/saved`
+answers `degraded` for the second and an empty signed-out list for the first —
+so handing them the lenient reader would report an outage as "you aren't
+signed in". It shares `viewer()`'s one lookup.
+
+### The viewer surface (`/v1`)
+
+Auth and identity: `POST /v1/auth/login`, `POST /v1/auth/logout`,
+`GET /v1/auth/session`, `GET /v1/viewer`, `GET /v1/viewer/locale`. The two
+reads are deliberately asymmetric — `/v1/viewer` is the cookie→KV read and may
+lag a grant that has just died, `/v1/auth/session` restores the grant, and the
+login page gates on the strict one.
+
+Curation: `POST /v1/saves`, `POST /v1/follows`, `GET /v1/saved`,
+`GET /v1/feed/for-you` and its `/earlier` and `/filtered` variants. Activity:
+`GET /v1/activity` and `GET /v1/accounts/{did}/activity` — the second is
+scoped by publisher rather than by the viewer's graph, on purpose, and must
+stay that way. RSVP: `POST /v1/rsvps`,
+`GET /v1/events/{did}/{rkey}/viewer-state`. Onboarding submits:
+`POST /v1/onboarding/prefs` (app-session gate; no repo write) and
+`POST /v1/onboarding/follow-pack`. Venues: `GET /v1/venues/{did}/viewer`,
+`POST /v1/venues/{did}/claim`. Map: `GET /v1/map/events/followed`.
+
+Every handler is a few lines: the payloads are built in `@atoll/core`, which
+apps/web's server fns call too, so the two front ends cannot answer differently
+(`apps/web/src/lib/functions-delegate.test.ts` holds that). Core's three
+refusals — `SignInRequiredError`, `VenueNotOwnedError`, `SubjectNotFoundError`
+— become 401, 403 and 404 with their own message as the detail, because the
+sentence a viewer reads is "Sign in to save events" and not "Unauthorized".
+
+**None of these may carry `publicCache()`.** They all vary by viewer, so each
+takes `noStore()` instead; `src/routes/no-public-cache.test.ts` asserts no
+session route module so much as imports the public policy. Three domains have
+a public half as well — the map, the welcome screen and a venue page — and the
+viewer half of each is its own `-viewer.ts` module, so that check stays a
+whole-file one.
+
 ### Public reads
 
 `/v1` is the public, cacheable half of the surface: the feed and its facets,
@@ -95,8 +134,8 @@ has never seen is a 404 here where the fn answered `null`, because its caller
 was a route that renders a not-found page. And `/v1/onboarding` and
 `/v1/onboarding/follow-suggestions` carry only the public half of what their
 fns return: who is asking — their follows, their saved region, whether they
-are signed in — is VEN-1113's, and is what lets these two carry a CDN policy
-their fns never could.
+are signed in — is the viewer surface's above, and is what lets these two
+carry a CDN policy their fns never could.
 
 ### Cache policy
 

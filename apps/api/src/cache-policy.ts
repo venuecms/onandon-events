@@ -50,6 +50,24 @@ export const cachePolicy: MiddlewareHandler<ApiEnv> = createMiddleware<ApiEnv>(
 )
 
 /**
+ * The viewer surface's policy, stated rather than left to a default: this
+ * answer belongs to one viewer and nothing between us and them may keep a
+ * copy.
+ *
+ * `publicCache` protects the CDN we configure; this protects every cache we do
+ * not — a corporate proxy, a browser's bfcache, a `fetch` behind a shared
+ * worker. A session-scoped answer with no `Cache-Control` at all is one a
+ * heuristic cache is free to store, and the symptom would again be one
+ * viewer's saved events served to another.
+ */
+export function noStore(): MiddlewareHandler<ApiEnv> {
+  return createMiddleware<ApiEnv>(async (c, next) => {
+    await next()
+    c.res.headers.set('cache-control', 'no-store')
+  })
+}
+
+/**
  * Let a route's handler mark an answer publicly cacheable at the CDN.
  *
  * Headers land only on a 2xx the handler asked to keep: pinning a 404 or a 500

@@ -75,6 +75,21 @@ export function hasActiveFilters(f: EventFilters): boolean {
   )
 }
 
+// How many of the feed's filters narrow this request, for the latency and
+// `events filtered` reports. Geo is one filter however many params express it,
+// and an empty tag array narrows nothing — the same reading filterProperties
+// publishes, which is why both go through this.
+export function activeFilterCount(f: EventFilters): number {
+  return (
+    (f.location ? 1 : 0) +
+    (f.tag?.join(', ') ? 1 : 0) +
+    (f.artist ? 1 : 0) +
+    (f.mode ? 1 : 0) +
+    (hasGeoCoords(f) ? 1 : 0) +
+    (f.q ? 1 : 0)
+  )
+}
+
 // Whether the viewer went looking *for* something, as opposed to only telling
 // the app where they are. Feeds read their filters located, so hasActiveFilters
 // above answers yes for every viewer with a stored city — wrong for copy about

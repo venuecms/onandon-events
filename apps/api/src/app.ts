@@ -6,6 +6,9 @@ import { csrfProtection } from './middleware/csrf.ts'
 import { posthogCapture } from './middleware/posthog.ts'
 import { requestId } from './middleware/request-id.ts'
 import { sessionMiddleware } from './middleware/session.ts'
+import { registerActivityRoutes } from './routes/activity.ts'
+import { registerAuthRoutes } from './routes/auth.ts'
+import { registerCurationRoutes } from './routes/curation.ts'
 import {
   eventHandler,
   eventRoute,
@@ -15,13 +18,17 @@ import {
   facetsRoute,
 } from './routes/events.ts'
 import { healthHandler, healthRoute } from './routes/health.ts'
+import { registerMapRoutes } from './routes/map-viewer.ts'
 import { mapEventsHandler, mapEventsRoute } from './routes/map.ts'
+import { registerOnboardingRoutes } from './routes/onboarding-viewer.ts'
 import {
   followSuggestionsHandler,
   followSuggestionsRoute,
   onboardingHandler,
   onboardingRoute,
 } from './routes/onboarding.ts'
+import { registerRsvpRoutes } from './routes/rsvp.ts'
+import { registerVenueRoutes } from './routes/venues-viewer.ts'
 import {
   venueEventsHandler,
   venueEventsRoute,
@@ -33,11 +40,18 @@ import {
   venueProfileRoute,
 } from './routes/venues.ts'
 import type { HealthProbes } from './routes/health.ts'
+import type { SessionReaders } from './middleware/session.ts'
 import type { Hook } from '@hono/zod-openapi'
 import type { ApiEnv } from './types.ts'
 
 export interface AppOptions {
   health?: HealthProbes
+  /**
+   * Where the viewer comes from. Defaults to core's cookie→KV→OAuth read; a
+   * test supplies one so the session surface can be driven without a redis
+   * and a live atproto grant.
+   */
+  session?: SessionReaders
 }
 
 // zod-openapi answers a failed `createRoute` validation itself unless a hook
@@ -80,9 +94,20 @@ export function createApp(options: AppOptions = {}) {
   app.use(requestId)
   app.use(cachePolicy)
   app.use(corsMiddleware())
-  app.use(sessionMiddleware())
+  app.use(sessionMiddleware(options.session))
   app.use(csrfProtection())
   app.use(posthogCapture())
+
+  // The viewer/session surface. Each module carries its own `noStore()` rather
+  // than a `/v1/*` policy here, because the public reads share that prefix and
+  // opt into the opposite one.
+  registerAuthRoutes(app)
+  registerCurationRoutes(app)
+  registerActivityRoutes(app)
+  registerRsvpRoutes(app)
+  registerOnboardingRoutes(app)
+  registerVenueRoutes(app)
+  registerMapRoutes(app)
 
   return (
     app

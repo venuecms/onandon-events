@@ -1,8 +1,15 @@
 import { cache } from '../cache.ts'
+import { listFollowedDids } from '../curation/curation.ts'
 import { hasActiveFilters, hasGeoCoords } from '../events/filter.ts'
 import { ensureFresh } from '../events/jetstream.ts'
-import { countEvents, loadMapEvents, loadModes } from '../events/store.ts'
+import {
+  countEvents,
+  hasPlottableEvents,
+  loadMapEvents,
+  loadModes,
+} from '../events/store.ts'
 import { toMapEventsPayload } from './points.ts'
+import type { ReadViewerSession } from '../auth/viewer.ts'
 import type {
   EventFilters,
   MapEventsData,
@@ -10,7 +17,7 @@ import type {
   NearPoint,
 } from '@atoll/contracts'
 
-// The signed-out map. Here rather than in each caller because both the server
+// The map's two reads. Here rather than in each caller because both the server
 // fn and the Hono route answer from the `mapEvents` entries — one keyed on the
 // filters, one on the constant 'summary' — and the projection behind them is
 // not in either key. Two copies would share both keys.
@@ -84,18 +91,35 @@ export async function loadPublicMap(
 }
 
 /**
- * The followed map's own projection, for the viewer leg: the same geometry,
- * over rows the caller has already scoped to the venues they follow. Nothing
- * built from a follow list may reach redis or the edge, so this one is not
- * cached — only the summary it carries is.
+ * The signed-in map: events from venues the viewer follows, with their filters
+ * applied. "Has followed events" ignores those filters, so a filter that
+ * matches nothing reads as an empty followed map rather than asking for a
+ * location. A viewer whose followed venues have nothing plottable falls
+ * through to the public read: if they counted as having followed events,
+ * sharing a location would still leave them with an empty map.
+ *
+ * Session-scoped, so nothing built from the follow list may reach redis or the
+ * edge. Only the summary it carries is cached.
  */
-export function toFollowedMap(
-  events: Parameters<typeof toMapEventsPayload>[0],
-  summary: Pick<MapEventsData, 'total' | 'matched' | 'plottable' | 'modes'>,
+export async function readFollowedMapEvents(
+  getSession: ReadViewerSession,
   filters: EventFilters,
-): MapEventsPayload {
+): Promise<MapEventsPayload> {
+  const session = await getSession()
+  if (!session) return loadPublicMap(filters)
+  const followed = await listFollowedDids(session)
+  if (!(await hasPlottableEvents(followed))) return loadPublicMap(filters)
+  await ensureFresh()
+  const [{ events, matched, plottable }, summary] = await Promise.all([
+    loadMapEvents(filters, Date.now(), followed),
+    loadMapSummary(),
+  ])
   return {
-    ...toMapEventsPayload(events, summary, nearPoint(filters)),
+    ...toMapEventsPayload(
+      events,
+      { ...summary, matched, plottable },
+      nearPoint(filters),
+    ),
     scope: 'followed',
   }
 }

@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
-import { localeFromRequest } from './detect'
+import { localeFromRequest } from '@atoll/core/i18n/detect'
 import type { Locale } from './locales'
 
 /**

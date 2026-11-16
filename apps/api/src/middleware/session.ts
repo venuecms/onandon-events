@@ -35,27 +35,39 @@ export function sessionMiddleware(readers: SessionReaders = DEFAULT_READERS) {
 
     c.set('sessionRead', () => read)
 
-    c.set('viewer', () => {
+    // One lookup behind both readers, so a handler that wants the failure and
+    // one that wants null never pay for two restores.
+    const restore = () => {
       read = true
-      viewer ??= readers
-        .readSession(c.req.raw)
-        .then((result) => {
+      // Started inside a promise, not called bare: a reader that throws
+      // synchronously would otherwise escape the `.catch` below and 500 a
+      // request the lenient contract promises to answer null.
+      viewer ??= (async () => readers.readSession(c.req.raw))().then(
+        (result) => {
           if (result.setCookie) setCookie = result.setCookie
           return result.value
-        })
-        .catch((error: unknown) => {
-          console.error('session lookup failed', error)
-          return null
-        })
+        },
+      )
       return viewer
-    })
+    }
+
+    c.set('viewerOrThrow', restore)
+
+    c.set('viewer', () =>
+      restore().catch((error: unknown) => {
+        console.error('session lookup failed', error)
+        return null
+      }),
+    )
 
     c.set('viewerUser', () => {
       read = true
-      user ??= readers.readAppSessionUser(c.req.raw).catch((error: unknown) => {
-        console.error('app session lookup failed', error)
-        return null
-      })
+      user ??= (async () => readers.readAppSessionUser(c.req.raw))().catch(
+        (error: unknown) => {
+          console.error('app session lookup failed', error)
+          return null
+        },
+      )
       return user
     })
 
@@ -64,9 +76,10 @@ export function sessionMiddleware(readers: SessionReaders = DEFAULT_READERS) {
     // Settled first: a handler that calls `viewer()` without awaiting it — to
     // start the lookup beside another read, or by forgetting — would otherwise
     // have the teardown cookie assigned after this line and dropped, leaving
-    // the browser re-presenting a sid that no longer resolves. Both promises
-    // already swallow their own failure.
-    await viewer
+    // the browser re-presenting a sid that no longer resolves. The `catch` is
+    // what keeps a lookup only `viewerOrThrow` touched from reaching the
+    // process as an unhandled rejection; the handler has already seen it.
+    await viewer?.catch(() => undefined)
     await user
 
     if (setCookie) c.res.headers.append('set-cookie', setCookie)

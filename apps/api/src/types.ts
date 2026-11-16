@@ -14,6 +14,16 @@ export interface ApiVariables {
   requestId: string
   /** The viewer with a live atproto grant, or null when signed out. */
   viewer: () => Promise<AtprotoSession | null>
+  /**
+   * The same read, rejecting when the session store could not answer.
+   *
+   * What the core readers take, because several of them tell a signed-out
+   * viewer apart from an unreadable one in their payload: `/v1/saved` answers
+   * `degraded` for the second and an empty signed-out list for the first, and
+   * handing them the lenient reader would report an outage as "you aren't
+   * signed in". Shares `viewer`'s one lookup.
+   */
+  viewerOrThrow: () => Promise<AtprotoSession | null>
   /** Who the cookie says the viewer is, from one KV read and no grant. */
   viewerUser: () => Promise<SessionUser | null>
   sessionRead: () => boolean

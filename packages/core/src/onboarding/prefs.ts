@@ -10,11 +10,12 @@ import {
   discoveryPrefsInputSchema,
   discoveryPrefsPatchInputSchema,
 } from '@atoll/contracts'
-import { createJsonStore } from '@atoll/core/auth/kv'
-import { getAuthKv } from '@atoll/core/auth/oauth'
-import { getAppSessionUser } from '#/lib/auth/session'
-import { environmentKey } from '@atoll/core/redis'
-import type { AuthKv } from '@atoll/core/auth/kv'
+import { createJsonStore } from '../auth/kv.ts'
+import { getAuthKv } from '../auth/oauth.ts'
+import { getAppSessionUser } from '../auth/session.ts'
+import { environmentKey } from '../redis.ts'
+import type { AuthRequest } from '../auth/request.ts'
+import type { AuthKv } from '../auth/kv.ts'
 import type { DiscoveryPrefs, DiscoveryPrefsPatch } from '@atoll/contracts'
 
 export type { DiscoveryPrefs, DiscoveryPrefsPatch } from '@atoll/contracts'
@@ -111,9 +112,11 @@ export async function writeDiscoveryPrefs(
 // same picks but gates them on the *restored* session instead: its payload
 // documents prefs as null signed out, and the two session sources can
 // disagree when the OAuth restore blips.)
-export function readViewerDiscoveryPrefs(): Promise<DiscoveryPrefs | null> {
+export function readViewerDiscoveryPrefs(
+  request: AuthRequest,
+): Promise<DiscoveryPrefs | null> {
   return (async () => {
-    const user = await getAppSessionUser()
+    const user = await getAppSessionUser(request)
     return user ? readDiscoveryPrefs(getAuthKv(), user.did) : null
   })().catch(() => null)
 }

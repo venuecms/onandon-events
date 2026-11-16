@@ -4,8 +4,8 @@ import {
   refKey,
   refKeysOf,
   startInstantMs,
-} from '#/lib/events/parse'
-import type { CardEvent } from '#/lib/events/types'
+} from '../events/parse.ts'
+import type { CardEvent } from '../events/types.ts'
 
 export type SavedList = {
   items: CardEvent[]

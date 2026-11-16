@@ -72,10 +72,10 @@ describe('createApp', () => {
     ).toHaveProperty('/healthz')
   })
 
-  // Every public read, registered — the document the client generator and the
-  // spec endpoint (VEN-1115) will both read. A route that compiles but was
-  // never chained onto `app` serves 404 and documents nothing.
-  it('registers every public read under /v1', () => {
+  // Every route, registered — the document the client generator and the spec
+  // endpoint (VEN-1115) will both read. A route that compiles but was never
+  // handed to `app` serves 404 and documents nothing.
+  it('registers every route under /v1', () => {
     const paths = createApp().getOpenAPI31Document({
       openapi: '3.1.0',
       info: { title: 't', version: '0' },
@@ -83,16 +83,36 @@ describe('createApp', () => {
 
     expect(Object.keys(paths ?? {}).sort()).toEqual([
       '/healthz',
+      '/v1/accounts/{did}/activity',
+      '/v1/activity',
+      '/v1/auth/login',
+      '/v1/auth/logout',
+      '/v1/auth/session',
       '/v1/events',
       '/v1/events/facets',
       '/v1/events/{did}/{rkey}',
+      '/v1/events/{did}/{rkey}/viewer-state',
+      '/v1/feed/for-you',
+      '/v1/feed/for-you/earlier',
+      '/v1/feed/for-you/filtered',
+      '/v1/follows',
       '/v1/map/events',
+      '/v1/map/events/followed',
       '/v1/onboarding',
+      '/v1/onboarding/follow-pack',
       '/v1/onboarding/follow-suggestions',
+      '/v1/onboarding/prefs',
+      '/v1/rsvps',
+      '/v1/saved',
+      '/v1/saves',
       '/v1/venues/{did}',
+      '/v1/venues/{did}/claim',
       '/v1/venues/{did}/events',
       '/v1/venues/{did}/label',
       '/v1/venues/{did}/news',
+      '/v1/venues/{did}/viewer',
+      '/v1/viewer',
+      '/v1/viewer/locale',
     ])
   })
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { AtprotoSession } from '#/lib/auth/session'
-import { claimVenue } from './claim'
-import { presenceFromRecord } from './profile'
-import { VENUE_PROFILE_COLLECTION, VENUE_PROFILE_RKEY } from './types'
+import type { AtprotoSession } from '../atproto/session.ts'
+import { claimVenue } from './claim.ts'
+import { presenceFromRecord } from './profile.ts'
+import { VENUE_PROFILE_COLLECTION, VENUE_PROFILE_RKEY } from './types.ts'
 
 const VENUE_DID = 'did:plc:venue'
 

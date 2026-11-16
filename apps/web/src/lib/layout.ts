@@ -102,6 +102,26 @@ export const LANDING_FEED_GRID = 'grid gap-5 sm:grid-cols-2'
 // runs ~870–990px and three cards sit at 276–316px.
 export const VENUE_FEED_GRID = 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'
 
+// All Events' two tracks: the event grid over two thirds of the row, the tag
+// cloud in the third. `lg`, which is TITLELESS_COLUMN_OFFSET's breakpoint, so
+// the grid's first card row starts level with the cloud's title.
+export const SEARCH_COLUMNS =
+  'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start lg:gap-6'
+
+// Below lg the cloud is hidden rather than stacked under the feed, where an
+// infinite scroll is between the viewer and it.
+export const SEARCH_TAGS_ASIDE = 'hidden lg:block'
+
+// The viewport half of that `hidden lg:block`, as a media query, so the column
+// that fetches its own tags can tell whether it is on screen — CSS hides it but
+// React still mounts it. layout.test.ts holds the two together.
+export const SEARCH_TAGS_MEDIA = '(min-width: 64rem)'
+
+// The event grid inside those two thirds. Three across waits for xl, where the
+// track runs 805–885px and a card is 255–281px; at lg the same row would put a
+// card under 200px.
+export const SEARCH_FEED_GRID = 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'
+
 // The event page's two-column body, shared with EventDetailSkeleton: a cover
 // that jumps tracks when the content arrives is the regression the skeleton
 // prevents. Two rows as well as two columns, because the cap on the description

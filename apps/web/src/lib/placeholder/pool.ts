@@ -1,11 +1,11 @@
 // PLACEHOLDER_POOL_SIZE drawings, generated one idle slice at a time after
-// the first claim and dealt as same-orientation pairs, wrapping. Each
-// orientation's half is odd on purpose: an even half would deal identical
-// pairs every wrap; an odd one shifts the pairing each lap.
-const ORIENTATION_POOL_SIZE = 11
-export const PLACEHOLDER_POOL_SIZE = ORIENTATION_POOL_SIZE * 2
+// the first claim and dealt as same-variant pairs, wrapping. Each variant's
+// half is odd on purpose: an even half would deal identical pairs every
+// wrap; an odd one shifts the pairing each lap.
+const VARIANT_POOL_SIZE = 11
+export const PLACEHOLDER_POOL_SIZE = VARIANT_POOL_SIZE * 2
 
-type RenderMask = (seed: number, vertical: boolean) => string | Promise<string>
+type RenderMask = (seed: number, variant: boolean) => string | Promise<string>
 type Schedule = (task: () => void) => void
 
 // The timeout bounds the deferral: generation starts while cards are
@@ -21,14 +21,13 @@ const idleSchedule: Schedule = (task) => {
 
 // The drawing code rides this import's lazy chunk rather than every page
 // with a card on it.
-const lazyRender: RenderMask = async (seed, vertical) =>
-  (await import('./render')).renderPlaceholder(seed, vertical)
+const lazyRender: RenderMask = async (seed, variant) =>
+  (await import('./render')).renderPlaceholder(seed, variant)
 
-// The halves interleave — vertical drawings fill the even slots — and claim
-// n deals two adjacent slots of the half it alternates onto.
-const verticalAt = (slot: number) => slot % 2 === 0
-const slotOf = (half: number, k: number) =>
-  (k % ORIENTATION_POOL_SIZE) * 2 + half
+// The halves interleave — one variant's drawings fill the even slots — and
+// claim n deals two adjacent slots of the half it alternates onto.
+const variantAt = (slot: number) => slot % 2 === 0
+const slotOf = (half: number, k: number) => (k % VARIANT_POOL_SIZE) * 2 + half
 const pairSlots = (claim: number) => {
   const half = claim % 2
   return [slotOf(half, claim - half), slotOf(half, claim - half + 1)]
@@ -67,7 +66,7 @@ export function createPlaceholderPool(
     if (n >= PLACEHOLDER_POOL_SIZE) return
     const slot = GENERATION_ORDER[n]
     try {
-      resolvers[slot](await render(seed + slot * 7919, verticalAt(slot)))
+      resolvers[slot](await render(seed + slot * 7919, variantAt(slot)))
     } catch (error) {
       // One failure (a stale chunk 404ing after a deploy) settles every
       // remaining slot artless rather than stranding claims as promises
@@ -98,9 +97,9 @@ export function createPlaceholderPool(
 let pool: PlaceholderPool | null = null
 
 /**
- * Two placeholder masks sharing one grain orientation, or nulls when
- * drawing is impossible. The seed is drawn once per pool, not per event, so
- * the same event can wear a different pattern tomorrow.
+ * Two placeholder masks sharing one drawing family, or nulls when drawing
+ * is impossible. The seed is drawn once per pool, not per event, so the
+ * same event can wear a different pattern tomorrow.
  */
 export function claimPlaceholderPair(): MaskPair {
   pool ??= createPlaceholderPool(

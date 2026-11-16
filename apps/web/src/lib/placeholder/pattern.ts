@@ -1,28 +1,29 @@
 import { createPerlin2, mulberry32 } from './perlin'
 
-// Pure geometry, no canvas: a jittered grid of short ink specks, kept or
-// dropped by a shared Perlin field so the ink gathers into drifting clouds —
-// the cover-scale cousin of the riso-grain tile (styles.css), not a drawing
-// of lines.
+// Pure geometry, no canvas: a jittered grid of round dots, kept or dropped by
+// a shared Perlin field so the ink gathers into drifting clouds — the
+// cover-scale cousin of the riso-grain tile (styles.css). Dots only, nothing
+// directional: anything with length reads as a stroke at card scale.
 
-export type PlaceholderPath = {
-  /** Stroke width in px. */
-  width: number
-  /** One speck: a short segment with round caps. */
-  points: [[number, number], [number, number]]
+export type PlaceholderDot = {
+  /** Dot diameter in px. */
+  diameter: number
+  /** Dot centre. */
+  at: [number, number]
 }
 
 export type PatternOptions = {
   seed: number
   width: number
   height: number
-  /** Specks lie top-to-bottom rather than across. */
-  vertical: boolean
+  /** Selects one of the pool's two drawing families, so a card's paired
+   * plates draw from decorrelated fields. */
+  variant: boolean
 }
 
-// One candidate speck per cell; the jitter below keeps the lattice from
+// One candidate dot per cell; the jitter below keeps the lattice from
 // showing through the clouds.
-const CELL = 10
+const CELL = 7
 
 // The floor leaves near-bare paper inside the thin parts of a cloud; the
 // ceiling keeps even the densest cloud a speckle rather than a solid. The
@@ -34,30 +35,20 @@ const KEEP_GAIN = 2.2
 const KEEP_CEIL = 0.95
 const KEEP_MIN = 0.12
 
-// Speck length along the grain axis, in px. Short enough that nothing reads
-// as a line; the density bonus thickens clouds from the inside.
-const LEN_BASE = 2
-const LEN_ROLL = 6
-const LEN_DENSITY = 3
-
-// How far a speck's far end strays off its grain axis. Must stay under half
-// the minimum length (LEN_BASE), or a speck lies across the grain instead of
-// along it.
-const SKEW = 0.9
-
 // The narrowest card (layout.ts) paints this 480-wide field at ~0.58 scale
-// via `mask-size: cover`, so a stroke under ~1.75 here lands below one CSS px
-// and washes out at the rest state's 35% opacity.
-export const MIN_STROKE = 1.75
-const MAX_STROKE = 3.6
+// via `mask-size: cover`, so a dot under ~2.25 here lands around one CSS px
+// and washes out at the rest state's 35% opacity — dots carry less ink than
+// the strokes they replaced, so the floor sits higher than a stroke's would.
+export const MIN_DOT = 2.25
+const MAX_DOT = 3.9
 
-export function placeholderPaths({
+export function placeholderDots({
   seed,
   width,
   height,
-  vertical,
-}: PatternOptions): PlaceholderPath[] {
-  const rng = mulberry32(seed)
+  variant,
+}: PatternOptions): PlaceholderDot[] {
+  const rng = mulberry32(variant ? seed ^ 0x9e3779b9 : seed)
   const noise = createPerlin2(Math.floor(rng() * 2 ** 31))
   const n01 = (x: number, y: number) => noise(x, y) / Math.SQRT2 + 0.5
 
@@ -67,17 +58,15 @@ export function placeholderPaths({
   const detailFreq = cloudFreq * 3.1
   const phase = rng() * 256
 
-  const paths: PlaceholderPath[] = []
+  const dots: PlaceholderDot[] = []
   for (let y = CELL / 2; y < height; y += CELL) {
     for (let x = CELL / 2; x < width; x += CELL) {
-      // Drawn unconditionally so a cell's speck never depends on how many
-      // specks the cells before it kept.
+      // Drawn unconditionally so a cell's dot never depends on how many dots
+      // the cells before it kept.
       const jx = x + (rng() - 0.5) * CELL
       const jy = y + (rng() - 0.5) * CELL
       const keepRoll = rng()
-      const lenRoll = rng()
-      const widthRoll = rng()
-      const skewRoll = rng()
+      const sizeRoll = rng()
 
       const density =
         0.7 * n01(jx * cloudFreq + phase, jy * cloudFreq) +
@@ -88,19 +77,12 @@ export function placeholderPaths({
       )
       if (keepRoll >= keep) continue
 
-      const half = (LEN_BASE + LEN_ROLL * lenRoll + LEN_DENSITY * density) / 2
-      const skew = (skewRoll * 2 - 1) * SKEW
-      const [dx, dy] = vertical ? [skew, half] : [half, skew]
-      paths.push({
-        width:
-          MIN_STROKE +
-          (MAX_STROKE - MIN_STROKE) * (0.55 * density + 0.45 * widthRoll),
-        points: [
-          [jx - dx, jy - dy],
-          [jx + dx, jy + dy],
-        ],
+      dots.push({
+        diameter:
+          MIN_DOT + (MAX_DOT - MIN_DOT) * (0.55 * density + 0.45 * sizeRoll),
+        at: [jx, jy],
       })
     }
   }
-  return paths
+  return dots
 }

@@ -171,19 +171,26 @@ export function EventGridSkeleton({
   // The row width the real grid will land on, where that is not the full-width
   // one: a placeholder on a different ladder re-flows every card on the swap.
   gridClassName,
+  // TITLELESS_COLUMN_OFFSET, spent on the same branch FeedBody spends it on, so
+  // the stand-in and the feed it resolves into start on one line.
+  titleless,
 }: {
   count?: number
   view?: FeedView
   gridClassName?: string
+  titleless?: string
 } = {}) {
   return (
     <Placeholder label="skeleton.events">
       {view === 'list' ? (
-        <div className={`flex flex-col ${AGENDA_GAP}`}>
+        <div className={cn('flex flex-col', AGENDA_GAP, titleless)}>
           <AgendaBars days={Math.ceil(count / 2)} />
         </div>
       ) : (
-        <Cards count={count} gridClassName={gridClassName} />
+        // A section, not bare cards: the grid this stands in for is grouped by
+        // day, and a placeholder with no heading row drops every card 40px the
+        // moment it resolves.
+        <Section count={count} gridClassName={gridClassName} />
       )}
     </Placeholder>
   )

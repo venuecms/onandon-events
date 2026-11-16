@@ -13,11 +13,13 @@ import {
 import { SearchTags, useSearchTags } from '#/components/search-tags'
 import { whenSections } from '#/lib/display'
 import {
+  EMPTY_PANEL,
   EVENT_GRID,
   SEARCH_COLUMNS,
   SEARCH_FEED_GRID,
   TITLELESS_COLUMN_OFFSET,
 } from '#/lib/layout'
+import { cn } from '#/lib/utils'
 import { useFeedView } from '#/lib/curation/feed-view'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
@@ -154,6 +156,10 @@ function AllEvents() {
   const { tags, pending: tagsPending } = useSearchTags()
   const tagColumn = tagsPending || tags.length > 0
   const grid = tagColumn ? SEARCH_FEED_GRID : EVENT_GRID
+  // Offered to the track, spent only by the shapes inside it that draw no
+  // heading of their own. Empty without the cloud beside it: at full width
+  // there is no title row to start level with.
+  const titleless = tagColumn ? TITLELESS_COLUMN_OFFSET : undefined
 
   return (
     <div className="flex flex-col gap-8">
@@ -181,16 +187,28 @@ function AllEvents() {
           index the read comes back empty, and a reserved track would leave a
           third of the row blank for it. */}
       <div className={tagColumn ? SEARCH_COLUMNS : undefined}>
-        {/* The cards track carries no title, so it wears the 40px the cloud's
-            spends on one. */}
-        <div className={tagColumn ? TITLELESS_COLUMN_OFFSET : undefined}>
+        <div>
           {typing ? (
-            <EventGridSkeleton view={view} gridClassName={grid} />
+            <EventGridSkeleton
+              view={view}
+              gridClassName={grid}
+              titleless={titleless}
+            />
           ) : (
             <Suspense
-              fallback={<EventGridSkeleton view={view} gridClassName={grid} />}
+              fallback={
+                <EventGridSkeleton
+                  view={view}
+                  gridClassName={grid}
+                  titleless={titleless}
+                />
+              }
             >
-              <EventResults search={filters} gridClassName={grid} />
+              <EventResults
+                search={filters}
+                gridClassName={grid}
+                titleless={titleless}
+              />
             </Suspense>
           )}
         </div>
@@ -242,9 +260,11 @@ function FeedSummary({ search }: { search: Filters }) {
 function EventResults({
   search,
   gridClassName,
+  titleless,
 }: {
   search: Filters
   gridClassName: string
+  titleless?: string
 }) {
   const t = useTranslate()
   // Suspense on the *first* page only, which is what useSuspenseInfiniteQuery
@@ -271,8 +291,11 @@ function EventResults({
     return { sections: whenSections(events, clock, timeZone), now: clock }
   }, [events, timeZone])
 
+  // The one state that draws nothing above the pager, so the pager's own
+  // failure line is what has to start level with the cloud's title.
+  const stranded = events.length === 0 && Boolean(error)
   return (
-    <div className="flex flex-col gap-8">
+    <div className={cn('flex flex-col gap-8', stranded && titleless)}>
       {/* Three states, and `error` has to come before the empty one: a walk
           that failed with nothing to show must not also claim to be looking for
           more. The pager below states that failure and owns the retry. */}
@@ -283,9 +306,10 @@ function EventResults({
           timeZone={timeZone}
           now={now}
           gridClassName={gridClassName}
+          titleless={titleless}
         />
       ) : error ? null : (
-        <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
+        <div className={cn(titleless, EMPTY_PANEL)}>
           {/* A page can come back empty with a cursor still to follow: a narrow
               filter whose first window of candidates all missed. That is a walk
               in progress, not an answer. */}

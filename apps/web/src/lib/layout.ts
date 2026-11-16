@@ -104,7 +104,8 @@ export const VENUE_FEED_GRID = 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'
 
 // All Events' two tracks: the event grid over two thirds of the row, the tag
 // cloud in the third. `lg`, which is TITLELESS_COLUMN_OFFSET's breakpoint, so
-// the grid's first card row starts level with the cloud's title.
+// whatever the feed track draws starts level with the cloud's title — the
+// grid's own day heading, or the offset where a shape has none.
 export const SEARCH_COLUMNS =
   'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start lg:gap-6'
 

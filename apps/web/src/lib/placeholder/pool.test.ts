@@ -33,46 +33,41 @@ describe('the placeholder pool', () => {
     const pool = createPlaceholderPool(spy, 1, schedule)
     expect(spy).not.toHaveBeenCalled()
 
-    void pool.claimPair()
+    void pool.claim()
     expect(spy).not.toHaveBeenCalled()
 
     await drain()
     expect(spy).toHaveBeenCalledTimes(PLACEHOLDER_POOL_SIZE)
   })
 
-  it('deals distinct same-family pairs, wrapping over the whole pool', async () => {
+  it('deals a distinct drawing per claim, wrapping over the whole pool', async () => {
     const spy = vi.fn(render)
     const { schedule, drain } = manualSchedule()
     const pool = createPlaceholderPool(spy, 100, schedule)
 
     const lap = Array.from({ length: PLACEHOLDER_POOL_SIZE }, () =>
-      pool.claimPair(),
+      pool.claim(),
     )
     const again = Array.from({ length: PLACEHOLDER_POOL_SIZE }, () =>
-      pool.claimPair(),
+      pool.claim(),
     )
     await drain()
-    const urls = await Promise.all(lap.flat())
+    const urls = await Promise.all(lap)
 
-    for (let i = 0; i < urls.length; i += 2) {
-      expect(urls[i]).not.toBe(urls[i + 1])
-      expect(familyOf(urls[i])).toBe(familyOf(urls[i + 1]))
-    }
-    // Nothing is re-dealt before the wrap, which starts two slots early:
-    // each half's last pair reaches back to its first slot.
-    expect(new Set(urls.slice(0, PLACEHOLDER_POOL_SIZE - 2)).size).toBe(
-      PLACEHOLDER_POOL_SIZE - 2,
-    )
     expect(new Set(urls).size).toBe(PLACEHOLDER_POOL_SIZE)
-    expect(new Set(urls.map(familyOf))).toEqual(new Set(['a', 'b']))
-    await expect(Promise.all(again.flat())).resolves.toEqual(urls)
+    // Neighbouring slots alternate families, so two cards in a row never
+    // draw from the same field.
+    expect(urls.map(familyOf)).toEqual(
+      urls.map((_, i) => (i % 2 === 0 ? 'a' : 'b')),
+    )
+    await expect(Promise.all(again)).resolves.toEqual(urls)
     expect(spy).toHaveBeenCalledTimes(PLACEHOLDER_POOL_SIZE)
   })
 
   it('deals the first drawing generated to the first claim', async () => {
     const { schedule, drain } = manualSchedule()
     const pool = createPlaceholderPool(render, 5, schedule)
-    const [first] = pool.claimPair()
+    const first = pool.claim()
     await drain()
     await expect(first).resolves.toBe('mask:5:a')
   })
@@ -84,7 +79,7 @@ describe('the placeholder pool', () => {
       9,
       schedule,
     )
-    const [first] = pool.claimPair()
+    const first = pool.claim()
     await drain()
     await expect(first).resolves.toBe('mask:9:a')
   })
@@ -96,8 +91,8 @@ describe('the placeholder pool', () => {
     })
     const { schedule, drain, pending } = manualSchedule()
     const pool = createPlaceholderPool(spy, 1, schedule)
-    const first = pool.claimPair()
-    const last = pool.claimPair()
+    const first = pool.claim()
+    const last = pool.claim()
     await drain()
 
     // One failure, not the whole pool: generation stops, nothing is left
@@ -105,12 +100,7 @@ describe('the placeholder pool', () => {
     // forever.
     expect(spy).toHaveBeenCalledTimes(1)
     expect(pending()).toBe(0)
-    await expect(Promise.all([...first, ...last])).resolves.toEqual([
-      null,
-      null,
-      null,
-      null,
-    ])
+    await expect(Promise.all([first, last])).resolves.toEqual([null, null])
     expect(quiet).toHaveBeenCalledOnce()
     quiet.mockRestore()
   })

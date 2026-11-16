@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { createEventInputInputSchema, EVENT_TAGS_MAX } from '@atoll/contracts'
+import {
+  createEventInputInputSchema,
+  EVENT_MAX_AGE_DAYS_DEFAULT,
+  EVENT_TAGS_MAX,
+} from '@atoll/contracts'
 import {
   addTag,
   composeInput,
   coverPreviewSrc,
+  earliestStart,
   EMPTY_DRAFT,
   removeTag,
   startsAtInstant,
@@ -54,6 +59,25 @@ describe('startsAtInstant', () => {
 
   it('refuses a value that names no time', () => {
     expect(startsAtInstant('whenever')).toBeUndefined()
+  })
+})
+
+describe('earliestStart', () => {
+  // The bound the picker enforces is the index's horizon, written the way a
+  // datetime-local input compares `min`: a zero-padded local wall clock with
+  // no zone. Asserted as a round trip rather than against a literal, because
+  // the literal would be the suite's own timezone — and 30 days back crosses
+  // a DST boundary in most of them.
+  it.each([
+    ['a date that needs no padding', new Date(2026, 10, 17, 9, 5)],
+    ['one where every field does', new Date(2026, 1, 3, 4, 5)],
+  ])('answers the horizon as the picker spells it, for %s', (_name, now) => {
+    const floor = new Date(
+      now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000,
+    )
+    const value = earliestStart(now)
+    expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    expect(startsAtInstant(value)).toBe(floor.toISOString())
   })
 })
 

@@ -32,6 +32,16 @@ export const EVENT_FIELD_MAX = {
 
 export const EVENT_TAGS_MAX = 10
 
+// How far back the index reaches, in days, before an operator overrides it
+// (EVENT_MAX_AGE_DAYS). Events that ended more than ~a month ago are not worth
+// indexing, and without a floor the network-wide backfill would pull every
+// repo's full multi-year history into the store (VEN-971).
+//
+// Here rather than in core because the compose form bounds its date picker by
+// it: a mistyped year is then refused where it is typed, rather than published
+// into a page the horizon will not serve.
+export const EVENT_MAX_AGE_DAYS_DEFAULT = 30
+
 // The cover a compose request may carry, as decoded bytes. The form downscales
 // before it encodes, so this is a backstop against a hand-built request rather
 // than a limit a viewer meets — and it has to be one, since the bytes travel

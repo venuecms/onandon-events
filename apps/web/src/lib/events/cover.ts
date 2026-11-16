@@ -59,14 +59,20 @@ export type CoverResult =
  * `scaledSize` and `bytesToBase64` carry what is worth testing on its own.
  */
 export async function readCover(file: File): Promise<CoverResult> {
-  let bitmap: ImageBitmap
   try {
-    bitmap = await createImageBitmap(file)
+    return await encodeCover(file)
   } catch {
-    // Anything the browser will not decode — a PDF renamed .jpg, a truncated
-    // download — is the same answer to the viewer: pick another file.
+    // Every step below can fail on a file the browser will not decode — a PDF
+    // renamed .jpg, a truncated download — or on a canvas the device cannot
+    // allocate, and they are one answer to the viewer: pick another file. The
+    // catch is here rather than per step because the caller has nowhere to put
+    // a rejection; it reaches the page as an unhandled one.
     return { ok: false, reason: 'unreadable' }
   }
+}
+
+async function encodeCover(file: File): Promise<CoverResult> {
+  const bitmap = await createImageBitmap(file)
   const size = scaledSize(bitmap.width, bitmap.height)
   const canvas = document.createElement('canvas')
   canvas.width = size.width
@@ -85,8 +91,9 @@ export async function readCover(file: File): Promise<CoverResult> {
   // The re-encode usually lands far below the cap, but a 1600px wall of noise
   // does not compress, and the schema would reject it after the upload had
   // already been typed, picked and waited for.
-  if (blob.size > EVENT_IMAGE_BYTES_MAX)
+  if (blob.size > EVENT_IMAGE_BYTES_MAX) {
     return { ok: false, reason: 'tooLarge' }
+  }
   return {
     ok: true,
     cover: {

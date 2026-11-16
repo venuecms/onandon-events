@@ -1,4 +1,8 @@
-import { cleanStr, EVENT_COLLECTION } from '@atoll/contracts/primitives'
+import {
+  cleanStr,
+  EVENT_COLLECTION,
+  EVENT_MAX_AGE_DAYS_DEFAULT,
+} from '@atoll/contracts/primitives'
 import {
   envNumber,
   eventCollectionsRaw,
@@ -26,10 +30,6 @@ export const DEFAULT_EVENT_COLLECTIONS = [
 ]
 
 export const DAY_MS = 24 * 60 * 60 * 1000
-// Ingest horizon: events that ended more than ~a month ago are not worth indexing,
-// and without a floor the network-wide backfill would pull every repo's full
-// multi-year history into the store (VEN-971).
-const DEFAULT_EVENT_MAX_AGE_DAYS = 30
 
 // An override too large to be a day count (a value pasted in hours, seconds or
 // milliseconds) pushes the cutoff outside Date's ±8.64e15 range, and the Postgres
@@ -47,8 +47,8 @@ export function ingestCutoffMs(
   nowMs: number,
   raw: string | undefined = eventMaxAgeDaysRaw(),
 ): number {
-  const days = envNumber(raw, DEFAULT_EVENT_MAX_AGE_DAYS)
-  const positive = days > 0 ? days : DEFAULT_EVENT_MAX_AGE_DAYS
+  const days = envNumber(raw, EVENT_MAX_AGE_DAYS_DEFAULT)
+  const positive = days > 0 ? days : EVENT_MAX_AGE_DAYS_DEFAULT
   return nowMs - Math.min(positive, MAX_EVENT_AGE_DAYS) * DAY_MS
 }
 

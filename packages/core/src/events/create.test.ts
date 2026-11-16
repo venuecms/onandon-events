@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EVENT_COLLECTION } from '@atoll/contracts/primitives'
-import { SignInRequiredError } from '../errors.ts'
+import { SignInRequiredError, UnlistableEventError } from '../errors.ts'
 import { buildEventRecord, createEvent } from './create.ts'
 import { toEvent } from './parse.ts'
 import { addKnownRepo, upsertEvent } from './store.ts'
@@ -182,6 +182,32 @@ describe('createEvent', () => {
   // happened as one that failed.
   it('still reports success when the index write fails', async () => {
     vi.mocked(upsertEvent).mockRejectedValueOnce(new Error('pg is down'))
+    const created = await createEvent(async () => fakeSession(), request(), NOW)
+    expect(created.rkey).toBe('3kcompose')
+  })
+
+  // The index drops anything past its horizon on the way in and again on every
+  // read, so publishing one would send the author to a page that 404s.
+  it('refuses a start the index will not carry, before writing anything', async () => {
+    const session = fakeSession()
+    await expect(
+      createEvent(
+        async () => session,
+        request({
+          startsAt: '2016-12-01T19:00:00.000Z',
+          image: { base64: 'AQIDBA==', mimeType: 'image/png' },
+        }),
+        NOW,
+      ),
+    ).rejects.toThrow(UnlistableEventError)
+    expect({ creates: session.creates, uploads: session.uploads }).toEqual({
+      creates: [],
+      uploads: [],
+    })
+    expect(upsertEvent).not.toHaveBeenCalled()
+  })
+
+  it('takes an event with no start at all, which the feed still lists', async () => {
     const created = await createEvent(async () => fakeSession(), request(), NOW)
     expect(created.rkey).toBe('3kcompose')
   })

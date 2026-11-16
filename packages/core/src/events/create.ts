@@ -1,8 +1,15 @@
 import { Buffer } from 'node:buffer'
 import { EVENT_COLLECTION } from '@atoll/contracts/primitives'
 import { requireSession } from '../auth/viewer.ts'
-import { parseAtUri, toEvent } from './parse.ts'
+import { UnlistableEventError } from '../errors.ts'
+import {
+  ingestCutoffMs,
+  parseAtUri,
+  toEvent,
+  withinIngestHorizon,
+} from './parse.ts'
 import { addKnownRepo, upsertEvent } from './store.ts'
+import type { EventTimes } from './parse.ts'
 import type { AtprotoSession, UploadedBlob } from '../atproto/session.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
 import type {
@@ -39,8 +46,9 @@ export function buildEventRecord(
   }
   if (input.tags.length > 0) record.tags = input.tags
   if (cover) {
-    // `alt` is required by the embed lexicon and empty is a valid answer: the
-    // form asks for one and most authors will not write it.
+    // `alt` is required by the embed lexicon and empty is a valid answer. The
+    // compose dialog has no alt field, so it is empty for everything written
+    // from there; the contract accepts one for the clients that do ask.
     const media: Record<string, unknown> = {
       $type: IMAGE_EMBED_TYPE,
       image: cover,
@@ -92,6 +100,22 @@ async function indexCreated(
   }
 }
 
+/**
+ * Refuse a compose the index would drop on the way in.
+ *
+ * The horizon is the same gate jetstream and the backfill apply, and the store
+ * applies it again on every read — so an event that fails it is published to
+ * the author's repo, upserted, and then absent from its own page. A mistyped
+ * year is all it takes. Checked before the blob upload, not after the write,
+ * because the only honest moment to refuse is before anything exists.
+ */
+function requireListable(times: EventTimes, nowMs: number): void {
+  if (withinIngestHorizon(times, ingestCutoffMs(nowMs))) return
+  throw new UnlistableEventError(
+    'That start date is too far in the past to list',
+  )
+}
+
 /** Publish an event to the viewer's own repo, and index what was written. */
 export async function createEvent(
   getSession: ReadViewerSession,
@@ -99,6 +123,10 @@ export async function createEvent(
   now: Date = new Date(),
 ): Promise<CreatedEvent> {
   const session = await requireSession(getSession, 'Sign in to add an event')
+  requireListable(
+    { createdAt: now.toISOString(), startsAt: input.startsAt },
+    now.getTime(),
+  )
   // Before the record, so a cover that the PDS refuses fails the compose
   // rather than publishing an event whose image never arrives.
   const cover = input.image ? await uploadCover(session, input.image) : null

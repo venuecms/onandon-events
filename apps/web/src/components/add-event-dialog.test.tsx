@@ -15,12 +15,17 @@ import {
 } from 'vitest'
 import { AddEventDialog } from './add-event-dialog'
 import { createEvent } from '#/lib/events/functions'
+import { readCover } from '#/lib/events/cover'
+import type { CoverResult } from '#/lib/events/cover'
 import type { ReactElement } from 'react'
 import type { Root } from 'react-dom/client'
 
 // Statically imported above so the component and this file share the mocked
 // module: a dynamic import inside `act` resolves after the assertions.
 vi.mock('#/lib/events/functions', () => ({ createEvent: vi.fn() }))
+// The re-encode is canvas work jsdom has no implementation for; what the
+// dialog owns is which of its answers becomes the draft's cover.
+vi.mock('#/lib/events/cover', () => ({ readCover: vi.fn() }))
 
 const navigate = vi.fn(async () => {})
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ navigate }) }))
@@ -40,6 +45,7 @@ let host: HTMLElement | null = null
 
 beforeEach(() => {
   vi.mocked(createEvent).mockReset()
+  vi.mocked(readCover).mockReset()
   navigate.mockClear()
 })
 
@@ -106,6 +112,20 @@ async function submit() {
   })
 }
 
+// jsdom has no DataTransfer to build a FileList with, and the dialog only
+// reads `files[0]`.
+async function pickFile(name = 'poster.jpg') {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')
+  if (!input) throw new Error('no file input')
+  Object.defineProperty(input, 'files', {
+    configurable: true,
+    value: [new File(['bytes'], name, { type: 'image/jpeg' })],
+  })
+  await act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
 function openDialog(onOpenChange = vi.fn()) {
   render(<AddEventDialog open onOpenChange={onOpenChange} />)
   return onOpenChange
@@ -164,6 +184,60 @@ describe('AddEventDialog', () => {
       to: '/events/$did/$rkey',
       params: { did: 'did:plc:author', rkey: '3kcompose' },
     })
+  })
+
+  // The file input now names the file that was just picked, so leaving the
+  // previous cover in the draft would publish an image nothing on screen shows.
+  it('drops the cover it had when a new pick cannot be read', async () => {
+    vi.mocked(readCover).mockResolvedValueOnce({
+      ok: true,
+      cover: { base64: 'AQIDBA==', mimeType: 'image/jpeg' },
+    })
+    openDialog()
+    await pickFile()
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      'data:image/jpeg;base64,AQIDBA==',
+    )
+
+    vi.mocked(readCover).mockResolvedValueOnce({
+      ok: false,
+      reason: 'unreadable',
+    })
+    await pickFile()
+    expect(document.querySelector('img')).toBeNull()
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'That file could not be read as an image.',
+    )
+  })
+
+  // Two picks in flight finish in whichever order the files decode, and the
+  // last one the viewer chose is the one they mean.
+  it('ignores a slow pick that the next one has already replaced', async () => {
+    let releaseFirst: (result: CoverResult) => void = () => {}
+    vi.mocked(readCover).mockReturnValueOnce(
+      new Promise<CoverResult>((resolve) => {
+        releaseFirst = resolve
+      }),
+    )
+    openDialog()
+    // Returns with the first pick still decoding: nothing resolves its promise
+    // until the release below.
+    await pickFile()
+    vi.mocked(readCover).mockResolvedValueOnce({
+      ok: true,
+      cover: { base64: 'c2Vjb25k', mimeType: 'image/jpeg' },
+    })
+    await pickFile()
+    await act(async () => {
+      releaseFirst({
+        ok: true,
+        cover: { base64: 'Zmlyc3Q=', mimeType: 'image/jpeg' },
+      })
+    })
+
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      'data:image/jpeg;base64,c2Vjb25k',
+    )
   })
 
   // A failed write must leave the draft where the viewer can retry it, not

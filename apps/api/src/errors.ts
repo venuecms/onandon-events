@@ -4,6 +4,7 @@ import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
 import {
   SignInRequiredError,
   SubjectNotFoundError,
+  UnlistableEventError,
   VenueNotOwnedError,
 } from '@atoll/core/errors'
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono'
@@ -124,7 +125,7 @@ export function toProblem(error: unknown): Problem {
       issues: issuesOf(error),
     }
   }
-  // Core's three refusals. Their messages are the sentences apps/web has
+  // Core's refusals. Their messages are the sentences apps/web has
   // always shown on the control that was clicked — "Sign in to save events",
   // not "Unauthorized" — so they are the detail rather than being replaced by
   // one: the status says what kind of refusal it is and the detail says what
@@ -137,6 +138,11 @@ export function toProblem(error: unknown): Problem {
   }
   if (error instanceof SubjectNotFoundError) {
     return toProblem(new ApiError(404, 'not_found', error.message))
+  }
+  // Well-formed and still refused, which is 422 rather than the 400 a schema
+  // failure gets: the body parsed, the index just will not carry what it says.
+  if (error instanceof UnlistableEventError) {
+    return toProblem(new ApiError(422, 'unprocessable', error.message))
   }
   // "The appview is slow right now", which is a gateway timeout and not this
   // service failing; a client may retry it.

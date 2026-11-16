@@ -21,7 +21,6 @@ import {
   numberParam,
 } from './primitives.ts'
 import { coerced, omitMask, reject } from './schema.ts'
-import type { CoerceCtx } from './schema.ts'
 
 export const eventModeSchema = z
   .enum(EVENT_MODES)
@@ -432,11 +431,10 @@ export const createEventInputSchema = z
 
 export type CreateEventInput = z.infer<typeof createEventInputSchema>
 
-function coerceCover(value: unknown, ctx: CoerceCtx): EventCover | undefined {
-  if (value === undefined || value === null) return undefined
-  if (!isRecord(value) || Array.isArray(value)) {
-    return reject(ctx, 'the cover is not an object')
-  }
+// Takes the cover already known to be an object, so it cannot reject and the
+// caller never has to carry zod's abort sentinel through the rest of the
+// request.
+function coerceCover(value: Record<string, unknown>): EventCover {
   return {
     base64: typeof value.base64 === 'string' ? value.base64 : '',
     // Left as it arrived so the enum reports an unsupported type by name.
@@ -448,19 +446,24 @@ function coerceCover(value: unknown, ctx: CoerceCtx): EventCover | undefined {
 }
 
 export const createEventInputInputSchema = coerced((data, ctx) => {
-  const cover = coerceCover(data.image, ctx)
-  // reject() returns zod's abort sentinel, a truthy object: carrying on here
-  // would assign it as `image` and report a second issue about a field the
-  // request never sent.
-  if (data.image !== undefined && data.image !== null && !cover) return cover
-  return {
+  const fields = {
     name: typeof data.name === 'string' ? data.name.trim() : '',
     description: cleanStr(data.description),
     location: cleanStr(data.location),
     startsAt: cleanStr(data.startsAt),
     tags: normalizeEventTags(Array.isArray(data.tags) ? data.tags : []),
-    image: cover,
   }
+  const cover = data.image
+  if (cover === undefined || cover === null) {
+    return { ...fields, image: undefined }
+  }
+  // A non-object cover (a data: URL, say) has no fields to read, and reading
+  // it for them would report every one of them missing instead of the one
+  // thing that is wrong.
+  if (!isRecord(cover) || Array.isArray(cover)) {
+    return reject(ctx, 'the cover is not an object')
+  }
+  return { ...fields, image: coerceCover(cover) }
 }, createEventInputSchema)
 
 // Where the composed record landed. The rkey is the PDS's, so the author's own

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { LoaderCircleIcon, Plus, X } from 'lucide-react'
 import { Button } from '#/components/ui/button'
@@ -15,6 +15,7 @@ import {
   addTag,
   composeInput,
   coverPreviewSrc,
+  earliestStart,
   EMPTY_DRAFT,
   removeTag,
   tagsAtCap,
@@ -23,6 +24,7 @@ import { readCover } from '#/lib/events/cover'
 import { createEvent } from '#/lib/events/functions'
 import { useTranslate } from '#/lib/i18n/context'
 import { EVENT_FIELD_MAX } from '@atoll/contracts/primitives'
+import type { CreatedEvent } from '@atoll/contracts'
 import type { ComposeDraft } from '#/lib/events/compose'
 import type { CoverFailure } from '#/lib/events/cover'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
@@ -62,6 +64,10 @@ export function AddEventDialog({
   const [coverFailure, setCoverFailure] = useState<CoverFailure | null>(null)
   const [publishing, setPublishing] = useState(false)
   const [failed, setFailed] = useState(false)
+  // Which pick the preview belongs to. Re-encoding is slow enough to pick
+  // twice during one of them, and the two finish in whichever order the files
+  // decode — so without this the slower, earlier file can land as the cover.
+  const pick = useRef(0)
   // Null until there is a title, which is what the submit button reads: the
   // form and the server agree on what a composable draft is because this is
   // the same function that builds the request.
@@ -78,12 +84,15 @@ export function AddEventDialog({
   }
 
   async function pickCover(file: File | undefined) {
+    const current = ++pick.current
     setCoverFailure(null)
-    if (!file) {
-      edit({ cover: null })
-      return
-    }
+    // Cleared up front, including on a failure below: the file input now names
+    // the file that was just picked, and leaving the previous cover in the
+    // draft would publish an image the preview beside it no longer shows.
+    edit({ cover: null })
+    if (!file) return
     const result = await readCover(file)
+    if (current !== pick.current) return
     if (!result.ok) {
       setCoverFailure(result.reason)
       return
@@ -95,27 +104,41 @@ export function AddEventDialog({
     if (!input || publishing) return
     setPublishing(true)
     setFailed(false)
+    let created: CreatedEvent
     try {
-      const created = await createEvent({ data: input })
-      setDraft(EMPTY_DRAFT)
-      setTagDraft('')
-      onOpenChange(false)
-      // Straight to the event, which is the only confirmation worth giving:
-      // the record is published and here is the page it published to.
-      await router.navigate({
-        to: '/events/$did/$rkey',
-        params: { did: created.did, rkey: created.rkey },
-      })
+      created = await createEvent({ data: input })
     } catch (error) {
       console.error('publishing an event failed', error)
       setFailed(true)
+      return
     } finally {
       setPublishing(false)
     }
+    setDraft(EMPTY_DRAFT)
+    setTagDraft('')
+    onOpenChange(false)
+    // Outside the try, and after the draft is cleared: the record exists from
+    // here on, so a failed navigation must not report a publish that happened
+    // as one to try again.
+    await router.navigate({
+      to: '/events/$did/$rkey',
+      params: { did: created.did, rkey: created.rkey },
+    })
+  }
+
+  // Only the alerts, not the draft: a viewer who closes the modal mid-sentence
+  // and opens it again should find their words, but not the red line about a
+  // file or a write from the last time it was open.
+  function change(next: boolean) {
+    if (!next) {
+      setCoverFailure(null)
+      setFailed(false)
+    }
+    onOpenChange(next)
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent className="max-w-lg" data-smash="menu">
         <DialogTitle>{t('compose.add')}</DialogTitle>
         <DialogDescription>
@@ -174,10 +197,12 @@ export function AddEventDialog({
                 {t('compose.startsAt')}
               </label>
               {/* Zoneless by construction; composeInput resolves it against
-                  the browser's zone, which is the one it was picked in. */}
+                  the browser's zone, which is the one it was picked in. `min`
+                  is the index's horizon — see earliestStart. */}
               <Input
                 id={`${field}-starts`}
                 type="datetime-local"
+                min={earliestStart()}
                 value={draft.startsAt}
                 onChange={(event) => edit({ startsAt: event.target.value })}
               />

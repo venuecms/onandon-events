@@ -1,4 +1,8 @@
-import { EVENT_TAGS_MAX, normalizeEventTags } from '@atoll/contracts/primitives'
+import {
+  EVENT_MAX_AGE_DAYS_DEFAULT,
+  EVENT_TAGS_MAX,
+  normalizeEventTags,
+} from '@atoll/contracts/primitives'
 import type { CreateEventInput, EventCover } from '@atoll/contracts'
 
 /**
@@ -54,6 +58,29 @@ export function startsAtInstant(value: string): string | undefined {
   if (!value) return undefined
   const ms = Date.parse(value)
   return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+/**
+ * The earliest start the picker will accept, as the zoneless value the input
+ * compares `min` against.
+ *
+ * The index drops anything older than its ingest horizon, on the way in and
+ * again on every read, so an event dated before this one is published and then
+ * absent from its own page — which a mistyped year is enough to cause. The
+ * server refuses it too (core's createEvent), against the configured horizon
+ * rather than this default; the browser is only where the refusal is useful.
+ */
+export function earliestStart(now: Date = new Date()): string {
+  const floor = new Date(now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * DAY_MS)
+  return `${floor.getFullYear()}-${pad(floor.getMonth() + 1)}-${pad(
+    floor.getDate(),
+  )}T${pad(floor.getHours())}:${pad(floor.getMinutes())}`
 }
 
 /** The request this draft is, or null while it is not one yet. */

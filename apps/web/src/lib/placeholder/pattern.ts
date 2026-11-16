@@ -16,14 +16,14 @@ export type PatternOptions = {
   seed: number
   width: number
   height: number
-  /** Selects one of the pool's two drawing families, so a card's paired
-   * plates draw from decorrelated fields. */
+  /** Selects one of two drawing families, so neighbouring pool slots draw
+   * from decorrelated fields rather than from one seed sequence. */
   variant: boolean
 }
 
 // One candidate dot per cell; the jitter below keeps the lattice from
-// showing through the clouds.
-const CELL = 7
+// showing through the clouds. Half the pitch is four times the candidates.
+const CELL = 3.5
 
 // The floor leaves near-bare paper inside the thin parts of a cloud; the
 // ceiling keeps even the densest cloud a speckle rather than a solid. The
@@ -36,11 +36,12 @@ const KEEP_CEIL = 0.95
 const KEEP_MIN = 0.12
 
 // The narrowest card (layout.ts) paints this 480-wide field at ~0.58 scale
-// via `mask-size: cover`, so a dot under ~2.25 here lands around one CSS px
-// and washes out at the rest state's 35% opacity — dots carry less ink than
-// the strokes they replaced, so the floor sits higher than a stroke's would.
-export const MIN_DOT = 2.25
-const MAX_DOT = 3.9
+// via `mask-size: cover`, so a dot under ~1.9 here lands below one CSS px and
+// washes out at the rest state's 35% opacity. The ceiling is the other
+// constraint and it is CELL: a dot wider than the pitch merges with its
+// neighbours into blots, and the texture has to stay dots.
+export const MIN_DOT = 1.9
+const MAX_DOT = 3
 
 export function placeholderDots({
   seed,

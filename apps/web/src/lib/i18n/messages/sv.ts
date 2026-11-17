@@ -282,6 +282,17 @@ export const sv = {
   'compose.publish': 'Publicera',
   'compose.publishing': 'Publicerar…',
 
+  'eventMenu.label': 'Alternativ för {name}',
+  'eventMenu.delete': 'Ta bort evenemang',
+  'eventMenu.confirmTitle': 'Ta bort det här evenemanget?',
+  'eventMenu.confirmBody':
+    'Det tar bort {name} från ditt konto och från alla listningar. Det går inte att ångra.',
+  'eventMenu.confirm': 'Ta bort permanent',
+  'eventMenu.deleting': 'Tar bort…',
+  'eventMenu.deleted': 'Evenemanget är borttaget',
+  'eventMenu.deleteFailed':
+    'Evenemanget kunde inte tas bort. Försök igen, eller logga in på nytt om det fortsätter misslyckas.',
+
   'publisher.listedBy': 'Evenemang listat av',
   'publisher.via': 'via',
 

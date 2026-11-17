@@ -8,6 +8,7 @@ import {
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { createEvent as publishEvent } from '@atoll/core/events/create'
+import { deleteOwnEvent } from '@atoll/core/events/delete'
 import {
   GeocodeBusyError,
   GeocodeUnavailableError,
@@ -171,6 +172,21 @@ export const createEvent = createServerFn({ method: 'POST' })
       }
       throw error
     }
+  })
+
+/**
+ * The card menu's delete (VEN-1145). Never cached, like the compose it undoes.
+ *
+ * Every refusal is a throw: the menu is drawn only on a card the viewer owns,
+ * so a signed-out or not-the-owner answer is not a state the UI can get into
+ * by itself, and there is nothing for a viewer to do about either beyond what
+ * "could not be deleted" already says.
+ */
+export const deleteEvent = createServerFn({ method: 'POST' })
+  .validator(toEventRef)
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    await deleteOwnEvent(getSession, data)
+    return { ok: true }
   })
 
 /**

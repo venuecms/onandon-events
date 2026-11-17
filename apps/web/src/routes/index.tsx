@@ -60,6 +60,7 @@ import {
   forYouFilteredQuery,
   forYouQuery,
 } from '#/lib/curation/queries'
+import { useEventDeleted } from '#/lib/events/deleted-events'
 import { scrubbedSearch } from '#/lib/events/location-params'
 import { withStoredLocation } from '#/lib/events/location-selection'
 import { readStoredLocation } from '#/lib/events/stored-location'
@@ -538,7 +539,12 @@ function YourFeed({
           gridClassName={LANDING_FEED_GRID}
           claimedNames={claimed}
           aside={feedAside}
-          renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
+          renderItem={feedCardRenderer(
+            timeZone,
+            claimed,
+            reasonsByUri,
+            viewerDid,
+          )}
         />
       ) : null}
       {searched ? empty : null}
@@ -556,6 +562,7 @@ function YourFeed({
               sections={pastSectionsOf(handoff, now, timeZone)}
               timeZone={timeZone}
               now={now}
+              viewerDid={viewerDid}
               claimed={claimed}
               reasonsByUri={reasonsByUri}
               headingAside={sections.length > 0 ? undefined : feedAside}
@@ -592,11 +599,13 @@ function EarlierSections({
   reasonsByUri,
   headingAside,
   tail,
+  viewerDid,
 }: {
   view: FeedView
   sections: WhenSection[]
   timeZone: string
   now: Date
+  viewerDid: string
   claimed: ReadonlyMap<string, string | null>
   reasonsByUri: ReadonlyMap<string, FeedReason[]>
   headingAside?: ReactNode
@@ -613,7 +622,12 @@ function EarlierSections({
           gridClassName={LANDING_FEED_GRID}
           claimedNames={claimed}
           aside={headingAside}
-          renderItem={feedCardRenderer(timeZone, claimed, reasonsByUri)}
+          renderItem={feedCardRenderer(
+            timeZone,
+            claimed,
+            reasonsByUri,
+            viewerDid,
+          )}
         />
       ) : headingAside ? (
         // Still drawn with nothing to head: this half carries the export
@@ -643,18 +657,50 @@ function feedCardRenderer(
   timeZone: string,
   claimed: ReadonlyMap<string, string | null>,
   reasonsByUri: ReadonlyMap<string, FeedReason[]>,
+  viewerDid: string,
 ) {
   return (event: CardEvent) => (
+    <FeedCard
+      key={event.uri}
+      event={event}
+      timeZone={timeZone}
+      claimedName={
+        claimed.has(event.did) ? (claimed.get(event.did) ?? null) : undefined
+      }
+      reasons={reasonsByUri.get(event.uri) ?? []}
+      viewerDid={viewerDid}
+    />
+  )
+}
+
+// A component rather than markup inside the renderer above, because the badges
+// are a sibling of the card and so outlive it: the card answers a delete by
+// becoming a placeholder, and "Event deleted" under a row of reasons to have
+// shown it reads as the badges having been left behind.
+function FeedCard({
+  event,
+  timeZone,
+  claimedName,
+  reasons,
+  viewerDid,
+}: {
+  event: CardEvent
+  timeZone: string
+  claimedName?: string | null
+  reasons: FeedReason[]
+  viewerDid: string
+}) {
+  const deleted = useEventDeleted(event.did, event.rkey)
+  return (
     <div className="flex flex-col gap-1.5">
       <EventCard
         event={event}
         timeZone={timeZone}
-        claimedName={
-          claimed.has(event.did) ? (claimed.get(event.did) ?? null) : undefined
-        }
+        claimedName={claimedName}
         tagFeed="/"
+        viewerDid={viewerDid}
       />
-      <FeedReasons reasons={reasonsByUri.get(event.uri) ?? []} />
+      {deleted ? null : <FeedReasons reasons={reasons} />}
     </div>
   )
 }
@@ -737,6 +783,7 @@ function EarlierFeed({
       sections={sections}
       timeZone={timeZone}
       now={now}
+      viewerDid={viewerDid}
       claimed={claimed}
       reasonsByUri={reasonsByUri}
       headingAside={headingAside}

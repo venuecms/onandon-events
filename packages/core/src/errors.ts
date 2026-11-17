@@ -83,3 +83,17 @@ export class VenueNotOwnedError extends Error {
     this.name = 'VenueNotOwnedError'
   }
 }
+
+/**
+ * The event is in someone else's repo, so there is no delete to attempt.
+ *
+ * The viewer's own PDS would refuse the write anyway — this is raised before it
+ * so the refusal says whose record it is rather than echoing whatever that
+ * answer looks like.
+ */
+export class EventNotOwnedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'EventNotOwnedError'
+  }
+}

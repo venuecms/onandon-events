@@ -298,6 +298,17 @@ export const de = {
   'compose.publish': 'Veröffentlichen',
   'compose.publishing': 'Wird veröffentlicht…',
 
+  'eventMenu.label': 'Optionen für {name}',
+  'eventMenu.delete': 'Veranstaltung löschen',
+  'eventMenu.confirmTitle': 'Diese Veranstaltung löschen?',
+  'eventMenu.confirmBody':
+    'Damit wird {name} aus deinem Konto und aus allen Auflistungen entfernt. Das lässt sich nicht rückgängig machen.',
+  'eventMenu.confirm': 'Endgültig löschen',
+  'eventMenu.deleting': 'Wird gelöscht…',
+  'eventMenu.deleted': 'Veranstaltung gelöscht',
+  'eventMenu.deleteFailed':
+    'Die Veranstaltung konnte nicht gelöscht werden. Versuch es noch einmal, oder melde dich erneut an, wenn es weiterhin fehlschlägt.',
+
   'publisher.listedBy': 'Veranstaltung gelistet von',
   'publisher.via': 'über',
 

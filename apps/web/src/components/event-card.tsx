@@ -1,9 +1,12 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArtistChip, EventWhen, TagChipLink } from '#/components/event-chrome'
+import { EventCardMenu } from '#/components/event-card-menu'
 import { GenerativeCover } from '#/components/generative-cover'
 import { VerifiedTick } from '#/components/verified-tick'
 import { eventCoverCandidates, venueLine } from '#/lib/display'
+import { useEventDeleted } from '#/lib/events/deleted-events'
+import { useTranslate } from '#/lib/i18n/context'
 import { COVER_PRINT, EVENT_CARD_BOX, EVENT_CARD_SURFACE } from '#/lib/layout'
 import { cn } from '#/lib/utils'
 import type { CardEvent } from '#/lib/events/types'
@@ -102,17 +105,43 @@ export const EventCard = memo(function EventCard({
   // Which feed a tag chip filters: For You passes its own path, so a chip narrows the
   // feed it was clicked in.
   tagFeed,
+  // Who is looking, where the surface drawing the card knows — which is what
+  // decides whether this card offers its author the delete menu (VEN-1145).
+  // Absent on the surfaces that don't know, and a card that cannot say whose
+  // it is offers nothing.
+  viewerDid,
 }: {
   event: CardEvent
   timeZone: string
   claimedName?: string | null
   tagFeed?: '/' | '/events'
+  viewerDid?: string | null
 }) {
   const venue = venueLine(event, claimedName)
   const artists = event.artists ?? []
   const covers = eventCoverCandidates(event, 'feed_thumbnail')
   const [coverIndex, setCoverIndex] = useState(0)
   const cover = covers.at(coverIndex)
+  // Deleted in this document, by whichever card's menu did it — see
+  // deleted-events. Read by every card rather than held by the one that
+  // deleted it, so the answer survives a remount (the Images switch redraws
+  // these surfaces without any navigation) and reaches the same event's card
+  // on the other feeds.
+  const deleted = useEventDeleted(event.did, event.rkey)
+  // Whether this card is the one the delete happened on. Captured once per
+  // instance: a card that *mounts* into an already-deleted event — a
+  // navigation back to a feed the server still answers with it, the Images
+  // switch — must not pull focus and scroll the page to a placeholder, which
+  // is what the card that was just deleted on has to do (see DeletedCard).
+  const deletedOnMount = useRef(deleted)
+  // The record is in the viewer's own repo, which is the whole of what makes it
+  // theirs to delete — the store's `did` is the repo the record was ingested
+  // from, and their PDS will write nothing else.
+  const owned = viewerDid != null && viewerDid === event.did
+
+  // The card's slot in the grid, kept rather than emptied: a hole where a card
+  // was reads as a layout bug, and the author is owed the confirmation.
+  if (deleted) return <DeletedCard announce={!deletedOnMount.current} />
 
   return (
     // An <article> with a stretched link inside it, not a <Link> around everything
@@ -194,7 +223,7 @@ export const EventCard = memo(function EventCard({
           giving a block its own layer would put it above the title link's
           `::after` — which is a sibling of this div, not a descendant, so it
           cannot be lifted back over by any z-index of its own. */}
-      <div className={cn(HEADER_BLOCK, cover && HEADER_INK)}>
+      <div className={cn(HEADER_BLOCK, cover && HEADER_INK, owned && 'pe-11')}>
         <EventWhen
           startsAt={event.startsAt}
           endsAt={event.endsAt}
@@ -253,6 +282,57 @@ export const EventCard = memo(function EventCard({
           </div>
         ) : null}
       </div>
+
+      {/* Last, so it paints above the title link's `::after` and takes its own
+          click — see the note on TRIGGER. */}
+      {owned ? (
+        <EventCardMenu did={event.did} rkey={event.rkey} name={event.name} />
+      ) : null}
     </article>
   )
 })
+
+// The box the deleted card leaves behind, in the card's own shape so the row
+// it was in keeps its rhythm.
+//
+// `announce` takes focus, which is not a flourish: the dialog the viewer just
+// confirmed in was inside the card this replaces, so Radix has nowhere to
+// return focus to and it falls to <body> — the next Tab would restart at the
+// top of the page. It is also what reads the confirmation out, where
+// `role="status"` alone would not: the live region and its text arrive in the
+// same commit, which a screen reader takes as the region's initial content.
+//
+// Only on the card the delete was made from. A placeholder standing in for an
+// event deleted earlier in the session is just a box; taking focus on its
+// mount would scroll the page to it on arrival.
+function DeletedCard({ announce }: { announce: boolean }) {
+  const t = useTranslate()
+  const box = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!announce) return
+    // Only when nothing holds focus, which is the case this is for: the dialog
+    // that was confirmed in lived inside the card this replaces, so Radix has
+    // nothing to return focus to and it lands on <body>. The dialog can also
+    // be left while the write runs (see EventCardMenu) — and then the viewer
+    // is somewhere else on the page, where their focus belongs.
+    if (document.activeElement !== document.body) return
+    box.current?.focus()
+  }, [announce])
+  return (
+    <article
+      ref={box}
+      data-slot="event-card"
+      role="status"
+      // Focusable, not in the tab order: this is a sentence, and a card that
+      // stopped existing must not become a tab stop for everyone after it.
+      tabIndex={-1}
+      className={cn(
+        CARD_BOX,
+        'items-center justify-center p-4 outline-none',
+        'focus-visible:ring-[3px] focus-visible:ring-ring/50',
+      )}
+    >
+      <p className="text-sm text-muted-foreground">{t('eventMenu.deleted')}</p>
+    </article>
+  )
+}

@@ -84,6 +84,12 @@ async function uploadCover(
  * logged rather than raised for the same reason in reverse: the record is
  * already in the author's repo, so the write did succeed, and ingest is what
  * repairs the index.
+ *
+ * The cost of that choice is that the author is then sent to a page the store
+ * cannot answer yet. It is the better end of the trade: the only thing that
+ * fails this write is the store being unreachable, and at that moment every
+ * other page is a failure too — where reporting the publish as failed would
+ * be wrong about a record that exists, and invite a duplicate.
  */
 async function indexCreated(
   did: string,

@@ -294,7 +294,8 @@ export const en = {
   'compose.cover': 'Image',
   'compose.imageUnreadable': 'That file could not be read as an image.',
   'compose.imageTooLarge': 'That image is too large. Try a smaller one.',
-  'compose.failed': 'The event could not be published. Try again.',
+  'compose.failed':
+    'The event could not be published. Try again, or sign in again if it keeps failing.',
   'compose.publish': 'Publish',
   'compose.publishing': 'Publishing…',
 

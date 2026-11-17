@@ -281,7 +281,7 @@ export const de = {
   'compose.imageTooLarge':
     'Dieses Bild ist zu groß. Versuch es mit einem kleineren.',
   'compose.failed':
-    'Die Veranstaltung konnte nicht veröffentlicht werden. Versuch es noch einmal.',
+    'Die Veranstaltung konnte nicht veröffentlicht werden. Versuch es noch einmal, oder melde dich erneut an, wenn es weiterhin fehlschlägt.',
   'compose.publish': 'Veröffentlichen',
   'compose.publishing': 'Wird veröffentlicht…',
 

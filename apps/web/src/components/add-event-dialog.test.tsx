@@ -276,7 +276,7 @@ describe('AddEventDialog', () => {
     await submit()
 
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-      'The event could not be published. Try again.',
+      'The event could not be published. Try again, or sign in again if it keeps failing.',
     )
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(navigate).not.toHaveBeenCalled()

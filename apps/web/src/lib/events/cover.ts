@@ -80,6 +80,10 @@ async function encodeCover(file: File): Promise<CoverResult> {
   const context = canvas.getContext('2d')
   try {
     if (!context) return { ok: false, reason: 'unreadable' }
+    // JPEG carries no alpha, so whatever the canvas starts as is what shows
+    // through a transparent PNG — and a fresh canvas is transparent black.
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, size.width, size.height)
     context.drawImage(bitmap, 0, 0, size.width, size.height)
   } finally {
     bitmap.close()

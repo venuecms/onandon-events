@@ -328,6 +328,18 @@ describe('coerced inputs keep the keys their coercers set', () => {
     })
   })
 
+  it.each([
+    ['the Z the web form sends', '2026-12-01T19:00:00.000Z'],
+    [
+      'an RFC 3339 offset another client publishes',
+      '2026-12-01T20:00:00+01:00',
+    ],
+  ])('takes a start written as %s', (_name, startsAt) => {
+    expect(
+      createEventInputInputSchema.parse({ name: 'Show', startsAt }).startsAt,
+    ).toBe(startsAt)
+  })
+
   it('normalizes the tags a viewer typed', () => {
     expect(
       createEventInputInputSchema.parse({

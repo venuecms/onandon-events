@@ -413,8 +413,10 @@ export const createEventInputSchema = z
     // the `name` of a single address entry in the record's `locations`.
     location: z.string().max(EVENT_FIELD_MAX.location).optional(),
     // An instant, not a wall clock: the form resolves the picker's zoneless
-    // value against the viewer's own zone before it sends.
-    startsAt: z.iso.datetime().optional(),
+    // value against the viewer's own zone before it sends. `offset` because
+    // RFC 3339 writes one either way — the web form sends Z, and refusing
+    // `+01:00` would reject the instant every other client publishes.
+    startsAt: z.iso.datetime({ offset: true }).optional(),
     tags: z
       .array(z.string().min(1).max(EVENT_FIELD_MAX.tag))
       .max(EVENT_TAGS_MAX),

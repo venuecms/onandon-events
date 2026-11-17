@@ -264,7 +264,8 @@ export const sv = {
   'compose.cover': 'Bild',
   'compose.imageUnreadable': 'Den filen kunde inte läsas som en bild.',
   'compose.imageTooLarge': 'Den bilden är för stor. Prova en mindre.',
-  'compose.failed': 'Evenemanget kunde inte publiceras. Försök igen.',
+  'compose.failed':
+    'Evenemanget kunde inte publiceras. Försök igen, eller logga in på nytt om det fortsätter misslyckas.',
   'compose.publish': 'Publicera',
   'compose.publishing': 'Publicerar…',
 

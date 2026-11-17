@@ -95,12 +95,17 @@ describe('the free provider', () => {
     expect(init.headers['user-agent']).toBe('onandon (+https://atoll.events)')
   })
 
-  // The street line's order is a local convention neither provider labels, so
-  // it is read off the formatted address instead of assumed.
-  it('writes the house number first where the provider does', async () => {
+  // Nominatim writes "2, Main Street" and "25, Holzmarktstraße" alike, so the
+  // order can only come from the country the answer carries.
+  it.each([
+    ['a country that leads with the number', 'us', '2 Main Street'],
+    ['one that does not', 'de', 'Main Street 2'],
+    ['an answer with no country at all', undefined, 'Main Street 2'],
+  ])('writes the street line for %s', async (_name, code, expected) => {
     const fetchFn = answering([
       {
-        display_name: '2 Main Street, Springfield, 62701, United States',
+        display_name: '2, Main Street, Springfield, 62701',
+        name: 'A hall',
         lat: '39.7817',
         lon: '-89.6501',
         address: {
@@ -108,34 +113,36 @@ describe('the free provider', () => {
           road: 'Main Street',
           city: 'Springfield',
           postcode: '62701',
+          ...(code ? { country_code: code } : {}),
+        },
+      },
+    ])
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.street).toBe(expected)
+  })
+
+  // Nominatim's real shape for a street address, checked against the live API:
+  // `name` is empty and display_name leads with the house number, so a
+  // fallback to the formatted line's first chunk named the place "20".
+  it('leaves a plain street address unnamed rather than naming it by number', async () => {
+    const fetchFn = answering([
+      {
+        display_name: '20, West 34th Street, Manhattan, New York, 10001',
+        name: '',
+        lat: '40.7484',
+        lon: '-73.9857',
+        address: {
+          house_number: '20',
+          road: 'West 34th Street',
+          city: 'New York',
+          postcode: '10001',
           country_code: 'us',
         },
       },
     ])
     const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
-    expect(place.street).toBe('2 Main Street')
-  })
-
-  // A house number is one or two digits and a venue name routinely holds the
-  // same ones, so the order cannot come from where each part appears.
-  it('does not read a number in the venue name as the house number', async () => {
-    const fetchFn = answering([
-      {
-        display_name: 'Bar 25, Holzmarktstraße 25, 10243 Berlin, Germany',
-        name: 'Bar 25',
-        lat: '52.5111',
-        lon: '13.4324',
-        address: {
-          house_number: '25',
-          road: 'Holzmarktstraße',
-          city: 'Berlin',
-          postcode: '10243',
-          country_code: 'de',
-        },
-      },
-    ])
-    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
-    expect(place.street).toBe('Holzmarktstraße 25')
+    expect(place.name).toBeUndefined()
+    expect(place.street).toBe('20 West 34th Street')
   })
 
   // Offered unchecked, such a candidate is a row the viewer picks and a
@@ -145,6 +152,8 @@ describe('the free provider', () => {
     ['a latitude off the planet', { lat: '95.1', lon: '13.4' }],
     ['a label past the field cap', { display_name: 'x'.repeat(501) }],
     ['a name past the field cap', { name: 'x'.repeat(201) }],
+    ['a coordinate written as hex', { lat: '0x3B', lon: '13.4' }],
+    ['one in exponent notation pg cannot cast', { lat: '1e999', lon: '13.4' }],
   ])('drops an answer the contract would refuse: %s', async (_name, bad) => {
     const fetchFn = answering([{ ...NOMINATIM_FYLKINGEN, ...bad }])
     expect(await geocodePlaces(someAddress(), fetchFn)).toEqual({ places: [] })
@@ -163,9 +172,14 @@ describe('the free provider', () => {
     expect(place.country).toBe('Sweden')
   })
 
-  it('names the place from the formatted line when the answer does not', async () => {
+  it('names a place the provider named', async () => {
     const fetchFn = answering([
-      { display_name: 'Fylkingen, Stockholm', lat: '59.3', lon: '18.0' },
+      {
+        display_name: 'Fylkingen, Stockholm',
+        name: 'Fylkingen',
+        lat: '59.3',
+        lon: '18.0',
+      },
     ])
     const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
     expect(place.name).toBe('Fylkingen')
@@ -175,7 +189,7 @@ describe('the free provider', () => {
   // keeping it would put a row in the picker that resolves to nowhere.
   it('drops an answer with no coordinate', async () => {
     const fetchFn = answering([
-      { display_name: 'Somewhere', lat: '59.3' },
+      { display_name: 'Somewhere', name: 'Somewhere', lat: '59.3' },
       NOMINATIM_FYLKINGEN,
     ])
     const { places } = await geocodePlaces(someAddress(), fetchFn)

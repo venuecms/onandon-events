@@ -165,24 +165,28 @@ export function AddEventDialog({
     )
   }
 
+  // Every end of a lookup goes through here, and all of them bump `ask`: one
+  // still in flight is about a line, a draft or a modal that is about to be
+  // something else, and an answer arriving after any of them would repaint
+  // candidates into it.
+  function clearLookup() {
+    ask.current += 1
+    setLookup(null)
+  }
+
   // The pin the viewer chose, and the end of the lookup: the candidate list has
   // served its purpose, and leaving it up invites a second pick over the first.
   function choosePlace(place: GeocodedPlace) {
     setDraft((current) => pickPlace(current, place))
-    setLookup(null)
+    clearLookup()
   }
 
-  // Typing in the location line can drop the pin it resolved (see
-  // editLocation), which also makes any candidate list on screen an answer to
-  // words that are no longer there.
-  //
-  // `ask` is bumped as well as cleared: a lookup still in flight is about the
-  // line as it was, and without this it lands a moment later and puts its
-  // candidates under the address the viewer has just replaced.
+  // Typing in the location line drops the pin it resolved (see editLocation),
+  // which also makes any candidate list on screen an answer to words that are
+  // no longer there.
   function typeLocation(location: string) {
-    ask.current += 1
     setDraft((current) => editLocation(current, location))
-    setLookup(null)
+    clearLookup()
   }
 
   async function pickCover(file: File | undefined) {
@@ -231,7 +235,7 @@ export function AddEventDialog({
     }
     setDraft(EMPTY_DRAFT)
     setTagDraft('')
-    setLookup(null)
+    clearLookup()
     change(false)
     // Outside the try, and after the draft is cleared: the record exists from
     // here on, so a failed navigation must not report a publish that happened
@@ -256,7 +260,7 @@ export function AddEventDialog({
     if (!next) {
       setCoverFailure(null)
       setFailure(null)
-      setLookup(null)
+      clearLookup()
     }
     onOpenChange(next)
   }
@@ -532,9 +536,7 @@ export function AddEventControl({
   className?: string
   /**
    * A label under the glyph, for the row whose other items have one — supplied
-   * by that row, which owns how its labels are set and bounded. The accessible
-   * name is the full sentence either way and contains the word, so the two
-   * never disagree about what the control is.
+   * by that row, which owns how its labels are set and bounded.
    */
   children?: ReactNode
 }) {
@@ -545,7 +547,13 @@ export function AddEventControl({
       <button
         type="button"
         className={className}
-        aria-label={t('compose.add')}
+        // Only where the glyph stands alone. With a visible label the label is
+        // the name: an aria-label would override it with a sentence that does
+        // not contain it in every locale ("Neu" against "Veranstaltung
+        // hinzufügen"), which is what WCAG 2.5.3 is about — someone speaking
+        // the words they can see has to hit the control they can see. The
+        // title carries the longer sentence either way.
+        aria-label={children ? undefined : t('compose.add')}
         title={t('compose.add')}
         onClick={() => setOpen(true)}
       >

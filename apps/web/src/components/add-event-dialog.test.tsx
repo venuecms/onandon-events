@@ -166,6 +166,13 @@ async function findPlace() {
   })
 }
 
+// Through Cancel, which is the same close path as Escape and the overlay.
+async function closeDialog() {
+  await act(async () => {
+    buttonSaying('Cancel').click()
+  })
+}
+
 describe('AddEventDialog', () => {
   it('cannot publish an event with no title', () => {
     openDialog()
@@ -485,6 +492,37 @@ describe('the address lookup', () => {
     type(labelled('Location'), 'Fylkingen')
     await findPlace()
     type(labelled('Location'), 'Berghain')
+    await act(async () => {
+      releaseFirst({ ok: true, places: [FYLKINGEN] })
+    })
+    expect(candidates()).toEqual([])
+  })
+
+  // Every end of a lookup has to silence one in flight, not only a retype:
+  // closing the modal and publishing both leave something for a late answer to
+  // paint candidates into.
+  it.each([
+    ['the modal was closed', async () => void (await closeDialog())],
+    ['the event was published', async () => void (await submit())],
+  ])('ignores an answer that lands after %s', async (_name, finish) => {
+    vi.mocked(createEvent).mockResolvedValue({
+      ok: true,
+      event: { did: 'did:plc:author', rkey: '3k', uri: 'at://x' },
+    })
+    let releaseFirst: (outcome: {
+      ok: true
+      places: GeocodedPlace[]
+    }) => void = () => {}
+    vi.mocked(lookupPlaces).mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseFirst = resolve
+      }),
+    )
+    openDialog()
+    type(labelled('Title'), 'Drone night')
+    type(labelled('Location'), 'Fylkingen')
+    await findPlace()
+    await finish()
     await act(async () => {
       releaseFirst({ ok: true, places: [FYLKINGEN] })
     })

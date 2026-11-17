@@ -26,7 +26,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 const { MobileNav } = await import('./mobile-nav')
 
-const PLUS = 'aria-label="Add an event"'
+const PLUS = 'title="Add an event"'
 
 function bar(signedIn: boolean): string {
   return renderToStaticMarkup(<MobileNav signedIn={signedIn} />)
@@ -57,8 +57,17 @@ describe('the bottom tab bar', () => {
 
   it('labels the plus like the tabs beside it', () => {
     // A lone glyph in a row of icon-over-word cells reads as a cell that
-    // failed to render. The visible word is contained in the accessible name,
-    // so the two never disagree about what the control is.
-    expect(bar(true)).toMatch(new RegExp(`${PLUS}[^>]*>[\\s\\S]*?Add`))
+    // failed to render.
+    expect(bar(true)).toContain('>Add<')
+  })
+
+  // WCAG 2.5.3: an aria-label here would override the visible word with a
+  // sentence that does not contain it in every locale, so someone speaking the
+  // word they can see would miss the control. The glyph-only copy in the
+  // header is the one that needs the label — site-header.test.tsx holds that.
+  it('lets the visible word be the plus’s accessible name', () => {
+    const html = bar(true)
+    expect(html).not.toContain('aria-label="Add an event"')
+    expect(html).toContain('title="Add an event"')
   })
 })

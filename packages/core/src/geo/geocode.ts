@@ -89,29 +89,41 @@ const REGION_KEYS = ['state', 'county', 'region', 'province'] as const
 // Every key either provider uses for the thing you walk along.
 const ROAD_KEYS = ['road', 'pedestrian', 'footway', 'path'] as const
 
-/**
- * The street line, in the order the provider itself wrote it.
- *
- * Which way round it goes is a local convention — "2 Main Street" in the US,
- * "Hauptstraße 2" in Germany — and neither provider labels the number with
- * one. Both do format the whole address themselves though, so the order is
- * read off that: the two parts joined the way the formatted line already joins
- * them, and road-then-number (the commoner of the two) when it joins them
- * neither way.
- *
- * Matched as the whole pair rather than by comparing where each part appears.
- * A house number is one or two digits and a venue name routinely holds the same
- * ones — `Bar 25, Holzmarktstraße 25` has a "25" before the road, and the
- * position test read that as a street that leads with its number.
- */
+// Where the house number goes relative to the street name, for the countries
+// that lead with it. A convention, not data either provider states: Nominatim
+// writes "25, Holzmarktstraße" for an address Germany writes as
+// "Holzmarktstraße 25", so its own formatting cannot be read for the answer.
+//
+// The leading-number list is the shorter one and so the one enumerated; every
+// other country, and any answer that named no country, takes number-last. A
+// wrong guess misorders a line a reader still understands, and the coordinate
+// beside it is unaffected either way.
+const HOUSE_NUMBER_FIRST = new Set([
+  'AU',
+  'CA',
+  'FR',
+  'GB',
+  'HK',
+  'IE',
+  'IN',
+  'MY',
+  'NZ',
+  'PH',
+  'SG',
+  'TH',
+  'US',
+  'ZA',
+])
+
+/** The street line as the country it is in writes one. */
 function streetLine(
-  label: string,
+  country: string | undefined,
   road: string | undefined,
   house: string | undefined,
 ): string | undefined {
   if (!road) return house
   if (!house) return road
-  return label.includes(`${house} ${road}`)
+  return country && HOUSE_NUMBER_FIRST.has(country)
     ? `${house} ${road}`
     : `${road} ${house}`
 }
@@ -130,11 +142,6 @@ function countryCode(components: Record<string, unknown>): string | undefined {
   return text(components.country)
 }
 
-/** The leading chunk of a formatted address, which names the place itself. */
-function leadingPart(label: string): string | undefined {
-  return text(label.split(',')[0])
-}
-
 function placeFrom({
   label,
   name,
@@ -143,6 +150,13 @@ function placeFrom({
   components,
 }: {
   label: string | undefined
+  /**
+   * What the provider calls the place, and only that — there is deliberately no
+   * fallback to the formatted line's leading chunk. Nominatim answers `name:
+   * ""` for a plain street address and leads `display_name` with the house
+   * number, so that fallback named places "20"; a street address simply has no
+   * venue name, and the fields below are what locates it.
+   */
   name: string | undefined
   latitude: string | undefined
   longitude: string | undefined
@@ -153,19 +167,20 @@ function placeFrom({
   // before they pick it. The schema refuses an unusable coordinate pair on the
   // way back in, so that check is not repeated here.
   if (!label || !latitude || !longitude) return null
+  const country = countryCode(components)
   return {
     label,
-    name: name ?? leadingPart(label),
+    name,
     latitude,
     longitude,
     street: streetLine(
-      label,
+      country,
       firstOf(components, ROAD_KEYS),
       text(components.house_number),
     ),
     locality: firstOf(components, LOCALITY_KEYS),
     region: firstOf(components, REGION_KEYS),
-    country: countryCode(components),
+    country,
     postalCode: text(components.postcode),
   }
 }

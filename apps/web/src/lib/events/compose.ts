@@ -117,36 +117,37 @@ export function latestStart(now: Date = new Date()): string {
   return pickerValue(ceiling)
 }
 
-/** What the location line reads once a place has been picked for it. */
-export function placeLine(place: GeocodedPlace): string {
-  return place.name ?? place.label
-}
-
-/** The draft with a looked-up place adopted, and the line it resolved. */
+/**
+ * The draft with a looked-up place adopted.
+ *
+ * The line becomes the place's own name, which is what a viewer who typed
+ * "fylkingen stockholm" meant by it. Only when the provider gave one though: a
+ * plain street address has no venue name, and the whole formatted line is both
+ * too long to sit in the field and wrong as the record's name for the place —
+ * the address fields carry that. There the words the viewer typed stay, which
+ * is the best name anyone here has for it.
+ */
 export function pickPlace(
   draft: ComposeDraft,
   place: GeocodedPlace,
 ): ComposeDraft {
-  return { ...draft, place, location: placeLine(place) }
+  return { ...draft, place, location: place.name ?? draft.location }
 }
 
 /**
  * The draft after the location line is edited by hand.
  *
- * A resolved place does not survive the line changing: the coordinate was an
- * answer to the words that were there, and keeping it would let a viewer
- * resolve one address, retype a different one over it, and publish the second
- * name at the first one's coordinates. The line reverting to what the pick set
- * is the one edit that keeps it, which is what makes a stray keystroke
- * recoverable.
+ * A resolved place does not survive it: the coordinate was an answer to the
+ * words that were there, and keeping it would let a viewer resolve one address,
+ * retype a different one over it, and publish the second name at the first
+ * one's coordinates. An incomplete record beats a wrong one, and the pin
+ * visibly goes with the line it belonged to.
  */
 export function editLocation(
   draft: ComposeDraft,
   location: string,
 ): ComposeDraft {
-  const kept =
-    draft.place && placeLine(draft.place) === location ? draft.place : null
-  return { ...draft, location, place: kept }
+  return { ...draft, location, place: null }
 }
 
 /**

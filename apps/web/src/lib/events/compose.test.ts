@@ -241,15 +241,18 @@ describe('composeIssue', () => {
 
 describe('the location line and the place it resolved', () => {
   it('reads as the place name once one is picked', () => {
-    expect(pickPlace(draft(), PLACE)).toMatchObject({
-      location: 'Fylkingen',
-      place: PLACE,
-    })
+    expect(
+      pickPlace(draft({ location: 'fylkingen sthlm' }), PLACE),
+    ).toMatchObject({ location: 'Fylkingen', place: PLACE })
   })
 
-  it('falls back to the whole formatted line for a nameless place', () => {
-    const nameless = { ...PLACE, name: undefined }
-    expect(pickPlace(draft(), nameless).location).toBe(nameless.label)
+  // A plain street address has no venue name, and the formatted line is both
+  // too long for the field and wrong as the record's name for the place.
+  it('keeps the typed words for a place the provider did not name', () => {
+    const address = { ...PLACE, name: undefined }
+    expect(
+      pickPlace(draft({ location: '20 west 34th st' }), address),
+    ).toMatchObject({ location: '20 west 34th st', place: address })
   })
 
   // The hazard this exists for: resolve one address, retype another over it,
@@ -260,11 +263,6 @@ describe('the location line and the place it resolved', () => {
       location: 'Berghain',
       place: null,
     })
-  })
-
-  it('keeps the pin while the line still reads what the pick set', () => {
-    const picked = pickPlace(draft(), PLACE)
-    expect(editLocation(picked, 'Fylkingen').place).toBe(PLACE)
   })
 
   it('leaves a line with no pin alone', () => {

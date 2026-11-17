@@ -29,6 +29,9 @@ function fakeSession(): AtprotoSession & { puts: Put[] } {
     async listRecords() {
       return { records: [] }
     },
+    async uploadBlob({ mimeType }) {
+      throw new Error(`unexpected uploadBlob ${mimeType}`)
+    },
   }
 }
 

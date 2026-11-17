@@ -95,6 +95,7 @@ function requestSessionDeps(
         putRecord: (input) => repo.putRecord(input),
         deleteRecord: (input) => repo.deleteRecord(input),
         listRecords: (input) => repo.listRecords(input),
+        uploadBlob: (data, opts) => repo.uploadBlob(data, opts),
       }
     },
     endAppSession: async (sid) => {

@@ -247,6 +247,30 @@ export const sv = {
   'location.permissionNote': 'Din webbläsare frågar om behörighet härnäst.',
   'location.waiting': 'Väntar på din webbläsare…',
   'location.share': 'Dela min plats',
+  // compose
+  'compose.add': 'Lägg till ett evenemang',
+  'compose.body': 'Publiceras på ditt eget konto och listas på {brand} direkt.',
+  'compose.name': 'Titel',
+  'compose.namePlaceholder': 'Vad händer?',
+  'compose.description': 'Beskrivning',
+  'compose.descriptionPlaceholder':
+    'Vilka spelar, vad man kan vänta sig, hur man kommer in.',
+  'compose.location': 'Plats',
+  'compose.locationPlaceholder': 'Lokal, stad',
+  'compose.startsAt': 'Börjar',
+  'compose.tags': 'Taggar',
+  'compose.tagsPlaceholder': 'Skriv en tagg och tryck på Enter',
+  'compose.removeTag': 'Ta bort {tag}',
+  'compose.cover': 'Bild',
+  'compose.imageUnreadable': 'Den filen kunde inte läsas som en bild.',
+  'compose.imageTooLarge': 'Den bilden är för stor. Prova en mindre.',
+  'compose.tooOld':
+    'Det startdatumet ligger för långt tillbaka för att listas här.',
+  'compose.failed':
+    'Evenemanget kunde inte publiceras. Försök igen, eller logga in på nytt om det fortsätter misslyckas.',
+  'compose.publish': 'Publicera',
+  'compose.publishing': 'Publicerar…',
+
   'publisher.listedBy': 'Evenemang listat av',
   'publisher.via': 'via',
 

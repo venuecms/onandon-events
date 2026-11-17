@@ -6,6 +6,41 @@ import { isObject } from '../utils.ts'
 
 export type RecordRef = { uri: string; cid: string }
 
+/**
+ * A blob as a record embeds it — lexicon JSON, not the client's `BlobRef`
+ * instance. The seam deals in the JSON because that is what goes into the
+ * record a write path builds, and because a fake can produce one.
+ */
+export type UploadedBlob = {
+  $type: 'blob'
+  ref: { $link: string }
+  mimeType: string
+  size: number
+}
+
+/**
+ * Read an upload response's blob as the JSON a record embeds, or null when it
+ * is not one. `BlobRef.toJSON()` is typed `unknown` and a PDS is free to
+ * answer anything, so the shape is checked rather than cast: a record built
+ * around a blob ref with no `$link` would be written, accepted, and serve a
+ * cover nothing can fetch.
+ */
+export function toUploadedBlob(value: unknown): UploadedBlob | null {
+  if (!isObject(value)) return null
+  const ref = value.ref
+  const link = isObject(ref) ? ref.$link : undefined
+  if (typeof link !== 'string' || !link) return null
+  if (typeof value.mimeType !== 'string' || typeof value.size !== 'number') {
+    return null
+  }
+  return {
+    $type: 'blob',
+    ref: { $link: link },
+    mimeType: value.mimeType,
+    size: value.size,
+  }
+}
+
 export type ListedRecord = {
   uri: string
   cid: string
@@ -31,6 +66,11 @@ export type AtprotoSession = {
     limit?: number
     cursor?: string
   }) => Promise<{ records: ListedRecord[]; cursor?: string }>
+  /** Put bytes in the viewer's repo and get the ref a record embeds. */
+  uploadBlob: (input: {
+    bytes: Uint8Array
+    mimeType: string
+  }) => Promise<UploadedBlob>
 }
 
 // Structural slice of `Agent.com.atproto.repo` — the four calls the seam
@@ -63,6 +103,15 @@ export type RepoClient = {
       cursor?: string
     }
   }>
+  // The one call whose body is bytes rather than a record, so it takes them
+  // positionally with the mime type as the request's encoding. `blob` is the
+  // client's BlobRef instance; only its JSON form belongs in a record, and
+  // both halves are optional because a PDS can answer without either — which
+  // is the case the binding below raises for rather than dereferences.
+  uploadBlob: (
+    data: Uint8Array,
+    opts: { encoding: string },
+  ) => Promise<{ data: { blob?: { toJSON?: () => unknown } } }>
 }
 
 /** Bind the seam to a repo client, pinning every call to the viewer's repo. */
@@ -98,6 +147,12 @@ export function atprotoSessionFromRepo(
         })),
         cursor: res.data.cursor,
       }
+    },
+    uploadBlob: async ({ bytes, mimeType }) => {
+      const res = await repo.uploadBlob(bytes, { encoding: mimeType })
+      const blob = toUploadedBlob(res.data.blob?.toJSON?.())
+      if (!blob) throw new Error('the PDS returned an unreadable blob ref')
+      return blob
     },
   }
 }

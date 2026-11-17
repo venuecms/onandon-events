@@ -2,12 +2,25 @@ import * as z from 'zod'
 import { coerceEventFilters, coerceUrlFilters } from './coerce.ts'
 import {
   CARD_EVENT_OMITS,
+  EVENT_FIELD_MAX,
+  EVENT_IMAGE_BYTES_MAX,
+  EVENT_IMAGE_MIME_TYPES,
   EVENT_MODES,
+  EVENT_TAGS_MAX,
   FACET_KINDS,
   LEAN_EVENT_OMITS,
 } from './constants.ts'
-import { cleanParam, cleanStr, clampLimit, numberParam } from './primitives.ts'
-import { coerced, omitMask } from './schema.ts'
+import {
+  base64Bytes,
+  cleanParam,
+  cleanStr,
+  clampLimit,
+  isBase64,
+  isRecord,
+  normalizeEventTags,
+  numberParam,
+} from './primitives.ts'
+import { coerced, omitMask, reject } from './schema.ts'
 
 export const eventModeSchema = z
   .enum(EVENT_MODES)
@@ -362,3 +375,110 @@ export const eventRefInputSchema = coerced(
   (data) => ({ did: String(data.did), rkey: String(data.rkey) }),
   eventRefSchema,
 )
+
+// The cover an event is composed with, carried as base64 because a compose
+// request is JSON — a server function's body, and apps/api's. The bytes go
+// straight to the author's PDS as a blob and are never stored here, so what
+// the index keeps is the CID the upload answers with (see EventImage).
+export const eventCoverSchema = z
+  .object({
+    base64: z
+      .string()
+      .refine(isBase64, 'the cover is not base64')
+      .refine(
+        (value) => base64Bytes(value) <= EVENT_IMAGE_BYTES_MAX,
+        'the cover is too large',
+      ),
+    mimeType: z.enum(EVENT_IMAGE_MIME_TYPES),
+    alt: z.string().max(EVENT_FIELD_MAX.alt).optional(),
+    // The composed size, so a card can reserve the right box before the image
+    // loads. Written to the record as `aspectRatio`, which is what toImage
+    // reads back.
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
+  })
+  .meta({ id: 'EventCover' })
+
+export type EventCover = z.infer<typeof eventCoverSchema>
+
+// What composing an event takes: the basics a viewer can fill in one modal.
+// Every field but the title is optional, including the date — a record with no
+// `startsAt` still serves (the feed keeps undated events and sinks them to the
+// end), so asking for one is the form's choice to make, not the contract's.
+export const createEventInputSchema = z
+  .object({
+    name: z.string().min(1).max(EVENT_FIELD_MAX.name),
+    description: z.string().max(EVENT_FIELD_MAX.description).optional(),
+    // One line of free text — the place as a viewer would write it. It becomes
+    // the `name` of a single address entry in the record's `locations`.
+    location: z.string().max(EVENT_FIELD_MAX.location).optional(),
+    // An instant, not a wall clock: the form resolves the picker's zoneless
+    // value against the viewer's own zone before it sends. `offset` because
+    // RFC 3339 writes one either way — the web form sends Z, and refusing
+    // `+01:00` would reject the instant every other client publishes.
+    startsAt: z.iso.datetime({ offset: true }).optional(),
+    tags: z
+      .array(z.string().min(1).max(EVENT_FIELD_MAX.tag))
+      .max(EVENT_TAGS_MAX),
+    image: eventCoverSchema.optional(),
+  })
+  .meta({
+    id: 'CreateEventInput',
+    example: {
+      name: 'Drone night',
+      location: 'Fylkingen, Stockholm',
+      tags: ['drone', 'experimental'],
+    },
+  })
+
+export type CreateEventInput = z.infer<typeof createEventInputSchema>
+
+// Takes the cover already known to be an object, so it cannot reject and the
+// caller never has to carry zod's abort sentinel through the rest of the
+// request.
+function coerceCover(value: Record<string, unknown>): EventCover {
+  return {
+    base64: typeof value.base64 === 'string' ? value.base64 : '',
+    // Left as it arrived so the enum reports an unsupported type by name.
+    mimeType: value.mimeType as EventCover['mimeType'],
+    alt: cleanStr(value.alt),
+    width: numberParam(value.width),
+    height: numberParam(value.height),
+  }
+}
+
+export const createEventInputInputSchema = coerced((data, ctx) => {
+  const fields = {
+    name: typeof data.name === 'string' ? data.name.trim() : '',
+    description: cleanStr(data.description),
+    location: cleanStr(data.location),
+    startsAt: cleanStr(data.startsAt),
+    tags: normalizeEventTags(Array.isArray(data.tags) ? data.tags : []),
+  }
+  const cover = data.image
+  if (cover === undefined || cover === null) {
+    return { ...fields, image: undefined }
+  }
+  // A non-object cover (a data: URL, say) has no fields to read, and reading
+  // it for them would report every one of them missing instead of the one
+  // thing that is wrong.
+  if (!isRecord(cover) || Array.isArray(cover)) {
+    return reject(ctx, 'the cover is not an object')
+  }
+  return { ...fields, image: coerceCover(cover) }
+}, createEventInputSchema)
+
+// Where the composed record landed. The rkey is the PDS's, so the author's own
+// client learns it only from the write.
+export const createdEventSchema = z
+  .object({ did: z.string(), rkey: z.string(), uri: z.string() })
+  .meta({
+    id: 'CreatedEvent',
+    example: {
+      did: 'did:plc:abc123',
+      rkey: '3k2hq7x',
+      uri: 'at://did:plc:abc123/community.lexicon.calendar.event/3k2hq7x',
+    },
+  })
+
+export type CreatedEvent = z.infer<typeof createdEventSchema>

@@ -1,4 +1,8 @@
-import { cleanStr } from '@atoll/contracts/primitives'
+import {
+  cleanStr,
+  EVENT_COLLECTION,
+  EVENT_MAX_AGE_DAYS_DEFAULT,
+} from '@atoll/contracts/primitives'
 import {
   envNumber,
   eventCollectionsRaw,
@@ -19,18 +23,13 @@ import type {
 // Venue's companion record: published on the same rkey as the calendar event
 // so consumers can correlate by (repo, rkey) even without the `event` ref.
 export const EXTRAS_COLLECTION = 'com.venuecms.event.extras'
-const PRIMARY_EVENT_COLLECTION = 'community.lexicon.calendar.event'
 
 export const DEFAULT_EVENT_COLLECTIONS = [
-  PRIMARY_EVENT_COLLECTION,
+  EVENT_COLLECTION,
   'events.smokesignal.calendar.event',
 ]
 
 export const DAY_MS = 24 * 60 * 60 * 1000
-// Ingest horizon: events that ended more than ~a month ago are not worth indexing,
-// and without a floor the network-wide backfill would pull every repo's full
-// multi-year history into the store (VEN-971).
-const DEFAULT_EVENT_MAX_AGE_DAYS = 30
 
 // An override too large to be a day count (a value pasted in hours, seconds or
 // milliseconds) pushes the cutoff outside Date's ±8.64e15 range, and the Postgres
@@ -48,8 +47,8 @@ export function ingestCutoffMs(
   nowMs: number,
   raw: string | undefined = eventMaxAgeDaysRaw(),
 ): number {
-  const days = envNumber(raw, DEFAULT_EVENT_MAX_AGE_DAYS)
-  const positive = days > 0 ? days : DEFAULT_EVENT_MAX_AGE_DAYS
+  const days = envNumber(raw, EVENT_MAX_AGE_DAYS_DEFAULT)
+  const positive = days > 0 ? days : EVENT_MAX_AGE_DAYS_DEFAULT
   return nowMs - Math.min(positive, MAX_EVENT_AGE_DAYS) * DAY_MS
 }
 

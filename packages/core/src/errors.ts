@@ -26,6 +26,21 @@ export class SubjectNotFoundError extends Error {
 }
 
 /**
+ * The write is well-formed and the index still would not carry it.
+ *
+ * Composing an event is the one write whose subject is the record itself, so
+ * it is the one that can be refused for what it says rather than for who is
+ * asking: an event outside the ingest horizon is published and then invisible,
+ * and the author is sent to a page that cannot serve it.
+ */
+export class UnlistableEventError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UnlistableEventError'
+  }
+}
+
+/**
  * The viewer is signed in, and it is still not their record to write.
  *
  * Distinct from SignInRequiredError because signing in again is no remedy:

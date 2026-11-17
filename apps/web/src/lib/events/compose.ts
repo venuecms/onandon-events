@@ -66,18 +66,25 @@ function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
 
+// How far inside the horizon the picker's floor sits. The server re-checks the
+// same horizon when the form is submitted, against the clock at that moment —
+// so a floor exactly on it would refuse the earliest date it had just offered,
+// to anyone who spent a minute on the rest of the form.
+const PICKER_SLACK_DAYS = 1
+
 /**
  * The earliest start the picker will accept, as the zoneless value the input
  * compares `min` against.
  *
  * The index drops anything older than its ingest horizon, on the way in and
- * again on every read, so an event dated before this one is published and then
+ * again on every read, so an event dated before it is published and then
  * absent from its own page — which a mistyped year is enough to cause. The
- * server refuses it too (core's createEvent), against the configured horizon
+ * server refuses that too (core's createEvent), against the configured horizon
  * rather than this default; the browser is only where the refusal is useful.
  */
 export function earliestStart(now: Date = new Date()): string {
-  const floor = new Date(now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * DAY_MS)
+  const days = EVENT_MAX_AGE_DAYS_DEFAULT - PICKER_SLACK_DAYS
+  const floor = new Date(now.getTime() - days * DAY_MS)
   return `${floor.getFullYear()}-${pad(floor.getMonth() + 1)}-${pad(
     floor.getDate(),
   )}T${pad(floor.getHours())}:${pad(floor.getMinutes())}`

@@ -105,11 +105,13 @@ export type RepoClient = {
   }>
   // The one call whose body is bytes rather than a record, so it takes them
   // positionally with the mime type as the request's encoding. `blob` is the
-  // client's BlobRef instance; only its JSON form belongs in a record.
+  // client's BlobRef instance; only its JSON form belongs in a record, and
+  // both halves are optional because a PDS can answer without either — which
+  // is the case the binding below raises for rather than dereferences.
   uploadBlob: (
     data: Uint8Array,
     opts: { encoding: string },
-  ) => Promise<{ data: { blob: { toJSON: () => unknown } } }>
+  ) => Promise<{ data: { blob?: { toJSON?: () => unknown } } }>
 }
 
 /** Bind the seam to a repo client, pinning every call to the viewer's repo. */
@@ -148,7 +150,7 @@ export function atprotoSessionFromRepo(
     },
     uploadBlob: async ({ bytes, mimeType }) => {
       const res = await repo.uploadBlob(bytes, { encoding: mimeType })
-      const blob = toUploadedBlob(res.data.blob.toJSON())
+      const blob = toUploadedBlob(res.data.blob?.toJSON?.())
       if (!blob) throw new Error('the PDS returned an unreadable blob ref')
       return blob
     },

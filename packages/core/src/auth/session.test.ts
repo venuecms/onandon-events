@@ -133,11 +133,16 @@ describe('atprotoSessionFromRepo', () => {
 
   // A record built around a ref with no $link would be written, accepted, and
   // serve a cover nothing can fetch — so the unreadable answer stops here.
-  it('refuses a blob ref it cannot read', async () => {
+  // An answer carrying no blob at all is the same refusal, not a TypeError.
+  it.each([
+    ['a ref it cannot read', { data: { blob: { toJSON: () => ({}) } } }],
+    ['a blob with no JSON form', { data: { blob: {} } }],
+    ['no blob at all', { data: {} }],
+  ])('refuses %s', async (_name, answer) => {
     const { repo } = fakeRepo()
     const session = atprotoSessionFromRepo(DID, {
       ...repo,
-      uploadBlob: async () => ({ data: { blob: { toJSON: () => ({}) } } }),
+      uploadBlob: async () => answer,
     })
     await expect(
       session.uploadBlob({ bytes: new Uint8Array(1), mimeType: 'image/png' }),

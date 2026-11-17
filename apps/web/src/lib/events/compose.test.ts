@@ -63,21 +63,34 @@ describe('startsAtInstant', () => {
 })
 
 describe('earliestStart', () => {
-  // The bound the picker enforces is the index's horizon, written the way a
-  // datetime-local input compares `min`: a zero-padded local wall clock with
-  // no zone. Asserted as a round trip rather than against a literal, because
-  // the literal would be the suite's own timezone — and 30 days back crosses
-  // a DST boundary in most of them.
+  // The bound is the index's horizon, written the way a datetime-local input
+  // compares `min`: a zero-padded local wall clock with no zone. Asserted as a
+  // round trip rather than against a literal, because the literal would be the
+  // suite's own timezone — and a month back crosses a DST boundary in most of
+  // them.
   it.each([
     ['a date that needs no padding', new Date(2026, 10, 17, 9, 5)],
     ['one where every field does', new Date(2026, 1, 3, 4, 5)],
-  ])('answers the horizon as the picker spells it, for %s', (_name, now) => {
-    const floor = new Date(
-      now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000,
-    )
-    const value = earliestStart(now)
-    expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
-    expect(startsAtInstant(value)).toBe(floor.toISOString())
+  ])(
+    'answers the picker floor as the picker spells it, for %s',
+    (_name, now) => {
+      const value = earliestStart(now)
+      expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+      expect(startsAtInstant(value)).toBe(
+        new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000).toISOString(),
+      )
+    },
+  )
+
+  // The server re-checks the horizon against the clock at submit time, so the
+  // earliest date the picker offers has to still be inside it after the viewer
+  // has filled in the rest of the form.
+  it('leaves slack inside the horizon the server enforces', () => {
+    const now = new Date(2026, 10, 17, 9, 5)
+    const horizon =
+      now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000
+    const floor = Date.parse(startsAtInstant(earliestStart(now)) ?? '')
+    expect(floor - horizon).toBeGreaterThanOrEqual(60 * 60 * 1000)
   })
 })
 

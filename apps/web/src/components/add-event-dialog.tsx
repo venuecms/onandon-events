@@ -129,11 +129,17 @@ export function AddEventDialog({
     change(false)
     // Outside the try, and after the draft is cleared: the record exists from
     // here on, so a failed navigation must not report a publish that happened
-    // as one to try again.
-    await router.navigate({
-      to: '/events/$did/$rkey',
-      params: { did: created.did, rkey: created.rkey },
-    })
+    // as one to try again. It is logged rather than raised for the same
+    // reason — the viewer is on the page they were on, with the event
+    // published, and nothing here can say that better than the URL can.
+    await router
+      .navigate({
+        to: '/events/$did/$rkey',
+        params: { did: created.did, rkey: created.rkey },
+      })
+      .catch((error: unknown) => {
+        console.error('navigating to the published event failed', error)
+      })
   }
 
   // Only the alerts, not the draft: a viewer who closes the modal mid-sentence

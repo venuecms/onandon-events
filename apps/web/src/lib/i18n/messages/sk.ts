@@ -306,6 +306,17 @@ export const sk = {
   'compose.publish': 'Zverejniť',
   'compose.publishing': 'Zverejňuje sa…',
 
+  'eventMenu.label': 'Možnosti pre {name}',
+  'eventMenu.delete': 'Odstrániť podujatie',
+  'eventMenu.confirmTitle': 'Odstrániť toto podujatie?',
+  'eventMenu.confirmBody':
+    'Týmto sa {name} odstráni z tvojho konta a zo všetkých zoznamov. Nedá sa to vrátiť.',
+  'eventMenu.confirm': 'Odstrániť natrvalo',
+  'eventMenu.deleting': 'Odstraňuje sa…',
+  'eventMenu.deleted': 'Podujatie odstránené',
+  'eventMenu.deleteFailed':
+    'Podujatie sa nepodarilo odstrániť. Skús to znova, alebo sa znova prihlás, ak to stále zlyháva.',
+
   'publisher.listedBy': 'Podujatie uviedol',
   'publisher.via': 'cez',
 

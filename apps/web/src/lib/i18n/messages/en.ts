@@ -311,6 +311,18 @@ export const en = {
   'compose.publish': 'Publish',
   'compose.publishing': 'Publishing…',
 
+  // event menu The card's own menu, on a card the viewer published (VEN-1145).
+  'eventMenu.label': 'Options for {name}',
+  'eventMenu.delete': 'Delete event',
+  'eventMenu.confirmTitle': 'Delete this event?',
+  'eventMenu.confirmBody':
+    'This removes {name} from your account and from every listing of it. It cannot be undone.',
+  'eventMenu.confirm': 'Delete for good',
+  'eventMenu.deleting': 'Deleting…',
+  'eventMenu.deleted': 'Event deleted',
+  'eventMenu.deleteFailed':
+    'The event could not be deleted. Try again, or sign in again if it keeps failing.',
+
   'publisher.listedBy': 'Event listed by',
   'publisher.via': 'via',
 

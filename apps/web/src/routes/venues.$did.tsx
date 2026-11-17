@@ -1,6 +1,12 @@
 import { useMemo } from 'react'
 import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { Link, createFileRoute, notFound } from '@tanstack/react-router'
+import {
+  Link,
+  createFileRoute,
+  notFound,
+  rootRouteId,
+  useLoaderData,
+} from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { EventCard } from '#/components/event-card'
 import { FeedBody } from '#/components/feed-body'
@@ -116,6 +122,9 @@ function VenuePage() {
   const t = useTranslate()
   const { did } = Route.useParams()
   const { viewer } = Route.useLoaderData()
+  // The session, not `viewer.isOwner`: the cards ask whose repo the record is
+  // in, which is the same question on every surface.
+  const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   // The loader already awaited this query, so it is a cache read, not a fetch.
   const page = useSuspenseQuery(venueProfileQuery(did)).data
   // Non-suspense on purpose: a failed fetchNextPage must degrade to an inline
@@ -275,6 +284,7 @@ function VenuePage() {
               now={now}
               gridClassName={VENUE_FEED_GRID}
               claimedNames={claimedNames}
+              viewerDid={viewerDid}
               renderItem={(event) => (
                 <EventCard
                   event={event}
@@ -282,6 +292,7 @@ function VenuePage() {
                   claimedName={
                     page.presence ? (page.presence.name ?? null) : undefined
                   }
+                  viewerDid={viewerDid}
                 />
               )}
             />

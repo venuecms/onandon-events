@@ -1,5 +1,11 @@
 import { useSuspenseInfiniteQuery } from '@tanstack/react-query'
-import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  rootRouteId,
+  useLoaderData,
+  useNavigate,
+  useRouter,
+} from '@tanstack/react-router'
 import { Suspense, useCallback, useMemo, useState } from 'react'
 import { EventFilters } from '#/components/event-filters'
 import { FeedBody } from '#/components/feed-body'
@@ -267,6 +273,9 @@ function EventResults({
   titleless?: string
 }) {
   const t = useTranslate()
+  // Who is looking, for the cards' own menu — the root match already holds the
+  // session, so this costs no read.
+  const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   // Suspense on the *first* page only, which is what useSuspenseInfiniteQuery
   // means here: it throws through `defaultThrowOnError` on `data ===
   // undefined`, so a failed fetchNextPage comes back as `error` beside the
@@ -307,6 +316,7 @@ function EventResults({
           now={now}
           gridClassName={gridClassName}
           titleless={titleless}
+          viewerDid={viewerDid}
         />
       ) : error ? null : (
         <div className={cn(titleless, EMPTY_PANEL)}>

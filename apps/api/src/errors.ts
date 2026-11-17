@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi'
 import { HTTPException } from 'hono/http-exception'
 import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
 import {
+  EventNotOwnedError,
   GeocodeBusyError,
   GeocodeUnavailableError,
   SignInRequiredError,
@@ -135,7 +136,10 @@ export function toProblem(error: unknown): Problem {
   if (error instanceof SignInRequiredError) {
     return toProblem(new ApiError(401, 'unauthorized', error.message))
   }
-  if (error instanceof VenueNotOwnedError) {
+  if (
+    error instanceof VenueNotOwnedError ||
+    error instanceof EventNotOwnedError
+  ) {
     return toProblem(new ApiError(403, 'forbidden', error.message))
   }
   if (error instanceof SubjectNotFoundError) {

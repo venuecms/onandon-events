@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { VerifiedTick } from '#/components/verified-tick'
 import { claimedNameFor, formatTimeRange, venueLine } from '#/lib/display'
+import { deletedEventKey, useDeletedEvents } from '#/lib/events/deleted-events'
 import { useLocale } from '#/lib/i18n/context'
 import { AGENDA_COLUMNS, AGENDA_GAP } from '#/lib/layout'
 import type { AgendaDay } from '#/lib/display'
@@ -35,9 +36,27 @@ export function EventAgenda({
   timeZone: string
   claimedNames?: ReadonlyMap<string, string | null>
 }) {
+  // An event this document deleted is a row linking to a page that no longer
+  // has anything to show (VEN-1145). Dropped rather than given a placeholder,
+  // which is the card grid's answer: there is no slot to keep here, and a
+  // whole day can go with its last row. The delete is only ever made from a
+  // card, so a row vanishing is always something the viewer just did on the
+  // other view of the same list.
+  const deleted = useDeletedEvents()
+  const shown =
+    deleted.size === 0
+      ? days
+      : days
+          .map((day) => ({
+            ...day,
+            items: day.items.filter(
+              (event) => !deleted.has(deletedEventKey(event.did, event.rkey)),
+            ),
+          }))
+          .filter((day) => day.items.length > 0)
   return (
     <div className={`flex flex-col ${AGENDA_GAP}`}>
-      {days.map((day) => (
+      {shown.map((day) => (
         // `key` is the dayKey, not the label: two different days in two
         // zones can print the same gutter text, and the undated group's key
         // is the empty string, which no dated group can take.

@@ -15,10 +15,14 @@ export function EventSections({
   renderItem,
   gridClassName = EVENT_GRID,
   headingAside,
+  viewerDid,
 }: {
   sections: WhenSection[]
   timeZone: string
   renderItem?: (event: CardEvent) => ReactNode
+  // Passed to the default card, which is what lets it offer its author the
+  // delete menu. A caller drawing its own card carries this itself.
+  viewerDid?: string | null
   // The row width, for the one page whose grid does not sit at full width:
   // the landing feed is a track of a three-column page, so EVENT_GRID's
   // three-across would put a card at 227px there (see LANDING_FEED_GRID).
@@ -60,7 +64,11 @@ export function EventSections({
                 {renderItem ? (
                   renderItem(event)
                 ) : (
-                  <EventCard event={event} timeZone={timeZone} />
+                  <EventCard
+                    event={event}
+                    timeZone={timeZone}
+                    viewerDid={viewerDid}
+                  />
                 )}
               </Fragment>
             ))}

@@ -299,6 +299,17 @@ export const es = {
   'compose.publish': 'Publicar',
   'compose.publishing': 'Publicando…',
 
+  'eventMenu.label': 'Opciones de {name}',
+  'eventMenu.delete': 'Eliminar evento',
+  'eventMenu.confirmTitle': '¿Eliminar este evento?',
+  'eventMenu.confirmBody':
+    'Esto quita {name} de tu cuenta y de todos los listados. No se puede deshacer.',
+  'eventMenu.confirm': 'Eliminar definitivamente',
+  'eventMenu.deleting': 'Eliminando…',
+  'eventMenu.deleted': 'Evento eliminado',
+  'eventMenu.deleteFailed':
+    'No se pudo eliminar el evento. Inténtalo de nuevo, o vuelve a iniciar sesión si sigue fallando.',
+
   'publisher.listedBy': 'Evento publicado por',
   'publisher.via': 'vía',
 

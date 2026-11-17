@@ -468,9 +468,29 @@ describe('the address lookup', () => {
     })
   })
 
-  // The button is disabled while a lookup runs, so the way to a second one is
-  // to retype the line — which clears the first and lets it answer late, about
-  // an address that is no longer in the field.
+  // Retyping is the only way to a second lookup while one runs — the button is
+  // disabled — and it must also silence the one in flight, or that one answers
+  // a moment later with candidates for the address just replaced.
+  it('ignores an answer that lands after the line was retyped', async () => {
+    let releaseFirst: (outcome: {
+      ok: true
+      places: GeocodedPlace[]
+    }) => void = () => {}
+    vi.mocked(lookupPlaces).mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseFirst = resolve
+      }),
+    )
+    openDialog()
+    type(labelled('Location'), 'Fylkingen')
+    await findPlace()
+    type(labelled('Location'), 'Berghain')
+    await act(async () => {
+      releaseFirst({ ok: true, places: [FYLKINGEN] })
+    })
+    expect(candidates()).toEqual([])
+  })
+
   it('ignores an answer the next lookup has already replaced', async () => {
     let releaseFirst: (outcome: {
       ok: true

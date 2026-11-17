@@ -5,7 +5,7 @@ import {
   geocodeRequestInputSchema,
   geocodeResultSchema,
 } from '@atoll/contracts'
-import { requireSession } from '@atoll/core/auth/viewer'
+import { SignInRequiredError } from '@atoll/core/errors'
 import { createEvent } from '@atoll/core/events/create'
 import { geocodePlaces } from '@atoll/core/geo/geocode'
 import { noStore } from '../cache-policy.ts'
@@ -56,9 +56,13 @@ export function registerEventWriteRoutes(app: OpenAPIHono<ApiEnv>): void {
     c.json(await createEvent(c.var.viewerOrThrow, c.req.valid('json')), 201),
   )
   app.openapi(geocodeRoute, async (c) => {
-    // Required for the reason above and then discarded: the lookup is not
-    // about the viewer, only gated on there being one.
-    await requireSession(c.var.viewerOrThrow, 'Sign in to look up an address')
+    // `viewerUser`, not `viewerOrThrow`: the lookup writes nothing and is not
+    // about the viewer, so the cookie's own account is the whole question —
+    // where restoring the OAuth grant to answer it may refresh a token under
+    // its lock, for a session this discards.
+    if (!(await c.var.viewerUser())) {
+      throw new SignInRequiredError('Sign in to look up an address')
+    }
     return c.json(await geocodePlaces(c.req.valid('json').query), 200)
   })
 }

@@ -7,10 +7,10 @@ import {
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
-import { requireSession } from '@atoll/core/auth/viewer'
 import { createEvent as publishEvent } from '@atoll/core/events/create'
 import {
   GeocodeUnavailableError,
+  SignInRequiredError,
   UnlistableEventError,
 } from '@atoll/core/errors'
 import { geocodePlaces } from '@atoll/core/geo/geocode'
@@ -19,7 +19,7 @@ import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
 import { normalizePageRequest } from './page'
 import { countEvents, loadFeedPage } from '@atoll/core/events/store'
-import { getSession } from '#/lib/auth/session'
+import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import type {
   CreateEventInput,
   CreatedEvent,
@@ -191,11 +191,18 @@ export type PlaceLookup =
  *
  * POST for a read, deliberately: a GET server fn is a URL a CDN may answer,
  * and this one must reach the handler that checks the session.
+ *
+ * Gated on the cookie's own account rather than on a restored OAuth session:
+ * the lookup writes nothing and is not about the viewer, so the one KV read is
+ * the whole question — where `getSession` would restore the grant and may
+ * refresh a token under its lock to answer it.
  */
 export const lookupPlaces = createServerFn({ method: 'POST' })
   .validator((data: GeocodeRequest) => geocodeRequestInputSchema.parse(data))
   .handler(async ({ data }): Promise<PlaceLookup> => {
-    await requireSession(getSession, 'Sign in to look up an address')
+    if (!(await getAppSessionUser())) {
+      throw new SignInRequiredError('Sign in to look up an address')
+    }
     try {
       return { ok: true, places: (await geocodePlaces(data.query)).places }
     } catch (error) {

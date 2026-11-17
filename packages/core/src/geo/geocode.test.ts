@@ -116,6 +116,40 @@ describe('the free provider', () => {
     expect(place.street).toBe('2 Main Street')
   })
 
+  // A house number is one or two digits and a venue name routinely holds the
+  // same ones, so the order cannot come from where each part appears.
+  it('does not read a number in the venue name as the house number', async () => {
+    const fetchFn = answering([
+      {
+        display_name: 'Bar 25, Holzmarktstraße 25, 10243 Berlin, Germany',
+        name: 'Bar 25',
+        lat: '52.5111',
+        lon: '13.4324',
+        address: {
+          house_number: '25',
+          road: 'Holzmarktstraße',
+          city: 'Berlin',
+          postcode: '10243',
+          country_code: 'de',
+        },
+      },
+    ])
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.street).toBe('Holzmarktstraße 25')
+  })
+
+  // Offered unchecked, such a candidate is a row the viewer picks and a
+  // publish that then fails for a reason naming nothing about the pin.
+  it.each([
+    ['the 0,0 sentinel', { lat: '0', lon: '0' }],
+    ['a latitude off the planet', { lat: '95.1', lon: '13.4' }],
+    ['a label past the field cap', { display_name: 'x'.repeat(501) }],
+    ['a name past the field cap', { name: 'x'.repeat(201) }],
+  ])('drops an answer the contract would refuse: %s', async (_name, bad) => {
+    const fetchFn = answering([{ ...NOMINATIM_FYLKINGEN, ...bad }])
+    expect(await geocodePlaces(someAddress(), fetchFn)).toEqual({ places: [] })
+  })
+
   it('keeps a full country name when no code was given', async () => {
     const fetchFn = answering([
       {

@@ -35,7 +35,7 @@ export const sv = {
   'nav.saved': 'Sparat',
   'nav.map': 'Karta',
   'nav.search': 'Sök',
-  'nav.add': 'Lägg till',
+  'nav.add': 'Ny',
   'nav.activity': 'Aktivitet',
   'nav.primary': 'Huvudmeny',
   'header.accountMenu': '{label}, kontomeny',

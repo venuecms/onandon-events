@@ -29,10 +29,10 @@ export const de = {
   'footer.builtBy': 'Entwickelt, gepflegt und unterstützt von Venue',
 
   'nav.forYou': 'Für dich',
-  'nav.saved': 'Gespeichert',
+  'nav.saved': 'Gemerkt',
   'nav.map': 'Karte',
   'nav.search': 'Suche',
-  'nav.add': 'Hinzufügen',
+  'nav.add': 'Neu',
   'nav.activity': 'Aktivität',
   'nav.primary': 'Hauptnavigation',
   'header.accountMenu': '{label}, Kontomenü',

@@ -158,9 +158,11 @@ describe('buildEventRecord', () => {
   })
 
   // addressLines gives an unnamed coordinate to the one line a record renders,
-  // where a named one has to match that line's name to be folded into it — and
-  // the author is free to call the venue something the geocoder does not.
-  it('leaves the coordinate unnamed, however the author named the venue', () => {
+  // where a named one has to match that line's name to be folded into it. The
+  // compose form keeps the two in step by dropping the pin whenever the line
+  // is retyped; `POST /v1/events` lets a client send a name of its own, and
+  // this is the record that has to come out of it.
+  it('leaves the coordinate unnamed, however the client named the venue', () => {
     const record = buildEventRecord(
       request({ location: 'The small room upstairs', place: PLACE }),
       null,

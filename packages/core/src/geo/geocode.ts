@@ -1,3 +1,4 @@
+import { geocodedPlaceSchema } from '@atoll/contracts'
 import { GEOCODE_RESULTS_MAX } from '@atoll/contracts/primitives'
 import { BRAND_NAME } from '../brand.ts'
 import { cache } from '../cache.ts'
@@ -11,14 +12,18 @@ import type { GeocodeResult, GeocodedPlace } from '@atoll/contracts'
 //
 // Two providers, chosen by whether a key is configured. Nominatim is the free
 // one and the default; OpenCage takes over wherever `OPENCAGE_API_KEY` is set.
-// One request per lookup either way — never one per keystroke, which is what
-// the compose form's explicit button is for: Nominatim's usage policy forbids
-// autocomplete against it outright, and this is the half of that promise that
-// lives in code rather than in the UI.
 //
-// Both answers are cached, which is the other half. A geocoder's answer is the
-// same for every viewer and barely changes in a decade, so the read-through
-// cache is where a repeated address stops being a repeated request.
+// What this module owes Nominatim, whose usage policy is the strict one: an
+// identifying User-Agent on every request, and one request per press of the
+// compose form's button — it forbids autocomplete outright, so there is no
+// per-keystroke path to this function at all. The read-through cache below
+// keeps a repeated address from being a repeated request, which is cheap here
+// because a geocoder's answer is the same for every viewer.
+//
+// What it does *not* do is bound the rate across viewers: the entries are
+// shared but the 1 req/s the policy asks for is not enforced anywhere, and a
+// deployment busy enough to matter is one that should be configuring an
+// OpenCage key rather than leaning harder on a free service.
 
 // A fetch with the headers Nominatim requires. The backfill's FetchLike takes
 // no headers, so this is its own narrow structural slice rather than a widening
@@ -90,9 +95,14 @@ const ROAD_KEYS = ['road', 'pedestrian', 'footway', 'path'] as const
  * Which way round it goes is a local convention — "2 Main Street" in the US,
  * "Hauptstraße 2" in Germany — and neither provider labels the number with
  * one. Both do format the whole address themselves though, so the order is
- * read off that rather than guessed: whichever part appears first in the
- * formatted line comes first here. A part the formatted line does not mention
- * falls back to road-then-number, which is the more common of the two.
+ * read off that: the two parts joined the way the formatted line already joins
+ * them, and road-then-number (the commoner of the two) when it joins them
+ * neither way.
+ *
+ * Matched as the whole pair rather than by comparing where each part appears.
+ * A house number is one or two digits and a venue name routinely holds the same
+ * ones — `Bar 25, Holzmarktstraße 25` has a "25" before the road, and the
+ * position test read that as a street that leads with its number.
  */
 function streetLine(
   label: string,
@@ -101,9 +111,9 @@ function streetLine(
 ): string | undefined {
   if (!road) return house
   if (!house) return road
-  const [atRoad, atHouse] = [label.indexOf(road), label.indexOf(house)]
-  const houseFirst = atHouse !== -1 && atRoad !== -1 && atHouse < atRoad
-  return houseFirst ? `${house} ${road}` : `${road} ${house}`
+  return label.includes(`${house} ${road}`)
+    ? `${house} ${road}`
+    : `${road} ${house}`
 }
 
 /**
@@ -289,7 +299,29 @@ async function lookup(
   // Outside the try: a provider that answers with a shape this cannot read is
   // not an unreachable provider, and reporting it as one would hide the real
   // fault behind a message that invites a retry.
-  return { places: parse(body).slice(0, GEOCODE_RESULTS_MAX) }
+  return { places: publishable(parse(body)).slice(0, GEOCODE_RESULTS_MAX) }
+}
+
+/**
+ * The answers a compose request could actually carry, by the contract that
+ * will receive them.
+ *
+ * Not belt-and-braces: these are the *provider's* strings, and the contract
+ * refuses several things a geocoder really answers with — OSM has a node at
+ * 0,0, and a `display_name` or a POI name can run past the field caps. Offered
+ * unchecked, such a candidate is a row the viewer picks and a publish that
+ * then fails with the generic refusal, naming nothing about the pin.
+ *
+ * Dropped rather than repaired: a truncated address is a different place, and
+ * the remaining candidates are the better answer.
+ */
+function publishable(places: GeocodedPlace[]): GeocodedPlace[] {
+  const out: GeocodedPlace[] = []
+  for (const place of places) {
+    const parsed = geocodedPlaceSchema.safeParse(place)
+    if (parsed.success) out.push(parsed.data)
+  }
+  return out
 }
 
 /**

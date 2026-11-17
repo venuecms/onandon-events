@@ -33,6 +33,7 @@ import type { ComposeDraft, ComposeIssue } from '#/lib/events/compose'
 import type { CoverFailure } from '#/lib/events/cover'
 import type { GeocodedPlace } from '@atoll/contracts'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
+import type { ReactNode } from 'react'
 
 const FIELD_CLASS = 'flex flex-col gap-1.5'
 const LABEL_CLASS = 'text-sm font-medium'
@@ -99,8 +100,9 @@ export function AddEventDialog({
   // twice during one of them, and the two finish in whichever order the files
   // decode — so without this the slower, earlier file can land as the cover.
   const pick = useRef(0)
-  // The same race, for the address: the button can be pressed again while a
-  // lookup is in flight, and the answers can land in either order.
+  // The same race, for the address: a lookup can still be in flight when the
+  // viewer presses again or retypes the line, and an answer that arrives after
+  // either is about a query that is no longer in the field.
   const ask = useRef(0)
   // Null until there is a title, which is what the submit button reads: the
   // form and the server agree on what a composable draft is because this is
@@ -173,7 +175,12 @@ export function AddEventDialog({
   // Typing in the location line can drop the pin it resolved (see
   // editLocation), which also makes any candidate list on screen an answer to
   // words that are no longer there.
+  //
+  // `ask` is bumped as well as cleared: a lookup still in flight is about the
+  // line as it was, and without this it lands a moment later and puts its
+  // candidates under the address the viewer has just replaced.
   function typeLocation(location: string) {
+    ask.current += 1
     setDraft((current) => editLocation(current, location))
     setLookup(null)
   }
@@ -520,15 +527,16 @@ export function AddEventDialog({
  */
 export function AddEventControl({
   className,
-  label,
+  children,
 }: {
   className?: string
   /**
-   * A word under the glyph, for the row whose other items have one. The
-   * accessible name is the full sentence either way and contains this word, so
-   * the two never disagree about what the control is.
+   * A label under the glyph, for the row whose other items have one — supplied
+   * by that row, which owns how its labels are set and bounded. The accessible
+   * name is the full sentence either way and contains the word, so the two
+   * never disagree about what the control is.
    */
-  label?: string
+  children?: ReactNode
 }) {
   const t = useTranslate()
   const [open, setOpen] = useState(false)
@@ -545,7 +553,7 @@ export function AddEventControl({
             match the labels beside it in the header and the icons beside it in
             the bottom bar, and those are two different sizes. */}
         <Plus aria-hidden />
-        {label}
+        {children}
       </button>
       <AddEventDialog open={open} onOpenChange={setOpen} />
     </>

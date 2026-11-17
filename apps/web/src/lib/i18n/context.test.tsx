@@ -32,7 +32,7 @@ describe('LocaleProvider', () => {
     const expected: Record<string, string> = {
       en: 'en:Saved:3 events',
       sv: 'sv:Sparat:3 evenemang',
-      de: 'de:Gespeichert:3 Veranstaltungen',
+      de: 'de:Gemerkt:3 Veranstaltungen',
       es: 'es:Guardados:3 eventos',
       // `few`, which only Slovak distinguishes.
       sk: 'sk:Uložené:3 podujatia',

@@ -22,7 +22,7 @@ import type { GeocodeResult, GeocodedPlace } from '@atoll/contracts'
 //    autocomplete outright, so there is no per-keystroke path to this
 //    function, and the form holds its button until a request settles.
 //  - At most one request a second from the whole deployment, which is what
-//    `claimSecond` is for. The read-through cache takes the repeats out
+//    `awaitSecond` is for. The read-through cache takes the repeats out
 //    first — a geocoder's answer is the same for every viewer and barely
 //    changes in a decade — and the gate bounds what is left.
 //
@@ -207,6 +207,37 @@ function nominatimPlaces(body: unknown): GeocodedPlace[] {
   return body.map(nominatimPlace).filter((p): p is GeocodedPlace => p !== null)
 }
 
+// The address parts `placeFrom` already maps into fields of their own. A
+// result OpenCage typed as one of these is an address, not a place with a
+// name — see opencageName.
+const ADDRESS_KINDS: ReadonlySet<string> = new Set([
+  ...ROAD_KEYS,
+  ...LOCALITY_KEYS,
+  ...REGION_KEYS,
+  'house_number',
+  'postcode',
+  'country',
+  'country_code',
+  'continent',
+])
+
+/**
+ * What OpenCage calls the place, where that is a name and not an address.
+ *
+ * It names the component holding its own answer in `_type` rather than under a
+ * fixed key: a club arrives as `components.venue` with `_type: 'venue'`, and a
+ * street as `components.road` with `_type: 'road'`. Taking that second one as
+ * the place's name would publish the road as the venue and duplicate the
+ * street field under it — the same mistake the Nominatim branch makes when it
+ * reads a house number out of the formatted line, and refused on the same
+ * terms: an address has no venue name, and the fields locate it.
+ */
+function opencageName(components: Record<string, unknown>): string | undefined {
+  const kind = text(components._type)
+  if (!kind || ADDRESS_KINDS.has(kind)) return undefined
+  return text(components[kind])
+}
+
 /** A coordinate as a string, from a provider that answers with numbers. */
 function coordText(value: unknown): string | undefined {
   if (typeof value === 'string') return text(value)
@@ -218,13 +249,9 @@ function opencagePlace(raw: unknown): GeocodedPlace | null {
   if (!isObject(raw)) return null
   const components = isObject(raw.components) ? raw.components : {}
   const geometry = isObject(raw.geometry) ? raw.geometry : {}
-  // OpenCage names the component holding the place's own name in `_type`
-  // rather than under a fixed key: a venue arrives as `components.venue` and a
-  // road as `components.road`, with `_type` saying which.
-  const kind = text(components._type)
   return placeFrom({
     label: text(raw.formatted),
-    name: kind ? text(components[kind]) : undefined,
+    name: opencageName(components),
     latitude: coordText(geometry.lat),
     longitude: coordText(geometry.lng),
     components,
@@ -299,16 +326,19 @@ function provider(): Provider {
   return key ? opencageProvider(key) : nominatimProvider()
 }
 
-// Nominatim's hard ceiling, and what the gate below spends.
-const REQUESTS_PER_SECOND = 1
-
 // A gate that answers quickly or not at all: it sits in front of a lookup a
 // viewer is watching, and a slow redis must not add to what they wait for.
 const GATE_TIMEOUT_MS = 250
+
+// The key names the second, so it only has to outlive the one it names. The
+// allowance is one by construction: whoever sets the key has that second, and
+// there is no counter to raise.
+const SECOND_MS = 1_000
 const getGateRedisClient = failFastRedisClient('geocode')
 
 /**
- * Take this second's request, or answer false because someone already has it.
+ * Take the request for the second `nowMs` falls in, or answer false because
+ * someone already has it.
  *
  * `SET NX PX` is the same one-holder-at-a-time primitive the ingest lease and
  * the auth lock use, keyed on the second so it expires itself — a counter would
@@ -322,14 +352,14 @@ const getGateRedisClient = failFastRedisClient('geocode')
  * standing in for one of theirs.
  */
 async function claimSecond(nowMs: number): Promise<boolean> {
-  const key = environmentKey(`geocode:rate:${Math.floor(nowMs / 1000)}`)
+  const key = environmentKey(`geocode:rate:${Math.floor(nowMs / SECOND_MS)}`)
   try {
     const claim = async () => {
       const redis = await getGateRedisClient()
       if (!redis) return 'OK'
       return redis.set(key, '1', {
         condition: 'NX',
-        expiration: { type: 'PX', value: 1000 * REQUESTS_PER_SECOND },
+        expiration: { type: 'PX', value: SECOND_MS },
       })
     }
     const timeout = new Promise<'OK'>((resolve) =>
@@ -342,6 +372,27 @@ async function claimSecond(nowMs: number): Promise<boolean> {
   }
 }
 
+/**
+ * Wait for the gate rather than refusing at the first miss.
+ *
+ * One token a second is the whole deployment's, so two viewers pressing Find
+ * in the same second is an ordinary collision and not abuse — refusing the
+ * second one would report a provider that is up as unavailable. So the loser
+ * sleeps to the next second and asks once more; only a second miss is a
+ * refusal, which by then means sustained traffic rather than a coincidence.
+ *
+ * Jittered inside that second, because without it every loser wakes at the
+ * same instant and all but one lose again. One retry, not a queue: the viewer
+ * is watching a spinner, and the lookup's own deadline is five seconds.
+ */
+async function awaitSecond(nowMs: number): Promise<boolean> {
+  if (await claimSecond(nowMs)) return true
+  const nextSecond = (Math.floor(nowMs / SECOND_MS) + 1) * SECOND_MS
+  const waitMs = nextSecond - nowMs + Math.floor(Math.random() * SECOND_MS)
+  await new Promise((resolve) => setTimeout(resolve, waitMs))
+  return claimSecond(nowMs + waitMs)
+}
+
 async function lookup(
   query: string,
   fetchFn: GeocodeFetch,
@@ -352,7 +403,7 @@ async function lookup(
   // viewer is told the lookup is unavailable, which is what it is for them —
   // and the one message the dialog shows for it already says the event can be
   // published without it.
-  if (metered && !(await claimSecond(nowMs))) {
+  if (metered && !(await awaitSecond(nowMs))) {
     throw new GeocodeUnavailableError('the geocoder is busy, try again')
   }
   let body: unknown

@@ -318,6 +318,48 @@ describe('opencage, where a key is configured', () => {
     expect(fetchFn.mock.calls[0][0]).toContain('api.opencagedata.com')
   })
 
+  // The same rule the Nominatim branch follows: an address has no venue name,
+  // and taking the component `_type` points at would publish the road as the
+  // venue with the street field repeating it underneath.
+  it.each([
+    ['a road', 'road', 'Holzmarktstraße'],
+    ['a postcode', 'postcode', '10243'],
+    ['a city', 'city', 'Berlin'],
+  ])('does not name a result OpenCage typed as %s', async (_n, kind, value) => {
+    const fetchFn = answering({
+      results: [
+        {
+          formatted: 'Holzmarktstraße, 10243 Berlin, Germany',
+          geometry: { lat: 52.5111, lng: 13.4324 },
+          components: {
+            _type: kind,
+            [kind]: value,
+            road: 'Holzmarktstraße',
+            city: 'Berlin',
+            postcode: '10243',
+            country_code: 'de',
+          },
+        },
+      ],
+    })
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.name).toBeUndefined()
+  })
+
+  it('still names a venue it typed as one', async () => {
+    const fetchFn = answering({
+      results: [
+        {
+          formatted: 'Kater Blau, Holzmarktstraße 25, Berlin',
+          geometry: { lat: 52.5111, lng: 13.4324 },
+          components: { _type: 'venue', venue: 'Kater Blau' },
+        },
+      ],
+    })
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.name).toBe('Kater Blau')
+  })
+
   // The key is a secret the cache key must not carry, and the provider name is
   // one it must: switching provider cannot serve the other one's answer.
   it('keys its entries apart from the free provider', async () => {
@@ -347,10 +389,41 @@ describe('the rate gate', () => {
     expect(
       (await geocodePlaces(someAddress(), fetchFn, SECOND)).places,
     ).toHaveLength(1)
-    await expect(
-      geocodePlaces(someAddress(), fetchFn, SECOND + 400),
-    ).rejects.toThrow(GeocodeUnavailableError)
     expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  // Two viewers in one second is a collision, not abuse: the loser waits for
+  // the next second rather than being told the provider is unavailable.
+  it('waits for the next second rather than refusing the loser', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchFn = answering([NOMINATIM_FYLKINGEN])
+      await geocodePlaces(someAddress(), fetchFn, SECOND)
+      const second = geocodePlaces(someAddress(), fetchFn, SECOND + 400)
+      await vi.advanceTimersByTimeAsync(2 * 1_000)
+      expect((await second).places).toHaveLength(1)
+      expect(fetchFn).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // And only then is it a refusal, which by then means sustained traffic.
+  it('refuses when the next second is taken too', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchFn = answering([NOMINATIM_FYLKINGEN])
+      // Every second this test can reach is already claimed.
+      for (let i = 0; i <= 3; i++) {
+        redis.claimed.add(`test:geocode:rate:${Math.floor(SECOND / 1000) + i}`)
+      }
+      const refused = geocodePlaces(someAddress(), fetchFn, SECOND)
+      await vi.advanceTimersByTimeAsync(2 * 1_000)
+      await expect(refused).rejects.toThrow(GeocodeUnavailableError)
+      expect(fetchFn).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('lets the next second through', async () => {

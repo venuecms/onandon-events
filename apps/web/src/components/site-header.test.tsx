@@ -50,6 +50,7 @@ vi.mock('#/lib/auth/functions', () => ({ logout: () => Promise.resolve() }))
 vi.mock('#/components/city-filter', () => ({ CityFilter: () => null }))
 
 const { SiteHeader } = await import('./site-header')
+const { ComposeProvider } = await import('./compose-provider')
 
 // The brand sits in the first `href="/"` anchor — ahead of the For You tab,
 // which points at the same route. Matched non-greedily so the capture stops
@@ -190,7 +191,9 @@ describe('the compose plus', () => {
   function navRow(user: SessionUser | null): string {
     const html = renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient()}>
-        <SiteHeader user={user} />
+        <ComposeProvider>
+          <SiteHeader user={user} />
+        </ComposeProvider>
       </QueryClientProvider>,
     )
     const match = html.match(/<nav[^>]*>([\s\S]*?)<\/nav>/)

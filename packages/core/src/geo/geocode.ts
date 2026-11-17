@@ -4,6 +4,7 @@ import { BRAND_NAME } from '../brand.ts'
 import { cache } from '../cache.ts'
 import { appUrl, opencageApiKey } from '../config.ts'
 import { GeocodeUnavailableError } from '../errors.ts'
+import { environmentKey, failFastRedisClient } from '../redis.ts'
 import { isObject } from '../utils.ts'
 import type { GeocodeResult, GeocodedPlace } from '@atoll/contracts'
 
@@ -13,17 +14,21 @@ import type { GeocodeResult, GeocodedPlace } from '@atoll/contracts'
 // Two providers, chosen by whether a key is configured. Nominatim is the free
 // one and the default; OpenCage takes over wherever `OPENCAGE_API_KEY` is set.
 //
-// What this module owes Nominatim, whose usage policy is the strict one: an
-// identifying User-Agent on every request, and one request per press of the
-// compose form's button — it forbids autocomplete outright, so there is no
-// per-keystroke path to this function at all. The read-through cache below
-// keeps a repeated address from being a repeated request, which is cheap here
-// because a geocoder's answer is the same for every viewer.
+// What this module owes Nominatim, whose usage policy is the strict one, and
+// all three are enforced here rather than described:
 //
-// What it does *not* do is bound the rate across viewers: the entries are
-// shared but the 1 req/s the policy asks for is not enforced anywhere, and a
-// deployment busy enough to matter is one that should be configuring an
-// OpenCage key rather than leaning harder on a free service.
+//  - An identifying User-Agent on every request (see userAgent).
+//  - One request per press of the compose form's button. It forbids
+//    autocomplete outright, so there is no per-keystroke path to this
+//    function, and the form holds its button until a request settles.
+//  - At most one request a second from the whole deployment, which is what
+//    `claimSecond` is for. The read-through cache takes the repeats out
+//    first — a geocoder's answer is the same for every viewer and barely
+//    changes in a decade — and the gate bounds what is left.
+//
+// The last one is the obligation a deployment gets blocked for. It is also the
+// one a key removes: with OPENCAGE_API_KEY set the quota is bought rather than
+// borrowed, so the gate stands down.
 
 // A fetch with the headers Nominatim requires. The backfill's FetchLike takes
 // no headers, so this is its own narrow structural slice rather than a widening
@@ -236,6 +241,12 @@ function opencagePlaces(body: unknown): GeocodedPlace[] {
 type Provider = {
   /** Part of the cache key, so switching provider cannot serve the old one. */
   name: 'nominatim' | 'opencage'
+  /**
+   * Whether this provider's quota is borrowed rather than bought, and so
+   * whether the rate gate applies. OpenCage sells a quota and answers its own
+   * 402 when it runs out; Nominatim lends one and blocks an IP that abuses it.
+   */
+  metered: boolean
   url: (query: string) => string
   headers: Record<string, string>
   parse: (body: unknown) => GeocodedPlace[]
@@ -244,6 +255,7 @@ type Provider = {
 function nominatimProvider(): Provider {
   return {
     name: 'nominatim',
+    metered: true,
     url: (query) =>
       `https://nominatim.openstreetmap.org/search?${new URLSearchParams({
         q: query,
@@ -259,6 +271,7 @@ function nominatimProvider(): Provider {
 function opencageProvider(key: string): Provider {
   return {
     name: 'opencage',
+    metered: false,
     url: (query) =>
       `https://api.opencagedata.com/geocode/v1/json?${new URLSearchParams({
         q: query,
@@ -286,11 +299,62 @@ function provider(): Provider {
   return key ? opencageProvider(key) : nominatimProvider()
 }
 
+// Nominatim's hard ceiling, and what the gate below spends.
+const REQUESTS_PER_SECOND = 1
+
+// A gate that answers quickly or not at all: it sits in front of a lookup a
+// viewer is watching, and a slow redis must not add to what they wait for.
+const GATE_TIMEOUT_MS = 250
+const getGateRedisClient = failFastRedisClient('geocode')
+
+/**
+ * Take this second's request, or answer false because someone already has it.
+ *
+ * `SET NX PX` is the same one-holder-at-a-time primitive the ingest lease and
+ * the auth lock use, keyed on the second so it expires itself — a counter would
+ * need a second round trip to bound, and a lease held across the request would
+ * make the ceiling "one in flight" rather than "one per second".
+ *
+ * Fails *open*, for both a missing redis and a failing one. A deployment with
+ * no REDIS_URL still has a working compose form, and our own cache being down
+ * is not a reason to report a provider that is up as unavailable — the policy
+ * is a ceiling on sustained traffic, and the alternative is an outage of ours
+ * standing in for one of theirs.
+ */
+async function claimSecond(nowMs: number): Promise<boolean> {
+  const key = environmentKey(`geocode:rate:${Math.floor(nowMs / 1000)}`)
+  try {
+    const claim = async () => {
+      const redis = await getGateRedisClient()
+      if (!redis) return 'OK'
+      return redis.set(key, '1', {
+        condition: 'NX',
+        expiration: { type: 'PX', value: 1000 * REQUESTS_PER_SECOND },
+      })
+    }
+    const timeout = new Promise<'OK'>((resolve) =>
+      setTimeout(() => resolve('OK'), GATE_TIMEOUT_MS),
+    )
+    return (await Promise.race([claim(), timeout])) === 'OK'
+  } catch (error) {
+    console.error('[geocode] the rate gate failed open', error)
+    return true
+  }
+}
+
 async function lookup(
   query: string,
   fetchFn: GeocodeFetch,
+  nowMs: number,
 ): Promise<GeocodeResult> {
-  const { url, headers, parse } = provider()
+  const { url, headers, parse, metered } = provider()
+  // Before the request, and only for the provider whose quota is borrowed. The
+  // viewer is told the lookup is unavailable, which is what it is for them —
+  // and the one message the dialog shows for it already says the event can be
+  // published without it.
+  if (metered && !(await claimSecond(nowMs))) {
+    throw new GeocodeUnavailableError('the geocoder is busy, try again')
+  }
   let body: unknown
   try {
     const response = await fetchFn(url(query), {
@@ -354,6 +418,7 @@ function publishable(places: GeocodedPlace[]): GeocodedPlace[] {
 export async function geocodePlaces(
   query: string,
   fetchFn: GeocodeFetch = liveFetch,
+  nowMs: number = Date.now(),
 ): Promise<GeocodeResult> {
   const normalized = query.trim()
   if (!normalized) return { places: [] }
@@ -361,6 +426,6 @@ export async function geocodePlaces(
     type: 'geocode',
     params: [provider().name, normalized.toLowerCase()],
     keep: (result) => result.places.length > 0,
-    fetch: () => lookup(normalized, fetchFn),
+    fetch: () => lookup(normalized, fetchFn, nowMs),
   })
 }

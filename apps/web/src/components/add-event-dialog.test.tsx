@@ -13,7 +13,8 @@ import {
   it,
   vi,
 } from 'vitest'
-import { AddEventDialog } from './add-event-dialog'
+import { AddEventControl, AddEventDialog } from './add-event-dialog'
+import { ComposeProvider } from './compose-provider'
 import { createEvent, lookupPlaces } from '#/lib/events/functions'
 import { readCover } from '#/lib/events/cover'
 import type { CoverResult } from '#/lib/events/cover'
@@ -631,5 +632,34 @@ describe('the end time', () => {
         endsAt: new Date(2026, 11, 2, 2, 0).toISOString(),
       },
     })
+  })
+})
+
+// Both nav rows render a plus and only one is reachable at a given width, so
+// the dialog is the app's rather than each row's — a draft typed below lg has
+// to still be there after a rotation crosses the breakpoint.
+describe('ComposeProvider', () => {
+  it('keeps one draft for every plus in the app', () => {
+    render(
+      <ComposeProvider>
+        <AddEventControl className="header" />
+        <AddEventControl className="bar" />
+      </ComposeProvider>,
+    )
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('button')]
+    expect(buttons).toHaveLength(2)
+
+    act(() => buttons[0].click())
+    type(labelled('Title'), 'Drone night')
+    // Through Cancel, the same close path as Escape and the overlay.
+    act(() => buttonSaying('Cancel').click())
+
+    // The other plus, which used to open a dialog of its own.
+    act(() => {
+      ;[...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((node) => node.className === 'bar')
+        ?.click()
+    })
+    expect(labelled('Title').value).toBe('Drone night')
   })
 })

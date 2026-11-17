@@ -5,12 +5,35 @@ import { GeocodeUnavailableError } from '../errors.ts'
 import { geocodePlaces } from './geocode.ts'
 import type { GeocodeFetch } from './geocode.ts'
 
-// The cache in front of the lookup is real here — it is half of what keeps
-// this from hammering a free service — so redis is stubbed out rather than the
-// cache module, and every test asks about its own address.
+// The cache and the rate gate in front of the lookup are real here — between
+// them they are most of what keeps this from hammering a free service — so
+// redis is stubbed rather than either module, and every test asks about its own
+// address.
+//
+// `null` by default, which is both modules' fail-open path: a deployment with
+// no REDIS_URL still composes. The gate's own tests swap in a keyspace.
+const redis = vi.hoisted(() => ({
+  claimed: new Set<string>(),
+  present: false,
+}))
+
 vi.mock('../events/store.ts', () => ({ KEY_PREFIX: 'test' }))
 vi.mock('../redis.ts', () => ({
-  failFastRedisClient: () => () => Promise.resolve(null),
+  environmentKey: (key: string) => `test:${key}`,
+  failFastRedisClient: () => () =>
+    Promise.resolve(
+      redis.present
+        ? {
+            // Only the one command the gate issues, with SET NX's reply slot.
+            set: (key: string) => {
+              if (redis.claimed.has(key)) return Promise.resolve(null)
+              redis.claimed.add(key)
+              return Promise.resolve('OK')
+            },
+            get: () => Promise.resolve(null),
+          }
+        : null,
+    ),
 }))
 
 function answering(
@@ -56,6 +79,8 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  redis.claimed.clear()
+  redis.present = false
   vi.unstubAllEnvs()
   // No key: the free provider is the default, and the deployment's origin is
   // what it is asked to identify us by.
@@ -304,5 +329,54 @@ describe('opencage, where a key is configured', () => {
     const { places } = await geocodePlaces(query, nominatim)
     expect(places).toHaveLength(1)
     expect(nominatim).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Nominatim's ceiling is one request a second from the whole deployment, which
+// the cache cannot hold on its own: it only takes the repeats out, and distinct
+// addresses are distinct requests.
+describe('the rate gate', () => {
+  const SECOND = 1_700_000_000_000
+
+  beforeEach(() => {
+    redis.present = true
+  })
+
+  it('lets one request a second through to the free provider', async () => {
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    expect(
+      (await geocodePlaces(someAddress(), fetchFn, SECOND)).places,
+    ).toHaveLength(1)
+    await expect(
+      geocodePlaces(someAddress(), fetchFn, SECOND + 400),
+    ).rejects.toThrow(GeocodeUnavailableError)
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets the next second through', async () => {
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    await geocodePlaces(someAddress(), fetchFn, SECOND)
+    await geocodePlaces(someAddress(), fetchFn, SECOND + 1_000)
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
+  // The quota is bought rather than borrowed there, and OpenCage answers for
+  // its own limits.
+  it('stands down for a provider with a key', async () => {
+    vi.stubEnv('OPENCAGE_API_KEY', 'k-123')
+    const fetchFn = answering({ results: [] })
+    await geocodePlaces(someAddress(), fetchFn, SECOND)
+    await geocodePlaces(someAddress(), fetchFn, SECOND)
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
+  // Our own cache being down is not a reason to report a provider that is up
+  // as unavailable.
+  it('fails open when redis is not there', async () => {
+    redis.present = false
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    await geocodePlaces(someAddress(), fetchFn, SECOND)
+    await geocodePlaces(someAddress(), fetchFn, SECOND)
+    expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 })

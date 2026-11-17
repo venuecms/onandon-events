@@ -10,7 +10,6 @@ import {
   composeIssue,
   coverPreviewSrc,
   earliestStart,
-  earliestStartFor,
   editLocation,
   EMPTY_DRAFT,
   latestStart,
@@ -108,33 +107,6 @@ describe('earliestStart', () => {
       now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000
     const floor = Date.parse(pickedInstant(earliestStart(now)) ?? '')
     expect(floor - horizon).toBeGreaterThanOrEqual(60 * 60 * 1000)
-  })
-})
-
-describe('earliestStartFor', () => {
-  const NOW = new Date(2026, 10, 17, 9, 5)
-
-  it('is the horizon while the start is the only time there is', () => {
-    expect(earliestStartFor(draft(), NOW)).toBe(earliestStart(NOW))
-  })
-
-  // The horizon reads the later of the two times, so a run that began outside
-  // it and ends inside it lists — and createEvent accepts it. Flooring the
-  // start at the horizon anyway refuses a festival for its opening night, and
-  // refuses it only here.
-  it('lets the start predate the horizon once there is an end to judge', () => {
-    const withEnd = draft({ endsAt: '2026-11-20T23:00' })
-    const floor = earliestStartFor(withEnd, NOW)
-    expect(floor < earliestStart(NOW)).toBe(true)
-    expect(Number(floor.slice(0, 4))).toBe(2016)
-  })
-
-  it('is still a value the picker itself accepts', () => {
-    expect(
-      pickedInstant(
-        earliestStartFor(draft({ endsAt: '2026-11-20T23:00' }), NOW),
-      ),
-    ).toBeDefined()
   })
 })
 

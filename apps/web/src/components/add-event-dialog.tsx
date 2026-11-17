@@ -17,7 +17,6 @@ import {
   composeIssue,
   coverPreviewSrc,
   earliestStart,
-  earliestStartFor,
   editLocation,
   latestStart,
   pickPlace,
@@ -27,6 +26,7 @@ import {
 } from '#/lib/events/compose'
 import { readCover } from '#/lib/events/cover'
 import { createEvent, lookupPlaces } from '#/lib/events/functions'
+import { useOpenCompose } from '#/components/compose-provider'
 import { useTranslate } from '#/lib/i18n/context'
 import { EVENT_FIELD_MAX } from '@atoll/contracts/primitives'
 import type { ComposeOutcome, PlaceLookup } from '#/lib/events/functions'
@@ -160,10 +160,7 @@ export function AddEventDialog({
     if (!query || looking) return
     const current = ++ask.current
     setLooking(true)
-    // The previous answer, and the pin taken from it: this is the same
-    // question asked again, and leaving them up would read as an answer to it.
     setLookup(null)
-    edit({ place: null })
     const outcome = await lookupPlaces({ data: { query } }).catch(
       (error: unknown): PlaceLookup => {
         console.error('looking up an address failed', error)
@@ -175,11 +172,19 @@ export function AddEventDialog({
     // But its answer is about a line, a draft or a modal that has since become
     // something else — see clearLookup.
     if (current !== ask.current) return
-    setLookup(
-      outcome.ok
-        ? { state: 'found', places: outcome.places }
-        : { state: 'failed' },
-    )
+    if (!outcome.ok) {
+      // The pin stays. A provider that could not be reached has said nothing
+      // about the place the viewer already confirmed, and taking the
+      // coordinate away over an outage of ours is the one outcome they cannot
+      // undo without a second lookup that is also failing.
+      setLookup({ state: 'failed' })
+      return
+    }
+    // An answer, so the previous one is superseded — including the pin taken
+    // from it, which would otherwise read "Pinned to …" over "No address
+    // found." and publish coordinates nothing on screen still claims.
+    edit({ place: null })
+    setLookup({ state: 'found', places: outcome.places })
   }
 
   // Every end of a lookup goes through here, and all of them bump `ask`: one
@@ -408,12 +413,11 @@ export function AddEventDialog({
               </label>
               {/* Zoneless by construction; composeInput resolves it against
                   the browser's zone, which is the one it was picked in. `min`
-                  is the index's horizon, until an end time is the thing the
-                  horizon judges — see earliestStartFor. */}
+                  is the index's horizon — see earliestStart. */}
               <Input
                 id={`${field}-starts`}
                 type="datetime-local"
-                min={earliestStartFor(draft)}
+                min={earliestStart()}
                 max={latestStart()}
                 value={draft.startsAt}
                 onChange={(event) => edit({ startsAt: event.target.value })}
@@ -540,12 +544,16 @@ export function AddEventDialog({
 }
 
 /**
- * The plus that opens the dialog, and the dialog itself.
+ * The plus, in whichever nav row is the one at this width.
+ *
+ * The dialog it opens is not here: both rows render one of these and the dialog
+ * is one for the app, so that a draft survives the breakpoint the rows swap at
+ * (see ComposeProvider).
  *
  * `className` is the row's, not this component's: the plus sits among the nav
- * items in both rows that hold one, and in each it wears what the links beside
- * it wear. No button chrome of its own — it is a glyph with an accessible
- * name, which is the whole of what it looks like.
+ * items, and in each row it wears what the links beside it wear. No button
+ * chrome of its own — it is a glyph with an accessible name, which is the whole
+ * of what it looks like.
  */
 export function AddEventControl({
   className,
@@ -559,29 +567,29 @@ export function AddEventControl({
   children?: ReactNode
 }) {
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
+  const openCompose = useOpenCompose()
+  // No provider, no dialog to open: a plus that did nothing would be worse
+  // than none. Only reachable from a tree mounted without the app shell.
+  if (!openCompose) return null
   return (
-    <>
-      <button
-        type="button"
-        className={className}
-        // Only where the glyph stands alone. With a visible label the label is
-        // the name: an aria-label would override it with a sentence that does
-        // not contain it in every locale ("Neu" against "Veranstaltung
-        // hinzufügen"), which is what WCAG 2.5.3 is about — someone speaking
-        // the words they can see has to hit the control they can see. The
-        // title carries the longer sentence either way.
-        aria-label={children ? undefined : t('compose.add')}
-        title={t('compose.add')}
-        onClick={() => setOpen(true)}
-      >
-        {/* Sized by the row too, through its `[&_svg]` rule: the glyph has to
-            match the labels beside it in the header and the icons beside it in
-            the bottom bar, and those are two different sizes. */}
-        <Plus aria-hidden />
-        {children}
-      </button>
-      <AddEventDialog open={open} onOpenChange={setOpen} />
-    </>
+    <button
+      type="button"
+      className={className}
+      // Only where the glyph stands alone. With a visible label the label is
+      // the name: an aria-label would override it with a sentence that does
+      // not contain it in every locale ("Ny" against "Lägg till ett
+      // evenemang"), which is what WCAG 2.5.3 is about — someone speaking
+      // the words they can see has to hit the control they can see. The
+      // title carries the longer sentence either way.
+      aria-label={children ? undefined : t('compose.add')}
+      title={t('compose.add')}
+      onClick={openCompose}
+    >
+      {/* Sized by the row too, through its `[&_svg]` rule: the glyph has to
+          match the labels beside it in the header and the icons beside it in
+          the bottom bar, and those are two different sizes. */}
+      <Plus aria-hidden />
+      {children}
+    </button>
   )
 }

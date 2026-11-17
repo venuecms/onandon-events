@@ -25,11 +25,18 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const { MobileNav } = await import('./mobile-nav')
+const { ComposeProvider } = await import('./compose-provider')
 
 const PLUS = 'title="Add an event"'
 
+// Through the provider, because that is where the plus gets the dialog to
+// open: one for the app, so a draft survives the breakpoint the rows swap at.
 function bar(signedIn: boolean): string {
-  return renderToStaticMarkup(<MobileNav signedIn={signedIn} />)
+  return renderToStaticMarkup(
+    <ComposeProvider>
+      <MobileNav signedIn={signedIn} />
+    </ComposeProvider>,
+  )
 }
 
 describe('the bottom tab bar', () => {

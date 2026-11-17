@@ -9,7 +9,7 @@ describe('translate', () => {
   it('returns the locale’s copy for a plain key', () => {
     expect(translate('en', 'nav.saved')).toBe('Saved')
     expect(translate('sv', 'nav.saved')).toBe('Sparat')
-    expect(translate('de', 'nav.saved')).toBe('Gemerkt')
+    expect(translate('de', 'nav.saved')).toBe('Gespeichert')
     expect(translate('es', 'nav.saved')).toBe('Guardados')
     expect(translate('sk', 'nav.saved')).toBe('Uložené')
   })

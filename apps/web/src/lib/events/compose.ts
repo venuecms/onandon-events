@@ -104,17 +104,42 @@ export function earliestStart(now: Date = new Date()): string {
   return pickerValue(new Date(now.getTime() - days * DAY_MS))
 }
 
-// How far ahead the picker will go. A date picker's year field takes as many
-// digits as are typed, and a slipped one gives `+020267-…`, which the contract
-// refuses as no date at all — so the ceiling is here, where the viewer can see
-// what it refused. Far enough out that no real listing meets it.
-const PICKER_YEARS_AHEAD = 10
+// How far either side of today the picker will go when the horizon is not what
+// bounds it. A date picker's year field takes as many digits as are typed, and
+// a slipped one gives `+020267-…` or `0202-…`; the contract refuses the first
+// as no date at all and the horizon the second, but the viewer cannot see
+// either refusal from inside the field. Far enough out that no real listing
+// meets it.
+const PICKER_YEARS = 10
 
 /** The latest start the picker will accept, in the same form as the floor. */
 export function latestStart(now: Date = new Date()): string {
   const ceiling = new Date(now)
-  ceiling.setFullYear(ceiling.getFullYear() + PICKER_YEARS_AHEAD)
+  ceiling.setFullYear(ceiling.getFullYear() + PICKER_YEARS)
   return pickerValue(ceiling)
+}
+
+/**
+ * The earliest start the picker will accept *for this draft*.
+ *
+ * The horizon is about when an event is over, not when it began: it reads the
+ * later of the two times (latestEventMs), so a run that started six weeks ago
+ * and ends tomorrow lists, and `createEvent` accepts it. Flooring the start at
+ * the horizon regardless would refuse a festival for its opening night — and
+ * refuse it only here, where the server and `POST /v1/events` would not.
+ *
+ * So the horizon bounds the start only while it is the only time there is.
+ * With an end to be judged by, the start falls back to the slipped-digit
+ * ceiling's mirror.
+ */
+export function earliestStartFor(
+  draft: ComposeDraft,
+  now: Date = new Date(),
+): string {
+  if (!draft.endsAt) return earliestStart(now)
+  const floor = new Date(now)
+  floor.setFullYear(floor.getFullYear() - PICKER_YEARS)
+  return pickerValue(floor)
 }
 
 /**

@@ -38,10 +38,15 @@ const ITEM_CLASS =
 // hides below lg, and without this there is no way to add an event on a phone.
 const PLUS_CLASS = `${ITEM_CLASS} [&_svg]:size-5`
 
-// Every label is bounded by its own track. Six cells leave 53px each at 320px,
-// which measured out as fitting every catalog's words with ~10px to spare —
-// but the words are translated, so the next one to be rewritten must clip
-// rather than widen the document and drag this fixed bar out with it.
+// Every label is bounded by its own track, because the words are translated
+// and a long one would otherwise widen the document and drag this fixed bar
+// out with it (layout-overflow.test.ts).
+//
+// Measured with the real face at 10px: six cells leave 53px each at 320px,
+// where every catalog fits but German's "Gespeichert" is 57px and clips by
+// four. 360px — the narrowest Android in use, and every iPhone is wider — is
+// 60px, where all five fit. Clipping one word on the narrowest phone there is
+// beats renaming the page that tab opens.
 const LABEL_CLASS = 'w-full truncate text-center'
 
 export function MobileNav({ signedIn }: { signedIn: boolean }) {

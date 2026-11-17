@@ -17,6 +17,7 @@ import {
   composeIssue,
   coverPreviewSrc,
   earliestStart,
+  earliestStartFor,
   editLocation,
   latestStart,
   pickPlace,
@@ -62,14 +63,16 @@ const COMPOSE_ISSUE_KEYS = {
   endBeforeStart: 'compose.endBeforeStart',
 } as const satisfies Record<ComposeIssue, PlainMessageKey>
 
-// Where the lookup has got to. `null` is "not asked", which is what the field
-// reads before the button is pressed and again after a place is picked — the
-// candidate list is gone by then, and the pin under the field is the answer.
+// What a lookup came back with. `null` is "nothing to show" — before the
+// button is first pressed, and again whenever the question is reopened or the
+// answer is taken: typing a new line, picking a place, closing the modal.
+//
+// Deliberately not where "a request is in flight" lives. That is its own
+// boolean, because this one is cleared by all of the above while the request
+// those clears superseded is still open, and the two facts drive different
+// things: this draws the list, that holds the button.
 type Lookup =
-  | null
-  | { state: 'looking' }
-  | { state: 'failed' }
-  | { state: 'found'; places: GeocodedPlace[] }
+  null | { state: 'failed' } | { state: 'found'; places: GeocodedPlace[] }
 
 /**
  * Compose an event into the viewer's own repo (VEN-1143) — the basics only:
@@ -96,6 +99,7 @@ export function AddEventDialog({
   const [reading, setReading] = useState(false)
   const [failure, setFailure] = useState<PublishFailure | null>(null)
   const [lookup, setLookup] = useState<Lookup>(null)
+  const [looking, setLooking] = useState(false)
   // Which pick the preview belongs to. Re-encoding is slow enough to pick
   // twice during one of them, and the two finish in whichever order the files
   // decode — so without this the slower, earlier file can land as the cover.
@@ -141,22 +145,35 @@ export function AddEventDialog({
     setTagDraft('')
   }
 
-  // One request per press, never one per keystroke: Nominatim's usage policy
-  // forbids autocomplete against it, so the button is the feature rather than
-  // a shortcut for one.
+  /**
+   * One request per press of the button — never one per keystroke, which is
+   * what Nominatim's usage policy forbids outright.
+   *
+   * And never two at once: `looking` is held until the request settles, not
+   * until its answer is wanted, so retyping mid-flight re-enables nothing. It
+   * guarded on the candidate list before, which every retype cleared — so a
+   * viewer correcting an address pressed Find again and put a second live
+   * request up, with only the answers discarded. The policy is about requests.
+   */
   async function findPlace() {
     const query = draft.location.trim()
-    if (!query || lookup?.state === 'looking') return
+    if (!query || looking) return
     const current = ++ask.current
-    setLookup({ state: 'looking' })
+    setLooking(true)
+    // The previous answer, and the pin taken from it: this is the same
+    // question asked again, and leaving them up would read as an answer to it.
+    setLookup(null)
+    edit({ place: null })
     const outcome = await lookupPlaces({ data: { query } }).catch(
       (error: unknown): PlaceLookup => {
         console.error('looking up an address failed', error)
         return { ok: false, reason: 'unavailable' }
       },
     )
-    // A later press is the one the viewer is waiting on; this answer is about
-    // a query that is no longer in the field.
+    // Unconditional: this request has settled whoever is still waiting on it.
+    setLooking(false)
+    // But its answer is about a line, a draft or a modal that has since become
+    // something else — see clearLookup.
     if (current !== ask.current) return
     setLookup(
       outcome.ok
@@ -333,10 +350,10 @@ export function AddEventDialog({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={!draft.location.trim() || lookup?.state === 'looking'}
+                disabled={!draft.location.trim() || looking}
                 onClick={() => void findPlace()}
               >
-                {lookup?.state === 'looking' ? (
+                {looking ? (
                   <LoaderCircleIcon className="animate-spin" aria-hidden />
                 ) : (
                   <MapPinIcon aria-hidden />
@@ -391,11 +408,12 @@ export function AddEventDialog({
               </label>
               {/* Zoneless by construction; composeInput resolves it against
                   the browser's zone, which is the one it was picked in. `min`
-                  is the index's horizon — see earliestStart. */}
+                  is the index's horizon, until an end time is the thing the
+                  horizon judges — see earliestStartFor. */}
               <Input
                 id={`${field}-starts`}
                 type="datetime-local"
-                min={earliestStart()}
+                min={earliestStartFor(draft)}
                 max={latestStart()}
                 value={draft.startsAt}
                 onChange={(event) => edit({ startsAt: event.target.value })}

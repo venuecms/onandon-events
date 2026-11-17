@@ -529,7 +529,11 @@ describe('the address lookup', () => {
     expect(candidates()).toEqual([])
   })
 
-  it('ignores an answer the next lookup has already replaced', async () => {
+  // The obligation geocode.ts's header states, held where the requests are
+  // actually made. Retyping clears the candidate list, which is what the guard
+  // used to read — so a viewer correcting an address could press Find again
+  // and put a second live request up at a free service.
+  it('never has two requests in flight, however the line is retyped', async () => {
     let releaseFirst: (outcome: {
       ok: true
       places: GeocodedPlace[]
@@ -542,19 +546,41 @@ describe('the address lookup', () => {
     openDialog()
     type(labelled('Location'), 'Fylkingen')
     await findPlace()
-    const berghain = { ...FYLKINGEN, label: 'Berghain, Berlin' }
-    vi.mocked(lookupPlaces).mockResolvedValueOnce({
-      ok: true,
-      places: [berghain],
-    })
     type(labelled('Location'), 'Berghain')
+    expect(buttonSaying('Find').disabled).toBe(true)
     await findPlace()
+    expect(lookupPlaces).toHaveBeenCalledTimes(1)
+
+    // And the button comes back once that one has settled, whether or not its
+    // answer was still wanted.
     await act(async () => {
       releaseFirst({ ok: true, places: [FYLKINGEN] })
     })
-    expect(candidates().map((node) => node.textContent)).toEqual([
-      berghain.label,
-    ])
+    expect(buttonSaying('Find').disabled).toBe(false)
+    expect(candidates()).toEqual([])
+  })
+
+  // Pressing Find is asking the question again, so the previous answer and the
+  // pin taken from it go: "Pinned to …" over "No address found." reads as a
+  // contradiction, and publishing would ship coordinates nothing on screen
+  // still claims.
+  it('drops the pin it had when the question is asked again', async () => {
+    vi.mocked(lookupPlaces).mockResolvedValueOnce({
+      ok: true,
+      places: [FYLKINGEN],
+    })
+    openDialog()
+    type(labelled('Location'), 'Fylkingen')
+    await findPlace()
+    act(() => candidates()[0].click())
+    expect(document.body.textContent).toContain('Pinned to')
+
+    vi.mocked(lookupPlaces).mockResolvedValueOnce({ ok: true, places: [] })
+    await findPlace()
+    expect(document.body.textContent).not.toContain('Pinned to')
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      'No address found. Try adding the city or the country.',
+    )
   })
 })
 

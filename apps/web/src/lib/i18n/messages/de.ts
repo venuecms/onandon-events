@@ -29,7 +29,7 @@ export const de = {
   'footer.builtBy': 'Entwickelt, gepflegt und unterstützt von Venue',
 
   'nav.forYou': 'Für dich',
-  'nav.saved': 'Gemerkt',
+  'nav.saved': 'Gespeichert',
   'nav.map': 'Karte',
   'nav.search': 'Suche',
   'nav.add': 'Neu',

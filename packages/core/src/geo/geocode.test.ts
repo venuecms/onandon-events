@@ -1,0 +1,260 @@
+import { randomUUID } from 'node:crypto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { geocodeResultSchema } from '@atoll/contracts'
+import { GeocodeUnavailableError } from '../errors.ts'
+import { geocodePlaces } from './geocode.ts'
+import type { GeocodeFetch } from './geocode.ts'
+
+// The cache in front of the lookup is real here — it is half of what keeps
+// this from hammering a free service — so redis is stubbed out rather than the
+// cache module, and every test asks about its own address.
+vi.mock('../events/store.ts', () => ({ KEY_PREFIX: 'test' }))
+vi.mock('../redis.ts', () => ({
+  failFastRedisClient: () => () => Promise.resolve(null),
+}))
+
+function answering(
+  body: unknown,
+  init: { ok?: boolean; status?: number } = {},
+) {
+  return vi.fn<GeocodeFetch>(() =>
+    Promise.resolve({
+      ok: init.ok ?? true,
+      status: init.status ?? 200,
+      json: () => Promise.resolve(body),
+    }),
+  )
+}
+
+// A distinct query per test, since the in-process cache layer outlives one.
+function someAddress() {
+  return `Fylkingen ${randomUUID()}`
+}
+
+const NOMINATIM_FYLKINGEN = {
+  display_name:
+    'Fylkingen, Torkel Knutssonsgatan 2, Södermalm, Stockholm, 118 25, Sweden',
+  name: 'Fylkingen',
+  lat: '59.3157',
+  lon: '18.0506',
+  address: {
+    house_number: '2',
+    road: 'Torkel Knutssonsgatan',
+    suburb: 'Södermalm',
+    city: 'Stockholm',
+    state: 'Stockholm County',
+    postcode: '118 25',
+    country: 'Sweden',
+    country_code: 'se',
+  },
+}
+
+// APP_URL is read by half of core, and a worker runs more than one file, so
+// what this suite sets it to must not outlive the suite.
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+beforeEach(() => {
+  vi.unstubAllEnvs()
+  // No key: the free provider is the default, and the deployment's origin is
+  // what it is asked to identify us by.
+  vi.stubEnv('OPENCAGE_API_KEY', '')
+  vi.stubEnv('APP_URL', 'https://atoll.events')
+})
+
+describe('the free provider', () => {
+  it('reads an answer into a place the contract accepts', async () => {
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    const result = await geocodePlaces(someAddress(), fetchFn)
+    expect(geocodeResultSchema.parse(result).places).toEqual([
+      {
+        label: NOMINATIM_FYLKINGEN.display_name,
+        name: 'Fylkingen',
+        latitude: '59.3157',
+        longitude: '18.0506',
+        street: 'Torkel Knutssonsgatan 2',
+        locality: 'Stockholm',
+        region: 'Stockholm County',
+        // The lexicon's address variant means `country` as the code, and that
+        // is the field it makes required.
+        country: 'SE',
+        postalCode: '118 25',
+      },
+    ])
+  })
+
+  it('asks nominatim, identifying this deployment', async () => {
+    const fetchFn = answering([])
+    await geocodePlaces('Fylkingen, Stockholm', fetchFn)
+    const [url, init] = fetchFn.mock.calls[0]
+    expect(url).toContain('nominatim.openstreetmap.org/search')
+    expect(url).toContain('q=Fylkingen%2C+Stockholm')
+    // A request without one is refused outright, and a generic one is how a
+    // deployment gets blocked for someone else's traffic.
+    expect(init.headers['user-agent']).toBe('onandon (+https://atoll.events)')
+  })
+
+  // The street line's order is a local convention neither provider labels, so
+  // it is read off the formatted address instead of assumed.
+  it('writes the house number first where the provider does', async () => {
+    const fetchFn = answering([
+      {
+        display_name: '2 Main Street, Springfield, 62701, United States',
+        lat: '39.7817',
+        lon: '-89.6501',
+        address: {
+          house_number: '2',
+          road: 'Main Street',
+          city: 'Springfield',
+          postcode: '62701',
+          country_code: 'us',
+        },
+      },
+    ])
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.street).toBe('2 Main Street')
+  })
+
+  it('keeps a full country name when no code was given', async () => {
+    const fetchFn = answering([
+      {
+        display_name: 'Fylkingen, Sweden',
+        lat: '59.3157',
+        lon: '18.0506',
+        address: { country: 'Sweden' },
+      },
+    ])
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.country).toBe('Sweden')
+  })
+
+  it('names the place from the formatted line when the answer does not', async () => {
+    const fetchFn = answering([
+      { display_name: 'Fylkingen, Stockholm', lat: '59.3', lon: '18.0' },
+    ])
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.name).toBe('Fylkingen')
+  })
+
+  // Nothing to pin and nothing to show: an entry like this is not a place, and
+  // keeping it would put a row in the picker that resolves to nowhere.
+  it('drops an answer with no coordinate', async () => {
+    const fetchFn = answering([
+      { display_name: 'Somewhere', lat: '59.3' },
+      NOMINATIM_FYLKINGEN,
+    ])
+    const { places } = await geocodePlaces(someAddress(), fetchFn)
+    expect(places.map((place) => place.name)).toEqual(['Fylkingen'])
+  })
+
+  it('answers nowhere rather than failing when the provider knows none', async () => {
+    const { places } = await geocodePlaces(someAddress(), answering([]))
+    expect(places).toEqual([])
+  })
+
+  it('does not ask at all for a blank address', async () => {
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    expect(await geocodePlaces('   ', fetchFn)).toEqual({ places: [] })
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+})
+
+describe('a provider that did not answer', () => {
+  it('raises on a status, rather than reading it as nowhere', async () => {
+    const fetchFn = answering('rate limited', { ok: false, status: 429 })
+    await expect(geocodePlaces(someAddress(), fetchFn)).rejects.toThrow(
+      GeocodeUnavailableError,
+    )
+  })
+
+  it('raises when the request itself fails', async () => {
+    const fetchFn = vi.fn<GeocodeFetch>(() =>
+      Promise.reject(new Error('socket hang up')),
+    )
+    await expect(geocodePlaces(someAddress(), fetchFn)).rejects.toThrow(
+      GeocodeUnavailableError,
+    )
+  })
+
+  // A shape this cannot read is not an unreachable provider, and reporting it
+  // as one would invite a retry that can only fail the same way.
+  it('reads an unrecognizable body as nowhere', async () => {
+    const { places } = await geocodePlaces(someAddress(), answering({ a: 1 }))
+    expect(places).toEqual([])
+  })
+})
+
+describe('the cache in front of the lookup', () => {
+  it('asks once for the same address asked twice', async () => {
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    const query = someAddress()
+    await geocodePlaces(query, fetchFn)
+    await geocodePlaces(`  ${query.toUpperCase()}  `, fetchFn)
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  // The one answer a provider hiccup can fabricate, so remembering it would
+  // make a blank reply outlive the blip that caused it.
+  it('does not remember an empty answer', async () => {
+    const fetchFn = answering([])
+    const query = someAddress()
+    await geocodePlaces(query, fetchFn)
+    await geocodePlaces(query, fetchFn)
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('opencage, where a key is configured', () => {
+  beforeEach(() => {
+    vi.stubEnv('OPENCAGE_API_KEY', 'k-123')
+  })
+
+  it('reads its answer, numeric coordinates and all', async () => {
+    const fetchFn = answering({
+      results: [
+        {
+          formatted: 'Fylkingen, Torkel Knutssonsgatan 2, 118 25 Stockholm',
+          geometry: { lat: 59.3157, lng: 18.0506 },
+          components: {
+            _type: 'venue',
+            venue: 'Fylkingen',
+            road: 'Torkel Knutssonsgatan',
+            house_number: '2',
+            city: 'Stockholm',
+            postcode: '118 25',
+            country_code: 'se',
+          },
+        },
+      ],
+    })
+    const { places } = await geocodePlaces(someAddress(), fetchFn)
+    expect(places).toEqual([
+      {
+        label: 'Fylkingen, Torkel Knutssonsgatan 2, 118 25 Stockholm',
+        name: 'Fylkingen',
+        latitude: '59.3157',
+        longitude: '18.0506',
+        street: 'Torkel Knutssonsgatan 2',
+        locality: 'Stockholm',
+        region: undefined,
+        country: 'SE',
+        postalCode: '118 25',
+      },
+    ])
+    expect(fetchFn.mock.calls[0][0]).toContain('api.opencagedata.com')
+  })
+
+  // The key is a secret the cache key must not carry, and the provider name is
+  // one it must: switching provider cannot serve the other one's answer.
+  it('keys its entries apart from the free provider', async () => {
+    const query = someAddress()
+    const opencage = answering({ results: [] })
+    await geocodePlaces(query, opencage)
+    vi.stubEnv('OPENCAGE_API_KEY', '')
+    const nominatim = answering([NOMINATIM_FYLKINGEN])
+    const { places } = await geocodePlaces(query, nominatim)
+    expect(places).toHaveLength(1)
+    expect(nominatim).toHaveBeenCalledTimes(1)
+  })
+})

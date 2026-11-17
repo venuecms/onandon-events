@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi'
 import { HTTPException } from 'hono/http-exception'
 import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
 import {
+  GeocodeUnavailableError,
   SignInRequiredError,
   SubjectNotFoundError,
   UnlistableEventError,
@@ -143,6 +144,17 @@ export function toProblem(error: unknown): Problem {
   // failure gets: the body parsed, the index just will not carry what it says.
   if (error instanceof UnlistableEventError) {
     return toProblem(new ApiError(422, 'unprocessable', error.message))
+  }
+  // A third party this service depends on did not answer, which is a bad
+  // gateway rather than this service failing. Retryable, like the 504 below.
+  if (error instanceof GeocodeUnavailableError) {
+    return {
+      type: 'about:blank',
+      title: titleFor(502),
+      status: 502,
+      code: 'upstream_failure',
+      detail: error.message,
+    }
   }
   // "The appview is slow right now", which is a gateway timeout and not this
   // service failing; a client may retry it.

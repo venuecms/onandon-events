@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { BRAND_NAME } from '#/lib/brand'
+import type { SessionUser } from '@atoll/contracts'
 import type { ComponentProps, ReactNode } from 'react'
 
 // Every link the header rendered, in order, as the router was asked for it.
@@ -168,5 +170,53 @@ describe('site header brand', () => {
     // beside it already follows `text-foreground`, and the mark has to move
     // with it rather than drift to a second shade of white.
     expect(brandLink(html)).toContain('currentColor')
+  })
+})
+
+// VEN-1143: the plus began as a button beside the account menu. It is one of
+// the nav row's items now — the row's spacing, the row's colours, and no
+// chrome of its own.
+describe('the compose plus', () => {
+  const USER: SessionUser = {
+    did: 'did:plc:author',
+    handle: 'author.example',
+    displayName: 'Author',
+  }
+  const PLUS = 'aria-label="Add an event"'
+
+  // The account menu beside the row reads the query client, so the signed-in
+  // render needs one. A real client rather than a mocked hook: nothing here
+  // asks it a question.
+  function navRow(user: SessionUser | null): string {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <SiteHeader user={user} />
+      </QueryClientProvider>,
+    )
+    const match = html.match(/<nav[^>]*>([\s\S]*?)<\/nav>/)
+    if (!match) throw new Error('no nav row in the header')
+    return match[1]
+  }
+
+  it('sits in the nav row, after the last tab', () => {
+    const row = navRow(USER)
+    expect(row).toContain(PLUS)
+    // Nothing follows it: Search is the last destination, and the plus is last
+    // of all.
+    expect(row.slice(row.indexOf(PLUS))).not.toContain('<a ')
+    expect(row.indexOf(PLUS)).toBeGreaterThan(row.indexOf('href="/events"'))
+  })
+
+  it('is not in the row at all for a signed-out visitor', () => {
+    // Composing writes the viewer's own repo, so there is nothing to press.
+    expect(navRow(null)).not.toContain(PLUS)
+  })
+
+  it('wears no button chrome', () => {
+    // The whole of the ask: a bare glyph among the labels. `bg-` would be a
+    // filled button and `border` an outlined one — the two shapes it had.
+    const tag = navRow(USER).match(new RegExp(`<button[^>]*${PLUS}[^>]*>`))?.[0]
+    expect(tag).toBeDefined()
+    expect(tag).not.toMatch(/\bbg-|\bborder\b|\brounded/)
   })
 })

@@ -41,6 +41,21 @@ export class UnlistableEventError extends Error {
 }
 
 /**
+ * The address lookup did not happen: the geocoder was unreachable, slow, or
+ * answered with a status.
+ *
+ * Distinct from an empty result, which is the provider successfully knowing
+ * nowhere by that name. A viewer retypes the address for one and presses the
+ * button again for the other, so the two cannot be the same answer.
+ */
+export class GeocodeUnavailableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'GeocodeUnavailableError'
+  }
+}
+
+/**
  * The viewer is signed in, and it is still not their record to write.
  *
  * Distinct from SignInRequiredError because signing in again is no remedy:

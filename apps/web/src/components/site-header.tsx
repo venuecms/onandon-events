@@ -36,6 +36,12 @@ const TAB_CLASS =
 const TAB_ACTIVE_CLASS =
   'font-medium text-foreground underline decoration-2 underline-offset-8'
 
+// The compose plus, which is one of this row's items and not a button sitting
+// beside them: the row's spacing, the row's colours, and no chrome of its own.
+// The glyph is sized to the labels it stands among rather than to the 20px the
+// bottom bar's icons use.
+const TAB_PLUS_CLASS = `${TAB_CLASS} [&_svg]:size-4`
+
 // Where a sign-in belongs is signInLanding's answer, asked by the login page on
 // submit, so this button states no destination. It used to be `returnTo:
 // location.href`, which most often sent viewers back to the search page.
@@ -223,17 +229,15 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
               {t(item.labelKey)}
             </Link>
           ))}
+          {/* Last in the row, after Search, and signed in only: composing
+              writes the viewer's own repo, so there is nothing for a signed-out
+              visitor to press. Below lg this row is hidden and the bottom bar
+              is the nav, which carries its own copy. */}
+          {user ? <AddEventControl className={TAB_PLUS_CLASS} /> : null}
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-3 lg:gap-12">
           <CityFilter signedIn={user !== null} />
-          {/* Signed in only: composing writes the viewer's own repo, so
-              there is nothing for a signed-out visitor to press. The gap
-              above is the row's, so the plus sits with the account control
-              rather than with the filter. */}
-          <div className="flex items-center gap-2">
-            {user ? <AddEventControl /> : null}
-            {user ? <AccountMenu user={user} /> : <SignInButton />}
-          </div>
+          {user ? <AccountMenu user={user} /> : <SignInButton />}
         </div>
       </div>
     </header>

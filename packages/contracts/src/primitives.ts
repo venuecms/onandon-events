@@ -102,6 +102,20 @@ export function usableCoords(lat: number, lng: number): boolean {
   return !(lat === 0 && lng === 0)
 }
 
+// The same question asked of the *strings* the lexicon publishes coordinates
+// as, which is the form a geocoder's answer is carried and stored in.
+//
+// Emptiness is checked before the parse, and NaN after it, because `Number('')`
+// is 0 and `Number('east')` is NaN: an empty pair would otherwise read as the
+// 0,0 sentinel — the right verdict for the wrong reason, and one that silently
+// passes `{latitude: '0'}` paired with a real longitude.
+export function usableCoordStrings(lat: string, lng: string): boolean {
+  if (lat.trim() === '' || lng.trim() === '') return false
+  const [la, ln] = [Number(lat), Number(lng)]
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return false
+  return usableCoords(la, ln)
+}
+
 // The OAuth state parameter travels in the authorize URL; a path long enough
 // to matter here is not one the app ever produces.
 const MAX_RETURN_TO_LENGTH = 512

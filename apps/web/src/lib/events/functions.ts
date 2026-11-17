@@ -3,11 +3,17 @@ import {
   createEventInputInputSchema,
   eventsRequestInputSchema,
   facetRequestInputSchema,
+  geocodeRequestInputSchema,
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
+import { requireSession } from '@atoll/core/auth/viewer'
 import { createEvent as publishEvent } from '@atoll/core/events/create'
-import { UnlistableEventError } from '@atoll/core/errors'
+import {
+  GeocodeUnavailableError,
+  UnlistableEventError,
+} from '@atoll/core/errors'
+import { geocodePlaces } from '@atoll/core/geo/geocode'
 import { loadFacetOptions } from '@atoll/core/events/facets'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
@@ -19,6 +25,8 @@ import type {
   CreatedEvent,
   EventsPayload,
   FacetOption,
+  GeocodeRequest,
+  GeocodedPlace,
 } from '@atoll/contracts'
 import type { VenueEvent } from './types'
 
@@ -159,6 +167,40 @@ export const createEvent = createServerFn({ method: 'POST' })
     } catch (error) {
       if (error instanceof UnlistableEventError) {
         return { ok: false, reason: 'unlistable' }
+      }
+      throw error
+    }
+  })
+
+/**
+ * What the compose dialog's address lookup gets back. An empty `places` is the
+ * provider knowing nowhere by that name, which is not a failure; a provider it
+ * could not reach is, and the dialog says something different about each.
+ */
+export type PlaceLookup =
+  { ok: true; places: GeocodedPlace[] } | { ok: false; reason: 'unavailable' }
+
+/**
+ * Turn the address the viewer typed into coordinates (VEN-1143).
+ *
+ * Signed in only, like the compose it serves. This endpoint spends a
+ * third-party geocoder's quota — a free one by default — and leaving it open
+ * would let anyone spend it from our address until the provider blocks the
+ * deployment. The answers themselves are public, which is why the read-through
+ * cache in core is allowed to share them.
+ *
+ * POST for a read, deliberately: a GET server fn is a URL a CDN may answer,
+ * and this one must reach the handler that checks the session.
+ */
+export const lookupPlaces = createServerFn({ method: 'POST' })
+  .validator((data: GeocodeRequest) => geocodeRequestInputSchema.parse(data))
+  .handler(async ({ data }): Promise<PlaceLookup> => {
+    await requireSession(getSession, 'Sign in to look up an address')
+    try {
+      return { ok: true, places: (await geocodePlaces(data.query)).places }
+    } catch (error) {
+      if (error instanceof GeocodeUnavailableError) {
+        return { ok: false, reason: 'unavailable' }
       }
       throw error
     }

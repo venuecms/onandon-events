@@ -7,15 +7,30 @@ import {
 import {
   addTag,
   composeInput,
+  composeIssue,
   coverPreviewSrc,
   earliestStart,
+  editLocation,
   EMPTY_DRAFT,
   latestStart,
+  pickedInstant,
+  pickPlace,
   removeTag,
-  startsAtInstant,
   tagsAtCap,
 } from './compose'
 import type { ComposeDraft } from './compose'
+import type { GeocodedPlace } from '@atoll/contracts'
+
+const PLACE: GeocodedPlace = {
+  label: 'Fylkingen, Torkel Knutssonsgatan 2, 118 25 Stockholm, Sweden',
+  name: 'Fylkingen',
+  latitude: '59.3157',
+  longitude: '18.0506',
+  street: 'Torkel Knutssonsgatan 2',
+  locality: 'Stockholm',
+  country: 'SE',
+  postalCode: '118 25',
+}
 
 function draft(overrides: Partial<ComposeDraft> = {}): ComposeDraft {
   return { ...EMPTY_DRAFT, name: 'Drone night', ...overrides }
@@ -45,21 +60,21 @@ describe('tag chips', () => {
   })
 })
 
-describe('startsAtInstant', () => {
+describe('pickedInstant', () => {
   it('is nothing at all when the picker is empty', () => {
-    expect(startsAtInstant('')).toBeUndefined()
+    expect(pickedInstant('')).toBeUndefined()
   })
 
   // The picker's value has no offset, so the instant depends on the zone the
   // browser is in — which is the zone the viewer picked it in.
   it('reads the picker as a wall clock in the viewer zone', () => {
-    expect(startsAtInstant('2026-12-01T20:00')).toBe(
+    expect(pickedInstant('2026-12-01T20:00')).toBe(
       new Date(2026, 11, 1, 20, 0).toISOString(),
     )
   })
 
   it('refuses a value that names no time', () => {
-    expect(startsAtInstant('whenever')).toBeUndefined()
+    expect(pickedInstant('whenever')).toBeUndefined()
   })
 })
 
@@ -77,7 +92,7 @@ describe('earliestStart', () => {
     (_name, now) => {
       const value = earliestStart(now)
       expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
-      expect(startsAtInstant(value)).toBe(
+      expect(pickedInstant(value)).toBe(
         new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000).toISOString(),
       )
     },
@@ -90,7 +105,7 @@ describe('earliestStart', () => {
     const now = new Date(2026, 10, 17, 9, 5)
     const horizon =
       now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000
-    const floor = Date.parse(startsAtInstant(earliestStart(now)) ?? '')
+    const floor = Date.parse(pickedInstant(earliestStart(now)) ?? '')
     expect(floor - horizon).toBeGreaterThanOrEqual(60 * 60 * 1000)
   })
 })
@@ -109,7 +124,7 @@ describe('latestStart', () => {
   // The ceiling has to be a date the input can parse, or the browser ignores
   // it and the constraint it exists to apply never runs.
   it('is a value the picker itself accepts', () => {
-    expect(startsAtInstant(latestStart(new Date(2026, 10, 17)))).toBeDefined()
+    expect(pickedInstant(latestStart(new Date(2026, 10, 17)))).toBeDefined()
   })
 })
 
@@ -123,9 +138,34 @@ describe('composeInput', () => {
       name: 'Drone night',
       description: undefined,
       location: undefined,
+      place: undefined,
       startsAt: undefined,
+      endsAt: undefined,
       tags: [],
       image: undefined,
+    })
+  })
+
+  // The same rule composeIssue reports beside the field, read here as the one
+  // thing the submit button is allowed to turn on.
+  it.each([
+    ['an end with no start', { endsAt: '2026-12-01T23:00' }],
+    [
+      'an end before its start',
+      { startsAt: '2026-12-01T23:00', endsAt: '2026-12-01T19:00' },
+    ],
+  ])('is not a request with %s', (_name, times) => {
+    expect(composeInput(draft(times))).toBeNull()
+  })
+
+  it('resolves both pickers against the viewer zone', () => {
+    expect(
+      composeInput(
+        draft({ startsAt: '2026-12-01T20:00', endsAt: '2026-12-01T23:30' }),
+      ),
+    ).toMatchObject({
+      startsAt: new Date(2026, 11, 1, 20, 0).toISOString(),
+      endsAt: new Date(2026, 11, 1, 23, 30).toISOString(),
     })
   })
 
@@ -154,7 +194,9 @@ describe('composeInput', () => {
       draft({
         description: 'Four hours of it',
         location: 'Fylkingen, Stockholm',
+        place: PLACE,
         startsAt: '2026-12-01T20:00',
+        endsAt: '2026-12-02T02:00',
         tags: ['drone', 'noise'],
         cover: {
           base64: 'AQIDBA==',
@@ -165,6 +207,71 @@ describe('composeInput', () => {
       }),
     )
     expect(createEventInputInputSchema.parse(input)).toEqual(input)
+  })
+})
+
+describe('composeIssue', () => {
+  it('has nothing to say about a draft with no end time', () => {
+    expect(composeIssue(draft({ startsAt: '2026-12-01T20:00' }))).toBeNull()
+  })
+
+  it('names the missing start when only an end was picked', () => {
+    expect(composeIssue(draft({ endsAt: '2026-12-01T23:00' }))).toBe(
+      'endWithoutStart',
+    )
+  })
+
+  it.each([
+    ['before', '2026-12-01T19:00'],
+    ['equal to', '2026-12-01T20:00'],
+  ])('names an end %s the start', (_name, endsAt) => {
+    expect(composeIssue(draft({ startsAt: '2026-12-01T20:00', endsAt }))).toBe(
+      'endBeforeStart',
+    )
+  })
+
+  // A start the picker's own `min`/`max` refuses, and that the server re-checks
+  // against the live horizon. Not this function's to report.
+  it('says nothing about a start that names no time', () => {
+    expect(
+      composeIssue(draft({ startsAt: 'whenever', endsAt: '2026-12-01T23:00' })),
+    ).toBeNull()
+  })
+})
+
+describe('the location line and the place it resolved', () => {
+  it('reads as the place name once one is picked', () => {
+    expect(pickPlace(draft(), PLACE)).toMatchObject({
+      location: 'Fylkingen',
+      place: PLACE,
+    })
+  })
+
+  it('falls back to the whole formatted line for a nameless place', () => {
+    const nameless = { ...PLACE, name: undefined }
+    expect(pickPlace(draft(), nameless).location).toBe(nameless.label)
+  })
+
+  // The hazard this exists for: resolve one address, retype another over it,
+  // and the second name would publish at the first one's coordinates.
+  it('drops the pin when the line is typed over', () => {
+    const picked = pickPlace(draft(), PLACE)
+    expect(editLocation(picked, 'Berghain')).toMatchObject({
+      location: 'Berghain',
+      place: null,
+    })
+  })
+
+  it('keeps the pin while the line still reads what the pick set', () => {
+    const picked = pickPlace(draft(), PLACE)
+    expect(editLocation(picked, 'Fylkingen').place).toBe(PLACE)
+  })
+
+  it('leaves a line with no pin alone', () => {
+    expect(editLocation(draft(), 'Fylkingen')).toMatchObject({
+      location: 'Fylkingen',
+      place: null,
+    })
   })
 })
 

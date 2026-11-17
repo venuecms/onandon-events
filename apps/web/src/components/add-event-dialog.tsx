@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { LoaderCircleIcon, Plus, X } from 'lucide-react'
+import { LoaderCircleIcon, MapPinIcon, Plus, X } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import {
   Dialog,
@@ -14,20 +14,24 @@ import { BRAND_NAME } from '#/lib/brand'
 import {
   addTag,
   composeInput,
+  composeIssue,
   coverPreviewSrc,
   earliestStart,
+  editLocation,
   latestStart,
+  pickPlace,
   EMPTY_DRAFT,
   removeTag,
   tagsAtCap,
 } from '#/lib/events/compose'
 import { readCover } from '#/lib/events/cover'
-import { createEvent } from '#/lib/events/functions'
+import { createEvent, lookupPlaces } from '#/lib/events/functions'
 import { useTranslate } from '#/lib/i18n/context'
 import { EVENT_FIELD_MAX } from '@atoll/contracts/primitives'
-import type { ComposeOutcome } from '#/lib/events/functions'
-import type { ComposeDraft } from '#/lib/events/compose'
+import type { ComposeOutcome, PlaceLookup } from '#/lib/events/functions'
+import type { ComposeDraft, ComposeIssue } from '#/lib/events/compose'
 import type { CoverFailure } from '#/lib/events/cover'
+import type { GeocodedPlace } from '@atoll/contracts'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 const FIELD_CLASS = 'flex flex-col gap-1.5'
@@ -51,6 +55,20 @@ const PUBLISH_FAILURE_KEYS = {
   write: 'compose.failed',
   unlistable: 'compose.tooOld',
 } as const satisfies Record<PublishFailure, PlainMessageKey>
+
+const COMPOSE_ISSUE_KEYS = {
+  endWithoutStart: 'compose.endWithoutStart',
+  endBeforeStart: 'compose.endBeforeStart',
+} as const satisfies Record<ComposeIssue, PlainMessageKey>
+
+// Where the lookup has got to. `null` is "not asked", which is what the field
+// reads before the button is pressed and again after a place is picked — the
+// candidate list is gone by then, and the pin under the field is the answer.
+type Lookup =
+  | null
+  | { state: 'looking' }
+  | { state: 'failed' }
+  | { state: 'found'; places: GeocodedPlace[] }
 
 /**
  * Compose an event into the viewer's own repo (VEN-1143) — the basics only:
@@ -76,14 +94,22 @@ export function AddEventDialog({
   const [publishing, setPublishing] = useState(false)
   const [reading, setReading] = useState(false)
   const [failure, setFailure] = useState<PublishFailure | null>(null)
+  const [lookup, setLookup] = useState<Lookup>(null)
   // Which pick the preview belongs to. Re-encoding is slow enough to pick
   // twice during one of them, and the two finish in whichever order the files
   // decode — so without this the slower, earlier file can land as the cover.
   const pick = useRef(0)
+  // The same race, for the address: the button can be pressed again while a
+  // lookup is in flight, and the answers can land in either order.
+  const ask = useRef(0)
   // Null until there is a title, which is what the submit button reads: the
   // form and the server agree on what a composable draft is because this is
   // the same function that builds the request.
   const input = composeInput(draft)
+  // Said beside the end field rather than on the submit button, which is only
+  // disabled: the reason a draft is not publishable has to be where the field
+  // it is about is.
+  const issue = composeIssue(draft)
   // The data URL is the whole encoded cover — up to a megabyte of string —
   // and rebuilding it on every keystroke would hand React a fresh one to
   // compare each time.
@@ -91,6 +117,17 @@ export function AddEventDialog({
     () => (draft.cover ? coverPreviewSrc(draft.cover) : null),
     [draft.cover],
   )
+  // The pin under the location line: the address the geocoder resolved and the
+  // coordinate it gave, which together are how a viewer checks that the place
+  // it found is the place they meant. Hoisted to a name because the provider's
+  // own text rides inside it, and layout-overflow.test.ts names the node.
+  const pinned = draft.place
+    ? t('compose.placePinned', {
+        address: draft.place.label,
+        lat: draft.place.latitude,
+        lng: draft.place.longitude,
+      })
+    : null
 
   function edit(patch: Partial<ComposeDraft>) {
     setDraft((current) => ({ ...current, ...patch }))
@@ -100,6 +137,45 @@ export function AddEventDialog({
     if (!tagDraft.trim()) return
     edit({ tags: addTag(draft.tags, tagDraft) })
     setTagDraft('')
+  }
+
+  // One request per press, never one per keystroke: Nominatim's usage policy
+  // forbids autocomplete against it, so the button is the feature rather than
+  // a shortcut for one.
+  async function findPlace() {
+    const query = draft.location.trim()
+    if (!query || lookup?.state === 'looking') return
+    const current = ++ask.current
+    setLookup({ state: 'looking' })
+    const outcome = await lookupPlaces({ data: { query } }).catch(
+      (error: unknown): PlaceLookup => {
+        console.error('looking up an address failed', error)
+        return { ok: false, reason: 'unavailable' }
+      },
+    )
+    // A later press is the one the viewer is waiting on; this answer is about
+    // a query that is no longer in the field.
+    if (current !== ask.current) return
+    setLookup(
+      outcome.ok
+        ? { state: 'found', places: outcome.places }
+        : { state: 'failed' },
+    )
+  }
+
+  // The pin the viewer chose, and the end of the lookup: the candidate list has
+  // served its purpose, and leaving it up invites a second pick over the first.
+  function choosePlace(place: GeocodedPlace) {
+    setDraft((current) => pickPlace(current, place))
+    setLookup(null)
+  }
+
+  // Typing in the location line can drop the pin it resolved (see
+  // editLocation), which also makes any candidate list on screen an answer to
+  // words that are no longer there.
+  function typeLocation(location: string) {
+    setDraft((current) => editLocation(current, location))
+    setLookup(null)
   }
 
   async function pickCover(file: File | undefined) {
@@ -148,6 +224,7 @@ export function AddEventDialog({
     }
     setDraft(EMPTY_DRAFT)
     setTagDraft('')
+    setLookup(null)
     change(false)
     // Outside the try, and after the draft is cleared: the record exists from
     // here on, so a failed navigation must not report a publish that happened
@@ -166,11 +243,13 @@ export function AddEventDialog({
 
   // Only the alerts, not the draft: a viewer who closes the modal mid-sentence
   // and opens it again should find their words, but not the red line about a
-  // file or a write from the last time it was open.
+  // file or a write from the last time it was open. The candidate list goes
+  // with them — the pin it produced is part of the draft and stays.
   function change(next: boolean) {
     if (!next) {
       setCoverFailure(null)
       setFailure(null)
+      setLookup(null)
     }
     onOpenChange(next)
   }
@@ -217,19 +296,84 @@ export function AddEventDialog({
             />
           </div>
 
-          <div className="flex flex-col gap-4 sm:flex-row">
-            <div className={`${FIELD_CLASS} min-w-0 flex-1`}>
-              <label className={LABEL_CLASS} htmlFor={`${field}-location`}>
-                {t('compose.location')}
-              </label>
+          <div className={FIELD_CLASS}>
+            <label className={LABEL_CLASS} htmlFor={`${field}-location`}>
+              {t('compose.location')}
+            </label>
+            <div className="flex gap-2">
               <Input
                 id={`${field}-location`}
+                className="min-w-0 flex-1"
                 value={draft.location}
                 maxLength={EVENT_FIELD_MAX.location}
                 placeholder={t('compose.locationPlaceholder')}
-                onChange={(event) => edit({ location: event.target.value })}
+                onChange={(event) => typeLocation(event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter looks the address up rather than submitting the
+                  // form, the same reason the tag field takes it: the submit is
+                  // the one button at the bottom. Guarded on composition like
+                  // that field — mid-IME Enter commits a reading.
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key !== 'Enter') return
+                  event.preventDefault()
+                  void findPlace()
+                }}
               />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!draft.location.trim() || lookup?.state === 'looking'}
+                onClick={() => void findPlace()}
+              >
+                {lookup?.state === 'looking' ? (
+                  <LoaderCircleIcon className="animate-spin" aria-hidden />
+                ) : (
+                  <MapPinIcon aria-hidden />
+                )}
+                {t('compose.findPlace')}
+              </Button>
             </div>
+            {pinned ? (
+              <p className="text-xs text-muted-foreground wrap-anywhere">
+                {pinned}
+              </p>
+            ) : null}
+            {lookup?.state === 'found' && lookup.places.length > 0 ? (
+              // Labelled because it appears with no heading of its own: a
+              // screen reader lands in a list of addresses with nothing saying
+              // what the list is for.
+              <ul
+                aria-label={t('compose.placeOptions')}
+                className="flex flex-col rounded-md border border-border p-1"
+              >
+                {lookup.places.map((place) => (
+                  <li
+                    key={`${place.latitude},${place.longitude},${place.label}`}
+                  >
+                    <button
+                      type="button"
+                      className="w-full rounded-sm px-2 py-1.5 text-left text-xs wrap-anywhere transition hover:bg-secondary"
+                      onClick={() => choosePlace(place)}
+                    >
+                      {place.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {lookup?.state === 'found' && lookup.places.length === 0 ? (
+              <p className="text-sm text-muted-foreground" role="status">
+                {t('compose.placeNotFound')}
+              </p>
+            ) : null}
+            {lookup?.state === 'failed' ? (
+              <p className="text-sm text-destructive" role="alert">
+                {t('compose.placeFailed')}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-4 sm:flex-row">
             <div className={`${FIELD_CLASS} min-w-0 flex-1`}>
               <label className={LABEL_CLASS} htmlFor={`${field}-starts`}>
                 {t('compose.startsAt')}
@@ -245,6 +389,28 @@ export function AddEventDialog({
                 value={draft.startsAt}
                 onChange={(event) => edit({ startsAt: event.target.value })}
               />
+            </div>
+            <div className={`${FIELD_CLASS} min-w-0 flex-1`}>
+              <label className={LABEL_CLASS} htmlFor={`${field}-ends`}>
+                {t('compose.endsAt')}
+              </label>
+              {/* Floored at the start the viewer picked, so the commonest
+                  mistake is refused by the picker itself. The floor is the
+                  horizon again while there is no start — composeIssue is what
+                  refuses an end without one. */}
+              <Input
+                id={`${field}-ends`}
+                type="datetime-local"
+                min={draft.startsAt || earliestStart()}
+                max={latestStart()}
+                value={draft.endsAt}
+                onChange={(event) => edit({ endsAt: event.target.value })}
+              />
+              {issue ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {t(COMPOSE_ISSUE_KEYS[issue])}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -344,21 +510,43 @@ export function AddEventDialog({
   )
 }
 
-/** The header's plus, and the dialog it opens. */
-export function AddEventControl() {
+/**
+ * The plus that opens the dialog, and the dialog itself.
+ *
+ * `className` is the row's, not this component's: the plus sits among the nav
+ * items in both rows that hold one, and in each it wears what the links beside
+ * it wear. No button chrome of its own — it is a glyph with an accessible
+ * name, which is the whole of what it looks like.
+ */
+export function AddEventControl({
+  className,
+  label,
+}: {
+  className?: string
+  /**
+   * A word under the glyph, for the row whose other items have one. The
+   * accessible name is the full sentence either way and contains this word, so
+   * the two never disagree about what the control is.
+   */
+  label?: string
+}) {
   const t = useTranslate()
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button
-        variant="secondary"
-        size="icon-sm"
+      <button
+        type="button"
+        className={className}
         aria-label={t('compose.add')}
         title={t('compose.add')}
         onClick={() => setOpen(true)}
       >
+        {/* Sized by the row too, through its `[&_svg]` rule: the glyph has to
+            match the labels beside it in the header and the icons beside it in
+            the bottom bar, and those are two different sizes. */}
         <Plus aria-hidden />
-      </Button>
+        {label}
+      </button>
       <AddEventDialog open={open} onOpenChange={setOpen} />
     </>
   )

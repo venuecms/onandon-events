@@ -5,7 +5,7 @@ import { buildEventRecord, createEvent } from './create.ts'
 import { toEvent } from './parse.ts'
 import { addKnownRepo, upsertEvent } from './store.ts'
 import type { AtprotoSession, UploadedBlob } from '../atproto/session.ts'
-import type { CreateEventInput } from '@atoll/contracts'
+import type { CreateEventInput, GeocodedPlace } from '@atoll/contracts'
 
 vi.mock('./store.ts', () => ({
   upsertEvent: vi.fn(async () => {}),
@@ -57,6 +57,19 @@ function fakeSession(
   }
 }
 
+const PLACE: GeocodedPlace = {
+  label:
+    'Fylkingen, Torkel Knutssonsgatan 2, Södermalm, Stockholm, 118 25, Sweden',
+  name: 'Fylkingen',
+  latitude: '59.3157',
+  longitude: '18.0506',
+  street: 'Torkel Knutssonsgatan 2',
+  locality: 'Stockholm',
+  region: 'Stockholm County',
+  country: 'SE',
+  postalCode: '118 25',
+}
+
 function request(overrides: Partial<CreateEventInput> = {}): CreateEventInput {
   return { name: 'Drone night', tags: [], ...overrides }
 }
@@ -101,6 +114,110 @@ describe('buildEventRecord', () => {
       tags: ['drone', 'Noise'],
       createdAt: '2026-11-17T09:00:00.000Z',
     })
+  })
+
+  it('carries an end time beside the start', () => {
+    const record = buildEventRecord(
+      request({
+        startsAt: '2026-12-01T19:00:00.000Z',
+        endsAt: '2026-12-01T23:30:00.000Z',
+      }),
+      null,
+      NOW,
+    )
+    expect(record).toMatchObject({
+      startsAt: '2026-12-01T19:00:00.000Z',
+      endsAt: '2026-12-01T23:30:00.000Z',
+    })
+  })
+
+  // The union's address member has no latitude and its geo member has no
+  // street, so a located event is two entries for one place.
+  it('writes a resolved place as an address and the coordinate beside it', () => {
+    const record = buildEventRecord(
+      request({ location: 'Fylkingen', place: PLACE }),
+      null,
+      NOW,
+    )
+    expect(record.locations).toEqual([
+      {
+        $type: 'community.lexicon.location.address',
+        name: 'Fylkingen',
+        street: 'Torkel Knutssonsgatan 2',
+        locality: 'Stockholm',
+        region: 'Stockholm County',
+        country: 'SE',
+        postalCode: '118 25',
+      },
+      {
+        $type: 'community.lexicon.location.geo',
+        latitude: '59.3157',
+        longitude: '18.0506',
+      },
+    ])
+  })
+
+  // addressLines gives an unnamed coordinate to the one line a record renders,
+  // where a named one has to match that line's name to be folded into it — and
+  // the author is free to call the venue something the geocoder does not.
+  it('leaves the coordinate unnamed, however the author named the venue', () => {
+    const record = buildEventRecord(
+      request({ location: 'The small room upstairs', place: PLACE }),
+      null,
+      NOW,
+    )
+    expect(record.locations).toMatchObject([
+      { name: 'The small room upstairs' },
+      { latitude: '59.3157', longitude: '18.0506' },
+    ])
+  })
+
+  it('falls back to the geocoder name when the line is empty', () => {
+    const record = buildEventRecord(request({ place: PLACE }), null, NOW)
+    expect(record.locations).toMatchObject([{ name: 'Fylkingen' }, {}])
+  })
+
+  // An entry that is a `$type` and nothing else is what toLocations reads as
+  // no entry at all, so the coordinate goes out on its own.
+  it('writes only the coordinate for a place with nothing else to say', () => {
+    const record = buildEventRecord(
+      request({
+        place: { label: 'Nowhere', latitude: '1', longitude: '1' },
+      }),
+      null,
+      NOW,
+    )
+    expect(record.locations).toEqual([
+      {
+        $type: 'community.lexicon.location.geo',
+        latitude: '1',
+        longitude: '1',
+      },
+    ])
+  })
+
+  // The author's own coordinate has to survive the parser every ingest path
+  // shares, or the map and the event page's [ map ] link never see it.
+  it('round-trips both entries through toEvent', () => {
+    const record = buildEventRecord(
+      request({ location: 'Fylkingen', place: PLACE }),
+      null,
+      NOW,
+    )
+    expect(
+      toEvent(EVENT_COLLECTION, AUTHOR, '3kcompose', 'bafyrec', record)
+        ?.locations,
+    ).toEqual([
+      {
+        name: 'Fylkingen',
+        street: 'Torkel Knutssonsgatan 2',
+        locality: 'Stockholm',
+        region: 'Stockholm County',
+        country: 'SE',
+        postalCode: '118 25',
+      },
+      { latitude: '59.3157', longitude: '18.0506' },
+    ])
   })
 
   it('embeds the cover the way this app ingests one', () => {
@@ -205,6 +322,21 @@ describe('createEvent', () => {
       uploads: [],
     })
     expect(upsertEvent).not.toHaveBeenCalled()
+  })
+
+  // The horizon reads the later of the two, so a run that began outside it and
+  // ends inside it is still on — and refusing it would be refusing a festival
+  // for its opening night.
+  it('takes a long run whose end is inside the horizon', async () => {
+    const created = await createEvent(
+      async () => fakeSession(),
+      request({
+        startsAt: '2026-10-01T19:00:00.000Z',
+        endsAt: '2026-11-20T19:00:00.000Z',
+      }),
+      NOW,
+    )
+    expect(created.rkey).toBe('3kcompose')
   })
 
   it('takes an event with no start at all, which the feed still lists', async () => {

@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { AddEventControl } from '#/components/add-event-dialog'
 import { BOTTOM_NAV, tabSearch } from '#/lib/nav/items'
 import { SAFE_AREA_BOTTOM, SAFE_AREA_INLINE } from '#/lib/safe-area'
 import { cn } from '#/lib/utils'
@@ -30,8 +31,15 @@ const ITEM_CLASS =
 // them. They pad against 0 everywhere there is no inset. The bar's own
 // height grows by the bottom one, which is why the footer's clearance is
 // stated next to them in lib/safe-area.ts rather than here.
-export function MobileNav() {
+// The compose plus, which is a cell of this bar for a signed-in viewer and not
+// a destination — so it stays out of BOTTOM_NAV, which is the model of where
+// the tabs go. It wears the cell's own class, glyph included: the header row
+// hides below lg, and without this there is no way to add an event on a phone.
+const PLUS_CLASS = `${ITEM_CLASS} [&_svg]:size-5`
+
+export function MobileNav({ signedIn }: { signedIn: boolean }) {
   const t = useTranslate()
+  const columns = BOTTOM_NAV.length + (signedIn ? 1 : 0)
   return (
     <nav
       aria-label={t('nav.primary')}
@@ -40,9 +48,7 @@ export function MobileNav() {
         SAFE_AREA_BOTTOM,
         SAFE_AREA_INLINE,
       )}
-      style={{
-        gridTemplateColumns: `repeat(${BOTTOM_NAV.length}, minmax(0, 1fr))`,
-      }}
+      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
       {BOTTOM_NAV.map((item) => (
         <Link
@@ -56,6 +62,9 @@ export function MobileNav() {
           {t(item.labelKey)}
         </Link>
       ))}
+      {signedIn ? (
+        <AddEventControl className={PLUS_CLASS} label={t('nav.add')} />
+      ) : null}
     </nav>
   )
 }

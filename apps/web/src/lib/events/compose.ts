@@ -3,7 +3,11 @@ import {
   EVENT_TAGS_MAX,
   normalizeEventTags,
 } from '@atoll/contracts/primitives'
-import type { CreateEventInput, EventCover } from '@atoll/contracts'
+import type {
+  CreateEventInput,
+  EventCover,
+  GeocodedPlace,
+} from '@atoll/contracts'
 
 /**
  * What the compose dialog holds while it is open: strings as typed, so a
@@ -14,8 +18,12 @@ export type ComposeDraft = {
   name: string
   description: string
   location: string
+  /** The place the location line resolved to, or null while it is only text. */
+  place: GeocodedPlace | null
   /** The picker's value — a zoneless wall clock, or '' when unset. */
   startsAt: string
+  /** The same, for the end of the event. */
+  endsAt: string
   tags: string[]
   cover: EventCover | null
 }
@@ -24,7 +32,9 @@ export const EMPTY_DRAFT: ComposeDraft = {
   name: '',
   description: '',
   location: '',
+  place: null,
   startsAt: '',
+  endsAt: '',
   tags: [],
   cover: null,
 }
@@ -54,7 +64,7 @@ export function removeTag(tags: readonly string[], tag: string): string[] {
  * own, and the record carries an instant, so the conversion has to happen on
  * the device that knows the zone rather than on a server that does not.
  */
-export function startsAtInstant(value: string): string | undefined {
+export function pickedInstant(value: string): string | undefined {
   if (!value) return undefined
   const ms = Date.parse(value)
   return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined
@@ -107,15 +117,68 @@ export function latestStart(now: Date = new Date()): string {
   return pickerValue(ceiling)
 }
 
+/** What the location line reads once a place has been picked for it. */
+export function placeLine(place: GeocodedPlace): string {
+  return place.name ?? place.label
+}
+
+/** The draft with a looked-up place adopted, and the line it resolved. */
+export function pickPlace(
+  draft: ComposeDraft,
+  place: GeocodedPlace,
+): ComposeDraft {
+  return { ...draft, place, location: placeLine(place) }
+}
+
+/**
+ * The draft after the location line is edited by hand.
+ *
+ * A resolved place does not survive the line changing: the coordinate was an
+ * answer to the words that were there, and keeping it would let a viewer
+ * resolve one address, retype a different one over it, and publish the second
+ * name at the first one's coordinates. The line reverting to what the pick set
+ * is the one edit that keeps it, which is what makes a stray keystroke
+ * recoverable.
+ */
+export function editLocation(
+  draft: ComposeDraft,
+  location: string,
+): ComposeDraft {
+  const kept =
+    draft.place && placeLine(draft.place) === location ? draft.place : null
+  return { ...draft, location, place: kept }
+}
+
+/**
+ * Why this draft is not publishable yet, beyond a missing title.
+ *
+ * Both are about the end time, and both are refused by the contract too — this
+ * is the same rule where the viewer can see which field it is about. A start
+ * that does not parse is not reported here: that is the picker's own `min` and
+ * `max`, and the server re-checks the horizon regardless.
+ */
+export type ComposeIssue = 'endWithoutStart' | 'endBeforeStart'
+
+export function composeIssue(draft: ComposeDraft): ComposeIssue | null {
+  if (!draft.endsAt) return null
+  if (!draft.startsAt) return 'endWithoutStart'
+  const [starts, ends] = [Date.parse(draft.startsAt), Date.parse(draft.endsAt)]
+  if (!Number.isFinite(starts) || !Number.isFinite(ends)) return null
+  return ends > starts ? null : 'endBeforeStart'
+}
+
 /** The request this draft is, or null while it is not one yet. */
 export function composeInput(draft: ComposeDraft): CreateEventInput | null {
   const name = draft.name.trim()
   if (!name) return null
+  if (composeIssue(draft)) return null
   return {
     name,
     description: draft.description.trim() || undefined,
     location: draft.location.trim() || undefined,
-    startsAt: startsAtInstant(draft.startsAt),
+    place: draft.place ?? undefined,
+    startsAt: pickedInstant(draft.startsAt),
+    endsAt: pickedInstant(draft.endsAt),
     tags: normalizeEventTags(draft.tags),
     image: draft.cover ?? undefined,
   }

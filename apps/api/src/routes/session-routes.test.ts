@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SignInRequiredError,
   SubjectNotFoundError,
+  UnlistableEventError,
   VenueNotOwnedError,
 } from '@atoll/core/errors'
 import {
@@ -322,6 +323,30 @@ describe('refusals', () => {
 
     expect(response.status).toBe(404)
     expect(await response.json()).toMatchObject({ code: 'not_found' })
+  })
+
+  // The body parsed and the write is still refused, for what it says rather
+  // than for who is asking — which is a 422 and not the 400 a schema failure
+  // would get.
+  it('answers 422 for an event the index will not carry', async () => {
+    vi.mocked(createEvent).mockRejectedValue(
+      new UnlistableEventError(
+        'That start date is too far in the past to list',
+      ),
+    )
+
+    const response = await appWith(signedIn()).request(
+      post('/v1/events', {
+        name: 'Drone night',
+        startsAt: '2016-12-01T19:00:00.000Z',
+      }),
+    )
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({
+      code: 'unprocessable',
+      detail: 'That start date is too far in the past to list',
+    })
   })
 
   // Signing in again is no remedy — you claim a venue by being signed in *as*

@@ -63,6 +63,7 @@ export function AddEventDialog({
   const [tagDraft, setTagDraft] = useState('')
   const [coverFailure, setCoverFailure] = useState<CoverFailure | null>(null)
   const [publishing, setPublishing] = useState(false)
+  const [reading, setReading] = useState(false)
   const [failed, setFailed] = useState(false)
   // Which pick the preview belongs to. Re-encoding is slow enough to pick
   // twice during one of them, and the two finish in whichever order the files
@@ -90,9 +91,18 @@ export function AddEventDialog({
     // the file that was just picked, and leaving the previous cover in the
     // draft would publish an image the preview beside it no longer shows.
     edit({ cover: null })
-    if (!file) return
+    if (!file) {
+      setReading(false)
+      return
+    }
+    // Publishing is held while this runs: submitting mid-encode would publish
+    // the event without the cover, and the cover would then land in the empty
+    // draft the publish left behind — the next compose would open holding the
+    // last one's poster.
+    setReading(true)
     const result = await readCover(file)
     if (current !== pick.current) return
+    setReading(false)
     if (!result.ok) {
       setCoverFailure(result.reason)
       return
@@ -101,7 +111,7 @@ export function AddEventDialog({
   }
 
   async function publish() {
-    if (!input || publishing) return
+    if (!input || publishing || reading) return
     setPublishing(true)
     setFailed(false)
     let created: CreatedEvent
@@ -116,7 +126,7 @@ export function AddEventDialog({
     }
     setDraft(EMPTY_DRAFT)
     setTagDraft('')
-    onOpenChange(false)
+    change(false)
     // Outside the try, and after the draft is cleared: the record exists from
     // here on, so a failed navigation must not report a publish that happened
     // as one to try again.
@@ -281,14 +291,13 @@ export function AddEventDialog({
           ) : null}
 
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => onOpenChange(false)}
-            >
+            {/* Through `change`, like Escape and the overlay: Cancel is the
+                visible way out of this modal, and all three owe the same
+                cleanup. */}
+            <Button type="button" variant="ghost" onClick={() => change(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={!input || publishing}>
+            <Button type="submit" disabled={!input || publishing || reading}>
               {publishing ? (
                 <LoaderCircleIcon className="animate-spin" aria-hidden />
               ) : null}

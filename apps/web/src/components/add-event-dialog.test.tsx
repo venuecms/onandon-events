@@ -210,6 +210,32 @@ describe('AddEventDialog', () => {
     )
   })
 
+  // Publishing mid-encode would publish the event without the cover, and the
+  // cover would then land in the draft the publish had just reset — so the
+  // next compose would open holding the last one's poster.
+  it('holds the publish while a cover is still being read', async () => {
+    let release: (result: CoverResult) => void = () => {}
+    vi.mocked(readCover).mockReturnValueOnce(
+      new Promise<CoverResult>((resolve) => {
+        release = resolve
+      }),
+    )
+    openDialog()
+    type(labelled('Title'), 'Drone night')
+    expect(publishButton().disabled).toBe(false)
+    await pickFile()
+    expect(publishButton().disabled).toBe(true)
+
+    await act(async () => {
+      release({
+        ok: true,
+        cover: { base64: 'AQIDBA==', mimeType: 'image/jpeg' },
+      })
+    })
+    expect(publishButton().disabled).toBe(false)
+    expect(createEvent).not.toHaveBeenCalled()
+  })
+
   // Two picks in flight finish in whichever order the files decode, and the
   // last one the viewer chose is the one they mean.
   it('ignores a slow pick that the next one has already replaced', async () => {

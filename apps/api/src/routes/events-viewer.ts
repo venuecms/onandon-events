@@ -5,7 +5,7 @@ import {
 } from '@atoll/contracts'
 import { createEvent } from '@atoll/core/events/create'
 import { noStore } from '../cache-policy.ts'
-import { REQUEST_PROBLEMS, json, jsonBody } from './viewer-route.ts'
+import { REQUEST_PROBLEMS, json, jsonBody, problem } from './viewer-route.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -21,6 +21,7 @@ export const createEventRoute = createRoute({
   request: { body: jsonBody(createEventInputInputSchema) },
   responses: {
     ...REQUEST_PROBLEMS,
+    422: problem('The index will not carry an event with that start date'),
     201: json('Where the record landed', createdEventSchema),
   },
 })

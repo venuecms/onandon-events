@@ -280,6 +280,8 @@ export const es = {
   'compose.imageUnreadable': 'No se pudo leer ese archivo como imagen.',
   'compose.imageTooLarge':
     'Esa imagen es demasiado grande. Prueba con una más pequeña.',
+  'compose.tooOld':
+    'Esa fecha de inicio es demasiado antigua para aparecer aquí.',
   'compose.failed':
     'No se pudo publicar el evento. Inténtalo de nuevo, o vuelve a iniciar sesión si sigue fallando.',
   'compose.publish': 'Publicar',

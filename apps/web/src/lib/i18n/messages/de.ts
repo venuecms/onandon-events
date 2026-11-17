@@ -280,6 +280,8 @@ export const de = {
     'Diese Datei konnte nicht als Bild gelesen werden.',
   'compose.imageTooLarge':
     'Dieses Bild ist zu groß. Versuch es mit einem kleineren.',
+  'compose.tooOld':
+    'Dieses Startdatum liegt zu weit in der Vergangenheit, um hier gelistet zu werden.',
   'compose.failed':
     'Die Veranstaltung konnte nicht veröffentlicht werden. Versuch es noch einmal, oder melde dich erneut an, wenn es weiterhin fehlschlägt.',
   'compose.publish': 'Veröffentlichen',

@@ -7,6 +7,7 @@ import {
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { createEvent as publishEvent } from '@atoll/core/events/create'
+import { UnlistableEventError } from '@atoll/core/errors'
 import { loadFacetOptions } from '@atoll/core/events/facets'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
@@ -136,10 +137,29 @@ export const fetchEvent = createServerFn({ method: 'GET' })
     return event
   })
 
+/**
+ * What the compose dialog gets back. A refusal the viewer can act on is a
+ * value rather than a throw: core raises one English sentence and apps/api
+ * answers it as a 422's detail, but this caller has to say it in the viewer's
+ * own language — so what crosses is the reason, and the dialog holds the copy.
+ * Anything else is still a throw, and still reads as "try again".
+ */
+export type ComposeOutcome =
+  { ok: true; event: CreatedEvent } | { ok: false; reason: 'unlistable' }
+
 // The compose dialog's write. Never cached — it writes the viewer's own repo,
 // and the reads around it are the ones that carry a policy.
 export const createEvent = createServerFn({ method: 'POST' })
   .validator((data: CreateEventInput) =>
     createEventInputInputSchema.parse(data),
   )
-  .handler(({ data }): Promise<CreatedEvent> => publishEvent(getSession, data))
+  .handler(async ({ data }): Promise<ComposeOutcome> => {
+    try {
+      return { ok: true, event: await publishEvent(getSession, data) }
+    } catch (error) {
+      if (error instanceof UnlistableEventError) {
+        return { ok: false, reason: 'unlistable' }
+      }
+      throw error
+    }
+  })

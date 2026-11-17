@@ -156,9 +156,12 @@ describe('AddEventDialog', () => {
 
   it('publishes the basics and lands on the event that was written', async () => {
     vi.mocked(createEvent).mockResolvedValue({
-      did: 'did:plc:author',
-      rkey: '3kcompose',
-      uri: 'at://did:plc:author/community.lexicon.calendar.event/3kcompose',
+      ok: true,
+      event: {
+        did: 'did:plc:author',
+        rkey: '3kcompose',
+        uri: 'at://did:plc:author/community.lexicon.calendar.event/3kcompose',
+      },
     })
     const onOpenChange = openDialog()
     type(labelled('Title'), '  Drone night ')
@@ -264,6 +267,23 @@ describe('AddEventDialog', () => {
     expect(document.querySelector('img')?.getAttribute('src')).toBe(
       'data:image/jpeg;base64,c2Vjb25k',
     )
+  })
+
+  // The one refusal retrying cannot fix, so it must not be told to retry.
+  it('names the date when the index will not carry it', async () => {
+    vi.mocked(createEvent).mockResolvedValue({
+      ok: false,
+      reason: 'unlistable',
+    })
+    const onOpenChange = openDialog()
+    type(labelled('Title'), 'Drone night')
+    await submit()
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'That start date is too far in the past to list here.',
+    )
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   // A failed write must leave the draft where the viewer can retry it, not

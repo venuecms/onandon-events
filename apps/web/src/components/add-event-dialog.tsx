@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { LoaderCircleIcon, Plus, X } from 'lucide-react'
 import { Button } from '#/components/ui/button'
@@ -16,6 +16,7 @@ import {
   composeInput,
   coverPreviewSrc,
   earliestStart,
+  latestStart,
   EMPTY_DRAFT,
   removeTag,
   tagsAtCap,
@@ -24,7 +25,7 @@ import { readCover } from '#/lib/events/cover'
 import { createEvent } from '#/lib/events/functions'
 import { useTranslate } from '#/lib/i18n/context'
 import { EVENT_FIELD_MAX } from '@atoll/contracts/primitives'
-import type { CreatedEvent } from '@atoll/contracts'
+import type { ComposeOutcome } from '#/lib/events/functions'
 import type { ComposeDraft } from '#/lib/events/compose'
 import type { CoverFailure } from '#/lib/events/cover'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
@@ -40,6 +41,16 @@ const COVER_FAILURE_KEYS = {
   unreadable: 'compose.imageUnreadable',
   tooLarge: 'compose.imageTooLarge',
 } as const satisfies Record<CoverFailure, PlainMessageKey>
+
+// Why the publish did not happen. `write` is everything that threw, which is
+// the retryable half; `unlistable` is the one refusal that comes back as a
+// value, because retrying it unchanged can only fail again.
+type PublishFailure = 'write' | Extract<ComposeOutcome, { ok: false }>['reason']
+
+const PUBLISH_FAILURE_KEYS = {
+  write: 'compose.failed',
+  unlistable: 'compose.tooOld',
+} as const satisfies Record<PublishFailure, PlainMessageKey>
 
 /**
  * Compose an event into the viewer's own repo (VEN-1143) — the basics only:
@@ -64,7 +75,7 @@ export function AddEventDialog({
   const [coverFailure, setCoverFailure] = useState<CoverFailure | null>(null)
   const [publishing, setPublishing] = useState(false)
   const [reading, setReading] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<PublishFailure | null>(null)
   // Which pick the preview belongs to. Re-encoding is slow enough to pick
   // twice during one of them, and the two finish in whichever order the files
   // decode — so without this the slower, earlier file can land as the cover.
@@ -73,6 +84,13 @@ export function AddEventDialog({
   // form and the server agree on what a composable draft is because this is
   // the same function that builds the request.
   const input = composeInput(draft)
+  // The data URL is the whole encoded cover — up to a megabyte of string —
+  // and rebuilding it on every keystroke would hand React a fresh one to
+  // compare each time.
+  const preview = useMemo(
+    () => (draft.cover ? coverPreviewSrc(draft.cover) : null),
+    [draft.cover],
+  )
 
   function edit(patch: Partial<ComposeDraft>) {
     setDraft((current) => ({ ...current, ...patch }))
@@ -113,16 +131,20 @@ export function AddEventDialog({
   async function publish() {
     if (!input || publishing || reading) return
     setPublishing(true)
-    setFailed(false)
-    let created: CreatedEvent
+    setFailure(null)
+    let outcome: ComposeOutcome
     try {
-      created = await createEvent({ data: input })
+      outcome = await createEvent({ data: input })
     } catch (error) {
       console.error('publishing an event failed', error)
-      setFailed(true)
+      setFailure('write')
       return
     } finally {
       setPublishing(false)
+    }
+    if (!outcome.ok) {
+      setFailure(outcome.reason)
+      return
     }
     setDraft(EMPTY_DRAFT)
     setTagDraft('')
@@ -135,7 +157,7 @@ export function AddEventDialog({
     await router
       .navigate({
         to: '/events/$did/$rkey',
-        params: { did: created.did, rkey: created.rkey },
+        params: { did: outcome.event.did, rkey: outcome.event.rkey },
       })
       .catch((error: unknown) => {
         console.error('navigating to the published event failed', error)
@@ -148,7 +170,7 @@ export function AddEventDialog({
   function change(next: boolean) {
     if (!next) {
       setCoverFailure(null)
-      setFailed(false)
+      setFailure(null)
     }
     onOpenChange(next)
   }
@@ -219,6 +241,7 @@ export function AddEventDialog({
                 id={`${field}-starts`}
                 type="datetime-local"
                 min={earliestStart()}
+                max={latestStart()}
                 value={draft.startsAt}
                 onChange={(event) => edit({ startsAt: event.target.value })}
               />
@@ -258,6 +281,11 @@ export function AddEventDialog({
               onChange={(event) => setTagDraft(event.target.value)}
               onBlur={commitTag}
               onKeyDown={(event) => {
+                // Mid-IME-composition these keys drive the candidate window,
+                // and hijacking Enter there would commit the half-composed
+                // reading as a chip — the guard onHandleKeyDown makes on the
+                // login field.
+                if (event.nativeEvent.isComposing) return
                 if (event.key !== 'Enter' && event.key !== ',') return
                 event.preventDefault()
                 commitTag()
@@ -276,9 +304,9 @@ export function AddEventDialog({
               className="h-auto py-1.5"
               onChange={(event) => void pickCover(event.target.files?.[0])}
             />
-            {draft.cover ? (
+            {preview ? (
               <img
-                src={coverPreviewSrc(draft.cover)}
+                src={preview}
                 alt=""
                 className="mt-1 max-h-40 w-full rounded-md object-cover ring-1 ring-border"
               />
@@ -290,9 +318,9 @@ export function AddEventDialog({
             ) : null}
           </div>
 
-          {failed ? (
+          {failure ? (
             <p className="text-sm text-destructive" role="alert">
-              {t('compose.failed')}
+              {t(PUBLISH_FAILURE_KEYS[failure])}
             </p>
           ) : null}
 

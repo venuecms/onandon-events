@@ -10,6 +10,7 @@ import {
   coverPreviewSrc,
   earliestStart,
   EMPTY_DRAFT,
+  latestStart,
   removeTag,
   startsAtInstant,
   tagsAtCap,
@@ -91,6 +92,24 @@ describe('earliestStart', () => {
       now.getTime() - EVENT_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000
     const floor = Date.parse(startsAtInstant(earliestStart(now)) ?? '')
     expect(floor - horizon).toBeGreaterThanOrEqual(60 * 60 * 1000)
+  })
+})
+
+describe('latestStart', () => {
+  // A slipped digit in the year field gives `+020267-…`, which the contract
+  // refuses as no date at all — so the ceiling is where the viewer can see it.
+  it('is years ahead, in the same form as the floor', () => {
+    const now = new Date(2026, 10, 17, 9, 5)
+    const value = latestStart(now)
+    expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    expect(value > earliestStart(now)).toBe(true)
+    expect(Number(value.slice(0, 4))).toBe(2036)
+  })
+
+  // The ceiling has to be a date the input can parse, or the browser ignores
+  // it and the constraint it exists to apply never runs.
+  it('is a value the picker itself accepts', () => {
+    expect(startsAtInstant(latestStart(new Date(2026, 10, 17)))).toBeDefined()
   })
 })
 

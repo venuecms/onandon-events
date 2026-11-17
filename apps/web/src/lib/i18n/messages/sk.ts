@@ -289,6 +289,8 @@ export const sk = {
   'compose.cover': 'Obrázok',
   'compose.imageUnreadable': 'Tento súbor sa nepodarilo načítať ako obrázok.',
   'compose.imageTooLarge': 'Tento obrázok je príliš veľký. Skús menší.',
+  'compose.tooOld':
+    'Tento dátum začiatku je príliš dávno na to, aby sa tu dal uviesť.',
   'compose.failed':
     'Podujatie sa nepodarilo zverejniť. Skús to znova, alebo sa znova prihlás, ak to stále zlyháva.',
   'compose.publish': 'Zverejniť',

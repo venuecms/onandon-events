@@ -66,6 +66,13 @@ function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
 
+/** A moment as the zoneless local wall clock a datetime-local input holds. */
+function pickerValue(at: Date): string {
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(
+    at.getHours(),
+  )}:${pad(at.getMinutes())}`
+}
+
 // How far inside the horizon the picker's floor sits. The server re-checks the
 // same horizon when the form is submitted, against the clock at that moment —
 // so a floor exactly on it would refuse the earliest date it had just offered,
@@ -84,10 +91,20 @@ const PICKER_SLACK_DAYS = 1
  */
 export function earliestStart(now: Date = new Date()): string {
   const days = EVENT_MAX_AGE_DAYS_DEFAULT - PICKER_SLACK_DAYS
-  const floor = new Date(now.getTime() - days * DAY_MS)
-  return `${floor.getFullYear()}-${pad(floor.getMonth() + 1)}-${pad(
-    floor.getDate(),
-  )}T${pad(floor.getHours())}:${pad(floor.getMinutes())}`
+  return pickerValue(new Date(now.getTime() - days * DAY_MS))
+}
+
+// How far ahead the picker will go. A date picker's year field takes as many
+// digits as are typed, and a slipped one gives `+020267-…`, which the contract
+// refuses as no date at all — so the ceiling is here, where the viewer can see
+// what it refused. Far enough out that no real listing meets it.
+const PICKER_YEARS_AHEAD = 10
+
+/** The latest start the picker will accept, in the same form as the floor. */
+export function latestStart(now: Date = new Date()): string {
+  const ceiling = new Date(now)
+  ceiling.setFullYear(ceiling.getFullYear() + PICKER_YEARS_AHEAD)
+  return pickerValue(ceiling)
 }
 
 /** The request this draft is, or null while it is not one yet. */

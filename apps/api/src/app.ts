@@ -9,6 +9,7 @@ import { sessionMiddleware } from './middleware/session.ts'
 import { registerActivityRoutes } from './routes/activity.ts'
 import { registerAuthRoutes } from './routes/auth.ts'
 import { registerCurationRoutes } from './routes/curation.ts'
+import { registerEventWriteRoutes } from './routes/events-viewer.ts'
 import {
   eventHandler,
   eventRoute,
@@ -105,6 +106,7 @@ export function createApp(options: AppOptions = {}) {
   registerCurationRoutes(app)
   registerActivityRoutes(app)
   registerRsvpRoutes(app)
+  registerEventWriteRoutes(app)
   registerOnboardingRoutes(app)
   registerVenueRoutes(app)
   registerMapRoutes(app)

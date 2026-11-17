@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
+import { AddEventControl } from '#/components/add-event-dialog'
 import { CityFilter } from '#/components/city-filter'
 import { ImagesMenuItem } from '#/components/images-menu-item'
 import { SmashMenuItem } from '#/components/smash-menu-item'
@@ -225,7 +226,14 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-3 lg:gap-12">
           <CityFilter signedIn={user !== null} />
-          {user ? <AccountMenu user={user} /> : <SignInButton />}
+          {/* Signed in only: composing writes the viewer's own repo, so
+              there is nothing for a signed-out visitor to press. The gap
+              above is the row's, so the plus sits with the account control
+              rather than with the filter. */}
+          <div className="flex items-center gap-2">
+            {user ? <AddEventControl /> : null}
+            {user ? <AccountMenu user={user} /> : <SignInButton />}
+          </div>
         </div>
       </div>
     </header>

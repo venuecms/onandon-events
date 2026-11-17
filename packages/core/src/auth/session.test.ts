@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TokenRefreshError } from '@atproto/oauth-client-node'
 import { resolveSession } from './session.ts'
 import type { SessionDeps } from './session.ts'
-import { atprotoSessionFromRepo } from '../atproto/session.ts'
+import { atprotoSessionFromRepo, toUploadedBlob } from '../atproto/session.ts'
 import type { RepoClient } from '../atproto/session.ts'
 import type { SessionUser } from './app-session.ts'
 
@@ -12,6 +12,7 @@ const USER: SessionUser = { did: DID, handle: 'viewer.bsky.social' }
 
 function fakeRepo() {
   const calls: Array<{ method: string; input: Record<string, unknown> }> = []
+  const uploads: Array<{ bytes: Uint8Array; encoding: string }> = []
   const repo: RepoClient = {
     async createRecord(input) {
       calls.push({ method: 'createRecord', input })
@@ -41,8 +42,25 @@ function fakeRepo() {
         },
       }
     },
+    // Not recorded in `calls`: this is the one repo call with no `repo`
+    // argument to pin — the PDS takes the upload for whoever is authenticated.
+    async uploadBlob(data, opts) {
+      uploads.push({ bytes: data, encoding: opts.encoding })
+      return {
+        data: {
+          blob: {
+            toJSON: () => ({
+              $type: 'blob',
+              ref: { $link: 'bafkreicover' },
+              mimeType: opts.encoding,
+              size: data.byteLength,
+            }),
+          },
+        },
+      }
+    },
   }
-  return { repo, calls }
+  return { repo, calls, uploads }
 }
 
 function sessionDeps(overrides: Partial<SessionDeps> = {}): SessionDeps {
@@ -96,6 +114,52 @@ describe('atprotoSessionFromRepo', () => {
     })
     // A non-object record value degrades to an empty object, never a crash.
     expect(res.records[1].value).toEqual({})
+  })
+
+  it('sends the mime type as the upload encoding and answers lexicon JSON', async () => {
+    const { repo, uploads } = fakeRepo()
+    const session = atprotoSessionFromRepo(DID, repo)
+    const bytes = Uint8Array.from([1, 2, 3])
+    expect(await session.uploadBlob({ bytes, mimeType: 'image/jpeg' })).toEqual(
+      {
+        $type: 'blob',
+        ref: { $link: 'bafkreicover' },
+        mimeType: 'image/jpeg',
+        size: 3,
+      },
+    )
+    expect(uploads).toEqual([{ bytes, encoding: 'image/jpeg' }])
+  })
+
+  // A record built around a ref with no $link would be written, accepted, and
+  // serve a cover nothing can fetch — so the unreadable answer stops here.
+  // An answer carrying no blob at all is the same refusal, not a TypeError.
+  it.each([
+    ['a ref it cannot read', { data: { blob: { toJSON: () => ({}) } } }],
+    ['a blob with no JSON form', { data: { blob: {} } }],
+    ['no blob at all', { data: {} }],
+  ])('refuses %s', async (_name, answer) => {
+    const { repo } = fakeRepo()
+    const session = atprotoSessionFromRepo(DID, {
+      ...repo,
+      uploadBlob: async () => answer,
+    })
+    await expect(
+      session.uploadBlob({ bytes: new Uint8Array(1), mimeType: 'image/png' }),
+    ).rejects.toThrow('unreadable blob ref')
+  })
+})
+
+describe('toUploadedBlob', () => {
+  it.each([
+    ['not an object', 'blob'],
+    ['no ref', { mimeType: 'image/png', size: 1 }],
+    ['a ref with no link', { ref: {}, mimeType: 'image/png', size: 1 }],
+    ['a blank link', { ref: { $link: '' }, mimeType: 'image/png', size: 1 }],
+    ['no mime type', { ref: { $link: 'bafy' }, size: 1 }],
+    ['no size', { ref: { $link: 'bafy' }, mimeType: 'image/png' }],
+  ])('reads %s as no blob', (_name, value) => {
+    expect(toUploadedBlob(value)).toBeNull()
   })
 })
 

@@ -58,6 +58,9 @@ function fakeSession(
       const next = index + 1 < pages.length ? String(index + 1) : undefined
       return { records, cursor: next }
     },
+    async uploadBlob({ mimeType }) {
+      throw new Error(`unexpected uploadBlob ${mimeType}`)
+    },
   }
 }
 

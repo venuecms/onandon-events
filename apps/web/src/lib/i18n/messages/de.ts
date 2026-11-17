@@ -260,6 +260,33 @@ export const de = {
     'Dein Browser fragt als Nächstes nach der Berechtigung.',
   'location.waiting': 'Warte auf deinen Browser…',
   'location.share': 'Meinen Standort teilen',
+  // compose
+  'compose.add': 'Veranstaltung hinzufügen',
+  'compose.body':
+    'Wird in deinem eigenen Konto veröffentlicht und sofort auf {brand} gelistet.',
+  'compose.name': 'Titel',
+  'compose.namePlaceholder': 'Was ist los?',
+  'compose.description': 'Beschreibung',
+  'compose.descriptionPlaceholder':
+    'Wer spielt, was dich erwartet, wie du reinkommst.',
+  'compose.location': 'Ort',
+  'compose.locationPlaceholder': 'Veranstaltungsort, Stadt',
+  'compose.startsAt': 'Beginn',
+  'compose.tags': 'Schlagwörter',
+  'compose.tagsPlaceholder': 'Schlagwort eingeben und Enter drücken',
+  'compose.removeTag': '{tag} entfernen',
+  'compose.cover': 'Bild',
+  'compose.imageUnreadable':
+    'Diese Datei konnte nicht als Bild gelesen werden.',
+  'compose.imageTooLarge':
+    'Dieses Bild ist zu groß. Versuch es mit einem kleineren.',
+  'compose.tooOld':
+    'Dieses Startdatum liegt zu weit in der Vergangenheit, um hier gelistet zu werden.',
+  'compose.failed':
+    'Die Veranstaltung konnte nicht veröffentlicht werden. Versuch es noch einmal, oder melde dich erneut an, wenn es weiterhin fehlschlägt.',
+  'compose.publish': 'Veröffentlichen',
+  'compose.publishing': 'Wird veröffentlicht…',
+
   'publisher.listedBy': 'Veranstaltung gelistet von',
   'publisher.via': 'über',
 

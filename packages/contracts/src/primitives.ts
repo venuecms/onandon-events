@@ -164,6 +164,43 @@ export function normalizeInterests(tags: string[]): string[] {
   return out
 }
 
+// The tags an event is composed with, normalized the way the index stores
+// them: trimmed, the hash a viewer types stripped, deduped by tagKey with the
+// first spelling kept. Not capped here — the schema rejects an over-long list
+// rather than silently publishing fewer tags than were typed.
+export function normalizeEventTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of tags) {
+    if (typeof raw !== 'string') continue
+    const tag = raw.trim().replace(/^#+/, '').trim()
+    if (!tag) continue
+    const key = tagKey(tag)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(tag)
+  }
+  return out
+}
+
+// Standard base64, padded, no line breaks — what btoa produces and what
+// Buffer.from(…, 'base64') must read back byte for byte. Matched rather than
+// decoded because Buffer's decoder is lenient: it skips characters it does not
+// recognize, so a mangled upload would become a shorter valid image instead of
+// an error.
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
+
+export function isBase64(value: string): boolean {
+  return value.length % 4 === 0 && BASE64.test(value)
+}
+
+// How many bytes a base64 string decodes to, from its length alone, so a size
+// cap can be applied before anything allocates the decoded copy.
+export function base64Bytes(value: string): number {
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0
+  return (value.length / 4) * 3 - padding
+}
+
 // The region the viewer picked during onboarding, as the feed's geo params.
 // Shared with the account-prefs payload, so parseRegion is the one gate both
 // localStorage and the server fn input pass through.

@@ -272,6 +272,30 @@ export const sk = {
   'location.permissionNote': 'Tvoj prehliadač sa ďalej spýta na povolenie.',
   'location.waiting': 'Čaká sa na tvoj prehliadač…',
   'location.share': 'Zdieľať moju polohu',
+  // compose
+  'compose.add': 'Pridať podujatie',
+  'compose.body':
+    'Zverejní sa v tvojom vlastnom účte a hneď sa objaví na {brand}.',
+  'compose.name': 'Názov',
+  'compose.namePlaceholder': 'Čo sa chystá?',
+  'compose.description': 'Popis',
+  'compose.descriptionPlaceholder': 'Kto hrá, čo očakávať, ako sa dostať dnu.',
+  'compose.location': 'Miesto',
+  'compose.locationPlaceholder': 'Klub, mesto',
+  'compose.startsAt': 'Začiatok',
+  'compose.tags': 'Značky',
+  'compose.tagsPlaceholder': 'Napíš značku a stlač Enter',
+  'compose.removeTag': 'Odstrániť {tag}',
+  'compose.cover': 'Obrázok',
+  'compose.imageUnreadable': 'Tento súbor sa nepodarilo načítať ako obrázok.',
+  'compose.imageTooLarge': 'Tento obrázok je príliš veľký. Skús menší.',
+  'compose.tooOld':
+    'Tento dátum začiatku je príliš dávno na to, aby sa tu dal uviesť.',
+  'compose.failed':
+    'Podujatie sa nepodarilo zverejniť. Skús to znova, alebo sa znova prihlás, ak to stále zlyháva.',
+  'compose.publish': 'Zverejniť',
+  'compose.publishing': 'Zverejňuje sa…',
+
   'publisher.listedBy': 'Podujatie uviedol',
   'publisher.via': 'cez',
 

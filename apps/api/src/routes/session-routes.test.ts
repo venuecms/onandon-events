@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SignInRequiredError,
   SubjectNotFoundError,
+  UnlistableEventError,
   VenueNotOwnedError,
 } from '@atoll/core/errors'
 import {
@@ -14,6 +15,7 @@ import { submitFollow, submitSave } from '@atoll/core/curation/submit'
 import { readAccountActivity, readActivity } from '@atoll/core/activity/read'
 import { readViewerEventState } from '@atoll/core/viewer/read'
 import { submitRsvp } from '@atoll/core/rsvp/submit'
+import { createEvent } from '@atoll/core/events/create'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
@@ -55,6 +57,7 @@ vi.mock('@atoll/core/activity/read', () => ({
 }))
 vi.mock('@atoll/core/viewer/read', () => ({ readViewerEventState: vi.fn() }))
 vi.mock('@atoll/core/rsvp/submit', () => ({ submitRsvp: vi.fn() }))
+vi.mock('@atoll/core/events/create', () => ({ createEvent: vi.fn() }))
 vi.mock('@atoll/core/onboarding/submit', () => ({
   submitDiscoveryPrefs: vi.fn(),
   submitFollowPack: vi.fn(),
@@ -119,6 +122,11 @@ beforeEach(() => {
     rkey: 'r1',
     degraded: false,
   })
+  vi.mocked(createEvent).mockResolvedValue({
+    did: VIEWER_DID,
+    rkey: '3kcompose',
+    uri: `at://${VIEWER_DID}/community.lexicon.calendar.event/3kcompose`,
+  })
   vi.mocked(submitDiscoveryPrefs).mockResolvedValue(undefined)
   vi.mocked(submitFollowPack).mockResolvedValue({ followedDids: ['did:plc:v'] })
   vi.mocked(readVenueViewer).mockResolvedValue({
@@ -171,19 +179,23 @@ const POSTS = [
   { path: '/v1/saves', body: { did: 'did:plc:v', rkey: 'r', saved: true } },
   { path: '/v1/follows', body: { did: 'did:plc:v', following: true } },
   { path: '/v1/rsvps', body: { did: 'did:plc:v', rkey: 'r', status: 'going' } },
+  { path: '/v1/events', body: { name: 'Drone night', tags: ['drone'] } },
   { path: '/v1/onboarding/prefs', body: { region: null, interests: [] } },
   { path: '/v1/onboarding/follow-pack', body: { dids: ['did:plc:v'] } },
   { path: `/v1/venues/${VIEWER_DID}/claim`, body: CLAIM },
 ] as const
 
 describe('every session route', () => {
-  it.each(ROUTES)('answers $path with no-store and no CDN policy', async ({ path }) => {
-    const response = await appWith(signedIn()).request(get(path))
+  it.each(ROUTES)(
+    'answers $path with no-store and no CDN policy',
+    async ({ path }) => {
+      const response = await appWith(signedIn()).request(get(path))
 
-    expect(response.status).toBe(200)
-    expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(response.headers.get('cdn-cache-control')).toBeNull()
-  })
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.headers.get('cdn-cache-control')).toBeNull()
+    },
+  )
 
   it.each(POSTS)('answers $path with no-store', async ({ path, body }) => {
     const response = await appWith(signedIn()).request(post(path, body))
@@ -313,11 +325,37 @@ describe('refusals', () => {
     expect(await response.json()).toMatchObject({ code: 'not_found' })
   })
 
+  // The body parsed and the write is still refused, for what it says rather
+  // than for who is asking — which is a 422 and not the 400 a schema failure
+  // would get.
+  it('answers 422 for an event the index will not carry', async () => {
+    vi.mocked(createEvent).mockRejectedValue(
+      new UnlistableEventError(
+        'That start date is too far in the past to list',
+      ),
+    )
+
+    const response = await appWith(signedIn()).request(
+      post('/v1/events', {
+        name: 'Drone night',
+        startsAt: '2016-12-01T19:00:00.000Z',
+      }),
+    )
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({
+      code: 'unprocessable',
+      detail: 'That start date is too far in the past to list',
+    })
+  })
+
   // Signing in again is no remedy — you claim a venue by being signed in *as*
   // that DID — so this is a 403 and not a 401.
   it('answers 403 for a claim on someone else’s venue', async () => {
     vi.mocked(submitVenueClaim).mockRejectedValue(
-      new VenueNotOwnedError('Only the venue account itself can claim this page'),
+      new VenueNotOwnedError(
+        'Only the venue account itself can claim this page',
+      ),
     )
 
     const response = await appWith(signedIn()).request(

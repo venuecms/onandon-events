@@ -144,6 +144,9 @@ describe('no user text can push the page wider than the viewport', () => {
       // The geo filter's city, straight off the URL with no length cap. The
       // component hoists it to `geoSummary` so there is still one node to name.
       ['components/event-filters.tsx', 'geoSummary'],
+      // The compose dialog's chips, which are whatever the author typed —
+      // uncapped by anything but the field's maxLength, and flex items.
+      ['components/add-event-dialog.tsx', 'tag'],
       // The onboarding surfaces, which read the same uncapped values.
       ['routes/welcome.tsx', 'option.value'],
       // Same again for the welcome screen's "Starting around …".

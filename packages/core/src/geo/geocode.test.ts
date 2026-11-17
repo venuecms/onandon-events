@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { geocodeResultSchema } from '@atoll/contracts'
-import { GeocodeUnavailableError } from '../errors.ts'
+import { GeocodeBusyError, GeocodeUnavailableError } from '../errors.ts'
 import { geocodePlaces } from './geocode.ts'
 import type { GeocodeFetch } from './geocode.ts'
 
@@ -346,6 +346,29 @@ describe('opencage, where a key is configured', () => {
     expect(place.name).toBeUndefined()
   })
 
+  // The list of address `_type`s was the first attempt and the wrong shape:
+  // `_type` ranges over OSM's whole taxonomy. A name that only repeats a field
+  // the record already carries is dropped whatever the kind was called.
+  it('does not name a result after a district it also files as one', async () => {
+    const fetchFn = answering({
+      results: [
+        {
+          formatted: 'Friedrichshain, Berlin, Germany',
+          geometry: { lat: 52.5155, lng: 13.4542 },
+          components: {
+            _type: 'neighbourhood',
+            neighbourhood: 'Friedrichshain',
+            suburb: 'Friedrichshain',
+            city: 'Berlin',
+            country_code: 'de',
+          },
+        },
+      ],
+    })
+    const [place] = (await geocodePlaces(someAddress(), fetchFn)).places
+    expect(place.name).toBeUndefined()
+  })
+
   it('still names a venue it typed as one', async () => {
     const fetchFn = answering({
       results: [
@@ -380,63 +403,62 @@ describe('opencage, where a key is configured', () => {
 describe('the rate gate', () => {
   const SECOND = 1_700_000_000_000
 
+  // The gate reads the clock itself, at the moment it claims — so these drive
+  // the real `Date.now` under fake timers rather than passing a timestamp in.
   beforeEach(() => {
     redis.present = true
+    vi.useFakeTimers()
+    vi.setSystemTime(SECOND)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('lets one request a second through to the free provider', async () => {
     const fetchFn = answering([NOMINATIM_FYLKINGEN])
-    expect(
-      (await geocodePlaces(someAddress(), fetchFn, SECOND)).places,
-    ).toHaveLength(1)
+    const { places } = await geocodePlaces(someAddress(), fetchFn)
+    expect(places).toHaveLength(1)
     expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets the next second through', async () => {
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    await geocodePlaces(someAddress(), fetchFn)
+    vi.setSystemTime(SECOND + 1_000)
+    await geocodePlaces(someAddress(), fetchFn)
+    expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 
   // Two viewers in one second is a collision, not abuse: the loser waits for
   // the next second rather than being told the provider is unavailable.
   it('waits for the next second rather than refusing the loser', async () => {
-    vi.useFakeTimers()
-    try {
-      const fetchFn = answering([NOMINATIM_FYLKINGEN])
-      await geocodePlaces(someAddress(), fetchFn, SECOND)
-      const second = geocodePlaces(someAddress(), fetchFn, SECOND + 400)
-      await vi.advanceTimersByTimeAsync(2 * 1_000)
-      expect((await second).places).toHaveLength(1)
-      expect(fetchFn).toHaveBeenCalledTimes(2)
-    } finally {
-      vi.useRealTimers()
-    }
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    await geocodePlaces(someAddress(), fetchFn)
+    vi.setSystemTime(SECOND + 400)
+    const second = geocodePlaces(someAddress(), fetchFn)
+    await vi.advanceTimersByTimeAsync(2 * 1_000)
+    expect((await second).places).toHaveLength(1)
+    expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 
   // And only then is it a refusal, which by then means sustained traffic.
   it('refuses when the next second is taken too', async () => {
-    vi.useFakeTimers()
-    try {
-      const fetchFn = answering([NOMINATIM_FYLKINGEN])
-      // Every second this test can reach is already claimed.
-      for (let i = 0; i <= 3; i++) {
-        redis.claimed.add(`test:geocode:rate:${Math.floor(SECOND / 1000) + i}`)
-      }
-      // The assertion is attached before the clock moves, not after: the
-      // rejection happens inside advanceTimersByTimeAsync, and a promise that
-      // rejects with no handler yet fails the run as an unhandled rejection —
-      // with every test still reported as passing.
-      const refused = expect(
-        geocodePlaces(someAddress(), fetchFn, SECOND),
-      ).rejects.toThrow(GeocodeUnavailableError)
-      await vi.advanceTimersByTimeAsync(2 * 1_000)
-      await refused
-      expect(fetchFn).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('lets the next second through', async () => {
     const fetchFn = answering([NOMINATIM_FYLKINGEN])
-    await geocodePlaces(someAddress(), fetchFn, SECOND)
-    await geocodePlaces(someAddress(), fetchFn, SECOND + 1_000)
-    expect(fetchFn).toHaveBeenCalledTimes(2)
+    // Every second this test can reach is already claimed.
+    for (let i = 0; i <= 3; i++) {
+      redis.claimed.add(`test:geocode:rate:${Math.floor(SECOND / 1_000) + i}`)
+    }
+    // The assertion is attached before the clock moves, not after: the
+    // rejection happens inside advanceTimersByTimeAsync, and a promise that
+    // rejects with no handler yet fails the run as an unhandled rejection —
+    // with every test still reported as passing.
+    const refused = expect(
+      geocodePlaces(someAddress(), fetchFn),
+    ).rejects.toThrow(GeocodeBusyError)
+    await vi.advanceTimersByTimeAsync(2 * 1_000)
+    await refused
+    expect(fetchFn).not.toHaveBeenCalled()
   })
 
   // The quota is bought rather than borrowed there, and OpenCage answers for
@@ -444,8 +466,8 @@ describe('the rate gate', () => {
   it('stands down for a provider with a key', async () => {
     vi.stubEnv('OPENCAGE_API_KEY', 'k-123')
     const fetchFn = answering({ results: [] })
-    await geocodePlaces(someAddress(), fetchFn, SECOND)
-    await geocodePlaces(someAddress(), fetchFn, SECOND)
+    await geocodePlaces(someAddress(), fetchFn)
+    await geocodePlaces(someAddress(), fetchFn)
     expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 
@@ -454,8 +476,8 @@ describe('the rate gate', () => {
   it('fails open when redis is not there', async () => {
     redis.present = false
     const fetchFn = answering([NOMINATIM_FYLKINGEN])
-    await geocodePlaces(someAddress(), fetchFn, SECOND)
-    await geocodePlaces(someAddress(), fetchFn, SECOND)
+    await geocodePlaces(someAddress(), fetchFn)
+    await geocodePlaces(someAddress(), fetchFn)
     expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 })

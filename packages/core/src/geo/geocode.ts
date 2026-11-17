@@ -3,7 +3,7 @@ import { GEOCODE_RESULTS_MAX } from '@atoll/contracts/primitives'
 import { BRAND_NAME } from '../brand.ts'
 import { cache } from '../cache.ts'
 import { appUrl, opencageApiKey } from '../config.ts'
-import { GeocodeUnavailableError } from '../errors.ts'
+import { GeocodeBusyError, GeocodeUnavailableError } from '../errors.ts'
 import { environmentKey, failFastRedisClient } from '../redis.ts'
 import { isObject } from '../utils.ts'
 import type { GeocodeResult, GeocodedPlace } from '@atoll/contracts'
@@ -175,7 +175,7 @@ function placeFrom({
   const country = countryCode(components)
   return {
     label,
-    name,
+    name: venueName(name, components),
     latitude,
     longitude,
     street: streetLine(
@@ -188,6 +188,51 @@ function placeFrom({
     country,
     postalCode: text(components.postcode),
   }
+}
+
+// Every component key either provider answers with that this module reads as
+// an address part. The name check below compares against all of them rather
+// than against the fields actually emitted: `suburb` loses to `city` for
+// `locality`, and a result named "Friedrichshain" in Berlin would otherwise
+// find nothing to match.
+const ADDRESS_COMPONENT_KEYS = [
+  ...ROAD_KEYS,
+  ...LOCALITY_KEYS,
+  ...REGION_KEYS,
+  'house_number',
+  'postcode',
+  'country',
+  'country_code',
+] as const
+
+/**
+ * The place's name, or nothing when what the provider called it is one of the
+ * address parts beside it.
+ *
+ * A geocoder answers for addresses as well as venues, and says so by naming
+ * the result after a component: Nominatim leads `display_name` with the house
+ * number, OpenCage points `_type` at `road` or `neighbourhood`. Published,
+ * that name is the venue's — "20" or "Friedrichshain" over the street it came
+ * from — and it overwrites the line the viewer typed, which is the one real
+ * name anyone here has for the place.
+ *
+ * Compared against the components rather than decided from the provider's
+ * taxonomy of kinds, which is OSM's whole place vocabulary and so a list of
+ * the ones someone thought of. A name that repeats a part of its own address
+ * says nothing the record does not already carry. The cost is a venue named
+ * exactly after its own street or town, which loses a name the formatted label
+ * still shows.
+ */
+function venueName(
+  name: string | undefined,
+  components: Record<string, unknown>,
+): string | undefined {
+  if (!name) return undefined
+  const key = name.trim().toLowerCase()
+  for (const part of ADDRESS_COMPONENT_KEYS) {
+    if (text(components[part])?.toLowerCase() === key) return undefined
+  }
+  return name
 }
 
 function nominatimPlace(raw: unknown): GeocodedPlace | null {
@@ -207,35 +252,22 @@ function nominatimPlaces(body: unknown): GeocodedPlace[] {
   return body.map(nominatimPlace).filter((p): p is GeocodedPlace => p !== null)
 }
 
-// The address parts `placeFrom` already maps into fields of their own. A
-// result OpenCage typed as one of these is an address, not a place with a
-// name — see opencageName.
-const ADDRESS_KINDS: ReadonlySet<string> = new Set([
-  ...ROAD_KEYS,
-  ...LOCALITY_KEYS,
-  ...REGION_KEYS,
-  'house_number',
-  'postcode',
-  'country',
-  'country_code',
-  'continent',
-])
-
 /**
- * What OpenCage calls the place, where that is a name and not an address.
+ * What OpenCage calls the place.
  *
  * It names the component holding its own answer in `_type` rather than under a
  * fixed key: a club arrives as `components.venue` with `_type: 'venue'`, and a
- * street as `components.road` with `_type: 'road'`. Taking that second one as
- * the place's name would publish the road as the venue and duplicate the
- * street field under it — the same mistake the Nominatim branch makes when it
- * reads a house number out of the formatted line, and refused on the same
- * terms: an address has no venue name, and the fields locate it.
+ * street as `components.road` with `_type: 'road'`. Which of those two is a
+ * venue name is not decided here — `placeFrom` drops a name that only repeats
+ * an address field, and every `_type` naming an address part produces exactly
+ * that. An enumeration of those parts was the first attempt and the wrong
+ * shape: `_type` ranges over OSM's whole place taxonomy (`neighbourhood`,
+ * `city_district`, `quarter`, `house`, …), so the list was a list of the ones
+ * someone had thought of.
  */
 function opencageName(components: Record<string, unknown>): string | undefined {
   const kind = text(components._type)
-  if (!kind || ADDRESS_KINDS.has(kind)) return undefined
-  return text(components[kind])
+  return kind ? text(components[kind]) : undefined
 }
 
 /** A coordinate as a string, from a provider that answers with numbers. */
@@ -337,7 +369,7 @@ const SECOND_MS = 1_000
 const getGateRedisClient = failFastRedisClient('geocode')
 
 /**
- * Take the request for the second `nowMs` falls in, or answer false because
+ * Take the request for the second the clock is in, or answer false because
  * someone already has it.
  *
  * `SET NX PX` is the same one-holder-at-a-time primitive the ingest lease and
@@ -351,8 +383,13 @@ const getGateRedisClient = failFastRedisClient('geocode')
  * is a ceiling on sustained traffic, and the alternative is an outage of ours
  * standing in for one of theirs.
  */
-async function claimSecond(nowMs: number): Promise<boolean> {
-  const key = environmentKey(`geocode:rate:${Math.floor(nowMs / SECOND_MS)}`)
+async function claimSecond(): Promise<boolean> {
+  // The clock is read here rather than passed in: a timestamp captured before
+  // the cache's own redis round trip can name a second that has already
+  // passed, and claiming a past second puts two requests into one real one.
+  const key = environmentKey(
+    `geocode:rate:${Math.floor(Date.now() / SECOND_MS)}`,
+  )
   // Cleared in the `finally`, the way cache.ts's withTimeout does it: a timer
   // left pending after redis has answered holds a serverless function awake
   // for the rest of its deadline, and strands a callback under fake timers.
@@ -391,26 +428,26 @@ async function claimSecond(nowMs: number): Promise<boolean> {
  * same instant and all but one lose again. One retry, not a queue: the viewer
  * is watching a spinner, and the lookup's own deadline is five seconds.
  */
-async function awaitSecond(nowMs: number): Promise<boolean> {
-  if (await claimSecond(nowMs)) return true
-  const nextSecond = (Math.floor(nowMs / SECOND_MS) + 1) * SECOND_MS
-  const waitMs = nextSecond - nowMs + Math.floor(Math.random() * SECOND_MS)
+async function awaitSecond(): Promise<boolean> {
+  if (await claimSecond()) return true
+  const at = Date.now()
+  const nextSecond = (Math.floor(at / SECOND_MS) + 1) * SECOND_MS
+  const waitMs = nextSecond - at + Math.floor(Math.random() * SECOND_MS)
   await new Promise((resolve) => setTimeout(resolve, waitMs))
-  return claimSecond(nowMs + waitMs)
+  return claimSecond()
 }
 
 async function lookup(
   query: string,
   fetchFn: GeocodeFetch,
-  nowMs: number,
 ): Promise<GeocodeResult> {
   const { url, headers, parse, metered } = provider()
   // Before the request, and only for the provider whose quota is borrowed. The
   // viewer is told the lookup is unavailable, which is what it is for them —
   // and the one message the dialog shows for it already says the event can be
   // published without it.
-  if (metered && !(await awaitSecond(nowMs))) {
-    throw new GeocodeUnavailableError('the geocoder is busy, try again')
+  if (metered && !(await awaitSecond())) {
+    throw new GeocodeBusyError('the address lookup is busy, try again')
   }
   let body: unknown
   try {
@@ -475,7 +512,6 @@ function publishable(places: GeocodedPlace[]): GeocodedPlace[] {
 export async function geocodePlaces(
   query: string,
   fetchFn: GeocodeFetch = liveFetch,
-  nowMs: number = Date.now(),
 ): Promise<GeocodeResult> {
   const normalized = query.trim()
   if (!normalized) return { places: [] }
@@ -483,6 +519,6 @@ export async function geocodePlaces(
     type: 'geocode',
     params: [provider().name, normalized.toLowerCase()],
     keep: (result) => result.places.length > 0,
-    fetch: () => lookup(normalized, fetchFn, nowMs),
+    fetch: () => lookup(normalized, fetchFn),
   })
 }

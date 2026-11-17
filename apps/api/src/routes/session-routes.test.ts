@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  GeocodeBusyError,
   GeocodeUnavailableError,
   SignInRequiredError,
   SubjectNotFoundError,
@@ -344,6 +345,23 @@ describe('the address lookup', () => {
 
     expect(response.status).toBe(502)
     expect(await response.json()).toMatchObject({ code: 'upstream_failure' })
+  })
+
+  // Our own gate holding the provider's ceiling, which a client can act on:
+  // the upstream is fine and the retry will pass, where a 502 invites an
+  // immediate retry into the same gate.
+  it('answers 429 with a Retry-After when the gate is holding', async () => {
+    vi.mocked(geocodePlaces).mockRejectedValue(
+      new GeocodeBusyError('the address lookup is busy, try again'),
+    )
+
+    const response = await appWith(signedIn()).request(
+      post('/v1/geocode', { query: 'Fylkingen' }),
+    )
+
+    expect(response.status).toBe(429)
+    expect(response.headers.get('retry-after')).toBe('1')
+    expect(await response.json()).toMatchObject({ code: 'rate_limited' })
   })
 
   it('rejects a lookup with nothing to look up', async () => {

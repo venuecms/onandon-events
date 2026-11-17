@@ -9,6 +9,7 @@ import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { createEvent as publishEvent } from '@atoll/core/events/create'
 import {
+  GeocodeBusyError,
   GeocodeUnavailableError,
   SignInRequiredError,
   UnlistableEventError,
@@ -206,7 +207,14 @@ export const lookupPlaces = createServerFn({ method: 'POST' })
     try {
       return { ok: true, places: (await geocodePlaces(data.query)).places }
     } catch (error) {
-      if (error instanceof GeocodeUnavailableError) {
+      // The gate's refusal and a provider that could not be reached are one
+      // sentence to a viewer: the lookup is not available this second, and the
+      // event publishes without it. apps/api tells them apart because an HTTP
+      // client can act on the difference (429 against 502).
+      if (
+        error instanceof GeocodeUnavailableError ||
+        error instanceof GeocodeBusyError
+      ) {
         return { ok: false, reason: 'unavailable' }
       }
       throw error

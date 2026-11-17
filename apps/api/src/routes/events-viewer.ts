@@ -46,6 +46,7 @@ export const geocodeRoute = createRoute({
   request: { body: jsonBody(geocodeRequestInputSchema) },
   responses: {
     ...REQUEST_PROBLEMS,
+    429: problem('This service is holding the provider’s rate ceiling'),
     502: problem('The geocoding provider could not be reached'),
     200: json('The places that address might be', geocodeResultSchema),
   },

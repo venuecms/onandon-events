@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { AddEventControl } from '#/components/add-event-dialog'
 import { BOTTOM_NAV, tabSearch } from '#/lib/nav/items'
 import { SAFE_AREA_BOTTOM, SAFE_AREA_INLINE } from '#/lib/safe-area'
 import { cn } from '#/lib/utils'
@@ -30,8 +31,27 @@ const ITEM_CLASS =
 // them. They pad against 0 everywhere there is no inset. The bar's own
 // height grows by the bottom one, which is why the footer's clearance is
 // stated next to them in lib/safe-area.ts rather than here.
-export function MobileNav() {
+
+// The compose plus, which is a cell of this bar for a signed-in viewer and not
+// a destination — so it stays out of BOTTOM_NAV, which is the model of where
+// the tabs go. It wears the cell's own class, glyph included: the header row
+// hides below lg, and without this there is no way to add an event on a phone.
+const PLUS_CLASS = `${ITEM_CLASS} [&_svg]:size-5`
+
+// Every label is bounded by its own track, because the words are translated
+// and a long one would otherwise widen the document and drag this fixed bar
+// out with it (layout-overflow.test.ts).
+//
+// Measured with the real face at 10px: six cells leave 53px each at 320px,
+// where every catalog fits but German's "Gespeichert" is 57px and clips by
+// four. 360px — the narrowest Android in use, and every iPhone is wider — is
+// 60px, where all five fit. Clipping one word on the narrowest phone there is
+// beats renaming the page that tab opens.
+const LABEL_CLASS = 'w-full truncate text-center'
+
+export function MobileNav({ signedIn }: { signedIn: boolean }) {
   const t = useTranslate()
+  const columns = BOTTOM_NAV.length + (signedIn ? 1 : 0)
   return (
     <nav
       aria-label={t('nav.primary')}
@@ -40,9 +60,7 @@ export function MobileNav() {
         SAFE_AREA_BOTTOM,
         SAFE_AREA_INLINE,
       )}
-      style={{
-        gridTemplateColumns: `repeat(${BOTTOM_NAV.length}, minmax(0, 1fr))`,
-      }}
+      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
       {BOTTOM_NAV.map((item) => (
         <Link
@@ -53,9 +71,14 @@ export function MobileNav() {
           className={ITEM_CLASS}
         >
           <item.icon className="size-5" aria-hidden />
-          {t(item.labelKey)}
+          <span className={LABEL_CLASS}>{t(item.labelKey)}</span>
         </Link>
       ))}
+      {signedIn ? (
+        <AddEventControl className={PLUS_CLASS}>
+          <span className={LABEL_CLASS}>{t('nav.add')}</span>
+        </AddEventControl>
+      ) : null}
     </nav>
   )
 }

@@ -2,6 +2,7 @@ import {
   coerceEventFilters,
   coerceUrlFilters,
   coordParam,
+  FINITE_NUMBER_RE,
   tagParam,
 } from '@atoll/contracts/primitives'
 import type { FacetKind, FacetOption } from '@atoll/contracts'
@@ -16,7 +17,12 @@ import type { EventFilters, EventLocation, LeanEvent } from './types.ts'
 // The param coercions and the two filter readers below are @atoll/contracts':
 // a feed route's validateSearch and the API's own validation have to be the
 // same rule, or a link that survives a navigation is one the API rejects.
-export { coordParam, tagParam, usableCoords } from '@atoll/contracts/primitives'
+export {
+  coordParam,
+  FINITE_NUMBER_RE,
+  tagParam,
+  usableCoords,
+} from '@atoll/contracts/primitives'
 
 // The circle a viewer who never touched the radius searches. Nothing persists
 // the default (see explicitRadiusKm), so this number alone is every located
@@ -153,13 +159,9 @@ export function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a))
 }
 
-// What the store and the map accept as a coordinate string: the grammar
-// Number() and a SQL ::float8 cast agree on, minus the exotica Number() alone
-// admits. Kept as pattern source because the pg reader embeds it in a POSIX `~`
-// match, and the digit counts are bounded so every accepted string casts to
-// float8 without overflow or underflow — '1e999' and '1e200000' aborted the
-// statement.
-export const FINITE_NUMBER_RE = String.raw`^[ \t]*[+-]?([0-9]{1,60}(\.[0-9]{0,60})?|\.[0-9]{1,60})([eE][+-]?[0-9]{1,2})?[ \t]*$`
+// Compiled once. The pattern itself is @atoll/contracts' and re-exported above:
+// the compose contract validates a geocoder's answer against it, and a writer
+// that accepted what these readers drop would index a pin that never plots.
 const FINITE_NUMBER = new RegExp(FINITE_NUMBER_RE)
 
 // Exported so the map projection reads coordinates off a record by exactly the

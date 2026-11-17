@@ -40,6 +40,11 @@ export type CacheType =
   | 'eventPublishers'
   | 'facetOptions'
   | 'feedPage'
+  // An address lookup. Public, and the entry is what keeps a repeated compose
+  // from being repeated traffic at a free geocoder — for this cache's own TTL
+  // and no longer, which is short against how rarely a coordinate changes but
+  // is the one every type here shares.
+  | 'geocode'
   | 'followCandidates'
   | 'mapEvents'
   | 'onboarding'

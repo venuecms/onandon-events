@@ -39,6 +39,7 @@ export const es = {
   'nav.saved': 'Guardados',
   'nav.map': 'Mapa',
   'nav.search': 'Buscar',
+  'nav.add': 'Añadir',
   'nav.activity': 'Actividad',
   'nav.primary': 'Navegación principal',
   'header.accountMenu': '{label}, menú de cuenta',
@@ -272,7 +273,18 @@ export const es = {
   'compose.descriptionPlaceholder': 'Quién toca, qué esperar, cómo entrar.',
   'compose.location': 'Ubicación',
   'compose.locationPlaceholder': 'Sala, ciudad',
+  'compose.findPlace': 'Buscar',
+  'compose.placeOptions': 'Elige la dirección correcta',
+  'compose.placePinned': 'Fijado en {address} ({lat}, {lng})',
+  'compose.placeNotFound':
+    'No se encontró la dirección. Prueba a añadir la ciudad o el país.',
+  'compose.placeFailed':
+    'La búsqueda de direcciones no está disponible ahora mismo. El evento se puede publicar igualmente sin ella.',
   'compose.startsAt': 'Empieza',
+  'compose.endsAt': 'Termina',
+  'compose.endWithoutStart': 'Añade una hora de inicio antes de la de fin.',
+  'compose.endBeforeStart':
+    'La hora de fin tiene que ser posterior a la de inicio.',
   'compose.tags': 'Etiquetas',
   'compose.tagsPlaceholder': 'Escribe una etiqueta y pulsa Intro',
   'compose.removeTag': 'Quitar {tag}',

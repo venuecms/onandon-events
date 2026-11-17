@@ -109,6 +109,65 @@ describe('rejection', () => {
         },
       },
     ],
+    // An end with no start names no interval, and the feed sorts by the start.
+    [
+      'compose: an end time with no start',
+      createEventInputInputSchema,
+      { name: 'Show', endsAt: '2026-12-01T23:00:00.000Z' },
+    ],
+    [
+      'compose: an end before its start',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        startsAt: '2026-12-01T23:00:00.000Z',
+        endsAt: '2026-12-01T19:00:00.000Z',
+      },
+    ],
+    [
+      'compose: an end equal to its start',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        startsAt: '2026-12-01T19:00:00.000Z',
+        endsAt: '2026-12-01T19:00:00.000Z',
+      },
+    ],
+    [
+      'compose: a place that is not an object',
+      createEventInputInputSchema,
+      { name: 'Show', place: '59.3,18.0' },
+    ],
+    [
+      'compose: a place with no coordinate',
+      createEventInputInputSchema,
+      { name: 'Show', place: { label: 'Fylkingen' } },
+    ],
+    // The 0,0 sentinel, which is a missing coordinate rather than a place.
+    [
+      'compose: a place at null island',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        place: { label: 'Nowhere', latitude: '0', longitude: '0' },
+      },
+    ],
+    [
+      'compose: a place outside WGS84',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        place: { label: 'Up there', latitude: '95.1', longitude: '18.0' },
+      },
+    ],
+    [
+      'compose: a place whose coordinate is not a number',
+      createEventInputInputSchema,
+      {
+        name: 'Show',
+        place: { label: 'East', latitude: 'east', longitude: '18.0' },
+      },
+    ],
   ]
 
   it.each(rejecting)(
@@ -323,8 +382,48 @@ describe('coerced inputs keep the keys their coercers set', () => {
       description: undefined,
       location: undefined,
       startsAt: undefined,
+      endsAt: undefined,
+      place: undefined,
       tags: [],
       image: undefined,
+    })
+  })
+
+  it('takes an end time after the start', () => {
+    expect(
+      createEventInputInputSchema.parse({
+        name: 'Show',
+        startsAt: '2026-12-01T19:00:00.000Z',
+        endsAt: '2026-12-01T23:30:00.000Z',
+      }).endsAt,
+    ).toBe('2026-12-01T23:30:00.000Z')
+  })
+
+  it('keeps a resolved place whole, trimming each field', () => {
+    expect(
+      createEventInputInputSchema.parse({
+        name: 'Show',
+        place: {
+          label: ' Fylkingen, Stockholm, Sweden ',
+          name: ' Fylkingen ',
+          latitude: ' 59.3157 ',
+          longitude: '18.0506',
+          street: 'Torkel Knutssonsgatan 2',
+          locality: 'Stockholm',
+          country: 'SE',
+          postalCode: '118 25',
+        },
+      }).place,
+    ).toEqual({
+      label: 'Fylkingen, Stockholm, Sweden',
+      name: 'Fylkingen',
+      latitude: '59.3157',
+      longitude: '18.0506',
+      street: 'Torkel Knutssonsgatan 2',
+      locality: 'Stockholm',
+      region: undefined,
+      country: 'SE',
+      postalCode: '118 25',
     })
   })
 

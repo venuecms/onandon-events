@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  GeocodeBusyError,
+  GeocodeUnavailableError,
   SignInRequiredError,
   SubjectNotFoundError,
   UnlistableEventError,
@@ -16,6 +18,7 @@ import { readAccountActivity, readActivity } from '@atoll/core/activity/read'
 import { readViewerEventState } from '@atoll/core/viewer/read'
 import { submitRsvp } from '@atoll/core/rsvp/submit'
 import { createEvent } from '@atoll/core/events/create'
+import { geocodePlaces } from '@atoll/core/geo/geocode'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
@@ -58,6 +61,7 @@ vi.mock('@atoll/core/activity/read', () => ({
 vi.mock('@atoll/core/viewer/read', () => ({ readViewerEventState: vi.fn() }))
 vi.mock('@atoll/core/rsvp/submit', () => ({ submitRsvp: vi.fn() }))
 vi.mock('@atoll/core/events/create', () => ({ createEvent: vi.fn() }))
+vi.mock('@atoll/core/geo/geocode', () => ({ geocodePlaces: vi.fn() }))
 vi.mock('@atoll/core/onboarding/submit', () => ({
   submitDiscoveryPrefs: vi.fn(),
   submitFollowPack: vi.fn(),
@@ -69,6 +73,15 @@ vi.mock('@atoll/core/venues/viewer', () => ({
 vi.mock('@atoll/core/map/read', () => ({ readFollowedMapEvents: vi.fn() }))
 vi.mock('@atoll/core/auth/login', () => ({ startLogin: vi.fn() }))
 vi.mock('@atoll/core/auth/logout', () => ({ logout: vi.fn() }))
+
+const PLACE = {
+  label: 'Fylkingen, Torkel Knutssonsgatan 2, 118 25 Stockholm, Sweden',
+  name: 'Fylkingen',
+  latitude: '59.3157',
+  longitude: '18.0506',
+  locality: 'Stockholm',
+  country: 'SE',
+}
 
 const DEGRADED_ACTIVITY = { signedIn: true, items: [], degraded: true }
 const EMPTY_FEED = {
@@ -127,6 +140,7 @@ beforeEach(() => {
     rkey: '3kcompose',
     uri: `at://${VIEWER_DID}/community.lexicon.calendar.event/3kcompose`,
   })
+  vi.mocked(geocodePlaces).mockResolvedValue({ places: [PLACE] })
   vi.mocked(submitDiscoveryPrefs).mockResolvedValue(undefined)
   vi.mocked(submitFollowPack).mockResolvedValue({ followedDids: ['did:plc:v'] })
   vi.mocked(readVenueViewer).mockResolvedValue({
@@ -180,6 +194,7 @@ const POSTS = [
   { path: '/v1/follows', body: { did: 'did:plc:v', following: true } },
   { path: '/v1/rsvps', body: { did: 'did:plc:v', rkey: 'r', status: 'going' } },
   { path: '/v1/events', body: { name: 'Drone night', tags: ['drone'] } },
+  { path: '/v1/geocode', body: { query: 'Fylkingen, Stockholm' } },
   { path: '/v1/onboarding/prefs', body: { region: null, interests: [] } },
   { path: '/v1/onboarding/follow-pack', body: { dids: ['did:plc:v'] } },
   { path: `/v1/venues/${VIEWER_DID}/claim`, body: CLAIM },
@@ -292,6 +307,69 @@ describe('auth', () => {
     )
 
     expect(await response.json()).toEqual({ locale: 'sv' })
+  })
+})
+
+describe('the address lookup', () => {
+  it('answers the places a signed-in viewer asked about', async () => {
+    const response = await appWith(signedIn()).request(
+      post('/v1/geocode', { query: ' Fylkingen, Stockholm ' }),
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ places: [PLACE] })
+    // Trimmed by the validator, so the provider and the cache see one spelling
+    // of a query however it was sent.
+    expect(geocodePlaces).toHaveBeenCalledWith('Fylkingen, Stockholm')
+  })
+
+  // The endpoint spends a third-party quota, so the session is the gate: an
+  // open one would let anyone spend it from this deployment's address.
+  it('refuses a signed-out request without asking the provider', async () => {
+    const response = await appWith(signedOut()).request(
+      post('/v1/geocode', { query: 'Fylkingen' }),
+    )
+
+    expect(response.status).toBe(401)
+    expect(geocodePlaces).not.toHaveBeenCalled()
+  })
+
+  it('answers 502 when the provider could not be reached', async () => {
+    vi.mocked(geocodePlaces).mockRejectedValue(
+      new GeocodeUnavailableError('the geocoder could not be reached'),
+    )
+
+    const response = await appWith(signedIn()).request(
+      post('/v1/geocode', { query: 'Fylkingen' }),
+    )
+
+    expect(response.status).toBe(502)
+    expect(await response.json()).toMatchObject({ code: 'upstream_failure' })
+  })
+
+  // Our own gate holding the provider's ceiling, which a client can act on:
+  // the upstream is fine and the retry will pass, where a 502 invites an
+  // immediate retry into the same gate.
+  it('answers 429 with a Retry-After when the gate is holding', async () => {
+    vi.mocked(geocodePlaces).mockRejectedValue(
+      new GeocodeBusyError('the address lookup is busy, try again'),
+    )
+
+    const response = await appWith(signedIn()).request(
+      post('/v1/geocode', { query: 'Fylkingen' }),
+    )
+
+    expect(response.status).toBe(429)
+    expect(response.headers.get('retry-after')).toBe('1')
+    expect(await response.json()).toMatchObject({ code: 'rate_limited' })
+  })
+
+  it('rejects a lookup with nothing to look up', async () => {
+    const response = await appWith(signedIn()).request(
+      post('/v1/geocode', { query: '   ' }),
+    )
+
+    expect(response.status).toBe(400)
   })
 })
 

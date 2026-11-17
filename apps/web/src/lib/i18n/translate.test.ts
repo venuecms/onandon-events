@@ -70,6 +70,10 @@ describe('translate', () => {
       plotted: 9,
       // The compose dialog's chip, named on the button that removes it.
       tag: 'drone',
+      // And the place its address lookup resolved, printed under the field.
+      address: 'Fylkingen, Stockholm, SE',
+      lat: '59.3157',
+      lng: '18.0506',
     }
     for (const locale of SUPPORTED_LOCALES) {
       for (const key of Object.keys(CATALOGS[locale])) {

@@ -102,6 +102,33 @@ export function usableCoords(lat: number, lng: number): boolean {
   return !(lat === 0 && lng === 0)
 }
 
+// What the store and the map accept as a coordinate string: the grammar
+// Number() and a SQL ::float8 cast agree on, minus the exotica Number() alone
+// admits. Kept as pattern source because the pg reader embeds it in a POSIX `~`
+// match, and the digit counts are bounded so every accepted string casts to
+// float8 without overflow or underflow — '1e999' and '1e200000' aborted the
+// statement.
+//
+// Here rather than beside the readers because the compose contract validates a
+// geocoder's answer against it: a coordinate the writer accepts and the readers
+// then drop is an event indexed with a pin that never plots.
+export const FINITE_NUMBER_RE = String.raw`^[ \t]*[+-]?([0-9]{1,60}(\.[0-9]{0,60})?|\.[0-9]{1,60})([eE][+-]?[0-9]{1,2})?[ \t]*$`
+const FINITE_NUMBER = new RegExp(FINITE_NUMBER_RE)
+
+// The same question `usableCoords` answers, asked of the *strings* the lexicon
+// publishes coordinates as — which is the form a geocoder's answer is carried
+// and stored in.
+//
+// Through the grammar above rather than `Number()`, which also reads '0x3B',
+// '1e999' and ' ' (as 0): every one of those is a pair the writer would accept
+// and every reader would then drop.
+export function usableCoordStrings(lat: string, lng: string): boolean {
+  if (!FINITE_NUMBER.test(lat) || !FINITE_NUMBER.test(lng)) return false
+  const [la, ln] = [Number(lat), Number(lng)]
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return false
+  return usableCoords(la, ln)
+}
+
 // The OAuth state parameter travels in the authorize URL; a path long enough
 // to matter here is not one the app ever produces.
 const MAX_RETURN_TO_LENGTH = 512

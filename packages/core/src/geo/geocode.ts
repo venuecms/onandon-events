@@ -353,6 +353,10 @@ const getGateRedisClient = failFastRedisClient('geocode')
  */
 async function claimSecond(nowMs: number): Promise<boolean> {
   const key = environmentKey(`geocode:rate:${Math.floor(nowMs / SECOND_MS)}`)
+  // Cleared in the `finally`, the way cache.ts's withTimeout does it: a timer
+  // left pending after redis has answered holds a serverless function awake
+  // for the rest of its deadline, and strands a callback under fake timers.
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const claim = async () => {
       const redis = await getGateRedisClient()
@@ -362,13 +366,15 @@ async function claimSecond(nowMs: number): Promise<boolean> {
         expiration: { type: 'PX', value: SECOND_MS },
       })
     }
-    const timeout = new Promise<'OK'>((resolve) =>
-      setTimeout(() => resolve('OK'), GATE_TIMEOUT_MS),
-    )
+    const timeout = new Promise<'OK'>((resolve) => {
+      timer = setTimeout(() => resolve('OK'), GATE_TIMEOUT_MS)
+    })
     return (await Promise.race([claim(), timeout])) === 'OK'
   } catch (error) {
     console.error('[geocode] the rate gate failed open', error)
     return true
+  } finally {
+    clearTimeout(timer)
   }
 }
 

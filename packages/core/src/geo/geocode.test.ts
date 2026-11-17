@@ -417,9 +417,15 @@ describe('the rate gate', () => {
       for (let i = 0; i <= 3; i++) {
         redis.claimed.add(`test:geocode:rate:${Math.floor(SECOND / 1000) + i}`)
       }
-      const refused = geocodePlaces(someAddress(), fetchFn, SECOND)
+      // The assertion is attached before the clock moves, not after: the
+      // rejection happens inside advanceTimersByTimeAsync, and a promise that
+      // rejects with no handler yet fails the run as an unhandled rejection —
+      // with every test still reported as passing.
+      const refused = expect(
+        geocodePlaces(someAddress(), fetchFn, SECOND),
+      ).rejects.toThrow(GeocodeUnavailableError)
       await vi.advanceTimersByTimeAsync(2 * 1_000)
-      await expect(refused).rejects.toThrow(GeocodeUnavailableError)
+      await refused
       expect(fetchFn).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()

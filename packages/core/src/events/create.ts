@@ -74,10 +74,18 @@ function toLocationEntries(
     latitude: place.latitude,
     longitude: place.longitude,
   }
-  // A place the geocoder resolved to a coordinate and nothing else — no name
-  // in the line, none of its own, no address parts — would leave an entry that
-  // is a `$type` and no information, which toLocations reads as no entry at
-  // all. The coordinate alone says everything such an answer knows.
+  // A place resolved to a coordinate and nothing else — no name in the line,
+  // none of its own, no address parts — would otherwise ride along as an entry
+  // that is a `$type` and no information, which `toLocations` reads as no
+  // entry at all.
+  //
+  // The coordinate still goes out alone, and is still read: the map projection
+  // and the geo filter both take it off `locations[]`. The event page's address
+  // block is the one reader that shows nothing for it — `addressLines` lends a
+  // loose coordinate to the single line a record renders, and a record with no
+  // address line has none to lend it to. Nothing the compose form can produce
+  // reaches here (`pickPlace` always leaves the line the viewer typed), so this
+  // is `POST /v1/events` writing a bare pin, which is what it asked for.
   return wrote ? [address, geo] : [geo]
 }
 

@@ -2,9 +2,9 @@ import { geocodedPlaceSchema } from '@atoll/contracts'
 import { GEOCODE_RESULTS_MAX } from '@atoll/contracts/primitives'
 import { BRAND_NAME } from '../brand.ts'
 import { cache } from '../cache.ts'
-import { appUrl, opencageApiKey } from '../config.ts'
+import { appUrl, opencageApiKey, redisKeyPrefix } from '../config.ts'
 import { GeocodeBusyError, GeocodeUnavailableError } from '../errors.ts'
-import { environmentKey, failFastRedisClient } from '../redis.ts'
+import { failFastRedisClient } from '../redis.ts'
 import { isObject } from '../utils.ts'
 import type { GeocodeResult, GeocodedPlace } from '@atoll/contracts'
 
@@ -301,11 +301,11 @@ type Provider = {
   /** Part of the cache key, so switching provider cannot serve the old one. */
   name: 'nominatim' | 'opencage'
   /**
-   * Whether this provider's quota is borrowed rather than bought, and so
-   * whether the rate gate applies. OpenCage sells a quota and answers its own
-   * 402 when it runs out; Nominatim lends one and blocks an IP that abuses it.
+   * Whether a lookup to this provider goes through the rate gate. Nominatim
+   * lends its quota and blocks an IP that abuses it, so it does; OpenCage
+   * sells one and answers for its own limits, so it does not.
    */
-  metered: boolean
+  gated: boolean
   url: (query: string) => string
   headers: Record<string, string>
   parse: (body: unknown) => GeocodedPlace[]
@@ -314,7 +314,7 @@ type Provider = {
 function nominatimProvider(): Provider {
   return {
     name: 'nominatim',
-    metered: true,
+    gated: true,
     url: (query) =>
       `https://nominatim.openstreetmap.org/search?${new URLSearchParams({
         q: query,
@@ -330,7 +330,7 @@ function nominatimProvider(): Provider {
 function opencageProvider(key: string): Provider {
   return {
     name: 'opencage',
-    metered: false,
+    gated: false,
     url: (query) =>
       `https://api.opencagedata.com/geocode/v1/json?${new URLSearchParams({
         q: query,
@@ -384,12 +384,18 @@ const getGateRedisClient = failFastRedisClient('geocode')
  * standing in for one of theirs.
  */
 async function claimSecond(): Promise<boolean> {
+  // Deliberately NOT scoped by environment, the one other key that is not
+  // (store.ts's ingest lease): the ceiling belongs to the egress IP the
+  // provider sees, and a preview sharing a redis URL with production is
+  // sharing that address too. Scoped, each would hold a second of its own and
+  // the two together would send twice the rate from one place.
+  //
   // The clock is read here rather than passed in: a timestamp captured before
   // the cache's own redis round trip can name a second that has already
   // passed, and claiming a past second puts two requests into one real one.
-  const key = environmentKey(
-    `geocode:rate:${Math.floor(Date.now() / SECOND_MS)}`,
-  )
+  const key = `${redisKeyPrefix()}:geocode:rate:${Math.floor(
+    Date.now() / SECOND_MS,
+  )}`
   // Cleared in the `finally`, the way cache.ts's withTimeout does it: a timer
   // left pending after redis has answered holds a serverless function awake
   // for the rest of its deadline, and strands a callback under fake timers.
@@ -441,12 +447,12 @@ async function lookup(
   query: string,
   fetchFn: GeocodeFetch,
 ): Promise<GeocodeResult> {
-  const { url, headers, parse, metered } = provider()
+  const { url, headers, parse, gated } = provider()
   // Before the request, and only for the provider whose quota is borrowed. The
   // viewer is told the lookup is unavailable, which is what it is for them —
   // and the one message the dialog shows for it already says the event can be
   // published without it.
-  if (metered && !(await awaitSecond())) {
+  if (gated && !(await awaitSecond())) {
     throw new GeocodeBusyError('the address lookup is busy, try again')
   }
   let body: unknown

@@ -19,7 +19,6 @@ const redis = vi.hoisted(() => ({
 
 vi.mock('../events/store.ts', () => ({ KEY_PREFIX: 'test' }))
 vi.mock('../redis.ts', () => ({
-  environmentKey: (key: string) => `test:${key}`,
   failFastRedisClient: () => () =>
     Promise.resolve(
       redis.present
@@ -447,7 +446,9 @@ describe('the rate gate', () => {
     const fetchFn = answering([NOMINATIM_FYLKINGEN])
     // Every second this test can reach is already claimed.
     for (let i = 0; i <= 3; i++) {
-      redis.claimed.add(`test:geocode:rate:${Math.floor(SECOND / 1_000) + i}`)
+      redis.claimed.add(
+        `venue:v1:geocode:rate:${Math.floor(SECOND / 1_000) + i}`,
+      )
     }
     // The assertion is attached before the clock moves, not after: the
     // rejection happens inside advanceTimersByTimeAsync, and a promise that
@@ -459,6 +460,19 @@ describe('the rate gate', () => {
     await vi.advanceTimersByTimeAsync(2 * 1_000)
     await refused
     expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  // The ceiling belongs to the egress IP the provider sees, which a preview
+  // sharing a redis URL with production shares too — so the key is the one
+  // other unscoped key in the keyspace, not an environmentKey.
+  it('holds one ceiling across environments, not one each', async () => {
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    const fetchFn = answering([NOMINATIM_FYLKINGEN])
+    await geocodePlaces(someAddress(), fetchFn)
+    // The cache writes through the same stub, so only the gate's keys.
+    expect(
+      [...redis.claimed].filter((k) => k.includes('geocode:rate')),
+    ).toEqual([`venue:v1:geocode:rate:${Math.floor(SECOND / 1_000)}`])
   })
 
   // The quota is bought rather than borrowed there, and OpenCage answers for

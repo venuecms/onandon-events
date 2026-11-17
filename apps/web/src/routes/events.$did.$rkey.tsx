@@ -507,6 +507,7 @@ function EventDetail() {
             title={venue.account ?? undefined}
             excludeUri={event.uri}
             timeZone={timeZone}
+            viewerDid={viewerDid}
           />
         ) : (
           <div aria-hidden />
@@ -550,11 +551,13 @@ function MoreEventsFromAccount({
   title,
   excludeUri,
   timeZone,
+  viewerDid,
 }: {
   did: string
   title: string | undefined
   excludeUri: string
   timeZone: string
+  viewerDid: string | null
 }) {
   const t = useTranslate()
   const { data, isError } = useQuery(
@@ -594,7 +597,12 @@ function MoreEventsFromAccount({
           ) : (
             <div className={LANDING_FEED_GRID}>
               {events.map((e) => (
-                <EventCard key={e.uri} event={e} timeZone={timeZone} />
+                <EventCard
+                  key={e.uri}
+                  event={e}
+                  timeZone={timeZone}
+                  viewerDid={viewerDid}
+                />
               ))}
             </div>
           )

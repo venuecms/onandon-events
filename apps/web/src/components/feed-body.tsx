@@ -42,6 +42,7 @@ export function FeedBody({
   aside,
   renderItem,
   titleless,
+  viewerDid,
 }: {
   view: FeedView
   sections: WhenSection[]
@@ -58,6 +59,10 @@ export function FeedBody({
   // the agenda spends it: the grid's day headings are a title row of their own,
   // and wearing both would drop it a second one below the column beside it.
   titleless?: string
+  // Who is looking, for the grid's cards — the agenda has no card to put a
+  // menu on. Optional for the reason claimedNames is: a surface that does not
+  // know the viewer offers nothing on their behalf.
+  viewerDid?: string | null
 }) {
   const t = useTranslate()
   const locale = useLocale()
@@ -84,6 +89,7 @@ export function FeedBody({
               event={event}
               timeZone={timeZone}
               claimedName={claimedNameFor(claimedNames, event.did)}
+              viewerDid={viewerDid}
             />
           ))
     return (
@@ -93,6 +99,7 @@ export function FeedBody({
         gridClassName={gridClassName}
         headingAside={aside}
         renderItem={card}
+        viewerDid={viewerDid}
       />
     )
   }

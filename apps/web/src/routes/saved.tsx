@@ -138,10 +138,18 @@ function SignedOutSaved() {
 // instead of it.
 function SavedList({ viewerDid }: { viewerDid: string }) {
   const { data } = useSuspenseQuery(savedQuery(viewerDid))
-  return <SavedBody payload={data} />
+  // From the route, not `payload.did`: a degraded payload carries none, and
+  // this is what the cards read to know whose they are.
+  return <SavedBody payload={data} viewerDid={viewerDid} />
 }
 
-function SavedBody({ payload }: { payload: SavedPayload }) {
+function SavedBody({
+  payload,
+  viewerDid,
+}: {
+  payload: SavedPayload
+  viewerDid: string
+}) {
   const t = useTranslate()
   const { signedIn, did, items, unavailable, complete, degraded } = payload
   const truncated = t('saved.truncated', { brand: BRAND_NAME })
@@ -228,6 +236,7 @@ function SavedBody({ payload }: { payload: SavedPayload }) {
           now={now}
           gridClassName={EVENT_GRID}
           claimedNames={claimedNames}
+          viewerDid={viewerDid}
         />
       )}
 

@@ -26,6 +26,19 @@ vi.mock('@tanstack/react-router', () => ({
   },
 }))
 
+// The owner menu's delete hook reaches a server function at import time and a
+// query client at render, neither of which belongs in a static render. What
+// this file is about is which cards carry the menu at all; what the row does
+// when it is pressed is use-delete-event's own suite.
+vi.mock('#/lib/events/use-delete-event', () => ({
+  useEventDelete: () => ({
+    pending: false,
+    error: null,
+    remove: vi.fn(),
+    forget: vi.fn(),
+  }),
+}))
+
 const { EventCard } = await import('./event-card')
 
 // VEN-1010: a card used to take its height from whether a cover resolved —
@@ -401,5 +414,59 @@ describe('the cover reveals in colour on hover', () => {
     expect(layers[0]).not.toContain('group-hover:opacity-0')
     expect(without).not.toContain('group-hover:text-print-paper')
     expect(without).not.toContain('group-active:text-print-paper')
+  })
+})
+
+// VEN-1145: the card offers its own author a delete, and nobody else. Which
+// cards those are is the surface's answer, not the card's — a feed that cannot
+// say who is looking passes nothing, and every assertion above renders that
+// card, so this block is the whole of the difference.
+describe('the owner menu', () => {
+  const owned = (viewerDid?: string | null) =>
+    renderToStaticMarkup(
+      <EventCard event={BASE} timeZone="UTC" viewerDid={viewerDid} />,
+    )
+
+  it('draws a menu on a card in the viewer’s own repo', () => {
+    const html = owned(BASE.did)
+    expect(html).toContain('aria-haspopup="menu"')
+    // Named for the card it is on: a grid of these is otherwise a page of
+    // identically named buttons.
+    expect(html).toContain('Options for A show with a title')
+  })
+
+  it('draws none for another account, a signed-out viewer, or a surface that cannot say', () => {
+    for (const viewerDid of ['did:plc:someone-else', null, undefined]) {
+      expect(owned(viewerDid), String(viewerDid)).not.toContain(
+        'aria-haspopup="menu"',
+      )
+    }
+  })
+
+  // The same invariant the stretched link's own tests state, re-asserted on the
+  // one control that sits over the cover: the trigger paints above the title's
+  // `::after` by coming later in the DOM, and a z-index would make it a lid
+  // over the rest of the card instead.
+  it('takes its own click without a z-index or a nested anchor', () => {
+    const html = owned(BASE.did)
+    const trigger = /<button[^>]*aria-haspopup="menu"[^>]*>/.exec(html)?.[0]
+    expect(trigger).toMatch(/class="[^"]*\babsolute\b/)
+    expect(trigger).not.toMatch(/\bz-/)
+    // After the title block, or it paints under the link that spans the card.
+    expect(html.indexOf('aria-haspopup="menu"')).toBeGreaterThan(
+      html.indexOf('after:inset-0'),
+    )
+    expect(html).not.toMatch(/<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<button\b/)
+  })
+
+  it('keeps the title clear of the trigger', () => {
+    // The title clamps to three lines across the full width of the header
+    // block, so without the inset it runs under the dots.
+    expect(rootClasses(owned(BASE.did))).not.toContain('pe-11')
+    const header = (html: string) =>
+      classLists(html, 'div').find((c) => c.includes('p-4')) ?? []
+    expect(header(owned(BASE.did))).toContain('pe-11')
+    // And the inset is the menu's cost, not every card's.
+    expect(header(owned(null))).not.toContain('pe-11')
   })
 })

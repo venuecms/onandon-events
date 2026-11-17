@@ -2,6 +2,8 @@ import { z } from '@hono/zod-openapi'
 import { HTTPException } from 'hono/http-exception'
 import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
 import {
+  GeocodeBusyError,
+  GeocodeUnavailableError,
   SignInRequiredError,
   SubjectNotFoundError,
   UnlistableEventError,
@@ -144,6 +146,29 @@ export function toProblem(error: unknown): Problem {
   if (error instanceof UnlistableEventError) {
     return toProblem(new ApiError(422, 'unprocessable', error.message))
   }
+  // This service holding a provider's rate ceiling, which is a 429 and not the
+  // 502 below: the upstream is fine, and a client told otherwise retries
+  // straight back into the same gate. The header says when it will pass.
+  if (error instanceof GeocodeBusyError) {
+    return {
+      type: 'about:blank',
+      title: titleFor(429),
+      status: 429,
+      code: 'rate_limited',
+      detail: error.message,
+    }
+  }
+  // A third party this service depends on did not answer, which is a bad
+  // gateway rather than this service failing. Retryable, like the 504 below.
+  if (error instanceof GeocodeUnavailableError) {
+    return {
+      type: 'about:blank',
+      title: titleFor(502),
+      status: 502,
+      code: 'upstream_failure',
+      detail: error.message,
+    }
+  }
   // "The appview is slow right now", which is a gateway timeout and not this
   // service failing; a client may retry it.
   if (error instanceof RelationshipsBudgetError) {
@@ -184,7 +209,13 @@ function problemResponse(c: Context<ApiEnv>, problem: Problem): Response {
   return c.json<Problem>(
     requestId ? { ...problem, requestId } : problem,
     problem.status as ContentfulStatusCode,
-    { 'content-type': PROBLEM_CONTENT_TYPE, 'cache-control': 'no-store' },
+    {
+      'content-type': PROBLEM_CONTENT_TYPE,
+      'cache-control': 'no-store',
+      // A 429 without it leaves a client to guess, and the gates this service
+      // holds are all per-second — so the honest answer is "a second".
+      ...(problem.status === 429 ? { 'retry-after': '1' } : {}),
+    },
   )
 }
 

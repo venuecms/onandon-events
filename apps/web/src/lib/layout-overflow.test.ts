@@ -147,6 +147,12 @@ describe('no user text can push the page wider than the viewport', () => {
       // The compose dialog's chips, which are whatever the author typed —
       // uncapped by anything but the field's maxLength, and flex items.
       ['components/add-event-dialog.tsx', 'tag'],
+      // The geocoder's own answers: the candidates it offers, and the pinned
+      // line under the field once one is picked. A formatted address is
+      // comma-separated and so breakable in principle, but it is third-party
+      // text in a modal that is already at the viewport's width.
+      ['components/add-event-dialog.tsx', 'place.label'],
+      ['components/add-event-dialog.tsx', 'pinned'],
       // The onboarding surfaces, which read the same uncapped values.
       ['routes/welcome.tsx', 'option.value'],
       // Same again for the welcome screen's "Starting around …".

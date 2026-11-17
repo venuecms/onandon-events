@@ -3,22 +3,31 @@ import {
   createEventInputInputSchema,
   eventsRequestInputSchema,
   facetRequestInputSchema,
+  geocodeRequestInputSchema,
 } from '@atoll/contracts'
 import { cache } from '@atoll/core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { createEvent as publishEvent } from '@atoll/core/events/create'
-import { UnlistableEventError } from '@atoll/core/errors'
+import {
+  GeocodeBusyError,
+  GeocodeUnavailableError,
+  SignInRequiredError,
+  UnlistableEventError,
+} from '@atoll/core/errors'
+import { geocodePlaces } from '@atoll/core/geo/geocode'
 import { loadFacetOptions } from '@atoll/core/events/facets'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { lookupEvent, toEventRef } from '@atoll/core/events/lookup'
 import { normalizePageRequest } from './page'
 import { countEvents, loadFeedPage } from '@atoll/core/events/store'
-import { getSession } from '#/lib/auth/session'
+import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import type {
   CreateEventInput,
   CreatedEvent,
   EventsPayload,
   FacetOption,
+  GeocodeRequest,
+  GeocodedPlace,
 } from '@atoll/contracts'
 import type { VenueEvent } from './types'
 
@@ -159,6 +168,54 @@ export const createEvent = createServerFn({ method: 'POST' })
     } catch (error) {
       if (error instanceof UnlistableEventError) {
         return { ok: false, reason: 'unlistable' }
+      }
+      throw error
+    }
+  })
+
+/**
+ * What the compose dialog's address lookup gets back. An empty `places` is the
+ * provider knowing nowhere by that name, which is not a failure; a provider it
+ * could not reach is, and the dialog says something different about each.
+ */
+export type PlaceLookup =
+  { ok: true; places: GeocodedPlace[] } | { ok: false; reason: 'unavailable' }
+
+/**
+ * Turn the address the viewer typed into coordinates (VEN-1143).
+ *
+ * Signed in only, like the compose it serves. This endpoint spends a
+ * third-party geocoder's quota — a free one by default — and leaving it open
+ * would let anyone spend it from our address until the provider blocks the
+ * deployment. The answers themselves are public, which is why the read-through
+ * cache in core is allowed to share them.
+ *
+ * POST for a read, deliberately: a GET server fn is a URL a CDN may answer,
+ * and this one must reach the handler that checks the session.
+ *
+ * Gated on the cookie's own account rather than on a restored OAuth session:
+ * the lookup writes nothing and is not about the viewer, so the one KV read is
+ * the whole question — where `getSession` would restore the grant and may
+ * refresh a token under its lock to answer it.
+ */
+export const lookupPlaces = createServerFn({ method: 'POST' })
+  .validator((data: GeocodeRequest) => geocodeRequestInputSchema.parse(data))
+  .handler(async ({ data }): Promise<PlaceLookup> => {
+    if (!(await getAppSessionUser())) {
+      throw new SignInRequiredError('Sign in to look up an address')
+    }
+    try {
+      return { ok: true, places: (await geocodePlaces(data.query)).places }
+    } catch (error) {
+      // The gate's refusal and a provider that could not be reached are one
+      // sentence to a viewer: the lookup is not available this second, and the
+      // event publishes without it. apps/api tells them apart because an HTTP
+      // client can act on the difference (429 against 502).
+      if (
+        error instanceof GeocodeUnavailableError ||
+        error instanceof GeocodeBusyError
+      ) {
+        return { ok: false, reason: 'unavailable' }
       }
       throw error
     }

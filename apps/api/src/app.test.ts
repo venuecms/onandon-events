@@ -96,6 +96,7 @@ describe('createApp', () => {
       '/v1/feed/for-you/earlier',
       '/v1/feed/for-you/filtered',
       '/v1/follows',
+      '/v1/geocode',
       '/v1/map/events',
       '/v1/map/events/followed',
       '/v1/onboarding',

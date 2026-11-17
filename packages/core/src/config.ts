@@ -240,6 +240,15 @@ export function eventCollectionsRaw(): string | undefined {
   return env('JETSTREAM_COLLECTIONS')
 }
 
+/**
+ * OpenCage's API key, which is also what selects the geocoding provider: with
+ * one set the address lookup goes to OpenCage, and with none to Nominatim,
+ * which needs no key (see geo/geocode.ts).
+ */
+export function opencageApiKey(): string | undefined {
+  return env('OPENCAGE_API_KEY')?.trim() || undefined
+}
+
 /** Raw `VENUE_SEED_DIDS`: repos the backfill always knows about. */
 export function venueSeedDidsRaw(): string | undefined {
   return env('VENUE_SEED_DIDS')

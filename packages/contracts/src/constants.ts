@@ -28,9 +28,26 @@ export const EVENT_FIELD_MAX = {
   location: 200,
   tag: 64,
   alt: 1000,
+  // A geocoder's one-line answer, which is longer than anything a viewer types
+  // into the location field: Nominatim's display_name runs house number to
+  // country.
+  placeLabel: 500,
 } as const
 
 export const EVENT_TAGS_MAX = 10
+
+// The one lexicon variant a coordinate belongs to. Written beside the address
+// rather than inside it: `locations[]` is a union, the geo member carries no
+// street and the address member carries no latitude, so a located event is two
+// entries — which is what the index already reads back and what addressLines
+// folds into one line.
+export const GEO_LOCATION_TYPE = 'community.lexicon.location.geo'
+export const ADDRESS_LOCATION_TYPE = 'community.lexicon.location.address'
+
+// How many places a lookup offers. Enough to tell "Berghain" from "Berghain
+// Kantine" without turning the compose modal into a results page — and the
+// list is read in a modal, so a longer one would scroll the form away.
+export const GEOCODE_RESULTS_MAX = 5
 
 // How far back the index reaches, in days, before an operator overrides it
 // (EVENT_MAX_AGE_DAYS). Events that ended more than ~a month ago are not worth

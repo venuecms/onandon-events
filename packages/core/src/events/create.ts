@@ -1,5 +1,9 @@
 import { Buffer } from 'node:buffer'
-import { EVENT_COLLECTION } from '@atoll/contracts/primitives'
+import {
+  ADDRESS_LOCATION_TYPE,
+  EVENT_COLLECTION,
+  GEO_LOCATION_TYPE,
+} from '@atoll/contracts/primitives'
 import { requireSession } from '../auth/viewer.ts'
 import { UnlistableEventError } from '../errors.ts'
 import {
@@ -18,16 +22,72 @@ import type {
   EventCover,
 } from '@atoll/contracts'
 
-// The one `locations[]` variant a line of free text belongs to. Its lexicon
-// makes `country` required and the form does not ask for one, so what goes out
-// is an address carrying only the name the author wrote — the same partial
-// entry half the network publishes, and what toLocations reads back.
-const ADDRESS_TYPE = 'community.lexicon.location.address'
-
 // Venue's media extension to the calendar lexicon, and the shape toImage reads
 // first. Composing here has to write what this app already ingests, or the
 // author's own cover would be invisible on the page they land on.
 const IMAGE_EMBED_TYPE = 'app.bsky.embed.images#image'
+
+/**
+ * The record's `locations`, which is a union and so more than one entry for one
+ * place.
+ *
+ * Without a lookup that is a single address carrying only the name the author
+ * wrote — the lexicon makes `country` required and the form does not ask for
+ * one, which is the same partial entry half the network publishes.
+ *
+ * With one it is the address the geocoder resolved and the coordinate beside
+ * it, because the address variant has no latitude and the geo variant has no
+ * street. The coordinate is written *unnamed* on purpose: addressLines gives an
+ * unnamed coordinate to the one line a record renders, which is exactly this
+ * shape, where a named one has to match that line's name to be folded into it —
+ * and the author is free to call the venue something the geocoder does not.
+ */
+function toLocationEntries(
+  input: CreateEventInput,
+): Array<Record<string, unknown>> | null {
+  const { location, place } = input
+  if (!place) {
+    return location ? [{ $type: ADDRESS_LOCATION_TYPE, name: location }] : null
+  }
+  const address: Record<string, unknown> = { $type: ADDRESS_LOCATION_TYPE }
+  const fields = {
+    // What the author typed wins over the geocoder's own name for the place:
+    // they are the one who knows which room in the building this is.
+    name: location ?? place.name,
+    street: place.street,
+    locality: place.locality,
+    region: place.region,
+    country: place.country,
+    postalCode: place.postalCode,
+  }
+  // An absent field is left out rather than written as null: `toLocations`
+  // reads every key with cleanStr, and a record full of explicit nulls is a
+  // worse citizen on the network than a short one.
+  let wrote = false
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue
+    address[key] = value
+    wrote = true
+  }
+  const geo = {
+    $type: GEO_LOCATION_TYPE,
+    latitude: place.latitude,
+    longitude: place.longitude,
+  }
+  // A place resolved to a coordinate and nothing else — no name in the line,
+  // none of its own, no address parts — would otherwise ride along as an entry
+  // that is a `$type` and no information, which `toLocations` reads as no
+  // entry at all.
+  //
+  // The coordinate still goes out alone, and is still read: the map projection
+  // and the geo filter both take it off `locations[]`. The event page's address
+  // block is the one reader that shows nothing for it — `addressLines` lends a
+  // loose coordinate to the single line a record renders, and a record with no
+  // address line has none to lend it to. Nothing the compose form can produce
+  // reaches here (`pickPlace` always leaves the line the viewer typed), so this
+  // is `POST /v1/events` writing a bare pin, which is what it asked for.
+  return wrote ? [address, geo] : [geo]
+}
 
 export function buildEventRecord(
   input: CreateEventInput,
@@ -41,9 +101,9 @@ export function buildEventRecord(
   }
   if (input.description) record.description = input.description
   if (input.startsAt) record.startsAt = input.startsAt
-  if (input.location) {
-    record.locations = [{ $type: ADDRESS_TYPE, name: input.location }]
-  }
+  if (input.endsAt) record.endsAt = input.endsAt
+  const locations = toLocationEntries(input)
+  if (locations) record.locations = locations
   if (input.tags.length > 0) record.tags = input.tags
   if (cover) {
     // `alt` is required by the embed lexicon and empty is a valid answer. The
@@ -129,8 +189,14 @@ export async function createEvent(
   now: Date = new Date(),
 ): Promise<CreatedEvent> {
   const session = await requireSession(getSession, 'Sign in to add an event')
+  // `endsAt` included, because the horizon reads the later of the two: a show
+  // that started last night and ends tonight is still on.
   requireListable(
-    { createdAt: now.toISOString(), startsAt: input.startsAt },
+    {
+      createdAt: now.toISOString(),
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+    },
     now.getTime(),
   )
   // Before the record, so a cover that the PDS refuses fails the compose

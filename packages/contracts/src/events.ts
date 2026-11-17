@@ -8,6 +8,7 @@ import {
   EVENT_MODES,
   EVENT_TAGS_MAX,
   FACET_KINDS,
+  GEOCODE_RESULTS_MAX,
   LEAN_EVENT_OMITS,
 } from './constants.ts'
 import {
@@ -19,8 +20,10 @@ import {
   isRecord,
   normalizeEventTags,
   numberParam,
+  usableCoordStrings,
 } from './primitives.ts'
 import { coerced, omitMask, reject } from './schema.ts'
+import type { CoerceCtx } from './schema.ts'
 
 export const eventModeSchema = z
   .enum(EVENT_MODES)
@@ -401,6 +404,71 @@ export const eventCoverSchema = z
 
 export type EventCover = z.infer<typeof eventCoverSchema>
 
+// A place a geocoder resolved an address to, as the compose form carries it
+// between the lookup and the publish. One of these becomes two `locations[]`
+// entries — the structured address, and the coordinate beside it.
+//
+// Coordinates stay strings for the same reason EventLocation keeps them that
+// way: the lexicon publishes them as strings, and parsing here would make the
+// contract disagree with what is stored. Checked as a pair rather than per
+// field, because that is the only level at which the 0,0 sentinel exists.
+export const geocodedPlaceSchema = z
+  .object({
+    /** The provider's one-line answer, which is what the picker lists. */
+    label: z.string().min(1).max(EVENT_FIELD_MAX.placeLabel),
+    /** The place's short name — a venue, a road. Becomes the entry's `name`. */
+    name: z.string().max(EVENT_FIELD_MAX.location).optional(),
+    latitude: z.string(),
+    longitude: z.string(),
+    street: z.string().max(EVENT_FIELD_MAX.location).optional(),
+    locality: z.string().max(EVENT_FIELD_MAX.location).optional(),
+    region: z.string().max(EVENT_FIELD_MAX.location).optional(),
+    country: z.string().max(EVENT_FIELD_MAX.location).optional(),
+    postalCode: z.string().max(EVENT_FIELD_MAX.location).optional(),
+  })
+  .refine(
+    ({ latitude, longitude }) => usableCoordStrings(latitude, longitude),
+    'the coordinates are not a place on earth',
+  )
+  .meta({
+    id: 'GeocodedPlace',
+    example: {
+      label: 'Fylkingen, Torkel Knutssonsgatan 2, 118 25 Stockholm, Sweden',
+      name: 'Fylkingen',
+      latitude: '59.3157',
+      longitude: '18.0506',
+      locality: 'Stockholm',
+      country: 'SE',
+    },
+  })
+
+export type GeocodedPlace = z.infer<typeof geocodedPlaceSchema>
+
+// The address a viewer asked to have looked up. One line of free text, capped
+// at what the location field itself accepts — a longer query is not a request
+// this form can have produced.
+export const geocodeRequestSchema = z
+  .object({ query: z.string().min(1).max(EVENT_FIELD_MAX.location) })
+  .meta({ id: 'GeocodeRequest', example: { query: 'Fylkingen, Stockholm' } })
+
+export type GeocodeRequest = z.infer<typeof geocodeRequestSchema>
+
+export const geocodeRequestInputSchema = coerced(
+  (data) => ({
+    query: typeof data.query === 'string' ? data.query.trim() : '',
+  }),
+  geocodeRequestSchema,
+)
+
+// What a lookup answers with. An empty list is a successful "nowhere" rather
+// than a failure, and the two read differently to a viewer — so the shape is
+// the same either way and a provider failure is raised instead.
+export const geocodeResultSchema = z
+  .object({ places: z.array(geocodedPlaceSchema).max(GEOCODE_RESULTS_MAX) })
+  .meta({ id: 'GeocodeResult' })
+
+export type GeocodeResult = z.infer<typeof geocodeResultSchema>
+
 // What composing an event takes: the basics a viewer can fill in one modal.
 // Every field but the title is optional, including the date — a record with no
 // `startsAt` still serves (the feed keeps undated events and sinks them to the
@@ -417,11 +485,36 @@ export const createEventInputSchema = z
     // RFC 3339 writes one either way — the web form sends Z, and refusing
     // `+01:00` would reject the instant every other client publishes.
     startsAt: z.iso.datetime({ offset: true }).optional(),
+    /** When it is over, in the same form as the start. */
+    endsAt: z.iso.datetime({ offset: true }).optional(),
+    /**
+     * The coordinate the location resolved to, when the viewer looked it up.
+     * Optional in both directions: an event can be located by text alone, and
+     * a resolved place does not make the free-text line redundant — that line
+     * is the venue's name and this is where the building is.
+     */
+    place: geocodedPlaceSchema.optional(),
     tags: z
       .array(z.string().min(1).max(EVENT_FIELD_MAX.tag))
       .max(EVENT_TAGS_MAX),
     image: eventCoverSchema.optional(),
   })
+  // An end with no start names no interval, and the feed sorts and buckets by
+  // the start — so such a record would carry a time nothing reads.
+  .refine(
+    ({ startsAt, endsAt }) => endsAt === undefined || startsAt !== undefined,
+    'an end time needs a start time',
+  )
+  // Strictly after, so a zero-length event is refused too. The ingest horizon
+  // takes the *later* of the two (latestEventMs), which means a reversed pair
+  // cannot drop a record — it just publishes an interval that runs backwards.
+  .refine(
+    ({ startsAt, endsAt }) =>
+      startsAt === undefined ||
+      endsAt === undefined ||
+      Date.parse(endsAt) > Date.parse(startsAt),
+    'the end time is not after the start time',
+  )
   .meta({
     id: 'CreateEventInput',
     example: {
@@ -447,25 +540,56 @@ function coerceCover(value: Record<string, unknown>): EventCover {
   }
 }
 
+// The place as it arrives, trimmed field by field. Like coerceCover it takes a
+// value already known to be an object, so the rest of the request survives a
+// malformed one.
+function coercePlace(value: Record<string, unknown>): GeocodedPlace {
+  return {
+    label: typeof value.label === 'string' ? value.label.trim() : '',
+    name: cleanStr(value.name),
+    // Not through cleanStr: an absent coordinate has to reach the schema as a
+    // string it can refuse, where `undefined` would read as an optional field
+    // that was simply not sent.
+    latitude: typeof value.latitude === 'string' ? value.latitude.trim() : '',
+    longitude:
+      typeof value.longitude === 'string' ? value.longitude.trim() : '',
+    street: cleanStr(value.street),
+    locality: cleanStr(value.locality),
+    region: cleanStr(value.region),
+    country: cleanStr(value.country),
+    postalCode: cleanStr(value.postalCode),
+  }
+}
+
+// A nested object as it arrived, or undefined where the request omitted it.
+// Anything that is neither is refused here rather than read for fields it
+// cannot have: a cover sent as a data: URL would otherwise report every one of
+// its fields missing instead of the one thing that is wrong.
+function nestedObject(
+  value: unknown,
+  what: string,
+  ctx: CoerceCtx,
+): Record<string, unknown> | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!isRecord(value) || Array.isArray(value)) {
+    return reject(ctx, `the ${what} is not an object`)
+  }
+  return value
+}
+
 export const createEventInputInputSchema = coerced((data, ctx) => {
-  const fields = {
+  const place = nestedObject(data.place, 'place', ctx)
+  const cover = nestedObject(data.image, 'cover', ctx)
+  return {
     name: typeof data.name === 'string' ? data.name.trim() : '',
     description: cleanStr(data.description),
     location: cleanStr(data.location),
     startsAt: cleanStr(data.startsAt),
+    endsAt: cleanStr(data.endsAt),
     tags: normalizeEventTags(Array.isArray(data.tags) ? data.tags : []),
+    place: place && coercePlace(place),
+    image: cover && coerceCover(cover),
   }
-  const cover = data.image
-  if (cover === undefined || cover === null) {
-    return { ...fields, image: undefined }
-  }
-  // A non-object cover (a data: URL, say) has no fields to read, and reading
-  // it for them would report every one of them missing instead of the one
-  // thing that is wrong.
-  if (!isRecord(cover) || Array.isArray(cover)) {
-    return reject(ctx, 'the cover is not an object')
-  }
-  return { ...fields, image: coerceCover(cover) }
 }, createEventInputSchema)
 
 // Where the composed record landed. The rkey is the PDS's, so the author's own

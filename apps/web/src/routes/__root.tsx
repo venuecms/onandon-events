@@ -11,6 +11,7 @@ import { useEffect } from 'react'
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { Analytics } from '../components/analytics'
 import { LanguagePicker } from '../components/language-picker'
+import { ComposeProvider } from '../components/compose-provider'
 import { MobileNav } from '../components/mobile-nav'
 import { SiteHeader } from '../components/site-header'
 import { SmashMode } from '../components/smash-mode'
@@ -132,8 +133,11 @@ function RootError({ error, reset }: ErrorComponentProps) {
 function RootLayout() {
   const user = Route.useLoaderData()
   const t = useTranslate()
+  // One compose dialog for both plus buttons: the header's row above lg and the
+  // bottom bar's cell below it, which are never both reachable but are both
+  // mounted, and a draft has to survive the width changing under it.
   return (
-    <>
+    <ComposeProvider>
       <SiteHeader user={user} />
       {/* `overflow-x-clip` is the backstop for the bottom tab bar, which is
           `fixed inset-x-0` and so resolves against an initial containing block
@@ -169,8 +173,8 @@ function RootLayout() {
           </a>
         </p>
       </footer>
-      <MobileNav />
-    </>
+      <MobileNav signedIn={user !== null} />
+    </ComposeProvider>
   )
 }
 

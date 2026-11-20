@@ -60,22 +60,17 @@ export const calendarRoute = createRoute({
       description: 'The calendar, as RFC 5545 text',
       content: { 'text/calendar': { schema: z.string() } },
     },
-    400: problem(
-      400,
-      'The `did` parameter is missing or is not a DID',
-      undefined,
-      [{ path: 'did', message: 'a DID is required' }],
-    ),
-    404: problem(
-      404,
-      'No PDS could be resolved for the DID',
-      'no PDS for did:plc:examplevenue000000000000',
-    ),
-    502: problem(
-      502,
-      "The account's PDS could only be read in part",
-      'the saved events could only be read in part',
-    ),
+    400: problem(400, 'The `did` parameter is missing or is not a DID', {
+      issues: [{ path: 'did', message: 'a DID is required' }],
+    }),
+    404: problem(404, 'No PDS could be resolved for the DID', {
+      detail: 'no PDS for did:plc:examplevenue000000000000',
+    }),
+    // The route's own code, and no detail: this is a 5xx, and `toProblem`
+    // withholds the message of every one it is given as an `ApiError`.
+    502: problem(502, "The account's PDS could only be read in part", {
+      code: 'upstream_partial',
+    }),
   },
 })
 

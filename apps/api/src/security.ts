@@ -26,9 +26,13 @@ export const SECURITY_SCHEMES = {
   [CRON_SCHEME]: {
     type: 'http',
     scheme: 'bearer',
+    // What this deployment does with `CRON_SECRET` unset is in
+    // apps/api/README.md and stays there. The document is public, and a
+    // sentence naming the unset-variable case is a prompt to go and try it on
+    // an endpoint that drains the ingest firehose.
     description:
-      "The deployment's `CRON_SECRET`. Only the scheduler holds it, and with " +
-      'the variable unset the route it guards answers unauthenticated.',
+      "The deployment's `CRON_SECRET`. Only its scheduler holds one; there " +
+      'is no way for a consumer to obtain it.',
   },
 } as const
 

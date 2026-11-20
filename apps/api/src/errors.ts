@@ -211,13 +211,17 @@ export const PROBLEM_STATUSES = [
 export type ProblemStatus = (typeof PROBLEM_STATUSES)[number]
 
 /**
- * What each status is actually raised as.
+ * What a status is raised as when the route does not say.
  *
  * Not `ApiError` for all of them: `toProblem` strips the detail off anything
- * it is given as a 5xx, and the three retryable ones above reach it as their
- * own classes instead and keep theirs — so documenting a 502 as an `ApiError`
+ * it is given as a 5xx, and the retryable ones reach it as their own classes
+ * instead and keep theirs — so documenting the geocoder's 502 as an `ApiError`
  * would publish a `detail`-less example of a response that always carries one.
- * The 500 is the one that genuinely withholds it.
+ *
+ * A status is not a code, though, and a route that raises its own (`/api/cron`
+ * answers `ingest_failed`, the two subscription documents `upstream_partial`)
+ * passes it, which routes through `ApiError` and so withholds the detail a 5xx
+ * withholds.
  */
 const EXAMPLE_ERRORS: Record<
   ProblemStatus,
@@ -261,15 +265,26 @@ const EXAMPLE_REQUEST_ID = '01JDH6K8QX9W3Y0ZC8R4MN7TVB'
  * default one would attach the same parameter to all 30-odd 400s, most of
  * which have no such field.
  */
+export interface ProblemExampleOptions {
+  /** The route's own `code`, when it is not the one this status usually gets. */
+  code?: string
+  detail?: string
+  issues?: Array<ProblemIssue>
+}
+
 export function problemExample(
   status: ProblemStatus,
-  detail: string = EXAMPLE_DETAILS[status],
-  issues?: Array<ProblemIssue>,
+  {
+    code,
+    detail = EXAMPLE_DETAILS[status],
+    issues,
+  }: ProblemExampleOptions = {},
 ): Problem {
-  return {
-    ...toProblem(EXAMPLE_ERRORS[status](detail, issues)),
-    requestId: EXAMPLE_REQUEST_ID,
-  }
+  const error =
+    code === undefined
+      ? EXAMPLE_ERRORS[status](detail, issues)
+      : new ApiError(status, code, detail, { issues })
+  return { ...toProblem(error), requestId: EXAMPLE_REQUEST_ID }
 }
 
 // Annotated rather than inferred: `ApiVariables` describes what a handler can

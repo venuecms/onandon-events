@@ -1,5 +1,5 @@
 import { Validator } from '@seriousme/openapi-schema-validator'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   forYouPayloadSchema,
   venueEventSchema,
@@ -14,6 +14,11 @@ import {
   VENUE_EXAMPLE,
 } from './examples.ts'
 import { API_TAGS, DOCS_PATH, SPEC_PATH } from './openapi.ts'
+import {
+  DID,
+  PDS,
+  listRecordsReturning,
+} from './routes/subscriptions.fixtures.ts'
 import { CRON_SCHEME, SESSION_SCHEME } from './security.ts'
 import type { z } from '@hono/zod-openapi'
 
@@ -268,29 +273,6 @@ describe('the examples', () => {
     expect(coordinate.name).toBeUndefined()
   })
 
-  // The one claim the checks above cannot make: that a published example is
-  // what the service actually sends. Driven against the route that can be
-  // refused with no store and no session behind it, so the comparison is a
-  // real response rather than another construction of the same literal.
-  it('publishes the 400 the facets route actually answers', async () => {
-    const refused = await createApp().request(
-      `${ORIGIN}/v1/events/facets?facet=venues`,
-    )
-    const { requestId: _real, ...actual } = (await refused.json()) as Record<
-      string,
-      unknown
-    >
-    const published = doc.paths['/v1/events/facets']?.get?.responses?.['400']
-      ?.content?.['application/problem+json']?.example as Record<
-      string,
-      unknown
-    >
-    const { requestId: _published, ...documented } = published
-
-    expect(refused.status).toBe(400)
-    expect(documented).toEqual(actual)
-  })
-
   it('reaches the document on the payloads a consumer meets first', () => {
     const exampleAt = (path: string, method: string) =>
       doc.paths[path]?.[method]?.responses?.['200']?.content?.[
@@ -305,6 +287,111 @@ describe('the examples', () => {
         ?.example,
     ).toEqual(CREATE_EVENT_EXAMPLE)
   })
+})
+
+// The one claim every check above is unable to make: that a published example
+// is what the service actually sends. Each case provokes a real refusal and
+// compares it to the document, which is what catches a `code` or a `detail`
+// the example only looked right about — the two subscription routes answer
+// `upstream_partial`, the cron `ingest_failed`, and neither is the code its
+// status usually gets.
+//
+// Every refusal that can be provoked with no store, no PDS and no session
+// behind it. `requestId` is the one field that cannot match.
+const REFUSALS = [
+  {
+    name: 'a facet kind that does not exist',
+    path: '/v1/events/facets',
+    method: 'get',
+    status: '400',
+    request: () =>
+      createApp().request(`${ORIGIN}/v1/events/facets?facet=venues`),
+  },
+  {
+    name: 'a calendar for a DID that is not one',
+    path: '/api/calendar.ics',
+    method: 'get',
+    status: '400',
+    request: () => createApp().request(`${ORIGIN}/api/calendar.ics?did=nope`),
+  },
+  {
+    name: 'an RSS feed for a DID that is not one',
+    path: '/api/feed.xml',
+    method: 'get',
+    status: '400',
+    request: () => createApp().request(`${ORIGIN}/api/feed.xml?did=nope`),
+  },
+  {
+    name: 'a calendar whose PDS read came back partial',
+    path: '/api/calendar.ics',
+    method: 'get',
+    status: '502',
+    request: async () => {
+      // The 5xx logs itself, which is the point of the log and noise here.
+      const silent = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const answer = await createApp({
+        calendar: {
+          resolvePdsFn: async () => PDS,
+          listRecordsFn: listRecordsReturning([], true),
+          ensureFreshFn: async () => {},
+          loadEventsFn: async () => [],
+        },
+      }).request(`${ORIGIN}/api/calendar.ics?did=${DID}`)
+      silent.mockRestore()
+      return answer
+    },
+  },
+  {
+    name: 'a replay with no bearer token',
+    path: '/api/cron/replay',
+    method: 'get',
+    status: '401',
+    request: async () => {
+      vi.stubEnv('CRON_SECRET', 'shhh')
+      const answer = await createApp().request(`${ORIGIN}/api/cron/replay`)
+      vi.unstubAllEnvs()
+      return answer
+    },
+  },
+  {
+    name: 'a replay whose stage failed',
+    path: '/api/cron/replay',
+    method: 'get',
+    status: '500',
+    request: async () => {
+      const silent = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const answer = await createApp({
+        replay: async () => ({
+          ok: false,
+          ranMs: 12,
+          cursorMs: 1_767_000_000_000,
+          eventCount: 0,
+          collections: [],
+        }),
+      }).request(`${ORIGIN}/api/cron/replay`)
+      silent.mockRestore()
+      return answer
+    },
+  },
+] as const
+
+describe('a published problem example', () => {
+  it.each(REFUSALS)(
+    'is what $path answers for $name',
+    async ({ path, method, status, request }) => {
+      const refused = await request()
+      const actual = (await refused.json()) as Record<string, unknown>
+      const published = doc.paths[path]?.[method]?.responses?.[status]
+        ?.content?.['application/problem+json']?.example as
+        Record<string, unknown> | undefined
+
+      expect(refused.status).toBe(Number(status))
+      expect({ ...published, requestId: undefined }).toEqual({
+        ...actual,
+        requestId: undefined,
+      })
+    },
+  )
 })
 
 // A route lost, renamed, retagged or quietly opened up is a diff here. The

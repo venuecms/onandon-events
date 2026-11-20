@@ -3,7 +3,7 @@ import {
   problemExample,
   problemSchema,
 } from '../errors.ts'
-import type { ProblemIssue, ProblemStatus } from '../errors.ts'
+import type { ProblemExampleOptions, ProblemStatus } from '../errors.ts'
 import type { z } from '@hono/zod-openapi'
 
 // What every route in this file's siblings shares: they answer for one viewer,
@@ -45,15 +45,14 @@ export function json<TSchema extends z.ZodType>(
 export function problem(
   status: ProblemStatus,
   description: string,
-  detail?: string,
-  issues?: Array<ProblemIssue>,
+  options: ProblemExampleOptions = {},
 ) {
   return {
     description,
     content: {
       [PROBLEM_CONTENT_TYPE]: {
         schema: problemSchema,
-        example: problemExample(status, detail, issues),
+        example: problemExample(status, options),
       },
     },
   }
@@ -85,6 +84,6 @@ export const CSRF_PROBLEM = {
   403: problem(
     403,
     'The session cookie was sent from an origin this deployment does not trust',
-    'Origin https://example.invalid may not make this request',
+    { detail: 'Origin https://example.invalid may not make this request' },
   ),
 }

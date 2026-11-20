@@ -37,13 +37,11 @@ export const replayRoute = createRoute({
       description: 'Every stage ran, or stood down behind a held lease',
       content: { 'application/json': { schema: replaySchema } },
     },
-    401: problem(
-      401,
-      'The cron bearer token is missing or wrong',
-      'Unauthorized',
-    ),
+    401: problem(401, 'The cron bearer token is missing or wrong', {
+      detail: 'A valid cron bearer token is required',
+    }),
     // No detail, like every 5xx here: the report names a pg host and a role.
-    500: problem(500, 'A stage failed'),
+    500: problem(500, 'A stage failed', { code: 'ingest_failed' }),
   },
 })
 

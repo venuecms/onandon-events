@@ -1,6 +1,10 @@
 import { api } from '#/lib/api/client'
 import type { RequestOptions } from '@atoll/api-client'
-import type { LoginInput, SessionUser, StartLoginResult } from '@atoll/contracts'
+import type {
+  LoginInput,
+  SessionUser,
+  StartLoginResult,
+} from '@atoll/contracts'
 
 export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
 
@@ -42,9 +46,7 @@ export function getCurrentUser(
  * repair a session, or a cookie whose grant has died would redirect the viewer
  * away from signing in again.
  */
-export function hasActiveSession(
-  options?: RequestOptions,
-): Promise<boolean> {
+export function hasActiveSession(options?: RequestOptions): Promise<boolean> {
   return api()
     .auth.session(options)
     .then(({ active }) => active)

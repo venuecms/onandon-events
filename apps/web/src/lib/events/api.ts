@@ -94,7 +94,8 @@ export function deleteEvent(ref: EventRef): Promise<void> {
  * could not reach is, and the dialog says something different about each.
  */
 export type PlaceLookup =
-  { ok: true; places: Array<GeocodedPlace> } | { ok: false; reason: 'unavailable' }
+  | { ok: true; places: Array<GeocodedPlace> }
+  | { ok: false; reason: 'unavailable' }
 
 export async function lookupPlaces(
   request: GeocodeRequest,

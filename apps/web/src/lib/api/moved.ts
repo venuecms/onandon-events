@@ -26,10 +26,13 @@ function movedTo(request: Request): string | null {
 export function movedToApi(request: Request): Response {
   const location = movedTo(request)
   if (!location) {
-    return new Response(`${new URL(request.url).pathname} is served by the API`, {
-      status: 404,
-      headers: { 'content-type': 'text/plain; charset=utf-8' },
-    })
+    return new Response(
+      `${new URL(request.url).pathname} is served by the API`,
+      {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      },
+    )
   }
   return new Response(null, {
     status: 308,

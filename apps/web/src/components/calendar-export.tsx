@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CalendarPlusIcon } from 'lucide-react'
+import { publicApiBaseUrl } from '#/lib/api/base-url'
 import { cn } from '#/lib/utils'
 import { useTranslate } from '#/lib/i18n/context'
 
@@ -7,8 +8,12 @@ import { useTranslate } from '#/lib/i18n/context'
 // the system subscribe flow, and Google Calendar takes the same URL via its
 // add-by-URL cid parameter.
 //
-// Origin comes from the browser after mount — the subscription URL has to
-// match the host the viewer is on, and reading window during SSR would
+// The API serves both documents, so a URL minted here addresses it directly
+// rather than this origin — which answers them only as a 308 kept for the
+// subscriptions handed out before the move. With the API proxied under this
+// hostname `publicApiBaseUrl()` is empty and the URL is this origin again,
+// which is why the browser's own origin is still what fills it in: a
+// subscription needs an absolute URL, and reading `window` during SSR would
 // mismatch hydration.
 //
 // `compact` is the frames' treatment beside a section heading, which has
@@ -31,7 +36,8 @@ export function CalendarExport({
   useEffect(() => setOrigin(window.location.origin), [])
   if (!origin) return null
   const didParam = encodeURIComponent(did)
-  const icsUrl = `${origin}/api/calendar.ics?did=${didParam}`
+  const api = publicApiBaseUrl() || origin
+  const icsUrl = `${api}/api/calendar.ics?did=${didParam}`
   const webcalUrl = icsUrl.replace(/^https?:\/\//, 'webcal://')
   const googleUrl = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcalUrl)}`
   return (
@@ -67,7 +73,7 @@ export function CalendarExport({
         <>
           {t('calendar.or')}
           <a
-            href={`${origin}/api/feed.xml?did=${didParam}`}
+            href={`${api}/api/feed.xml?did=${didParam}`}
             // The feed is a document, not a page: a reader takes the URL, and
             // a viewer who clicks it gets raw XML — which must not replace the
             // feed they were reading. `type` is the hint a browser extension

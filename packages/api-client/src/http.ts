@@ -1,4 +1,4 @@
-import { problemError } from './error.ts'
+import { ApiError, problemError } from './error.ts'
 
 // The transport every typed method in ./client.ts is written on: one place
 // that knows how a request is addressed, how a query string is spelled, and
@@ -115,8 +115,8 @@ function isJson(response: Response): boolean {
  * The parsed body, or undefined for a response that has none.
  *
  * A failed parse is not re-raised: on an error response the status is already
- * the answer, and on a success one the caller's own `undefined` check is a
- * better failure than a syntax error naming a byte offset.
+ * the answer, and on a success one `request` below turns the absence into the
+ * error, which reads better than a syntax error naming a byte offset.
  */
 async function readBody(response: Response): Promise<unknown> {
   if (response.status === 204 || !isJson(response)) return undefined
@@ -130,7 +130,13 @@ export function createTransport(options: ApiClientOptions): Transport {
   async function request<TResult>(
     method: string,
     path: string,
-    init: { query?: Query; body?: unknown; signal?: AbortSignal },
+    init: {
+      query?: Query
+      body?: unknown
+      signal?: AbortSignal
+      /** A 204 is the answer, so no body is not a missing one. */
+      empty?: boolean
+    },
   ): Promise<TResult> {
     const headers = new Headers(options.headers?.())
     if (init.body !== undefined) headers.set('content-type', 'application/json')
@@ -145,11 +151,23 @@ export function createTransport(options: ApiClientOptions): Transport {
     options.onResponse?.(response)
     const body = await readBody(response)
     if (!response.ok) throw problemError(response.status, body)
-    // Unvalidated, deliberately: the schemas that describe these payloads are
-    // zod, and running them here would put ~26kB of validator in the browser
-    // for an answer this deployment's own service produced from those same
-    // schemas. The OpenAPI document is where a third-party client gets its
-    // guarantees.
+    // A 2xx with no JSON in it is not this API answering: it is something in
+    // front of the service — a missing rewrite that let the front end's own
+    // index.html answer, a captive portal — and resolving it as `undefined`
+    // would hand a component a payload-shaped nothing and crash it in render
+    // rather than failing the read.
+    if (body === undefined && !init.empty) {
+      throw new ApiError(
+        response.status,
+        'unexpected_response',
+        `The API answered ${response.status} with no JSON body`,
+      )
+    }
+    // Unvalidated beyond that, deliberately: the schemas that describe these
+    // payloads are zod, and running them here would put ~26kB of validator in
+    // the browser for an answer this deployment's own service produced from
+    // those same schemas. The OpenAPI document is where a third-party client
+    // gets its guarantees.
     return body as TResult
   }
 
@@ -162,6 +180,7 @@ export function createTransport(options: ApiClientOptions): Transport {
       await request<unknown>(method, path, {
         body,
         signal: requestOptions?.signal,
+        empty: true,
       })
     },
   }

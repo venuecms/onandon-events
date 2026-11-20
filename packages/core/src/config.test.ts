@@ -6,6 +6,7 @@ import {
   envNumber,
   knob,
   knobVariable,
+  oauthClientOrigin,
   parseCsvList,
   posthogServerConfig,
   PUBLIC_APPVIEW_URL,
@@ -178,6 +179,40 @@ describe('appUrl', () => {
 
   it('is undefined when nothing configures an origin', () => {
     expect(appUrl()).toBeUndefined()
+  })
+})
+
+describe('oauthClientOrigin', () => {
+  it('is the deployment origin when nothing names one', () => {
+    process.env.APP_URL = 'https://api.atoll.example'
+    expect(oauthClientOrigin()).toBe('https://api.atoll.example')
+  })
+
+  // The proxied deployment: the browser only ever sees the front end, so the
+  // client id stays there while this service answers somewhere else. Without
+  // the override the identity would follow APP_URL onto a host whose cookie
+  // the front end's origin can never send.
+  it('takes the front end’s origin when one is configured', () => {
+    process.env.APP_URL = 'https://api.atoll.example'
+    process.env.OAUTH_CLIENT_ORIGIN = 'https://atoll.example'
+    expect(oauthClientOrigin()).toBe('https://atoll.example')
+  })
+
+  it('normalizes to a bare origin, like every other origin here', () => {
+    process.env.OAUTH_CLIENT_ORIGIN = 'atoll.example/oauth/callback'
+    expect(oauthClientOrigin()).toBe('https://atoll.example')
+  })
+
+  // A malformed value falls back rather than throwing: every login would
+  // otherwise fail on a variable nobody is looking at.
+  it('ignores a value that is not a URL', () => {
+    process.env.APP_URL = 'https://api.atoll.example'
+    process.env.OAUTH_CLIENT_ORIGIN = 'http://'
+    expect(oauthClientOrigin()).toBe('https://api.atoll.example')
+  })
+
+  it('is undefined when nothing configures either', () => {
+    expect(oauthClientOrigin()).toBeUndefined()
   })
 })
 

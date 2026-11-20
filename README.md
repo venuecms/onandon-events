@@ -67,18 +67,31 @@ budget are silently dropped.
 
 ### Where the front end finds the API
 
-- `VITE_API_BASE_URL` (web, build-time) — the origin the **browser** calls.
-  Leave it empty and rewrite `/v1/*`, `/api/*` and `/oauth/*` to the API
-  project in front of the web one: every call is then same-origin, so the
-  session cookie needs no `Domain`, CORS has nothing to allow, and the atproto
-  client id — a URL on the web origin — does not move. Setting it points the
-  browser at another origin, which must then appear in the API's `WEB_ORIGINS`
-  and hand out a cookie the web host can send.
-- `API_BASE_URL` (web, runtime) — where **SSR** reaches the API. Optional: it
-  falls back to `VITE_API_BASE_URL`, and then to the document request's own
-  origin, which is the proxied arrangement above.
-- `WEB_ORIGINS` (api) — the front ends allowed to call it with credentials.
-  CORS and the CSRF check read the same list.
+Two arrangements work, and they differ in one thing that cannot be undone:
+whether viewers stay signed in.
+
+**Proxied (recommended).** Leave `VITE_API_BASE_URL` unset and rewrite `/v1/*`
+and the three public `/api/*` paths to the API project in front of the web one.
+Every call the browser makes is then same-origin, so the session cookie needs
+no `Domain`, CORS has nothing to allow, and `/oauth/*` stays on the web origin
+— which is the atproto client identity every existing grant was given to.
+The API needs `OAUTH_CLIENT_ORIGIN` set to the web origin so the authorize URL
+it mints names that same client.
+
+**Separate origin.** Set `VITE_API_BASE_URL` to the API's origin and add the
+web origin to the API's `WEB_ORIGINS`. The cookie is then written by the API's
+own `/oauth/callback`, so the client identity moves to the API origin and every
+viewer is signed out once and re-consents on their PDS. A `client_id` is not
+transferable, so there is no migration — this is a one-way, announceable step.
+A subdomain (`api.atoll.fm` beside `atoll.fm`) keeps `SameSite=Lax` working; a
+different registrable domain needs `SameSite=None` on the cookie first.
+
+| Variable              | Where      | Notes                                                                                                                                      |
+| --------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `VITE_API_BASE_URL`   | web, build | Origin the **browser** calls. Unset = same-origin. Inlined at build time, so a change needs a redeploy.                                    |
+| `API_BASE_URL`        | web, run   | Where **SSR** reaches the API. Set it to the API's direct origin: unset, a render asks its own public hostname and pays the CDN hop twice. |
+| `WEB_ORIGINS`         | api        | Front ends allowed to call it with credentials; CORS and CSRF read the same list, and its first entry names the canonical front end.       |
+| `OAUTH_CLIENT_ORIGIN` | api        | The origin serving `/oauth/*` — the client identity. Unset it follows `APP_URL`, which is the separate-origin arrangement above.           |
 
 ## Analytics
 

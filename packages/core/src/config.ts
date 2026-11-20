@@ -164,11 +164,45 @@ export function appUrl(): string | undefined {
   return undefined
 }
 
+/**
+ * Origin the atproto OAuth client identity lives on: the one serving
+ * `/oauth/client-metadata.json` and taking the callback.
+ *
+ * Its own variable rather than `appUrl()`, because the two are different hosts
+ * in the deployment this workspace is built for. With the API proxied under
+ * the front end's hostname the browser only ever sees the front end, so the
+ * client id — a URL a PDS has on file — stays on that origin while this
+ * service's own is elsewhere. Unset it *is* `appUrl()`, which is the
+ * single-origin deployment and the origin every grant in existence was given
+ * to.
+ *
+ * Moving it mints a new client: every grant viewers gave the old one stops
+ * applying and they re-consent on their PDS. There is no migration for that —
+ * a client_id is not transferable — so this variable is how the move is made
+ * deliberately rather than as a side effect of naming this service.
+ */
+export function oauthClientOrigin(): string | undefined {
+  const raw = env('OAUTH_CLIENT_ORIGIN')
+  if (!raw) return appUrl()
+  const url = withScheme(raw)
+  if (!URL.canParse(url)) {
+    if (!warnedBadOauthOrigin) {
+      warnedBadOauthOrigin = true
+      console.error(
+        `OAUTH_CLIENT_ORIGIN is not a valid URL, ignoring it: ${raw}`,
+      )
+    }
+    return appUrl()
+  }
+  return new URL(url).origin
+}
+
 /** Shared secret the ingest cron presents as a bearer token. */
 export function cronSecret(): string | undefined {
   return env('CRON_SECRET')
 }
 
+let warnedBadOauthOrigin = false
 let warnedBadWebOrigin = false
 
 /**

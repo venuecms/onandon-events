@@ -131,7 +131,9 @@ describe('credentials and headers', () => {
   // Read per call, not closed over: an SSR client forwards the headers of the
   // request it is rendering, and those differ per viewer.
   it('reads the header thunk on every request', async () => {
-    const fetch = stub(jsonResponse(null))
+    // A fresh response per call: a `Response` body can only be read once, and
+    // the second read of one object comes back empty.
+    const fetch = stub(() => jsonResponse(null))
     const cookies = ['atoll_sid=first', 'atoll_sid=second']
     const http = createTransport({
       baseUrl: '',
@@ -318,5 +320,50 @@ describe('an answer with no body', () => {
     await expect(
       http.send('DELETE', '/v1/events/did:plc:x/r'),
     ).resolves.toBeUndefined()
+  })
+
+  // A missing rewrite in front of the service, which answers the front end's
+  // own document with a 200. Resolving that as `undefined` would hand a
+  // component a payload-shaped nothing and crash it in render.
+  it('refuses a 200 that carried no JSON', async () => {
+    const http = createTransport({
+      baseUrl: '',
+      fetch: stub(
+        new Response('<!doctype html><title>onandon</title>', {
+          headers: { 'content-type': 'text/html' },
+        }),
+      ),
+    })
+
+    await expect(http.get('/v1/events')).rejects.toMatchObject({
+      status: 200,
+      code: 'unexpected_response',
+    })
+  })
+
+  it('refuses a 200 whose JSON did not parse', async () => {
+    const http = createTransport({
+      baseUrl: '',
+      fetch: stub(
+        new Response('{ not json', {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    })
+
+    await expect(http.get('/v1/events')).rejects.toMatchObject({
+      code: 'unexpected_response',
+    })
+  })
+
+  // `null` is a body: /v1/viewer answers it for a signed-out viewer, and the
+  // header reads it as "nobody is signed in".
+  it('keeps a null payload, which is an answer', async () => {
+    const http = createTransport({
+      baseUrl: '',
+      fetch: stub(jsonResponse(null)),
+    })
+
+    await expect(http.get('/v1/viewer')).resolves.toBeNull()
   })
 })

@@ -49,7 +49,10 @@ export const Route = createFileRoute('/login')({
   // dead grant the cookie is still truthy, and redirecting away here would make
   // re-authenticating impossible while every feature renders signed-out.
   beforeLoad: async ({ search }) => {
-    if (await hasActiveSession()) {
+    // A failed probe renders the form rather than rejecting the route: this is
+    // the one page that can repair a session, and an API this request could
+    // not reach is exactly when a viewer needs to sign in again.
+    if (await hasActiveSession().catch(() => false)) {
       // validateSearch already sanitized returnTo to an app-internal path.
       throw redirect({ href: search.returnTo ?? '/' })
     }

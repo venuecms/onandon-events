@@ -39,11 +39,12 @@ function forwarded(request: Request): Record<string, string> {
 /**
  * Where a render reaches the API.
  *
- * `API_BASE_URL` is the internal address when there is one — a render can take
- * a shortcut the browser cannot, skipping the CDN hop its own public origin
- * would cost. Without it the public origin is used, and with neither the
- * request's own origin is, which is the same-origin proxy deployment: the API
- * is behind this hostname, so this app asks itself and the proxy routes it.
+ * `API_BASE_URL` is the address a render should use, and a deployment should
+ * set it: it is the shortcut the browser cannot take, straight to the service
+ * rather than back out through this app's own hostname and the rewrite in
+ * front of it. Without it the browser's origin is used, and with neither the
+ * request's own — which works, by asking ourselves and letting the proxy route
+ * it, at the cost of a second trip through the CDN for every read on the page.
  */
 function baseUrl(request: Request): string {
   const configured = process.env.API_BASE_URL ?? publicApiBaseUrl()

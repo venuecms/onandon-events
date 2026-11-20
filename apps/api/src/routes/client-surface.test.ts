@@ -27,7 +27,12 @@ function recordedCalls(): Promise<Array<Recorded>> {
         method: (init as RequestInit | undefined)?.method ?? 'GET',
         path: new URL(String(input)).pathname,
       })
-      return new Response(null, { status: 204 })
+      // An empty JSON object, not a 204: the transport refuses a success with
+      // no JSON in it, since that is what a missing rewrite in front of the
+      // service looks like.
+      return new Response('{}', {
+        headers: { 'content-type': 'application/json' },
+      })
     }),
   })
   return Promise.all(CLIENT_CALLS.map((call) => call.invoke(client))).then(

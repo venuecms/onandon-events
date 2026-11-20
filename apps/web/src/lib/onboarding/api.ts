@@ -56,7 +56,9 @@ export function fetchFollowSuggestions(
   return api().onboarding.followSuggestions(region, options)
 }
 
-export function submitDiscoveryPrefs(patch: DiscoveryPrefsPatch): Promise<void> {
+export function submitDiscoveryPrefs(
+  patch: DiscoveryPrefsPatch,
+): Promise<void> {
   return api().onboarding.prefs(patch)
 }
 

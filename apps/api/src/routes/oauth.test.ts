@@ -29,10 +29,11 @@ describe('GET /oauth/client-metadata.json', () => {
     })
   })
 
-  // The client identity *is* this URL, so the origin APP_URL names is the one
-  // a viewer's PDS has on file. That is what makes a staging client testable,
-  // and what makes moving production's origin a cutover rather than a deploy.
-  it('takes its origin from APP_URL, not from the host it was asked on', async () => {
+  // The client identity *is* this URL, so the origin named by configuration is
+  // the one a viewer's PDS has on file. That is what makes a staging client
+  // testable, and what makes moving production's origin a cutover rather than
+  // a deploy.
+  it('takes its origin from configuration, not from the host it was asked on', async () => {
     vi.stubEnv('APP_URL', 'https://staging.onandon.example')
 
     const body = await (
@@ -46,11 +47,29 @@ describe('GET /oauth/client-metadata.json', () => {
     })
   })
 
+  // The deployment this workspace is built for: the browser only ever sees the
+  // front end, so the client id stays on its origin while this service answers
+  // somewhere else. Without this the authorize URL this service mints would
+  // name a client whose cookie the front end's origin can never send.
+  it('serves the front end as the client when OAUTH_CLIENT_ORIGIN says so', async () => {
+    vi.stubEnv('APP_URL', 'https://api.onandon.example')
+    vi.stubEnv('OAUTH_CLIENT_ORIGIN', 'https://onandon.example')
+
+    const body = await (
+      await createApp().request('/oauth/client-metadata.json')
+    ).json()
+
+    expect(body).toMatchObject({
+      client_id: 'https://onandon.example/oauth/client-metadata.json',
+      redirect_uris: ['https://onandon.example/oauth/callback'],
+    })
+  })
+
   // Authorization servers reject an http discoverable client, so a dev box
   // gets the spec's loopback client instead of a document no PDS would take.
   it('falls back to the loopback client with no https origin configured', async () => {
     const body = (await (
-      await createApp({ appUrl: () => undefined }).request(
+      await createApp({ oauthClientOrigin: () => undefined }).request(
         '/oauth/client-metadata.json',
       )
     ).json()) as { client_id: string }
@@ -70,7 +89,7 @@ describe('GET /oauth/client-metadata.json', () => {
     )
 
     await createApp({
-      appUrl: () => 'https://onandon.example',
+      oauthClientOrigin: () => 'https://onandon.example',
       session: { readSession, readAppSessionUser },
     }).request('/oauth/client-metadata.json')
 

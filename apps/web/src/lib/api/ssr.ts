@@ -37,18 +37,29 @@ function forwarded(request: Request): Record<string, string> {
 }
 
 /**
- * Where a render reaches the API.
+ * Where a render reaches the API, which a deployment has to say.
  *
- * `API_BASE_URL` is the address a render should use, and a deployment should
- * set it: it is the shortcut the browser cannot take, straight to the service
- * rather than back out through this app's own hostname and the rewrite in
- * front of it. Without it the browser's origin is used, and with neither the
- * request's own — which works, by asking ourselves and letting the proxy route
- * it, at the cost of a second trip through the CDN for every read on the page.
+ * `API_BASE_URL` first: it is the shortcut the browser cannot take, straight
+ * to the service rather than back out through this app's own hostname and the
+ * rewrite in front of it. The browser's own origin stands in when that is a
+ * real origin, which is the arrangement where the two are separate hosts.
+ *
+ * Deriving it from the request instead — asking our own hostname and letting
+ * the proxy route it — reads like the obvious fallback and is a trap twice
+ * over: the request a serverless function receives is `http://`, so the
+ * redirect to https strips the viewer's cookie and every read renders
+ * signed-out; and with the rewrite missing this app answers its own call,
+ * which is a recursion rather than a failed read. So there is no fallback:
+ * unconfigured fails loudly, once, naming the variable.
  */
-function baseUrl(request: Request): string {
+function baseUrl(): string {
   const configured = process.env.API_BASE_URL ?? publicApiBaseUrl()
-  return configured || new URL(request.url).origin
+  if (!configured) {
+    throw new Error(
+      'API_BASE_URL is not set, so this render has no API to read from',
+    )
+  }
+  return configured
 }
 
 // One client per document, not per read: a page makes several calls and each
@@ -61,7 +72,7 @@ export function ssrApiClient(): ApiClient {
   const existing = perRequest.get(request)
   if (existing) return existing
   const client = createApiClient({
-    baseUrl: baseUrl(request),
+    baseUrl: baseUrl(),
     headers: () => forwarded(request),
     // The session teardown: the API clears `atoll_sid` the moment it finds the
     // atproto grant gone, and this document's response is the only thing that

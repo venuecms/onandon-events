@@ -15,12 +15,16 @@ function movedTo(request: Request): string | null {
   if (!base) return null
   const here = new URL(request.url)
   const target = new URL(`${here.pathname}${here.search}`, base)
-  // Nothing to redirect to when the API answers on this very origin — that is
+  // Nothing to redirect to when the API answers on this very host — that is
   // the proxied deployment, where a rewrite in front of this app owns the path
   // and reaching this handler at all means the rewrite is missing. Saying so
   // is the one safe answer: pointing a 308 at ourselves is a loop a calendar
   // client would follow until it gave up.
-  return target.origin === here.origin ? null : target.toString()
+  //
+  // Hosts, not origins: behind a proxy that terminates TLS the request
+  // reaching this process is plain http while the configured base is https, so
+  // comparing origins would call the two different and emit exactly that loop.
+  return target.host === here.host ? null : target.toString()
 }
 
 export function movedToApi(request: Request): Response {

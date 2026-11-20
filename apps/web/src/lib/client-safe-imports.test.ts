@@ -246,15 +246,31 @@ describe('the @atoll/core boundary', () => {
   })
 
   // zod is not node-only, so importProtection cannot catch this one: it just
-  // silently lands ~26kB in the browser. The per-domain `types.ts` files are
-  // the widest path to it — most of the UI imports one — and a schema value
-  // re-exported from them rather than a type is indistinguishable at a glance
-  // from the types beside it.
-  it('the per-domain types modules re-export types, never schema values', () => {
+  // silently lands ~26kB in the browser. Nothing in this app needs a schema
+  // any more — the API validates, and the client is typed from the same
+  // contracts without running them — so the rule is the whole app's, not just
+  // the per-domain `types.ts` files it used to be about.
+  //
+  // `@atoll/contracts/primitives` is the zod-free subpath and is fine to take
+  // values from; the root entry is where the schemas are, and that is the
+  // whole distinction.
+  it('imports no value from the @atoll/contracts root, only types', () => {
     const offenders: Array<string> = []
-    for (const file of sourceFiles(SRC).filter((f) =>
-      f.endsWith('/types.ts'),
-    )) {
+    for (const file of sourceFiles(SRC)) {
+      const specs = importedSpecifiers(readFileSync(file, 'utf8'))
+      if (specs.includes('@atoll/contracts')) {
+        offenders.push(file.slice(SRC.length + 1))
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  // The same rule stated about re-exports, which `importedSpecifiers` does not
+  // see as imports: `export { x } from` puts the value in this app's graph
+  // just as surely.
+  it('re-exports no value from the @atoll/contracts root either', () => {
+    const offenders: Array<string> = []
+    for (const file of sourceFiles(SRC)) {
       const source = readFileSync(file, 'utf8')
       // The clause is matched as `{…}` or `*` rather than lazily, so one
       // statement cannot run into the next — a value export from the zod-free
@@ -266,8 +282,6 @@ describe('the @atoll/core boundary', () => {
         offenders.push(`${file.slice(SRC.length + 1)}: ${statement.trim()}`)
       }
     }
-    // The zod-free subpath is fine to export values from; the root entry is
-    // not, and that is the whole distinction.
     expect(offenders).toEqual([])
   })
 })

@@ -43,6 +43,17 @@ describe('movedToApi', () => {
     expect(response.status).toBe(404)
   })
 
+  // The request a serverless function receives is plain http even when the
+  // viewer asked over https, so comparing origins would read the two as
+  // different hosts and emit the loop the rule above exists to prevent.
+  it('sees itself through a proxy that terminated the TLS', () => {
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://atoll.events')
+
+    const response = movedToApi(request('/api/feed.xml', 'http://atoll.events'))
+
+    expect(response.status).toBe(404)
+  })
+
   it('answers 404 when no API origin is configured at all', async () => {
     vi.mocked(publicApiBaseUrl).mockReturnValue('')
 

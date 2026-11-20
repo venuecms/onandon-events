@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { savedCandidateUris } from '#/lib/curation/feed'
+import { recordSubjects, savedCandidateUris } from '#/lib/curation/feed'
 import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from '#/lib/curation/types'
 import {
   listAllRecords,
@@ -13,15 +13,15 @@ import {
   loadCardEventsByUris,
   loadEventsByUris,
 } from '@atoll/core/events/store'
-import { buildFeed } from '#/lib/feed/rss'
+import { buildFeed } from '@atoll/core/feed/rss'
 import {
-  FEED_ITEM_CAP,
+  attachProse,
   feedCacheControl,
   selectFeedEvents,
-} from '#/lib/feed/select'
+  venueEventLimit,
+} from '@atoll/core/feed/select'
 import { isDid } from '#/lib/url'
 import { claimedVenueNames } from '@atoll/core/venues/presence'
-import type { RssEvent } from '#/lib/feed/rss'
 
 // Public RSS feed of one account's For You feed, keyed by DID so a reader can
 // poll it without cookies — the same bargain /api/calendar.ics makes, and safe
@@ -59,7 +59,7 @@ export const Route = createFileRoute('/api/feed.xml')({
         if (bookmarks.failed || follows.failed) {
           return Response.json({ error: 'pds unavailable' }, { status: 502 })
         }
-        const savedUris = subjects(bookmarks.records)
+        const savedUris = recordSubjects(bookmarks.records)
         // Follow subjects are venue DIDs rather than record references, and
         // the collection is ours alone — but it is still a record in someone
         // else's repo, so what the store is asked about is checked here.
@@ -70,7 +70,7 @@ export const Route = createFileRoute('/api/feed.xml')({
         // what decides how deeply each venue is read, and a repo full of
         // double follows would otherwise cut that for no reason.
         const followedDids = [
-          ...new Set(subjects(follows.records).filter(isDid)),
+          ...new Set(recordSubjects(follows.records).filter(isDid)),
         ]
         // Only the rows this feed can show, and only once the viewer's own
         // records are known: a reader polls this unattended, per subscriber.
@@ -100,7 +100,7 @@ export const Route = createFileRoute('/api/feed.xml')({
         // all. Failure is not the feed's failure, so it degrades to "nobody
         // claimed anything" and the items name the room instead.
         const [prose, claimed] = await Promise.all([
-          withProse(events),
+          attachProse(events, loadEventsByUris),
           claimedVenueNames(events.map((event) => event.did)).then(
             (names) => ({ names, ok: true }),
             () => ({ names: new Map<string, string | null>(), ok: false }),
@@ -133,61 +133,3 @@ export const Route = createFileRoute('/api/feed.xml')({
     },
   },
 })
-
-// The rows one unattended poll may read per followed venue.
-//
-// FEED_ITEM_CAP each while the list is short, which is what the For You page
-// reads and enough for a viewer who follows one venue to fill the feed from
-// it alone. Past that the *product* is what matters: this route takes no
-// cookie, so anyone can ask for anybody's feed as often as a junk query
-// parameter defeats the CDN, and a repo holding the follow walk's full five
-// thousand records would otherwise fan out to a quarter of a million card
-// rows per request. Beyond fifty venues each is read less deeply instead —
-// a venue's furthest-out events can then be missing from the feed, which is
-// the same thing the per-venue cap already does on the page, and never a
-// venue missing altogether.
-function venueEventLimit(followed: number): number {
-  const VENUE_ROW_BUDGET = 50 * FEED_ITEM_CAP
-  return Math.max(
-    1,
-    Math.min(FEED_ITEM_CAP, Math.floor(VENUE_ROW_BUDGET / followed)),
-  )
-}
-
-function subjects(
-  records: Array<{ value: Record<string, unknown> }>,
-): string[] {
-  return records.flatMap((rec) =>
-    typeof rec.value.subject === 'string' ? [rec.value.subject] : [],
-  )
-}
-
-// The items' own prose, which the cards the feed is composed from do not
-// carry. One point read of exactly the URIs that will be printed — the feed
-// is composed from card rows because that is what the followed-venue leg can
-// be read as, and an item with only a title is barely an item.
-//
-// Order is the caller's and misses fall back to the card: an event evicted
-// between the two reads still appears, with the date and venue line it
-// already has.
-//
-// A failed read is the same fallback for every item, not a failed poll. This
-// is the heaviest query of the request — full payloads, which is exactly what
-// the card rows exist to avoid — so it is the one most likely to time out on
-// its own, and a feed of items without their prose is worth more to a
-// subscriber than a 500. The reads that decide *which* items there are do
-// fail the poll, deliberately, above.
-async function withProse(
-  events: RssEvent[],
-): Promise<{ items: RssEvent[]; ok: boolean }> {
-  if (events.length === 0) return { items: events, ok: true }
-  const full = await loadEventsByUris(events.map((event) => event.uri)).then(
-    (rows) => ({ rows, ok: true }),
-    () => ({ rows: [] as RssEvent[], ok: false }),
-  )
-  const byUri = new Map(full.rows.map((event) => [event.uri, event]))
-  return {
-    items: events.map((event) => byUri.get(event.uri) ?? event),
-    ok: full.ok,
-  }
-}

@@ -1,42 +1,10 @@
-// Links (artist pages, event ticket/website URIs) originate from arbitrary
-// ATProto repos, so they are untrusted. Only surface a value as an anchor href
-// when we can confirm it is an http(s) URL; anything else (javascript:, data:,
-// at:// which isn't browser-navigable, garbage) is dropped so it renders as
-// plain text instead.
+// Lives in packages/core, re-exported from its old path because apps/web's
+// browser code reads it too. Links (artist pages, event ticket/website URIs)
+// originate from arbitrary ATProto repos, so they are untrusted, and the same
+// rules gate what the API accepts and what the renderer will paint — core's
+// markdown and feed renderers are now on the other side of that line.
 //
-// safeHref and isDid live in @atoll/contracts: both gate API input (a venue
-// claim's link, every DID route param) as well as rendering, and the two must
-// not drift apart.
-export { isDid, safeHref } from '@atoll/contracts/primitives'
+// safeHref and isDid are @atoll/contracts', re-exported through core. VEN-1116
+// is what removes this arrow.
 
-const SAFE_SCHEMES = new Set(['http:', 'https:'])
-
-// `www.` is not part of a site's identity: a label of `luuur.se` pointing at
-// `http://www.luuur.se` is the same destination. One spelling of that rule,
-// shared by the markdown link-misdirection check and the venue header's site
-// label (VEN-1075) so "what counts as the same site" cannot drift between
-// them. Lowercased because hosts are case-insensitive and the comparisons
-// its callers make are string equality.
-export function bareHost(host: string): string {
-  const lower = host.toLowerCase()
-  return lower.startsWith('www.') ? lower.slice(4) : lower
-}
-
-// Descriptions carry mail addresses as well as web links — a venue's booking
-// address, published as a `mailto:` richtext facet or simply typed into the
-// prose. `mailto:` cannot execute script and cannot act on this origin, so
-// the only thing dropping it bought was an unclickable address (VEN-1004).
-// Everything structural — routes, store keys, CDN image paths — keeps using
-// safeHref, where a non-navigable scheme has no business at all.
-const SAFE_DESCRIPTION_SCHEMES = new Set([...SAFE_SCHEMES, 'mailto:'])
-
-export function safeDescriptionHref(
-  url: string | undefined | null,
-): string | undefined {
-  if (!url) return undefined
-  try {
-    return SAFE_DESCRIPTION_SCHEMES.has(new URL(url).protocol) ? url : undefined
-  } catch {
-    return undefined
-  }
-}
+export { bareHost, isDid, safeDescriptionHref, safeHref } from '@atoll/core/url'

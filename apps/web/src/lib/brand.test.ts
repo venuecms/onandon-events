@@ -15,14 +15,16 @@ import { en } from '#/lib/i18n/messages'
 const SRC = resolve(__dirname, '..')
 const PACKAGES = resolve(SRC, '..', '..', '..', 'packages')
 // Scanned alongside this app's own source: the SSR'd HTML is assembled from
-// core's reads too (VEN-1108), and the lexicon NSIDs carrying the old name
-// are declared in contracts, beside the schemas for the records they name.
-// This app's own `src` stays first, so a path that could be
-// matched under two roots is reported relative to it.
+// core's reads too (VEN-1108), the lexicon NSIDs carrying the old name are
+// declared in contracts beside the schemas for the records they name, and
+// apps/api serves the calendar's filename and the feed's title at the same
+// URLs this app does. This app's own `src` stays first, so a path that could
+// be matched under two roots is reported relative to it.
 const ROOTS = [
   SRC,
   resolve(PACKAGES, 'core', 'src'),
   resolve(PACKAGES, 'contracts', 'src'),
+  resolve(SRC, '..', '..', 'api', 'src'),
 ]
 
 // A rename is only done if it reached every surface a viewer can read, and
@@ -157,8 +159,8 @@ function spelling(pattern: RegExp): string[] {
 // header. `\b` still spares `atoll_sid` and `__atoll_venue_label_memo__`,
 // which no viewer can read.
 const IDENTIFIERS_ONLY = [
+  'calendar/ics.ts',
   'constants.ts',
-  'lib/calendar/ics.ts',
   'lib/onboarding/first-run.ts',
 ]
 
@@ -197,14 +199,16 @@ const SURFACES = [
   'routes/welcome.tsx',
   'routes/api/calendar[.]ics.ts',
   'auth/client-metadata.ts',
-  'lib/calendar/ics.ts',
+  'calendar/ics.ts',
+  // The same two documents, served by the API at the same URLs.
+  'routes/calendar.ts',
   // The install dialog and the label under the home screen icon.
   'lib/pwa/manifest.ts',
   // The Saved page: copy that arrived on a branch cut before the rename
   // existed, so no PR's test run ever saw the two together.
   'routes/saved.tsx',
   // The title a feed reader files the viewer's RSS subscription under.
-  'lib/feed/rss.ts',
+  'feed/rss.ts',
 ]
 
 describe('product name', () => {

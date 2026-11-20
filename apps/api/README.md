@@ -3,9 +3,9 @@
 The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
 builds it; `src/entry.node.ts` serves it under plain node and
 `src/entry.vercel.ts` under Vercel, and those two entries are the only files
-that know which. It serves `GET /healthz` and, under `/v1`, the public reads
-and the viewer/session surface; the infra routes (ics, feed, media, cron,
-OAuth) land in VEN-1114 and the served OpenAPI document in VEN-1115.
+that know which. It serves `GET /healthz`, the six infra routes below, and
+under `/v1` the public reads and the viewer/session surface; the served
+OpenAPI document lands in VEN-1115.
 
 ```
 pnpm --filter @atoll/api dev     # node --watch, reads .env, port 3001
@@ -52,7 +52,57 @@ own log to ours reads the id off the response.
 is in the chain rather than on the routes that use it.
 
 `requireCronSecret()` (`src/middleware/cron.ts`) is a route-level helper, not
-part of the chain — VEN-1114's cron routes take it.
+part of the chain — `/api/cron/replay` carries it in its own `createRoute`.
+
+## The infra routes
+
+Six routes that are not RPC, each at the URL apps/web serves it at today,
+because an external consumer already points at that URL: calendar
+subscriptions, RSS readers, a record's media hrefs, Vercel's cron, and an
+authorization server's redirect.
+
+| Route                             | Notes                                     |
+| --------------------------------- | ----------------------------------------- |
+| `GET /api/calendar.ics?did=`      | One account's saved events, RFC 5545      |
+| `GET /api/feed.xml?did=`          | One account's For You feed, RSS 2.0       |
+| `GET\|HEAD /api/v2/media/*`       | Same-origin mirror of app.venuecms.com    |
+| `GET /api/cron/replay`            | The ingest replay, bearer-authenticated   |
+| `GET /oauth/callback`             | Finishes sign-in; `Set-Cookie` + 302      |
+| `GET /oauth/client-metadata.json` | The atproto client document a PDS fetches |
+
+Three things changed in the port, all of them forced by the move:
+
+**Errors are problem documents.** apps/web answered `{"error":"invalid did"}`;
+these answer RFC 9457 like every other route here. The statuses are the same
+ones — 400, 404, 502 — and nothing but a status reaches a calendar app.
+
+**The links point at the front end, not at this service.** `APP_URL` is this
+deployment's origin, so an event link built from it (or from the request)
+would resolve to `api.…/events/…` once the two are separate hosts — a dead
+link written once into every subscriber's reader, which keeps the first copy
+of an item it files. `webAppOrigin()` names the front end instead: the first
+`WEB_ORIGINS` entry, so that list's order is load-bearing. The feed's own
+self-link stays request-derived, since that one has to say where the document
+is.
+
+**`/api/cron/replay` keeps the report out of the response.** A failed stage is
+still a 500, which is what Vercel's cron log reads. The report itself goes to
+`console.error`: it carries each stage's error message, which for a store
+failure is a pg error naming the host and the role, and the route answers
+unauthenticated whenever `CRON_SECRET` is unset.
+
+The media proxy is the one route not declared with `createRoute`. It serves
+arbitrary bytes under a greedy wildcard, and an OpenAPI `{path}` template
+matches no slashes — documenting it would publish a route that does not exist.
+
+### OAuth, and whose client this is
+
+`/oauth/client-metadata.json` _is_ the client identity: a PDS has the metadata
+URL on file, so the origin serving it is the client. `APP_URL` decides that
+origin, which is what makes a staging client testable against a staging
+deployment. Pointing production's `/oauth/*` at a new origin is a different
+act — it mints a new client, and the grants viewers gave the old one do not
+carry over. That is a cutover decision, not a deploy; see DEPLOY.md.
 
 ### Health
 

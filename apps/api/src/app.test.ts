@@ -75,14 +75,23 @@ describe('createApp', () => {
   // Every route, registered — the document the client generator and the spec
   // endpoint (VEN-1115) will both read. A route that compiles but was never
   // handed to `app` serves 404 and documents nothing.
-  it('registers every route under /v1', () => {
+  //
+  // `/api/v2/media/*` is the one absence: a greedy wildcard is not an OpenAPI
+  // path template, so it registers outside the document and media.test.ts is
+  // what proves it answers.
+  it('registers every route it defines', () => {
     const paths = createApp().getOpenAPI31Document({
       openapi: '3.1.0',
       info: { title: 't', version: '0' },
     }).paths
 
     expect(Object.keys(paths ?? {}).sort()).toEqual([
+      '/api/calendar.ics',
+      '/api/cron/replay',
+      '/api/feed.xml',
       '/healthz',
+      '/oauth/callback',
+      '/oauth/client-metadata.json',
       '/v1/accounts/{did}/activity',
       '/v1/activity',
       '/v1/auth/login',

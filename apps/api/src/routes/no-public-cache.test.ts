@@ -18,24 +18,36 @@ const ROUTE_DIR = new URL('.', import.meta.url).pathname
 
 // Three domains have a public half and a viewer half, and they are separate
 // modules so the import check below stays a whole-file one: `-viewer.ts` is
-// the half that may not be cached.
+// the half that may not be cached. oauth.ts reads no viewer but mints the
+// cookie the rest of them read, which is the same state a shared cache would
+// hand to the wrong person.
 const SESSION_ROUTE_FILES = [
   'activity.ts',
   'auth.ts',
   'curation.ts',
   'events-viewer.ts',
   'map-viewer.ts',
+  'oauth.ts',
   'onboarding-viewer.ts',
   'rsvp.ts',
   'venues-viewer.ts',
 ]
 
+// The public reads and the infra routes, which carry their own cache-control,
+// plus the helpers and fixtures that sit in this directory without answering
+// anything.
 const NOT_A_SESSION_ROUTE = [
+  'calendar.ts',
+  'cron.ts',
   'events.ts',
+  'feed.ts',
   'health.ts',
   'map.ts',
+  'media.ts',
   'onboarding.ts',
+  'origin.ts',
   'session-fixture.ts',
+  'subscriptions.fixtures.ts',
   'venues.ts',
   'viewer-route.ts',
 ]

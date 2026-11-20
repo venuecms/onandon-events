@@ -13,9 +13,9 @@ import {
   eventWhenText,
   rssDate,
   xmlEscape,
-} from './rss'
-import { BRAND_NAME } from '#/lib/brand'
-import type { RssEvent } from './rss'
+} from './rss.ts'
+import { BRAND_NAME } from '../brand.ts'
+import type { RssEvent } from './rss.ts'
 
 function makeEvent(overrides: Partial<RssEvent> = {}): RssEvent {
   return {
@@ -38,15 +38,36 @@ const OPTS = {
   nowMs: Date.parse('2026-07-02T09:00:00.000Z'),
 }
 
+// The jsdom environment above supplies DOMParser, but this package's tsconfig
+// carries no DOM lib on purpose — nothing in core may reach for a browser
+// global, and adding the lib for one test file would stop tsc saying so. So
+// the slice these assertions use is declared here instead.
+interface XmlNode {
+  nodeName: string
+  textContent: string | null
+  getAttribute: (name: string) => string | null
+  querySelector: (selectors: string) => XmlNode | null
+  querySelectorAll: (selectors: string) => Iterable<XmlNode>
+  getElementsByTagName: (name: string) => ArrayLike<XmlNode>
+}
+
+interface XmlDocument extends XmlNode {
+  documentElement: XmlNode
+}
+
+declare const DOMParser: {
+  new (): { parseFromString: (source: string, type: string) => XmlDocument }
+}
+
 /** The feed as a parsed document, or the parser's complaint about it. */
-function parseXml(xml: string): Document {
+function parseXml(xml: string): XmlDocument {
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   const error = doc.querySelector('parsererror')
-  if (error) throw new Error(error.textContent)
+  if (error) throw new Error(error.textContent ?? 'unparseable feed')
   return doc
 }
 
-function itemFields(xml: string, tag: string): string[] {
+function itemFields(xml: string, tag: string): Array<string | null> {
   return [...parseXml(xml).querySelectorAll(`item > ${tag}`)].map(
     (el) => el.textContent,
   )

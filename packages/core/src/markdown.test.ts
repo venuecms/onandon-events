@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { markdownToPlainText, parseMarkdown } from './markdown'
-import type { MdBlock, MdInline, MdLinkFacet } from './markdown'
+import { markdownToPlainText, parseMarkdown } from './markdown.ts'
+import type { MdBlock, MdInline, MdLinkFacet } from './markdown.ts'
 
 // A facet over the first occurrence of `label`, expressed the way a record
 // does: UTF-8 byte offsets into the description.

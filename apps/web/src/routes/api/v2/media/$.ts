@@ -1,10 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { handleMediaProxy } from '#/lib/media/proxy'
+import { handleMediaProxy } from '@atoll/core/media/proxy'
 
 // Same-origin mirror of app.venuecms.com/api/v2/media/<path>. The path is
 // deliberately identical to the upstream's, so a record's media URL only ever
-// loses its origin on the way here (lib/media/url.ts). All of the behaviour,
-// and all of the tests, live in lib/media/proxy.ts.
+// loses its origin on the way here (@atoll/core/media/url). All of the
+// behaviour, and all of the tests, live in @atoll/core/media/proxy — apps/api
+// serves this same path from it.
 //
 // Known dev-server quirk, not a bug in this route: under `pnpm dev` a request
 // carrying `sec-fetch-dest: image` — i.e. every <img> the browser loads —

@@ -8,7 +8,7 @@ import {
   parseRegion,
 } from '@atoll/contracts/primitives'
 import { readPref, writePref } from '#/lib/client-prefs'
-import type { SavedRegion } from '@atoll/contracts/primitives'
+import type { DiscoveryPrefs, SavedRegion } from '@atoll/contracts'
 import type { StorageLike } from '#/lib/client-prefs'
 import type { EventFilters } from '#/lib/events/types'
 
@@ -58,6 +58,26 @@ export function readRegion(storage?: StorageLike | null): SavedRegion | null {
   } catch {
     return null
   }
+}
+
+/**
+ * The region the discovery rail should be ranked around.
+ *
+ * The device first: it is the region picked most recently *here*. The account's
+ * copy covers the case the device cannot — a viewer who onboarded on another
+ * browser, where nothing in this localStorage knows where they are and the
+ * rail would otherwise offer the unlocated global ranking.
+ *
+ * Its own function because the two sources used to be joined on the server and
+ * the rail is now what joins them: a public read cannot know the account's
+ * copy, so dropping it here is silent and looks like the rail simply not
+ * knowing the viewer's city.
+ */
+export function railRegion(
+  device: SavedRegion | null,
+  prefs: DiscoveryPrefs | null,
+): SavedRegion | null {
+  return device ?? prefs?.region ?? null
 }
 
 export function saveRegion(

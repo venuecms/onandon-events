@@ -21,7 +21,7 @@ import {
 } from '#/lib/layout'
 import { RAIL_TOPIC_PAGE } from '#/lib/curation/feed'
 import { patchFollowedVenues } from '#/lib/curation/queries'
-import { readRegion } from '#/lib/onboarding/first-run'
+import { railRegion, readRegion } from '#/lib/onboarding/first-run'
 import {
   discoveryQuery,
   followSuggestionsQuery,
@@ -92,10 +92,14 @@ export function DiscoveryRail({
     ...discoveryQuery(viewerDid),
     enabled,
   })
-  // Read once per mount, since it is part of the query key below and the rows
-  // must not change under the viewer. Nothing is painted from it until the
-  // fetch lands.
-  const [region] = useState(() => readRegion())
+  // The device first: it is the region picked most recently here, and the
+  // account's copy is what covers a device that has never picked one. Read
+  // once per mount so the rows do not move under the viewer; the account's
+  // copy arrives with the payload above, which is the one case the key changes
+  // — an unlocated rail becoming a local one, which is the improvement
+  // landing rather than a surprise.
+  const [deviceRegion] = useState(() => readRegion())
+  const region = railRegion(deviceRegion, data?.prefs ?? null)
   const { data: candidates, fetchStatus: suggestionsFetch } = useQuery({
     ...followSuggestionsQuery(region),
     enabled,

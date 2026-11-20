@@ -202,12 +202,19 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
 
   it('is the ranking the store rows and the ranker produce for no viewer', async () => {
     const { loadFollowCandidateRows } = await import('@atoll/core/events/store')
-    const { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } =
-      await import('@atoll/core/onboarding/suggestions')
+    const {
+      FOLLOW_CANDIDATE_CAP,
+      PUBLIC_SUGGESTION_POOL,
+      rankFollowCandidates,
+    } = await import('@atoll/core/onboarding/suggestions')
     const expected = rankFollowCandidates(
       await loadFollowCandidateRows(STOCKHOLM, FOLLOW_CANDIDATE_CAP),
       [],
       '',
+      // The pool a public read sends, which is wider than a viewer-scoped
+      // one's: the client subtracts its own follows from these rows, so rows
+      // it will drop have to be in them.
+      PUBLIC_SUGGESTION_POOL,
     )
 
     const response = await app.request(

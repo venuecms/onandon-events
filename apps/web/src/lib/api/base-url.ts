@@ -12,7 +12,10 @@
  * appear in the service's `WEB_ORIGINS`, write the cookie from its own
  * `/oauth/callback`, and take the one-time re-consent that moving a client id
  * costs. See the README.
+ *
+ * A trailing slash is stripped: every caller joins a rooted path onto this,
+ * and `https://api.host//api/v2/media/…` is a path the service does not serve.
  */
 export function publicApiBaseUrl(): string {
-  return import.meta.env.VITE_API_BASE_URL ?? ''
+  return (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 }

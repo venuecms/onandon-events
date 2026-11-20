@@ -3,9 +3,9 @@ import { followPackInputInputSchema } from '@atoll/contracts'
 import { MAX_PACK_VENUES } from './packs'
 
 // The coercers these cases were written against are schemas in
-// @atoll/contracts now, parsed here exactly as the server fns parse them. They
+// @atoll/contracts now, parsed by the API exactly as this parses them. They
 // stay as a second reading of the rules, independent of that package's own
-// equivalence suite.
+// equivalence suite — and of what the follow-pack card sends.
 
 const toFollowPackInput = (data: unknown) =>
   followPackInputInputSchema.parse(data)
@@ -17,7 +17,7 @@ describe('toFollowPackInput', () => {
     ).toEqual({ dids: ['did:plc:a', 'did:plc:b'] })
   })
 
-  it('drops values that are not DIDs — server fns are public endpoints', () => {
+  it('drops values that are not DIDs — the endpoint is public', () => {
     expect(
       toFollowPackInput({ dids: ['did:plc:a', 'https://evil.example', 42] }),
     ).toEqual({ dids: ['did:plc:a'] })

@@ -127,8 +127,9 @@ is the only CSRF layer left.
    origins) and add the rewrites. A web deploy is needed either way:
    `VITE_*` is inlined at build time.
 3. Deploy the release branch to the web project. Check a feed page, an event
-   page, a sign-in, a save, and that `/api/calendar.ics?did=…` still answers
-   for an existing subscriber URL.
+   page, a sign-in, a save, that an event card's **artist images load** — those
+   come through `/api/v2/media/*`, which only the rewrite serves now — and that
+   `/api/calendar.ics?did=…` still answers for an existing subscriber URL.
 4. Rolling back is the reverse of 2 — the previous web deployment carries its
    own backend copy only if it predates VEN-1116, so after that the rollback
    is to the API project's previous deployment, not the web one's.

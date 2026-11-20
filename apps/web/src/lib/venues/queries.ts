@@ -1,10 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
-import {
-  fetchVenueEvents,
-  fetchVenueNews,
-  fetchVenueProfile,
-} from './functions'
+import { fetchVenueEvents, fetchVenueNews, fetchVenueProfile } from './api'
 
 // Both halves of what a venue page reads publicly, in the shared query cache.
 // That is what makes `defaultPreload: 'intent'` worth anything here — the
@@ -28,7 +24,7 @@ import {
 export function venueProfileQuery(did: string) {
   return queryOptions({
     queryKey: ['venue', did],
-    queryFn: () => fetchVenueProfile({ data: { did } }),
+    queryFn: ({ signal }) => fetchVenueProfile({ did }, { signal }),
     staleTime: (query) =>
       query.state.data?.known === false ? 0 : PUBLIC_READ_STALE_TIME,
   })
@@ -50,8 +46,8 @@ export function venueProfileQuery(did: string) {
 export function venueEventsInfiniteQuery(did: string) {
   return infiniteQueryOptions({
     queryKey: ['venue-events', did],
-    queryFn: ({ pageParam }) =>
-      fetchVenueEvents({ data: { did, cursor: pageParam ?? undefined } }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchVenueEvents({ did, cursor: pageParam ?? undefined }, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     staleTime: PUBLIC_READ_STALE_TIME,
@@ -70,7 +66,7 @@ export function venueEventsInfiniteQuery(did: string) {
 export function venueEventsPreviewQuery(did: string, limit: number) {
   return queryOptions({
     queryKey: ['venue-events-preview', did, limit] as const,
-    queryFn: () => fetchVenueEvents({ data: { did, limit } }),
+    queryFn: ({ signal }) => fetchVenueEvents({ did, limit }, { signal }),
     staleTime: PUBLIC_READ_STALE_TIME,
   })
 }
@@ -94,7 +90,7 @@ const DEGRADED_NEWS_STALE_TIME = 30_000
 export function venueNewsQuery(did: string) {
   return queryOptions({
     queryKey: ['venue-news', did],
-    queryFn: () => fetchVenueNews({ data: { did } }),
+    queryFn: ({ signal }) => fetchVenueNews({ did }, { signal }),
     staleTime: (query) =>
       query.state.data?.degraded
         ? DEGRADED_NEWS_STALE_TIME

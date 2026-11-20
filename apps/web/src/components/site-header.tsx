@@ -19,7 +19,7 @@ import {
   accountInitial,
   accountLabel,
 } from '#/lib/auth/display'
-import { logout } from '#/lib/auth/functions'
+import { logout } from '#/lib/auth/api'
 import { resetSessionQuery } from '#/lib/auth/session-query'
 import { BRAND_NAME } from '#/lib/brand'
 import { clearFeedView } from '#/lib/curation/feed-view'

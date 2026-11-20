@@ -7,7 +7,10 @@ import type { AtprotoSession } from '../atproto/session.ts'
 vi.mock('../curation/curation.ts', () => ({ listFollowedDids: vi.fn() }))
 vi.mock('./prefs.ts', () => ({ readViewerDiscoveryPrefs: vi.fn() }))
 
-const REQUEST = { url: 'http://api.test/v1/onboarding/viewer', headers: new Headers() }
+const REQUEST = {
+  url: 'http://api.test/v1/onboarding/viewer',
+  headers: new Headers(),
+}
 const SESSION = { did: 'did:plc:alice' } as unknown as AtprotoSession
 const PREFS = { region: null, interests: ['music'] }
 

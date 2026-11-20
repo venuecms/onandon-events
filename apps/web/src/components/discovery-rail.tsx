@@ -97,7 +97,7 @@ export function DiscoveryRail({
   // fetch lands.
   const [region] = useState(() => readRegion())
   const { data: candidates, fetchStatus: suggestionsFetch } = useQuery({
-    ...followSuggestionsQuery(viewerDid, region),
+    ...followSuggestionsQuery(region),
     enabled,
   })
 

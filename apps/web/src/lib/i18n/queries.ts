@@ -7,7 +7,7 @@
 // nothing for a revalidation to discover.
 
 import { queryOptions } from '@tanstack/react-query'
-import { getViewerLocale } from './functions'
+import { getViewerLocale } from './api'
 import { DEFAULT_LOCALE, isLocale } from './locales'
 import { localeCookie } from './detect'
 import type { QueryClient } from '@tanstack/react-query'
@@ -18,11 +18,11 @@ const LOCALE_QUERY_KEY = ['locale'] as const
 export function localeQuery() {
   return queryOptions({
     queryKey: LOCALE_QUERY_KEY,
-    queryFn: (): Promise<Locale> =>
-      // The header read cannot fail but the RPC transport can, and the whole
-      // app renders behind this — so a blip degrades to English rather than
-      // rejecting the root loader.
-      getViewerLocale()
+    queryFn: ({ signal }): Promise<Locale> =>
+      // The API's own read cannot fail, but the request to it can, and the
+      // whole app renders behind this — so a blip degrades to English rather
+      // than rejecting the root loader.
+      getViewerLocale({ signal })
         .then((locale) => (isLocale(locale) ? locale : DEFAULT_LOCALE))
         .catch(() => DEFAULT_LOCALE),
     staleTime: Infinity,

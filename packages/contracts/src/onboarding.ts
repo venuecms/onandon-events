@@ -212,9 +212,9 @@ export const followSuggestionSchema = z
 export type FollowSuggestion = z.infer<typeof followSuggestionSchema>
 
 /**
- * The ranked rail itself. Separate from the payload below for the reason
- * MapEventsData is separate from MapEventsPayload: this half is the same for
- * every viewer and may be shared, while `signedIn` is a fact about who asked.
+ * The ranked rail. Public and the same for every viewer, which is what makes
+ * it shareable and cacheable: who it is filtered for — the accounts the viewer
+ * already follows — is subtracted by the client that draws it.
  *
  * `degraded` is a read that failed rather than a network with nothing in it —
  * the rail offers a retry for one and an empty state for the other.
@@ -227,14 +227,6 @@ export const followSuggestionsDataSchema = z
   .meta({ id: 'FollowSuggestionsData' })
 
 export type FollowSuggestionsData = z.infer<typeof followSuggestionsDataSchema>
-
-export const followSuggestionsPayloadSchema = followSuggestionsDataSchema
-  .extend({ signedIn: z.boolean() })
-  .meta({ id: 'FollowSuggestionsPayload' })
-
-export type FollowSuggestionsPayload = z.infer<
-  typeof followSuggestionsPayloadSchema
->
 
 /**
  * Who is asking, as the welcome screen and the discovery rail need them: the

@@ -87,8 +87,8 @@ describe('@atoll/api-client against this service', () => {
   it('does not match a path this service never registered', () => {
     const registered = routes()
 
-    expect(
-      registered.some((route) => route.matcher.test('/v1/nonsense')),
-    ).toBe(false)
+    expect(registered.some((route) => route.matcher.test('/v1/nonsense'))).toBe(
+      false,
+    )
   })
 })

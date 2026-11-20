@@ -18,11 +18,7 @@ import {
 import type { InfiniteData } from '@tanstack/react-query'
 import type { ActivityPayload } from '#/lib/activity/types'
 import type { SessionUser } from '@atoll/contracts'
-import type {
-  EarlierFeedPayload,
-  ForYouPayload,
-  SavedPayload,
-} from './functions'
+import type { EarlierFeedPayload, ForYouPayload, SavedPayload } from './types'
 
 const VIEWER = 'did:plc:alice'
 
@@ -824,13 +820,14 @@ describe('patchFollowedVenues', () => {
 })
 
 describe('follow suggestions after a follow write', () => {
-  const suggestions = { signedIn: true, suggestions: [], degraded: false }
+  // The rail's own payload: public, so it carries nothing about the viewer.
+  const suggestions = { suggestions: [], degraded: false }
 
   function mounted(enabled = true) {
     let calls = 0
     const client = new QueryClient()
     const options = {
-      ...followSuggestionsQuery(VIEWER, null),
+      ...followSuggestionsQuery(null),
       queryFn: () => {
         calls++
         return Promise.resolve(suggestions)

@@ -12,7 +12,7 @@ import {
   fetchForYouEarlier,
   fetchForYouFiltered,
   fetchSaved,
-} from './functions'
+} from './api'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { EventFilters } from '#/lib/events/types'
 import type {
@@ -20,7 +20,7 @@ import type {
   FeedPayload,
   ForYouPayload,
   SavedPayload,
-} from './functions'
+} from './types'
 
 // Through the shared query cache rather than straight out of the route loader:
 // with `defaultPreload: 'intent'` every hover over the first header tab ran
@@ -77,7 +77,7 @@ function worthKeeping(
 export function forYouQuery(viewerDid: string | null) {
   return queryOptions({
     queryKey: [...FOR_YOU_QUERY_PREFIX, viewerDid ?? ''] as const,
-    queryFn: () => fetchForYou(),
+    queryFn: ({ signal }) => fetchForYou({ signal }),
     staleTime: (query) =>
       worthKeeping(query.state.data, viewerDid) ? FOR_YOU_STALE_TIME : 0,
     gcTime: FOR_YOU_GC_TIME,
@@ -172,8 +172,8 @@ function trimEarlierWalk(
 export function forYouEarlierQuery(viewerDid: string | null) {
   return infiniteQueryOptions({
     queryKey: [...FOR_YOU_QUERY_PREFIX, viewerDid ?? '', 'earlier'] as const,
-    queryFn: ({ pageParam }) =>
-      fetchForYouEarlier({ data: pageParam ? { cursor: pageParam } : {} }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchForYouEarlier(pageParam ? { cursor: pageParam } : {}, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     staleTime: (query) =>
@@ -195,7 +195,7 @@ export function forYouFilteredQuery(
 ) {
   return queryOptions({
     queryKey: [...forYouFilteredKey(viewerDid), filters] as const,
-    queryFn: () => fetchForYouFiltered({ data: filters }),
+    queryFn: ({ signal }) => fetchForYouFiltered(filters, { signal }),
     staleTime: (query) =>
       query.state.data && feedWorthKeeping(query.state.data, viewerDid)
         ? FOR_YOU_STALE_TIME
@@ -223,7 +223,7 @@ function savedWorthKeeping(
 export function savedQuery(viewerDid: string | null) {
   return queryOptions({
     queryKey: [...SAVED_QUERY_PREFIX, viewerDid ?? ''] as const,
-    queryFn: () => fetchSaved(),
+    queryFn: ({ signal }) => fetchSaved({ signal }),
     staleTime: (query) =>
       savedWorthKeeping(query.state.data, viewerDid) ? SAVED_STALE_TIME : 0,
     // A refocus is not a new visit, and this read walks the viewer's whole

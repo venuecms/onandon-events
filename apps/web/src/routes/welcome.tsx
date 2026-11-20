@@ -41,22 +41,21 @@ import {
   locationSelectionOfRegion,
   saveLocationSelection,
 } from '#/lib/events/location-selection'
-import {
-  submitDiscoveryPrefs,
-  submitFollowPack,
-} from '#/lib/onboarding/functions'
+import { submitDiscoveryPrefs, submitFollowPack } from '#/lib/onboarding/api'
 import { discoveryQuery } from '#/lib/onboarding/queries'
 import { useLocateMe } from '#/lib/use-locate-me'
 import { cn } from '#/lib/utils'
-import type { OnboardingPayload } from '#/lib/onboarding/functions'
+import type { OnboardingPayload } from '#/lib/onboarding/api'
 import type { SavedRegion } from '#/lib/onboarding/first-run'
 import type { FacetOption } from '#/lib/events/filter'
-import type { ResolvedStarterPack } from '#/lib/onboarding/packs'
+import type { StarterPack } from '@atoll/contracts'
 import { useTranslate } from '#/lib/i18n/context'
+import { isPlainMessageKey } from '#/lib/i18n/translate'
+import type { Translator } from '#/lib/i18n/translate'
 
-// The server fn already degrades store failures into this shape; the catch
-// covers the transport, so a network blip degrades the options instead of
-// unmounting the screen and the viewer's in-progress picks.
+// The API already degrades store failures into this shape; the catch covers
+// the transport, so a network blip degrades the options instead of unmounting
+// the screen and the viewer's in-progress picks.
 const TRANSPORT_FAILED: OnboardingPayload = {
   signedIn: false,
   packs: [],
@@ -70,9 +69,9 @@ const TRANSPORT_FAILED: OnboardingPayload = {
 }
 
 export const Route = createFileRoute('/welcome')({
-  // Through the shared query entry rather than straight at the server fn: the
-  // discovery rail is built from this same payload and the two are a hover
-  // apart, so two paths to it ran the 1000-event scan twice. The rejection is
+  // Through the shared query entry rather than a direct read: the discovery
+  // rail is built from this same payload and the two are a hover apart, so two
+  // paths to it ran the 1000-event scan twice. The rejection is
   // swallowed here and re-derived in the component, since this is awaited and
   // must not reject a route with no errorComponent.
   loader: async ({ context }) => {
@@ -91,6 +90,20 @@ export const Route = createFileRoute('/welcome')({
   // the hover.
   pendingComponent: WelcomePending,
 })
+
+/**
+ * A pack's title or description, which travel as catalog keys.
+ *
+ * The keys are the curated ones in @atoll/core/onboarding/packs and
+ * coverage.test.ts proves this app's catalog carries every one — but they
+ * arrive as data, over HTTP and through two caches, so a payload written by
+ * the deployment before a rename can name a key this build no longer has. Such
+ * a key renders as itself, which is a bug report on the page rather than a
+ * blank card.
+ */
+function packText(t: Translator, key: string): string {
+  return isPlainMessageKey(key) ? t(key) : key
+}
 
 function WelcomePending() {
   return <PanelSkeleton label="skeleton.onboarding" width="max-w-2xl" />
@@ -235,10 +248,8 @@ function WelcomeBody({
       // clear.
       if (region !== null || interests.length > 0) {
         void submitDiscoveryPrefs({
-          data: {
-            region,
-            interests: interests.length > 0 ? interests : null,
-          },
+          region,
+          interests: interests.length > 0 ? interests : null,
         }).catch(() => {})
       }
       void navigate({ to: '/' })
@@ -469,7 +480,7 @@ function StarterPackCard({
   onPendingChange,
   onFollowed,
 }: {
-  pack: ResolvedStarterPack
+  pack: StarterPack
   // Which cached onboarding entry the confirmed follow has to land in.
   viewerDid: string | null
   signedIn: boolean
@@ -499,7 +510,7 @@ function StarterPackCard({
       // verifies each against the index rather than re-resolving the pack,
       // whose membership may have shifted since this card rendered.
       const res = await submitFollowPack({
-        data: { dids: pack.venues.map((v) => v.did) },
+        dids: pack.venues.map((v) => v.did),
       })
       setState({
         k: 'done',
@@ -532,9 +543,11 @@ function StarterPackCard({
     <div className="rounded-2xl border border-border/60 bg-card p-4">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 className="font-display font-bold">{t(pack.titleKey)}</h3>
+          <h3 className="font-display font-bold">
+            {packText(t, pack.titleKey)}
+          </h3>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {t(pack.descriptionKey)}
+            {packText(t, pack.descriptionKey)}
           </p>
         </div>
         <Button

@@ -26,10 +26,7 @@ export type FollowCandidate = {
   city: string | null
 }
 
-export type {
-  FollowSuggestion,
-  FollowSuggestionsPayload,
-} from '@atoll/contracts'
+export type { FollowSuggestion, FollowSuggestionsData } from '@atoll/contracts'
 
 // FNV-1a. Only has to scatter DIDs evenly and give the same answer every time.
 function scatter(value: string): number {

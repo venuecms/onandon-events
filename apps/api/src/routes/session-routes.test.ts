@@ -241,7 +241,7 @@ describe('every session route', () => {
     async ({ path, reader }) => {
       await appWith(signedIn()).request(get(path))
 
-      const [first] = vi.mocked(reader!).mock.calls[0]
+      const [first] = vi.mocked(reader).mock.calls[0]
       expect(typeof first).toBe('function')
       await expect((first as () => Promise<unknown>)()).resolves.toBe(VIEWER)
     },

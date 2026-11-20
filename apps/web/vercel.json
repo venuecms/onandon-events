@@ -1,10 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "tanstack-start",
-  "crons": [
-    {
-      "path": "/api/cron/replay",
-      "schedule": "*/5 * * * *"
-    }
-  ]
+  "framework": "tanstack-start"
 }

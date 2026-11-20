@@ -47,9 +47,7 @@ describe('queryString', () => {
   })
 
   it('repeats a key for a multi-select, which is how the API reads one', () => {
-    expect(queryString({ tag: ['noise', 'jazz'] })).toBe(
-      '?tag=noise&tag=jazz',
-    )
+    expect(queryString({ tag: ['noise', 'jazz'] })).toBe('?tag=noise&tag=jazz')
   })
 
   it('keeps a false and an empty string, which are answers', () => {
@@ -317,7 +315,8 @@ describe('an answer with no body', () => {
       fetch: stub(new Response(null, { status: 204 })),
     })
 
-    await expect(http.send('DELETE', '/v1/events/did:plc:x/r')).resolves
-      .toBeUndefined()
+    await expect(
+      http.send('DELETE', '/v1/events/did:plc:x/r'),
+    ).resolves.toBeUndefined()
   })
 })

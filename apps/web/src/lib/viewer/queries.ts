@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { fetchViewerEventState } from './functions'
+import { fetchViewerEventState } from './api'
 import { mergeViewerEventState, viewerEventStateDegraded } from './state'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ViewerEventState } from './types'
@@ -38,10 +38,10 @@ export function viewerEventStateQuery(
     ] as const,
     // Merged against what the entry already held, so a flaky read can't
     // displace an answer the viewer already has — see mergeViewerEventState.
-    queryFn: async ({ client, queryKey }): Promise<ViewerEventState> =>
+    queryFn: async ({ client, queryKey, signal }): Promise<ViewerEventState> =>
       mergeViewerEventState(
         client.getQueryData<ViewerEventState>(queryKey),
-        await fetchViewerEventState({ data: ref }),
+        await fetchViewerEventState(ref, { signal }),
       ),
     enabled: viewerDid !== null,
     staleTime: 0,

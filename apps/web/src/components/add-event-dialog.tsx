@@ -25,11 +25,11 @@ import {
   tagsAtCap,
 } from '#/lib/events/compose'
 import { readCover } from '#/lib/events/cover'
-import { createEvent, lookupPlaces } from '#/lib/events/functions'
+import { createEvent, lookupPlaces } from '#/lib/events/api'
 import { useOpenCompose } from '#/components/compose-provider'
 import { useTranslate } from '#/lib/i18n/context'
 import { EVENT_FIELD_MAX } from '@atoll/contracts/primitives'
-import type { ComposeOutcome, PlaceLookup } from '#/lib/events/functions'
+import type { ComposeOutcome, PlaceLookup } from '#/lib/events/api'
 import type { ComposeDraft, ComposeIssue } from '#/lib/events/compose'
 import type { CoverFailure } from '#/lib/events/cover'
 import type { GeocodedPlace } from '@atoll/contracts'
@@ -161,7 +161,7 @@ export function AddEventDialog({
     const current = ++ask.current
     setLooking(true)
     setLookup(null)
-    const outcome = await lookupPlaces({ data: { query } }).catch(
+    const outcome = await lookupPlaces({ query }).catch(
       (error: unknown): PlaceLookup => {
         console.error('looking up an address failed', error)
         return { ok: false, reason: 'unavailable' }
@@ -243,7 +243,7 @@ export function AddEventDialog({
     setFailure(null)
     let outcome: ComposeOutcome
     try {
-      outcome = await createEvent({ data: input })
+      outcome = await createEvent(input)
     } catch (error) {
       console.error('publishing an event failed', error)
       setFailure('write')

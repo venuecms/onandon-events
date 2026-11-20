@@ -12,6 +12,7 @@ export type {
   VenueClaimResult,
   VenueEventsPayload,
   VenueEventsRequest,
+  VenueLabelPayload,
   VenueNewsPayload,
   VenuePageViewer,
   VenuePresence,

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { TopicChips } from '#/components/topic-cloud'
 import { TopicCloudSkeleton } from '#/components/skeletons'
-import { fetchFacetOptions } from '#/lib/events/functions'
+import { fetchFacetOptions } from '#/lib/events/api'
 import { toggleTag } from '#/lib/events/filter'
 import { SEARCH_TAGS_ASIDE, SEARCH_TAGS_MEDIA } from '#/lib/layout'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
@@ -35,10 +35,11 @@ export function useSearchTags(): { tags: string[]; pending: boolean } {
   const enabled = screened === true
   const { data, fetchStatus } = useQuery({
     queryKey: ['facet-options', 'tag', ''],
-    queryFn: () =>
-      fetchFacetOptions({
-        data: { facet: 'tag', q: '', limit: SEARCH_TAG_LIMIT },
-      }),
+    queryFn: ({ signal }) =>
+      fetchFacetOptions(
+        { facet: 'tag', q: '', limit: SEARCH_TAG_LIMIT },
+        { signal },
+      ),
     enabled,
     staleTime: PUBLIC_READ_STALE_TIME,
   })

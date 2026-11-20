@@ -84,11 +84,12 @@ const BOUNDARIES = new Map<
     {
       dir: 'apps/web',
       forbidden: [],
-      // `@atoll/core` is the interim arrow, not the target one: web's server
-      // functions call the backend in-process until the Hono service exists
-      // and VEN-1116 points them at it over HTTP. The browser half of what it
-      // reaches for belongs in `@atoll/contracts` (VEN-1110). Both are gone
-      // from this list by the end of VEN-1106.
+      // `@atoll/core` is still here, and the manifest is the wrong place to
+      // judge it: web reaches the backend over HTTP now, and what it imports
+      // from that package is the browser-safe half — the renderers and parsers
+      // the API renders the same payloads with. Which modules those are is a
+      // question about imports, not about dependencies, and
+      // apps/web/src/lib/client-safe-imports.test.ts is what answers it.
       mayDependOn: ['@atoll/core', '@atoll/api-client', '@atoll/contracts'],
     },
   ],

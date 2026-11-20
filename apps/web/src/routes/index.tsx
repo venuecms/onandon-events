@@ -81,7 +81,7 @@ import type { FeedEvent, FeedReason } from '#/lib/curation/feed'
 import { useFeedView } from '#/lib/curation/feed-view'
 import type { FeedView } from '#/lib/curation/feed-view'
 import type { Translator } from '#/lib/i18n/translate'
-import type { FeedPayload } from '#/lib/curation/functions'
+import type { FeedPayload } from '#/lib/curation/types'
 import type { CardEvent, EventFilters as Filters } from '#/lib/events/types'
 
 export const Route = createFileRoute('/')({

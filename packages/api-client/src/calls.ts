@@ -97,8 +97,7 @@ export const CLIENT_CALLS: ReadonlyArray<ClientCall> = [
     name: 'venues.claim',
     method: 'POST',
     path: `/v1/venues/${DID}/claim`,
-    invoke: (c) =>
-      c.venues.claim({ did: DID, presence: { name: 'Fylkingen' } }),
+    invoke: (c) => c.venues.claim({ did: DID, name: 'Fylkingen' }),
   },
   {
     name: 'curation.save',
@@ -239,7 +238,7 @@ export function uncoveredMethods(client: ApiClient): Array<string> {
   const covered = new Set(CLIENT_CALLS.map((call) => call.name))
   const names: Array<string> = []
   for (const [group, methods] of Object.entries(client)) {
-    for (const method of Object.keys(methods as Record<string, unknown>)) {
+    for (const method of Object.keys(methods)) {
       const name = `${group}.${method}`
       if (!covered.has(name)) names.push(name)
     }

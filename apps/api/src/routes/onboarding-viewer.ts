@@ -93,10 +93,7 @@ export function registerOnboardingRoutes(app: OpenAPIHono<ApiEnv>): void {
   // The catalog beside it is public and CDN-cached; this is the half that
   // cannot be, which is why they are two reads and not one payload.
   app.openapi(onboardingViewerRoute, async (c) =>
-    c.json(
-      await readOnboardingViewer(c.var.viewerOrThrow, c.req.raw),
-      200,
-    ),
+    c.json(await readOnboardingViewer(c.var.viewerOrThrow, c.req.raw), 200),
   )
 
   app.openapi(prefsRoute, async (c) => {

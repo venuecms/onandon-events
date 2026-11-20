@@ -25,7 +25,7 @@ import {
 } from '#/components/ui/popover'
 import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { CITY_PICKER_LIMIT, cityOptionsForQuery } from '#/lib/events/cities'
-import { fetchFacetOptions } from '#/lib/events/functions'
+import { fetchFacetOptions } from '#/lib/events/api'
 import {
   cityFilterLabel,
   cityFilterRoute,
@@ -215,10 +215,11 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     isError,
   } = useQuery({
     queryKey: ['facet-options', 'city', q],
-    queryFn: () =>
-      fetchFacetOptions({
-        data: { facet: 'city', q, limit: CITY_PICKER_LIMIT },
-      }),
+    queryFn: ({ signal }) =>
+      fetchFacetOptions(
+        { facet: 'city', q, limit: CITY_PICKER_LIMIT },
+        { signal },
+      ),
     // Only a typed query needs the server: the unqueried list is
     // DEFAULT_CITIES, a constant this bundle already holds, so asking for it
     // would buy a round trip per open and a picker with no cities in it

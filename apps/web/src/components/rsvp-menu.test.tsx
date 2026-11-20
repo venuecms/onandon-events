@@ -26,7 +26,7 @@ vi.mock('#/lib/viewer/queries', () => ({
   viewerEventStateQuery: () => ({ queryKey: ['viewer-event-state'] }),
   patchViewerEventState: vi.fn(),
 }))
-vi.mock('#/lib/rsvp/functions', () => ({ submitRsvp: vi.fn() }))
+vi.mock('#/lib/rsvp/api', () => ({ submitRsvp: vi.fn() }))
 vi.mock('#/lib/analytics/client', () => ({ track: vi.fn() }))
 
 const { RsvpMenu } = await import('./rsvp-menu')

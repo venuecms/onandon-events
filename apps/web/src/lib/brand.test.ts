@@ -197,10 +197,10 @@ const SURFACES = [
   'components/site-header.tsx',
   'routes/__root.tsx',
   'routes/welcome.tsx',
-  'routes/api/calendar[.]ics.ts',
   'auth/client-metadata.ts',
   'calendar/ics.ts',
-  // The same two documents, served by the API at the same URLs.
+  // The calendar and the feed, which the API serves — this app keeps only the
+  // addresses they used to be served at (lib/api/moved.ts).
   'routes/calendar.ts',
   // The install dialog and the label under the home screen icon.
   'lib/pwa/manifest.ts',

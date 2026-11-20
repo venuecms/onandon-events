@@ -1,8 +1,8 @@
 import { queryOptions } from '@tanstack/react-query'
-import { fetchFollowSuggestions, fetchOnboarding } from './functions'
+import { fetchFollowSuggestions, fetchOnboarding } from './api'
+import type { OnboardingPayload } from './api'
 import type { SavedRegion } from './first-run'
-import type { OnboardingPayload } from './functions'
-import type { FollowSuggestionsPayload } from './suggestions'
+import type { FollowSuggestionsData } from './suggestions'
 
 // The entry behind both the discovery rail on For You and /welcome.
 //
@@ -52,7 +52,7 @@ function worthKeeping(
 export function discoveryQuery(viewerDid: string | null) {
   return queryOptions({
     queryKey: [...DISCOVERY_QUERY_PREFIX, viewerDid ?? ''] as const,
-    queryFn: () => fetchOnboarding(),
+    queryFn: ({ signal }) => fetchOnboarding({ signal }),
     staleTime: (query) =>
       worthKeeping(query.state.data, viewerDid) ? DISCOVERY_STALE_TIME : 0,
     // A refocus is not a new visit, and this read resolves the packs against
@@ -67,31 +67,29 @@ export const FOLLOW_SUGGESTIONS_QUERY_PREFIX = ['follow-suggestions'] as const
 // The rail's Follow Suggestions. Its own entry rather than a field on the
 // onboarding payload, so a device's region can be part of the key without
 // /welcome paying for a copy per region. Keyed by the region's rounded
-// coordinates (parseRegion applies coordParam).
-export function followSuggestionsQuery(
-  viewerDid: string | null,
-  region: SavedRegion | null,
-) {
+// coordinates (parseRegion applies coordParam) and by nothing else: the ranked
+// list is public, so unlike discoveryQuery's entry it is shared across viewers
+// and may outlive a logout. Which of its rows the viewer already follows is
+// subtracted at render time by the rail, out of the feed payload and this
+// payload's sibling entry.
+export function followSuggestionsQuery(region: SavedRegion | null) {
   return queryOptions({
     queryKey: [
       ...FOLLOW_SUGGESTIONS_QUERY_PREFIX,
-      viewerDid ?? '',
       region?.lat ?? null,
       region?.lng ?? null,
     ] as const,
-    queryFn: () => fetchFollowSuggestions({ data: { region } }),
+    queryFn: ({ signal }) => fetchFollowSuggestions(region, { signal }),
     staleTime: (query) =>
-      suggestionsWorthKeeping(query.state.data, viewerDid)
-        ? DISCOVERY_STALE_TIME
-        : 0,
+      suggestionsWorthKeeping(query.state.data) ? DISCOVERY_STALE_TIME : 0,
     refetchOnWindowFocus: false,
   })
 }
 
+// A rail the store could not fill is not worth holding; nothing else about it
+// can be wrong for this viewer, since nothing about it is theirs.
 function suggestionsWorthKeeping(
-  data: FollowSuggestionsPayload | undefined,
-  viewerDid: string | null,
+  data: FollowSuggestionsData | undefined,
 ): boolean {
-  if (data === undefined || data.degraded) return false
-  return data.signedIn === (viewerDid !== null)
+  return data !== undefined && !data.degraded
 }

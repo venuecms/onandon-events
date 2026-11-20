@@ -15,7 +15,7 @@ import {
 } from 'vitest'
 import { AddEventControl, AddEventDialog } from './add-event-dialog'
 import { ComposeProvider } from './compose-provider'
-import { createEvent, lookupPlaces } from '#/lib/events/functions'
+import { createEvent, lookupPlaces } from '#/lib/events/api'
 import { readCover } from '#/lib/events/cover'
 import type { CoverResult } from '#/lib/events/cover'
 import type { GeocodedPlace } from '@atoll/contracts'
@@ -24,7 +24,7 @@ import type { Root } from 'react-dom/client'
 
 // Statically imported above so the component and this file share the mocked
 // module: a dynamic import inside `act` resolves after the assertions.
-vi.mock('#/lib/events/functions', () => ({
+vi.mock('#/lib/events/api', () => ({
   createEvent: vi.fn(),
   lookupPlaces: vi.fn(),
 }))
@@ -216,16 +216,14 @@ describe('AddEventDialog', () => {
     await submit()
 
     expect(vi.mocked(createEvent).mock.calls[0]?.[0]).toEqual({
-      data: {
-        name: 'Drone night',
-        description: 'Four hours of it',
-        location: 'Fylkingen',
-        place: undefined,
-        startsAt: undefined,
-        endsAt: undefined,
-        tags: ['drone'],
-        image: undefined,
-      },
+      name: 'Drone night',
+      description: 'Four hours of it',
+      location: 'Fylkingen',
+      place: undefined,
+      startsAt: undefined,
+      endsAt: undefined,
+      tags: ['drone'],
+      image: undefined,
     })
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(navigate).toHaveBeenCalledWith({
@@ -368,7 +366,7 @@ describe('the address lookup', () => {
     await findPlace()
 
     expect(vi.mocked(lookupPlaces).mock.calls[0]?.[0]).toEqual({
-      data: { query: 'Fylkingen, Stockholm' },
+      query: 'Fylkingen, Stockholm',
     })
     expect(candidates().map((node) => node.textContent)).toEqual([
       FYLKINGEN.label,
@@ -414,7 +412,8 @@ describe('the address lookup', () => {
     await submit()
 
     expect(vi.mocked(createEvent).mock.calls[0]?.[0]).toMatchObject({
-      data: { location: 'Fylkingen', place: FYLKINGEN },
+      location: 'Fylkingen',
+      place: FYLKINGEN,
     })
   })
 
@@ -472,7 +471,8 @@ describe('the address lookup', () => {
     expect(publishButton().disabled).toBe(false)
     await submit()
     expect(vi.mocked(createEvent).mock.calls[0]?.[0]).toMatchObject({
-      data: { location: 'Fylkingen', place: undefined },
+      location: 'Fylkingen',
+      place: undefined,
     })
   })
 
@@ -627,10 +627,8 @@ describe('the end time', () => {
     expect(publishButton().disabled).toBe(false)
     await submit()
     expect(vi.mocked(createEvent).mock.calls[0]?.[0]).toMatchObject({
-      data: {
-        startsAt: new Date(2026, 11, 1, 20, 0).toISOString(),
-        endsAt: new Date(2026, 11, 2, 2, 0).toISOString(),
-      },
+      startsAt: new Date(2026, 11, 1, 20, 0).toISOString(),
+      endsAt: new Date(2026, 11, 2, 2, 0).toISOString(),
     })
   })
 })

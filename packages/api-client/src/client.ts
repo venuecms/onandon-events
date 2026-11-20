@@ -2,8 +2,8 @@ import { createTransport } from './http.ts'
 import type { ApiClientOptions, RequestOptions } from './http.ts'
 import type {
   AccountRef,
+  VenuePresence,
   ActivityPayload,
-  ClaimInput,
   CreateEventInput,
   CreatedEvent,
   DiscoveryPrefsPatch,
@@ -56,6 +56,15 @@ import type {
 
 /** Where a page of a venue's events starts, on top of the DID in the path. */
 export type VenueEventsPage = VenueRef & PageRequest
+
+/**
+ * A claim as the wire carries it: the presence fields flat beside the DID.
+ *
+ * Not `ClaimInput`, which is what the handler receives after coercion — that
+ * shape nests the fields under `presence`, and a request built in it would be
+ * read as a claim with no name, no about and no link at all.
+ */
+export type ClaimRequest = VenueRef & VenuePresence
 
 /**
  * One path segment, with a DID still readable as one.
@@ -139,7 +148,7 @@ export function createApiClient(options: ApiClientOptions) {
       // The DID is in the path and in the body, and the service rejects a
       // request where they disagree — so the path is taken from the claim
       // rather than passed separately, and they cannot.
-      claim: (claim: ClaimInput, init?: RequestOptions) =>
+      claim: (claim: ClaimRequest, init?: RequestOptions) =>
         http.post<VenueClaimResult>(
           `/v1/venues/${segment(claim.did)}/claim`,
           claim,
@@ -195,10 +204,7 @@ export function createApiClient(options: ApiClientOptions) {
       // Flat coordinates, not the region object: a query string has no
       // encoding for a nested object that an OpenAPI parameter also agrees on,
       // and the rail reads nothing but the point.
-      followSuggestions: (
-        region: SavedRegion | null,
-        init?: RequestOptions,
-      ) =>
+      followSuggestions: (region: SavedRegion | null, init?: RequestOptions) =>
         http.get<FollowSuggestionsData>(
           '/v1/onboarding/follow-suggestions',
           { lat: region?.lat, lng: region?.lng },

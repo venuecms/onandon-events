@@ -10,7 +10,7 @@ import { PanelSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { track } from '#/lib/analytics/client'
-import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/functions'
+import { hasActiveSession, startAtprotoLogin } from '#/lib/auth/api'
 import {
   TYPEAHEAD_DEBOUNCE_MS,
   handleTypeaheadQuery,
@@ -203,13 +203,11 @@ function Login() {
       // other sign-in lands on the page an account is for — For You — or on
       // setup if this device has never been through it. Decided here rather
       // than in validateSearch or beforeLoad because the gate is localStorage
-      // and a server render has none of it. The server fn re-sanitizes whatever
-      // it is handed, so a path from here is held to the same rule.
+      // and a server render has none of it. The API re-sanitizes whatever it
+      // is handed, so a path from here is held to the same rule.
       const result = await startAtprotoLogin({
-        data: {
-          handle,
-          returnTo: returnTo ?? signInLanding(readWelcomeGate()),
-        },
+        handle,
+        returnTo: returnTo ?? signInLanding(readWelcomeGate()),
       })
       if (result.ok) {
         window.location.href = result.url

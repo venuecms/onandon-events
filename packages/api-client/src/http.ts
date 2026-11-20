@@ -85,23 +85,23 @@ export function queryString(query: Query | undefined): string {
 }
 
 export interface Transport {
-  get<TResult>(
+  get: <TResult>(
     path: string,
     query?: Query,
     options?: RequestOptions,
-  ): Promise<TResult>
-  post<TResult>(
+  ) => Promise<TResult>
+  post: <TResult>(
     path: string,
     body?: unknown,
     options?: RequestOptions,
-  ): Promise<TResult>
+  ) => Promise<TResult>
   /** A write whose answer is nothing: 204, and no body to read. */
-  send(
+  send: (
     method: 'POST' | 'DELETE',
     path: string,
     body?: unknown,
     options?: RequestOptions,
-  ): Promise<void>
+  ) => Promise<void>
 }
 
 const JSON_TYPES = ['application/json', 'application/problem+json']
@@ -135,18 +135,13 @@ export function createTransport(options: ApiClientOptions): Transport {
     const headers = new Headers(options.headers?.())
     if (init.body !== undefined) headers.set('content-type', 'application/json')
     headers.set('accept', 'application/json')
-    const response = await doFetch(
-      `${base}${path}${queryString(init.query)}`,
-      {
-        method,
-        headers,
-        ...(options.credentials ? { credentials: options.credentials } : {}),
-        ...(init.body === undefined
-          ? {}
-          : { body: JSON.stringify(init.body) }),
-        ...(init.signal ? { signal: init.signal } : {}),
-      },
-    )
+    const response = await doFetch(`${base}${path}${queryString(init.query)}`, {
+      method,
+      headers,
+      ...(options.credentials ? { credentials: options.credentials } : {}),
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.signal ? { signal: init.signal } : {}),
+    })
     options.onResponse?.(response)
     const body = await readBody(response)
     if (!response.ok) throw problemError(response.status, body)

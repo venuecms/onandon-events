@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { OnboardingPayload } from '#/lib/onboarding/functions'
+import type { OnboardingPayload } from '#/lib/onboarding/api'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 
 // The route renders through router and query providers that throw outside
@@ -29,7 +29,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),
 }))
 vi.mock('#/lib/onboarding/queries', () => ({ discoveryQuery: () => ({}) }))
-vi.mock('#/lib/onboarding/functions', () => ({
+vi.mock('#/lib/onboarding/api', () => ({
   submitDiscoveryPrefs: vi.fn(),
   submitFollowPack: vi.fn(),
 }))

@@ -13,14 +13,14 @@
 // client; gcTime Infinity keeps an idle tab from re-paying it after the
 // default collection window.
 //
-// getCurrentUser never rejects — it answers null for an unreachable store —
-// but the .catch stays as the belt: a *transport* failure of the server fn
-// round trip itself would otherwise reject the root beforeLoad, and the whole
-// app is behind it.
+// The API answers null for an unreachable session store, so getCurrentUser
+// does not reject for that — but the .catch stays as the belt: a *transport*
+// failure of the request itself would otherwise reject the root beforeLoad,
+// and the whole app is behind it.
 
 import { queryOptions } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { getCurrentUser } from './functions'
+import { getCurrentUser } from './api'
 import type { SessionUser } from '@atoll/contracts'
 
 const SESSION_QUERY_KEY = ['session'] as const
@@ -28,8 +28,8 @@ const SESSION_QUERY_KEY = ['session'] as const
 export function sessionQuery() {
   return queryOptions({
     queryKey: SESSION_QUERY_KEY,
-    queryFn: (): Promise<SessionUser | null> =>
-      getCurrentUser().catch(() => null),
+    queryFn: ({ signal }): Promise<SessionUser | null> =>
+      getCurrentUser({ signal }).catch(() => null),
     staleTime: Infinity,
     gcTime: Infinity,
   })

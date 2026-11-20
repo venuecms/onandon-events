@@ -1,0 +1,54 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { movedToApi } from './moved'
+import { publicApiBaseUrl } from './base-url'
+
+vi.mock('./base-url', () => ({ publicApiBaseUrl: vi.fn() }))
+
+function request(path: string, origin = 'https://atoll.events'): Request {
+  return new Request(`${origin}${path}`)
+}
+
+afterEach(() => {
+  vi.resetAllMocks()
+})
+
+describe('movedToApi', () => {
+  it('redirects permanently to the same path on the API origin', () => {
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.atoll.events')
+
+    const response = movedToApi(request('/api/calendar.ics?did=did:plc:a'))
+
+    expect(response.status).toBe(308)
+    expect(response.headers.get('location')).toBe(
+      'https://api.atoll.events/api/calendar.ics?did=did:plc:a',
+    )
+  })
+
+  it('does not let a redirect be cached, since config decides it', () => {
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.atoll.events')
+
+    expect(
+      movedToApi(request('/api/feed.xml')).headers.get('cache-control'),
+    ).toBe('no-store')
+  })
+
+  // The proxied deployment: a rewrite in front of this app sends the path to
+  // the API, so reaching the handler means the rewrite is missing. A 308 at
+  // our own origin would be a loop a calendar client follows until it quits.
+  it('answers 404 rather than redirecting to itself', () => {
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://atoll.events')
+
+    const response = movedToApi(request('/api/feed.xml'))
+
+    expect(response.status).toBe(404)
+  })
+
+  it('answers 404 when no API origin is configured at all', async () => {
+    vi.mocked(publicApiBaseUrl).mockReturnValue('')
+
+    const response = movedToApi(request('/api/calendar.ics'))
+
+    expect(response.status).toBe(404)
+    expect(await response.text()).toContain('/api/calendar.ics')
+  })
+})

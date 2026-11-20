@@ -29,7 +29,7 @@ import { useFeedView } from '#/lib/curation/feed-view'
 import { dedupeByUri } from '#/lib/events/page'
 import { isDid, safeHref } from '#/lib/url'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
-import { fetchVenueViewer } from '#/lib/venues/functions'
+import { fetchVenueViewer } from '#/lib/venues/api'
 import {
   venueEventsInfiniteQuery,
   venueNewsQuery,
@@ -78,7 +78,7 @@ export const Route = createFileRoute('/venues/$did')({
       // must not take the public page down — but the failure is kept, not
       // flattened to SIGNED_OUT, because on an unknown venue `isOwner` is
       // load-bearing (see below).
-      fetchVenueViewer({ data: ref }).then(
+      fetchVenueViewer(ref).then(
         (viewer) => ({ viewer, failure: null }),
         (failure: unknown) => ({ viewer: SIGNED_OUT, failure }),
       ),

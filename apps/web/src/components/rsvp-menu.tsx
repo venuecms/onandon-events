@@ -13,7 +13,7 @@ import {
 } from '#/components/ui/dropdown-menu'
 import { track } from '#/lib/analytics/client'
 import { hopefulWrite } from '#/lib/curation/optimistic'
-import { submitRsvp } from '#/lib/rsvp/functions'
+import { submitRsvp } from '#/lib/rsvp/api'
 import {
   patchViewerEventState,
   viewerEventStateQuery,
@@ -100,18 +100,15 @@ export function RsvpMenu({
         paint: setHope,
         submit: () =>
           submitRsvp({
-            data: {
-              did,
-              rkey,
-              status: target,
-              // A revisit paints the cached entry and reconverges behind it,
-              // so while that read is in flight the key on screen may
-              // already be wrong — the viewer could have RSVP'd in another
-              // client since. Reported as unknown (undefined) rather than
-              // trusted, so the server rescans instead of creating a second
-              // record (VEN-845).
-              knownRkey: isFetching ? undefined : rsvp.rkey,
-            },
+            did,
+            rkey,
+            status: target,
+            // A revisit paints the cached entry and reconverges behind it, so
+            // while that read is in flight the key on screen may already be
+            // wrong — the viewer could have RSVP'd in another client since.
+            // Reported as unknown (undefined) rather than trusted, so the
+            // server rescans instead of creating a second record (VEN-845).
+            knownRkey: isFetching ? undefined : rsvp.rkey,
           }),
         // Into the shared entry, not local state: CurationButtons reads the
         // same one, and the patch leaves its half of the state alone.

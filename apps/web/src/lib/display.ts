@@ -1,6 +1,6 @@
 import { locationLabel } from '@atoll/core/events/location'
 import { translate } from '#/lib/i18n/translate'
-import { proxiedMediaHref } from '#/lib/media/url'
+import { mediaHref } from '#/lib/media/url'
 import { bareHost, isDid, safeHref } from '#/lib/url'
 import {
   dayKey,
@@ -465,10 +465,10 @@ const VENUECMS_MEDIA_PATH =
   /^sites\/[A-Za-z0-9_-]+\/media(?:\/(?!\.+(?:\/|$))[A-Za-z0-9._-]+)+$/
 
 function artistImageUrl(image: string | undefined): string | undefined {
-  // Those responses will not paint cross-origin; proxiedMediaHref swaps them
-  // for the same path on this origin.
+  // Those responses will not paint cross-origin; mediaHref swaps them for the
+  // API's proxy of the same path.
   const direct = safeHref(image)
-  if (direct) return proxiedMediaHref(direct)
+  if (direct) return mediaHref(direct)
   if (!image || !VENUECMS_MEDIA_PATH.test(image)) return undefined
   return `https://www.venuecms.com/media/${image}`
 }

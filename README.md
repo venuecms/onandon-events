@@ -13,12 +13,12 @@ Event discovery across the open social web. Aggregates calendar events published
 
 ## Layout
 
-A pnpm workspace (`apps/*`, `packages/*`). What Vercel deploys is `apps/web`
-over `packages/core`; the rest is the API still being extracted (VEN-1106).
+A pnpm workspace (`apps/*`, `packages/*`). Two deployables: the front end and
+the API it calls over HTTP.
 
 ```
-apps/web          the TanStack Start app — what Vercel deploys
-apps/api          the Hono service that will host the API
+apps/web          the TanStack Start app — SSR and UI, no backend
+apps/api          the Hono service: the /v1 surface, the infra routes, the cron
 packages/core     the backend with no framework attached: db, redis, store, ingest
 packages/contracts  zod schemas shared by the API, the client and the web app
 packages/api-client typed fetch client for the API
@@ -26,8 +26,9 @@ packages/api-client typed fetch client for the API
 
 `packages/core` holds no react, vite or `@tanstack/*` dependency, and every
 environment variable it reads is declared in `packages/core/src/config.ts`.
-Until the Hono service exists, `apps/web`'s server functions import it
-directly.
+`apps/web` imports only its browser-safe modules — the renderers and parsers
+both front ends share — which `apps/web/src/lib/client-safe-imports.test.ts`
+is what holds.
 
 ## Development
 
@@ -51,18 +52,33 @@ Vite loads `.env` from the app, so a local `.env` belongs in `apps/web/`
 next to `.env.example` — one at the repo root is read by nothing.
 
 ```bash
-pnpm --filter @atoll/web db:migrate    # run migrations ahead of traffic
+pnpm --filter @atoll/api db:migrate    # run migrations ahead of traffic
 pnpm --filter @atoll/web generate-pwa  # rebuild the manifest and icons
 ```
 
 ## Deployment
 
-One Vercel project. Its **Root Directory** must be `apps/web`, with "Include
-source files outside of the Root Directory" left on so the build can read
-`pnpm-workspace.yaml`, the lockfile and `tsconfig.base.json`. Vercel reads
-`vercel.json` and the nitro config from that root directory only, so with the
-setting unset the `/api/cron/replay` cron and its 300s budget are silently
-dropped.
+Two Vercel projects, one per app. Each one's **Root Directory** is its app
+directory (`apps/web`, `apps/api`), with "Include source files outside of the
+Root Directory" left on so the build can read `pnpm-workspace.yaml`, the
+lockfile and `tsconfig.base.json`. Vercel reads `vercel.json` from that root
+directory only, so with the setting unset the API project's cron and its 300s
+budget are silently dropped.
+
+### Where the front end finds the API
+
+- `VITE_API_BASE_URL` (web, build-time) — the origin the **browser** calls.
+  Leave it empty and rewrite `/v1/*`, `/api/*` and `/oauth/*` to the API
+  project in front of the web one: every call is then same-origin, so the
+  session cookie needs no `Domain`, CORS has nothing to allow, and the atproto
+  client id — a URL on the web origin — does not move. Setting it points the
+  browser at another origin, which must then appear in the API's `WEB_ORIGINS`
+  and hand out a cookie the web host can send.
+- `API_BASE_URL` (web, runtime) — where **SSR** reaches the API. Optional: it
+  falls back to `VITE_API_BASE_URL`, and then to the document request's own
+  origin, which is the proxied arrangement above.
+- `WEB_ORIGINS` (api) — the front ends allowed to call it with credentials.
+  CORS and the CSRF check read the same list.
 
 ## Analytics
 

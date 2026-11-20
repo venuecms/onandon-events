@@ -19,7 +19,7 @@ vi.mock('@tanstack/react-query', () => ({
   queryOptions: (options: unknown) => options,
   keepPreviousData: undefined,
 }))
-vi.mock('#/lib/auth/functions', () => ({
+vi.mock('#/lib/auth/api', () => ({
   hasActiveSession: vi.fn(),
   startAtprotoLogin: vi.fn(),
 }))

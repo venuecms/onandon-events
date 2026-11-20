@@ -16,7 +16,10 @@ const fetchMock = vi.fn(
     }),
 )
 
-const client = createApiClient({ baseUrl: 'https://api.test', fetch: fetchMock })
+const client = createApiClient({
+  baseUrl: 'https://api.test',
+  fetch: fetchMock,
+})
 
 function sent(): { method: string; url: URL; body: unknown } {
   const [url, init] = fetchMock.mock.calls[0]
@@ -65,7 +68,11 @@ describe('the reads', () => {
   })
 
   it('splits a venue page into the DID path and the page query', async () => {
-    await client.venues.events({ did: 'did:plc:venue', cursor: 'c1', limit: 12 })
+    await client.venues.events({
+      did: 'did:plc:venue',
+      cursor: 'c1',
+      limit: 12,
+    })
 
     expect(sent().url.pathname).toBe('/v1/venues/did:plc:venue/events')
     expect(sent().url.search).toBe('?cursor=c1&limit=12')
@@ -108,10 +115,7 @@ describe('the writes', () => {
   // The service rejects a claim whose body and path disagree, so the path is
   // taken from the claim and they cannot.
   it('addresses a claim by the DID in its own body', async () => {
-    await client.venues.claim({
-      did: 'did:plc:venue',
-      presence: { name: 'Fylkingen' },
-    })
+    await client.venues.claim({ did: 'did:plc:venue', name: 'Fylkingen' })
 
     expect(sent().url.pathname).toBe('/v1/venues/did:plc:venue/claim')
     expect(sent().body).toMatchObject({ did: 'did:plc:venue' })

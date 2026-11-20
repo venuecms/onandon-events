@@ -9,6 +9,7 @@ import { logout } from '@atoll/core/auth/logout'
 import { localeFromRequest } from '@atoll/core/i18n/detect'
 import { SUPPORTED_LOCALES } from '@atoll/core/i18n/locales'
 import { noStore } from '../cache-policy.ts'
+import { LOGIN_EXAMPLE } from '../examples.ts'
 import {
   BAD_REQUEST_PROBLEM,
   CSRF_PROBLEM,
@@ -35,7 +36,7 @@ export const loginRoute = createRoute({
   security: PUBLIC,
   summary: 'Start the atproto OAuth flow for a handle or DID',
   middleware: [noStore()],
-  request: { body: jsonBody(loginInputInputSchema) },
+  request: { body: jsonBody(loginInputInputSchema, LOGIN_EXAMPLE) },
   responses: {
     ...CSRF_PROBLEM,
     // No 401. Starting a sign-in cannot require one, and `startLogin` reports

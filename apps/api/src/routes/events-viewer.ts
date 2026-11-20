@@ -9,7 +9,7 @@ import { SignInRequiredError } from '@atoll/core/errors'
 import { createEvent } from '@atoll/core/events/create'
 import { geocodePlaces } from '@atoll/core/geo/geocode'
 import { noStore } from '../cache-policy.ts'
-import { CREATE_EVENT_EXAMPLE } from '../examples.ts'
+import { CREATE_EVENT_EXAMPLE, GEOCODE_EXAMPLE } from '../examples.ts'
 import {
   CSRF_PROBLEM,
   REQUEST_PROBLEMS,
@@ -59,7 +59,7 @@ export const geocodeRoute = createRoute({
   security: SESSION_REQUIRED,
   summary: 'Resolve an address to coordinates',
   middleware: [noStore()],
-  request: { body: jsonBody(geocodeRequestInputSchema) },
+  request: { body: jsonBody(geocodeRequestInputSchema, GEOCODE_EXAMPLE) },
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,

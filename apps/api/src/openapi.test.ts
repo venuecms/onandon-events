@@ -14,6 +14,7 @@ import {
   VENUE_EXAMPLE,
 } from './examples.ts'
 import { API_TAGS, DOCS_PATH, SPEC_PATH } from './openapi.ts'
+import { appWith, post, signedOut } from './routes/session-fixture.ts'
 import {
   DID,
   PDS,
@@ -322,6 +323,36 @@ const REFUSALS = [
     request: () => createApp().request(`${ORIGIN}/api/feed.xml?did=nope`),
   },
   {
+    name: 'a calendar for a DID with no PDS',
+    path: '/api/calendar.ics',
+    method: 'get',
+    status: '404',
+    request: () =>
+      createApp({
+        calendar: {
+          resolvePdsFn: async () => null,
+          listRecordsFn: listRecordsReturning([]),
+          ensureFreshFn: async () => {},
+          loadEventsFn: async () => [],
+        },
+      }).request(`${ORIGIN}/api/calendar.ics?did=${DID}`),
+  },
+  {
+    name: 'an RSS feed for a DID with no PDS',
+    path: '/api/feed.xml',
+    method: 'get',
+    status: '404',
+    request: () =>
+      createApp({
+        feed: {
+          resolvePdsFn: async () => null,
+          listRecordsFn: listRecordsReturning([]),
+          ensureFreshFn: async () => {},
+          loadEventsFn: async () => [],
+        },
+      }).request(`${ORIGIN}/api/feed.xml?did=${DID}`),
+  },
+  {
     name: 'a calendar whose PDS read came back partial',
     path: '/api/calendar.ics',
     method: 'get',
@@ -392,6 +423,46 @@ describe('a published problem example', () => {
       })
     },
   )
+})
+
+// A body example is the only field-level documentation a write has until
+// VEN-1149, and `jsonBody`'s example parameter types as `unknown` for a
+// `coerced()` pipe — so nothing but this says an example is a body the route
+// would accept. Sent for real, signed out: the validator runs before the
+// handler, so a 400 is the example being refused and anything else is it
+// getting through.
+describe('every published request body example', () => {
+  it('is a body its own route accepts', async () => {
+    const refused: Array<string> = []
+
+    for (const { method, path, operation } of operations()) {
+      const example = operation.requestBody?.content?.['application/json']
+        ?.example as Record<string, unknown> | undefined
+      if (example === undefined) continue
+      // The path template filled in with the example's own subject, so the
+      // route matches and the body is what is under test.
+      const url = path.replace('{did}', String(example.did ?? ''))
+      const answer = await appWith(signedOut()).request(post(url, example))
+      if (answer.status === 400) {
+        refused.push(`${method.toUpperCase()} ${path}: ${await answer.text()}`)
+      }
+    }
+
+    expect(refused).toEqual([])
+  })
+
+  it('covers every write', () => {
+    const without = operations()
+      .filter(({ operation }) => operation.requestBody !== undefined)
+      .filter(
+        ({ operation }) =>
+          operation.requestBody?.content?.['application/json']?.example ===
+          undefined,
+      )
+      .map(({ method, path }) => `${method.toUpperCase()} ${path}`)
+
+    expect(without).toEqual([])
+  })
 })
 
 // A route lost, renamed, retagged or quietly opened up is a diff here. The

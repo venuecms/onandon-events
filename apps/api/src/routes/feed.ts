@@ -89,7 +89,7 @@ export const feedRoute = createRoute({
       issues: [{ path: 'did', message: 'a DID is required' }],
     }),
     404: problem(404, 'No PDS could be resolved for the DID', {
-      detail: 'no PDS for did:plc:examplevenue000000000000',
+      detail: 'No PDS could be resolved for that DID',
     }),
     // The route's own code, and no detail: this is a 5xx, and `toProblem`
     // withholds the message of every one it is given as an `ApiError`.

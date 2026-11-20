@@ -12,6 +12,10 @@ const TITLE = `${BRAND_NAME} API`
 export const SPEC_PATH = '/openapi.json'
 export const DOCS_PATH = '/docs'
 
+// Bump deliberately; see registerDocs.
+const SCALAR_BUNDLE =
+  'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.82.1/esm.js'
+
 // The version of the *document*, not of the service: it says what shape the
 // described surface is in, and the surface is `/v1`. A breaking change to a
 // `/v1` route is a `/v2` path rather than a bump here.
@@ -176,13 +180,16 @@ export function registerDocs(app: OpenAPIHono<ApiEnv>): void {
 
   app.doc31(SPEC_PATH, (c) => documentConfig(c.req.raw))
 
-  // Scalar loads its bundle from jsDelivr, so this page needs the network and
-  // is the one thing here that does. The document it reads is ours.
+  // Pinned rather than tracking the tag. This page is served from our origin,
+  // so the bundle runs with the viewer's session cookie and from inside the
+  // CSRF allowlist — an unpinned `@latest` would make every publish of someone
+  // else's package a change to what this deployment executes.
   app.get(
     DOCS_PATH,
     Scalar({
       url: SPEC_PATH,
       pageTitle: TITLE,
+      bundle: SCALAR_BUNDLE,
     }),
   )
 }

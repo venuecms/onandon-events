@@ -1,9 +1,12 @@
 import type {
   CardEvent,
-  ClaimInput,
   CreateEventInput,
+  DiscoveryPrefsPatch,
   FollowInput,
+  FollowPackInput,
   ForYouPayload,
+  GeocodeRequest,
+  LoginInput,
   RsvpInput,
   SaveInput,
   VenueEvent,
@@ -128,14 +131,32 @@ export const RSVP_EXAMPLE: RsvpInput = {
   status: 'going',
 }
 
-export const CLAIM_EXAMPLE: ClaimInput = {
+// Flat, not the nested `presence` the parsed claim comes out as: the coercer
+// reads `name`/`description`/`url` off the top level, so the output shape is
+// not what a caller sends. Typed as the coercer's input for that reason —
+// `ClaimInput` here would be the shape the route refuses.
+export const CLAIM_EXAMPLE = {
   did: VENUE_DID,
-  presence: {
-    name: 'Fylkingen',
-    description: 'Member-run venue for experimental music and intermedia art.',
-    url: 'https://fylkingen.se',
-  },
+  name: 'Fylkingen',
+  description: 'Member-run venue for experimental music and intermedia art.',
+  url: 'https://fylkingen.se',
 }
+
+export const LOGIN_EXAMPLE: LoginInput = {
+  handle: 'fylkingen.example',
+  returnTo: '/saved',
+}
+
+export const GEOCODE_EXAMPLE: GeocodeRequest = {
+  query: 'Torkel Knutssonsgatan 2, Stockholm',
+}
+
+export const PREFS_EXAMPLE: DiscoveryPrefsPatch = {
+  region: { city: 'Stockholm', lat: 59.3157, lng: 18.0506 },
+  interests: ['drone', 'improv'],
+}
+
+export const FOLLOW_PACK_EXAMPLE: FollowPackInput = { dids: [VENUE_DID] }
 
 /** The same event as a feed row: no prose, no facets, no links. */
 const EVENT_CARD_EXAMPLE: CardEvent = {

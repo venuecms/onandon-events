@@ -8,6 +8,7 @@ import {
   submitFollowPack,
 } from '@atoll/core/onboarding/submit'
 import { noStore } from '../cache-policy.ts'
+import { FOLLOW_PACK_EXAMPLE, PREFS_EXAMPLE } from '../examples.ts'
 import {
   CSRF_PROBLEM,
   REQUEST_PROBLEMS,
@@ -32,7 +33,7 @@ export const prefsRoute = createRoute({
   security: SESSION_REQUIRED,
   summary: "Save the viewer's region and interests to their account",
   middleware: [noStore()],
-  request: { body: jsonBody(discoveryPrefsPatchInputSchema) },
+  request: { body: jsonBody(discoveryPrefsPatchInputSchema, PREFS_EXAMPLE) },
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
@@ -50,12 +51,12 @@ export const followPackRoute = createRoute({
   security: SESSION_REQUIRED,
   summary: 'Follow every venue in a starter pack the index still knows',
   middleware: [noStore()],
-  request: { body: jsonBody(followPackInputInputSchema) },
+  request: { body: jsonBody(followPackInputInputSchema, FOLLOW_PACK_EXAMPLE) },
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {
-      detail: 'Sign in to save your picks',
+      detail: 'Sign in to follow venues',
     }),
     404: problem(404, 'None of the pack is still in the index', {
       detail: 'Venue not found',

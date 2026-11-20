@@ -175,7 +175,10 @@ export const eventRoute = createRoute({
     400: problem(400, 'The path segment is not a DID', {
       issues: [{ path: 'did', message: 'an event DID is required' }],
     }),
-    404: problem(404, 'No event at that DID and rkey has been indexed'),
+    404: problem(404, 'No event at that DID and rkey has been indexed', {
+      detail:
+        'No indexed event at did:plc:examplevenue000000000000/3lbq2xk7mza2k',
+    }),
   },
 })
 

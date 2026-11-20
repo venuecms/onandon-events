@@ -204,9 +204,7 @@ export function toProblem(error: unknown): Problem {
 // Every status this service documents as a problem document. A route that
 // wants one for a status not here has to add it, rather than get an example
 // whose `code` was guessed.
-export const PROBLEM_STATUSES = [
-  400, 401, 403, 404, 422, 429, 500, 502,
-] as const
+const PROBLEM_STATUSES = [400, 401, 403, 404, 422, 429, 500, 502] as const
 
 export type ProblemStatus = (typeof PROBLEM_STATUSES)[number]
 

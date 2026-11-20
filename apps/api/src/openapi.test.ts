@@ -28,6 +28,16 @@ import type { z } from '@hono/zod-openapi'
 // document a test builds itself can be correct while the route serving it is
 // not.
 
+// The one write whose handler is reached by a signed-out request: it is
+// public, and `startLogin` resolves the handle over the network. Everything
+// else below refuses on the session first.
+vi.mock('@atoll/core/auth/login', () => ({
+  startLogin: vi.fn(async () => ({
+    ok: true,
+    url: 'https://pds.example/auth',
+  })),
+}))
+
 const ORIGIN = 'https://api.test'
 
 // Parsed JSON, so every index access can miss — written that way rather than
@@ -390,6 +400,9 @@ const REFUSALS = [
     method: 'get',
     status: '500',
     request: async () => {
+      // Unset, not merely unstubbed: an ambient `CRON_SECRET` would make this
+      // a 401 before the handler the case is about ever runs.
+      vi.stubEnv('CRON_SECRET', '')
       const silent = vi.spyOn(console, 'error').mockImplementation(() => {})
       const answer = await createApp({
         replay: async () => ({
@@ -401,6 +414,7 @@ const REFUSALS = [
         }),
       }).request(`${ORIGIN}/api/cron/replay`)
       silent.mockRestore()
+      vi.unstubAllEnvs()
       return answer
     },
   },

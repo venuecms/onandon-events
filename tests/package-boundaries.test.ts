@@ -56,7 +56,11 @@ const BOUNDARIES = new Map<
     {
       dir: 'apps/api',
       forbidden: FRONTEND,
-      mayDependOn: ['@atoll/core', '@atoll/contracts'],
+      // api-client is a devDependency and points the other way at runtime:
+      // the service's suite drives the client against its own router, which
+      // is the only thing that proves the two halves of the HTTP contract
+      // agree on where each route lives (client-surface.test.ts).
+      mayDependOn: ['@atoll/core', '@atoll/contracts', '@atoll/api-client'],
     },
   ],
   [

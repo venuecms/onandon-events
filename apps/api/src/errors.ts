@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi'
+import { PROBLEM_CONTENT_TYPE, problemSchema } from '@atoll/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
 import {
@@ -10,35 +11,16 @@ import {
   UnlistableEventError,
   VenueNotOwnedError,
 } from '@atoll/core/errors'
+import type { Problem, ProblemIssue } from '@atoll/contracts'
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiEnv } from './types.ts'
 
-export const PROBLEM_CONTENT_TYPE = 'application/problem+json'
-
-// RFC 9457. `code` is the addition: `status` is too coarse for a client to
-// branch on and `type` is a URI nobody has minted yet, so the stable machine
-// name lives in its own field.
-export const problemSchema = z
-  .object({
-    type: z.string(),
-    title: z.string(),
-    status: z.number().int(),
-    code: z.string(),
-    detail: z.string().optional(),
-    requestId: z.string().optional(),
-    issues: z
-      .array(z.object({ path: z.string(), message: z.string() }))
-      .optional(),
-  })
-  .openapi('Problem')
-
-export type Problem = z.infer<typeof problemSchema>
-
-export interface ProblemIssue {
-  path: string
-  message: string
-}
+// The problem document itself lives in @atoll/contracts: the service writes
+// these and @atoll/api-client reads them, so the shape is a contract rather
+// than an implementation detail of this app.
+export { PROBLEM_CONTENT_TYPE, problemSchema }
+export type { Problem, ProblemIssue }
 
 /**
  * An error a handler means to become a response. Everything else reaching the

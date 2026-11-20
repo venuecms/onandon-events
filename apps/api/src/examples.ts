@@ -21,15 +21,36 @@ import type {
 const VENUE_DID = 'did:plc:examplevenue000000000000'
 const EVENT_COLLECTION = 'community.lexicon.calendar.event'
 
-const FYLKINGEN = {
+// Two entries for one place, which is how a record carries it: the address
+// variant and the coordinate variant of the lexicon's location union are
+// separate entries, and the coordinate one is deliberately unnamed. A reader
+// that takes `locations[0]` as "the address" is the mistake this example
+// exists to prevent.
+const FYLKINGEN_ADDRESS = {
   name: 'Fylkingen',
   street: 'Torkel Knutssonsgatan 2',
   locality: 'Stockholm',
   postalCode: '118 25',
   country: 'SE',
-  latitude: '59.3157',
-  longitude: '18.0506',
 }
+
+const FYLKINGEN_COORDINATE = { latitude: '59.3157', longitude: '18.0506' }
+
+// Coordinates stay strings: that is how the lexicon publishes them.
+const FYLKINGEN_LOCATIONS = [FYLKINGEN_ADDRESS, FYLKINGEN_COORDINATE]
+
+const EVENT_DESCRIPTION =
+  'Two sets, no support. Doors 19:00.\n\nTickets at fylkingen.se/tickets'
+
+const TICKETS_LABEL = 'fylkingen.se/tickets'
+
+// Derived, not written down: these are byte offsets and not character
+// indices, so an example with them counted by hand is one that teaches the
+// wrong rule the first time a description carries a non-ASCII character.
+const byteLength = (text: string) => new TextEncoder().encode(text).length
+const TICKETS_BYTE_START = byteLength(
+  EVENT_DESCRIPTION.slice(0, EVENT_DESCRIPTION.indexOf(TICKETS_LABEL)),
+)
 
 export const EVENT_EXAMPLE: VenueEvent = {
   uri: `at://${VENUE_DID}/${EVENT_COLLECTION}/3lbq2xk7mza2k`,
@@ -37,19 +58,20 @@ export const EVENT_EXAMPLE: VenueEvent = {
   did: VENUE_DID,
   rkey: '3lbq2xk7mza2k',
   name: 'Sote + Hildur',
-  description:
-    'Two sets, no support. Doors 19:00.\n\nTickets at fylkingen.se/tickets',
-  // Byte offsets into `description`, not character indices — the two differ in
-  // any prose with a non-ASCII character before the link.
+  description: EVENT_DESCRIPTION,
   descriptionFacets: [
-    { byteStart: 43, byteEnd: 65, uri: 'https://fylkingen.se/tickets' },
+    {
+      byteStart: TICKETS_BYTE_START,
+      byteEnd: TICKETS_BYTE_START + byteLength(TICKETS_LABEL),
+      uri: 'https://fylkingen.se/tickets',
+    },
   ],
   createdAt: '2026-10-02T09:14:00.000Z',
   startsAt: '2026-11-28T19:00:00.000Z',
   endsAt: '2026-11-28T23:00:00.000Z',
   mode: 'inperson',
   status: 'scheduled',
-  locations: [FYLKINGEN],
+  locations: FYLKINGEN_LOCATIONS,
   uris: [{ uri: 'https://fylkingen.se/tickets', name: 'Tickets' }],
   tags: ['drone', 'electroacoustic'],
   image: {
@@ -120,7 +142,7 @@ export const VENUE_EXAMPLE: VenueProfilePayload = {
   },
   eventVenueName: 'Fylkingen',
   eventVenueSite: 'https://fylkingen.se',
-  eventVenueAddress: FYLKINGEN,
+  eventVenueAddress: FYLKINGEN_ADDRESS,
 }
 
 export const FOR_YOU_EXAMPLE: ForYouPayload = {

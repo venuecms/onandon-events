@@ -205,24 +205,35 @@ export function toProblem(error: unknown): Problem {
 // wants one for a status not here has to add it, rather than get an example
 // whose `code` was guessed.
 export const PROBLEM_STATUSES = [
-  400, 401, 403, 404, 422, 429, 500, 502, 504,
+  400, 401, 403, 404, 422, 429, 500, 502,
 ] as const
 
 export type ProblemStatus = (typeof PROBLEM_STATUSES)[number]
 
-// The canonical `code` for each — the one `toProblem` picks for the error that
-// most often reaches that status. A 400 is almost always a schema failure, so
-// it is `validation_failed` and not the rarer `bad_request`.
-const EXAMPLE_CODES: Record<ProblemStatus, string> = {
-  400: 'validation_failed',
-  401: 'unauthorized',
-  403: 'forbidden',
-  404: 'not_found',
-  422: 'unprocessable',
-  429: 'rate_limited',
-  500: 'internal_error',
-  502: 'upstream_failure',
-  504: 'upstream_timeout',
+/**
+ * What each status is actually raised as.
+ *
+ * Not `ApiError` for all of them: `toProblem` strips the detail off anything
+ * it is given as a 5xx, and the three retryable ones above reach it as their
+ * own classes instead and keep theirs — so documenting a 502 as an `ApiError`
+ * would publish a `detail`-less example of a response that always carries one.
+ * The 500 is the one that genuinely withholds it.
+ */
+const EXAMPLE_ERRORS: Record<
+  ProblemStatus,
+  (detail: string, issues?: Array<ProblemIssue>) => unknown
+> = {
+  // `validation_failed` and not the rarer `bad_request`: a 400 here is almost
+  // always the route's schema refusing the request.
+  400: (detail, issues) =>
+    new ApiError(400, 'validation_failed', detail, { issues }),
+  401: (detail) => new ApiError(401, 'unauthorized', detail),
+  403: (detail) => new ApiError(403, 'forbidden', detail),
+  404: (detail) => new ApiError(404, 'not_found', detail),
+  422: (detail) => new UnlistableEventError(detail),
+  429: (detail) => new GeocodeBusyError(detail),
+  500: (detail) => new ApiError(500, 'internal_error', detail),
+  502: (detail) => new GeocodeUnavailableError(detail),
 }
 
 const EXAMPLE_DETAILS: Record<ProblemStatus, string> = {
@@ -234,12 +245,7 @@ const EXAMPLE_DETAILS: Record<ProblemStatus, string> = {
   429: 'The address lookup is busy, try again',
   500: 'withheld',
   502: 'The geocoder could not be reached',
-  504: 'The appview did not answer in time',
 }
-
-const EXAMPLE_ISSUES: Array<ProblemIssue> = [
-  { path: 'did', message: 'a venue DID is required' },
-]
 
 const EXAMPLE_REQUEST_ID = '01JDH6K8QX9W3Y0ZC8R4MN7TVB'
 
@@ -248,19 +254,20 @@ const EXAMPLE_REQUEST_ID = '01JDH6K8QX9W3Y0ZC8R4MN7TVB'
  * builds the real one.
  *
  * Going through `toProblem` is the point: an example written by hand drifts
- * from the response it illustrates, and this way a 5xx example cannot
- * accidentally publish the message every 5xx withholds.
+ * from the response it illustrates, and this way a 500's example cannot
+ * publish the message every 500 withholds.
+ *
+ * `issues` is the caller's to supply and names a field of *that* route. A
+ * default one would attach the same parameter to all 30-odd 400s, most of
+ * which have no such field.
  */
 export function problemExample(
   status: ProblemStatus,
   detail: string = EXAMPLE_DETAILS[status],
+  issues?: Array<ProblemIssue>,
 ): Problem {
   return {
-    ...toProblem(
-      new ApiError(status, EXAMPLE_CODES[status], detail, {
-        issues: status === 400 ? EXAMPLE_ISSUES : undefined,
-      }),
-    ),
+    ...toProblem(EXAMPLE_ERRORS[status](detail, issues)),
     requestId: EXAMPLE_REQUEST_ID,
   }
 }

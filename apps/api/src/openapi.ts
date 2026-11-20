@@ -1,4 +1,5 @@
 import { Scalar } from '@scalar/hono-api-reference'
+import { requestIsSecure } from '@atoll/core/auth/request'
 import { BRAND_NAME } from '@atoll/core/brand'
 import { SECURITY_SCHEMES } from './security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
@@ -113,14 +114,25 @@ carrying the request id from the response's \`X-Request-Id\`. Branch on
 `.trim()
 
 /**
- * The document, for the request asking for it.
+ * Where this document says the API is.
  *
- * `servers` comes off the request rather than from configuration: this service
- * is reachable at several origins over its life — a localhost, a preview, the
- * deployment — and a document that names the wrong one sends every "try it"
- * button somewhere that does not answer.
+ * Off the request rather than from configuration: the service is reachable at
+ * several origins over its life — a localhost, a preview, the deployment — and
+ * a document that names the wrong one sends every "try it" button somewhere
+ * that does not answer.
+ *
+ * The scheme cannot come from the URL alone. Under the node entry behind a TLS
+ * terminator the request this process sees is plain http, and a server named
+ * `http://` would have a browser's reference UI make a mixed-content call it
+ * then blocks. `requestIsSecure` is the same read the cookie scope uses.
  */
-function documentConfig(requestUrl: string) {
+function serverUrl(request: Request): string {
+  const { host, protocol } = new URL(request.url)
+  const scheme = requestIsSecure(request) ? 'https' : protocol.replace(':', '')
+  return `${scheme}://${host}`
+}
+
+function documentConfig(request: Request) {
   return {
     openapi: '3.1.0',
     info: {
@@ -128,9 +140,7 @@ function documentConfig(requestUrl: string) {
       version: DOCUMENT_VERSION,
       description: DESCRIPTION,
     },
-    servers: [
-      { url: new URL(requestUrl).origin, description: 'This deployment' },
-    ],
+    servers: [{ url: serverUrl(request), description: 'This deployment' }],
     tags: API_TAGS,
   }
 }
@@ -154,7 +164,7 @@ export function registerDocs(app: OpenAPIHono<ApiEnv>): void {
     app.openAPIRegistry.registerComponent('securitySchemes', name, scheme)
   }
 
-  app.doc31(SPEC_PATH, (c) => documentConfig(c.req.url))
+  app.doc31(SPEC_PATH, (c) => documentConfig(c.req.raw))
 
   // Scalar loads its bundle from jsDelivr, so this page needs the network and
   // is the one thing here that does. The document it reads is ours.

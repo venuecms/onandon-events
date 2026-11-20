@@ -184,6 +184,18 @@ describe('every operation', () => {
     expect(missing).toEqual([])
   })
 
+  // `csrfProtection()` fires before the handler on any cookie-bearing unsafe
+  // method whose origin this deployment does not trust, so every one of them
+  // can answer 403 whether or not it has a notion of ownership.
+  it('declares the 403 CSRF answers, on every unsafe method', () => {
+    const missing = operations()
+      .filter(({ method }) => !['get', 'head', 'options'].includes(method))
+      .filter(({ operation }) => !('403' in (operation.responses ?? {})))
+      .map(({ method, path }) => `${method.toUpperCase()} ${path}`)
+
+    expect(missing).toEqual([])
+  })
+
   it('gives every problem document it declares an example', () => {
     const missing = operations().flatMap(({ method, path, operation }) =>
       Object.entries(operation.responses ?? {})
@@ -228,6 +240,55 @@ describe('the examples', () => {
     const result = (schema as z.ZodType).safeParse(value)
 
     expect(result.error?.issues ?? []).toEqual([])
+  })
+
+  // The field the example exists to teach, and the one a hand-counted offset
+  // gets wrong: `descriptionFacets` is in bytes, and a reader that slices the
+  // description with it has to land on the link text.
+  it('points its description facet at the link text', () => {
+    const [facet] = EVENT_EXAMPLE.descriptionFacets ?? []
+    const bytes = new TextEncoder().encode(EVENT_EXAMPLE.description)
+    const sliced = new TextDecoder().decode(
+      bytes.slice(facet.byteStart, facet.byteEnd),
+    )
+
+    expect(sliced).toBe('fylkingen.se/tickets')
+    expect(facet.uri).toContain(sliced)
+  })
+
+  // The address and the coordinate are separate entries of the lexicon's
+  // location union, which is what `toLocationEntries` writes; one merged entry
+  // would document a shape no record carries.
+  it('keeps the address and the coordinate as separate locations', () => {
+    const [address, coordinate] = EVENT_EXAMPLE.locations
+
+    expect(address.street).toBeTruthy()
+    expect(address.latitude).toBeUndefined()
+    expect(coordinate.latitude).toBeTruthy()
+    expect(coordinate.name).toBeUndefined()
+  })
+
+  // The one claim the checks above cannot make: that a published example is
+  // what the service actually sends. Driven against the route that can be
+  // refused with no store and no session behind it, so the comparison is a
+  // real response rather than another construction of the same literal.
+  it('publishes the 400 the facets route actually answers', async () => {
+    const refused = await createApp().request(
+      `${ORIGIN}/v1/events/facets?facet=venues`,
+    )
+    const { requestId: _real, ...actual } = (await refused.json()) as Record<
+      string,
+      unknown
+    >
+    const published = doc.paths['/v1/events/facets']?.get?.responses?.['400']
+      ?.content?.['application/problem+json']?.example as Record<
+      string,
+      unknown
+    >
+    const { requestId: _published, ...documented } = published
+
+    expect(refused.status).toBe(400)
+    expect(documented).toEqual(actual)
   })
 
   it('reaches the document on the payloads a consumer meets first', () => {

@@ -19,6 +19,7 @@ import { submitFollow, submitSave } from '@atoll/core/curation/submit'
 import { noStore } from '../cache-policy.ts'
 import { FOR_YOU_EXAMPLE } from '../examples.ts'
 import {
+  CSRF_PROBLEM,
   NOT_FOUND_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
@@ -48,6 +49,7 @@ export const saveRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(saveInputInputSchema) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     ...NOT_FOUND_PROBLEM,
     200: json('The bookmark state after the write', savedResultSchema),
@@ -63,6 +65,7 @@ export const followRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(followInputInputSchema) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     ...NOT_FOUND_PROBLEM,
     200: json('The follow state after the write', followResultSchema),

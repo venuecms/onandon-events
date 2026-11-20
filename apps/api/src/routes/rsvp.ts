@@ -9,6 +9,7 @@ import { submitRsvp } from '@atoll/core/rsvp/submit'
 import { readViewerEventState } from '@atoll/core/viewer/read'
 import { noStore } from '../cache-policy.ts'
 import {
+  CSRF_PROBLEM,
   NOT_FOUND_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
@@ -30,6 +31,7 @@ export const rsvpRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(rsvpInputInputSchema) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     ...NOT_FOUND_PROBLEM,
     200: json('The selection after the write', viewerRsvpSelectionSchema),

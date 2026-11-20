@@ -22,7 +22,9 @@ import type { EventVenueIdentity } from '@atoll/core/venues/label'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-const BAD_DID = problem(400, 'The path segment is not a DID')
+const BAD_DID = problem(400, 'The path segment is not a DID', undefined, [
+  { path: 'did', message: 'a venue DID is required' },
+])
 
 export const venueProfileRoute = createRoute({
   method: 'get',

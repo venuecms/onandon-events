@@ -130,7 +130,13 @@ export const facetsRoute = createRoute({
         'application/json': { schema: z.array(facetOptionSchema) },
       },
     },
-    400: problem(400, 'No such facet kind', 'no such facet kind: venues'),
+    400: problem(400, 'No such facet kind', undefined, [
+      {
+        path: 'facet',
+        message:
+          'Invalid option: expected one of "location"|"tag"|"artist"|"city"',
+      },
+    ]),
   },
 })
 
@@ -164,7 +170,9 @@ export const eventRoute = createRoute({
         },
       },
     },
-    400: problem(400, 'The path segment is not a DID'),
+    400: problem(400, 'The path segment is not a DID', undefined, [
+      { path: 'did', message: 'an event DID is required' },
+    ]),
     404: problem(404, 'No event at that DID and rkey has been indexed'),
   },
 })

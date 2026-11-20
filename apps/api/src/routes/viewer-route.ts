@@ -3,7 +3,7 @@ import {
   problemExample,
   problemSchema,
 } from '../errors.ts'
-import type { ProblemStatus } from '../errors.ts'
+import type { ProblemIssue, ProblemStatus } from '../errors.ts'
 import type { z } from '@hono/zod-openapi'
 
 // What every route in this file's siblings shares: they answer for one viewer,
@@ -46,13 +46,14 @@ export function problem(
   status: ProblemStatus,
   description: string,
   detail?: string,
+  issues?: Array<ProblemIssue>,
 ) {
   return {
     description,
     content: {
       [PROBLEM_CONTENT_TYPE]: {
         schema: problemSchema,
-        example: problemExample(status, detail),
+        example: problemExample(status, detail, issues),
       },
     },
   }
@@ -70,4 +71,20 @@ export const REQUEST_PROBLEMS = {
 
 export const NOT_FOUND_PROBLEM = {
   404: problem(404, 'The subject of this request is not in the index'),
+}
+
+/**
+ * What `csrfProtection()` answers, which is every unsafe method's to declare.
+ *
+ * It fires before the handler on any cookie-bearing mutation whose `Origin`,
+ * `Sec-Fetch-Site` or `Referer` this deployment does not trust — so a 403 is
+ * reachable on a route that has no notion of ownership at all, and a consumer
+ * that reads 403 as "not yours" would mis-report a misconfigured origin.
+ */
+export const CSRF_PROBLEM = {
+  403: problem(
+    403,
+    'The session cookie was sent from an origin this deployment does not trust',
+    'Origin https://example.invalid may not make this request',
+  ),
 }

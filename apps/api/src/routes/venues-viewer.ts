@@ -45,7 +45,10 @@ export const venueClaimRoute = createRoute({
   },
   responses: {
     ...REQUEST_PROBLEMS,
-    403: problem(403, 'Only the venue account itself can claim its page'),
+    403: problem(
+      403,
+      'Only the venue account itself can claim its page — or the cookie came from an origin this deployment does not trust',
+    ),
     200: json('The presence the claim wrote', venueClaimResultSchema),
   },
 })

@@ -11,6 +11,7 @@ import { SUPPORTED_LOCALES } from '@atoll/core/i18n/locales'
 import { noStore } from '../cache-policy.ts'
 import {
   BAD_REQUEST_PROBLEM,
+  CSRF_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
   json,
@@ -37,6 +38,7 @@ export const loginRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(loginInputInputSchema) },
   responses: {
+    ...CSRF_PROBLEM,
     // No 401. Starting a sign-in cannot require one, and `startLogin` reports
     // a handle it could not resolve inside its own result rather than failing.
     ...BAD_REQUEST_PROBLEM,
@@ -55,6 +57,7 @@ export const logoutRoute = createRoute({
   summary: 'End the app session and revoke the atproto grant',
   middleware: [noStore()],
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     204: { description: 'Signed out; the response clears the session cookie' },
   },
@@ -93,11 +96,15 @@ export const localeRoute = createRoute({
   method: 'get',
   path: '/v1/viewer/locale',
   tags: [VIEWER_TAG],
-  security: SESSION_OPTIONAL,
+  // Not SESSION_OPTIONAL: the handler reads the locale off the headers and
+  // never touches the session, so there is no cookie for a caller to send, and
+  // with no request schema there is no 400 either. It still may not be cached
+  // publicly — it varies by viewer — which is a different question from who
+  // may call it.
+  security: PUBLIC,
   summary: 'The language for this request, from its cookie and Accept-Language',
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json('The resolved locale', localeSchema),
   },
 })

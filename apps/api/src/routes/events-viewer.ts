@@ -10,7 +10,13 @@ import { createEvent } from '@atoll/core/events/create'
 import { geocodePlaces } from '@atoll/core/geo/geocode'
 import { noStore } from '../cache-policy.ts'
 import { CREATE_EVENT_EXAMPLE } from '../examples.ts'
-import { REQUEST_PROBLEMS, json, jsonBody, problem } from './viewer-route.ts'
+import {
+  CSRF_PROBLEM,
+  REQUEST_PROBLEMS,
+  json,
+  jsonBody,
+  problem,
+} from './viewer-route.ts'
 import { SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
@@ -29,6 +35,7 @@ export const createEventRoute = createRoute({
     body: jsonBody(createEventInputInputSchema, CREATE_EVENT_EXAMPLE),
   },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     422: problem(422, 'The index will not carry an event with that start date'),
     201: json('Where the record landed', createdEventSchema),
@@ -51,6 +58,7 @@ export const geocodeRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(geocodeRequestInputSchema) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     429: problem(429, 'This service is holding the provider’s rate ceiling'),
     502: problem(502, 'The geocoding provider could not be reached'),

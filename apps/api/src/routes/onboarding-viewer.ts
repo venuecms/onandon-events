@@ -9,6 +9,7 @@ import {
 } from '@atoll/core/onboarding/submit'
 import { noStore } from '../cache-policy.ts'
 import {
+  CSRF_PROBLEM,
   NOT_FOUND_PROBLEM,
   REQUEST_PROBLEMS,
   json,
@@ -33,6 +34,7 @@ export const prefsRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(discoveryPrefsPatchInputSchema) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     204: { description: 'The picks were written' },
   },
@@ -47,6 +49,7 @@ export const followPackRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(followPackInputInputSchema) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     ...NOT_FOUND_PROBLEM,
     200: json('The DIDs actually followed', followPackResultSchema),

@@ -63,7 +63,8 @@ export const calendarRoute = createRoute({
     400: problem(
       400,
       'The `did` parameter is missing or is not a DID',
-      'a DID is required',
+      undefined,
+      [{ path: 'did', message: 'a DID is required' }],
     ),
     404: problem(
       404,

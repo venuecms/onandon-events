@@ -88,21 +88,29 @@ export function DiscoveryRail({
   // crossing.
   const screened = useOnceOnScreen(onScreen)
   const enabled = screened === true
-  const { data, fetchStatus: topicsFetch } = useQuery({
+  const {
+    data,
+    fetchStatus: topicsFetch,
+    isFetched: discoveryFetched,
+  } = useQuery({
     ...discoveryQuery(viewerDid),
     enabled,
   })
-  // The device first: it is the region picked most recently here, and the
-  // account's copy is what covers a device that has never picked one. Read
-  // once per mount so the rows do not move under the viewer; the account's
-  // copy arrives with the payload above, which is the one case the key changes
-  // — an unlocated rail becoming a local one, which is the improvement
-  // landing rather than a surprise.
+  // The device first: it is the region picked most recently here. Read once per
+  // mount, so the rows cannot move under the viewer.
   const [deviceRegion] = useState(() => readRegion())
+  // The account's copy covers the device that has never picked one — a viewer
+  // who onboarded in another browser. That is the only case the payload above
+  // decides the ranking, and the only one that waits for it: asking now would
+  // paint the global rail and then replace it with the local one, and asking
+  // *everyone* to wait would serialize two reads for the viewers whose device
+  // already answers.
+  const waitingForAccountRegion =
+    deviceRegion === null && viewerDid !== null && !discoveryFetched
   const region = railRegion(deviceRegion, data?.prefs ?? null)
   const { data: candidates, fetchStatus: suggestionsFetch } = useQuery({
     ...followSuggestionsQuery(region),
-    enabled,
+    enabled: enabled && !waitingForAccountRegion,
   })
 
   // Venues followed or unfollowed from this rail's own pills. See below.

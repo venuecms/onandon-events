@@ -4,6 +4,10 @@ import { publicApiBaseUrl } from './base-url'
 
 vi.mock('./base-url', () => ({ publicApiBaseUrl: vi.fn() }))
 
+afterEach(() => {
+  delete process.env.API_BASE_URL
+})
+
 function request(path: string, origin = 'https://atoll.events'): Request {
   return new Request(`${origin}${path}`)
 }
@@ -52,6 +56,21 @@ describe('movedToApi', () => {
     const response = movedToApi(request('/api/feed.xml', 'http://atoll.events'))
 
     expect(response.status).toBe(404)
+  })
+
+  // This runs on the server, where the render's own variable is the better
+  // answer: in the proxied deployment the browser's is empty, and 404ing on
+  // that would strand every subscription the first time a rewrite lost.
+  it('redirects to the origin a render was given when the browser has none', () => {
+    vi.mocked(publicApiBaseUrl).mockReturnValue('')
+    process.env.API_BASE_URL = 'https://api.atoll.events'
+
+    const response = movedToApi(request('/api/feed.xml'))
+
+    expect(response.status).toBe(308)
+    expect(response.headers.get('location')).toBe(
+      'https://api.atoll.events/api/feed.xml',
+    )
   })
 
   it('answers 404 when no API origin is configured at all', async () => {

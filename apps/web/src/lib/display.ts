@@ -16,7 +16,7 @@ import type { CardEvent, EventLocation } from '#/lib/events/types'
 // the RSS feed and the calendar export share with these frames moved to
 // @atoll/core/display — the locale is a parameter there, which is what lets it
 // sit below the catalogs — and is re-exported from its old path so the ~25
-// modules reading this one keep their import. VEN-1116 removes that arrow.
+// modules reading this one keep their import.
 export {
   dayKey,
   formatAgendaDay,

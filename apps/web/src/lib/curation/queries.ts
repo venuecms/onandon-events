@@ -4,7 +4,6 @@ import { sessionQuery } from '#/lib/auth/session-query'
 import { MAP_EVENTS_QUERY_PREFIX } from '#/lib/map/queries'
 import {
   DISCOVERY_QUERY_PREFIX,
-  FOLLOW_SUGGESTIONS_QUERY_PREFIX,
   discoveryQuery,
 } from '#/lib/onboarding/queries'
 import {
@@ -246,6 +245,11 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
   // a wrong guess there loses a write, where here it only misdirects a warm-up
   // read. No session entry means no warm-up: warming the signed-out key would
   // burn the heaviest read on an entry no signed-in landing paints from.
+  //
+  // The rail's *suggestions* are not in the list: that read ranks for nobody
+  // and a follow cannot change what it answers. Which of its rows the viewer
+  // already follows comes from the discovery entry above, and the rail
+  // subtracts it at render time.
   const viewer = queryClient.getQueryData(sessionQuery().queryKey)
   if (viewer) trimEarlierWalk(queryClient, viewer.did)
   for (const queryKey of [
@@ -253,7 +257,6 @@ export function invalidateCuratedFeeds(queryClient: QueryClient): void {
     ACTIVITY_QUERY_PREFIX,
     SAVED_QUERY_PREFIX,
     DISCOVERY_QUERY_PREFIX,
-    FOLLOW_SUGGESTIONS_QUERY_PREFIX,
     MAP_EVENTS_QUERY_PREFIX,
   ]) {
     void queryClient.cancelQueries({
@@ -321,11 +324,8 @@ export function patchFollowedVenues(
     queryKey: MAP_EVENTS_QUERY_PREFIX,
     refetchType: 'none',
   })
-  // An unfollow re-reads the suggestions now, because the server left that
-  // account out of the list the rail holds. A follow only marks them stale: the
-  // row whose pill was just used has to stay so the follow can be undone.
-  void queryClient.invalidateQueries({
-    queryKey: FOLLOW_SUGGESTIONS_QUERY_PREFIX,
-    refetchType: following ? 'none' : 'active',
-  })
+  // The suggestions entry is left alone, unlike every other read here. It is
+  // the public ranking — the same rows for every viewer, filtered by the rail
+  // itself out of the follow lists patched above — so a re-read would spend a
+  // request to be handed the same rows back.
 }

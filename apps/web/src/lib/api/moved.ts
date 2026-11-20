@@ -9,9 +9,16 @@ import { publicApiBaseUrl } from './base-url'
 // permanent. `no-store`, because which answer this gives depends on
 // configuration that can change without the path changing.
 
-/** Where the API serves the same path, or null when it is not elsewhere. */
+/**
+ * Where the API serves the same path, or null when it is not elsewhere.
+ *
+ * `API_BASE_URL` as well as the browser's origin, because this runs on the
+ * server: in the proxied deployment the browser's is empty, and answering 404
+ * on the strength of that would strand every subscription the moment a rewrite
+ * stopped winning the path — which is the failure this route exists to prevent.
+ */
 function movedTo(request: Request): string | null {
-  const base = publicApiBaseUrl()
+  const base = process.env.API_BASE_URL ?? publicApiBaseUrl()
   if (!base) return null
   const here = new URL(request.url)
   const target = new URL(`${here.pathname}${here.search}`, base)

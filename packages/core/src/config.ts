@@ -10,10 +10,10 @@
 // stale value. Callers that want today's module-load snapshot still take one;
 // this module just stops being the reason they cannot choose.
 //
-// `process` is reached through a guard because apps/web's client build still
-// resolves pure modules from this package (VEN-1116 ends that), and a browser
-// has no `process`. The guard makes a browser read undefined — the same answer
-// an unset variable gives — rather than a ReferenceError at the first call.
+// `process` is reached through a guard because apps/web's client build resolves
+// this package's browser-safe modules and a browser has no `process`. The guard
+// makes a browser read undefined — the same answer an unset variable gives —
+// rather than a ReferenceError at the first call.
 
 function env(name: string): string | undefined {
   if (typeof process === 'undefined') return undefined
@@ -212,8 +212,8 @@ let warnedBadWebOrigin = false
  *
  * One list, because CORS and the CSRF check must read the same one: an origin
  * CORS permits and CSRF rejects is a feature that half works. Falling back to
- * `appUrl()` keeps a single-origin deployment — which is what exists until
- * VEN-1116 — working with nothing set.
+ * `appUrl()` keeps a single-origin deployment working with nothing set, which
+ * is what a dev box and a one-process test are.
  *
  * Scheme-less values are tolerated on the same terms as `APP_URL`, which is
  * the variable an operator copies this one from. A bare `events.onandon.cc`
@@ -256,7 +256,7 @@ export function webOrigins(): string[] {
  * The first `WEB_ORIGINS` entry, so the ordering of that list is load-bearing:
  * it is an allowlist for CORS and CSRF, and the canonical front end leads it.
  * With nothing configured it is `appUrl()` through that list's own fallback,
- * which is right for the single-origin deployment that exists until VEN-1116.
+ * which is right for a single-origin deployment: a dev box, or a test.
  */
 export function webAppOrigin(): string | undefined {
   return webOrigins()[0]

@@ -61,7 +61,6 @@ export function discoveryQuery(viewerDid: string | null) {
   })
 }
 
-// Exported for the follow writes that have to reach it. See patchFollowedVenues.
 export const FOLLOW_SUGGESTIONS_QUERY_PREFIX = ['follow-suggestions'] as const
 
 // The rail's Follow Suggestions. Its own entry rather than a field on the

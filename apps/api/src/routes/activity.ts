@@ -1,14 +1,9 @@
 import { createRoute } from '@hono/zod-openapi'
-import {
-  accountRefInputSchema,
-  activityPayloadSchema,
-} from '@atoll/contracts'
-import {
-  readAccountActivity,
-  readActivity,
-} from '@atoll/core/activity/read'
+import { accountRefInputSchema, activityPayloadSchema } from '@atoll/contracts'
+import { readAccountActivity, readActivity } from '@atoll/core/activity/read'
 import { noStore } from '../cache-policy.ts'
 import { REQUEST_PROBLEMS, json } from './viewer-route.ts'
+import { SESSION_OPTIONAL } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -18,7 +13,8 @@ export const activityRoute = createRoute({
   method: 'get',
   path: '/v1/activity',
   tags: [ACTIVITY_TAG],
-  summary: "What people the viewer cares about are doing",
+  security: SESSION_OPTIONAL,
+  summary: 'What people the viewer cares about are doing',
   middleware: [noStore()],
   responses: {
     ...REQUEST_PROBLEMS,
@@ -33,6 +29,7 @@ export const accountActivityRoute = createRoute({
   method: 'get',
   path: '/v1/accounts/{did}/activity',
   tags: [ACTIVITY_TAG],
+  security: SESSION_OPTIONAL,
   summary: "One account's activity, the same for every viewer",
   middleware: [noStore()],
   request: { params: accountRefInputSchema },

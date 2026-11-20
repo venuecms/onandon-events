@@ -3,6 +3,7 @@ import { completeOAuthCallback } from '@atoll/core/auth/callback'
 import { buildClientMetadata } from '@atoll/core/auth/client-metadata'
 import { appUrl } from '@atoll/core/config'
 import { contentOrigin } from './origin.ts'
+import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -20,6 +21,7 @@ export const clientMetadataRoute = createRoute({
   method: 'get',
   path: '/oauth/client-metadata.json',
   tags: ['auth'],
+  security: PUBLIC,
   summary: 'The atproto OAuth client metadata document',
   responses: {
     200: {
@@ -46,6 +48,7 @@ export const oauthCallbackRoute = createRoute({
   method: 'get',
   path: '/oauth/callback',
   tags: ['auth'],
+  security: PUBLIC,
   summary:
     'Finish the sign-in an authorization server is redirecting back from',
   responses: {

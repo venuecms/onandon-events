@@ -15,6 +15,7 @@ import {
   json,
   jsonBody,
 } from './viewer-route.ts'
+import { SESSION_OPTIONAL, SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -24,6 +25,7 @@ export const rsvpRoute = createRoute({
   method: 'post',
   path: '/v1/rsvps',
   tags: [RSVP_TAG],
+  security: SESSION_REQUIRED,
   summary: "Write, change or clear the viewer's RSVP for an event",
   middleware: [noStore()],
   request: { body: jsonBody(rsvpInputInputSchema) },
@@ -38,6 +40,7 @@ export const viewerEventStateRoute = createRoute({
   method: 'get',
   path: '/v1/events/{did}/{rkey}/viewer-state',
   tags: [RSVP_TAG, VIEWER_TAG],
+  security: SESSION_OPTIONAL,
   summary: 'Everything on an event page that belongs to the viewer',
   middleware: [noStore()],
   request: { params: eventRefInputSchema },

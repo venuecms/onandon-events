@@ -9,7 +9,9 @@ import { SignInRequiredError } from '@atoll/core/errors'
 import { createEvent } from '@atoll/core/events/create'
 import { geocodePlaces } from '@atoll/core/geo/geocode'
 import { noStore } from '../cache-policy.ts'
+import { CREATE_EVENT_EXAMPLE } from '../examples.ts'
 import { REQUEST_PROBLEMS, json, jsonBody, problem } from './viewer-route.ts'
+import { SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -20,12 +22,15 @@ export const createEventRoute = createRoute({
   method: 'post',
   path: '/v1/events',
   tags: ['events'],
+  security: SESSION_REQUIRED,
   summary: "Publish an event to the viewer's own repo",
   middleware: [noStore()],
-  request: { body: jsonBody(createEventInputInputSchema) },
+  request: {
+    body: jsonBody(createEventInputInputSchema, CREATE_EVENT_EXAMPLE),
+  },
   responses: {
     ...REQUEST_PROBLEMS,
-    422: problem('The index will not carry an event with that start date'),
+    422: problem(422, 'The index will not carry an event with that start date'),
     201: json('Where the record landed', createdEventSchema),
   },
 })
@@ -41,13 +46,14 @@ export const geocodeRoute = createRoute({
   method: 'post',
   path: '/v1/geocode',
   tags: ['events'],
+  security: SESSION_REQUIRED,
   summary: 'Resolve an address to coordinates',
   middleware: [noStore()],
   request: { body: jsonBody(geocodeRequestInputSchema) },
   responses: {
     ...REQUEST_PROBLEMS,
-    429: problem('This service is holding the provider’s rate ceiling'),
-    502: problem('The geocoding provider could not be reached'),
+    429: problem(429, 'This service is holding the provider’s rate ceiling'),
+    502: problem(502, 'The geocoding provider could not be reached'),
     200: json('The places that address might be', geocodeResultSchema),
   },
 })

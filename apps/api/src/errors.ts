@@ -201,6 +201,70 @@ export function toProblem(error: unknown): Problem {
   }
 }
 
+// Every status this service documents as a problem document. A route that
+// wants one for a status not here has to add it, rather than get an example
+// whose `code` was guessed.
+export const PROBLEM_STATUSES = [
+  400, 401, 403, 404, 422, 429, 500, 502, 504,
+] as const
+
+export type ProblemStatus = (typeof PROBLEM_STATUSES)[number]
+
+// The canonical `code` for each — the one `toProblem` picks for the error that
+// most often reaches that status. A 400 is almost always a schema failure, so
+// it is `validation_failed` and not the rarer `bad_request`.
+const EXAMPLE_CODES: Record<ProblemStatus, string> = {
+  400: 'validation_failed',
+  401: 'unauthorized',
+  403: 'forbidden',
+  404: 'not_found',
+  422: 'unprocessable',
+  429: 'rate_limited',
+  500: 'internal_error',
+  502: 'upstream_failure',
+  504: 'upstream_timeout',
+}
+
+const EXAMPLE_DETAILS: Record<ProblemStatus, string> = {
+  400: 'The request did not match the schema for this route.',
+  401: 'Sign in to save events',
+  403: 'Only the venue account itself can claim this page',
+  404: 'No indexed event at did:plc:examplevenue000000000000/3lbq2xk7mza2k',
+  422: 'That start date is too far in the past to list',
+  429: 'The address lookup is busy, try again',
+  500: 'withheld',
+  502: 'The geocoder could not be reached',
+  504: 'The appview did not answer in time',
+}
+
+const EXAMPLE_ISSUES: Array<ProblemIssue> = [
+  { path: 'did', message: 'a venue DID is required' },
+]
+
+const EXAMPLE_REQUEST_ID = '01JDH6K8QX9W3Y0ZC8R4MN7TVB'
+
+/**
+ * The problem document a status is documented with, built by the function that
+ * builds the real one.
+ *
+ * Going through `toProblem` is the point: an example written by hand drifts
+ * from the response it illustrates, and this way a 5xx example cannot
+ * accidentally publish the message every 5xx withholds.
+ */
+export function problemExample(
+  status: ProblemStatus,
+  detail: string = EXAMPLE_DETAILS[status],
+): Problem {
+  return {
+    ...toProblem(
+      new ApiError(status, EXAMPLE_CODES[status], detail, {
+        issues: status === 400 ? EXAMPLE_ISSUES : undefined,
+      }),
+    ),
+    requestId: EXAMPLE_REQUEST_ID,
+  }
+}
+
 // Annotated rather than inferred: `ApiVariables` describes what a handler can
 // rely on, and these two run for errors raised before the request-id
 // middleware did.

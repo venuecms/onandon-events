@@ -15,22 +15,20 @@ import { fetchActorProfile } from '@atoll/core/venues/appview'
 import { loadVenueLabel, venueEventIdentities } from '@atoll/core/venues/label'
 import { loadVenueIdentity } from '@atoll/core/venues/presence'
 import { publicCache } from '../cache-policy.ts'
-import { problemSchema } from '../errors.ts'
+import { VENUE_EXAMPLE } from '../examples.ts'
+import { problem } from './viewer-route.ts'
+import { PUBLIC } from '../security.ts'
 import type { EventVenueIdentity } from '@atoll/core/venues/label'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-const PROBLEM = { 'application/problem+json': { schema: problemSchema } }
-
-const BAD_DID = {
-  description: 'The path segment is not a DID',
-  content: PROBLEM,
-}
+const BAD_DID = problem(400, 'The path segment is not a DID')
 
 export const venueProfileRoute = createRoute({
   method: 'get',
   path: '/v1/venues/{did}',
   tags: ['venues'],
+  security: PUBLIC,
   summary: 'The public half of a venue page',
   middleware: [publicCache()] as const,
   request: { params: venueRefInputSchema },
@@ -38,7 +36,12 @@ export const venueProfileRoute = createRoute({
     200: {
       description:
         'The venue identity. `known: false` for a DID this index has never seen publish or claim',
-      content: { 'application/json': { schema: venueProfilePayloadSchema } },
+      content: {
+        'application/json': {
+          schema: venueProfilePayloadSchema,
+          example: VENUE_EXAMPLE,
+        },
+      },
     },
     400: BAD_DID,
   },
@@ -110,6 +113,7 @@ export const venueEventsRoute = createRoute({
   method: 'get',
   path: '/v1/venues/{did}/events',
   tags: ['venues'],
+  security: PUBLIC,
   summary: "One page of a venue's events",
   middleware: [publicCache()] as const,
   // The DID is the path's, the page is the query's — `venueEventsRequest` is
@@ -152,6 +156,7 @@ export const venueNewsRoute = createRoute({
   method: 'get',
   path: '/v1/venues/{did}/news',
   tags: ['venues'],
+  security: PUBLIC,
   summary: "The venue account's own posts",
   middleware: [publicCache()] as const,
   request: { params: venueRefInputSchema },
@@ -190,6 +195,7 @@ export const venueLabelRoute = createRoute({
   method: 'get',
   path: '/v1/venues/{did}/label',
   tags: ['venues'],
+  security: PUBLIC,
   summary: 'How a venue is named',
   middleware: [publicCache()] as const,
   request: { params: venueRefInputSchema },

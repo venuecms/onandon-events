@@ -14,6 +14,7 @@ import {
   json,
   jsonBody,
 } from './viewer-route.ts'
+import { SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -27,6 +28,7 @@ export const prefsRoute = createRoute({
   method: 'post',
   path: '/v1/onboarding/prefs',
   tags: [ONBOARDING_TAG],
+  security: SESSION_REQUIRED,
   summary: "Save the viewer's region and interests to their account",
   middleware: [noStore()],
   request: { body: jsonBody(discoveryPrefsPatchInputSchema) },
@@ -40,6 +42,7 @@ export const followPackRoute = createRoute({
   method: 'post',
   path: '/v1/onboarding/follow-pack',
   tags: [ONBOARDING_TAG],
+  security: SESSION_REQUIRED,
   summary: 'Follow every venue in a starter pack the index still knows',
   middleware: [noStore()],
   request: { body: jsonBody(followPackInputInputSchema) },

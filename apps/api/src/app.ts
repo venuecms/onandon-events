@@ -1,6 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { cachePolicy } from './cache-policy.ts'
 import { ApiError, errorHandler, notFoundHandler } from './errors.ts'
+import { registerDocs } from './openapi.ts'
 import { corsMiddleware } from './middleware/cors.ts'
 import { csrfProtection } from './middleware/csrf.ts'
 import { posthogCapture } from './middleware/posthog.ts'
@@ -125,6 +126,11 @@ export function createApp(options: AppOptions = {}) {
   app.use(sessionMiddleware(options.session))
   app.use(csrfProtection())
   app.use(posthogCapture())
+
+  // `/openapi.json` and `/docs`. Before the routes deliberately: the document
+  // is generated per request off the same registry, so it describes whatever
+  // is registered by the time one is asked for.
+  registerDocs(app)
 
   // The viewer/session surface. Each module carries its own `noStore()` rather
   // than a `/v1/*` policy here, because the public reads share that prefix and

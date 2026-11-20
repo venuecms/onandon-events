@@ -9,6 +9,7 @@ import { readVenueViewer, submitVenueClaim } from '@atoll/core/venues/viewer'
 import { noStore } from '../cache-policy.ts'
 import { ApiError } from '../errors.ts'
 import { REQUEST_PROBLEMS, json, jsonBody, problem } from './viewer-route.ts'
+import { SESSION_OPTIONAL, SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -18,6 +19,7 @@ export const venueViewerRoute = createRoute({
   method: 'get',
   path: '/v1/venues/{did}/viewer',
   tags: [VENUES_TAG],
+  security: SESSION_OPTIONAL,
   summary: "The viewer's own half of a venue page",
   middleware: [noStore()],
   request: { params: venueRefInputSchema },
@@ -34,6 +36,7 @@ export const venueClaimRoute = createRoute({
   method: 'post',
   path: '/v1/venues/{did}/claim',
   tags: [VENUES_TAG],
+  security: SESSION_REQUIRED,
   summary: 'Claim a venue page by writing its presence record',
   middleware: [noStore()],
   request: {
@@ -42,7 +45,7 @@ export const venueClaimRoute = createRoute({
   },
   responses: {
     ...REQUEST_PROBLEMS,
-    403: problem('Only the venue account itself can claim its page'),
+    403: problem(403, 'Only the venue account itself can claim its page'),
     200: json('The presence the claim wrote', venueClaimResultSchema),
   },
 })

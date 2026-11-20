@@ -4,8 +4,7 @@ The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
 builds it; `src/entry.node.ts` serves it under plain node and
 `src/entry.vercel.ts` under Vercel, and those two entries are the only files
 that know which. It serves `GET /healthz`, the six infra routes below, and
-under `/v1` the public reads and the viewer/session surface; the served
-OpenAPI document lands in VEN-1115.
+under `/v1` the public reads and the viewer/session surface.
 
 ```
 pnpm --filter @atoll/api dev     # node --watch, reads .env, port 3001
@@ -14,6 +13,49 @@ pnpm --filter @atoll/api test
 
 Copy `.env.example` to `.env` for local dev. `DATABASE_URL` is the only
 required variable; migrations run on the first query.
+
+## For a consumer
+
+**The spec is `GET /openapi.json`** — OpenAPI 3.1, generated from the same
+route definitions the service routes with, so it cannot describe a surface
+this deployment does not serve. `GET /docs` is the same document in Scalar's
+reference UI. Both are served by every deployment, so the one to read is the
+one you are calling; `servers` names that origin, taken off the request.
+
+**`/v1` is the stable surface.** Fields get added to a payload, never removed
+or retyped; a breaking change arrives as `/v2`. The infra routes (`/api/*`,
+`/oauth/*`) are unversioned, because external consumers already point at those
+URLs. The document's `info.version` describes the document, not the
+deployment.
+
+**Authentication is a cookie session and nothing else.** `atoll_sid` is set at
+the end of the atproto OAuth flow and there is no way to mint one directly, so
+the whole viewer surface is reachable only from a browser that has signed in
+through this deployment. Each operation declares which of the three it is: it
+requires the cookie, it reads one when present and answers as signed out
+otherwise, or it ignores it. Unsafe methods carrying the cookie also have to
+come from a `WEB_ORIGINS` origin — see CSRF below.
+
+**There are no API keys and no rate limiting yet.** Nor is there CORS for
+anyone but `WEB_ORIGINS`, so a third-party page cannot call this from the
+browser today; a server-side consumer can. All three are future work and all
+three are the reason to treat the surface as best-effort rather than as
+something to build a product on yet.
+
+**Caching.** A public read may be answered from the CDN or from a shared
+read-through cache for up to a couple of minutes, so a write is not
+immediately visible to one. Everything viewer-scoped answers
+`Cache-Control: no-store`.
+
+**Errors** are RFC 9457 `application/problem+json`. Branch on `code`, which is
+stable, rather than on `title` or on the status alone; `requestId` matches the
+response's `X-Request-Id` and is what to quote in a bug report.
+
+The spec is checked on every test run (`src/openapi.test.ts`): it is validated
+against the OpenAPI 3.1 schema, and the route inventory — path, method, tags,
+who may call it, which statuses it answers — is snapshotted to
+`src/__snapshots__/openapi-inventory.txt`, so losing or renaming a route is a
+diff a reviewer sees rather than a silently narrower API.
 
 ## Conventions
 
@@ -239,6 +281,33 @@ Two consequences, both deliberate:
 API ends up on a different registrable domain from the web app it needs
 `SameSite=None; Secure`, at which point this check is the only layer left —
 that is a deployment decision, see DEPLOY.md.
+
+### Adding a route to the document
+
+A route is in the document by being a `createRoute` — there is no separate
+registration, and `src/openapi.ts` only supplies what the generator cannot
+infer: the info block, the server, and the tag list.
+
+Three things a new route owes the document, each held by `openapi.test.ts`:
+
+- **A `summary`**, and a `tags` entry that is already in `API_TAGS`. A tag
+  nobody declared renders as an unnamed section; one nobody uses renders as an
+  empty one.
+- **A `security`**, from `src/security.ts` — `SESSION_REQUIRED`,
+  `SESSION_OPTIONAL`, `CRON_SECRET_REQUIRED` or `PUBLIC`. Including the public
+  ones: an operation that declares none inherits the document's default, so
+  "open on purpose" and "nobody decided" would publish identically.
+  `SESSION_OPTIONAL` is the one most reads here want — most of them answer a
+  signed-out viewer with a signed-out payload rather than a 401, and demanding
+  the cookie would have a generated client refuse to call them.
+- **A problem document for every 4xx**, through `problem(status, …)` in
+  `routes/viewer-route.ts`, which builds the example by running the status
+  through `toProblem` — the same function the real response goes through, so an
+  example cannot drift from it or publish a message a 5xx withholds.
+
+Examples for the payloads a consumer meets first live in `src/examples.ts`,
+typed against the contracts and parsed against them in the test. The media
+proxy is the one route deliberately absent, for the reason above.
 
 ## Deploying
 

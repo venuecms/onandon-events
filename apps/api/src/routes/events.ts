@@ -16,16 +16,18 @@ import { lookupEvent } from '@atoll/core/events/lookup'
 import { normalizePageRequest } from '@atoll/core/events/page'
 import { countEvents, loadFeedPage } from '@atoll/core/events/store'
 import { publicCache } from '../cache-policy.ts'
-import { ApiError, notFound, problemSchema } from '../errors.ts'
+import { EVENT_EXAMPLE } from '../examples.ts'
+import { problem } from './viewer-route.ts'
+import { ApiError, notFound } from '../errors.ts'
+import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
-
-const PROBLEM = { 'application/problem+json': { schema: problemSchema } }
 
 export const eventsRoute = createRoute({
   method: 'get',
   path: '/v1/events',
   tags: ['events'],
+  security: PUBLIC,
   summary: 'A page of the index feed',
   middleware: [publicCache()] as const,
   request: { query: eventsRequestInputSchema },
@@ -35,7 +37,7 @@ export const eventsRoute = createRoute({
         'One page. The summary fields ride on the first (cursor-less) page only',
       content: { 'application/json': { schema: eventsPayloadSchema } },
     },
-    400: { description: 'The filters did not parse', content: PROBLEM },
+    400: problem(400, 'The filters did not parse'),
   },
 })
 
@@ -117,6 +119,7 @@ export const facetsRoute = createRoute({
   method: 'get',
   path: '/v1/events/facets',
   tags: ['events'],
+  security: PUBLIC,
   summary: 'Type-ahead options for a filter picker',
   middleware: [publicCache()] as const,
   request: { query: facetQueryInputSchema },
@@ -127,7 +130,7 @@ export const facetsRoute = createRoute({
         'application/json': { schema: z.array(facetOptionSchema) },
       },
     },
-    400: { description: 'No such facet kind', content: PROBLEM },
+    400: problem(400, 'No such facet kind', 'no such facet kind: venues'),
   },
 })
 
@@ -147,19 +150,22 @@ export const eventRoute = createRoute({
   method: 'get',
   path: '/v1/events/{did}/{rkey}',
   tags: ['events'],
+  security: PUBLIC,
   summary: 'One event by the record it was published as',
   middleware: [publicCache()] as const,
   request: { params: eventRefInputSchema },
   responses: {
     200: {
       description: 'The event',
-      content: { 'application/json': { schema: venueEventSchema } },
+      content: {
+        'application/json': {
+          schema: venueEventSchema,
+          example: EVENT_EXAMPLE,
+        },
+      },
     },
-    400: { description: 'The path segment is not a DID', content: PROBLEM },
-    404: {
-      description: 'No event at that DID and rkey has been indexed',
-      content: PROBLEM,
-    },
+    400: problem(400, 'The path segment is not a DID'),
+    404: problem(404, 'No event at that DID and rkey has been indexed'),
   },
 })
 

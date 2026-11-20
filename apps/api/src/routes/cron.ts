@@ -1,7 +1,9 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { forceReplay } from '@atoll/core/events/jetstream'
-import { ApiError, problemSchema } from '../errors.ts'
+import { ApiError } from '../errors.ts'
+import { problem } from './viewer-route.ts'
 import { requireCronSecret } from '../middleware/cron.ts'
+import { CRON_SECRET_REQUIRED } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -27,6 +29,7 @@ export const replayRoute = createRoute({
   method: 'get',
   path: '/api/cron/replay',
   tags: ['service'],
+  security: CRON_SECRET_REQUIRED,
   summary: 'Run the ingest replay',
   middleware: [requireCronSecret()],
   responses: {
@@ -34,14 +37,13 @@ export const replayRoute = createRoute({
       description: 'Every stage ran, or stood down behind a held lease',
       content: { 'application/json': { schema: replaySchema } },
     },
-    401: {
-      description: 'The cron bearer token is missing or wrong',
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
-    500: {
-      description: 'A stage failed',
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
+    401: problem(
+      401,
+      'The cron bearer token is missing or wrong',
+      'Unauthorized',
+    ),
+    // No detail, like every 5xx here: the report names a pg host and a role.
+    500: problem(500, 'A stage failed'),
   },
 })
 

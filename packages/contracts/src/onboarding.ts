@@ -237,6 +237,27 @@ export type FollowSuggestionsPayload = z.infer<
 >
 
 /**
+ * Who is asking, as the welcome screen and the discovery rail need them: the
+ * other half of the catalog below, which is public and cached.
+ *
+ * `followedDids` is the account's follow list at read time, so a pack card can
+ * say "Following" instead of re-offering a no-op; a flaky viewer PDS degrades
+ * it to `[]` rather than flagging the payload, because it is decoration on a
+ * public page. `prefs` is null when signed out, never saved, or unreadable —
+ * the client never writes empties back over the account, so collapsing the
+ * three is safe.
+ */
+export const onboardingViewerSchema = z
+  .object({
+    signedIn: z.boolean(),
+    followedDids: z.array(z.string()),
+    prefs: discoveryPrefsSchema.nullable(),
+  })
+  .meta({ id: 'OnboardingViewer' })
+
+export type OnboardingViewer = z.infer<typeof onboardingViewerSchema>
+
+/**
  * One starter pack as the onboarding payload ships it. The keys are catalog
  * keys rather than words: this payload is cached and shared across languages,
  * so a translated title would be written into a shared entry under one

@@ -2,16 +2,19 @@ import { createRoute, z } from '@hono/zod-openapi'
 import {
   discoveryPrefsPatchInputSchema,
   followPackInputInputSchema,
+  onboardingViewerSchema,
 } from '@atoll/contracts'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
 } from '@atoll/core/onboarding/submit'
+import { readOnboardingViewer } from '@atoll/core/onboarding/viewer'
 import { noStore } from '../cache-policy.ts'
 import { FOLLOW_PACK_EXAMPLE, PREFS_EXAMPLE } from '../examples.ts'
 import {
   CSRF_PROBLEM,
   REQUEST_PROBLEMS,
+  VIEWER_TAG,
   json,
   jsonBody,
   problem,
@@ -25,6 +28,21 @@ const ONBOARDING_TAG = 'onboarding'
 const followPackResultSchema = z
   .object({ followedDids: z.array(z.string()) })
   .meta({ id: 'FollowPackResult' })
+
+export const onboardingViewerRoute = createRoute({
+  method: 'get',
+  path: '/v1/onboarding/viewer',
+  tags: [ONBOARDING_TAG, VIEWER_TAG],
+  summary: "The viewer's own half of the welcome screen",
+  middleware: [noStore()],
+  responses: {
+    ...REQUEST_PROBLEMS,
+    200: json(
+      'Whether they are signed in, what they follow, and their saved picks',
+      onboardingViewerSchema,
+    ),
+  },
+})
 
 export const prefsRoute = createRoute({
   method: 'post',
@@ -72,6 +90,15 @@ export const followPackRoute = createRoute({
  * restore like every other repo write.
  */
 export function registerOnboardingRoutes(app: OpenAPIHono<ApiEnv>): void {
+  // The catalog beside it is public and CDN-cached; this is the half that
+  // cannot be, which is why they are two reads and not one payload.
+  app.openapi(onboardingViewerRoute, async (c) =>
+    c.json(
+      await readOnboardingViewer(c.var.viewerOrThrow, c.req.raw),
+      200,
+    ),
+  )
+
   app.openapi(prefsRoute, async (c) => {
     await submitDiscoveryPrefs(await c.var.viewerUser(), c.req.valid('json'))
     return c.body(null, 204)

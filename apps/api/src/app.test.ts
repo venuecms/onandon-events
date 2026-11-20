@@ -112,6 +112,7 @@ describe('createApp', () => {
       '/v1/onboarding/follow-pack',
       '/v1/onboarding/follow-suggestions',
       '/v1/onboarding/prefs',
+      '/v1/onboarding/viewer',
       '/v1/rsvps',
       '/v1/saved',
       '/v1/saves',

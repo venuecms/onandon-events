@@ -70,3 +70,11 @@ export function get(path: string): Request {
     headers: { cookie: 'atoll_sid=sid' },
   })
 }
+
+/** An unsafe method with no body, which CSRF judges exactly as it does a post. */
+export function del(path: string): Request {
+  return new Request(`http://api.test${path}`, {
+    method: 'DELETE',
+    headers: { origin: 'http://api.test', cookie: 'atoll_sid=sid' },
+  })
+}

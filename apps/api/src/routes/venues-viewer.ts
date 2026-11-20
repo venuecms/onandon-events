@@ -7,8 +7,15 @@ import {
 } from '@atoll/contracts'
 import { readVenueViewer, submitVenueClaim } from '@atoll/core/venues/viewer'
 import { noStore } from '../cache-policy.ts'
+import { CLAIM_EXAMPLE } from '../examples.ts'
 import { ApiError } from '../errors.ts'
-import { REQUEST_PROBLEMS, json, jsonBody, problem } from './viewer-route.ts'
+import {
+  BAD_REQUEST_PROBLEM,
+  REQUEST_PROBLEMS,
+  json,
+  jsonBody,
+  problem,
+} from './viewer-route.ts'
 import { SESSION_OPTIONAL, SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
@@ -24,7 +31,7 @@ export const venueViewerRoute = createRoute({
   middleware: [noStore()],
   request: { params: venueRefInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
+    ...BAD_REQUEST_PROBLEM,
     200: json(
       'Follow state, and ownership of this page',
       venuePageViewerSchema,
@@ -41,10 +48,13 @@ export const venueClaimRoute = createRoute({
   middleware: [noStore()],
   request: {
     params: venueRefInputSchema,
-    body: jsonBody(claimInputInputSchema),
+    body: jsonBody(claimInputInputSchema, CLAIM_EXAMPLE),
   },
   responses: {
     ...REQUEST_PROBLEMS,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to claim a venue',
+    }),
     403: problem(
       403,
       'Only the venue account itself can claim its page — or the cookie came from an origin this deployment does not trust',

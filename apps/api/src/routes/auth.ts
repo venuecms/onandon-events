@@ -12,7 +12,6 @@ import { noStore } from '../cache-policy.ts'
 import {
   BAD_REQUEST_PROBLEM,
   CSRF_PROBLEM,
-  REQUEST_PROBLEMS,
   VIEWER_TAG,
   json,
   jsonBody,
@@ -58,7 +57,6 @@ export const logoutRoute = createRoute({
   middleware: [noStore()],
   responses: {
     ...CSRF_PROBLEM,
-    ...REQUEST_PROBLEMS,
     204: { description: 'Signed out; the response clears the session cookie' },
   },
 })
@@ -71,7 +69,6 @@ export const sessionRoute = createRoute({
   summary: 'Whether the viewer holds a working atproto grant',
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json('The strict answer, not the cookie', sessionStateSchema),
   },
 })
@@ -84,7 +81,6 @@ export const viewerRoute = createRoute({
   summary: 'Who the app session says the viewer is',
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json(
       'The signed-in account, or null when there is none',
       sessionUserSchema.nullable(),

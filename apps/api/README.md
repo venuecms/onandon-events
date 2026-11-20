@@ -309,6 +309,18 @@ Examples for the payloads a consumer meets first live in `src/examples.ts`,
 typed against the contracts and parsed against them in the test. The media
 proxy is the one route deliberately absent, for the reason above.
 
+**Known gap: a write body publishes `schema: {}`.** A `*InputInputSchema` is
+`coerced()`, which is `z.pipe(z.unknown().transform(fn), shape)`, and
+zod-to-openapi documents a pipe of that form from its _input_ side — which is
+`z.unknown()`. Responses are unaffected (they are the plain output schemas and
+`$ref` correctly), and so are query and path parameters, which the generator
+unwraps through `cleanParameter`. Two obvious workarounds do not help:
+`.meta({ id })` on the pipe emits a `$ref` to an empty component, and
+rebuilding it as `z.preprocess` throws inside the generator. The fix has to
+make the output shape reachable, which means a contracts change — VEN-1149.
+Until then every write carries a body example, which is what a caller actually
+reads from.
+
 ## Deploying
 
 `vercel.json` and DEPLOY.md are prepared but **not applied**: creating the

@@ -17,14 +17,16 @@ import {
 } from '@atoll/core/curation/for-you'
 import { submitFollow, submitSave } from '@atoll/core/curation/submit'
 import { noStore } from '../cache-policy.ts'
-import { FOR_YOU_EXAMPLE } from '../examples.ts'
+import { FOLLOW_EXAMPLE, FOR_YOU_EXAMPLE, SAVE_EXAMPLE } from '../examples.ts'
 import {
+  BAD_REQUEST_PROBLEM,
   CSRF_PROBLEM,
   NOT_FOUND_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
   json,
   jsonBody,
+  problem,
 } from './viewer-route.ts'
 import { SESSION_OPTIONAL, SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
@@ -47,7 +49,7 @@ export const saveRoute = createRoute({
   security: SESSION_REQUIRED,
   summary: "Bookmark an event in the viewer's repo, or remove the bookmark",
   middleware: [noStore()],
-  request: { body: jsonBody(saveInputInputSchema) },
+  request: { body: jsonBody(saveInputInputSchema, SAVE_EXAMPLE) },
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
@@ -63,11 +65,16 @@ export const followRoute = createRoute({
   security: SESSION_REQUIRED,
   summary: 'Follow or unfollow a publishing venue',
   middleware: [noStore()],
-  request: { body: jsonBody(followInputInputSchema) },
+  request: { body: jsonBody(followInputInputSchema, FOLLOW_EXAMPLE) },
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
-    ...NOT_FOUND_PROBLEM,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to follow venues',
+    }),
+    404: problem(404, 'The venue is not one this index knows', {
+      detail: 'Venue not found',
+    }),
     200: json('The follow state after the write', followResultSchema),
   },
 })
@@ -80,7 +87,6 @@ export const savedRoute = createRoute({
   summary: 'The events the viewer has bookmarked',
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json(
       'The saved list, or a degraded one when it could not be read',
       savedPayloadSchema,
@@ -96,7 +102,6 @@ export const forYouRoute = createRoute({
   summary: "The viewer's feed, its activity column and its facets",
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json(
       'The upcoming half of the feed',
       forYouPayloadSchema,
@@ -114,7 +119,7 @@ export const forYouEarlierRoute = createRoute({
   middleware: [noStore()],
   request: { query: earlierInputInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
+    ...BAD_REQUEST_PROBLEM,
     200: json('A page, with the cursor for the next', earlierFeedPayloadSchema),
   },
 })
@@ -128,7 +133,7 @@ export const forYouFilteredRoute = createRoute({
   middleware: [noStore()],
   request: { query: eventFiltersInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
+    ...BAD_REQUEST_PROBLEM,
     200: json('The whole filtered feed, not a page', feedPayloadSchema),
   },
 })

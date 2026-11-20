@@ -37,6 +37,9 @@ export const createEventRoute = createRoute({
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to add an event',
+    }),
     422: problem(422, 'The index will not carry an event with that start date'),
     201: json('Where the record landed', createdEventSchema),
   },
@@ -60,6 +63,9 @@ export const geocodeRoute = createRoute({
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to look up an address',
+    }),
     429: problem(429, 'This service is holding the provider’s rate ceiling'),
     502: problem(502, 'The geocoding provider could not be reached'),
     200: json('The places that address might be', geocodeResultSchema),

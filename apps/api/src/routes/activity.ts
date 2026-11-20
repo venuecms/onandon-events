@@ -2,7 +2,7 @@ import { createRoute } from '@hono/zod-openapi'
 import { accountRefInputSchema, activityPayloadSchema } from '@atoll/contracts'
 import { readAccountActivity, readActivity } from '@atoll/core/activity/read'
 import { noStore } from '../cache-policy.ts'
-import { REQUEST_PROBLEMS, json } from './viewer-route.ts'
+import { BAD_REQUEST_PROBLEM, json } from './viewer-route.ts'
 import { SESSION_OPTIONAL } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
@@ -17,7 +17,6 @@ export const activityRoute = createRoute({
   summary: 'What people the viewer cares about are doing',
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json(
       'The activity column, or a degraded one when the friend walk failed',
       activityPayloadSchema,
@@ -34,7 +33,7 @@ export const accountActivityRoute = createRoute({
   middleware: [noStore()],
   request: { params: accountRefInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
+    ...BAD_REQUEST_PROBLEM,
     200: json('The account column', activityPayloadSchema),
   },
 })

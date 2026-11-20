@@ -10,10 +10,10 @@ import {
 import { noStore } from '../cache-policy.ts'
 import {
   CSRF_PROBLEM,
-  NOT_FOUND_PROBLEM,
   REQUEST_PROBLEMS,
   json,
   jsonBody,
+  problem,
 } from './viewer-route.ts'
 import { SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
@@ -36,6 +36,9 @@ export const prefsRoute = createRoute({
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to save your picks',
+    }),
     204: { description: 'The picks were written' },
   },
 })
@@ -51,7 +54,12 @@ export const followPackRoute = createRoute({
   responses: {
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
-    ...NOT_FOUND_PROBLEM,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to save your picks',
+    }),
+    404: problem(404, 'None of the pack is still in the index', {
+      detail: 'Venue not found',
+    }),
     200: json('The DIDs actually followed', followPackResultSchema),
   },
 })

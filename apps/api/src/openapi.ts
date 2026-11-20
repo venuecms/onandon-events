@@ -1,5 +1,4 @@
 import { Scalar } from '@scalar/hono-api-reference'
-import { requestIsSecure } from '@atoll/core/auth/request'
 import { BRAND_NAME } from '@atoll/core/brand'
 import { SECURITY_SCHEMES } from './security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
@@ -124,11 +123,22 @@ carrying the request id from the response's \`X-Request-Id\`. Branch on
  * The scheme cannot come from the URL alone. Under the node entry behind a TLS
  * terminator the request this process sees is plain http, and a server named
  * `http://` would have a browser's reference UI make a mixed-content call it
- * then blocks. `requestIsSecure` is the same read the cookie scope uses.
+ * then blocks. The proxy's own header is the answer, and only it:
+ * `requestIsSecure` would do for a cookie scope, but it falls back to `APP_URL`
+ * being https, which would publish `https://localhost:3001` to a developer
+ * whose `.env` names the deployment.
  */
 function serverUrl(request: Request): string {
   const { host, protocol } = new URL(request.url)
-  const scheme = requestIsSecure(request) ? 'https' : protocol.replace(':', '')
+  // A proxy chain appends rather than replaces, so the first entry is the
+  // one the client actually spoke.
+  const [forwarded] = (request.headers.get('x-forwarded-proto') ?? '')
+    .split(',')
+    .map((value) => value.trim())
+  const scheme =
+    forwarded === 'https' || forwarded === 'http'
+      ? forwarded
+      : protocol.replace(':', '')
   return `${scheme}://${host}`
 }
 

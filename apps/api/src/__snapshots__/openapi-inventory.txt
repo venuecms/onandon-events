@@ -4,35 +4,35 @@ GET  /api/feed.xml                              subscriptions      public    200
 GET  /healthz                                   service            public    200 503
 GET  /oauth/callback                            auth               public    302
 GET  /oauth/client-metadata.json                auth               public    200
-GET  /v1/accounts/{did}/activity                activity           session?  200 400 401
-GET  /v1/activity                               activity           session?  200 400 401
+GET  /v1/accounts/{did}/activity                activity           session?  200 400
+GET  /v1/activity                               activity           session?  200
 POST /v1/auth/login                             viewer             public    200 400 403
-POST /v1/auth/logout                            viewer             session?  204 400 401 403
-GET  /v1/auth/session                           viewer             session?  200 400 401
+POST /v1/auth/logout                            viewer             session?  204 403
+GET  /v1/auth/session                           viewer             session?  200
 GET  /v1/events                                 events             public    200 400
 POST /v1/events                                 events             session   201 400 401 403 422
 GET  /v1/events/{did}/{rkey}                    events             public    200 400 404
-GET  /v1/events/{did}/{rkey}/viewer-state       rsvp,viewer        session?  200 400 401
+GET  /v1/events/{did}/{rkey}/viewer-state       rsvp,viewer        session?  200 400
 GET  /v1/events/facets                          events             public    200 400
-GET  /v1/feed/for-you                           curation,viewer    session?  200 400 401
-GET  /v1/feed/for-you/earlier                   curation,viewer    session?  200 400 401
-GET  /v1/feed/for-you/filtered                  curation,viewer    session?  200 400 401
+GET  /v1/feed/for-you                           curation,viewer    session?  200
+GET  /v1/feed/for-you/earlier                   curation,viewer    session?  200 400
+GET  /v1/feed/for-you/filtered                  curation,viewer    session?  200 400
 POST /v1/follows                                curation           session   200 400 401 403 404
 POST /v1/geocode                                events             session   200 400 401 403 429 502
 GET  /v1/map/events                             map                public    200 400
-GET  /v1/map/events/followed                    map                session?  200 400 401
+GET  /v1/map/events/followed                    map                session?  200 400
 GET  /v1/onboarding                             onboarding         public    200
 POST /v1/onboarding/follow-pack                 onboarding         session   200 400 401 403 404
 GET  /v1/onboarding/follow-suggestions          onboarding         public    200
 POST /v1/onboarding/prefs                       onboarding         session   204 400 401 403
 POST /v1/rsvps                                  rsvp               session   200 400 401 403 404
-GET  /v1/saved                                  curation,viewer    session?  200 400 401
+GET  /v1/saved                                  curation,viewer    session?  200
 POST /v1/saves                                  curation           session   200 400 401 403 404
 GET  /v1/venues/{did}                           venues             public    200 400
 POST /v1/venues/{did}/claim                     venues             session   200 400 401 403
 GET  /v1/venues/{did}/events                    venues             public    200 400
 GET  /v1/venues/{did}/label                     venues             public    200 400
 GET  /v1/venues/{did}/news                      venues             public    200 400
-GET  /v1/venues/{did}/viewer                    venues             session?  200 400 401
-GET  /v1/viewer                                 viewer             session?  200 400 401
+GET  /v1/venues/{did}/viewer                    venues             session?  200 400
+GET  /v1/viewer                                 viewer             session?  200
 GET  /v1/viewer/locale                          viewer             public    200

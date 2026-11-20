@@ -1,7 +1,11 @@
 import type {
   CardEvent,
+  ClaimInput,
   CreateEventInput,
+  FollowInput,
   ForYouPayload,
+  RsvpInput,
+  SaveInput,
   VenueEvent,
   VenueProfilePayload,
 } from '@atoll/contracts'
@@ -104,6 +108,33 @@ export const CREATE_EVENT_EXAMPLE: CreateEventInput = {
   startsAt: '2026-11-28T19:00:00.000Z',
   endsAt: '2026-11-28T23:00:00.000Z',
   tags: ['drone', 'electroacoustic'],
+}
+
+// The small write bodies. These carry more weight than an example usually
+// does: a body's schema publishes as `{}` (see apps/api/README.md), so until
+// that is fixed the example is the only thing telling a caller what to send.
+
+export const SAVE_EXAMPLE: SaveInput = {
+  did: VENUE_DID,
+  rkey: '3lbq2xk7mza2k',
+  saved: true,
+}
+
+export const FOLLOW_EXAMPLE: FollowInput = { did: VENUE_DID, following: true }
+
+export const RSVP_EXAMPLE: RsvpInput = {
+  did: VENUE_DID,
+  rkey: '3lbq2xk7mza2k',
+  status: 'going',
+}
+
+export const CLAIM_EXAMPLE: ClaimInput = {
+  did: VENUE_DID,
+  presence: {
+    name: 'Fylkingen',
+    description: 'Member-run venue for experimental music and intermedia art.',
+    url: 'https://fylkingen.se',
+  },
 }
 
 /** The same event as a feed row: no prose, no facets, no links. */

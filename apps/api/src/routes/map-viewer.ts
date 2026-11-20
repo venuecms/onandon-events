@@ -5,7 +5,7 @@ import {
 } from '@atoll/contracts'
 import { readFollowedMapEvents } from '@atoll/core/map/read'
 import { noStore } from '../cache-policy.ts'
-import { REQUEST_PROBLEMS, json } from './viewer-route.ts'
+import { BAD_REQUEST_PROBLEM, json } from './viewer-route.ts'
 import { SESSION_OPTIONAL } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
@@ -19,7 +19,7 @@ export const followedMapEventsRoute = createRoute({
   middleware: [noStore()],
   request: { query: eventFiltersInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
+    ...BAD_REQUEST_PROBLEM,
     200: json(
       'Pins, with `scope` saying whether they are the followed set or the public fallback',
       mapEventsPayloadSchema,

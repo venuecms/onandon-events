@@ -223,14 +223,10 @@ export type ProblemStatus = (typeof PROBLEM_STATUSES)[number]
  * passes it, which routes through `ApiError` and so withholds the detail a 5xx
  * withholds.
  */
-const EXAMPLE_ERRORS: Record<
-  ProblemStatus,
-  (detail: string, issues?: Array<ProblemIssue>) => unknown
-> = {
+const EXAMPLE_ERRORS: Record<ProblemStatus, (detail: string) => unknown> = {
   // `validation_failed` and not the rarer `bad_request`: a 400 here is almost
   // always the route's schema refusing the request.
-  400: (detail, issues) =>
-    new ApiError(400, 'validation_failed', detail, { issues }),
+  400: (detail) => new ApiError(400, 'validation_failed', detail),
   401: (detail) => new ApiError(401, 'unauthorized', detail),
   403: (detail) => new ApiError(403, 'forbidden', detail),
   404: (detail) => new ApiError(404, 'not_found', detail),
@@ -240,15 +236,23 @@ const EXAMPLE_ERRORS: Record<
   502: (detail) => new GeocodeUnavailableError(detail),
 }
 
+/**
+ * The sentence a status carries when the route does not name its own.
+ *
+ * These are the ones core actually throws, spelling included — a refusal's
+ * message is the sentence a viewer reads on the control they clicked, and a
+ * route whose refusal says something else passes it. The 500's is never
+ * published; `toProblem` withholds it.
+ */
 const EXAMPLE_DETAILS: Record<ProblemStatus, string> = {
   400: 'The request did not match the schema for this route.',
   401: 'Sign in to save events',
   403: 'Only the venue account itself can claim this page',
-  404: 'No indexed event at did:plc:examplevenue000000000000/3lbq2xk7mza2k',
+  404: 'Event not found',
   422: 'That start date is too far in the past to list',
-  429: 'The address lookup is busy, try again',
+  429: 'the address lookup is busy, try again',
   500: 'withheld',
-  502: 'The geocoder could not be reached',
+  502: 'the geocoder could not be reached',
 }
 
 const EXAMPLE_REQUEST_ID = '01JDH6K8QX9W3Y0ZC8R4MN7TVB'
@@ -282,9 +286,16 @@ export function problemExample(
 ): Problem {
   const error =
     code === undefined
-      ? EXAMPLE_ERRORS[status](detail, issues)
-      : new ApiError(status, code, detail, { issues })
-  return { ...toProblem(error), requestId: EXAMPLE_REQUEST_ID }
+      ? EXAMPLE_ERRORS[status](detail)
+      : new ApiError(status, code, detail)
+  const problem = toProblem(error)
+  // Attached here rather than handed to the factory: only `ApiError` carries
+  // issues, and a 429 or a 502 would otherwise drop them without saying so.
+  return {
+    ...problem,
+    ...(issues ? { issues } : {}),
+    requestId: EXAMPLE_REQUEST_ID,
+  }
 }
 
 // Annotated rather than inferred: `ApiVariables` describes what a handler can

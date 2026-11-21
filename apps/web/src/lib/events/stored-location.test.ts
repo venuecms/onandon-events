@@ -6,7 +6,7 @@ import { storedLocationCookieOf } from './stored-location'
 // this is also the snapshot the store hook compares by value.
 describe('storedLocationCookieOf', () => {
   function request(cookie?: string) {
-    return new Request('https://atoll.events/', {
+    return new Request('https://events.onandon.cc/', {
       headers: cookie === undefined ? {} : { cookie },
     })
   }

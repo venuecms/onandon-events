@@ -25,7 +25,7 @@ function makeEvent(overrides: Partial<VenueEvent> = {}): VenueEvent {
   }
 }
 
-const OPTS = { origin: 'https://atoll.events' }
+const OPTS = { origin: 'https://events.onandon.cc' }
 
 describe('icsUtc', () => {
   it('converts an ISO datetime with offset to a UTC ics stamp', () => {
@@ -137,7 +137,7 @@ describe('buildCalendar', () => {
       'LOCATION:Fylkingen\\, Torkel Knutssonsgatan 2\\, Stockholm\\, SE\r\n',
     )
     expect(ics).toContain(
-      'URL:https://atoll.events/events/did:plc:abc/rkey1\r\n',
+      'URL:https://events.onandon.cc/events/did:plc:abc/rkey1\r\n',
     )
     expect(ics).toContain('CATEGORIES:experimental,live\r\n')
     expect(ics).toContain('STATUS:CONFIRMED\r\n')
@@ -294,13 +294,14 @@ describe('buildCalendar', () => {
     )
   })
 
-  it('keeps the UID host across the rename', () => {
-    // VEN-1015 renamed the product but not this: a UID is the key the
-    // viewer's calendar program files the event under, so re-keying it would
-    // turn the next export of a show they already saved into a duplicate
-    // rather than an update.
+  it('scopes the UID to a fixed host, not to the serving origin', () => {
+    // A UID is the key the viewer's calendar program files the event under, so
+    // re-keying it turns the next export of a show they already saved into a
+    // duplicate rather than an update. Every UID line, so a host derived from
+    // `OPTS.origin` fails here in whatever shape it arrives.
     const ics = buildCalendar([makeEvent({})], OPTS)
-    expect(ics).toContain('UID:did:plc:abc.rkey1@atoll.events\r\n')
+    const uids = ics.split('\r\n').filter((line) => line.startsWith('UID:'))
+    expect(uids).toEqual(['UID:did:plc:abc.rkey1@atoll.events'])
   })
 })
 

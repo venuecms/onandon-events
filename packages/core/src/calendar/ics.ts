@@ -8,7 +8,7 @@ import type { VenueEvent } from '../events/types.ts'
 // does the PDS/store reads and hands plain events in.
 
 export type CalendarOptions = {
-  // Origin for per-event URL properties, e.g. https://atoll.events
+  // Origin for per-event URL properties, e.g. https://events.onandon.cc
   origin: string
 }
 
@@ -91,11 +91,10 @@ function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
   if (!start) return []
   const lines = [
     'BEGIN:VEVENT',
-    // The host here is the product's domain, not its name, and it survived
-    // the rename to Venue Events on purpose (VEN-1015). A UID is the key a
-    // calendar program files an event under: change it and the next export
-    // of a show the viewer already has lands beside the old copy instead of
-    // replacing it.
+    // An opaque namespace, not a URL, and deliberately not `origin`: a UID is
+    // the key a calendar program files an event under, so re-keying it makes
+    // the next export of a show the viewer already has land beside the old
+    // copy instead of replacing it. It does not follow the serving domain.
     `UID:${event.did}.${event.rkey}@atoll.events`,
     `DTSTAMP:${icsUtc(event.createdAt) ?? start}`,
     `DTSTART:${start}`,

@@ -26,13 +26,13 @@ const { getAppSessionUser, getSession } = await import('./session.ts')
 const USER = { did: 'did:plc:viewer', handle: 'viewer.bsky.social' }
 
 function request(cookie?: string) {
-  return new Request('https://atoll.events/feed', {
+  return new Request('https://events.onandon.cc/feed', {
     headers: cookie === undefined ? {} : { cookie },
   })
 }
 
 beforeEach(() => {
-  vi.stubEnv('APP_URL', 'https://atoll.events')
+  vi.stubEnv('APP_URL', 'https://events.onandon.cc')
   restore.mockReset()
 })
 

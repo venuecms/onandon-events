@@ -17,7 +17,7 @@ export type RssEvent = CardEvent &
   Partial<Pick<VenueEvent, 'description' | 'descriptionFacets'>>
 
 export type RssOptions = {
-  // Origin for item links, e.g. https://atoll.events
+  // Origin for item links, e.g. https://events.onandon.cc
   origin: string
   // This feed's own address, for the atom:link rel="self" a validator wants.
   selfUrl: string

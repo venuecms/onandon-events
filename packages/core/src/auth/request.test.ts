@@ -11,7 +11,7 @@ function request(init: {
   if (init.forwardedProto !== undefined) {
     headers['x-forwarded-proto'] = init.forwardedProto
   }
-  return new Request(init.url ?? 'https://atoll.events/', { headers })
+  return new Request(init.url ?? 'https://events.onandon.cc/', { headers })
 }
 
 function stubEnv(vars: Record<string, string | undefined>) {
@@ -60,7 +60,7 @@ describe('requestIsSecure', () => {
   })
 
   it('is secure over http when the deployment itself is https', () => {
-    stubEnv({ APP_URL: 'https://atoll.events' })
+    stubEnv({ APP_URL: 'https://events.onandon.cc' })
     expect(requestIsSecure(request({ url: 'http://internal/cb' }))).toBe(true)
   })
 
@@ -94,7 +94,7 @@ describe('requestIsSecure', () => {
   })
 
   it('still lets an https deployment win over a forwarded http', () => {
-    stubEnv({ APP_URL: 'https://atoll.events' })
+    stubEnv({ APP_URL: 'https://events.onandon.cc' })
     expect(
       requestIsSecure(
         request({ url: 'http://internal/cb', forwardedProto: 'http' }),
@@ -115,7 +115,7 @@ describe('requestIsSecure', () => {
   // must leave the deployment's own scheme deciding rather than throw out of
   // a session read.
   it('falls back to the deployment for a url that does not parse', () => {
-    stubEnv({ APP_URL: 'https://atoll.events' })
+    stubEnv({ APP_URL: 'https://events.onandon.cc' })
     expect(requestIsSecure({ url: 'not a url', headers: new Headers() })).toBe(
       true,
     )

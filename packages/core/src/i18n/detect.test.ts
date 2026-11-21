@@ -196,7 +196,7 @@ describe('header and cookie edge cases', () => {
 
 describe('localeFromRequest', () => {
   function request(headers: Record<string, string>) {
-    return new Request('https://atoll.events/', { headers })
+    return new Request('https://events.onandon.cc/', { headers })
   }
 
   it('reads the pick a request carries', () => {

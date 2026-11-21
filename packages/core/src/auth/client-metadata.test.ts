@@ -20,12 +20,12 @@ describe('buildClientMetadata', () => {
   })
 
   it('builds a discoverable public client from the app url', () => {
-    const metadata = buildClientMetadata('https://atoll.events')
+    const metadata = buildClientMetadata('https://events.onandon.cc')
     expect(metadata.client_id).toBe(
-      'https://atoll.events/oauth/client-metadata.json',
+      'https://events.onandon.cc/oauth/client-metadata.json',
     )
     expect(metadata.redirect_uris).toEqual([
-      'https://atoll.events/oauth/callback',
+      'https://events.onandon.cc/oauth/callback',
     ])
     // The label the viewer's PDS shows them on the consent screen — the one
     // place the product name leaves the app (VEN-1015).
@@ -36,9 +36,9 @@ describe('buildClientMetadata', () => {
   })
 
   it('normalizes the app url to its origin', () => {
-    const metadata = buildClientMetadata('https://atoll.events/some/path')
+    const metadata = buildClientMetadata('https://events.onandon.cc/some/path')
     expect(metadata.client_id).toBe(
-      'https://atoll.events/oauth/client-metadata.json',
+      'https://events.onandon.cc/oauth/client-metadata.json',
     )
   })
 })

@@ -61,6 +61,23 @@ Development.
 Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
 `packages/core/src/config.ts` and only needs setting to change it.
 
+On the **web** project, two variables and nothing else changes:
+
+| Variable            | Notes                                                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_BASE_URL`      | **Required.** Where an SSR render reaches the API, direct — not back through this app's own hostname. Unset, every render throws naming the variable. Runtime, so no rebuild. |
+| `VITE_API_BASE_URL` | Leave **unset** for the proxied arrangement (§3). Build-time, so setting or clearing it needs a redeploy, not just a redeploy of the env.                                     |
+
+A preview deployment needs `API_BASE_URL` too, or previews render nothing.
+
+## 2b. Domains
+
+Proxied needs **no DNS**: the API project can keep its `*.vercel.app` URL,
+since only the web project's rewrite and `API_BASE_URL` ever name it — which
+is also what keeps the hostname renameable later. Separate origins need the
+domain added to the API project and a CNAME, and then the name is permanent
+(§3).
+
 ## 3. Which origin the browser talks to
 
 The decision VEN-1116 had to make, and the one thing in this file that cannot
@@ -133,3 +150,22 @@ is the only CSRF layer left.
 4. Rolling back is the reverse of 2 — the previous web deployment carries its
    own backend copy only if it predates VEN-1116, so after that the rollback
    is to the API project's previous deployment, not the web one's.
+
+Between 1 and 3 both projects run the replay cron, which is safe: the two
+contend for the same redis ingest lease, which is the one key shared across
+environments, so the loser returns having done nothing. The web one stops on
+its own at step 3 — Vercel takes the schedule from `vercel.json`, and that
+file no longer has one.
+
+## 5. Preview deployments
+
+The rewrite destination in `apps/web/vercel.json` is a literal, so a preview
+of the web app proxies to whatever host is written there — production's API,
+unless a preview-scoped arrangement is built. Reads are fine. **Mutations
+403**: the CSRF check compares the browser's `Origin` against `WEB_ORIGINS`,
+and a per-deployment preview URL is not in it. The cheap fix is to add the
+branch alias previews actually get used on (the `…-git-dev-….vercel.app` one)
+to `WEB_ORIGINS` after the canonical origin — first entry is load-bearing, it
+names the front end that ics and RSS links point at. One-off deployment URLs
+stay read-only; nothing in the code can allowlist them, since the list holds
+origins and not patterns.

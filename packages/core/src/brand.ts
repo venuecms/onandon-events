@@ -13,9 +13,10 @@
  * `apps/web/src/lib/brand.test.ts` is deliberately case-insensitive so a
  * re-capitalised hardcode fails rather than blends in.
  *
- * Deliberately not the hostname. atoll.events still serves the app and still
- * scopes the iCalendar UIDs; those are identifiers, and renaming an identifier
- * renames nothing while breaking what already points at it.
+ * Deliberately not the hostname: the app is served at events.onandon.cc, while
+ * `atoll.events` lives on as the scope of the iCalendar UIDs. That one is an
+ * identifier, and renaming an identifier renames nothing while breaking what
+ * already points at it.
  */
 export const BRAND_NAME = 'onandon'
 

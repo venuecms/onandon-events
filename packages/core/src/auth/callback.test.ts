@@ -45,11 +45,11 @@ function oauthSession(profile: Record<string, unknown> | 'fail') {
 }
 
 function request(search: string) {
-  return new Request(`https://atoll.events/oauth/callback${search}`)
+  return new Request(`https://events.onandon.cc/oauth/callback${search}`)
 }
 
 beforeEach(() => {
-  vi.stubEnv('APP_URL', 'https://atoll.events')
+  vi.stubEnv('APP_URL', 'https://events.onandon.cc')
   callback.mockReset()
 })
 

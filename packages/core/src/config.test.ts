@@ -138,13 +138,13 @@ describe('deployEnv', () => {
 describe('appUrl', () => {
   it('takes APP_URL ahead of anything Vercel sets', () => {
     process.env.VERCEL_URL = 'deployment.vercel.app'
-    process.env.APP_URL = 'https://atoll.example'
-    expect(appUrl()).toBe('https://atoll.example')
+    process.env.APP_URL = 'https://onandon.example'
+    expect(appUrl()).toBe('https://onandon.example')
   })
 
   it('adds https to a scheme-less value, and http to a loopback one', () => {
-    process.env.APP_URL = 'atoll.example'
-    expect(appUrl()).toBe('https://atoll.example')
+    process.env.APP_URL = 'onandon.example'
+    expect(appUrl()).toBe('https://onandon.example')
     process.env.APP_URL = 'localhost:3000'
     expect(appUrl()).toBe('http://localhost:3000')
     process.env.APP_URL = '127.0.0.1:3000'
@@ -157,19 +157,19 @@ describe('appUrl', () => {
   })
 
   it('uses the production alias only in production, else the deployment URL', () => {
-    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'atoll.example'
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'onandon.example'
     process.env.VERCEL_URL = 'deployment.vercel.app'
     process.env.VERCEL_ENV = 'preview'
     expect(appUrl()).toBe('https://deployment.vercel.app')
     process.env.VERCEL_ENV = 'production'
-    expect(appUrl()).toBe('https://atoll.example')
+    expect(appUrl()).toBe('https://onandon.example')
   })
 
   // DEPLOY_ENV namespaces redis and nothing else. Reading it here would make
   // setting it on a preview serve that preview the production OAuth identity,
   // whose redirect_uri points at another host — every login there fails.
   it('is not retargeted by DEPLOY_ENV', () => {
-    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'atoll.example'
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'onandon.example'
     process.env.VERCEL_URL = 'deployment.vercel.app'
     process.env.VERCEL_ENV = 'preview'
     process.env.DEPLOY_ENV = 'production'
@@ -183,13 +183,17 @@ describe('appUrl', () => {
 
 describe('webOrigins', () => {
   it('normalizes each configured value to a bare origin', () => {
-    process.env.WEB_ORIGINS = 'https://atoll.fm/, https://www.atoll.fm/x?y=1'
-    expect(webOrigins()).toEqual(['https://atoll.fm', 'https://www.atoll.fm'])
+    process.env.WEB_ORIGINS =
+      'https://events.onandon.cc/, https://www.onandon.cc/x?y=1'
+    expect(webOrigins()).toEqual([
+      'https://events.onandon.cc',
+      'https://www.onandon.cc',
+    ])
   })
 
   it('falls back to the deployment origin when nothing is configured', () => {
-    process.env.APP_URL = 'https://atoll.example'
-    expect(webOrigins()).toEqual(['https://atoll.example'])
+    process.env.APP_URL = 'https://onandon.example'
+    expect(webOrigins()).toEqual(['https://onandon.example'])
   })
 
   it('answers empty when neither is configured, so nothing is allowed', () => {
@@ -200,21 +204,24 @@ describe('webOrigins', () => {
   // from. Dropping it would leave the list empty with the fallback already
   // skipped: CORS blocks the front end and every mutation answers 403.
   it('reads a scheme-less value the way APP_URL does', () => {
-    process.env.WEB_ORIGINS = 'atoll.fm, localhost:3000'
-    expect(webOrigins()).toEqual(['https://atoll.fm', 'http://localhost:3000'])
+    process.env.WEB_ORIGINS = 'events.onandon.cc, localhost:3000'
+    expect(webOrigins()).toEqual([
+      'https://events.onandon.cc',
+      'http://localhost:3000',
+    ])
   })
 
   it('drops a value that is not an origin at all', () => {
-    process.env.WEB_ORIGINS = 'http://, https://atoll.example'
-    expect(webOrigins()).toEqual(['https://atoll.example'])
+    process.env.WEB_ORIGINS = 'http://, https://onandon.example'
+    expect(webOrigins()).toEqual(['https://onandon.example'])
   })
 
   // `null` is the literal an opaque origin (a sandboxed iframe, a file:// page)
   // sends, and what a non-special scheme parses to. Neither may ever match.
   it('never allows the string null', () => {
-    process.env.WEB_ORIGINS = 'null, app://local, https://atoll.example'
+    process.env.WEB_ORIGINS = 'null, app://local, https://onandon.example'
     expect(webOrigins()).not.toContain('null')
-    expect(webOrigins()).toContain('https://atoll.example')
+    expect(webOrigins()).toContain('https://onandon.example')
   })
 })
 
@@ -222,13 +229,14 @@ describe('webAppOrigin', () => {
   // Where a feed item or a calendar entry links to, which once the API is its
   // own deployment is not where the API is.
   it('is the first allowed origin, so that list’s order is the front end', () => {
-    process.env.WEB_ORIGINS = 'https://atoll.fm, https://preview.atoll.fm'
-    expect(webAppOrigin()).toBe('https://atoll.fm')
+    process.env.WEB_ORIGINS =
+      'https://events.onandon.cc, https://preview.onandon.cc'
+    expect(webAppOrigin()).toBe('https://events.onandon.cc')
   })
 
   it('is the deployment’s own origin while one host serves both', () => {
-    process.env.APP_URL = 'https://atoll.example'
-    expect(webAppOrigin()).toBe('https://atoll.example')
+    process.env.APP_URL = 'https://onandon.example'
+    expect(webAppOrigin()).toBe('https://onandon.example')
   })
 
   // The caller falls back to the request it is answering, which is the only
@@ -238,9 +246,9 @@ describe('webAppOrigin', () => {
   })
 
   it('is never the API’s origin once WEB_ORIGINS names the front end', () => {
-    process.env.APP_URL = 'https://api.atoll.fm'
-    process.env.WEB_ORIGINS = 'https://atoll.fm'
-    expect(webAppOrigin()).toBe('https://atoll.fm')
+    process.env.APP_URL = 'https://api.onandon.cc'
+    process.env.WEB_ORIGINS = 'https://events.onandon.cc'
+    expect(webAppOrigin()).toBe('https://events.onandon.cc')
   })
 })
 

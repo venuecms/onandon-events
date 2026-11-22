@@ -173,8 +173,8 @@ let warnedBadWebOrigin = false
 
 /**
  * Origins a browser front end may call the API from, normalized to bare
- * origins so a configured `https://atoll.fm/` still matches an `Origin:
- * https://atoll.fm` header.
+ * origins so a configured `https://events.onandon.cc/` still matches an
+ * `Origin: https://events.onandon.cc` header.
  *
  * One list, because CORS and the CSRF check must read the same one: an origin
  * CORS permits and CSRF rejects is a feature that half works. Falling back to
@@ -182,10 +182,10 @@ let warnedBadWebOrigin = false
  * VEN-1116 — working with nothing set.
  *
  * Scheme-less values are tolerated on the same terms as `APP_URL`, which is
- * the variable an operator copies this one from. A bare `atoll.fm` dropped
- * instead would leave the allowlist empty with the fallback already skipped —
- * CORS blocking the front end and every cookie-bearing mutation answering 403,
- * behind a single console line.
+ * the variable an operator copies this one from. A bare `events.onandon.cc`
+ * dropped instead would leave the allowlist empty with the fallback already
+ * skipped — CORS blocking the front end and every cookie-bearing mutation
+ * answering 403, behind a single console line.
  */
 export function webOrigins(): string[] {
   const configured = parseCsvList(env('WEB_ORIGINS'))

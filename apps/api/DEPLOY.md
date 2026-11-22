@@ -56,7 +56,7 @@ Development.
 | `DATABASE_URL`                          | Required. Same Postgres as apps/web — it is one event store, not two.                                                                                                                                                                                                                                                                                                                            |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                               |
 | `CRON_SECRET`                           | **Check this is set.** An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                    |
-| `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api.atoll.fm`). Not the web app's. It is also the OAuth client identity — see §3.                                                                                                                                                                                                                                                        |
+| `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api.onandon.cc`). Not the web app's. It is also the OAuth client identity — see §3.                                                                                                                                                                                                                                                      |
 | `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed. |
 | `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | Same project as apps/web, so server captures land in one place.                                                                                                                                                                                                                                                                                                                                  |
 | `DEPLOY_ENV`                            | Only if preview deploys should not share production's redis keys beyond what `VERCEL_ENV` already gives. Production must be `production` (or unset, with `VERCEL_ENV=production`) or sessions and the activity log move to a prefixed namespace and look empty.                                                                                                                                  |
@@ -67,11 +67,12 @@ Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
 ## 3. Decisions to make before the cutover (VEN-1116)
 
 - **Which domain the API gets.** A subdomain of the web app's registrable
-  domain (`api.atoll.fm` beside `atoll.fm`) keeps `atoll_sid` same-site, so
-  `SameSite=Lax` stays a real backstop under the CSRF check. A separate domain
-  needs `SameSite=None; Secure` on the cookie and a `Domain` attribute, after
-  which the origin allowlist is the only CSRF layer left. The cookie
-  attributes are in `@atoll/core/auth/cookie` and follow from this choice.
+  domain (`api.onandon.cc` beside `events.onandon.cc`) keeps `atoll_sid`
+  same-site, so `SameSite=Lax` stays a real backstop under the CSRF check. A
+  separate domain needs `SameSite=None; Secure` on the cookie and a `Domain`
+  attribute, after which the origin allowlist is the only CSRF layer left. The
+  cookie attributes are in `@atoll/core/auth/cookie` and follow from this
+  choice.
 - **The OAuth client identity.** `/oauth/client-metadata.json` is served here
   now, and the origin serving it _is_ the client a PDS has on file. So while
   both apps serve `/oauth/*`, each deployment is its own OAuth client under

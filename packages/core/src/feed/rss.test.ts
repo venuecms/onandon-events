@@ -33,8 +33,8 @@ function makeEvent(overrides: Partial<RssEvent> = {}): RssEvent {
 }
 
 const OPTS = {
-  origin: 'https://atoll.events',
-  selfUrl: 'https://atoll.events/api/feed.xml?did=did%3Aplc%3Aabc',
+  origin: 'https://events.onandon.cc',
+  selfUrl: 'https://events.onandon.cc/api/feed.xml?did=did%3Aplc%3Aabc',
   nowMs: Date.parse('2026-07-02T09:00:00.000Z'),
 }
 
@@ -304,7 +304,7 @@ describe('buildFeed', () => {
     expect(doc.documentElement.getAttribute('version')).toBe('2.0')
     expect(doc.querySelector('channel > title')?.textContent).toBe(FEED_TITLE)
     expect(doc.querySelector('channel > link')?.textContent).toBe(
-      'https://atoll.events/',
+      'https://events.onandon.cc/',
     )
     expect(doc.querySelector('channel > description')?.textContent).toBe(
       FEED_DESCRIPTION,
@@ -336,10 +336,10 @@ describe('buildFeed', () => {
     const xml = buildFeed([makeEvent({ tags: ['experimental', 'live'] })], OPTS)
     expect(itemFields(xml, 'title')).toEqual(['Test Event'])
     expect(itemFields(xml, 'link')).toEqual([
-      'https://atoll.events/events/did:plc:abc/rkey1',
+      'https://events.onandon.cc/events/did:plc:abc/rkey1',
     ])
     expect(itemFields(xml, 'guid')).toEqual([
-      'https://atoll.events/events/did:plc:abc/rkey1',
+      'https://events.onandon.cc/events/did:plc:abc/rkey1',
     ])
     // When the record was published, not when the event is: a reader sorts
     // items by this.
@@ -362,7 +362,7 @@ describe('buildFeed', () => {
       OPTS,
     )
     expect(itemFields(xml, 'guid')).toEqual([
-      'https://atoll.events/events/did:plc:abc/rkey1',
+      'https://events.onandon.cc/events/did:plc:abc/rkey1',
     ])
     expect(
       parseXml(xml).querySelector('guid')?.getAttribute('isPermaLink'),

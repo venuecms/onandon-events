@@ -22,13 +22,13 @@ afterEach(() => {
 
 describe('appUrl', () => {
   it('returns APP_URL verbatim when it carries a scheme', () => {
-    stubEnv({ APP_URL: 'https://atoll.events' })
-    expect(appUrl()).toBe('https://atoll.events')
+    stubEnv({ APP_URL: 'https://events.onandon.cc' })
+    expect(appUrl()).toBe('https://events.onandon.cc')
   })
 
   it('assumes https for scheme-less public hosts', () => {
-    stubEnv({ APP_URL: 'atoll.events' })
-    expect(appUrl()).toBe('https://atoll.events')
+    stubEnv({ APP_URL: 'events.onandon.cc' })
+    expect(appUrl()).toBe('https://events.onandon.cc')
   })
 
   it('assumes http for scheme-less loopback hosts', () => {
@@ -48,16 +48,16 @@ describe('appUrl', () => {
   it('uses the production alias on Vercel production', () => {
     stubEnv({
       VERCEL_ENV: 'production',
-      VERCEL_PROJECT_PRODUCTION_URL: 'atoll.events',
+      VERCEL_PROJECT_PRODUCTION_URL: 'events.onandon.cc',
       VERCEL_URL: 'deploy-abc123.vercel.app',
     })
-    expect(appUrl()).toBe('https://atoll.events')
+    expect(appUrl()).toBe('https://events.onandon.cc')
   })
 
   it('uses the deployment url on previews', () => {
     stubEnv({
       VERCEL_ENV: 'preview',
-      VERCEL_PROJECT_PRODUCTION_URL: 'atoll.events',
+      VERCEL_PROJECT_PRODUCTION_URL: 'events.onandon.cc',
       VERCEL_URL: 'deploy-abc123.vercel.app',
     })
     expect(appUrl()).toBe('https://deploy-abc123.vercel.app')
@@ -71,7 +71,7 @@ describe('appUrl', () => {
 
 describe('isSecureContext', () => {
   it('is secure when the deployment url is https', () => {
-    stubEnv({ APP_URL: 'https://atoll.events' })
+    stubEnv({ APP_URL: 'https://events.onandon.cc' })
     expect(isSecureContext()).toBe(true)
   })
 

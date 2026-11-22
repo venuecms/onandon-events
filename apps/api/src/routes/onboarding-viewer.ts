@@ -19,7 +19,7 @@ import {
   jsonBody,
   problem,
 } from './viewer-route.ts'
-import { SESSION_REQUIRED } from '../security.ts'
+import { SESSION_OPTIONAL, SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -29,14 +29,17 @@ const followPackResultSchema = z
   .object({ followedDids: z.array(z.string()) })
   .meta({ id: 'FollowPackResult' })
 
+// Session-optional, and it declares no refusal at all: core degrades every
+// part of this answer rather than failing it — a session it could not restore
+// reads as signed out — so a signed-out caller gets a 200 saying so.
 export const onboardingViewerRoute = createRoute({
   method: 'get',
   path: '/v1/onboarding/viewer',
   tags: [ONBOARDING_TAG, VIEWER_TAG],
+  security: SESSION_OPTIONAL,
   summary: "The viewer's own half of the welcome screen",
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json(
       'Whether they are signed in, what they follow, and their saved picks',
       onboardingViewerSchema,

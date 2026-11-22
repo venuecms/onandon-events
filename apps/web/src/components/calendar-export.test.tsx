@@ -44,18 +44,18 @@ function hrefs(): Array<string> {
 
 describe('CalendarExport', () => {
   it('addresses the API origin when the browser has one', () => {
-    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.atoll.events')
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.onandon.cc')
 
     const [ical, google, rss] = hrefs()
 
     expect(ical).toBe(
-      `webcal://api.atoll.events/api/calendar.ics?did=${encodeURIComponent(DID)}`,
+      `webcal://api.onandon.cc/api/calendar.ics?did=${encodeURIComponent(DID)}`,
     )
     expect(google).toContain(
-      encodeURIComponent('webcal://api.atoll.events/api/calendar.ics'),
+      encodeURIComponent('webcal://api.onandon.cc/api/calendar.ics'),
     )
     expect(rss).toBe(
-      `https://api.atoll.events/api/feed.xml?did=${encodeURIComponent(DID)}`,
+      `https://api.onandon.cc/api/feed.xml?did=${encodeURIComponent(DID)}`,
     )
   })
 

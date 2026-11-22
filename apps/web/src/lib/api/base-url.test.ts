@@ -17,12 +17,12 @@ describe('publicApiBaseUrl', () => {
   })
 
   it('passes a bare origin through', () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'https://api.atoll.events')
-    expect(publicApiBaseUrl()).toBe('https://api.atoll.events')
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.onandon.cc')
+    expect(publicApiBaseUrl()).toBe('https://api.onandon.cc')
   })
 
   it('strips the trailing slash an operator may have pasted', () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'https://api.atoll.events//')
-    expect(publicApiBaseUrl()).toBe('https://api.atoll.events')
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.onandon.cc//')
+    expect(publicApiBaseUrl()).toBe('https://api.onandon.cc')
   })
 })

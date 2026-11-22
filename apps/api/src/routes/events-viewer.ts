@@ -60,12 +60,19 @@ export const deleteEventRoute = createRoute({
   method: 'delete',
   path: '/v1/events/{did}/{rkey}',
   tags: ['events'],
+  security: SESSION_REQUIRED,
   summary: "Delete an event from the viewer's own repo",
   middleware: [noStore()],
   request: { params: eventRefInputSchema },
   responses: {
     ...REQUEST_PROBLEMS,
-    403: problem('That event belongs to another account'),
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to delete an event',
+    }),
+    403: problem(
+      403,
+      'That event belongs to another account — or the cookie came from an origin this deployment does not trust',
+    ),
     204: { description: 'The record and its index row are gone' },
   },
 })

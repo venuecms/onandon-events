@@ -487,7 +487,9 @@ describe('the route inventory', () => {
     const inventory = operations()
       .map(({ method, path, operation }) =>
         [
-          method.toUpperCase().padEnd(4),
+          // 6, the width of DELETE: a method that overflows this shifts every
+          // column after it and the snapshot stops being readable as a table.
+          method.toUpperCase().padEnd(6),
           path.padEnd(42),
           (operation.tags ?? []).join(',').padEnd(18),
           posture(operation).padEnd(9),

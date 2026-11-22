@@ -1,6 +1,6 @@
 # onandon
 
-A pnpm workspace: `apps/web` is the deployed app and `packages/core` is the backend it calls; `apps/api` is the Hono service the same backend is being moved behind (VEN-1106), serving `/healthz` and the infra routes — ics, RSS, media, cron, OAuth — with the RPC surface still to come. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
+A pnpm workspace: `apps/web` is the deployed app and `packages/core` is the backend it calls; `apps/api` is the Hono service the same backend is being moved behind (VEN-1106), serving `/healthz`, the infra routes — ics, RSS, media, cron, OAuth — and the `/v1` surface, with its OpenAPI 3.1 document at `/openapi.json` and a reference UI at `/docs`. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
 
 `apps/web` is TanStack Start (React, file-based routes in `apps/web/src/routes/`) + shadcn/ui + Tailwind v4, deployed on Vercel with `apps/web` as the project's root directory (see the README on the setting this depends on). This is NOT Next.js — do not use Next.js APIs or conventions. Server-only logic lives in server functions (`createServerFn`) and server route handlers, which are thin adapters over `@atoll/core`.
 

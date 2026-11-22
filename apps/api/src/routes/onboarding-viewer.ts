@@ -8,12 +8,15 @@ import {
   submitFollowPack,
 } from '@atoll/core/onboarding/submit'
 import { noStore } from '../cache-policy.ts'
+import { FOLLOW_PACK_EXAMPLE, PREFS_EXAMPLE } from '../examples.ts'
 import {
-  NOT_FOUND_PROBLEM,
+  CSRF_PROBLEM,
   REQUEST_PROBLEMS,
   json,
   jsonBody,
+  problem,
 } from './viewer-route.ts'
+import { SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -27,11 +30,16 @@ export const prefsRoute = createRoute({
   method: 'post',
   path: '/v1/onboarding/prefs',
   tags: [ONBOARDING_TAG],
+  security: SESSION_REQUIRED,
   summary: "Save the viewer's region and interests to their account",
   middleware: [noStore()],
-  request: { body: jsonBody(discoveryPrefsPatchInputSchema) },
+  request: { body: jsonBody(discoveryPrefsPatchInputSchema, PREFS_EXAMPLE) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to save your picks',
+    }),
     204: { description: 'The picks were written' },
   },
 })
@@ -40,12 +48,19 @@ export const followPackRoute = createRoute({
   method: 'post',
   path: '/v1/onboarding/follow-pack',
   tags: [ONBOARDING_TAG],
+  security: SESSION_REQUIRED,
   summary: 'Follow every venue in a starter pack the index still knows',
   middleware: [noStore()],
-  request: { body: jsonBody(followPackInputInputSchema) },
+  request: { body: jsonBody(followPackInputInputSchema, FOLLOW_PACK_EXAMPLE) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
-    ...NOT_FOUND_PROBLEM,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to follow venues',
+    }),
+    404: problem(404, 'None of the pack is still in the index', {
+      detail: 'Venue not found',
+    }),
     200: json('The DIDs actually followed', followPackResultSchema),
   },
 })

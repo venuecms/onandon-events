@@ -5,7 +5,8 @@ import {
 } from '@atoll/contracts'
 import { loadPublicMap } from '@atoll/core/map/read'
 import { publicCache } from '../cache-policy.ts'
-import { problemSchema } from '../errors.ts'
+import { problem } from './viewer-route.ts'
+import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -18,6 +19,7 @@ export const mapEventsRoute = createRoute({
   method: 'get',
   path: '/v1/map/events',
   tags: ['map'],
+  security: PUBLIC,
   summary: 'The public map for a set of filters',
   middleware: [publicCache()] as const,
   request: { query: eventFiltersInputSchema },
@@ -27,10 +29,7 @@ export const mapEventsRoute = createRoute({
         "The pins and the index-wide counts. `scope` is 'needs-location' when nothing is filtered — there is nothing to plot yet and the page asks for a location",
       content: { 'application/json': { schema: mapEventsPayloadSchema } },
     },
-    400: {
-      description: 'The filters did not parse',
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
+    400: problem(400, 'The filters did not parse'),
   },
 })
 

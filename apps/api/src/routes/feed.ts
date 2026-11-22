@@ -25,8 +25,10 @@ import {
   venueEventLimit,
 } from '@atoll/core/feed/select'
 import { claimedVenueNames } from '@atoll/core/venues/presence'
-import { ApiError, notFound, problemSchema } from '../errors.ts'
+import { ApiError, notFound } from '../errors.ts'
+import { problem } from './viewer-route.ts'
 import { contentOrigin } from './origin.ts'
+import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -67,6 +69,7 @@ export const feedRoute = createRoute({
   method: 'get',
   path: '/api/feed.xml',
   tags: ['subscriptions'],
+  security: PUBLIC,
   summary: "An account's For You feed as RSS",
   request: {
     query: z.object({
@@ -82,18 +85,17 @@ export const feedRoute = createRoute({
       description: 'The feed, as an RSS 2.0 document',
       content: { 'application/rss+xml': { schema: z.string() } },
     },
-    400: {
-      description: 'The `did` parameter is missing or is not a DID',
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
-    404: {
-      description: 'No PDS could be resolved for the DID',
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
-    502: {
-      description: "The account's PDS could only be read in part",
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
+    400: problem(400, 'The `did` parameter is missing or is not a DID', {
+      issues: [{ path: 'did', message: 'a DID is required' }],
+    }),
+    404: problem(404, 'No PDS could be resolved for the DID', {
+      detail: 'No PDS could be resolved for that DID',
+    }),
+    // The route's own code, and no detail: this is a 5xx, and `toProblem`
+    // withholds the message of every one it is given as an `ApiError`.
+    502: problem(502, "The account's PDS could only be read in part", {
+      code: 'upstream_partial',
+    }),
   },
 })
 

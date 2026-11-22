@@ -19,6 +19,7 @@ import {
 import { fetchActorProfiles } from '@atoll/core/venues/appview'
 import { loadVenueLabels } from '@atoll/core/venues/label'
 import { publicCache } from '../cache-policy.ts'
+import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -26,6 +27,7 @@ export const onboardingRoute = createRoute({
   method: 'get',
   path: '/v1/onboarding',
   tags: ['onboarding'],
+  security: PUBLIC,
   summary: "The welcome screen's starter packs, interests and cities",
   middleware: [publicCache()] as const,
   request: { query: emptyInputSchema },
@@ -55,6 +57,7 @@ export const followSuggestionsRoute = createRoute({
   method: 'get',
   path: '/v1/onboarding/follow-suggestions',
   tags: ['onboarding'],
+  security: PUBLIC,
   summary: 'Venue accounts worth following, nearest first',
   middleware: [publicCache()] as const,
   // Flat `lat`/`lng`/`city`, not the server fn's nested region: a query string

@@ -1,6 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { getDb } from '@atoll/core/db/client'
 import { failFastRedisClient } from '@atoll/core/redis'
+import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -114,6 +115,7 @@ export const healthRoute = createRoute({
   method: 'get',
   path: '/healthz',
   tags: ['service'],
+  security: PUBLIC,
   summary: 'Liveness and dependency check',
   responses: {
     200: {

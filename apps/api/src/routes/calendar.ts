@@ -14,8 +14,10 @@ import {
 } from '@atoll/core/events/backfill'
 import { ensureFresh } from '@atoll/core/events/jetstream'
 import { loadEventsByUris } from '@atoll/core/events/store'
-import { ApiError, notFound, problemSchema } from '../errors.ts'
+import { ApiError, notFound } from '../errors.ts'
+import { problem } from './viewer-route.ts'
 import { contentOrigin } from './origin.ts'
+import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -42,6 +44,7 @@ export const calendarRoute = createRoute({
   method: 'get',
   path: '/api/calendar.ics',
   tags: ['subscriptions'],
+  security: PUBLIC,
   summary: "An account's saved events as an iCalendar feed",
   request: {
     query: z.object({
@@ -57,18 +60,17 @@ export const calendarRoute = createRoute({
       description: 'The calendar, as RFC 5545 text',
       content: { 'text/calendar': { schema: z.string() } },
     },
-    400: {
-      description: 'The `did` parameter is missing or is not a DID',
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
-    404: {
-      description: 'No PDS could be resolved for the DID',
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
-    502: {
-      description: "The account's PDS could only be read in part",
-      content: { 'application/problem+json': { schema: problemSchema } },
-    },
+    400: problem(400, 'The `did` parameter is missing or is not a DID', {
+      issues: [{ path: 'did', message: 'a DID is required' }],
+    }),
+    404: problem(404, 'No PDS could be resolved for the DID', {
+      detail: 'No PDS could be resolved for that DID',
+    }),
+    // The route's own code, and no detail: this is a 5xx, and `toProblem`
+    // withholds the message of every one it is given as an `ApiError`.
+    502: problem(502, "The account's PDS could only be read in part", {
+      code: 'upstream_partial',
+    }),
   },
 })
 

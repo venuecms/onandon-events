@@ -201,6 +201,101 @@ export function toProblem(error: unknown): Problem {
   }
 }
 
+// Every status this service documents as a problem document. A route that
+// wants one for a status not here has to add it, rather than get an example
+// whose `code` was guessed.
+const PROBLEM_STATUSES = [400, 401, 403, 404, 422, 429, 500, 502] as const
+
+export type ProblemStatus = (typeof PROBLEM_STATUSES)[number]
+
+/**
+ * What a status is raised as when the route does not say.
+ *
+ * Not `ApiError` for all of them: `toProblem` strips the detail off anything
+ * it is given as a 5xx, and the retryable ones reach it as their own classes
+ * instead and keep theirs — so documenting the geocoder's 502 as an `ApiError`
+ * would publish a `detail`-less example of a response that always carries one.
+ *
+ * A status is not a code, though, and a route that raises its own (`/api/cron`
+ * answers `ingest_failed`, the two subscription documents `upstream_partial`)
+ * passes it, which routes through `ApiError` and so withholds the detail a 5xx
+ * withholds.
+ */
+const EXAMPLE_ERRORS: Record<ProblemStatus, (detail: string) => unknown> = {
+  // `validation_failed` and not the rarer `bad_request`: a 400 here is almost
+  // always the route's schema refusing the request.
+  400: (detail) => new ApiError(400, 'validation_failed', detail),
+  401: (detail) => new ApiError(401, 'unauthorized', detail),
+  403: (detail) => new ApiError(403, 'forbidden', detail),
+  404: (detail) => new ApiError(404, 'not_found', detail),
+  422: (detail) => new UnlistableEventError(detail),
+  429: (detail) => new GeocodeBusyError(detail),
+  500: (detail) => new ApiError(500, 'internal_error', detail),
+  502: (detail) => new GeocodeUnavailableError(detail),
+}
+
+/**
+ * The sentence a status carries when the route does not name its own.
+ *
+ * These are the ones core actually throws, spelling included — a refusal's
+ * message is the sentence a viewer reads on the control they clicked, and a
+ * route whose refusal says something else passes it. The 500's is never
+ * published; `toProblem` withholds it.
+ */
+const EXAMPLE_DETAILS: Record<ProblemStatus, string> = {
+  400: 'The request did not match the schema for this route.',
+  401: 'Sign in to save events',
+  403: 'Only the venue account itself can claim this page',
+  404: 'Event not found',
+  422: 'That start date is too far in the past to list',
+  429: 'the address lookup is busy, try again',
+  500: 'withheld',
+  502: 'the geocoder could not be reached',
+}
+
+const EXAMPLE_REQUEST_ID = '01JDH6K8QX9W3Y0ZC8R4MN7TVB'
+
+/**
+ * The problem document a status is documented with, built by the function that
+ * builds the real one.
+ *
+ * Going through `toProblem` is the point: an example written by hand drifts
+ * from the response it illustrates, and this way a 500's example cannot
+ * publish the message every 500 withholds.
+ *
+ * `issues` is the caller's to supply and names a field of *that* route. A
+ * default one would attach the same parameter to all 30-odd 400s, most of
+ * which have no such field.
+ */
+export interface ProblemExampleOptions {
+  /** The route's own `code`, when it is not the one this status usually gets. */
+  code?: string
+  detail?: string
+  issues?: Array<ProblemIssue>
+}
+
+export function problemExample(
+  status: ProblemStatus,
+  {
+    code,
+    detail = EXAMPLE_DETAILS[status],
+    issues,
+  }: ProblemExampleOptions = {},
+): Problem {
+  const error =
+    code === undefined
+      ? EXAMPLE_ERRORS[status](detail)
+      : new ApiError(status, code, detail)
+  const problem = toProblem(error)
+  // Attached here rather than handed to the factory: only `ApiError` carries
+  // issues, and a 429 or a 502 would otherwise drop them without saying so.
+  return {
+    ...problem,
+    ...(issues ? { issues } : {}),
+    requestId: EXAMPLE_REQUEST_ID,
+  }
+}
+
 // Annotated rather than inferred: `ApiVariables` describes what a handler can
 // rely on, and these two run for errors raised before the request-id
 // middleware did.

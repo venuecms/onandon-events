@@ -18,7 +18,7 @@
  * identifier, and renaming an identifier renames nothing while breaking what
  * already points at it.
  */
-export const BRAND_NAME = 'onandon'
+export const BRAND_NAME = 'on+on'
 
 /**
  * The name as a filename can carry it — derived rather than spelled a second
@@ -30,7 +30,7 @@ export const BRAND_NAME = 'onandon'
  * a slash would not survive. Collapsing everything that is not a letter or a
  * digit leaves nothing that either one has to worry about. It was load-bearing
  * under VEN-1095, whose name held an ampersand between two spaces; VEN-1102
- * respelled that as the single word `onandon`, so the collapse is back to
+ * respelled that as the single word `on+on`, so the collapse is back to
  * being defensive — kept because the name a rename picks is not this file's
  * to assume. Since VEN-1104 the `toLowerCase` is a no-op for the same reason:
  * the slug has to be lowercase whatever casing the name arrives in, and that

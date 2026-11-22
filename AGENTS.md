@@ -1,4 +1,4 @@
-# onandon
+# on+on events
 
 A pnpm workspace: `apps/web` is the deployed app and `packages/core` is the backend it calls; `apps/api` is the Hono service the same backend is being moved behind (VEN-1106), serving `/healthz`, the infra routes — ics, RSS, media, cron, OAuth — and the `/v1` surface, with its OpenAPI 3.1 document at `/openapi.json` and a reference UI at `/docs`. Root scripts (`pnpm dev`, `test`, `typecheck`, `build`) cover the whole workspace; one package is `pnpm --filter @atoll/web <script>`.
 

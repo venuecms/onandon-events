@@ -52,7 +52,7 @@ Development.
 | `DATABASE_URL`                          | Required. Same Postgres as apps/web — it is one event store, not two.                                                                                                                                                                                                                                                                                                                            |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                               |
 | `CRON_SECRET`                           | **Check this is set.** An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                    |
-| `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                                     |
+| `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api-events.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                              |
 | `OAUTH_CLIENT_ORIGIN`                   | **New variable**: the origin serving `/oauth/*`, which _is_ the OAuth client a PDS has on file. Set it to the **web app's** origin in the proxied arrangement — see §3. Unset it follows `APP_URL`, which moves the identity here and signs every viewer out.                                                                                                                                    |
 | `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed. |
 | `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | Same project as apps/web, so server captures land in one place.                                                                                                                                                                                                                                                                                                                                  |
@@ -110,9 +110,9 @@ calls are same-origin. The atproto client identity stays exactly where it is.
 on this origin, and **every grant viewers gave the old client stops applying**:
 they are signed out and re-consent on their PDS. A `client_id` is not
 transferable, so there is no migration — take it once, deliberately, at a time
-it can be announced. A subdomain (`api.onandon.cc` beside `events.onandon.cc`) keeps
-the
-cookie same-site, so `SameSite=Lax` stays a real backstop under the CSRF check;
+it can be announced. A subdomain (`api-events.onandon.cc` beside
+`events.onandon.cc`) keeps the cookie same-site, so `SameSite=Lax` stays a real
+backstop under the CSRF check;
 a different registrable domain needs `SameSite=None; Secure` and a `Domain`
 attribute in `@atoll/core/auth/cookie` first, after which the origin allowlist
 is the only CSRF layer left.

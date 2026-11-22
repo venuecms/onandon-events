@@ -18,18 +18,18 @@ afterEach(() => {
 
 describe('movedToApi', () => {
   it('redirects permanently to the same path on the API origin', () => {
-    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.onandon.cc')
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api-events.onandon.cc')
 
     const response = movedToApi(request('/api/calendar.ics?did=did:plc:a'))
 
     expect(response.status).toBe(308)
     expect(response.headers.get('location')).toBe(
-      'https://api.onandon.cc/api/calendar.ics?did=did:plc:a',
+      'https://api-events.onandon.cc/api/calendar.ics?did=did:plc:a',
     )
   })
 
   it('does not let a redirect be cached, since config decides it', () => {
-    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.onandon.cc')
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api-events.onandon.cc')
 
     expect(
       movedToApi(request('/api/feed.xml')).headers.get('cache-control'),
@@ -65,13 +65,13 @@ describe('movedToApi', () => {
   // that would strand every subscription the first time a rewrite lost.
   it('redirects to the origin a render was given when the browser has none', () => {
     vi.mocked(publicApiBaseUrl).mockReturnValue('')
-    process.env.API_BASE_URL = 'https://api.onandon.cc'
+    process.env.API_BASE_URL = 'https://api-events.onandon.cc'
 
     const response = movedToApi(request('/api/feed.xml'))
 
     expect(response.status).toBe(308)
     expect(response.headers.get('location')).toBe(
-      'https://api.onandon.cc/api/feed.xml',
+      'https://api-events.onandon.cc/api/feed.xml',
     )
   })
 

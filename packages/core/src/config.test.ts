@@ -281,7 +281,7 @@ describe('webAppOrigin', () => {
   })
 
   it('is never the API’s origin once WEB_ORIGINS names the front end', () => {
-    process.env.APP_URL = 'https://api.onandon.cc'
+    process.env.APP_URL = 'https://api-events.onandon.cc'
     process.env.WEB_ORIGINS = 'https://events.onandon.cc'
     expect(webAppOrigin()).toBe('https://events.onandon.cc')
   })

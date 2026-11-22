@@ -20,10 +20,10 @@ describe('mediaHref', () => {
   })
 
   it('addresses the API origin when there is a separate one', () => {
-    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.onandon.cc')
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api-events.onandon.cc')
 
     expect(mediaHref(UPSTREAM)).toBe(
-      'https://api.onandon.cc/api/v2/media/cdn/site/abc',
+      'https://api-events.onandon.cc/api/v2/media/cdn/site/abc',
     )
   })
 
@@ -31,7 +31,7 @@ describe('mediaHref', () => {
   // still works wherever the policy permits one — prefixing an API origin onto
   // it would point at a path that proxy will not serve.
   it('leaves an href the proxy will not serve alone', () => {
-    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api.onandon.cc')
+    vi.mocked(publicApiBaseUrl).mockReturnValue('https://api-events.onandon.cc')
 
     expect(mediaHref('https://example.com/photo.jpg')).toBe(
       'https://example.com/photo.jpg',

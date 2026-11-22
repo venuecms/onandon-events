@@ -83,9 +83,9 @@ web origin to the API's `WEB_ORIGINS`. The cookie is then written by the API's
 own `/oauth/callback`, so the client identity moves to the API origin and every
 viewer is signed out once and re-consents on their PDS. A `client_id` is not
 transferable, so there is no migration — this is a one-way, announceable step.
-A subdomain (`api.onandon.cc` beside `events.onandon.cc`) keeps `SameSite=Lax`
-working; a
-different registrable domain needs `SameSite=None` on the cookie first.
+A subdomain (`api-events.onandon.cc` beside `events.onandon.cc`) keeps
+`SameSite=Lax` working; a different registrable domain needs `SameSite=None` on
+the cookie first.
 
 | Variable              | Where      | Notes                                                                                                                                      |
 | --------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |

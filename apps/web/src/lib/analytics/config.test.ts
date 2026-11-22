@@ -185,9 +185,13 @@ describe('analyticsSettings', () => {
       // the new document's referrer is `/events?q=<typed text>`, which
       // posthog registers raw on every event that tab sends.
       const event = scrubReferrerQuery(
-        captured({ $referrer: 'https://atoll.events/events?q=leonard+cohen' }),
+        captured({
+          $referrer: 'https://events.onandon.cc/events?q=leonard+cohen',
+        }),
       )
-      expect(event.properties.$referrer).toBe('https://atoll.events/events')
+      expect(event.properties.$referrer).toBe(
+        'https://events.onandon.cc/events',
+      )
     })
 
     it('covers every referrer property, including initial and future ones', () => {
@@ -213,10 +217,12 @@ describe('analyticsSettings', () => {
 
     it('touches nothing else — the URL masking owns $current_url', () => {
       const event = scrubReferrerQuery(
-        captured({ $current_url: 'https://atoll.events/events?q=<masked>' }),
+        captured({
+          $current_url: 'https://events.onandon.cc/events?q=<masked>',
+        }),
       )
       expect(event.properties.$current_url).toBe(
-        'https://atoll.events/events?q=<masked>',
+        'https://events.onandon.cc/events?q=<masked>',
       )
     })
 
@@ -306,7 +312,7 @@ describe('analyticsSettings', () => {
     it('applies both scrubs to one event', () => {
       const event = scrubEvent(
         captured({
-          $referrer: 'https://atoll.events/events?q=secret',
+          $referrer: 'https://events.onandon.cc/events?q=secret',
           $elements: [{ attr__href: '/login?returnTo=%2Fevents%3Fq%3Dsecret' }],
           $elements_chain:
             'a:href="/login?returnTo=%2Fevents%3Fq%3Dsecret"nth-child="1"nth-of-type="1"',

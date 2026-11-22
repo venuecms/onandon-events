@@ -32,6 +32,21 @@ export function savedCandidateUris(savedUris: Iterable<string>): string[] {
   return [...out]
 }
 
+/**
+ * The subjects of a walked collection — an event's at:// URI for a bookmark,
+ * a venue's DID for a follow.
+ *
+ * Records come off someone else's PDS, so a subject that is not a string is
+ * dropped rather than carried into a store read as `undefined`.
+ */
+export function recordSubjects(
+  records: ReadonlyArray<{ value: Record<string, unknown> }>,
+): string[] {
+  return records.flatMap((rec) =>
+    typeof rec.value.subject === 'string' ? [rec.value.subject] : [],
+  )
+}
+
 // Every publisher composeFeed can pick out of a scope, known before an event is
 // read, so the presence read for the verified ticks can ride the main gather. A
 // superset, not the exact set — callers cut it back with claimedForItems.

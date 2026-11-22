@@ -17,13 +17,18 @@ import {
 } from '@atoll/core/curation/for-you'
 import { submitFollow, submitSave } from '@atoll/core/curation/submit'
 import { noStore } from '../cache-policy.ts'
+import { FOLLOW_EXAMPLE, FOR_YOU_EXAMPLE, SAVE_EXAMPLE } from '../examples.ts'
 import {
+  BAD_REQUEST_PROBLEM,
+  CSRF_PROBLEM,
   NOT_FOUND_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
   json,
   jsonBody,
+  problem,
 } from './viewer-route.ts'
+import { SESSION_OPTIONAL, SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
@@ -41,10 +46,12 @@ export const saveRoute = createRoute({
   method: 'post',
   path: '/v1/saves',
   tags: [CURATION_TAG],
+  security: SESSION_REQUIRED,
   summary: "Bookmark an event in the viewer's repo, or remove the bookmark",
   middleware: [noStore()],
-  request: { body: jsonBody(saveInputInputSchema) },
+  request: { body: jsonBody(saveInputInputSchema, SAVE_EXAMPLE) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     ...NOT_FOUND_PROBLEM,
     200: json('The bookmark state after the write', savedResultSchema),
@@ -55,12 +62,19 @@ export const followRoute = createRoute({
   method: 'post',
   path: '/v1/follows',
   tags: [CURATION_TAG],
+  security: SESSION_REQUIRED,
   summary: 'Follow or unfollow a publishing venue',
   middleware: [noStore()],
-  request: { body: jsonBody(followInputInputSchema) },
+  request: { body: jsonBody(followInputInputSchema, FOLLOW_EXAMPLE) },
   responses: {
+    ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
-    ...NOT_FOUND_PROBLEM,
+    401: problem(401, 'This endpoint needs a signed-in viewer', {
+      detail: 'Sign in to follow venues',
+    }),
+    404: problem(404, 'The venue is not one this index knows', {
+      detail: 'Venue not found',
+    }),
     200: json('The follow state after the write', followResultSchema),
   },
 })
@@ -69,10 +83,10 @@ export const savedRoute = createRoute({
   method: 'get',
   path: '/v1/saved',
   tags: [CURATION_TAG, VIEWER_TAG],
-  summary: "The events the viewer has bookmarked",
+  security: SESSION_OPTIONAL,
+  summary: 'The events the viewer has bookmarked',
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
     200: json(
       'The saved list, or a degraded one when it could not be read',
       savedPayloadSchema,
@@ -84,11 +98,15 @@ export const forYouRoute = createRoute({
   method: 'get',
   path: '/v1/feed/for-you',
   tags: [CURATION_TAG, VIEWER_TAG],
+  security: SESSION_OPTIONAL,
   summary: "The viewer's feed, its activity column and its facets",
   middleware: [noStore()],
   responses: {
-    ...REQUEST_PROBLEMS,
-    200: json('The upcoming half of the feed', forYouPayloadSchema),
+    200: json(
+      'The upcoming half of the feed',
+      forYouPayloadSchema,
+      FOR_YOU_EXAMPLE,
+    ),
   },
 })
 
@@ -96,11 +114,12 @@ export const forYouEarlierRoute = createRoute({
   method: 'get',
   path: '/v1/feed/for-you/earlier',
   tags: [CURATION_TAG, VIEWER_TAG],
+  security: SESSION_OPTIONAL,
   summary: "One page of the feed's past half",
   middleware: [noStore()],
   request: { query: earlierInputInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
+    ...BAD_REQUEST_PROBLEM,
     200: json('A page, with the cursor for the next', earlierFeedPayloadSchema),
   },
 })
@@ -109,11 +128,12 @@ export const forYouFilteredRoute = createRoute({
   method: 'get',
   path: '/v1/feed/for-you/filtered',
   tags: [CURATION_TAG, VIEWER_TAG],
+  security: SESSION_OPTIONAL,
   summary: "The viewer's feed narrowed by the feed filters",
   middleware: [noStore()],
   request: { query: eventFiltersInputSchema },
   responses: {
-    ...REQUEST_PROBLEMS,
+    ...BAD_REQUEST_PROBLEM,
     200: json('The whole filtered feed, not a page', feedPayloadSchema),
   },
 })

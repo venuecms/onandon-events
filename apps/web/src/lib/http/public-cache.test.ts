@@ -9,23 +9,25 @@ describe('isDirectServerFnRequest', () => {
   it('accepts a direct RPC invocation', () => {
     expect(
       isDirectServerFnRequest(
-        new URL('https://atoll.events/_serverFn/fetchEvents?x=1'),
+        new URL('https://events.onandon.cc/_serverFn/fetchEvents?x=1'),
       ),
     ).toBe(true)
   })
 
   it('refuses a document request, which is what SSR runs against', () => {
-    expect(isDirectServerFnRequest(new URL('https://atoll.events/'))).toBe(
+    expect(isDirectServerFnRequest(new URL('https://events.onandon.cc/'))).toBe(
       false,
     )
     expect(
-      isDirectServerFnRequest(new URL('https://atoll.events/events/a/b')),
+      isDirectServerFnRequest(new URL('https://events.onandon.cc/events/a/b')),
     ).toBe(false)
   })
 
   it('refuses a path that merely mentions the prefix further along', () => {
     expect(
-      isDirectServerFnRequest(new URL('https://atoll.events/x/_serverFn/y')),
+      isDirectServerFnRequest(
+        new URL('https://events.onandon.cc/x/_serverFn/y'),
+      ),
     ).toBe(false)
   })
 })

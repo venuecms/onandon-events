@@ -3,7 +3,7 @@ import {
   MEDIA_PROXY_PREFIX,
   mediaUpstreamHref,
   proxiedMediaHref,
-} from '#/lib/media/url'
+} from './url.ts'
 
 describe('proxiedMediaHref', () => {
   it('points a venuecms media url at this origin', () => {

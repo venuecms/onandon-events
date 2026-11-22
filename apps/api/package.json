@@ -17,11 +17,13 @@
     "@atoll/core": "workspace:*",
     "@hono/node-server": "^2.1.8",
     "@hono/zod-openapi": "^1.6.3",
+    "@scalar/hono-api-reference": "^0.12.23",
     "hono": "^4.13.18",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.14",
+    "@seriousme/openapi-schema-validator": "^2.12.0",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

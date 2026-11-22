@@ -3,9 +3,8 @@
 The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
 builds it; `src/entry.node.ts` serves it under plain node and
 `src/entry.vercel.ts` under Vercel, and those two entries are the only files
-that know which. It serves `GET /healthz` and, under `/v1`, the public reads
-and the viewer/session surface; the infra routes (ics, feed, media, cron,
-OAuth) land in VEN-1114 and the served OpenAPI document in VEN-1115.
+that know which. It serves `GET /healthz`, the six infra routes below, and
+under `/v1` the public reads and the viewer/session surface.
 
 ```
 pnpm --filter @atoll/api dev     # node --watch, reads .env, port 3001
@@ -14,6 +13,49 @@ pnpm --filter @atoll/api test
 
 Copy `.env.example` to `.env` for local dev. `DATABASE_URL` is the only
 required variable; migrations run on the first query.
+
+## For a consumer
+
+**The spec is `GET /openapi.json`** — OpenAPI 3.1, generated from the same
+route definitions the service routes with, so it cannot describe a surface
+this deployment does not serve. `GET /docs` is the same document in Scalar's
+reference UI. Both are served by every deployment, so the one to read is the
+one you are calling; `servers` names that origin, taken off the request.
+
+**`/v1` is the stable surface.** Fields get added to a payload, never removed
+or retyped; a breaking change arrives as `/v2`. The infra routes (`/api/*`,
+`/oauth/*`) are unversioned, because external consumers already point at those
+URLs. The document's `info.version` describes the document, not the
+deployment.
+
+**Authentication is a cookie session and nothing else.** `atoll_sid` is set at
+the end of the atproto OAuth flow and there is no way to mint one directly, so
+the whole viewer surface is reachable only from a browser that has signed in
+through this deployment. Each operation declares which of the three it is: it
+requires the cookie, it reads one when present and answers as signed out
+otherwise, or it ignores it. Unsafe methods carrying the cookie also have to
+come from a `WEB_ORIGINS` origin — see CSRF below.
+
+**There are no API keys and no rate limiting yet.** Nor is there CORS for
+anyone but `WEB_ORIGINS`, so a third-party page cannot call this from the
+browser today; a server-side consumer can. All three are future work and all
+three are the reason to treat the surface as best-effort rather than as
+something to build a product on yet.
+
+**Caching.** A public read may be answered from the CDN or from a shared
+read-through cache for up to a couple of minutes, so a write is not
+immediately visible to one. Everything viewer-scoped answers
+`Cache-Control: no-store`.
+
+**Errors** are RFC 9457 `application/problem+json`. Branch on `code`, which is
+stable, rather than on `title` or on the status alone; `requestId` matches the
+response's `X-Request-Id` and is what to quote in a bug report.
+
+The spec is checked on every test run (`src/openapi.test.ts`): it is validated
+against the OpenAPI 3.1 schema, and the route inventory — path, method, tags,
+who may call it, which statuses it answers — is snapshotted to
+`src/__snapshots__/openapi-inventory.txt`, so losing or renaming a route is a
+diff a reviewer sees rather than a silently narrower API.
 
 ## Conventions
 
@@ -52,7 +94,57 @@ own log to ours reads the id off the response.
 is in the chain rather than on the routes that use it.
 
 `requireCronSecret()` (`src/middleware/cron.ts`) is a route-level helper, not
-part of the chain — VEN-1114's cron routes take it.
+part of the chain — `/api/cron/replay` carries it in its own `createRoute`.
+
+## The infra routes
+
+Six routes that are not RPC, each at the URL apps/web serves it at today,
+because an external consumer already points at that URL: calendar
+subscriptions, RSS readers, a record's media hrefs, Vercel's cron, and an
+authorization server's redirect.
+
+| Route                             | Notes                                     |
+| --------------------------------- | ----------------------------------------- |
+| `GET /api/calendar.ics?did=`      | One account's saved events, RFC 5545      |
+| `GET /api/feed.xml?did=`          | One account's For You feed, RSS 2.0       |
+| `GET\|HEAD /api/v2/media/*`       | Same-origin mirror of app.venuecms.com    |
+| `GET /api/cron/replay`            | The ingest replay, bearer-authenticated   |
+| `GET /oauth/callback`             | Finishes sign-in; `Set-Cookie` + 302      |
+| `GET /oauth/client-metadata.json` | The atproto client document a PDS fetches |
+
+Three things changed in the port, all of them forced by the move:
+
+**Errors are problem documents.** apps/web answered `{"error":"invalid did"}`;
+these answer RFC 9457 like every other route here. The statuses are the same
+ones — 400, 404, 502 — and nothing but a status reaches a calendar app.
+
+**The links point at the front end, not at this service.** `APP_URL` is this
+deployment's origin, so an event link built from it (or from the request)
+would resolve to `api.…/events/…` once the two are separate hosts — a dead
+link written once into every subscriber's reader, which keeps the first copy
+of an item it files. `webAppOrigin()` names the front end instead: the first
+`WEB_ORIGINS` entry, so that list's order is load-bearing. The feed's own
+self-link stays request-derived, since that one has to say where the document
+is.
+
+**`/api/cron/replay` keeps the report out of the response.** A failed stage is
+still a 500, which is what Vercel's cron log reads. The report itself goes to
+`console.error`: it carries each stage's error message, which for a store
+failure is a pg error naming the host and the role, and the route answers
+unauthenticated whenever `CRON_SECRET` is unset.
+
+The media proxy is the one route not declared with `createRoute`. It serves
+arbitrary bytes under a greedy wildcard, and an OpenAPI `{path}` template
+matches no slashes — documenting it would publish a route that does not exist.
+
+### OAuth, and whose client this is
+
+`/oauth/client-metadata.json` _is_ the client identity: a PDS has the metadata
+URL on file, so the origin serving it is the client. `APP_URL` decides that
+origin, which is what makes a staging client testable against a staging
+deployment. Pointing production's `/oauth/*` at a new origin is a different
+act — it mints a new client, and the grants viewers gave the old one do not
+carry over. That is a cutover decision, not a deploy; see DEPLOY.md.
 
 ### Health
 
@@ -189,6 +281,45 @@ Two consequences, both deliberate:
 API ends up on a different registrable domain from the web app it needs
 `SameSite=None; Secure`, at which point this check is the only layer left —
 that is a deployment decision, see DEPLOY.md.
+
+### Adding a route to the document
+
+A route is in the document by being a `createRoute` — there is no separate
+registration, and `src/openapi.ts` only supplies what the generator cannot
+infer: the info block, the server, and the tag list.
+
+Three things a new route owes the document, each held by `openapi.test.ts`:
+
+- **A `summary`**, and a `tags` entry that is already in `API_TAGS`. A tag
+  nobody declared renders as an unnamed section; one nobody uses renders as an
+  empty one.
+- **A `security`**, from `src/security.ts` — `SESSION_REQUIRED`,
+  `SESSION_OPTIONAL`, `CRON_SECRET_REQUIRED` or `PUBLIC`. Including the public
+  ones: an operation that declares none inherits the document's default, so
+  "open on purpose" and "nobody decided" would publish identically.
+  `SESSION_OPTIONAL` is the one most reads here want — most of them answer a
+  signed-out viewer with a signed-out payload rather than a 401, and demanding
+  the cookie would have a generated client refuse to call them.
+- **A problem document for every 4xx**, through `problem(status, …)` in
+  `routes/viewer-route.ts`, which builds the example by running the status
+  through `toProblem` — the same function the real response goes through, so an
+  example cannot drift from it or publish a message a 5xx withholds.
+
+Examples for the payloads a consumer meets first live in `src/examples.ts`,
+typed against the contracts and parsed against them in the test. The media
+proxy is the one route deliberately absent, for the reason above.
+
+**Known gap: a write body publishes `schema: {}`.** A `*InputInputSchema` is
+`coerced()`, which is `z.pipe(z.unknown().transform(fn), shape)`, and
+zod-to-openapi documents a pipe of that form from its _input_ side — which is
+`z.unknown()`. Responses are unaffected (they are the plain output schemas and
+`$ref` correctly), and so are query and path parameters, which the generator
+unwraps through `cleanParameter`. Two obvious workarounds do not help:
+`.meta({ id })` on the pipe emits a `$ref` to an empty component, and
+rebuilding it as `z.preprocess` throws inside the generator. The fix has to
+make the output shape reachable, which means a contracts change — VEN-1149.
+Until then every write carries a body example, which is what a caller actually
+reads from.
 
 ## Deploying
 

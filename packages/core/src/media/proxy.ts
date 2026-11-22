@@ -1,4 +1,4 @@
-import { mediaUpstreamHref } from '#/lib/media/url'
+import { mediaUpstreamHref } from './url.ts'
 
 // Server half of the same-origin media rewrite described in lib/media/url.ts:
 // fetch the image from venuecms and re-serve it from this origin, so the

@@ -1,14 +1,14 @@
-import { BRAND_NAME } from '#/lib/brand'
-import { refKey, refKeysOf, startInstantMs } from '#/lib/events/parse'
-import { markdownToPlainText } from '#/lib/markdown'
-import type { VenueEvent } from '#/lib/events/types'
+import { BRAND_NAME } from '../brand.ts'
+import { refKey, refKeysOf, startInstantMs } from '../events/parse.ts'
+import { markdownToPlainText } from '../markdown.ts'
+import type { VenueEvent } from '../events/types.ts'
 
 // iCalendar (RFC 5545) export of saved events. Pure string assembly with no
 // server imports so it stays unit-testable and client-safe; the /api route
 // does the PDS/store reads and hands plain events in.
 
 export type CalendarOptions = {
-  // Origin for per-event URL properties, e.g. https://atoll.events
+  // Origin for per-event URL properties, e.g. https://events.onandon.cc
   origin: string
 }
 
@@ -91,11 +91,10 @@ function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
   if (!start) return []
   const lines = [
     'BEGIN:VEVENT',
-    // The host here is the product's domain, not its name, and it survived
-    // the rename to Venue Events on purpose (VEN-1015). A UID is the key a
-    // calendar program files an event under: change it and the next export
-    // of a show the viewer already has lands beside the old copy instead of
-    // replacing it.
+    // An opaque namespace, not a URL, and deliberately not `origin`: a UID is
+    // the key a calendar program files an event under, so re-keying it makes
+    // the next export of a show the viewer already has land beside the old
+    // copy instead of replacing it. It does not follow the serving domain.
     `UID:${event.did}.${event.rkey}@atoll.events`,
     `DTSTAMP:${icsUtc(event.createdAt) ?? start}`,
     `DTSTART:${start}`,
@@ -149,6 +148,22 @@ export function buildCalendar(
 // Through the shared identity helpers, the same rule composeFeed and the
 // activity cards use: bookmarks match by (did, rkey), not exact uri, so one
 // written under another collection variant of the record still counts.
+/**
+ * How long a calendar poll's answer may be kept.
+ *
+ * s-maxage so the CDN answers repeat polls too: max-age alone only spares a
+ * client that keeps its own copy. `requested` is how many bookmarked events
+ * the store was asked about and `found` how many it answered with — bookmarks
+ * that resolved to nothing may mean a store that has not warmed up, and
+ * pinning that empty calendar would drop every event from a subscriber's app
+ * for the whole window.
+ */
+export function calendarCacheControl(requested: number, found: number): string {
+  return requested > 0 && found === 0
+    ? 'no-store'
+    : 'public, max-age=300, s-maxage=300'
+}
+
 export function selectSavedEvents(
   events: VenueEvent[],
   savedUris: Iterable<string>,

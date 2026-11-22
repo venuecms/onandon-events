@@ -21,13 +21,13 @@ const USER = { did: 'did:plc:viewer', handle: 'viewer.bsky.social' }
 const CLEARED = 'atoll_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure'
 
 function request(cookie?: string) {
-  return new Request('https://atoll.events/', {
+  return new Request('https://events.onandon.cc/', {
     headers: cookie === undefined ? {} : { cookie },
   })
 }
 
 beforeEach(() => {
-  vi.stubEnv('APP_URL', 'https://atoll.events')
+  vi.stubEnv('APP_URL', 'https://events.onandon.cc')
   revoke.mockReset()
   revoke.mockResolvedValue(undefined)
 })

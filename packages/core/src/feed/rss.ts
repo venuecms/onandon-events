@@ -1,14 +1,10 @@
-import { BRAND_NAME } from '#/lib/brand'
-import {
-  eventStatusNote,
-  formatDateLine,
-  formatTimeRange,
-  venueLine,
-} from '#/lib/display'
-import { DEFAULT_LOCALE } from '#/lib/i18n/locales'
-import { DAY_MS, hasTimeOfDay, hasZoneDesignator } from '#/lib/events/parse'
-import { markdownToPlainText } from '#/lib/markdown'
-import type { CardEvent, VenueEvent } from '#/lib/events/types'
+import { BRAND_NAME } from '../brand.ts'
+import { formatDateLine, formatTimeRange } from '../display/datetime.ts'
+import { eventStatusSlug, venueLine } from '../display/event.ts'
+import { DEFAULT_LOCALE } from '../i18n/locales.ts'
+import { DAY_MS, hasTimeOfDay, hasZoneDesignator } from '../events/parse.ts'
+import { markdownToPlainText } from '../markdown.ts'
+import type { CardEvent, VenueEvent } from '../events/types.ts'
 
 // Pure string assembly with no server imports, like lib/calendar/ics.ts: the
 // /api/feed.xml route does the PDS and store reads and hands plain events in.
@@ -21,7 +17,7 @@ export type RssEvent = CardEvent &
   Partial<Pick<VenueEvent, 'description' | 'descriptionFacets'>>
 
 export type RssOptions = {
-  // Origin for item links, e.g. https://atoll.events
+  // Origin for item links, e.g. https://events.onandon.cc
   origin: string
   // This feed's own address, for the atom:link rel="self" a validator wants.
   selfUrl: string
@@ -210,7 +206,13 @@ function itemDescription(event: RssEvent, opts: RssOptions): string | null {
     // First, because a cancelled show is the one thing a subscriber has to read
     // before the rest of the item. Upper-cased here, since a feed item carries
     // no CSS.
-    eventStatusNote(DEFAULT_LOCALE, event.status)?.toUpperCase() ?? null,
+    //
+    // The bare slug, not a translated note: this feed is DEFAULT_LOCALE and the
+    // English catalog spells each status as its own slug. display.test.ts in
+    // apps/web holds those two together, so a copy change that would make them
+    // differ fails there rather than quietly anglicising this line into a
+    // lexicon token.
+    eventStatusSlug(event.status)?.toUpperCase() ?? null,
     eventWhenText(event),
     venueLine(event, claimed).label,
     prose ? prose : null,

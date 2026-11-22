@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { handleMediaProxy } from '#/lib/media/proxy'
+import { handleMediaProxy } from './proxy.ts'
 
 const PATH = '/api/v2/media/cdn/inkonst-u2g/cmw0itdj40001l307ks4vb7p8'
 const UPSTREAM = `https://app.venuecms.com${PATH}`

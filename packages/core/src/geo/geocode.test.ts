@@ -84,7 +84,7 @@ beforeEach(() => {
   // No key: the free provider is the default, and the deployment's origin is
   // what it is asked to identify us by.
   vi.stubEnv('OPENCAGE_API_KEY', '')
-  vi.stubEnv('APP_URL', 'https://atoll.events')
+  vi.stubEnv('APP_URL', 'https://events.onandon.cc')
 })
 
 describe('the free provider', () => {
@@ -116,7 +116,9 @@ describe('the free provider', () => {
     expect(url).toContain('q=Fylkingen%2C+Stockholm')
     // A request without one is refused outright, and a generic one is how a
     // deployment gets blocked for someone else's traffic.
-    expect(init.headers['user-agent']).toBe('onandon (+https://atoll.events)')
+    expect(init.headers['user-agent']).toBe(
+      'onandon (+https://events.onandon.cc)',
+    )
   })
 
   // Nominatim writes "2, Main Street" and "25, Holzmarktstraße" alike, so the

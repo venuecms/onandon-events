@@ -35,7 +35,7 @@ export const LAUNCHER_LABEL_BUDGET = 11
  * second time, so the two cannot drift.
  *
  * Whole if it fits, else the first word: truncation would pick its own
- * abbreviation, and this picks one that reads. "onandon" is seven characters
+ * abbreviation, and this picks one that reads. "on+on" is five characters
  * and goes under the icon intact, so the fallback is dead for now — it stays
  * because "Venue Events" was twelve and needed it, and the next rename may be
  * long again. Exported for the test that keeps the unused branch honest.

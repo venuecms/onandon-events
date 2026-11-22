@@ -67,7 +67,7 @@ Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
 ## 3. Decisions to make before the cutover (VEN-1116)
 
 - **Which domain the API gets.** A subdomain of the web app's registrable
-  domain (`api.onandon.cc` beside `events.onandon.cc`) keeps `atoll_sid`
+  domain (`api-events.onandon.cc` beside `events.onandon.cc`) keeps `atoll_sid`
   same-site, so `SameSite=Lax` stays a real backstop under the CSRF check. A
   separate domain needs `SameSite=None; Secure` on the cookie and a `Domain`
   attribute, after which the origin allowlist is the only CSRF layer left. The

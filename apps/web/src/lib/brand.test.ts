@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import {
   BRAND_DESCRIPTION,
   BRAND_NAME,
-  BRAND_SHORT_NAME,
   BRAND_SLUG,
   LAUNCHER_LABEL_BUDGET,
 } from '#/lib/brand'
@@ -197,8 +196,10 @@ const PREVIOUS_SPELLINGS = [
 // to whichever root holds it, like the paths `spelling` reports.
 const SURFACES = [
   'components/site-header.tsx',
+  'components/add-event-dialog.tsx',
   'routes/__root.tsx',
   'routes/welcome.tsx',
+  'openapi.ts',
   'routes/api/calendar[.]ics.ts',
   'auth/client-metadata.ts',
   'calendar/ics.ts',
@@ -321,9 +322,8 @@ describe('product name', () => {
     expect(BRAND_NAME).toBe(BRAND_NAME.toLowerCase())
   })
 
-  it('fits under a home screen icon whole', () => {
-    expect(BRAND_SHORT_NAME).toBe(BRAND_NAME)
-    expect(BRAND_SHORT_NAME.length).toBeLessThanOrEqual(LAUNCHER_LABEL_BUDGET)
+  it('fits under a home screen icon whole, which is why there is no short form', () => {
+    expect(BRAND_NAME.length).toBeLessThanOrEqual(LAUNCHER_LABEL_BUDGET)
   })
 
   it('carries into a filename without anything a header has to quote', () => {

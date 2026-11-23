@@ -127,18 +127,19 @@ const LABEL_TTL_MS = 5 * 60 * 1000
 // the lot and refill instead of tracking per-entry eviction order.
 const LABEL_MEMO_MAX = 500
 // globalThis-backed for the same reason as the store's memory map: dev module
-// reloads must not silently hand out a second, divergent memo.
-const memoKey = '__venue_label_memo__'
+// reloads must not silently hand out a second, divergent memo. Exported
+// because it outlives a test file, which has to clear it between cases.
+export const LABEL_MEMO_SEAM_KEY = '__venue_events_label_memo__'
 
 type MemoEntry = { label: string | null; atMs: number }
 
 function memo(): Map<string, MemoEntry> {
   const g = globalThis as typeof globalThis &
     Record<string, Map<string, MemoEntry> | undefined>
-  const existing = g[memoKey]
+  const existing = g[LABEL_MEMO_SEAM_KEY]
   if (existing) return existing
   const created = new Map<string, MemoEntry>()
-  g[memoKey] = created
+  g[LABEL_MEMO_SEAM_KEY] = created
   return created
 }
 

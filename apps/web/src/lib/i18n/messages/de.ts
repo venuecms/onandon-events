@@ -508,7 +508,7 @@ export const de = {
   'location.unavailable': 'Standort ist in diesem Browser nicht verfügbar.',
   'location.denied':
     'Dein Standort konnte nicht ermittelt werden — prüfe die Browser-Berechtigungen.',
-  'meta.tagline': 'Veranstaltungen im offenen Social Web',
+  'meta.tagline': 'im offenen Social Web',
   'meta.description':
     'Entdecke, suche und folge Veranstaltungen, die im AT Protocol veröffentlicht werden.',
   'eventStatus.cancelled': 'abgesagt',

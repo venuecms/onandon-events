@@ -21,7 +21,7 @@ import {
 } from '#/lib/auth/display'
 import { logout } from '#/lib/auth/functions'
 import { resetSessionQuery } from '#/lib/auth/session-query'
-import { BRAND_NAME } from '#/lib/brand'
+import { BRAND_NAME, BRAND_SHORT_NAME } from '#/lib/brand'
 import { clearFeedView } from '#/lib/curation/feed-view'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { useTranslate } from '#/lib/i18n/context'
@@ -211,7 +211,12 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
           className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-foreground"
         >
           <VenueMark className="size-6 shrink-0" />
-          {BRAND_NAME}
+          {/* The short name below sm. The full one is twelve characters and
+              wraps to two lines in a 64px bar on every phone narrower than
+              390px, measured against the city picker at its label cap. Both
+              come from brand.ts, so neither is a second spelling. */}
+          <span className="sm:hidden">{BRAND_SHORT_NAME}</span>
+          <span className="hidden sm:inline">{BRAND_NAME}</span>
         </Link>
         {/* Below lg the bottom tab bar is the nav, so this row hides rather
             than competing with it for a phone's width. The two rows read the

@@ -52,14 +52,18 @@ function sourceFiles(): string[] {
  * Template chunks count separately, which is what we want: an interpolation can
  * only ever be shorter than the name, so no literal is split across one.
  */
-function parse(path: string): ts.SourceFile {
+function parseSource(text: string, path: string): ts.SourceFile {
   return ts.createSourceFile(
     path,
-    readFileSync(path, 'utf8'),
+    text,
     ts.ScriptTarget.Latest,
     true,
     path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   )
+}
+
+function parse(path: string): ts.SourceFile {
+  return parseSource(readFileSync(path, 'utf8'), path)
 }
 
 /**
@@ -101,8 +105,7 @@ function literals(path: string): string[] {
  * An import declaration rather than a substring of the source, which prose
  * satisfies. Match on the module name, not the prefix.
  */
-function readsBrand(path: string): boolean {
-  const source = parse(path)
+function readsBrandIn(source: ts.SourceFile): boolean {
   let found = false
   source.forEachChild((node) => {
     if (
@@ -114,6 +117,10 @@ function readsBrand(path: string): boolean {
     }
   })
   return found
+}
+
+function readsBrand(path: string): boolean {
+  return readsBrandIn(parse(path))
 }
 
 /** A SURFACES entry resolved against the root that holds it. */
@@ -142,9 +149,9 @@ function spelling(pattern: RegExp): string[] {
 // nothing while breaking what points at it. Paths are relative to whichever
 // package they are in, so `constants.ts` is contracts'. A whole-word scan
 // rather than `atoll.events`, which walked past an `atoll-saved.ics`
-// Content-Disposition header; `\b` spares `atoll_sid` and
-// `__atoll_venue_label_memo__`, where the next character is a word character,
-// but not the `atoll:` storage keys — which is why first-run.ts is listed.
+// Content-Disposition header; `\b` spares `atoll_sid` and `atoll_location`,
+// where the next character is a word character, but not the `atoll:` storage
+// keys — which is why first-run.ts is listed.
 const IDENTIFIERS_ONLY = [
   'calendar/ics.ts',
   'constants.ts',
@@ -158,9 +165,10 @@ const SECOND_SPELLING = /\bon\+on\b/i
 
 // The brand written out rather than spelled the way the site shows it. Not a
 // retired name — it is what `on+on` says — but a literal carrying it is a
-// hardcode in the wrong spelling. A dot on either side is the deployment's
-// hostname rather than its name, and `\b` would not tell the two apart.
-const WRITTEN_OUT = /(?<![.\w])onandon(?![.\w])/i
+// hardcode in the wrong spelling. A dot before it, or a dot and a letter
+// after, is the deployment's hostname rather than its name; a dot at the end
+// of a sentence is not, which is why the trailing exclusion needs the letter.
+const WRITTEN_OUT = /(?<![.\w])onandon(?!\w|\.[a-z])/i
 
 // The slug is derived from the name, so a hand-written copy of it is a second
 // spelling that neither guard above would see.
@@ -250,6 +258,9 @@ describe('product name', () => {
       'Onandon',
       'ONANDON',
       'onandon events',
+      // A sentence ending on the name, which the hostname exclusion must not
+      // read as a domain.
+      'Published to onandon.',
     ]) {
       expect(WRITTEN_OUT.test(hardcode)).toBe(true)
     }
@@ -261,6 +272,7 @@ describe('product name', () => {
       'https://events.onandon.cc',
       'onandon.example',
       'api-events.onandon.cc',
+      'onandon.cc',
     ]) {
       expect(WRITTEN_OUT.test(prose)).toBe(false)
     }
@@ -299,8 +311,14 @@ describe('product name', () => {
   it('is not satisfied by a file that merely discusses brand.ts', () => {
     // The negative control the check above needs: it read the raw source once,
     // and a surface passed on the strength of a comment naming the module it
-    // had chosen not to import.
-    expect(readsBrand(join(ROOTS[1], 'brand.ts'))).toBe(false)
+    // had chosen not to import. Fixtures rather than a real file, so stripping
+    // a comment somewhere cannot quietly retire the control.
+    const prose =
+      '// reaches #/lib/brand by relative path\nexport const x = 1\n'
+    const reader =
+      "import { BRAND_NAME } from '#/lib/brand'\nexport { BRAND_NAME }\n"
+    expect(readsBrandIn(parseSource(prose, 'prose.ts'))).toBe(false)
+    expect(readsBrandIn(parseSource(reader, 'reader.ts'))).toBe(true)
   })
 
   it('names the events listing, in the spelling the site shows', () => {

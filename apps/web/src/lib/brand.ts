@@ -1,6 +1,6 @@
-import { BRAND_NAME } from '@atoll/core/brand'
+import { BRAND_NAME } from '@onandon/core/brand'
 
-// The name itself lives in @atoll/core, which serves the OAuth client metadata
+// The name itself lives in @onandon/core, which serves the OAuth client metadata
 // that puts it on a viewer's consent screen. Re-exported here so the surfaces
 // that render it keep one import to reach for; brand.test.ts is the authority
 // on what that set is.
@@ -46,7 +46,7 @@ export function shortName(name: string): string {
 
 export const BRAND_SHORT_NAME = shortName(BRAND_NAME)
 
-// Derived in @atoll/core, where the calendar export that puts it in a
+// Derived in @onandon/core, where the calendar export that puts it in a
 // Content-Disposition header now lives. Re-exported so the PWA manifest and
 // the export button keep one import to reach for.
-export { BRAND_SLUG } from '@atoll/core/brand'
+export { BRAND_SLUG } from '@onandon/core/brand'

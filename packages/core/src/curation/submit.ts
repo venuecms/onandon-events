@@ -8,7 +8,7 @@ import {
   unsaveEvent,
 } from './curation.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
-import type { FollowInput, SaveInput } from '@atoll/contracts'
+import type { FollowInput, SaveInput } from '@onandon/contracts'
 
 export async function submitSave(
   getSession: ReadViewerSession,

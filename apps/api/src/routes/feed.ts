@@ -3,28 +3,28 @@ import {
   BOOKMARK_COLLECTION,
   FOLLOW_COLLECTION,
   isDid,
-} from '@atoll/contracts/primitives'
-import { recordSubjects, savedCandidateUris } from '@atoll/core/curation/feed'
+} from '@onandon/contracts/primitives'
+import { recordSubjects, savedCandidateUris } from '@onandon/core/curation/feed'
 import {
   listAllRecords,
   resolvePds,
   timedFetch,
-} from '@atoll/core/events/backfill'
-import { ensureFresh } from '@atoll/core/events/jetstream'
-import { dedupeByUri } from '@atoll/core/events/page'
+} from '@onandon/core/events/backfill'
+import { ensureFresh } from '@onandon/core/events/jetstream'
+import { dedupeByUri } from '@onandon/core/events/page'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadEventsByUris,
-} from '@atoll/core/events/store'
-import { buildFeed } from '@atoll/core/feed/rss'
+} from '@onandon/core/events/store'
+import { buildFeed } from '@onandon/core/feed/rss'
 import {
   attachProse,
   feedCacheControl,
   selectFeedEvents,
   venueEventLimit,
-} from '@atoll/core/feed/select'
-import { claimedVenueNames } from '@atoll/core/venues/presence'
+} from '@onandon/core/feed/select'
+import { claimedVenueNames } from '@onandon/core/venues/presence'
 import { ApiError, notFound } from '../errors.ts'
 import { problem } from './viewer-route.ts'
 import { contentOrigin } from './origin.ts'

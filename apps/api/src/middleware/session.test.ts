@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
 import { sessionMiddleware } from './session.ts'
-import type { AtprotoSession } from '@atoll/core/atproto/session'
+import type { AtprotoSession } from '@onandon/core/atproto/session'
 import type { SessionReaders } from './session.ts'
 import type { ApiEnv } from '../types.ts'
 

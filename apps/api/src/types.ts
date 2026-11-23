@@ -1,5 +1,5 @@
-import type { AtprotoSession } from '@atoll/core/atproto/session'
-import type { SessionUser } from '@atoll/core/auth/app-session'
+import type { AtprotoSession } from '@onandon/core/atproto/session'
+import type { SessionUser } from '@onandon/core/auth/app-session'
 
 /**
  * What every handler can read off `c.var`, and the only typed channel between

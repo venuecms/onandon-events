@@ -5,7 +5,7 @@
  * thing a home screen cannot use: iOS ignores an SVG `apple-touch-icon`, and
  * a transparent icon composited over a wallpaper reads as rings floating on
  * a photo rather than as an app. So the installed icons are PNGs, opaque to
- * their edges, written by `pnpm --filter @atoll/web generate-pwa` from the
+ * their edges, written by `pnpm --filter @onandon/web generate-pwa` from the
  * same path the favicon and the header mark are drawn with.
  *
  * This module stays pure — the manifest route imports it, and the rasteriser

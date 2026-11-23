@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { buildClientMetadata } from '@atoll/core/auth/client-metadata'
-import { appUrl } from '@atoll/core/config'
+import { buildClientMetadata } from '@onandon/core/auth/client-metadata'
+import { appUrl } from '@onandon/core/config'
 
 export const Route = createFileRoute('/oauth/client-metadata.json')({
   server: {

@@ -3,10 +3,10 @@ import {
   earlierInputInputSchema,
   followInputInputSchema,
   saveInputInputSchema,
-} from '@atoll/contracts'
+} from '@onandon/contracts'
 
 // The coercers these cases were written against are schemas in
-// @atoll/contracts now, parsed here exactly as the server fns parse them. They
+// @onandon/contracts now, parsed here exactly as the server fns parse them. They
 // stay as a second reading of the rules, independent of that package's own
 // equivalence suite.
 

@@ -15,7 +15,7 @@ import type {
   MapEventsData,
   MapEventsPayload,
   NearPoint,
-} from '@atoll/contracts'
+} from '@onandon/contracts'
 
 // The map's two reads. Here rather than in each caller because both the server
 // fn and the Hono route answer from the `mapEvents` entries — one keyed on the

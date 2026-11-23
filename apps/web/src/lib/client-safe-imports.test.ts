@@ -122,7 +122,7 @@ describe('server-only import protection', () => {
       // zod-free subpath followed by a type export from the root read as a
       // single offending statement and reported both files.
       for (const [statement] of source.matchAll(
-        /(?:^|\n)export\s+(?!type\b)(?:\{[^}]*\}|\*)\s+from\s+'@atoll\/contracts'/g,
+        /(?:^|\n)export\s+(?!type\b)(?:\{[^}]*\}|\*)\s+from\s+'@onandon\/contracts'/g,
       )) {
         offenders.push(`${file.slice(SRC.length + 1)}: ${statement.trim()}`)
       }

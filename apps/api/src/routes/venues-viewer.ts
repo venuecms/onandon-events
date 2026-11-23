@@ -4,8 +4,8 @@ import {
   venueClaimResultSchema,
   venuePageViewerSchema,
   venueRefInputSchema,
-} from '@atoll/contracts'
-import { readVenueViewer, submitVenueClaim } from '@atoll/core/venues/viewer'
+} from '@onandon/contracts'
+import { readVenueViewer, submitVenueClaim } from '@onandon/core/venues/viewer'
 import { noStore } from '../cache-policy.ts'
 import { CLAIM_EXAMPLE } from '../examples.ts'
 import { ApiError } from '../errors.ts'

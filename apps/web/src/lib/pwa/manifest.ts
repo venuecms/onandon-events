@@ -15,7 +15,7 @@
  * keep, and that is its own piece of work, not a side effect of this one.
  *
  * `buildManifest` is not served from a route. It is written to
- * `public/manifest.webmanifest` by `pnpm --filter @atoll/web generate-pwa`,
+ * `public/manifest.webmanifest` by `pnpm --filter @onandon/web generate-pwa`,
  * because a file route cannot answer the only request that matters: TanStack
  * Start dispatches on `Sec-Fetch-Dest`, and a browser fetches a manifest with
  * `Sec-Fetch-Dest: manifest`, which reaches no handler and 404s. Everything

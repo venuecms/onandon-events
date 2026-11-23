@@ -3,7 +3,7 @@ import { createApp } from '../app.ts'
 import type {
   CallbackResult,
   completeOAuthCallback,
-} from '@atoll/core/auth/callback'
+} from '@onandon/core/auth/callback'
 import type { SessionReaders } from '../middleware/session.ts'
 
 afterEach(() => {

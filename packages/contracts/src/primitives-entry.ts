@@ -1,4 +1,4 @@
-// `@atoll/contracts/primitives` — the half of this package that carries no
+// `@onandon/contracts/primitives` — the half of this package that carries no
 // zod: the coercion rules, the lexicon NSIDs, the token sets and the field
 // caps. The root entry builds every schema at module scope, so importing one
 // *value* from it pulls zod in whole.

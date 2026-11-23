@@ -10,9 +10,9 @@ import {
   startInstantMs,
 } from '../events/parse.ts'
 import type { CardEvent } from '../events/types.ts'
-import type { FeedEvent, FeedReason } from '@atoll/contracts'
+import type { FeedEvent, FeedReason } from '@onandon/contracts'
 
-export type { FeedEvent, FeedReason } from '@atoll/contracts'
+export type { FeedEvent, FeedReason } from '@onandon/contracts'
 
 // composeFeed matches bookmarks by (did, rkey) and the collection is not
 // recoverable from a subject alone, so each ingested collection gets a

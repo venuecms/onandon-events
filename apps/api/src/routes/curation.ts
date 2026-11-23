@@ -8,14 +8,14 @@ import {
   forYouPayloadSchema,
   saveInputInputSchema,
   savedPayloadSchema,
-} from '@atoll/contracts'
+} from '@onandon/contracts'
 import {
   readForYou,
   readForYouEarlier,
   readForYouFiltered,
   readSaved,
-} from '@atoll/core/curation/for-you'
-import { submitFollow, submitSave } from '@atoll/core/curation/submit'
+} from '@onandon/core/curation/for-you'
+import { submitFollow, submitSave } from '@onandon/core/curation/submit'
 import { noStore } from '../cache-policy.ts'
 import { FOLLOW_EXAMPLE, FOR_YOU_EXAMPLE, SAVE_EXAMPLE } from '../examples.ts'
 import {

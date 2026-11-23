@@ -1,8 +1,8 @@
-import { eventRefInputSchema } from '@atoll/contracts'
+import { eventRefInputSchema } from '@onandon/contracts'
 import { ensureFresh } from './jetstream.ts'
 import { atUri, eventCollections } from './parse.ts'
 import { loadEventByUris } from './store.ts'
-import type { EventRef } from '@atoll/contracts'
+import type { EventRef } from '@onandon/contracts'
 import type { VenueEvent } from './types.ts'
 
 // Server-only event lookup helpers shared by the events and rsvp server fns.

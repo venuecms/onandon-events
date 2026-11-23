@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { geocodeResultSchema } from '@atoll/contracts'
+import { geocodeResultSchema } from '@onandon/contracts'
 import { GeocodeBusyError, GeocodeUnavailableError } from '../errors.ts'
 import { geocodePlaces } from './geocode.ts'
 import type { GeocodeFetch } from './geocode.ts'

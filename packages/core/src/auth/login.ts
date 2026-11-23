@@ -2,7 +2,7 @@ import { OAuthResolverError } from '@atproto/oauth-client-node'
 import type { HandleResolver } from '@atproto/oauth-client-node'
 import { normalizeLoginInput } from './handle.ts'
 import { getHandleResolver } from './handle-resolver.ts'
-import type { StartLoginResult } from '@atoll/contracts'
+import type { StartLoginResult } from '@onandon/contracts'
 import { getOAuthClient } from './oauth.ts'
 
 export interface LoginDeps {

@@ -1,4 +1,4 @@
-import { appUrl, webAppOrigin } from '@atoll/core/config'
+import { appUrl, webAppOrigin } from '@onandon/core/config'
 
 let warnedAboutOwnOrigin = false
 

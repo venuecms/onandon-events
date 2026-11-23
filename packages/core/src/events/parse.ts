@@ -2,7 +2,7 @@ import {
   cleanStr,
   EVENT_COLLECTION,
   EVENT_MAX_AGE_DAYS_DEFAULT,
-} from '@atoll/contracts/primitives'
+} from '@onandon/contracts/primitives'
 import {
   envNumber,
   eventCollectionsRaw,
@@ -181,9 +181,9 @@ export function hasZoneDesignator(value: string | undefined): boolean {
 }
 
 // Record-field trimming, as opposed to cleanParam's param normalization:
-// 'all' is a venue's name here, not a sentinel. Owned by @atoll/contracts,
+// 'all' is a venue's name here, not a sentinel. Owned by @onandon/contracts,
 // where a venue claim's fields are coerced with it.
-export { cleanStr } from '@atoll/contracts/primitives'
+export { cleanStr } from '@onandon/contracts/primitives'
 
 export function toMode(value: unknown): EventMode | undefined {
   if (typeof value !== 'string') return undefined

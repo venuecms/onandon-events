@@ -53,10 +53,10 @@ importers:
 
   apps/api:
     dependencies:
-      '@atoll/contracts':
+      '@onandon/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@atoll/core':
+      '@onandon/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@hono/node-server':
@@ -93,10 +93,10 @@ importers:
 
   apps/web:
     dependencies:
-      '@atoll/contracts':
+      '@onandon/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@atoll/core':
+      '@onandon/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@atproto/api':
@@ -260,7 +260,7 @@ importers:
 
   packages/core:
     dependencies:
-      '@atoll/contracts':
+      '@onandon/contracts':
         specifier: workspace:*
         version: link:../contracts
       '@atproto/api':

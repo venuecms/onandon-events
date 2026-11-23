@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from '@hono/zod-openapi'
 import { describe, expect, it } from 'vitest'
-import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
+import { RelationshipsBudgetError } from '@onandon/core/graph/appview'
 import {
   ApiError,
   badRequest,

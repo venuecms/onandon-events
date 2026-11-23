@@ -3,7 +3,7 @@ import { EventNotOwnedError } from '../errors.ts'
 import { atUri, eventCollections } from './parse.ts'
 import { deleteEvent as deleteIndexedEvent } from './store.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
-import type { EventRef } from '@atoll/contracts'
+import type { EventRef } from '@onandon/contracts'
 
 /**
  * Take the author's own event off the network: the record out of their repo,

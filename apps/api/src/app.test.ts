@@ -12,7 +12,7 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-describe('@atoll/api', () => {
+describe('@onandon/api', () => {
   it('points its exports map at the module this test loads', () => {
     expect(
       fileURLToPath(new URL(`../${manifest.exports['.']}`, import.meta.url)),

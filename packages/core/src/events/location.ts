@@ -1,4 +1,4 @@
-import type { EventLocation } from '@atoll/contracts'
+import type { EventLocation } from '@onandon/contracts'
 
 // How a set of location entries is named in one line. The first entry that
 // carries any of the three naming fields wins: coordinates often live in an

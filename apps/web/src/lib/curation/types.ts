@@ -15,9 +15,9 @@ export type {
   ForYouPayload,
   SaveInput,
   SavedPayload,
-} from '@atoll/contracts'
+} from '@onandon/contracts'
 
 export {
   BOOKMARK_COLLECTION,
   FOLLOW_COLLECTION,
-} from '@atoll/contracts/primitives'
+} from '@onandon/contracts/primitives'

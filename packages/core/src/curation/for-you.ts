@@ -58,7 +58,7 @@ import type {
   FeedPayload,
   ForYouPayload,
   SavedPayload,
-} from '@atoll/contracts'
+} from '@onandon/contracts'
 
 // The per-repo read orders started events last (feedOrderSql), so a repo with
 // more upcoming events than its limit loses the show it is running right now.

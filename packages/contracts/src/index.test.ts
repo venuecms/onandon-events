@@ -6,7 +6,7 @@ const manifest = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 ) as { exports: Record<string, string> }
 
-describe('@atoll/contracts', () => {
+describe('@onandon/contracts', () => {
   it('points its exports map at the module this test loads', () => {
     expect(
       fileURLToPath(new URL(`../${manifest.exports['.']}`, import.meta.url)),

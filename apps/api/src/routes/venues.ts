@@ -6,19 +6,19 @@ import {
   venueNewsPayloadSchema,
   venueProfilePayloadSchema,
   venueRefInputSchema,
-} from '@atoll/contracts'
-import { cache } from '@atoll/core/cache'
-import { getVenueEventsPage } from '@atoll/core/events/jetstream'
-import { normalizePageRequest } from '@atoll/core/events/page'
-import { fetchVenuePosts } from '@atoll/core/posts/author-feed'
-import { fetchActorProfile } from '@atoll/core/venues/appview'
-import { loadVenueLabel, venueEventIdentities } from '@atoll/core/venues/label'
-import { loadVenueIdentity } from '@atoll/core/venues/presence'
+} from '@onandon/contracts'
+import { cache } from '@onandon/core/cache'
+import { getVenueEventsPage } from '@onandon/core/events/jetstream'
+import { normalizePageRequest } from '@onandon/core/events/page'
+import { fetchVenuePosts } from '@onandon/core/posts/author-feed'
+import { fetchActorProfile } from '@onandon/core/venues/appview'
+import { loadVenueLabel, venueEventIdentities } from '@onandon/core/venues/label'
+import { loadVenueIdentity } from '@onandon/core/venues/presence'
 import { publicCache } from '../cache-policy.ts'
 import { VENUE_EXAMPLE } from '../examples.ts'
 import { problem } from './viewer-route.ts'
 import { PUBLIC } from '../security.ts'
-import type { EventVenueIdentity } from '@atoll/core/venues/label'
+import type { EventVenueIdentity } from '@onandon/core/venues/label'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 

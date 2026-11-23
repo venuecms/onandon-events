@@ -5,8 +5,8 @@ import { followVenues } from '../curation/curation.ts'
 import { knownVenueDids } from '../venues/presence.ts'
 import { resolvePrefsWrite, writeDiscoveryPrefs } from './prefs.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
-import type { SessionUser } from '@atoll/contracts'
-import type { DiscoveryPrefsPatch, FollowPackInput } from '@atoll/contracts'
+import type { SessionUser } from '@onandon/contracts'
+import type { DiscoveryPrefsPatch, FollowPackInput } from '@onandon/contracts'
 
 /**
  * "Save my filters": the region and interests the viewer picked, written to

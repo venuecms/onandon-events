@@ -3,25 +3,25 @@ import { getRequest } from '@tanstack/react-start/server'
 import {
   followPackInputInputSchema,
   followSuggestionsInputInputSchema,
-} from '@atoll/contracts'
-import { cache } from '@atoll/core/cache'
+} from '@onandon/contracts'
+import { cache } from '@onandon/core/cache'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
-import { listFollowedDids } from '@atoll/core/curation/curation'
-import { loadFollowCandidateRows } from '@atoll/core/events/store'
-import { loadOnboardingCatalog } from '@atoll/core/onboarding/catalog'
-import { fetchActorProfiles } from '@atoll/core/venues/appview'
-import { loadVenueLabels } from '@atoll/core/venues/label'
+import { listFollowedDids } from '@onandon/core/curation/curation'
+import { loadFollowCandidateRows } from '@onandon/core/events/store'
+import { loadOnboardingCatalog } from '@onandon/core/onboarding/catalog'
+import { fetchActorProfiles } from '@onandon/core/venues/appview'
+import { loadVenueLabels } from '@onandon/core/venues/label'
 import {
   readViewerDiscoveryPrefs,
   toDiscoveryPrefsPatch,
-} from '@atoll/core/onboarding/prefs'
+} from '@onandon/core/onboarding/prefs'
 import {
   submitDiscoveryPrefs as writeDiscoveryPrefs,
   submitFollowPack as followPack,
-} from '@atoll/core/onboarding/submit'
+} from '@onandon/core/onboarding/submit'
 import { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } from './suggestions'
-import type { OnboardingCatalogData } from '@atoll/core/onboarding/catalog'
-import type { DiscoveryPrefs } from '@atoll/contracts'
+import type { OnboardingCatalogData } from '@onandon/core/onboarding/catalog'
+import type { DiscoveryPrefs } from '@onandon/contracts'
 import type { FollowSuggestionsPayload } from './suggestions'
 
 export type OnboardingPayload = OnboardingCatalogData & {
@@ -36,7 +36,7 @@ export type OnboardingPayload = OnboardingCatalogData & {
   prefs: DiscoveryPrefs | null
 }
 
-export type { FollowPackInput } from '@atoll/contracts'
+export type { FollowPackInput } from '@onandon/contracts'
 
 // How the rail's suggestions are chosen lives in ./suggestions. The ranked list
 // is public, so it is shared across viewers; who it is filtered for stays out

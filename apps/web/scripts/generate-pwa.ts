@@ -1,4 +1,4 @@
-// Writes what an install reads: `pnpm --filter @atoll/web generate-pwa`.
+// Writes what an install reads: `pnpm --filter @onandon/web generate-pwa`.
 //
 //   public/manifest.webmanifest  from src/lib/pwa/manifest.ts
 //   public/icon-*.png            from public/favicon.svg

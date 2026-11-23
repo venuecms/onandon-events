@@ -2,4 +2,4 @@
 // its skeletons read it in the browser while the API ranks with it on the
 // server.
 
-export * from '@atoll/core/onboarding/suggestions'
+export * from '@onandon/core/onboarding/suggestions'

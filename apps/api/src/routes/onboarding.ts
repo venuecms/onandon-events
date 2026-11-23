@@ -5,19 +5,19 @@ import {
   followSuggestionsQueryInputSchema,
   onboardingCatalogSchema,
   regionFromQuery,
-} from '@atoll/contracts'
-import { cache } from '@atoll/core/cache'
-import { loadFollowCandidateRows } from '@atoll/core/events/store'
+} from '@onandon/contracts'
+import { cache } from '@onandon/core/cache'
+import { loadFollowCandidateRows } from '@onandon/core/events/store'
 import {
   loadOnboardingCatalog,
   worthKeeping,
-} from '@atoll/core/onboarding/catalog'
+} from '@onandon/core/onboarding/catalog'
 import {
   FOLLOW_CANDIDATE_CAP,
   rankFollowCandidates,
-} from '@atoll/core/onboarding/suggestions'
-import { fetchActorProfiles } from '@atoll/core/venues/appview'
-import { loadVenueLabels } from '@atoll/core/venues/label'
+} from '@onandon/core/onboarding/suggestions'
+import { fetchActorProfiles } from '@onandon/core/venues/appview'
+import { loadVenueLabels } from '@onandon/core/venues/label'
 import { publicCache } from '../cache-policy.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'

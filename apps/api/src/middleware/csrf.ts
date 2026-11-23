@@ -1,8 +1,8 @@
 import { createMiddleware } from 'hono/factory'
-import { webOrigins } from '@atoll/core/config'
-import { SESSION_COOKIE_NAME } from '@atoll/core/auth/cookie'
-import { cookieValue } from '@atoll/core/http/cookies'
-import { requestIsSecure } from '@atoll/core/auth/request'
+import { webOrigins } from '@onandon/core/config'
+import { SESSION_COOKIE_NAME } from '@onandon/core/auth/cookie'
+import { cookieValue } from '@onandon/core/http/cookies'
+import { requestIsSecure } from '@onandon/core/auth/request'
 import { forbidden } from '../errors.ts'
 import type { ApiEnv } from '../types.ts'
 

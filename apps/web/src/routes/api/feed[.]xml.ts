@@ -5,23 +5,23 @@ import {
   listAllRecords,
   resolvePds,
   timedFetch,
-} from '@atoll/core/events/backfill'
-import { ensureFresh } from '@atoll/core/events/jetstream'
+} from '@onandon/core/events/backfill'
+import { ensureFresh } from '@onandon/core/events/jetstream'
 import { dedupeByUri } from '#/lib/events/page'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadEventsByUris,
-} from '@atoll/core/events/store'
-import { buildFeed } from '@atoll/core/feed/rss'
+} from '@onandon/core/events/store'
+import { buildFeed } from '@onandon/core/feed/rss'
 import {
   attachProse,
   feedCacheControl,
   selectFeedEvents,
   venueEventLimit,
-} from '@atoll/core/feed/select'
+} from '@onandon/core/feed/select'
 import { isDid } from '#/lib/url'
-import { claimedVenueNames } from '@atoll/core/venues/presence'
+import { claimedVenueNames } from '@onandon/core/venues/presence'
 
 // Public RSS feed of one account's For You feed, keyed by DID so a reader can
 // poll it without cookies — the same bargain /api/calendar.ics makes, and safe

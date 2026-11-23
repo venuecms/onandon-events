@@ -2,8 +2,8 @@ import { createRoute } from '@hono/zod-openapi'
 import {
   eventFiltersInputSchema,
   mapEventsPayloadSchema,
-} from '@atoll/contracts'
-import { readFollowedMapEvents } from '@atoll/core/map/read'
+} from '@onandon/contracts'
+import { readFollowedMapEvents } from '@onandon/core/map/read'
 import { noStore } from '../cache-policy.ts'
 import { BAD_REQUEST_PROBLEM, json } from './viewer-route.ts'
 import { SESSION_OPTIONAL } from '../security.ts'

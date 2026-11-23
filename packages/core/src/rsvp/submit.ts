@@ -4,7 +4,7 @@ import { lookupEvent } from '../events/lookup.ts'
 import { setEventCid } from '../events/store.ts'
 import { clearRsvp, resolveSubject, setRsvp } from './rsvp.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
-import type { RsvpInput, ViewerRsvpSelection } from '@atoll/contracts'
+import type { RsvpInput, ViewerRsvpSelection } from '@onandon/contracts'
 
 // Reading the viewer's RSVP lives in readViewerEventState: it shares a session
 // restore with the curation read, and the event page fetches both off the

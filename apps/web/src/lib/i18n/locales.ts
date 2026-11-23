@@ -2,4 +2,4 @@
 // their old path because the catalogs, the picker and the API all key off
 // the same union.
 
-export * from '@atoll/core/i18n/locales'
+export * from '@onandon/core/i18n/locales'

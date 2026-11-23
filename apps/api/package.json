@@ -1,5 +1,5 @@
 {
-  "name": "@atoll/api",
+  "name": "@onandon/api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@atoll/contracts": "workspace:*",
-    "@atoll/core": "workspace:*",
+    "@onandon/contracts": "workspace:*",
+    "@onandon/core": "workspace:*",
     "@hono/node-server": "^2.1.8",
     "@hono/zod-openapi": "^1.6.3",
     "@scalar/hono-api-reference": "^0.12.23",

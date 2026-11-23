@@ -11,7 +11,7 @@ import type {
   SaveInput,
   VenueEvent,
   VenueProfilePayload,
-} from '@atoll/contracts'
+} from '@onandon/contracts'
 
 // The payloads a consumer meets first, as documents rather than as schemas. A
 // schema says a field is an optional string; an example says a `locations[]`

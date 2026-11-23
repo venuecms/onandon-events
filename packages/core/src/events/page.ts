@@ -1,9 +1,9 @@
-import { clampLimit } from '@atoll/contracts/primitives'
+import { clampLimit } from '@onandon/contracts/primitives'
 
 // One clamp for every user-supplied limit: falls back on absent/zero/NaN,
-// truncates, and bounds to [1, max]. In @atoll/contracts because the facet
+// truncates, and bounds to [1, max]. In @onandon/contracts because the facet
 // request's schema applies it while coercing.
-export { clampLimit } from '@atoll/contracts/primitives'
+export { clampLimit } from '@onandon/contracts/primitives'
 
 export const DEFAULT_PAGE_SIZE = 24
 export const MAX_PAGE_SIZE = 100

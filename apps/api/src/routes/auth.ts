@@ -3,11 +3,11 @@ import {
   loginInputInputSchema,
   sessionUserSchema,
   startLoginResultSchema,
-} from '@atoll/contracts'
-import { startLogin } from '@atoll/core/auth/login'
-import { logout } from '@atoll/core/auth/logout'
-import { localeFromRequest } from '@atoll/core/i18n/detect'
-import { SUPPORTED_LOCALES } from '@atoll/core/i18n/locales'
+} from '@onandon/contracts'
+import { startLogin } from '@onandon/core/auth/login'
+import { logout } from '@onandon/core/auth/logout'
+import { localeFromRequest } from '@onandon/core/i18n/detect'
+import { SUPPORTED_LOCALES } from '@onandon/core/i18n/locales'
 import { noStore } from '../cache-policy.ts'
 import { LOGIN_EXAMPLE } from '../examples.ts'
 import {

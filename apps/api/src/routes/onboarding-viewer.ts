@@ -2,11 +2,11 @@ import { createRoute, z } from '@hono/zod-openapi'
 import {
   discoveryPrefsPatchInputSchema,
   followPackInputInputSchema,
-} from '@atoll/contracts'
+} from '@onandon/contracts'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
-} from '@atoll/core/onboarding/submit'
+} from '@onandon/core/onboarding/submit'
 import { noStore } from '../cache-policy.ts'
 import { FOLLOW_PACK_EXAMPLE, PREFS_EXAMPLE } from '../examples.ts'
 import {

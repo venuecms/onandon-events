@@ -74,8 +74,8 @@ function parse(path: string): ts.SourceFile {
 
 /**
  * Module specifiers are skipped: no viewer reads one, and the workspace
- * packages are scoped `@atoll/*` (VEN-1107) while the product is not called
- * that — every `import … from '@atoll/core/…'` would otherwise report as a
+ * packages are scoped `@onandon/*` (VEN-1107) while the product is not called
+ * that — every `import … from '@onandon/core/…'` would otherwise report as a
  * leftover of the old name.
  */
 function literals(path: string): string[] {

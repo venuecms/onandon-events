@@ -2,15 +2,15 @@ import type { RecordRef } from '../atproto/session.ts'
 import type {
   RSVP_COLLECTION,
   RsvpStatusRef,
-} from '@atoll/contracts/primitives'
+} from '@onandon/contracts/primitives'
 
 // community.lexicon.calendar.rsvp — the lexicon Smoke Signal and atmo.rsvp
 // read and write, so RSVPs made here show up there and vice versa. The NSID,
-// the status tokens and the viewer's read-side shape are @atoll/contracts'.
-export { RSVP_COLLECTION, RSVP_STATUSES } from '@atoll/contracts/primitives'
+// the status tokens and the viewer's read-side shape are @onandon/contracts'.
+export { RSVP_COLLECTION, RSVP_STATUSES } from '@onandon/contracts/primitives'
 
-export type { RsvpStatus, RsvpStatusRef } from '@atoll/contracts/primitives'
-export type { ViewerRsvp } from '@atoll/contracts'
+export type { RsvpStatus, RsvpStatusRef } from '@onandon/contracts/primitives'
+export type { ViewerRsvp } from '@onandon/contracts'
 
 // Stays here rather than in contracts: `subject` is a strong ref the PDS
 // write needs, not a field any response carries.

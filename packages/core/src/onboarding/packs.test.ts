@@ -7,7 +7,7 @@ import {
   sidecarVenueEvents,
 } from './packs.ts'
 import type { StarterPackDef } from './packs.ts'
-import type { VenueEvent } from '@atoll/contracts'
+import type { VenueEvent } from '@onandon/contracts'
 
 function event(
   did: string,

@@ -3,11 +3,11 @@
 // client. Following a venue has no community lexicon yet, so it lives in our
 // own namespace with the venue's DID as subject.
 //
-// Both NSIDs and both record shapes come from @atoll/contracts, which is
+// Both NSIDs and both record shapes come from @onandon/contracts, which is
 // what the API publishes.
 export {
   BOOKMARK_COLLECTION,
   FOLLOW_COLLECTION,
-} from '@atoll/contracts/primitives'
+} from '@onandon/contracts/primitives'
 
-export type { BookmarkRecord, FollowRecord } from '@atoll/contracts'
+export type { BookmarkRecord, FollowRecord } from '@onandon/contracts'

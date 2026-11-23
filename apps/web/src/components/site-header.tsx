@@ -27,7 +27,7 @@ import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { useTranslate } from '#/lib/i18n/context'
 import { clearLocationSelection } from '#/lib/events/location-selection'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
-import type { SessionUser } from '@atoll/contracts'
+import type { SessionUser } from '@onandon/contracts'
 
 // Every tab is a link to a route, rendered from the shared model alone, so
 // there is no second list to drift from it.

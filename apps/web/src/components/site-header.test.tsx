@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { BRAND_NAME } from '#/lib/brand'
-import type { SessionUser } from '@atoll/contracts'
+import type { SessionUser } from '@onandon/contracts'
 import type { ComponentProps, ReactNode } from 'react'
 
 // Every link the header rendered, in order, as the router was asked for it.

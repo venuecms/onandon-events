@@ -85,7 +85,7 @@ describe('GET /api/cron/replay', () => {
   // looking when a cron goes red.
   it('keeps the report out of the response and writes it to the log', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const failed = { store: 'password authentication failed for user "atoll"' }
+    const failed = { store: 'password authentication failed for user "onandon"' }
     const { response } = get(report({ ok: false, failed }))
 
     const body = JSON.stringify(await (await response).json())

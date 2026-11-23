@@ -66,7 +66,7 @@ describe('the service, booted against the fixtures', () => {
   // names the host and the role it tried to authenticate as.
   it('never puts the underlying error in the response', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const secret = 'password authentication failed for user "atoll"'
+    const secret = 'password authentication failed for user "onandon"'
 
     const response = await createApp({
       health: {

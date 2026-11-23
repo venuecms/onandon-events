@@ -128,7 +128,7 @@ const LABEL_TTL_MS = 5 * 60 * 1000
 const LABEL_MEMO_MAX = 500
 // globalThis-backed for the same reason as the store's memory map: dev module
 // reloads must not silently hand out a second, divergent memo.
-const memoKey = '__atoll_venue_label_memo__'
+const memoKey = '__onandon_venue_label_memo__'
 
 type MemoEntry = { label: string | null; atMs: number }
 

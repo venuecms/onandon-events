@@ -84,7 +84,7 @@ describe('toProblem', () => {
       new ApiError(
         502,
         'upstream_failed',
-        'pg: no pg_hba.conf entry for host "10.0.0.4", user "atoll"',
+        'pg: no pg_hba.conf entry for host "10.0.0.4", user "onandon"',
       ),
     )
 

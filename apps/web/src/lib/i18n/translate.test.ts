@@ -15,11 +15,11 @@ describe('translate', () => {
   })
 
   it('interpolates named params', () => {
-    expect(translate('en', 'welcome.title', { brand: 'Venue Events' })).toBe(
-      'Welcome to Venue Events',
+    expect(translate('en', 'welcome.title', { brand: 'on+on events' })).toBe(
+      'Welcome to on+on events',
     )
-    expect(translate('sk', 'welcome.title', { brand: 'Venue Events' })).toBe(
-      'Vitaj v Venue Events',
+    expect(translate('sk', 'welcome.title', { brand: 'on+on events' })).toBe(
+      'Vitaj v on+on events',
     )
   })
 
@@ -49,7 +49,7 @@ describe('translate', () => {
   // proves no message interpolates a name the catalogs don't agree on.
   it('formats every key in every locale with nothing left unfilled', () => {
     const params = {
-      brand: 'Venue Events',
+      brand: 'on+on events',
       count: 2,
       city: 'Malmö',
       place: 'Malmö',

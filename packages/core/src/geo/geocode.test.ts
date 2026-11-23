@@ -117,7 +117,7 @@ describe('the free provider', () => {
     // A request without one is refused outright, and a generic one is how a
     // deployment gets blocked for someone else's traffic.
     expect(init.headers['user-agent']).toBe(
-      'onandon (+https://events.onandon.cc)',
+      'on+on events (+https://events.onandon.cc)',
     )
   })
 

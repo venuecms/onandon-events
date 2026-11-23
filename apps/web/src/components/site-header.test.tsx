@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { BRAND_NAME, BRAND_SHORT_NAME } from '#/lib/brand'
+import { BRAND_NAME } from '#/lib/brand'
 import type { SessionUser } from '@onandon/contracts'
 import type { ComponentProps, ReactNode } from 'react'
 
@@ -88,31 +88,18 @@ function text(html: string): string {
     .trim()
 }
 
-// The wordmark is two spans, one hidden at any given width. Returned with the
-// class that hides each, since which one a phone reads is the point.
-function wordmarks(html: string): Array<{ className: string; words: string }> {
-  return [
-    ...brandLink(html).matchAll(/<span class="([^"]*)">([^<]*)<\/span>/g),
-  ].map((match) => ({ className: match[1], words: text(match[2]) }))
-}
-
 describe('site header brand', () => {
   const html = renderToStaticMarkup(<SiteHeader user={null} />)
 
   it('titles the app with the shared product name', () => {
-    expect(wordmarks(html).map((mark) => mark.words)).toEqual([
-      BRAND_SHORT_NAME,
-      BRAND_NAME,
-    ])
+    expect(text(brandLink(html))).toBe(BRAND_NAME)
   })
 
-  it('carries the short name on a phone and the full one above sm', () => {
-    // The full name wraps to two lines in the bar below sm, so exactly one of
-    // the two is visible at any width — and the narrow one is the short name.
-    expect(wordmarks(html).map((mark) => mark.className)).toEqual([
-      'sm:hidden',
-      'hidden sm:inline',
-    ])
+  it('says it at every width', () => {
+    // The name is a bare text node in the link, so there is nothing a
+    // breakpoint could hide it at. A wrapper is how that stops being true;
+    // the assertion above already covers a second, hidden copy.
+    expect(brandLink(html)).not.toMatch(/<span/)
   })
 
   it('un-escapes what React escaped rather than matching the markup', () => {

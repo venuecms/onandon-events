@@ -58,7 +58,7 @@ describe('GET /api/calendar.ics', () => {
     const response = await get()
 
     expect(response.headers.get('content-disposition')).toBe(
-      'inline; filename="on-on-events-saved.ics"',
+      'inline; filename="on-on-saved.ics"',
     )
   })
 

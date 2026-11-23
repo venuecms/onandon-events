@@ -21,7 +21,7 @@ import {
 } from '#/lib/auth/display'
 import { logout } from '#/lib/auth/functions'
 import { resetSessionQuery } from '#/lib/auth/session-query'
-import { BRAND_NAME, BRAND_SHORT_NAME } from '#/lib/brand'
+import { BRAND_NAME } from '#/lib/brand'
 import { clearFeedView } from '#/lib/curation/feed-view'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { useTranslate } from '#/lib/i18n/context'
@@ -199,24 +199,16 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-6">
-        {/* Mark then wordmark, as one link home. The mark is `shrink-0` because
-            the row is a flex container and a phone has nothing to spare. The
-            words stay breakable, since the fixed bottom bar below lg is
-            measured against the widest unbreakable run on the page. `text-base`
-            is the scale's `text-md` step — 16px. The bar used to set the
-            wordmark on `text-lg`, which here is the design's 24px and read
-            louder than the nav beside it. */}
+        {/* The mark is `shrink-0` because the row is a flex container and a
+            phone has nothing to spare. `text-base` is the scale's `text-md`
+            step — 16px; `text-lg` here is the design's 24px and read louder
+            than the nav beside it. */}
         <Link
           to="/"
           className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-foreground"
         >
           <VenueMark className="size-6 shrink-0" />
-          {/* The short name below sm. The full one is twelve characters and
-              wraps to two lines in a 64px bar on every phone narrower than
-              390px, measured against the city picker at its label cap. Both
-              come from brand.ts, so neither is a second spelling. */}
-          <span className="sm:hidden">{BRAND_SHORT_NAME}</span>
-          <span className="hidden sm:inline">{BRAND_NAME}</span>
+          {BRAND_NAME}
         </Link>
         {/* Below lg the bottom tab bar is the nav, so this row hides rather
             than competing with it for a phone's width. The two rows read the

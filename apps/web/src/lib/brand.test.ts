@@ -8,7 +8,6 @@ import {
   BRAND_SHORT_NAME,
   BRAND_SLUG,
   LAUNCHER_LABEL_BUDGET,
-  shortName,
 } from '#/lib/brand'
 import { en } from '#/lib/i18n/messages'
 
@@ -236,13 +235,7 @@ describe('product name', () => {
     // The guard above only reports files, so a hole in the pattern reads as "no
     // second spelling" — the same answer as success. Asserted against the
     // pattern.
-    for (const hardcode of [
-      'on+on',
-      'On+On',
-      'ON+ON',
-      'on+on events',
-      'Welcome to on+on',
-    ]) {
+    for (const hardcode of ['on+on', 'On+On', 'ON+ON', 'Welcome to on+on']) {
       expect(SECOND_SPELLING.test(hardcode)).toBe(true)
     }
     // And the phrases it must not mistake for the brand, or the guard earns an
@@ -321,35 +314,20 @@ describe('product name', () => {
     expect(readsBrandIn(parseSource(reader, 'reader.ts'))).toBe(true)
   })
 
-  it('names the events listing, in the spelling the site shows', () => {
-    expect(BRAND_NAME).toBe('on+on events')
+  it('is the umbrella company, in the spelling the site shows', () => {
+    expect(BRAND_NAME).toBe('on+on')
     // Pinned as its own assertion: the equality above would also pass if
     // someone "fixed" the capital and updated the constant to match.
     expect(BRAND_NAME).toBe(BRAND_NAME.toLowerCase())
   })
 
-  it('fits under a home screen icon', () => {
+  it('fits under a home screen icon whole', () => {
+    expect(BRAND_SHORT_NAME).toBe(BRAND_NAME)
     expect(BRAND_SHORT_NAME.length).toBeLessThanOrEqual(LAUNCHER_LABEL_BUDGET)
-    // A prefix rather than equality, because the derivation falls back to the
-    // first word for a name too long to fit.
-    expect(BRAND_NAME.startsWith(BRAND_SHORT_NAME)).toBe(true)
-  })
-
-  it('drops to the first word under the icon, which the whole name overflows', () => {
-    expect(BRAND_SHORT_NAME).toBe('on+on')
-  })
-
-  it('falls back to the first word for a name that would not fit', () => {
-    // Both fixtures are as long as they say: twelve is over the budget and
-    // loses its second word, eleven is exactly on it and keeps both.
-    expect('Twelve Chars').toHaveLength(LAUNCHER_LABEL_BUDGET + 1)
-    expect('Eleven Char').toHaveLength(LAUNCHER_LABEL_BUDGET)
-    expect(shortName('Twelve Chars')).toBe('Twelve')
-    expect(shortName('Eleven Char')).toBe('Eleven Char')
   })
 
   it('carries into a filename without anything a header has to quote', () => {
-    expect(BRAND_SLUG).toBe('on-on-events')
+    expect(BRAND_SLUG).toBe('on-on')
     expect(BRAND_SLUG).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   })
 })

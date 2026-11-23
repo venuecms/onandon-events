@@ -58,7 +58,7 @@ async function deps(profile: ActorProfile | null, events: VenueEvent[]) {
 usePgStore({ maxAgeDays: 36_500 })
 
 beforeEach(() => {
-  delete (globalThis as Record<string, unknown>)['__onandon_venue_label_memo__']
+  delete (globalThis as Record<string, unknown>)['__venue_label_memo__']
 })
 
 describe('loadVenueLabel', () => {

@@ -526,7 +526,7 @@ export const en = {
   'curation.saveError': 'Could not update your saved events. Try again.',
   'location.unavailable': 'Location is not available in this browser.',
   'location.denied': 'Could not get your location — check browser permissions.',
-  'meta.tagline': 'across the open social web',
+  'meta.tagline': 'events across the open social web',
   'meta.description':
     'Discover, search, and follow events published on the AT Protocol.',
   // The lexicon's event statuses, said rather than printed as the raw token.

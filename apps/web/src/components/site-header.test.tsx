@@ -96,10 +96,12 @@ describe('site header brand', () => {
   })
 
   it('says it at every width', () => {
-    // The name is a bare text node in the link, so there is nothing a
-    // breakpoint could hide it at. A wrapper is how that stops being true;
-    // the assertion above already covers a second, hidden copy.
-    expect(brandLink(html)).not.toMatch(/<span/)
+    // It was a span per breakpoint while the name was long enough to wrap the
+    // bar on a phone. The name is a bare text node now, so the two ways back
+    // are a wrapper around it or a `hidden` on the link itself; a second,
+    // hidden copy would fail the assertion above instead.
+    expect(brandLink(html).replace(/<svg[\s\S]*<\/svg>/, '')).not.toContain('<')
+    expect(brandTag(html)).not.toMatch(/\bhidden\b/)
   })
 
   it('un-escapes what React escaped rather than matching the markup', () => {

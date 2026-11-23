@@ -142,8 +142,9 @@ function spelling(pattern: RegExp): string[] {
 // nothing while breaking what points at it. Paths are relative to whichever
 // package they are in, so `constants.ts` is contracts'. A whole-word scan
 // rather than `atoll.events`, which walked past an `atoll-saved.ics`
-// Content-Disposition header; `\b` spares `atoll_sid` and the `atoll:` prefix
-// on the storage keys, which no viewer can read.
+// Content-Disposition header; `\b` spares `atoll_sid` and
+// `__atoll_venue_label_memo__`, where the next character is a word character,
+// but not the `atoll:` storage keys — which is why first-run.ts is listed.
 const IDENTIFIERS_ONLY = [
   'calendar/ics.ts',
   'constants.ts',
@@ -157,8 +158,13 @@ const SECOND_SPELLING = /\bon\+on\b/i
 
 // The brand written out rather than spelled the way the site shows it. Not a
 // retired name — it is what `on+on` says — but a literal carrying it is a
-// hardcode in the wrong spelling.
-const WRITTEN_OUT = /\bonandon\b/i
+// hardcode in the wrong spelling. A dot on either side is the deployment's
+// hostname rather than its name, and `\b` would not tell the two apart.
+const WRITTEN_OUT = /(?<![.\w])onandon(?![.\w])/i
+
+// The slug is derived from the name, so a hand-written copy of it is a second
+// spelling that neither guard above would see.
+const SLUG_SPELLED_OUT = new RegExp(`\\b${BRAND_SLUG}\\b`, 'i')
 
 // The two names this one replaced. Three patterns rather than one: an ampersand
 // between two spaces has spellings a plain ` & ` walks past — `&amp;`, a
@@ -204,6 +210,10 @@ describe('product name', () => {
     expect(spelling(WRITTEN_OUT)).toEqual([])
   })
 
+  it('derives the filename slug rather than spelling it out', () => {
+    expect(spelling(SLUG_SPELLED_OUT)).toEqual([])
+  })
+
   it('leaves the old name behind only where it is an identifier', () => {
     expect(spelling(/\batoll\b/i)).toEqual(IDENTIFIERS_ONLY)
   })
@@ -243,7 +253,15 @@ describe('product name', () => {
     ]) {
       expect(WRITTEN_OUT.test(hardcode)).toBe(true)
     }
-    for (const prose of ['on and on', 'on+on', BRAND_NAME]) {
+    for (const prose of [
+      'on and on',
+      'on+on',
+      BRAND_NAME,
+      // Hostnames, which are identifiers and spelled however DNS has them.
+      'https://events.onandon.cc',
+      'onandon.example',
+      'api-events.onandon.cc',
+    ]) {
       expect(WRITTEN_OUT.test(prose)).toBe(false)
     }
   })

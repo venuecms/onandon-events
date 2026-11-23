@@ -15,7 +15,10 @@ import {
   readVenueViewer,
   submitVenueClaim as writeVenueClaim,
 } from '@onandon/core/venues/viewer'
-import { loadVenueLabel, venueEventIdentities } from '@onandon/core/venues/label'
+import {
+  loadVenueLabel,
+  venueEventIdentities,
+} from '@onandon/core/venues/label'
 import type { EventVenueIdentity } from '@onandon/core/venues/label'
 import { loadVenueIdentity } from '@onandon/core/venues/presence'
 import type {

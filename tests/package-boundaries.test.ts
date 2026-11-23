@@ -85,7 +85,11 @@ const BOUNDARIES = new Map<
       // and VEN-1116 points them at it over HTTP. The browser half of what it
       // reaches for belongs in `@onandon/contracts` (VEN-1110). Both are gone
       // from this list by the end of VEN-1106.
-      mayDependOn: ['@onandon/core', '@onandon/api-client', '@onandon/contracts'],
+      mayDependOn: [
+        '@onandon/core',
+        '@onandon/api-client',
+        '@onandon/contracts',
+      ],
     },
   ],
 ])

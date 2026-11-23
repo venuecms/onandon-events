@@ -21,4 +21,7 @@ export type {
   VenueEvent,
 } from '@onandon/contracts'
 
-export { CARD_EVENT_OMITS, LEAN_EVENT_OMITS } from '@onandon/contracts/primitives'
+export {
+  CARD_EVENT_OMITS,
+  LEAN_EVENT_OMITS,
+} from '@onandon/contracts/primitives'

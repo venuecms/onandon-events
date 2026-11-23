@@ -21,7 +21,7 @@ import {
 const PUBLIC = resolve(__dirname, '../../../public')
 const FAVICON = resolve(PUBLIC, 'favicon.svg')
 
-/** The `d` of the single path the Venue mark is drawn with. */
+/** The `d` of the single path the mark is drawn with. */
 function favicon(): string {
   const svg = readFileSync(FAVICON, 'utf8')
   const match = svg.match(/\sd="([^"]+)"/)

@@ -1,5 +1,8 @@
 import { createRoute } from '@hono/zod-openapi'
-import { accountRefInputSchema, activityPayloadSchema } from '@onandon/contracts'
+import {
+  accountRefInputSchema,
+  activityPayloadSchema,
+} from '@onandon/contracts'
 import { readAccountActivity, readActivity } from '@onandon/core/activity/read'
 import { noStore } from '../cache-policy.ts'
 import { BAD_REQUEST_PROBLEM, json } from './viewer-route.ts'

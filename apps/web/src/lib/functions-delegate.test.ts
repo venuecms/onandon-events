@@ -18,7 +18,10 @@ const ADAPTERS: ReadonlyArray<{
 }> = [
   {
     module: 'curation/functions.ts',
-    delegatesTo: ['@onandon/core/curation/for-you', '@onandon/core/curation/submit'],
+    delegatesTo: [
+      '@onandon/core/curation/for-you',
+      '@onandon/core/curation/submit',
+    ],
   },
   {
     module: 'activity/functions.ts',
@@ -30,7 +33,10 @@ const ADAPTERS: ReadonlyArray<{
     module: 'onboarding/functions.ts',
     delegatesTo: ['@onandon/core/onboarding/submit'],
   },
-  { module: 'venues/functions.ts', delegatesTo: ['@onandon/core/venues/viewer'] },
+  {
+    module: 'venues/functions.ts',
+    delegatesTo: ['@onandon/core/venues/viewer'],
+  },
   { module: 'map/functions.ts', delegatesTo: ['@onandon/core/map/read'] },
   { module: 'i18n/functions.ts', delegatesTo: ['@onandon/core/i18n/detect'] },
 ]

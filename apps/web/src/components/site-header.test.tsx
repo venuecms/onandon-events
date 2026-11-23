@@ -70,11 +70,9 @@ function brandTag(html: string): string {
 }
 
 // Tags out, then the handful of entities React writes, so this compares what
-// a viewer reads rather than how it is encoded. The ampersand is why: since
-// VEN-1095 the name holds one, React escapes it to `&amp;`, and a strip that
-// stopped at tags would be asserting the markup instead of the words. The
-// other four are here because having an un-escaper that only knows the
-// character this file happens to need is how the next one gets missed.
+// a viewer reads rather than how it is encoded. All five rather than only the
+// one a given name needs: an un-escaper that knows a single character is how
+// the next one gets missed.
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -98,15 +96,10 @@ describe('site header brand', () => {
   })
 
   it('un-escapes what React escaped rather than matching the markup', () => {
-    // The negative control for the helper above. Without the entity pass it
-    // still "passed" for every name without punctuation, and would have
-    // started comparing an escaped ampersand to a bare one the moment a name
-    // carried one. Pinned so a later simplification back to a tag strip fails
-    // here and not only in the brand assertion.
-    //
-    // Deliberately not the product name: a fixture is a literal, brand.test.ts
-    // reads the name out of brand.ts precisely so no second copy exists, and a
-    // copy parked in a test file is the one its scan cannot see.
+    // The negative control for the helper above: without the entity pass it
+    // still "passes" for every name without punctuation. Deliberately not the
+    // product name — a copy parked in a test file is the one brand.test.ts's
+    // scan cannot see.
     expect(text('<span>a &amp; b</span>')).toBe('a & b')
     expect(text('<p>&lt;tag&gt; &quot;quoted&quot; &#x27;apos&#x27;</p>')).toBe(
       '<tag> "quoted" \'apos\'',
@@ -117,7 +110,7 @@ describe('site header brand', () => {
     expect(html).not.toMatch(/atoll/i)
   })
 
-  it('puts the Venue mark in the brand link', () => {
+  it('puts the site mark in the brand link', () => {
     expect(brandLink(html)).toMatch(/<svg[\s\S]*<\/svg>/)
   })
 

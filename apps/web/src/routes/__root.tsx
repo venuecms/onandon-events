@@ -91,7 +91,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         rel: 'stylesheet',
         href: appCss,
       },
-      // The same Venue mark the header draws, served from public/.
+      // The same mark the header draws, served from public/.
       {
         rel: 'icon',
         type: 'image/svg+xml',

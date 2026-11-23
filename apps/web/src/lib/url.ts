@@ -7,4 +7,9 @@
 // safeHref and isDid are @onandon/contracts', re-exported through core. VEN-1116
 // is what removes this arrow.
 
-export { bareHost, isDid, safeDescriptionHref, safeHref } from '@onandon/core/url'
+export {
+  bareHost,
+  isDid,
+  safeDescriptionHref,
+  safeHref,
+} from '@onandon/core/url'

@@ -106,7 +106,8 @@ describe('GET /v1/venues/{did}/events', () => {
   beforeEach(seed)
 
   it('is the page getVenueEventsPage would have answered', async () => {
-    const { getVenueEventsPage } = await import('@onandon/core/events/jetstream')
+    const { getVenueEventsPage } =
+      await import('@onandon/core/events/jetstream')
     const expected = await getVenueEventsPage(VENUE, { limit: 24 }, NOW)
 
     const response = await app.request(`/v1/venues/${VENUE}/events`)

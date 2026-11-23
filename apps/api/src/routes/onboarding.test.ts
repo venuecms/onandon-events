@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestEvent } from '@onandon/core/test/event'
 import { usePgStore } from '@onandon/core/test/store-fixture'
 import { cdnPolicy, freshApp } from '../test/fresh-app.ts'
-import type { FollowSuggestionsData, OnboardingCatalog } from '@onandon/contracts'
+import type {
+  FollowSuggestionsData,
+  OnboardingCatalog,
+} from '@onandon/contracts'
 import type { ApiApp } from '../app.ts'
 
 // The public legs only. Both server fns resolve the viewer alongside these
@@ -201,7 +204,8 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
   })
 
   it('is the ranking the store rows and the ranker produce for no viewer', async () => {
-    const { loadFollowCandidateRows } = await import('@onandon/core/events/store')
+    const { loadFollowCandidateRows } =
+      await import('@onandon/core/events/store')
     const { FOLLOW_CANDIDATE_CAP, rankFollowCandidates } =
       await import('@onandon/core/onboarding/suggestions')
     const expected = rankFollowCandidates(

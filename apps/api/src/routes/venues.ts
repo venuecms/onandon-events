@@ -12,7 +12,10 @@ import { getVenueEventsPage } from '@onandon/core/events/jetstream'
 import { normalizePageRequest } from '@onandon/core/events/page'
 import { fetchVenuePosts } from '@onandon/core/posts/author-feed'
 import { fetchActorProfile } from '@onandon/core/venues/appview'
-import { loadVenueLabel, venueEventIdentities } from '@onandon/core/venues/label'
+import {
+  loadVenueLabel,
+  venueEventIdentities,
+} from '@onandon/core/venues/label'
 import { loadVenueIdentity } from '@onandon/core/venues/presence'
 import { publicCache } from '../cache-policy.ts'
 import { VENUE_EXAMPLE } from '../examples.ts'

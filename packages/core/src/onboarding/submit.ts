@@ -23,7 +23,11 @@ export async function submitDiscoveryPrefs(
 ): Promise<void> {
   if (!user) throw new SignInRequiredError('Sign in to save your picks')
   const kv = getAuthKv()
-  await writeDiscoveryPrefs(kv, user.did, await resolvePrefsWrite(kv, user.did, data))
+  await writeDiscoveryPrefs(
+    kv,
+    user.did,
+    await resolvePrefsWrite(kv, user.did, data),
+  )
 }
 
 export async function submitFollowPack(

@@ -5,7 +5,10 @@ import { usePgStore } from '@onandon/core/test/store-fixture'
 import { upsertEvents } from '@onandon/core/events/store'
 import { createApp } from '../app.ts'
 import { VIEWER_DID, VIEWER_USER, get } from './session-fixture.ts'
-import type { AtprotoSession, ListedRecord } from '@onandon/core/atproto/session'
+import type {
+  AtprotoSession,
+  ListedRecord,
+} from '@onandon/core/atproto/session'
 
 // The one route driven end to end: the real store, the real composition, the
 // real middleware, and a viewer whose repo is a fixture rather than a mock of

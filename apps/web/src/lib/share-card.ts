@@ -10,6 +10,7 @@
 import { BRAND_NAME } from '#/lib/brand'
 import { eventCoverCandidates } from '#/lib/display'
 import { markdownToPlainText } from '#/lib/markdown'
+import { MEDIA_PROXY_PREFIX, mediaUpstreamHref } from '#/lib/media/url'
 import type { AnyRouteMatch } from '@tanstack/react-router'
 import type { Translator } from '#/lib/i18n/translate'
 import type { VenueEvent } from '#/lib/events/types'
@@ -72,9 +73,13 @@ export function shareCardTags(card: ShareCard): MetaTags {
  * is the same string.
  */
 export function siteShareCard(t: Translator): ShareCard {
+  // The brand *and* the tagline as the headline, unlike an event's: with the
+  // name alone the card reads "on+on" twice over og:site_name and says
+  // nothing about what the site is.
+  const title = `${BRAND_NAME} — ${t('meta.tagline')}`
   return {
-    heading: BRAND_NAME,
-    title: `${BRAND_NAME} — ${t('meta.tagline')}`,
+    heading: title,
+    title,
     description: t('meta.description'),
     type: 'website',
   }
@@ -130,23 +135,38 @@ export function shareDescription(
 function clampWords(text: string, max: number): string {
   const points = Array.from(text)
   if (points.length <= max) return text
-  const head = points.slice(0, max).join('')
+  const head = points.slice(0, max)
+  // Searched in the same units as `max`, so the branch below turns on where
+  // the space is in the snippet rather than on how wide its characters are.
   const boundary = head.lastIndexOf(' ')
   // A single long token — a pasted url — is cut mid-word instead, since
   // backing up to the space before it would throw the snippet away.
-  const cut = boundary > max / 2 ? head.slice(0, boundary) : head
+  const cut = (boundary > max / 2 ? head.slice(0, boundary) : head).join('')
   return `${cut.replace(DANGLING_PUNCTUATION, '')}…`
 }
 
 /**
- * The picture a crawler can fetch: the hero's candidates, minus the ones
- * rewritten to this origin's media proxy, which as an `og:image` is a path
- * with no host. The hero's step-down on a dead blob has no equivalent here —
- * nothing observes a crawler's fetch — so this is the first usable candidate.
+ * The hero's candidates as a crawler can fetch them. Its step-down on a dead
+ * blob has no equivalent here — nothing observes a crawler's fetch — so this
+ * is the first usable candidate.
  */
 function shareImage(event: VenueEvent): ShareCard['image'] {
-  const cover = eventCoverCandidates(event, 'feed_fullsize').find((candidate) =>
-    candidate.url.startsWith('https://'),
-  )
-  return cover ? { url: cover.url, alt: cover.alt } : undefined
+  for (const candidate of eventCoverCandidates(event, 'feed_fullsize')) {
+    const url = crawlableHref(candidate.url)
+    if (url) return { url, alt: candidate.alt }
+  }
+  return undefined
+}
+
+/** An absolute url for an `<img src>`, or undefined where there is none. */
+function crawlableHref(href: string): string | undefined {
+  if (href.startsWith('https://')) return href
+  // A card needs a url with a host in it, and the media proxy's path has
+  // none. Pointed back upstream rather than at this origin, which the app
+  // cannot name from the browser half of `head`: the policy the proxy exists
+  // for governs what a browser will *paint*, and a crawler fetching the image
+  // server-side is not subject to it.
+  return href.startsWith(MEDIA_PROXY_PREFIX)
+    ? mediaUpstreamHref(href)
+    : undefined
 }

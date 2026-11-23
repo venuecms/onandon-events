@@ -70,9 +70,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   shouldReload: false,
   head: ({ match }) => {
     // The locale the loader above primed: the match carries the router
-    // context, so the query cache is one read away. Read once per load rather
-    // than subscribed to — a language picked from the footer relays the page
-    // at once and reaches these tags on the next navigation — and a miss
+    // context, so the query cache is one read away. A plain read and not a
+    // subscription — `head` is resolved per load, so a language picked from
+    // the footer relays the page immediately but leaves the title and
+    // description below in the old one until the next navigation. A miss
     // degrades to English rather than to a document with no title.
     const locale =
       match.context.queryClient.getQueryData(localeQuery().queryKey) ??

@@ -107,10 +107,12 @@ describe('shareCardTags', () => {
 })
 
 describe('siteShareCard', () => {
-  it('keeps the title the shell rendered', () => {
+  it('keeps the title the shell rendered, and shares under it', () => {
     const card = siteShareCard(translatorFor('en'))
     expect(card.title).toBe(`${BRAND_NAME} — events across the open social web`)
-    expect(card.heading).toBe(BRAND_NAME)
+    // The tagline is on the card too: og:site_name already says the name, so
+    // the name alone would be the only thing a reader is told, twice.
+    expect(card.heading).toBe(card.title)
     expect(card.type).toBe('website')
     expect(card.description).toMatch(/events/)
   })
@@ -159,9 +161,9 @@ describe('eventShareCard', () => {
     )
   })
 
-  it('skips an image that only resolves on this origin', () => {
-    // Rewritten to the media proxy for a browser's cross-origin policy; as an
-    // og:image it is a path with no host.
+  it('sends a proxied image back to the host it is proxied from', () => {
+    // The hero loads this through the media proxy, whose path has no host in
+    // it; the policy that proxy exists for does not govern a crawler.
     const card = eventShareCard(
       event({
         artists: [
@@ -173,7 +175,9 @@ describe('eventShareCard', () => {
         ],
       }),
     )
-    expect(card.image).toBeUndefined()
+    expect(card.image?.url).toBe(
+      'https://app.venuecms.com/api/v2/media/cdn/s1/a.jpg',
+    )
   })
 
   it('has no description where the record has none', () => {

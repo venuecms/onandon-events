@@ -28,6 +28,8 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { THEME_INIT_SCRIPT } from '#/lib/theme/theme'
 import { localeQuery } from '#/lib/i18n/queries'
+import { DEFAULT_LOCALE } from '#/lib/i18n/locales'
+import { shareCardTags, siteShareCard } from '#/lib/share-card'
 import {
   LocaleProvider,
   useResolvedLocale,
@@ -66,41 +68,55 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   errorComponent: RootError,
   staleTime: Infinity,
   shouldReload: false,
-  head: () => ({
-    meta: [
-      {
-        charSet: 'utf-8',
-      },
-      // `viewport-fit=cover` lives in the constant with the paddings it
-      // obliges: without it Safari ends the viewport above the home-indicator
-      // strip, so the bottom tab bar came to rest on a band of paper.
-      {
-        name: 'viewport',
-        content: VIEWPORT_CONTENT,
-      },
-      // The title and description are NOT here: `head` is a route option with
-      // no access to the query cache, so it cannot see the locale the loader
-      // primed. The shell renders both and React hoists them into <head>.
-      // Everything a home screen reads: the standalone hints, the label under
-      // the icon, the status bar, the chrome tint. iOS reads no manifest for
-      // any of it.
-      ...PWA_META,
-    ],
-    links: [
-      {
-        rel: 'stylesheet',
-        href: appCss,
-      },
-      // The same Venue mark the header draws, served from public/.
-      {
-        rel: 'icon',
-        type: 'image/svg+xml',
-        href: '/favicon.svg',
-      },
-      // The manifest and the one icon link Safari reads (VEN-1016).
-      ...PWA_LINKS,
-    ],
-  }),
+  head: ({ match }) => {
+    // The locale the loader above primed: the match carries the router
+    // context, so the query cache is one read away. A plain read and not a
+    // subscription — `head` is resolved per load, so a language picked from
+    // the footer relays the page immediately but leaves the title and
+    // description below in the old one until the next navigation. A miss
+    // degrades to English rather than to a document with no title.
+    const locale =
+      match.context.queryClient.getQueryData(localeQuery().queryKey) ??
+      DEFAULT_LOCALE
+    return {
+      meta: [
+        {
+          charSet: 'utf-8',
+        },
+        // `viewport-fit=cover` lives in the constant with the paddings it
+        // obliges: without it Safari ends the viewport above the
+        // home-indicator strip, so the bottom tab bar came to rest on a band
+        // of paper.
+        {
+          name: 'viewport',
+          content: VIEWPORT_CONTENT,
+        },
+        // Everything a home screen reads: the standalone hints, the label
+        // under the icon, the status bar, the chrome tint. iOS reads no
+        // manifest for any of it.
+        ...PWA_META,
+        // The document's title, description and share card, which are the
+        // same few strings. The card every page starts from: one with
+        // something of its own to say replaces the tags it names and inherits
+        // the rest (lib/share-card.ts).
+        ...shareCardTags(siteShareCard(translatorFor(locale))),
+      ],
+      links: [
+        {
+          rel: 'stylesheet',
+          href: appCss,
+        },
+        // The same Venue mark the header draws, served from public/.
+        {
+          rel: 'icon',
+          type: 'image/svg+xml',
+          href: '/favicon.svg',
+        },
+        // The manifest and the one icon link Safari reads (VEN-1016).
+        ...PWA_LINKS,
+      ],
+    }
+  },
   component: RootLayout,
   shellComponent: RootDocument,
 })
@@ -184,9 +200,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   // entry and handed down as a context value, so no other component needs a
   // provider.
   const locale = useResolvedLocale()
-  // The shell renders LocaleProvider, so it is outside it and builds its own
-  // translator.
-  const t = translatorFor(locale)
   return (
     // The inline script marks <html> with the viewer's theme before React
     // hydrates, which is the one difference the server can't know about.
@@ -194,10 +207,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
-        {/* The one part of <head> that is copy. The brand name is interpolated,
-            not translated: it is a product. */}
-        <title>{`${BRAND_NAME} — ${t('meta.tagline')}`}</title>
-        <meta name="description" content={t('meta.description')} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
         {/* Wraps everything, so anything added here later is inside it by

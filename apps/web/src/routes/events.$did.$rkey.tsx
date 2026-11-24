@@ -53,6 +53,7 @@ import { addressLines, headingPlace } from '#/lib/map/links'
 import { accountActivityQuery } from '#/lib/activity/queries'
 import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
+import { eventShareCard, shareCardTags } from '#/lib/share-card'
 import { venueEventsPreviewQuery } from '#/lib/venues/queries'
 
 export const Route = createFileRoute('/events/$did/$rkey')({
@@ -70,6 +71,16 @@ export const Route = createFileRoute('/events/$did/$rkey')({
       if (err instanceof EventNotFoundError) throw notFound()
       throw err
     }
+  },
+  // Off the cache the loader above just filled: `head` is resolved after it,
+  // and hydration rehydrates the dehydrated queries before it projects the
+  // head. A miss is still reachable — this runs for a match that answered
+  // notFound() — and means no tags, which leaves the site's card standing.
+  head: ({ params, match }) => {
+    const detail = match.context.queryClient.getQueryData(
+      eventDetailQuery({ did: params.did, rkey: params.rkey }).queryKey,
+    )
+    return { meta: detail ? shareCardTags(eventShareCard(detail.event)) : [] }
   },
   component: EventDetail,
   pendingComponent: EventDetailSkeleton,

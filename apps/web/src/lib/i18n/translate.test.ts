@@ -15,11 +15,11 @@ describe('translate', () => {
   })
 
   it('interpolates named params', () => {
-    expect(translate('en', 'welcome.title', { brand: 'Venue Events' })).toBe(
-      'Welcome to Venue Events',
+    expect(translate('en', 'welcome.title', { brand: 'Acme' })).toBe(
+      'Welcome to Acme',
     )
-    expect(translate('sk', 'welcome.title', { brand: 'Venue Events' })).toBe(
-      'Vitaj v Venue Events',
+    expect(translate('sk', 'welcome.title', { brand: 'Acme' })).toBe(
+      'Vitaj v Acme',
     )
   })
 
@@ -37,11 +37,11 @@ describe('translate', () => {
 
   it('carries a count and a name into the same message', () => {
     expect(
-      translate('de', 'saved.unavailable', { count: 1, brand: 'Venue' }),
-    ).toBe('1 gespeicherte Veranstaltung ist nicht im Venue-Index.')
+      translate('de', 'saved.unavailable', { count: 1, brand: 'Acme' }),
+    ).toBe('1 gespeicherte Veranstaltung ist nicht im Acme-Index.')
     expect(
-      translate('de', 'saved.unavailable', { count: 4, brand: 'Venue' }),
-    ).toBe('4 gespeicherte Veranstaltungen sind nicht im Venue-Index.')
+      translate('de', 'saved.unavailable', { count: 4, brand: 'Acme' }),
+    ).toBe('4 gespeicherte Veranstaltungen sind nicht im Acme-Index.')
   })
 
   // Every key in every locale has to produce a non-empty string with no
@@ -49,7 +49,7 @@ describe('translate', () => {
   // proves no message interpolates a name the catalogs don't agree on.
   it('formats every key in every locale with nothing left unfilled', () => {
     const params = {
-      brand: 'Venue Events',
+      brand: 'Acme',
       count: 2,
       city: 'Malmö',
       place: 'Malmö',

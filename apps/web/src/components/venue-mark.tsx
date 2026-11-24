@@ -1,26 +1,15 @@
 /**
- * The Venue mark (VEN-1015).
- *
- * Same artwork VenueCMS uses as its own product mark — its sidebar and
- * mobile header draw it from `apps/web/src/components/icons/VenueIcon.tsx`,
- * and its `/favicon.svg` is the same rings — copied in rather than reached
- * for across repos, since the two apps share no package.
+ * The site mark — the same rings VenueCMS draws, copied in rather than
+ * reached for across repos, since the two apps share no package.
  *
  * Inline rather than an <img>: `currentColor` lets the rings take the colour
  * of whatever they sit in, which is how the mark stays welded to the wordmark
- * beside it. The PNGs in the CMS repo are raster art baked onto a black
- * square and would read as a sticker on this app's paper surfaces.
- *
- * No intrinsic size — an svg with only a viewBox fills its box — so every
- * caller sizes it, the same contract VenueIcon has.
+ * beside it. No intrinsic size — an svg with only a viewBox fills its box —
+ * so every caller sizes it.
  */
 
-// Hoisted because nothing about it varies and the one caller is the header on
-// every page: rebuilding a 1.5KB path element buys nothing wherever it
-// re-renders. (It used to re-render on every navigation — SiteHeader
-// subscribed to the location for the returnTo it handed the sign-in link,
-// which VEN-1101 took away. The nav rows and the city picker inside it still
-// subscribe for themselves.)
+// Hoisted: nothing about it varies, and rebuilding a 1.5KB path element buys
+// nothing wherever the header re-renders.
 const RINGS = (
   <path
     fillRule="evenodd"

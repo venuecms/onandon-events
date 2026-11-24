@@ -1,6 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
-import { eventFiltersInputSchema } from '@atoll/contracts'
-import { loadPublicMap, readFollowedMapEvents } from '@atoll/core/map/read'
+import { eventFiltersInputSchema } from '@onandon/events-contracts'
+import {
+  loadPublicMap,
+  readFollowedMapEvents,
+} from '@onandon/events-core/map/read'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
 import type { MapEventsPayload } from './points'
@@ -8,7 +11,7 @@ import type { MapEventsPayload } from './points'
 // Only createServerFn values and types may be exported from this module: a
 // plain export here would pin the redis store into the client bundle (see
 // client-safe-imports.test.ts). The reads themselves live in
-// @atoll/core/map/read, which apps/api serves from too.
+// @onandon/events-core/map/read, which apps/api serves from too.
 
 // The signed-out map. It reads no session, so a populated response can be
 // pinned at the edge. An empty store may be seconds from filling (see

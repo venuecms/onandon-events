@@ -53,18 +53,18 @@ importers:
 
   apps/api:
     dependencies:
-      '@atoll/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@atoll/core':
-        specifier: workspace:*
-        version: link:../../packages/core
       '@hono/node-server':
         specifier: ^2.1.8
         version: 2.1.8(hono@4.13.18)
       '@hono/zod-openapi':
         specifier: ^1.6.3
         version: 1.6.3(hono@4.13.18)(zod@4.6.7)
+      '@onandon/events-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@onandon/events-core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@scalar/hono-api-reference':
         specifier: ^0.12.23
         version: 0.12.23(hono@4.13.18)
@@ -93,12 +93,6 @@ importers:
 
   apps/web:
     dependencies:
-      '@atoll/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@atoll/core':
-        specifier: workspace:*
-        version: link:../../packages/core
       '@atproto/api':
         specifier: ^0.23.0
         version: 0.23.0
@@ -108,6 +102,12 @@ importers:
       '@atproto/syntax':
         specifier: ^0.7.6
         version: 0.7.6
+      '@onandon/events-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@onandon/events-core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@tailwindcss/vite':
         specifier: ^4.1.18
         version: 4.3.3(vite@8.3.2(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -260,9 +260,6 @@ importers:
 
   packages/core:
     dependencies:
-      '@atoll/contracts':
-        specifier: workspace:*
-        version: link:../contracts
       '@atproto/api':
         specifier: ^0.23.0
         version: 0.23.0
@@ -272,6 +269,9 @@ importers:
       '@atproto/syntax':
         specifier: ^0.7.6
         version: 0.7.6
+      '@onandon/events-contracts':
+        specifier: workspace:*
+        version: link:../contracts
       pg:
         specifier: ^8.23.1
         version: 8.23.1

@@ -1,5 +1,5 @@
 {
-  "name": "@atoll/core",
+  "name": "@onandon/events-core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@atoll/contracts": "workspace:*",
+    "@onandon/events-contracts": "workspace:*",
     "@atproto/api": "^0.23.0",
     "@atproto/oauth-client-node": "^0.5.9",
     "@atproto/syntax": "^0.7.6",

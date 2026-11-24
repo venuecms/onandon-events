@@ -4,16 +4,16 @@ import {
   buildCalendar,
   calendarCacheControl,
   selectSavedEvents,
-} from '@atoll/core/calendar/ics'
+} from '@onandon/events-core/calendar/ics'
 import { recordSubjects, savedCandidateUris } from '#/lib/curation/feed'
 import { BOOKMARK_COLLECTION } from '#/lib/curation/types'
 import {
   listAllRecords,
   resolvePds,
   timedFetch,
-} from '@atoll/core/events/backfill'
-import { ensureFresh } from '@atoll/core/events/jetstream'
-import { loadEventsByUris } from '@atoll/core/events/store'
+} from '@onandon/events-core/events/backfill'
+import { ensureFresh } from '@onandon/events-core/events/jetstream'
+import { loadEventsByUris } from '@onandon/events-core/events/store'
 import { isDid } from '#/lib/url'
 
 // Public iCalendar feed of one account's saved events, keyed by DID so

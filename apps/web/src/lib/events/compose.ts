@@ -2,12 +2,12 @@ import {
   EVENT_MAX_AGE_DAYS_DEFAULT,
   EVENT_TAGS_MAX,
   normalizeEventTags,
-} from '@atoll/contracts/primitives'
+} from '@onandon/events-contracts/primitives'
 import type {
   CreateEventInput,
   EventCover,
   GeocodedPlace,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
 /**
  * What the compose dialog holds while it is open: strings as typed, so a

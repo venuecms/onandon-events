@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_SHORT_NAME } from '#/lib/brand'
+import { BRAND_DESCRIPTION, BRAND_NAME } from '#/lib/brand'
 import { luminance } from '#/test/theme'
 import { APP_ICONS, APPLE_TOUCH_ICON, ICON_BACKGROUND } from './icons'
 import {
@@ -31,7 +31,7 @@ describe('the web app manifest', () => {
   // shows the menu item. Each line here is one of its criteria.
   it('names the app the way an install dialog asks for', () => {
     expect(field('name')).toBe(BRAND_NAME)
-    expect(field('short_name')).toBe(BRAND_SHORT_NAME)
+    expect(field('short_name')).toBe(BRAND_NAME)
     expect(field('description')).toBe(BRAND_DESCRIPTION)
   })
 
@@ -81,7 +81,7 @@ describe('the web app manifest', () => {
   })
 
   it('is what public/ actually serves', () => {
-    // `pnpm --filter @atoll/web generate-pwa` writes that file, and this is
+    // `pnpm --filter @onandon/events-web generate-pwa` writes that file, and this is
     // what makes running it a step somebody has to take: a rename in brand.ts
     // changes the function above and nothing a browser can read until the
     // file is rewritten.
@@ -123,7 +123,7 @@ describe('the head the document carries', () => {
   it('labels the icon with the short name, not the page title', () => {
     // Left out, iOS writes the <title> under the icon — which here is the
     // name, an em dash and a tagline, truncated mid-word.
-    expect(meta('apple-mobile-web-app-title')).toBe(BRAND_SHORT_NAME)
+    expect(meta('apple-mobile-web-app-title')).toBe(BRAND_NAME)
   })
 
   it('keeps the status bar on the same side of light as the app', () => {

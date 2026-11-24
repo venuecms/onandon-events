@@ -5,8 +5,11 @@ import { followVenues } from '../curation/curation.ts'
 import { knownVenueDids } from '../venues/presence.ts'
 import { resolvePrefsWrite, writeDiscoveryPrefs } from './prefs.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
-import type { SessionUser } from '@atoll/contracts'
-import type { DiscoveryPrefsPatch, FollowPackInput } from '@atoll/contracts'
+import type { SessionUser } from '@onandon/events-contracts'
+import type {
+  DiscoveryPrefsPatch,
+  FollowPackInput,
+} from '@onandon/events-contracts'
 
 /**
  * "Save my filters": the region and interests the viewer picked, written to
@@ -23,7 +26,11 @@ export async function submitDiscoveryPrefs(
 ): Promise<void> {
   if (!user) throw new SignInRequiredError('Sign in to save your picks')
   const kv = getAuthKv()
-  await writeDiscoveryPrefs(kv, user.did, await resolvePrefsWrite(kv, user.did, data))
+  await writeDiscoveryPrefs(
+    kv,
+    user.did,
+    await resolvePrefsWrite(kv, user.did, data),
+  )
 }
 
 export async function submitFollowPack(

@@ -1,14 +1,14 @@
 import type { Translator } from '#/lib/i18n/translate'
-import type { MapBounds, MapPin } from '@atoll/contracts'
+import type { MapBounds, MapPin } from '@onandon/events-contracts'
 
 // What the map component itself needs: the camera and the marker labels. The
 // projection from stored events to pins answers an API request too, so it
 // lives in packages/core and is re-exported here for the browser code that
 // reads it.
 
-export * from '@atoll/core/map/points'
+export * from '@onandon/events-core/map/points'
 
-// The map's geometry vocabulary, as @atoll/contracts describes it on the wire
+// The map's geometry vocabulary, as @onandon/events-contracts describes it on the wire
 // — including why the counts are separate and why `scope` sits outside the
 // cached half.
 export type {
@@ -19,7 +19,7 @@ export type {
   MapPin,
   MapScope,
   NearPoint,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
 // What the camera should be fitted for right now, or null to hold still. While
 // a new filter's read is in flight the map still holds the previous filter's

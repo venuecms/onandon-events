@@ -1,6 +1,6 @@
 import { parseAtUri } from '#/lib/events/parse'
 
-// The post payload and its NSID come from @atoll/contracts; the permalink
+// The post payload and its NSID come from @onandon/events-contracts; the permalink
 // below stays here, because only this app's rail renders one.
 //
 // Likes and reposts used to be in POST_COLLECTION's orbit too, written as the
@@ -8,8 +8,8 @@ import { parseAtUri } from '#/lib/events/parse'
 // read back as counts off the appview. VEN-1046 removed that row, and with it
 // the only caller of every one of those writes and reads — so the rail reads,
 // it does not act.
-export { POST_COLLECTION } from '@atoll/contracts/primitives'
-export type { VenuePost } from '@atoll/contracts'
+export { POST_COLLECTION } from '@onandon/events-contracts/primitives'
+export type { VenuePost } from '@onandon/events-contracts'
 
 // The canonical web permalink for a post, from its at-uri. Derived rather
 // than stored beside the uri, so no producer of a VenuePost can hand over a

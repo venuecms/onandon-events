@@ -16,7 +16,7 @@
 
 import { createIsomorphicFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
-import { cookieValue } from '@atoll/core/http/cookies'
+import { cookieValue } from '@onandon/events-core/http/cookies'
 import {
   LOCATION_COOKIE,
   parseStoredLocation,

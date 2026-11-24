@@ -3,4 +3,4 @@
 // and the calendar export) need the plain-text half. VEN-1116 is what removes
 // this arrow.
 
-export * from '@atoll/core/markdown'
+export * from '@onandon/events-core/markdown'

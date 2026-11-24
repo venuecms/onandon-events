@@ -1,12 +1,9 @@
 import { Scalar } from '@scalar/hono-api-reference'
-import { BRAND_NAME } from '@atoll/core/brand'
+import { BRAND_NAME } from '@onandon/events-core/brand'
 import { SECURITY_SCHEMES } from './security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from './types.ts'
 
-// Derived, never spelled: `atoll` is the old name and survives only as an
-// identifier (the package scope, the session cookie, the hostname), so a title
-// written by hand here would publish it as the product's.
 const TITLE = `${BRAND_NAME} API`
 
 export const SPEC_PATH = '/openapi.json'

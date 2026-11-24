@@ -1,5 +1,5 @@
 // Applies the checked-in event-store migrations to the database DATABASE_URL
-// points at: `pnpm --filter @atoll/web db:migrate`. The runtime also migrates
+// points at: `pnpm --filter @onandon/events-web db:migrate`. The runtime also migrates
 // lazily on the first query after a deploy (core's db/client.ts), so this
 // script is for running migrations ahead of traffic — against a branch
 // database, a local Postgres, or production before a cutover step.
@@ -12,7 +12,7 @@ import {
   MIGRATIONS,
   pgClientConn,
   runMigrations,
-} from '@atoll/core/db/migrations'
+} from '@onandon/events-core/db/migrations'
 
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL

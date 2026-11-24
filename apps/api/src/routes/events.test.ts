@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { makeTestEvent } from '@atoll/core/test/event'
-import { usePgStore } from '@atoll/core/test/store-fixture'
+import { makeTestEvent } from '@onandon/events-core/test/event'
+import { usePgStore } from '@onandon/events-core/test/store-fixture'
 import { cdnPolicy, freshApp } from '../test/fresh-app.ts'
 import { PROBLEM_CONTENT_TYPE } from '../errors.ts'
-import type { EventsPayload, FacetOption, VenueEvent } from '@atoll/contracts'
+import type {
+  EventsPayload,
+  FacetOption,
+  VenueEvent,
+} from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
 // Parity with the server fn these replace: the same core calls, the same
@@ -54,7 +58,7 @@ describe('GET /v1/events against a populated store', () => {
 
   beforeEach(async () => {
     app = await freshApp()
-    const store = await import('@atoll/core/events/store')
+    const store = await import('@onandon/events-core/events/store')
     await store.upsertEvents([BERLIN, STOCKHOLM])
   })
 
@@ -71,7 +75,7 @@ describe('GET /v1/events against a populated store', () => {
   })
 
   it('is the page the store would have answered for the same filters', async () => {
-    const { loadFeedPage } = await import('@atoll/core/events/store')
+    const { loadFeedPage } = await import('@onandon/events-core/events/store')
     const expected = await loadFeedPage({ q: 'noise' }, { limit: 24 }, NOW)
 
     const response = await app.request('/v1/events?q=noise')
@@ -154,7 +158,7 @@ describe('GET /v1/events/facets', () => {
 
   beforeEach(async () => {
     app = await freshApp()
-    const store = await import('@atoll/core/events/store')
+    const store = await import('@onandon/events-core/events/store')
     await store.upsertEvents([BERLIN, STOCKHOLM])
   })
 
@@ -168,8 +172,10 @@ describe('GET /v1/events/facets', () => {
   })
 
   it('is the options the store and the collector would have produced', async () => {
-    const { facetCandidateEvents } = await import('@atoll/core/events/store')
-    const { collectFacetOptions } = await import('@atoll/core/events/filter')
+    const { facetCandidateEvents } =
+      await import('@onandon/events-core/events/store')
+    const { collectFacetOptions } =
+      await import('@onandon/events-core/events/filter')
     const expected = collectFacetOptions(
       await facetCandidateEvents('', 1000),
       'tag',
@@ -216,12 +222,12 @@ describe('GET /v1/events/{did}/{rkey}', () => {
 
   beforeEach(async () => {
     app = await freshApp()
-    const store = await import('@atoll/core/events/store')
+    const store = await import('@onandon/events-core/events/store')
     await store.upsertEvents([BERLIN])
   })
 
   it('is the record lookupEvent resolves', async () => {
-    const { lookupEvent } = await import('@atoll/core/events/lookup')
+    const { lookupEvent } = await import('@onandon/events-core/events/lookup')
     const expected = await lookupEvent(VENUE, 'berlin')
 
     const response = await app.request(`/v1/events/${VENUE}/berlin`)

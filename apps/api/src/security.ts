@@ -1,4 +1,4 @@
-import { SESSION_COOKIE_NAME } from '@atoll/core/auth/cookie'
+import { SESSION_COOKIE_NAME } from '@onandon/events-core/auth/cookie'
 
 // What a route says about who may call it. Every route declares one of these,
 // including the public ones: an operation with no `security` inherits the

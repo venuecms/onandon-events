@@ -23,7 +23,7 @@ function geometry(svg: string): string {
   return matches[0][1]
 }
 
-describe('the Venue mark', () => {
+describe('the site mark', () => {
   const rendered = renderToStaticMarkup(<VenueMark className="size-6" />)
 
   it('draws the same rings as the favicon', () => {

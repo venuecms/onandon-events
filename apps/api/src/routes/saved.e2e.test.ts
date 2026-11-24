@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BOOKMARK_COLLECTION } from '@atoll/contracts/primitives'
-import { makeTestEvent } from '@atoll/core/test/event'
-import { usePgStore } from '@atoll/core/test/store-fixture'
-import { upsertEvents } from '@atoll/core/events/store'
+import { BOOKMARK_COLLECTION } from '@onandon/events-contracts/primitives'
+import { makeTestEvent } from '@onandon/events-core/test/event'
+import { usePgStore } from '@onandon/events-core/test/store-fixture'
+import { upsertEvents } from '@onandon/events-core/events/store'
 import { createApp } from '../app.ts'
 import { VIEWER_DID, VIEWER_USER, get } from './session-fixture.ts'
-import type { AtprotoSession, ListedRecord } from '@atoll/core/atproto/session'
+import type {
+  AtprotoSession,
+  ListedRecord,
+} from '@onandon/events-core/atproto/session'
 
 // The one route driven end to end: the real store, the real composition, the
 // real middleware, and a viewer whose repo is a fixture rather than a mock of

@@ -14,8 +14,8 @@ const EVENTS: PluralMessage = {
 
 describe('interpolate', () => {
   it('substitutes a named placeholder', () => {
-    expect(interpolate('en', 'Welcome to {brand}', { brand: 'Atoll' })).toBe(
-      'Welcome to Atoll',
+    expect(interpolate('en', 'Welcome to {brand}', { brand: 'Acme' })).toBe(
+      'Welcome to Acme',
     )
   })
 
@@ -108,8 +108,8 @@ describe('selectPlural', () => {
 
 describe('formatMessage', () => {
   it('interpolates a plain string message', () => {
-    expect(formatMessage('en', 'Welcome to {brand}', { brand: 'Atoll' })).toBe(
-      'Welcome to Atoll',
+    expect(formatMessage('en', 'Welcome to {brand}', { brand: 'Acme' })).toBe(
+      'Welcome to Acme',
     )
   })
 

@@ -2,4 +2,4 @@
 // browser code reads it too — the city picker and /welcome both. The API
 // resolves the same curated list, so one copy of it is the point.
 
-export * from '@atoll/core/events/cities'
+export * from '@onandon/events-core/events/cities'

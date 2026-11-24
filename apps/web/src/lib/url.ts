@@ -4,7 +4,12 @@
 // rules gate what the API accepts and what the renderer will paint — core's
 // markdown and feed renderers are now on the other side of that line.
 //
-// safeHref and isDid are @atoll/contracts', re-exported through core. VEN-1116
+// safeHref and isDid are @onandon/events-contracts', re-exported through core. VEN-1116
 // is what removes this arrow.
 
-export { bareHost, isDid, safeDescriptionHref, safeHref } from '@atoll/core/url'
+export {
+  bareHost,
+  isDid,
+  safeDescriptionHref,
+  safeHref,
+} from '@onandon/events-core/url'

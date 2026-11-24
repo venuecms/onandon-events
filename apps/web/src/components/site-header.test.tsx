@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { BRAND_NAME } from '#/lib/brand'
-import type { SessionUser } from '@atoll/contracts'
+import type { SessionUser } from '@onandon/events-contracts'
 import type { ComponentProps, ReactNode } from 'react'
 
 // Every link the header rendered, in order, as the router was asked for it.
@@ -70,11 +70,9 @@ function brandTag(html: string): string {
 }
 
 // Tags out, then the handful of entities React writes, so this compares what
-// a viewer reads rather than how it is encoded. The ampersand is why: since
-// VEN-1095 the name holds one, React escapes it to `&amp;`, and a strip that
-// stopped at tags would be asserting the markup instead of the words. The
-// other four are here because having an un-escaper that only knows the
-// character this file happens to need is how the next one gets missed.
+// a viewer reads rather than how it is encoded. All five rather than only the
+// one a given name needs: an un-escaper that knows a single character is how
+// the next one gets missed.
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -97,16 +95,20 @@ describe('site header brand', () => {
     expect(text(brandLink(html))).toBe(BRAND_NAME)
   })
 
+  it('says it at every width', () => {
+    // It was a span per breakpoint while the name was long enough to wrap the
+    // bar on a phone. The name is a bare text node now, so the two ways back
+    // are a wrapper around it or a `hidden` on the link itself; a second,
+    // hidden copy would fail the assertion above instead.
+    expect(brandLink(html).replace(/<svg[\s\S]*<\/svg>/, '')).not.toContain('<')
+    expect(brandTag(html)).not.toMatch(/\bhidden\b/)
+  })
+
   it('un-escapes what React escaped rather than matching the markup', () => {
-    // The negative control for the helper above. Without the entity pass it
-    // still "passed" for every name without punctuation, and would have
-    // started comparing an escaped ampersand to a bare one the moment a name
-    // carried one. Pinned so a later simplification back to a tag strip fails
-    // here and not only in the brand assertion.
-    //
-    // Deliberately not the product name: a fixture is a literal, brand.test.ts
-    // reads the name out of brand.ts precisely so no second copy exists, and a
-    // copy parked in a test file is the one its scan cannot see.
+    // The negative control for the helper above: without the entity pass it
+    // still "passes" for every name without punctuation. Deliberately not the
+    // product name — a copy parked in a test file is the one brand.test.ts's
+    // scan cannot see.
     expect(text('<span>a &amp; b</span>')).toBe('a & b')
     expect(text('<p>&lt;tag&gt; &quot;quoted&quot; &#x27;apos&#x27;</p>')).toBe(
       '<tag> "quoted" \'apos\'',
@@ -117,7 +119,7 @@ describe('site header brand', () => {
     expect(html).not.toMatch(/atoll/i)
   })
 
-  it('puts the Venue mark in the brand link', () => {
+  it('puts the site mark in the brand link', () => {
     expect(brandLink(html)).toMatch(/<svg[\s\S]*<\/svg>/)
   })
 

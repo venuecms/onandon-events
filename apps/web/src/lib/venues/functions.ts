@@ -3,21 +3,24 @@ import {
   claimInputInputSchema,
   venueEventsRequestInputSchema,
   venueRefInputSchema,
-} from '@atoll/contracts'
-import { cache } from '@atoll/core/cache'
+} from '@onandon/events-contracts'
+import { cache } from '@onandon/events-core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
 import { getSession } from '#/lib/auth/session'
-import { getVenueEventsPage } from '@atoll/core/events/jetstream'
+import { getVenueEventsPage } from '@onandon/events-core/events/jetstream'
 import { normalizePageRequest } from '#/lib/events/page'
-import { fetchVenuePosts } from '@atoll/core/posts/author-feed'
-import { fetchActorProfile } from '@atoll/core/venues/appview'
+import { fetchVenuePosts } from '@onandon/events-core/posts/author-feed'
+import { fetchActorProfile } from '@onandon/events-core/venues/appview'
 import {
   readVenueViewer,
   submitVenueClaim as writeVenueClaim,
-} from '@atoll/core/venues/viewer'
-import { loadVenueLabel, venueEventIdentities } from '@atoll/core/venues/label'
-import type { EventVenueIdentity } from '@atoll/core/venues/label'
-import { loadVenueIdentity } from '@atoll/core/venues/presence'
+} from '@onandon/events-core/venues/viewer'
+import {
+  loadVenueLabel,
+  venueEventIdentities,
+} from '@onandon/events-core/venues/label'
+import type { EventVenueIdentity } from '@onandon/events-core/venues/label'
+import { loadVenueIdentity } from '@onandon/events-core/venues/presence'
 import type {
   VenueClaimResult,
   VenueEventsPayload,

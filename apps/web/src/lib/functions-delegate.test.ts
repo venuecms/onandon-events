@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 
 // Parity with the API, held structurally rather than by two suites agreeing.
 //
-// Every viewer-scoped answer is built once, in @atoll/core, and these server
-// fns are adapters over it — they parse the same @atoll/contracts schema the
+// Every viewer-scoped answer is built once, in @onandon/events-core, and these server
+// fns are adapters over it — they parse the same @onandon/events-contracts schema the
 // Hono route parses and hand the result to the same function. A handler that
 // grew a branch of its own here would be a payload apps/web and apps/api
 // disagree about, which is exactly the drift VEN-1116 would then have to find.
@@ -18,28 +18,46 @@ const ADAPTERS: ReadonlyArray<{
 }> = [
   {
     module: 'curation/functions.ts',
-    delegatesTo: ['@atoll/core/curation/for-you', '@atoll/core/curation/submit'],
+    delegatesTo: [
+      '@onandon/events-core/curation/for-you',
+      '@onandon/events-core/curation/submit',
+    ],
   },
   {
     module: 'activity/functions.ts',
-    delegatesTo: ['@atoll/core/activity/read'],
+    delegatesTo: ['@onandon/events-core/activity/read'],
   },
-  { module: 'viewer/functions.ts', delegatesTo: ['@atoll/core/viewer/read'] },
-  { module: 'rsvp/functions.ts', delegatesTo: ['@atoll/core/rsvp/submit'] },
+  {
+    module: 'viewer/functions.ts',
+    delegatesTo: ['@onandon/events-core/viewer/read'],
+  },
+  {
+    module: 'rsvp/functions.ts',
+    delegatesTo: ['@onandon/events-core/rsvp/submit'],
+  },
   {
     module: 'onboarding/functions.ts',
-    delegatesTo: ['@atoll/core/onboarding/submit'],
+    delegatesTo: ['@onandon/events-core/onboarding/submit'],
   },
-  { module: 'venues/functions.ts', delegatesTo: ['@atoll/core/venues/viewer'] },
-  { module: 'map/functions.ts', delegatesTo: ['@atoll/core/map/read'] },
-  { module: 'i18n/functions.ts', delegatesTo: ['@atoll/core/i18n/detect'] },
+  {
+    module: 'venues/functions.ts',
+    delegatesTo: ['@onandon/events-core/venues/viewer'],
+  },
+  {
+    module: 'map/functions.ts',
+    delegatesTo: ['@onandon/events-core/map/read'],
+  },
+  {
+    module: 'i18n/functions.ts',
+    delegatesTo: ['@onandon/events-core/i18n/detect'],
+  },
 ]
 
 function source(module: string): string {
   return readFileSync(join(LIB, module), 'utf8')
 }
 
-describe('the viewer-scoped server fns are adapters over @atoll/core', () => {
+describe('the viewer-scoped server fns are adapters over @onandon/events-core', () => {
   it.each(ADAPTERS)('$module reads its answers from core', (adapter) => {
     const text = source(adapter.module)
 
@@ -60,6 +78,6 @@ describe('the viewer-scoped server fns are adapters over @atoll/core', () => {
     const text = source(module)
 
     expect(text).not.toContain('cachePublicly')
-    expect(text).not.toContain("from '@atoll/core/cache'")
+    expect(text).not.toContain("from '@onandon/events-core/cache'")
   })
 })

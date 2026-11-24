@@ -39,7 +39,7 @@ const BOUNDARIES = new Map<
   { dir: string; forbidden: Array<RegExp>; mayDependOn: Array<string> }
 >([
   [
-    '@atoll/core',
+    '@onandon/events-core',
     {
       dir: 'packages/core',
       forbidden: FRONTEND,
@@ -48,19 +48,19 @@ const BOUNDARIES = new Map<
       // its own copy is how the API's schemas and the store's types drift.
       // Never the reverse — contracts stays node-free, and its
       // `mayDependOn` below is empty for that reason.
-      mayDependOn: ['@atoll/contracts'],
+      mayDependOn: ['@onandon/events-contracts'],
     },
   ],
   [
-    '@atoll/api',
+    '@onandon/events-api',
     {
       dir: 'apps/api',
       forbidden: FRONTEND,
-      mayDependOn: ['@atoll/core', '@atoll/contracts'],
+      mayDependOn: ['@onandon/events-core', '@onandon/events-contracts'],
     },
   ],
   [
-    '@atoll/contracts',
+    '@onandon/events-contracts',
     {
       dir: 'packages/contracts',
       forbidden: [...FRONTEND, ...NODE_ONLY],
@@ -68,24 +68,28 @@ const BOUNDARIES = new Map<
     },
   ],
   [
-    '@atoll/api-client',
+    '@onandon/events-api-client',
     {
       dir: 'packages/api-client',
       forbidden: [...FRONTEND, ...NODE_ONLY],
-      mayDependOn: ['@atoll/contracts'],
+      mayDependOn: ['@onandon/events-contracts'],
     },
   ],
   [
-    '@atoll/web',
+    '@onandon/events-web',
     {
       dir: 'apps/web',
       forbidden: [],
-      // `@atoll/core` is the interim arrow, not the target one: web's server
+      // `@onandon/events-core` is the interim arrow, not the target one: web's server
       // functions call the backend in-process until the Hono service exists
       // and VEN-1116 points them at it over HTTP. The browser half of what it
-      // reaches for belongs in `@atoll/contracts` (VEN-1110). Both are gone
+      // reaches for belongs in `@onandon/events-contracts` (VEN-1110). Both are gone
       // from this list by the end of VEN-1106.
-      mayDependOn: ['@atoll/core', '@atoll/api-client', '@atoll/contracts'],
+      mayDependOn: [
+        '@onandon/events-core',
+        '@onandon/events-api-client',
+        '@onandon/events-contracts',
+      ],
     },
   ],
 ])

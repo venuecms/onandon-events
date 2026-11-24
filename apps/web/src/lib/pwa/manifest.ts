@@ -15,7 +15,7 @@
  * keep, and that is its own piece of work, not a side effect of this one.
  *
  * `buildManifest` is not served from a route. It is written to
- * `public/manifest.webmanifest` by `pnpm --filter @atoll/web generate-pwa`,
+ * `public/manifest.webmanifest` by `pnpm --filter @onandon/events-web generate-pwa`,
  * because a file route cannot answer the only request that matters: TanStack
  * Start dispatches on `Sec-Fetch-Dest`, and a browser fetches a manifest with
  * `Sec-Fetch-Dest: manifest`, which reaches no handler and 404s. Everything
@@ -27,7 +27,7 @@
 // Extensioned relative imports, as src/lib/db/migrations.ts has for the same
 // reason: `node scripts/generate-pwa.ts` resolves this module without Vite,
 // and `#/lib/brand` lands on an extensionless path node will not complete.
-import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_SHORT_NAME } from '../brand.ts'
+import { BRAND_DESCRIPTION, BRAND_NAME } from '../brand.ts'
 import { APP_ICONS, APPLE_TOUCH_ICON, ICON_BACKGROUND } from './icons.ts'
 
 /** The generated file under `public/`. */
@@ -66,10 +66,7 @@ export function buildManifest(): WebAppManifest {
     // it.
     id: '/',
     name: BRAND_NAME,
-    // What fits under an icon, which since VEN-1095 is the whole name — the
-    // budget and the derivation both live in brand.ts rather than being
-    // restated here, where they went stale through one rename already.
-    short_name: BRAND_SHORT_NAME,
+    short_name: BRAND_NAME,
     description: BRAND_DESCRIPTION,
     start_url: '/',
     // The whole origin, so a link out of the feed stays in the app window.
@@ -132,7 +129,7 @@ export const PWA_META: ReadonlyArray<HeadMeta> = [
   { name: 'apple-mobile-web-app-capable', content: 'yes' },
   // What iOS writes under the icon. Left out it uses the document title,
   // which here is the name, an em dash and a tagline, cut off mid-word.
-  { name: 'apple-mobile-web-app-title', content: BRAND_SHORT_NAME },
+  { name: 'apple-mobile-web-app-title', content: BRAND_NAME },
   // `default` — which on iOS means a light strip with dark glyphs — because
   // the app is paper. It was `black` for the near-black theme; left there it
   // draws a black band above a #fafafa page (VEN-1030).

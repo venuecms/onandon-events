@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FakeRedis } from '@atoll/core/test/fake-redis'
-import { usePgStore } from '@atoll/core/test/store-fixture'
+import { FakeRedis } from '@onandon/events-core/test/fake-redis'
+import { usePgStore } from '@onandon/events-core/test/store-fixture'
 import { createApp } from '../app.ts'
 
 const fakeRedis = async () => new FakeRedis()
@@ -66,7 +66,7 @@ describe('the service, booted against the fixtures', () => {
   // names the host and the role it tried to authenticate as.
   it('never puts the underlying error in the response', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const secret = 'password authentication failed for user "atoll"'
+    const secret = 'password authentication failed for user "onandon"'
 
     const response = await createApp({
       health: {

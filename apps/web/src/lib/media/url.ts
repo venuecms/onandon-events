@@ -4,4 +4,4 @@
 // halves of the rewrite have to agree on the path. VEN-1116 is what removes
 // this arrow.
 
-export * from '@atoll/core/media/url'
+export * from '@onandon/events-core/media/url'

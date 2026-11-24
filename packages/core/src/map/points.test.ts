@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  pinKey,
-  toMapEventsPayload,
-  toMapPins,
-  toMapPoints,
-} from './points.ts'
-import type { VenueEvent } from '@atoll/contracts'
+import { pinKey, toMapEventsPayload, toMapPins, toMapPoints } from './points.ts'
+import type { VenueEvent } from '@onandon/events-contracts'
 
 function makeEvent(overrides: Partial<VenueEvent>): VenueEvent {
   return {

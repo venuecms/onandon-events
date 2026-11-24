@@ -1,5 +1,5 @@
-import type { listAllRecords } from '@atoll/core/events/backfill'
-import type { CardEvent, VenueEvent } from '@atoll/core/events/types'
+import type { listAllRecords } from '@onandon/events-core/events/backfill'
+import type { CardEvent, VenueEvent } from '@onandon/events-core/events/types'
 
 // What /api/calendar.ics and /api/feed.xml both need to stand up: a
 // subscriber's DID, a PDS that answers, and bookmark records whose subjects

@@ -4,27 +4,27 @@ import {
   eventFiltersInputSchema,
   followInputInputSchema,
   saveInputInputSchema,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 import {
   readForYou,
   readForYouEarlier,
   readForYouFiltered,
   readSaved,
-} from '@atoll/core/curation/for-you'
+} from '@onandon/events-core/curation/for-you'
 import {
   submitFollow as follow,
   submitSave as save,
-} from '@atoll/core/curation/submit'
+} from '@onandon/events-core/curation/submit'
 import { getSession } from '#/lib/auth/session'
 import type {
   EarlierFeedPayload,
   FeedPayload,
   ForYouPayload,
   SavedPayload,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
 // Adapters. What these payloads are and why none of them may be cached lives
-// in @atoll/core/curation/for-you, which apps/api serves from too.
+// in @onandon/events-core/curation/for-you, which apps/api serves from too.
 
 export type {
   ClaimedVenue,
@@ -35,7 +35,7 @@ export type {
   ForYouPayload,
   SaveInput,
   SavedPayload,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
 export const submitSave = createServerFn({ method: 'POST' })
   .validator((data: unknown) => saveInputInputSchema.parse(data))

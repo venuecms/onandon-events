@@ -12,6 +12,6 @@ catalog:
   '@types/node': ^22.10.2
   typescript: ^6.0.2
   vitest: ^3.2.0
-  # Pinned to the major @hono/zod-openapi peers, so the schemas @atoll/contracts
+  # Pinned to the major @hono/zod-openapi peers, so the schemas @onandon/events-contracts
   # exports are the ones apps/api can hand to createRoute.
   zod: ^4.6.7

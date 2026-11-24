@@ -3,7 +3,7 @@
 // coercion never rejects an object, so parsing the result would be a schema
 // run per navigation for an answer already known — while the server fns and
 // apps/api take the schema, where validating is the point. Reached through
-// `@onandon/contracts/primitives`, which is also what keeps zod out of the
+// `@onandon-events/contracts/primitives`, which is also what keeps zod out of the
 // browser bundle.
 //
 // The types come from ./events as `import type`, which erases, so this stays

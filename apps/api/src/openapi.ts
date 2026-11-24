@@ -1,5 +1,5 @@
 import { Scalar } from '@scalar/hono-api-reference'
-import { BRAND_NAME } from '@onandon/core/brand'
+import { BRAND_NAME } from '@onandon-events/core/brand'
 import { SECURITY_SCHEMES } from './security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from './types.ts'

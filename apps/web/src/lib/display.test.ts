@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from '#/lib/i18n/translate'
-import { eventStatusSlug } from '@onandon/core/display/event'
+import { eventStatusSlug } from '@onandon-events/core/display/event'
 import {
   AGENDA_UNDATED_KEY,
   agendaDays,

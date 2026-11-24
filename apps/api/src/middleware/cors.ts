@@ -1,5 +1,5 @@
 import { cors } from 'hono/cors'
-import { webOrigins } from '@onandon/core/config'
+import { webOrigins } from '@onandon-events/core/config'
 import type { MiddlewareHandler } from 'hono'
 import type { ApiEnv } from '../types.ts'
 

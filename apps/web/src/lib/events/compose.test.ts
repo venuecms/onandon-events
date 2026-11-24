@@ -3,7 +3,7 @@ import {
   createEventInputInputSchema,
   EVENT_MAX_AGE_DAYS_DEFAULT,
   EVENT_TAGS_MAX,
-} from '@onandon/contracts'
+} from '@onandon-events/contracts'
 import {
   addTag,
   composeInput,
@@ -19,7 +19,7 @@ import {
   tagsAtCap,
 } from './compose'
 import type { ComposeDraft } from './compose'
-import type { GeocodedPlace } from '@onandon/contracts'
+import type { GeocodedPlace } from '@onandon-events/contracts'
 
 const PLACE: GeocodedPlace = {
   label: 'Fylkingen, Torkel Knutssonsgatan 2, 118 25 Stockholm, Sweden',

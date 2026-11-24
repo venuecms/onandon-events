@@ -1,7 +1,7 @@
 import { vi } from 'vitest'
 import { createApp } from '../app.ts'
-import type { AtprotoSession } from '@onandon/core/atproto/session'
-import type { SessionUser } from '@onandon/core/auth/app-session'
+import type { AtprotoSession } from '@onandon-events/core/atproto/session'
+import type { SessionUser } from '@onandon-events/core/auth/app-session'
 import type { SessionReaders } from '../middleware/session.ts'
 
 // A viewer without a redis or a PDS behind it. The routes under test reach the

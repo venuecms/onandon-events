@@ -1,5 +1,5 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query'
-import { PUBLIC_APPVIEW_URL } from '@onandon/core/config'
+import { PUBLIC_APPVIEW_URL } from '@onandon-events/core/config'
 import { isDid } from '#/lib/url'
 import { isObject } from '#/lib/utils'
 import { parseActorProfile } from '#/lib/venues/profile'

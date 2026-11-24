@@ -1,9 +1,9 @@
 import '@tanstack/react-start/server-only'
 import { getRequest } from '@tanstack/react-start/server'
-import * as core from '@onandon/core/auth/session'
+import * as core from '@onandon-events/core/auth/session'
 import { applySetCookie } from '#/lib/http/cookies'
-import type { SessionUser } from '@onandon/contracts'
-import type { AtprotoSession } from '@onandon/core/atproto/session'
+import type { SessionUser } from '@onandon-events/contracts'
+import type { AtprotoSession } from '@onandon-events/core/atproto/session'
 
 // The TanStack half of the session read: core takes the request in and hands
 // back the cookie it owes the response, and this is what fetches the one and
@@ -12,7 +12,7 @@ import type { AtprotoSession } from '@onandon/core/atproto/session'
 
 // The record-writing seam, re-exported so `#/lib/auth/session` keeps answering
 // for the types the features built on it already import.
-export * from '@onandon/core/atproto/session'
+export * from '@onandon-events/core/atproto/session'
 
 export async function getSession(): Promise<AtprotoSession | null> {
   const { value, setCookie } = await core.getSession(getRequest())

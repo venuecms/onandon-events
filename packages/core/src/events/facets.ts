@@ -1,7 +1,7 @@
 import { cache } from '../cache.ts'
 import { collectFacetOptions } from './filter.ts'
 import { facetCandidateEvents } from './store.ts'
-import type { FacetOption, FacetRequest } from '@onandon/contracts'
+import type { FacetOption, FacetRequest } from '@onandon-events/contracts'
 
 // Type-ahead lookup for the searchable filter pickers. Unlike the feed's
 // facets this is independent of the current filter state: candidates come

@@ -2,8 +2,11 @@ import { createRoute } from '@hono/zod-openapi'
 import {
   accountRefInputSchema,
   activityPayloadSchema,
-} from '@onandon/contracts'
-import { readAccountActivity, readActivity } from '@onandon/core/activity/read'
+} from '@onandon-events/contracts'
+import {
+  readAccountActivity,
+  readActivity,
+} from '@onandon-events/core/activity/read'
 import { noStore } from '../cache-policy.ts'
 import { BAD_REQUEST_PROBLEM, json } from './viewer-route.ts'
 import { SESSION_OPTIONAL } from '../security.ts'

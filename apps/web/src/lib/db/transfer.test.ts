@@ -4,24 +4,24 @@
 // package that has both.
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { makeTestEvent } from '@onandon/core/test/event'
-import { pgliteDb } from '@onandon/core/test/pglite'
+import { makeTestEvent } from '@onandon-events/core/test/event'
+import { pgliteDb } from '@onandon-events/core/test/pglite'
 import { isPlottable } from '#/lib/map/points'
-import { runMigrations } from '@onandon/core/db/migrations'
+import { runMigrations } from '@onandon-events/core/db/migrations'
 import {
   pgFacetCandidateEvents,
   pgLoadFeedPage,
   pgHasPlottableEvents,
   pgLoadMapEvents,
   pgRepoSweepCandidates,
-} from '@onandon/core/db/reads'
+} from '@onandon-events/core/db/reads'
 import {
   pgAddKnownRepos,
   pgMarkRepoSynced,
   pgUpsertEvents,
   pgUpsertExtras,
-} from '@onandon/core/db/writes'
-import type { DbClient } from '@onandon/core/db/migrations'
+} from '@onandon-events/core/db/writes'
+import type { DbClient } from '@onandon-events/core/db/migrations'
 import type { EventLocation } from '#/lib/events/types'
 
 // What leaves the database for the readers that scan many rows, and what a

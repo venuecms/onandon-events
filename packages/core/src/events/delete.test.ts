@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { EVENT_COLLECTION } from '@onandon/contracts/primitives'
+import { EVENT_COLLECTION } from '@onandon-events/contracts/primitives'
 import { EventNotOwnedError, SignInRequiredError } from '../errors.ts'
 import { deleteOwnEvent } from './delete.ts'
 import { eventCollections } from './parse.ts'

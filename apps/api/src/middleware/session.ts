@@ -1,7 +1,10 @@
 import { createMiddleware } from 'hono/factory'
-import { getAppSessionUser, getSession } from '@onandon/core/auth/session'
-import type { AtprotoSession } from '@onandon/core/atproto/session'
-import type { SessionUser } from '@onandon/core/auth/app-session'
+import {
+  getAppSessionUser,
+  getSession,
+} from '@onandon-events/core/auth/session'
+import type { AtprotoSession } from '@onandon-events/core/atproto/session'
+import type { SessionUser } from '@onandon-events/core/auth/app-session'
 import type { ApiEnv } from '../types.ts'
 
 export interface SessionReaders {

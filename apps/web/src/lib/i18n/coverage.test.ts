@@ -22,7 +22,7 @@ function isCatalog(path: string): boolean {
 type Offender = { where: string; text: string }
 
 /**
- * Every string literal in the app's own source and in `@onandon/core`'s,
+ * Every string literal in the app's own source and in `@onandon-events/core`'s,
  * catalogs excluded.
  *
  * Core because a key travels through data as well as through a `t(…)` call: a

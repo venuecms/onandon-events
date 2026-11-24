@@ -2,7 +2,7 @@ import '@tanstack/react-start/server-only'
 import { setResponseHeader } from '@tanstack/react-start/server'
 
 /**
- * Put a `Set-Cookie` that `@onandon/core/auth` handed back onto the response.
+ * Put a `Set-Cookie` that `@onandon-events/core/auth` handed back onto the response.
  *
  * One place rather than at each of the three call sites, because the thing to
  * get wrong is not the header — it is forgetting that an operation emitted one

@@ -2,7 +2,7 @@ import type {
   ViewerCuration,
   ViewerEventState,
   ViewerRsvpSelection,
-} from '@onandon/contracts'
+} from '@onandon-events/contracts'
 
 // The scan ran and the viewer has no RSVP for this event. `rkey: null` says
 // that outright, so a submit on top of it writes directly.

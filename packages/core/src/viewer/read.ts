@@ -12,7 +12,7 @@ import type {
   ViewerCuration,
   ViewerEventState,
   ViewerRsvpSelection,
-} from '@onandon/contracts'
+} from '@onandon-events/contracts'
 
 // Everything on an event page that belongs to the viewer looking at it, in
 // one round trip. Two server fns used to answer this (fetchViewerRsvp and

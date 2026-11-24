@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { submitRsvp as writeRsvp } from '@onandon/core/rsvp/submit'
+import { submitRsvp as writeRsvp } from '@onandon-events/core/rsvp/submit'
 import { getSession } from '#/lib/auth/session'
 import { toRsvpInput } from './input'
 import type { ViewerRsvpSelection } from '#/lib/viewer/types'

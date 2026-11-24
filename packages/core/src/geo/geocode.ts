@@ -1,12 +1,12 @@
-import { geocodedPlaceSchema } from '@onandon/contracts'
-import { GEOCODE_RESULTS_MAX } from '@onandon/contracts/primitives'
+import { geocodedPlaceSchema } from '@onandon-events/contracts'
+import { GEOCODE_RESULTS_MAX } from '@onandon-events/contracts/primitives'
 import { BRAND_NAME } from '../brand.ts'
 import { cache } from '../cache.ts'
 import { appUrl, opencageApiKey, redisKeyPrefix } from '../config.ts'
 import { GeocodeBusyError, GeocodeUnavailableError } from '../errors.ts'
 import { failFastRedisClient } from '../redis.ts'
 import { isObject } from '../utils.ts'
-import type { GeocodeResult, GeocodedPlace } from '@onandon/contracts'
+import type { GeocodeResult, GeocodedPlace } from '@onandon-events/contracts'
 
 // Turning the address a viewer typed into a coordinate, so a composed event
 // has a pin rather than a line of text (VEN-1143).

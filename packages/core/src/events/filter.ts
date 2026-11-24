@@ -4,8 +4,8 @@ import {
   coordParam,
   FINITE_NUMBER_RE,
   tagParam,
-} from '@onandon/contracts/primitives'
-import type { FacetKind, FacetOption } from '@onandon/contracts'
+} from '@onandon-events/contracts/primitives'
+import type { FacetKind, FacetOption } from '@onandon-events/contracts'
 import {
   locationText,
   queryTokens,
@@ -14,7 +14,7 @@ import {
 } from './text.ts'
 import type { EventFilters, EventLocation, LeanEvent } from './types.ts'
 
-// The param coercions and the two filter readers below are @onandon/contracts':
+// The param coercions and the two filter readers below are @onandon-events/contracts':
 // a feed route's validateSearch and the API's own validation have to be the
 // same rule, or a link that survives a navigation is one the API rejects.
 export {
@@ -22,7 +22,7 @@ export {
   FINITE_NUMBER_RE,
   tagParam,
   usableCoords,
-} from '@onandon/contracts/primitives'
+} from '@onandon-events/contracts/primitives'
 
 // The circle a viewer who never touched the radius searches. Nothing persists
 // the default (see explicitRadiusKm), so this number alone is every located
@@ -159,7 +159,7 @@ export function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a))
 }
 
-// Compiled once. The pattern itself is @onandon/contracts' and re-exported above:
+// Compiled once. The pattern itself is @onandon-events/contracts' and re-exported above:
 // the compose contract validates a geocoder's answer against it, and a writer
 // that accepted what these readers drop would index a pin that never plots.
 const FINITE_NUMBER = new RegExp(FINITE_NUMBER_RE)
@@ -184,8 +184,8 @@ export function locationCoords(
 // and not the other cannot compile here and 400 at the endpoint. `count` on an
 // option is how many of the scanned events carry the value; cities also carry
 // the coordinates the geo filter needs.
-export { FACET_KINDS } from '@onandon/contracts/primitives'
-export type { FacetKind, FacetOption } from '@onandon/contracts'
+export { FACET_KINDS } from '@onandon-events/contracts/primitives'
+export type { FacetKind, FacetOption } from '@onandon-events/contracts'
 
 // The one shape for "where", so the store's restore, the welcome screen's
 // region step and the map's own grant cannot drift. `city` is the display label

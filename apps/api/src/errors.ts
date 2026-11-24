@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi'
 import { HTTPException } from 'hono/http-exception'
-import { RelationshipsBudgetError } from '@onandon/core/graph/appview'
+import { RelationshipsBudgetError } from '@onandon-events/core/graph/appview'
 import {
   EventNotOwnedError,
   GeocodeBusyError,
@@ -9,7 +9,7 @@ import {
   SubjectNotFoundError,
   UnlistableEventError,
   VenueNotOwnedError,
-} from '@onandon/core/errors'
+} from '@onandon-events/core/errors'
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiEnv } from './types.ts'

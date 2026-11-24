@@ -3,28 +3,31 @@ import {
   BOOKMARK_COLLECTION,
   FOLLOW_COLLECTION,
   isDid,
-} from '@onandon/contracts/primitives'
-import { recordSubjects, savedCandidateUris } from '@onandon/core/curation/feed'
+} from '@onandon-events/contracts/primitives'
+import {
+  recordSubjects,
+  savedCandidateUris,
+} from '@onandon-events/core/curation/feed'
 import {
   listAllRecords,
   resolvePds,
   timedFetch,
-} from '@onandon/core/events/backfill'
-import { ensureFresh } from '@onandon/core/events/jetstream'
-import { dedupeByUri } from '@onandon/core/events/page'
+} from '@onandon-events/core/events/backfill'
+import { ensureFresh } from '@onandon-events/core/events/jetstream'
+import { dedupeByUri } from '@onandon-events/core/events/page'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadEventsByUris,
-} from '@onandon/core/events/store'
-import { buildFeed } from '@onandon/core/feed/rss'
+} from '@onandon-events/core/events/store'
+import { buildFeed } from '@onandon-events/core/feed/rss'
 import {
   attachProse,
   feedCacheControl,
   selectFeedEvents,
   venueEventLimit,
-} from '@onandon/core/feed/select'
-import { claimedVenueNames } from '@onandon/core/venues/presence'
+} from '@onandon-events/core/feed/select'
+import { claimedVenueNames } from '@onandon-events/core/venues/presence'
 import { ApiError, notFound } from '../errors.ts'
 import { problem } from './viewer-route.ts'
 import { contentOrigin } from './origin.ts'

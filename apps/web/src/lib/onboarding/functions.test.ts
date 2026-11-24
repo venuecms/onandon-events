@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { followPackInputInputSchema } from '@onandon/contracts'
+import { followPackInputInputSchema } from '@onandon-events/contracts'
 import { MAX_PACK_VENUES } from './packs'
 
 // The coercers these cases were written against are schemas in
-// @onandon/contracts now, parsed here exactly as the server fns parse them. They
+// @onandon-events/contracts now, parsed here exactly as the server fns parse them. They
 // stay as a second reading of the rules, independent of that package's own
 // equivalence suite.
 

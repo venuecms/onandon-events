@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FakeRedis } from '@onandon/core/test/fake-redis'
-import { usePgStore } from '@onandon/core/test/store-fixture'
+import { FakeRedis } from '@onandon-events/core/test/fake-redis'
+import { usePgStore } from '@onandon-events/core/test/store-fixture'
 import { createApp } from '../app.ts'
 
 const fakeRedis = async () => new FakeRedis()

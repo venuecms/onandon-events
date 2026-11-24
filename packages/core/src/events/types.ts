@@ -1,4 +1,4 @@
-// The event payloads, defined once in @onandon/contracts by the schemas that
+// The event payloads, defined once in @onandon-events/contracts by the schemas that
 // validate them on the wire, and re-exported here so this package's ~40
 // readers keep their import path. A type the store narrowed on its
 // own would drift from the one the API validates and the OpenAPI document
@@ -19,9 +19,9 @@ export type {
   EventUri,
   LeanEvent,
   VenueEvent,
-} from '@onandon/contracts'
+} from '@onandon-events/contracts'
 
 export {
   CARD_EVENT_OMITS,
   LEAN_EVENT_OMITS,
-} from '@onandon/contracts/primitives'
+} from '@onandon-events/contracts/primitives'

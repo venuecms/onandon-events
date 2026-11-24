@@ -1,7 +1,7 @@
 import type { ClassValue } from 'clsx'
 import { clsx } from 'clsx'
 import { extendTailwindMerge } from 'tailwind-merge'
-import { detach, isObject } from '@onandon/core/utils'
+import { detach, isObject } from '@onandon-events/core/utils'
 
 export { detach, isObject }
 

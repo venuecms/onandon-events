@@ -1,4 +1,4 @@
-import { locationLabel } from '@onandon/core/events/location'
+import { locationLabel } from '@onandon-events/core/events/location'
 import { translate } from '#/lib/i18n/translate'
 import { proxiedMediaHref } from '#/lib/media/url'
 import { bareHost, isDid, safeHref } from '#/lib/url'
@@ -6,15 +6,15 @@ import {
   dayKey,
   formatAgendaDay,
   parseDate,
-} from '@onandon/core/display/datetime'
-import { eventStatusSlug } from '@onandon/core/display/event'
+} from '@onandon-events/core/display/datetime'
+import { eventStatusSlug } from '@onandon-events/core/display/event'
 import type { Locale } from '#/lib/i18n/locales'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { CardEvent, EventLocation } from '#/lib/events/types'
 
 // What survives here is everything that resolves a message key. The formatting
 // the RSS feed and the calendar export share with these frames moved to
-// @onandon/core/display — the locale is a parameter there, which is what lets it
+// @onandon-events/core/display — the locale is a parameter there, which is what lets it
 // sit below the catalogs — and is re-exported from its old path so the ~25
 // modules reading this one keep their import. VEN-1116 removes that arrow.
 export {
@@ -25,9 +25,9 @@ export {
   formatDateTitle,
   formatEndTime,
   formatTimeRange,
-} from '@onandon/core/display/datetime'
-export { venueLine } from '@onandon/core/display/event'
-export type { VenueLine } from '@onandon/core/display/event'
+} from '@onandon-events/core/display/datetime'
+export { venueLine } from '@onandon-events/core/display/event'
+export type { VenueLine } from '@onandon-events/core/display/event'
 
 // A month is a twelfth of a year rather than 30 days, or 364 days prints as 12
 // months. One key per unit, since in Slovak the noun inflects with the number.

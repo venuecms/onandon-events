@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { completeOAuthCallback } from '@onandon/core/auth/callback'
+import { completeOAuthCallback } from '@onandon-events/core/auth/callback'
 
 export const Route = createFileRoute('/oauth/callback')({
   server: {

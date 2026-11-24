@@ -1,6 +1,6 @@
 import '@tanstack/react-start/server-only'
 import { getRequest, setResponseHeader } from '@tanstack/react-start/server'
-import { PUBLIC_CACHE_HEADERS } from '@onandon/core/http/public-cache'
+import { PUBLIC_CACHE_HEADERS } from '@onandon-events/core/http/public-cache'
 
 // Base path the client posts server-fn RPCs to, injected by the Start plugin.
 // The fallback only matters if that ever stops being injected — and it fails

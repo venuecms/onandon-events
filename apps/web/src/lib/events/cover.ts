@@ -1,5 +1,5 @@
-import { EVENT_IMAGE_BYTES_MAX } from '@onandon/contracts/primitives'
-import type { EventCover } from '@onandon/contracts'
+import { EVENT_IMAGE_BYTES_MAX } from '@onandon-events/contracts/primitives'
+import type { EventCover } from '@onandon-events/contracts'
 
 // What a composed cover is published at. A phone camera's 4000px original is
 // several megabytes and nothing on this site draws a cover above ~800 CSS px,

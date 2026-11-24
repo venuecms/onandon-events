@@ -23,7 +23,7 @@ import type {
   VenueClaimResult,
   VenuePageViewer,
   VenueRef,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
 // Longest a claim response waits on its store mirrors. Generous for a
 // healthy store (two fast writes) while keeping a wedged one — redis or the

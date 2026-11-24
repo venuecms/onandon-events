@@ -1,15 +1,15 @@
 import { createServerFn } from '@tanstack/react-start'
-import { accountRefInputSchema } from '@onandon-events/contracts'
+import { accountRefInputSchema } from '@onandon/events-contracts'
 import {
   readAccountActivity,
   readActivity,
-} from '@onandon-events/core/activity/read'
+} from '@onandon/events-core/activity/read'
 import { getSession } from '#/lib/auth/session'
 import type { ActivityPayload } from './types'
 
 // Adapters. What each payload is scoped to, and why the account read is
 // deliberately not scoped to the viewer's graph, lives in
-// @onandon-events/core/activity/read.
+// @onandon/events-core/activity/read.
 
 export const fetchActivity = createServerFn({ method: 'GET' }).handler(
   (): Promise<ActivityPayload> => readActivity(getSession),

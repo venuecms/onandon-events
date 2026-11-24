@@ -3,7 +3,7 @@ import {
   ADDRESS_LOCATION_TYPE,
   EVENT_COLLECTION,
   GEO_LOCATION_TYPE,
-} from '@onandon-events/contracts/primitives'
+} from '@onandon/events-contracts/primitives'
 import { requireSession } from '../auth/viewer.ts'
 import { UnlistableEventError } from '../errors.ts'
 import {
@@ -20,7 +20,7 @@ import type {
   CreateEventInput,
   CreatedEvent,
   EventCover,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
 // Venue's media extension to the calendar lexicon, and the shape toImage reads
 // first. Composing here has to write what this app already ingests, or the

@@ -4,10 +4,10 @@ import {
   createEventInputInputSchema,
   geocodeRequestInputSchema,
   geocodeResultSchema,
-} from '@onandon-events/contracts'
-import { SignInRequiredError } from '@onandon-events/core/errors'
-import { createEvent } from '@onandon-events/core/events/create'
-import { geocodePlaces } from '@onandon-events/core/geo/geocode'
+} from '@onandon/events-contracts'
+import { SignInRequiredError } from '@onandon/events-core/errors'
+import { createEvent } from '@onandon/events-core/events/create'
+import { geocodePlaces } from '@onandon/events-core/geo/geocode'
 import { noStore } from '../cache-policy.ts'
 import { CREATE_EVENT_EXAMPLE, GEOCODE_EXAMPLE } from '../examples.ts'
 import {

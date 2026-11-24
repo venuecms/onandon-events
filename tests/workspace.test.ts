@@ -11,7 +11,7 @@ import {
   workspacePackages,
 } from './workspace-layout'
 
-// zod sits beside the toolchain rather than in @onandon-events/contracts alone: the
+// zod sits beside the toolchain rather than in @onandon/events-contracts alone: the
 // schemas it exports are handed to @hono/zod-openapi in apps/api, and two
 // resolved copies of zod make an `instanceof` check there fail.
 const CATALOGUED = ['typescript', 'vitest', '@types/node', 'zod']
@@ -32,11 +32,11 @@ describe('workspace globs', () => {
 
   it('find the five packages the API extraction is built from', () => {
     expect(workspacePackages().map((pkg) => pkg.manifest.name)).toEqual([
-      '@onandon-events/api',
-      '@onandon-events/web',
-      '@onandon-events/api-client',
-      '@onandon-events/contracts',
-      '@onandon-events/core',
+      '@onandon/events-api',
+      '@onandon/events-web',
+      '@onandon/events-api-client',
+      '@onandon/events-contracts',
+      '@onandon/events-core',
     ])
   })
 })
@@ -120,7 +120,7 @@ describe('the workspace root', () => {
   })
 })
 
-describe('@onandon-events/contracts', () => {
+describe('@onandon/events-contracts', () => {
   const SRC = resolve(REPO_ROOT, 'packages/contracts/src')
 
   // Every relative import out of a module except the type-only ones, which

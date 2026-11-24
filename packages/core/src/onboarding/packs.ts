@@ -1,5 +1,5 @@
-import { MAX_PACK_VENUES } from '@onandon-events/contracts/primitives'
-import type { LeanEvent, StarterPackVenue } from '@onandon-events/contracts'
+import { MAX_PACK_VENUES } from '@onandon/events-contracts/primitives'
+import type { LeanEvent, StarterPackVenue } from '@onandon/events-contracts'
 
 // The curated definitions. A starter pack is curated as a *rule*, not a list
 // of DIDs: the index is an open firehose whose publishers churn, so a
@@ -74,7 +74,7 @@ export type StarterPackDef = {
 // One venue inside a resolved pack, as the onboarding payload ships it.
 // `label` is resolved the way the venue page titles itself; null when
 // nothing but the DID identifies the publisher.
-export type { StarterPackVenue } from '@onandon-events/contracts'
+export type { StarterPackVenue } from '@onandon/events-contracts'
 
 export type ResolvedStarterPack = {
   slug: string
@@ -83,9 +83,9 @@ export type ResolvedStarterPack = {
   venues: StarterPackVenue[]
 }
 
-// In @onandon-events/contracts because followPackInputSchema enforces it; a second
+// In @onandon/events-contracts because followPackInputSchema enforces it; a second
 // copy here would reject every "Follow all" the moment the two disagreed.
-export { MAX_PACK_VENUES } from '@onandon-events/contracts/primitives'
+export { MAX_PACK_VENUES } from '@onandon/events-contracts/primitives'
 
 export const STARTER_PACKS: readonly StarterPackDef[] = CURATED
 

@@ -45,14 +45,14 @@ pnpm check      # prettier --check over the whole repo
 `dev`, `build` and `typecheck` fan out with `pnpm -r`; `test` is one vitest
 run over every package. `lint`, `format` and `check` stay repo-wide, since
 there is one eslint config and one prettier config. A single package:
-`pnpm --filter @onandon-events/web <script>`.
+`pnpm --filter @onandon/events-web <script>`.
 
 Vite loads `.env` from the app, so a local `.env` belongs in `apps/web/`
 next to `.env.example` — one at the repo root is read by nothing.
 
 ```bash
-pnpm --filter @onandon-events/web db:migrate    # run migrations ahead of traffic
-pnpm --filter @onandon-events/web generate-pwa  # rebuild the manifest and icons
+pnpm --filter @onandon/events-web db:migrate    # run migrations ahead of traffic
+pnpm --filter @onandon/events-web generate-pwa  # rebuild the manifest and icons
 ```
 
 ## Deployment

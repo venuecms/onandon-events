@@ -5,4 +5,4 @@
 // `t(pack.titleKey)` here is what proves every curated key is one this app's
 // message catalog carries — core has no catalog to check against.
 
-export * from '@onandon-events/core/onboarding/packs'
+export * from '@onandon/events-core/onboarding/packs'

@@ -9,7 +9,7 @@
 import {
   discoveryPrefsInputSchema,
   discoveryPrefsPatchInputSchema,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 import { createJsonStore } from '../auth/kv.ts'
 import { getAuthKv } from '../auth/oauth.ts'
 import { getAppSessionUser } from '../auth/session.ts'
@@ -19,12 +19,12 @@ import type { AuthKv } from '../auth/kv.ts'
 import type {
   DiscoveryPrefs,
   DiscoveryPrefsPatch,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
 export type {
   DiscoveryPrefs,
   DiscoveryPrefsPatch,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
 // A year without a save and the picks are stale guidance anyway; the TTL
 // keeps prefs for abandoned accounts from accumulating forever in a KV

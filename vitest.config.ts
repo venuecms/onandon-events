@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 // rather than `pnpm -r test`, which would pay vitest's startup and
 // worker-pool cost once per package and print a summary per package. Each
 // package keeps its own config and stays runnable alone with
-// `pnpm --filter @onandon-events/core test`.
+// `pnpm --filter @onandon/events-core test`.
 export default defineConfig({
   test: {
     projects: [

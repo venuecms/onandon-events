@@ -3,5 +3,5 @@
 // both ends: anything but an app-internal path must collapse to "no opinion"
 // (the caller falls back to /) or the login flow becomes an open redirect.
 //
-// Owned by @onandon-events/contracts, which coerces the login input with it.
-export { sanitizeReturnTo } from '@onandon-events/contracts/primitives'
+// Owned by @onandon/events-contracts, which coerces the login input with it.
+export { sanitizeReturnTo } from '@onandon/events-contracts/primitives'

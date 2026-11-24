@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { forceReplay } from '@onandon-events/core/events/jetstream'
-import { cronSecret } from '@onandon-events/core/config'
-import { bearerAuthorized } from '@onandon-events/core/http/bearer-auth'
+import { forceReplay } from '@onandon/events-core/events/jetstream'
+import { cronSecret } from '@onandon/events-core/config'
+import { bearerAuthorized } from '@onandon/events-core/http/bearer-auth'
 
 export const Route = createFileRoute('/api/cron/replay')({
   server: {

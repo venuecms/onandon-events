@@ -1,4 +1,4 @@
-# Deploying @onandon-events/api
+# Deploying @onandon/events-api
 
 **Nothing here has been applied.** No agent touches production; these are the
 exact steps and values for scazan to run. Until they are, `apps/api` is built
@@ -71,7 +71,7 @@ Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
   same-site, so `SameSite=Lax` stays a real backstop under the CSRF check. A
   separate domain needs `SameSite=None; Secure` on the cookie and a `Domain`
   attribute, after which the origin allowlist is the only CSRF layer left. The
-  cookie attributes are in `@onandon-events/core/auth/cookie` and follow from this
+  cookie attributes are in `@onandon/events-core/auth/cookie` and follow from this
   choice.
 - **The OAuth client identity.** `/oauth/client-metadata.json` is served here
   now, and the origin serving it _is_ the client a PDS has on file. So while

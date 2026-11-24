@@ -7,7 +7,7 @@ import type {
   MapEventsData,
   MapPin,
   NearPoint,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
 // Projection from stored events to map geometry. Pure, and the half of the
 // old apps/web module that answers a request — the camera and the marker

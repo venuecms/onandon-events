@@ -6,33 +6,33 @@ import {
   SubjectNotFoundError,
   UnlistableEventError,
   VenueNotOwnedError,
-} from '@onandon-events/core/errors'
+} from '@onandon/events-core/errors'
 import {
   readForYou,
   readForYouEarlier,
   readForYouFiltered,
   readSaved,
-} from '@onandon-events/core/curation/for-you'
-import { submitFollow, submitSave } from '@onandon-events/core/curation/submit'
+} from '@onandon/events-core/curation/for-you'
+import { submitFollow, submitSave } from '@onandon/events-core/curation/submit'
 import {
   readAccountActivity,
   readActivity,
-} from '@onandon-events/core/activity/read'
-import { readViewerEventState } from '@onandon-events/core/viewer/read'
-import { submitRsvp } from '@onandon-events/core/rsvp/submit'
-import { createEvent } from '@onandon-events/core/events/create'
-import { geocodePlaces } from '@onandon-events/core/geo/geocode'
+} from '@onandon/events-core/activity/read'
+import { readViewerEventState } from '@onandon/events-core/viewer/read'
+import { submitRsvp } from '@onandon/events-core/rsvp/submit'
+import { createEvent } from '@onandon/events-core/events/create'
+import { geocodePlaces } from '@onandon/events-core/geo/geocode'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
-} from '@onandon-events/core/onboarding/submit'
+} from '@onandon/events-core/onboarding/submit'
 import {
   readVenueViewer,
   submitVenueClaim,
-} from '@onandon-events/core/venues/viewer'
-import { readFollowedMapEvents } from '@onandon-events/core/map/read'
-import { startLogin } from '@onandon-events/core/auth/login'
-import { logout } from '@onandon-events/core/auth/logout'
+} from '@onandon/events-core/venues/viewer'
+import { readFollowedMapEvents } from '@onandon/events-core/map/read'
+import { startLogin } from '@onandon/events-core/auth/login'
+import { logout } from '@onandon/events-core/auth/logout'
 import {
   VIEWER,
   VIEWER_DID,
@@ -46,43 +46,43 @@ import {
 } from './session-fixture.ts'
 
 // The routes, against stubbed readers. What each payload *means* is held by
-// @onandon-events/core's own suites; what is held here is the HTTP contract on top of
+// @onandon/events-core's own suites; what is held here is the HTTP contract on top of
 // it — the path, which validator runs, what a signed-out request gets, and
 // that none of it may be cached.
 
-vi.mock('@onandon-events/core/curation/for-you', () => ({
+vi.mock('@onandon/events-core/curation/for-you', () => ({
   readSaved: vi.fn(),
   readForYou: vi.fn(),
   readForYouEarlier: vi.fn(),
   readForYouFiltered: vi.fn(),
 }))
-vi.mock('@onandon-events/core/curation/submit', () => ({
+vi.mock('@onandon/events-core/curation/submit', () => ({
   submitSave: vi.fn(),
   submitFollow: vi.fn(),
 }))
-vi.mock('@onandon-events/core/activity/read', () => ({
+vi.mock('@onandon/events-core/activity/read', () => ({
   readActivity: vi.fn(),
   readAccountActivity: vi.fn(),
 }))
-vi.mock('@onandon-events/core/viewer/read', () => ({
+vi.mock('@onandon/events-core/viewer/read', () => ({
   readViewerEventState: vi.fn(),
 }))
-vi.mock('@onandon-events/core/rsvp/submit', () => ({ submitRsvp: vi.fn() }))
-vi.mock('@onandon-events/core/events/create', () => ({ createEvent: vi.fn() }))
-vi.mock('@onandon-events/core/geo/geocode', () => ({ geocodePlaces: vi.fn() }))
-vi.mock('@onandon-events/core/onboarding/submit', () => ({
+vi.mock('@onandon/events-core/rsvp/submit', () => ({ submitRsvp: vi.fn() }))
+vi.mock('@onandon/events-core/events/create', () => ({ createEvent: vi.fn() }))
+vi.mock('@onandon/events-core/geo/geocode', () => ({ geocodePlaces: vi.fn() }))
+vi.mock('@onandon/events-core/onboarding/submit', () => ({
   submitDiscoveryPrefs: vi.fn(),
   submitFollowPack: vi.fn(),
 }))
-vi.mock('@onandon-events/core/venues/viewer', () => ({
+vi.mock('@onandon/events-core/venues/viewer', () => ({
   readVenueViewer: vi.fn(),
   submitVenueClaim: vi.fn(),
 }))
-vi.mock('@onandon-events/core/map/read', () => ({
+vi.mock('@onandon/events-core/map/read', () => ({
   readFollowedMapEvents: vi.fn(),
 }))
-vi.mock('@onandon-events/core/auth/login', () => ({ startLogin: vi.fn() }))
-vi.mock('@onandon-events/core/auth/logout', () => ({ logout: vi.fn() }))
+vi.mock('@onandon/events-core/auth/login', () => ({ startLogin: vi.fn() }))
+vi.mock('@onandon/events-core/auth/logout', () => ({ logout: vi.fn() }))
 
 const PLACE = {
   label: 'Fylkingen, Torkel Knutssonsgatan 2, 118 25 Stockholm, Sweden',

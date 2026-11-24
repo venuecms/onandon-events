@@ -5,23 +5,23 @@ import {
   listAllRecords,
   resolvePds,
   timedFetch,
-} from '@onandon-events/core/events/backfill'
-import { ensureFresh } from '@onandon-events/core/events/jetstream'
+} from '@onandon/events-core/events/backfill'
+import { ensureFresh } from '@onandon/events-core/events/jetstream'
 import { dedupeByUri } from '#/lib/events/page'
 import {
   loadCardEventsByDids,
   loadCardEventsByUris,
   loadEventsByUris,
-} from '@onandon-events/core/events/store'
-import { buildFeed } from '@onandon-events/core/feed/rss'
+} from '@onandon/events-core/events/store'
+import { buildFeed } from '@onandon/events-core/feed/rss'
 import {
   attachProse,
   feedCacheControl,
   selectFeedEvents,
   venueEventLimit,
-} from '@onandon-events/core/feed/select'
+} from '@onandon/events-core/feed/select'
 import { isDid } from '#/lib/url'
-import { claimedVenueNames } from '@onandon-events/core/venues/presence'
+import { claimedVenueNames } from '@onandon/events-core/venues/presence'
 
 // Public RSS feed of one account's For You feed, keyed by DID so a reader can
 // poll it without cookies — the same bargain /api/calendar.ics makes, and safe

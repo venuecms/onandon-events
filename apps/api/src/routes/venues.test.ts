@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeTestEvent } from '@onandon-events/core/test/event'
-import { usePgStore } from '@onandon-events/core/test/store-fixture'
+import { makeTestEvent } from '@onandon/events-core/test/event'
+import { usePgStore } from '@onandon/events-core/test/store-fixture'
 import { cdnPolicy, freshApp } from '../test/fresh-app.ts'
 import { PROBLEM_CONTENT_TYPE } from '../errors.ts'
 import type {
@@ -8,7 +8,7 @@ import type {
   VenueLabelPayload,
   VenueNewsPayload,
   VenueProfilePayload,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
 // The public half of a venue page, as four reads. The rule they share with the
@@ -44,7 +44,7 @@ afterEach(() => {
 
 async function seed() {
   app = await freshApp()
-  const store = await import('@onandon-events/core/events/store')
+  const store = await import('@onandon/events-core/events/store')
   await store.upsertEvents(EVENTS)
 }
 
@@ -107,7 +107,7 @@ describe('GET /v1/venues/{did}/events', () => {
 
   it('is the page getVenueEventsPage would have answered', async () => {
     const { getVenueEventsPage } =
-      await import('@onandon-events/core/events/jetstream')
+      await import('@onandon/events-core/events/jetstream')
     const expected = await getVenueEventsPage(VENUE, { limit: 24 }, NOW)
 
     const response = await app.request(`/v1/venues/${VENUE}/events`)
@@ -232,7 +232,7 @@ describe('GET /v1/venues/{did}/label', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json({ handle: 'fylkingen.example', displayName: 'Fylkingen' }),
     )
-    const { loadVenueLabel } = await import('@onandon-events/core/venues/label')
+    const { loadVenueLabel } = await import('@onandon/events-core/venues/label')
     const expected = await loadVenueLabel(VENUE)
 
     const response = await app.request(`/v1/venues/${VENUE}/label`)

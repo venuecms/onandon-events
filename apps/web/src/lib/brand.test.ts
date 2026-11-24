@@ -66,7 +66,7 @@ function parse(path: string): ts.SourceFile {
 
 /**
  * Module specifiers are skipped: no viewer reads one, and a scan over them
- * would report every `import … from '@onandon-events/core/…'`.
+ * would report every `import … from '@onandon/events-core/…'`.
  */
 function literals(path: string): string[] {
   const source = parse(path)

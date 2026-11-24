@@ -240,7 +240,7 @@ export type FollowSuggestionsPayload = z.infer<
  * One starter pack as the onboarding payload ships it. The keys are catalog
  * keys rather than words: this payload is cached and shared across languages,
  * so a translated title would be written into a shared entry under one
- * viewer's language (see @onandon-events/core/onboarding/packs). The wire type is a
+ * viewer's language (see @onandon/events-core/onboarding/packs). The wire type is a
  * plain string — which key strings are valid is apps/web's catalog to say.
  */
 export const starterPackSchema = z

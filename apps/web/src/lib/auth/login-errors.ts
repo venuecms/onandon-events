@@ -1,4 +1,4 @@
-import type { LoginErrorCode } from '@onandon-events/contracts'
+import type { LoginErrorCode } from '@onandon/events-contracts'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
 /**
@@ -18,7 +18,7 @@ import type { PlainMessageKey } from '#/lib/i18n/messages'
 export type {
   LoginErrorCode,
   StartLoginResult,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
 /**
  * Each failure's catalog key, not its words.

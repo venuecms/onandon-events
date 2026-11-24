@@ -4,8 +4,8 @@ import {
   forYouPayloadSchema,
   venueEventSchema,
   venueProfilePayloadSchema,
-} from '@onandon-events/contracts'
-import { BRAND_NAME } from '@onandon-events/core/brand'
+} from '@onandon/events-contracts'
+import { BRAND_NAME } from '@onandon/events-core/brand'
 import { createApp } from './app.ts'
 import {
   CREATE_EVENT_EXAMPLE,
@@ -31,7 +31,7 @@ import type { z } from '@hono/zod-openapi'
 // The one write whose handler is reached by a signed-out request: it is
 // public, and `startLogin` resolves the handle over the network. Everything
 // else below refuses on the session first.
-vi.mock('@onandon-events/core/auth/login', () => ({
+vi.mock('@onandon/events-core/auth/login', () => ({
   startLogin: vi.fn(async () => ({
     ok: true,
     url: 'https://pds.example/auth',

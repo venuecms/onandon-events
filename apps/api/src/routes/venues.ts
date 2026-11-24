@@ -6,22 +6,22 @@ import {
   venueNewsPayloadSchema,
   venueProfilePayloadSchema,
   venueRefInputSchema,
-} from '@onandon-events/contracts'
-import { cache } from '@onandon-events/core/cache'
-import { getVenueEventsPage } from '@onandon-events/core/events/jetstream'
-import { normalizePageRequest } from '@onandon-events/core/events/page'
-import { fetchVenuePosts } from '@onandon-events/core/posts/author-feed'
-import { fetchActorProfile } from '@onandon-events/core/venues/appview'
+} from '@onandon/events-contracts'
+import { cache } from '@onandon/events-core/cache'
+import { getVenueEventsPage } from '@onandon/events-core/events/jetstream'
+import { normalizePageRequest } from '@onandon/events-core/events/page'
+import { fetchVenuePosts } from '@onandon/events-core/posts/author-feed'
+import { fetchActorProfile } from '@onandon/events-core/venues/appview'
 import {
   loadVenueLabel,
   venueEventIdentities,
-} from '@onandon-events/core/venues/label'
-import { loadVenueIdentity } from '@onandon-events/core/venues/presence'
+} from '@onandon/events-core/venues/label'
+import { loadVenueIdentity } from '@onandon/events-core/venues/presence'
 import { publicCache } from '../cache-policy.ts'
 import { VENUE_EXAMPLE } from '../examples.ts'
 import { problem } from './viewer-route.ts'
 import { PUBLIC } from '../security.ts'
-import type { EventVenueIdentity } from '@onandon-events/core/venues/label'
+import type { EventVenueIdentity } from '@onandon/events-core/venues/label'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 

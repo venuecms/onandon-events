@@ -1,7 +1,7 @@
 // Zod schemas and domain types shared by apps/api, apps/web, and
-// @onandon-events/api-client — one source of truth for validation and for the OpenAPI
+// @onandon/events-api-client — one source of truth for validation and for the OpenAPI
 // document. Isomorphic by rule: nothing node-only, nothing react, and no
-// import of @onandon-events/core or any app.
+// import of @onandon/events-core or any app.
 //
 // Two kinds of schema live here, and the naming keeps them apart. A plain
 // `<thing>Schema` is the contract — the shape a handler receives and the one

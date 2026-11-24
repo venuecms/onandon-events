@@ -18,7 +18,7 @@ import { cachedFollowedPublishers } from '../graph/follows.ts'
 import { detach } from '../utils.ts'
 import { fetchActorProfiles } from '../venues/appview.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
-import type { AccountRef, ActivityPayload } from '@onandon-events/contracts'
+import type { AccountRef, ActivityPayload } from '@onandon/events-contracts'
 
 // Standalone activity read for the /activity route. The For You page gets
 // the same payload through readForYou, which shares one store read between

@@ -1,15 +1,15 @@
-// The activity log's payloads, defined once in @onandon-events/contracts — see
+// The activity log's payloads, defined once in @onandon/events-contracts — see
 // contracts/src/activity.ts for what each field means and why a card's
 // per-kind count and the actors it resolved are deliberately separate.
 export {
   ACTIVITY_KINDS,
   RSVP_ACTIVITY_KINDS,
-} from '@onandon-events/contracts/primitives'
+} from '@onandon/events-contracts/primitives'
 
 export type {
   ActivityKind,
   RsvpActivityKind,
-} from '@onandon-events/contracts/primitives'
+} from '@onandon/events-contracts/primitives'
 
 export type {
   ActivityActor,
@@ -18,9 +18,9 @@ export type {
   ActivityItem,
   ActivityLine,
   ActivityPayload,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
-import type { ActivityPayload } from '@onandon-events/contracts'
+import type { ActivityPayload } from '@onandon/events-contracts'
 
 // The one shape of a degraded activity column — "friends unknown, nothing
 // rendered as healthy" — shared by every handler that turns a failed walk

@@ -17,7 +17,7 @@ import {
 } from './queries'
 import type { InfiniteData } from '@tanstack/react-query'
 import type { ActivityPayload } from '#/lib/activity/types'
-import type { SessionUser } from '@onandon-events/contracts'
+import type { SessionUser } from '@onandon/events-contracts'
 import type {
   EarlierFeedPayload,
   ForYouPayload,

@@ -59,10 +59,10 @@ importers:
       '@hono/zod-openapi':
         specifier: ^1.6.3
         version: 1.6.3(hono@4.13.18)(zod@4.6.7)
-      '@onandon-events/contracts':
+      '@onandon/events-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@onandon-events/core':
+      '@onandon/events-core':
         specifier: workspace:*
         version: link:../../packages/core
       '@scalar/hono-api-reference':
@@ -102,10 +102,10 @@ importers:
       '@atproto/syntax':
         specifier: ^0.7.6
         version: 0.7.6
-      '@onandon-events/contracts':
+      '@onandon/events-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@onandon-events/core':
+      '@onandon/events-core':
         specifier: workspace:*
         version: link:../../packages/core
       '@tailwindcss/vite':
@@ -269,7 +269,7 @@ importers:
       '@atproto/syntax':
         specifier: ^0.7.6
         version: 0.7.6
-      '@onandon-events/contracts':
+      '@onandon/events-contracts':
         specifier: workspace:*
         version: link:../contracts
       pg:

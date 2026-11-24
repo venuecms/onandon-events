@@ -1,4 +1,4 @@
-# @onandon-events/api
+# @onandon/events-api
 
 The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
 builds it; `src/entry.node.ts` serves it under plain node and
@@ -7,8 +7,8 @@ that know which. It serves `GET /healthz`, the six infra routes below, and
 under `/v1` the public reads and the viewer/session surface.
 
 ```
-pnpm --filter @onandon-events/api dev     # node --watch, reads .env, port 3001
-pnpm --filter @onandon-events/api test
+pnpm --filter @onandon/events-api dev     # node --watch, reads .env, port 3001
+pnpm --filter @onandon/events-api test
 ```
 
 Copy `.env.example` to `.env` for local dev. `DATABASE_URL` is the only
@@ -65,9 +65,9 @@ specifier nor an `imports`-map target it would have to add `.ts` to. There is
 deliberately no `#/` alias here (that one is apps/web's) and no alias in
 `vitest.config.ts`, so a module vitest loads is one node can load too.
 
-For the same reason `@onandon-events/core` may use no TypeScript that node's strip-only
+For the same reason `@onandon/events-core` may use no TypeScript that node's strip-only
 mode rejects — a parameter property, an enum, a namespace — and neither may
-`@onandon-events/contracts`. The guard is `tests/node-loadable.test.ts`; without it the
+`@onandon/events-contracts`. The guard is `tests/node-loadable.test.ts`; without it the
 symptom is a boot that never happens.
 
 **The node entry imports the app dynamically.** Static imports are evaluated
@@ -198,7 +198,7 @@ stay that way. RSVP: `POST /v1/rsvps`,
 `POST /v1/onboarding/follow-pack`. Venues: `GET /v1/venues/{did}/viewer`,
 `POST /v1/venues/{did}/claim`. Map: `GET /v1/map/events/followed`.
 
-Every handler is a few lines: the payloads are built in `@onandon-events/core`, which
+Every handler is a few lines: the payloads are built in `@onandon/events-core`, which
 apps/web's server fns call too, so the two front ends cannot answer differently
 (`apps/web/src/lib/functions-delegate.test.ts` holds that). Core's three
 refusals — `SignInRequiredError`, `VenueNotOwnedError`, `SubjectNotFoundError`
@@ -216,7 +216,7 @@ whole-file one.
 
 `/v1` is the public, cacheable half of the surface: the feed and its facets,
 one event, the four reads a venue page makes, the map, and the welcome
-screen's packs and suggestions. Each wraps the same `@onandon-events/core` call its
+screen's packs and suggestions. Each wraps the same `@onandon/events-core` call its
 server fn in apps/web wraps, through the same `cache()` entry — the API and
 the app read the same Redis entries, so neither warms a cache the other
 cannot use.
@@ -277,7 +277,7 @@ Two consequences, both deliberate:
   to borrow. When token auth arrives it must bring its own answer here rather
   than inheriting that skip.
 
-`atoll_sid` still carries `SameSite=Lax` (`@onandon-events/core/auth/cookie`). If the
+`atoll_sid` still carries `SameSite=Lax` (`@onandon/events-core/auth/cookie`). If the
 API ends up on a different registrable domain from the web app it needs
 `SameSite=None; Secure`, at which point this check is the only layer left —
 that is a deployment decision, see DEPLOY.md.

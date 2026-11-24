@@ -5,7 +5,7 @@
 
 import type { ViewerEventState, ViewerRsvpSelection } from './types'
 
-export * from '@onandon-events/core/viewer/state'
+export * from '@onandon/events-core/viewer/state'
 
 export function viewerEventStateDegraded(
   state: ViewerEventState | undefined,

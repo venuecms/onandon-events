@@ -14,7 +14,7 @@ import type {
   LeanEvent,
   OnboardingCatalog,
   StarterPackVenue,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 import type { ResolvedStarterPack } from './packs.ts'
 
 /**

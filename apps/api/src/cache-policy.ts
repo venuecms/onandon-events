@@ -1,5 +1,5 @@
 import { createMiddleware } from 'hono/factory'
-import { PUBLIC_CACHE_HEADERS } from '@onandon-events/core/http/public-cache'
+import { PUBLIC_CACHE_HEADERS } from '@onandon/events-core/http/public-cache'
 import type { MiddlewareHandler } from 'hono'
 import type { ApiEnv } from './types.ts'
 

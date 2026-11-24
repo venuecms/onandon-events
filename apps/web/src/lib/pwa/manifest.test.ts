@@ -81,7 +81,7 @@ describe('the web app manifest', () => {
   })
 
   it('is what public/ actually serves', () => {
-    // `pnpm --filter @onandon-events/web generate-pwa` writes that file, and this is
+    // `pnpm --filter @onandon/events-web generate-pwa` writes that file, and this is
     // what makes running it a step somebody has to take: a rename in brand.ts
     // changes the function above and nothing a browser can read until the
     // file is rewritten.

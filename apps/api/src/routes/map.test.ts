@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { makeTestEvent } from '@onandon-events/core/test/event'
-import { usePgStore } from '@onandon-events/core/test/store-fixture'
+import { makeTestEvent } from '@onandon/events-core/test/event'
+import { usePgStore } from '@onandon/events-core/test/store-fixture'
 import { cdnPolicy, freshApp } from '../test/fresh-app.ts'
-import type { MapEventsPayload } from '@onandon-events/contracts'
+import type { MapEventsPayload } from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
 // The public leg only. The followed map reads the viewer's follow list and is
@@ -50,7 +50,7 @@ describe('GET /v1/map/events against a populated store', () => {
 
   beforeEach(async () => {
     app = await freshApp()
-    const store = await import('@onandon-events/core/events/store')
+    const store = await import('@onandon/events-core/events/store')
     await store.upsertEvents([BERGHAIN, BERGHAIN_LATER, ONLINE])
   })
 
@@ -103,9 +103,9 @@ describe('GET /v1/map/events against a populated store', () => {
 
   it('is the projection the store and toMapEventsPayload would have produced', async () => {
     const { countEvents, loadMapEvents, loadModes } =
-      await import('@onandon-events/core/events/store')
+      await import('@onandon/events-core/events/store')
     const { toMapEventsPayload } =
-      await import('@onandon-events/core/map/points')
+      await import('@onandon/events-core/map/points')
     const filters = { lat: 52.5111, lng: 13.4432, radius: 50 }
     const [{ events, matched, plottable }, total, modes] = await Promise.all([
       loadMapEvents(filters, NOW),

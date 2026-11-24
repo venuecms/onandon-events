@@ -1,5 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi'
-import { forceReplay } from '@onandon-events/core/events/jetstream'
+import { forceReplay } from '@onandon/events-core/events/jetstream'
 import { ApiError } from '../errors.ts'
 import { problem } from './viewer-route.ts'
 import { requireCronSecret } from '../middleware/cron.ts'

@@ -1,4 +1,4 @@
-import { BRAND_NAME, BRAND_SLUG } from '@onandon-events/core/brand'
+import { BRAND_NAME, BRAND_SLUG } from '@onandon/events-core/brand'
 
 export { BRAND_NAME, BRAND_SLUG }
 

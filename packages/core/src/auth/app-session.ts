@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { AuthKv } from './kv.ts'
 import { environmentKey } from '../redis.ts'
-import type { SessionUser } from '@onandon-events/contracts'
+import type { SessionUser } from '@onandon/events-contracts'
 
 // The app's own session record, keyed by the random sid in the browser
 // cookie. Distinct from the OAuth client's token session (keyed by did in
@@ -9,7 +9,7 @@ import type { SessionUser } from '@onandon-events/contracts'
 // server-side under the OAuth client's control.
 
 /** What the app knows about the signed-in account. */
-export type { SessionUser } from '@onandon-events/contracts'
+export type { SessionUser } from '@onandon/events-contracts'
 
 export const APP_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
 

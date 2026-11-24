@@ -4,23 +4,23 @@ import {
   eventsRequestInputSchema,
   facetRequestInputSchema,
   geocodeRequestInputSchema,
-} from '@onandon-events/contracts'
-import { cache } from '@onandon-events/core/cache'
+} from '@onandon/events-contracts'
+import { cache } from '@onandon/events-core/cache'
 import { cachePublicly } from '#/lib/http/public-cache'
-import { createEvent as publishEvent } from '@onandon-events/core/events/create'
-import { deleteOwnEvent } from '@onandon-events/core/events/delete'
+import { createEvent as publishEvent } from '@onandon/events-core/events/create'
+import { deleteOwnEvent } from '@onandon/events-core/events/delete'
 import {
   GeocodeBusyError,
   GeocodeUnavailableError,
   SignInRequiredError,
   UnlistableEventError,
-} from '@onandon-events/core/errors'
-import { geocodePlaces } from '@onandon-events/core/geo/geocode'
-import { loadFacetOptions } from '@onandon-events/core/events/facets'
-import { ensureFresh } from '@onandon-events/core/events/jetstream'
-import { lookupEvent, toEventRef } from '@onandon-events/core/events/lookup'
+} from '@onandon/events-core/errors'
+import { geocodePlaces } from '@onandon/events-core/geo/geocode'
+import { loadFacetOptions } from '@onandon/events-core/events/facets'
+import { ensureFresh } from '@onandon/events-core/events/jetstream'
+import { lookupEvent, toEventRef } from '@onandon/events-core/events/lookup'
 import { normalizePageRequest } from './page'
-import { countEvents, loadFeedPage } from '@onandon-events/core/events/store'
+import { countEvents, loadFeedPage } from '@onandon/events-core/events/store'
 import { getAppSessionUser, getSession } from '#/lib/auth/session'
 import type {
   CreateEventInput,
@@ -29,10 +29,10 @@ import type {
   FacetOption,
   GeocodeRequest,
   GeocodedPlace,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 import type { VenueEvent } from './types'
 
-export type { EventsPayload } from '@onandon-events/contracts'
+export type { EventsPayload } from '@onandon/events-contracts'
 
 export const fetchEvents = createServerFn({ method: 'GET' })
   .validator((data: Record<string, unknown>) =>

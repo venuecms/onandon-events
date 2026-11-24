@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
 import { PROBLEM_CONTENT_TYPE } from '../errors.ts'
-import type { ForceReplayResult } from '@onandon-events/core/events/jetstream'
+import type { ForceReplayResult } from '@onandon/events-core/events/jetstream'
 
 function report(overrides: Partial<ForceReplayResult> = {}): ForceReplayResult {
   return {

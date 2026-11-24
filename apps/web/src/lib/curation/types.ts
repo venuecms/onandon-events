@@ -15,9 +15,9 @@ export type {
   ForYouPayload,
   SaveInput,
   SavedPayload,
-} from '@onandon-events/contracts'
+} from '@onandon/events-contracts'
 
 export {
   BOOKMARK_COLLECTION,
   FOLLOW_COLLECTION,
-} from '@onandon-events/contracts/primitives'
+} from '@onandon/events-contracts/primitives'

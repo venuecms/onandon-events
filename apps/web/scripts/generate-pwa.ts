@@ -1,4 +1,4 @@
-// Writes what an install reads: `pnpm --filter @onandon-events/web generate-pwa`.
+// Writes what an install reads: `pnpm --filter @onandon/events-web generate-pwa`.
 // Run it after a revision of the mark or of anything the manifest states.
 //
 //   public/manifest.webmanifest  from src/lib/pwa/manifest.ts

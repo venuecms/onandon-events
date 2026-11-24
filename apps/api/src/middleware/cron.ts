@@ -1,6 +1,6 @@
 import { createMiddleware } from 'hono/factory'
-import { cronSecret } from '@onandon-events/core/config'
-import { bearerAuthorized } from '@onandon-events/core/http/bearer-auth'
+import { cronSecret } from '@onandon/events-core/config'
+import { bearerAuthorized } from '@onandon/events-core/http/bearer-auth'
 import { unauthorized } from '../errors.ts'
 import type { ApiEnv } from '../types.ts'
 

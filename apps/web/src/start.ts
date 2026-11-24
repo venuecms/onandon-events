@@ -3,7 +3,7 @@ import {
   createMiddleware,
   createStart,
 } from '@tanstack/react-start'
-import { getPostHogServerClient } from '@onandon-events/core/analytics/server'
+import { getPostHogServerClient } from '@onandon/events-core/analytics/server'
 
 const posthogErrorTracking = createMiddleware().server(async ({ next }) => {
   const posthog = getPostHogServerClient()

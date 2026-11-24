@@ -21,7 +21,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { getCurrentUser } from './functions'
-import type { SessionUser } from '@onandon-events/contracts'
+import type { SessionUser } from '@onandon/events-contracts'
 
 const SESSION_QUERY_KEY = ['session'] as const
 

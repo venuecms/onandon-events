@@ -4,7 +4,7 @@
  * PNGs, opaque to their edges: iOS ignores an SVG `apple-touch-icon`, and a
  * transparent icon composited over a wallpaper reads as rings floating on a
  * photo rather than as an app. Written by
- * `pnpm --filter @onandon-events/web generate-pwa` from the same path the favicon
+ * `pnpm --filter @onandon/events-web generate-pwa` from the same path the favicon
  * and the header mark are drawn with.
  *
  * Stays pure — the manifest route imports it, and the rasteriser it feeds

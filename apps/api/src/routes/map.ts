@@ -2,8 +2,8 @@ import { createRoute } from '@hono/zod-openapi'
 import {
   eventFiltersInputSchema,
   mapEventsPayloadSchema,
-} from '@onandon-events/contracts'
-import { loadPublicMap } from '@onandon-events/core/map/read'
+} from '@onandon/events-contracts'
+import { loadPublicMap } from '@onandon/events-core/map/read'
 import { publicCache } from '../cache-policy.ts'
 import { problem } from './viewer-route.ts'
 import { PUBLIC } from '../security.ts'

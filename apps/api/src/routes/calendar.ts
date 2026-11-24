@@ -2,24 +2,24 @@ import { createRoute, z } from '@hono/zod-openapi'
 import {
   BOOKMARK_COLLECTION,
   isDid,
-} from '@onandon-events/contracts/primitives'
-import { BRAND_SLUG } from '@onandon-events/core/brand'
+} from '@onandon/events-contracts/primitives'
+import { BRAND_SLUG } from '@onandon/events-core/brand'
 import {
   buildCalendar,
   calendarCacheControl,
   selectSavedEvents,
-} from '@onandon-events/core/calendar/ics'
+} from '@onandon/events-core/calendar/ics'
 import {
   recordSubjects,
   savedCandidateUris,
-} from '@onandon-events/core/curation/feed'
+} from '@onandon/events-core/curation/feed'
 import {
   listAllRecords,
   resolvePds,
   timedFetch,
-} from '@onandon-events/core/events/backfill'
-import { ensureFresh } from '@onandon-events/core/events/jetstream'
-import { loadEventsByUris } from '@onandon-events/core/events/store'
+} from '@onandon/events-core/events/backfill'
+import { ensureFresh } from '@onandon/events-core/events/jetstream'
+import { loadEventsByUris } from '@onandon/events-core/events/store'
 import { ApiError, notFound } from '../errors.ts'
 import { problem } from './viewer-route.ts'
 import { contentOrigin } from './origin.ts'

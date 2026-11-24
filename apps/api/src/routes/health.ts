@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi'
-import { getDb } from '@onandon-events/core/db/client'
-import { failFastRedisClient } from '@onandon-events/core/redis'
+import { getDb } from '@onandon/events-core/db/client'
+import { failFastRedisClient } from '@onandon/events-core/redis'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'

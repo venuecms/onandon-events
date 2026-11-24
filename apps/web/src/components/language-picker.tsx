@@ -12,8 +12,12 @@ import type { KeyboardEvent } from 'react'
 // to get out of it. Flat rather than behind a disclosure for the same reason:
 // they cannot read the label on a collapsed control either.
 //
-// Picking re-renders in place, no reload — every string reads the locale from
-// context. See `setViewerLocale` for the cookie that outlasts the document.
+// Picking re-renders in place, no reload — every string on the page reads the
+// locale from context. Not the document's <title> and description, which are
+// resolved per load in the root route's `head` and follow on the next
+// navigation; a router invalidate to pull them forward would re-run every
+// loader, and the arrows here select as they move. See `setViewerLocale` for
+// the cookie that outlasts the document.
 export function LanguagePicker() {
   const t = useTranslate()
   const locale = useLocale()

@@ -576,10 +576,13 @@ describe('the landing page', () => {
     it('waits per panel, so one read landing does not hold the other back', () => {
       // Two queries, and the chip cloud is answered by the feed payload
       // outright for a signed-in viewer — so a single "either is missing" gate
-      // would hold a panel that has nothing left to wait for.
+      // would hold a panel that has nothing left to wait for. The suggestions
+      // half is a function of its own, asserted in
+      // `components/discovery-rail.test.ts`; what matters here is that the two
+      // panels are still decided apart.
       const source = rail()
       expect(source).toMatch(
-        /const suggestionsPending =\s*\n\s*candidates === undefined/,
+        /const \{ candidates, pending: suggestionsPending \} = suggestionsRead\(/,
       )
       expect(source).toMatch(/const topicsPending =\s*\n\s*!topics/)
     })
@@ -590,16 +593,11 @@ describe('the landing page', () => {
       // the panel it would put a placeholder into a rail that correctly
       // resolved to no rail at all.
       const source = rail()
-      for (const [flag, empty] of [
-        ['suggestionsPending', 'candidates === undefined'],
-        ['topicsPending', 'data === undefined'],
-      ]) {
-        const assigned = source.slice(source.indexOf(`const ${flag} =`))
-        expect(assigned.indexOf(empty), flag).toBeGreaterThan(-1)
-        expect(assigned.indexOf(empty), flag).toBeLessThan(
-          assigned.indexOf('Fetch !== '),
-        )
-      }
+      const assigned = source.slice(source.indexOf('const topicsPending ='))
+      expect(assigned.indexOf('data === undefined')).toBeGreaterThan(-1)
+      expect(assigned.indexOf('data === undefined')).toBeLessThan(
+        assigned.indexOf('Fetch !== '),
+      )
       // And nothing latched across the mount: a latch outlives the query key it
       // was about, so a viewer change under a live component would leave the
       // rail blank.
@@ -626,15 +624,10 @@ describe('the landing page', () => {
       // inside the query's window is in hand on the first render whether or not
       // the observer is enabled, so leading with the wait would hide a panel
       // that is ready.
-      for (const [flag, empty] of [
-        ['suggestionsPending', 'candidates === undefined'],
-        ['topicsPending', 'data === undefined'],
-      ]) {
-        const assigned = source.slice(source.indexOf(`const ${flag} =`))
-        expect(assigned.indexOf(empty), flag).toBeLessThan(
-          assigned.indexOf('waitingOnViewport'),
-        )
-      }
+      const assigned = source.slice(source.indexOf('const topicsPending ='))
+      expect(assigned.indexOf('data === undefined')).toBeLessThan(
+        assigned.indexOf('waitingOnViewport'),
+      )
     })
 
     it('still paints nothing when there is nothing to wait for', () => {

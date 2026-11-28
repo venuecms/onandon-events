@@ -20,7 +20,16 @@ only platform config file. Delete both and `pnpm bundle` plus
 has the commands.
 
 Copy `.env.example` to `.env` for local dev. `DATABASE_URL` is the only
-required variable; migrations run on the first query.
+required variable, and **nothing in this service applies the schema** — that is
+`supabase/migrations/`, and only the CLI pushes it:
+
+```
+pnpm supabase start --runtime native          # a local stack, migrations applied
+pnpm supabase db push --remote=<url>          # a database you already have
+```
+
+A database nobody pushed to answers `/healthz` with `the event store schema is
+not present` and 500s every read. DEPLOY.md §0 is the whole of it.
 
 ## For a consumer
 

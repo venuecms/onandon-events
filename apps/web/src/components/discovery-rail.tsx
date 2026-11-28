@@ -46,6 +46,33 @@ import { useTranslate } from '#/lib/i18n/context'
 const NO_DIDS: ReadonlySet<string> = new Set()
 const NO_FOLLOWS: readonly string[] = []
 
+/**
+ * What the suggestions panel has, and whether more is coming. Separate from the
+ * component because both halves fail in ways a render never shows: a disabled
+ * query still serves whatever sits in its key, so the rail waiting for the
+ * account's region would paint the cached global ranking and then replace it —
+ * the swap the wait exists to prevent — and a wait that does not count as
+ * pending collapses the panel to nothing before the skeleton appears.
+ */
+export function suggestionsRead<T>(read: {
+  readonly cached: T | undefined
+  readonly fetching: boolean
+  readonly enabled: boolean
+  readonly waitingOnViewport: boolean
+  readonly waitingForAccountRegion: boolean
+}): { readonly candidates: T | undefined; readonly pending: boolean } {
+  const waitingForRegion = read.enabled && read.waitingForAccountRegion
+  const candidates = waitingForRegion ? undefined : read.cached
+  return {
+    candidates,
+    pending:
+      candidates === undefined &&
+      (read.waitingOnViewport ||
+        waitingForRegion ||
+        (read.enabled && read.fetching)),
+  }
+}
+
 // The cloud as the personal feed drives it: that feed's own tags, selecting
 // filters on the page the rail is beside.
 export type RailTopics = {
@@ -108,9 +135,22 @@ export function DiscoveryRail({
   const waitingForAccountRegion =
     deviceRegion === null && viewerDid !== null && !discoveryFetched
   const region = railRegion(deviceRegion, data?.prefs ?? null)
-  const { data: candidates, fetchStatus: suggestionsFetch } = useQuery({
+  const { data: cachedCandidates, fetchStatus: suggestionsFetch } = useQuery({
     ...followSuggestionsQuery(region),
     enabled: enabled && !waitingForAccountRegion,
+  })
+
+  // Per panel, since the two reads land separately. `fetchStatus` rather than
+  // `data === undefined` alone, because this rail reports no failure by design:
+  // a failed read falls through to "no rail", and an unknown viewport counts as
+  // waiting rather than blanking for a painted frame.
+  const waitingOnViewport = screened === null
+  const { candidates, pending: suggestionsPending } = suggestionsRead({
+    cached: cachedCandidates,
+    fetching: suggestionsFetch !== 'idle',
+    enabled,
+    waitingOnViewport,
+    waitingForAccountRegion,
   })
 
   // Venues followed or unfollowed from this rail's own pills. See below.
@@ -148,14 +188,7 @@ export function DiscoveryRail({
   const publicTags = data?.interestOptions.map((option) => option.value) ?? []
   const hasTopics = (topics?.tags ?? publicTags).length > 0
 
-  // Per panel, since the two reads land separately. `fetchStatus` rather than
-  // `data === undefined` alone, because this rail reports no failure by design:
-  // a failed read falls through to "no rail", and an unknown viewport counts as
-  // waiting rather than blanking for a painted frame.
-  const waitingOnViewport = screened === null
-  const suggestionsPending =
-    candidates === undefined &&
-    (waitingOnViewport || (enabled && suggestionsFetch !== 'idle'))
+  // The same two gates for the cloud, which has no region to wait for.
   const topicsPending =
     !topics &&
     data === undefined &&

@@ -27,11 +27,20 @@ export function migrationFiles(): Array<string> {
   return files
 }
 
+/**
+ * One file, as the CLI applies it. Splitting a file into statements would take
+ * a SQL parser to be right about `$$` bodies, and exec's implicit transaction
+ * is the same all-or-nothing the CLI gives.
+ */
+export async function applyMigration(
+  instance: PGlite,
+  file: string,
+): Promise<void> {
+  await instance.exec(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
+}
+
 export async function applyMigrations(instance: PGlite): Promise<void> {
   for (const file of migrationFiles()) {
-    // One exec per file, as the CLI applies it. Splitting a file into
-    // statements would take a SQL parser to be right about `$$` bodies, and
-    // exec's implicit transaction is the same all-or-nothing the CLI gives.
-    await instance.exec(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
+    await applyMigration(instance, file)
   }
 }

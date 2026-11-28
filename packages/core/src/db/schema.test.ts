@@ -408,3 +408,28 @@ describe('getDb', () => {
     await expect(db!.query(`select 1 from events`)).rejects.toThrow(/events/)
   })
 })
+
+// The deploy leans on this: there is no in-place upgrade from the seven
+// hand-rolled migrations the live database was built by to this baseline, so
+// pointing `supabase db push` at that database has to refuse rather than
+// half-apply. The baseline creating its tables outright is what refuses —
+// `if not exists` would instead report success over live data, having enabled
+// RLS on five tables it did not create. apps/api/DEPLOY.md §0 states the
+// refusal; this is the assertion that it is true.
+describe('the baseline, pushed at a database that already has the schema', () => {
+  it('refuses, having applied nothing', async () => {
+    await applyMigrations(lite)
+    const before = await lite.query<{ count: number }>(
+      `select count(*)::int as count from pg_tables where schemaname = 'public'`,
+    )
+
+    await expect(applyMigrations(lite)).rejects.toThrow(/already exists/)
+
+    // Each file is one statement batch, so the failure takes the whole file
+    // with it rather than leaving a partial schema behind.
+    const after = await lite.query<{ count: number }>(
+      `select count(*)::int as count from pg_tables where schemaname = 'public'`,
+    )
+    expect(after.rows[0].count).toBe(before.rows[0].count)
+  })
+})

@@ -65,7 +65,15 @@ function cli(args: Array<string>): string {
 function result(output: string): Record<string, unknown> {
   for (const line of output.trimEnd().split('\n').reverse()) {
     if (!line.startsWith('{')) continue
-    const parsed: unknown = JSON.parse(line)
+    // Caught, or this is not "the last line that parses": one progress line
+    // opening with a brace would abort the scan instead of being skipped, and
+    // the throw below — which prints the output — is the better failure.
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(line)
+    } catch {
+      continue
+    }
     if (parsed !== null && typeof parsed === 'object') {
       return parsed as Record<string, unknown>
     }

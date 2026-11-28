@@ -43,7 +43,11 @@ begin
   end if;
 
   return net.http_get(
-    url => api_origin || '/api/cron/replay',
+    -- rtrim because the origin is a hand-typed Vault secret and one trailing
+    -- slash makes the path `//api/cron/replay`: a redirect pg_net does not
+    -- follow, reported asynchronously, so the cron run still says succeeded
+    -- and the ingest stops with nothing anywhere saying so.
+    url => rtrim(api_origin, '/') || '/api/cron/replay',
     headers => jsonb_build_object('authorization', 'Bearer ' || cron_secret),
     -- The route's own budget (maxDuration in apps/api/vercel.json). Shorter
     -- and pg_net drops a replay that is still draining the firehose.

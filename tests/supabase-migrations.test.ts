@@ -27,6 +27,38 @@ function grep(pattern: string, pathspecs: Array<string>): string {
   }
 }
 
+// A DDL statement is not only a `create`: `create unique index` puts a word
+// between the two an obvious pattern looks for, and `alter table … add column`
+// is the shape a migration most often has.
+const DDL =
+  /\b(create\s+([a-z]+\s+)*(table|index|extension|schema|type)|alter\s+table)\b/i
+
+// `git grep -E` is POSIX ERE, where `\s` and `\b` are literals that match
+// nothing here — a pattern this file's own positive control caught silently
+// matching zero migrations. So the grep is a coarse POSIX pass and DDL, a JS
+// regex, is what decides.
+const COARSE = '(create|alter)[[:space:]]'
+
+/**
+ * Lines of `git grep` output whose match is in code rather than in a comment
+ * explaining it. The guard below is about DDL a package would execute, and
+ * both the prose describing the schema and the word "indexed" otherwise read
+ * as violations — which is how a guard stops being believed.
+ */
+function ddlInCode(pathspecs: Array<string>): Array<string> {
+  return grep(COARSE, pathspecs)
+    .split('\n')
+    .filter(Boolean)
+    .filter((hit) => {
+      const [, , ...rest] = hit.split(':')
+      const code = rest
+        .join(':')
+        .replace(/\/\/.*$/, '')
+        .replace(/^\s*(\*|--).*$/, '')
+      return DDL.test(code)
+    })
+}
+
 /** `@onandon/events` → `onandon-events`. */
 function workspaceStackName(): string {
   return (readManifest('.').name ?? '').replace(/^@/, '').replace(/\//g, '-')
@@ -80,11 +112,13 @@ describe('the schema', () => {
   // a package is a second source of truth — and whichever one loses is the one
   // nobody pushed.
   it('is defined nowhere but in a migration', () => {
-    const hits = grep('create +(table|index|extension)', [
-      'apps/*.ts',
-      'apps/*.tsx',
-      'packages/*.ts',
-    ])
-    expect(hits).toBe('')
+    expect(ddlInCode(['apps/*.ts', 'apps/*.tsx', 'packages/*.ts'])).toEqual([])
+  })
+
+  // The same pattern against the migrations: a guard nothing can match is
+  // indistinguishable from a guard that holds, and this directory is the one
+  // place in the repo whose DDL it is supposed to find.
+  it('is found by the pattern that guard searches with', () => {
+    expect(ddlInCode(['supabase/migrations/*.sql']).length).toBeGreaterThan(10)
   })
 })

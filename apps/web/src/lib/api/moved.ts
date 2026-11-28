@@ -1,4 +1,4 @@
-import { apiBaseUrlFrom } from './base-url'
+import { apiBaseUrlFrom, publicApiBaseUrl } from './base-url'
 
 // Two URLs this app used to serve and the API serves now: the saved-events
 // calendar and the RSS feed. Both are addresses a viewer or a calendar client
@@ -12,13 +12,17 @@ import { apiBaseUrlFrom } from './base-url'
 /**
  * Where the API serves the same path, or null when it is not elsewhere.
  *
- * `API_BASE_URL` as well as the browser's origin, because this runs on the
- * server: in the proxied deployment the browser's is empty, and answering 404
- * on the strength of that would strand every subscription the moment a rewrite
- * stopped winning the path — which is the failure this route exists to prevent.
+ * The *browser's* base first, and `API_BASE_URL` only as the fallback — the
+ * reverse of every other read here. A 308 may be remembered: RFC 7538 lets a
+ * client replace its stored URL with the target, and an .ics subscription is
+ * exactly such a client. `API_BASE_URL` is the render's private shortcut
+ * straight at the service, a hostname DEPLOY.md promises stays renameable
+ * because nothing publishes it; handing it to a calendar client would publish
+ * it to every subscriber. It stays as the fallback because answering 404
+ * instead would strand the subscription outright, which is worse.
  */
 function movedTo(request: Request): string | null {
-  const base = apiBaseUrlFrom(process.env.API_BASE_URL)
+  const base = publicApiBaseUrl() || apiBaseUrlFrom(process.env.API_BASE_URL)
   if (!base) return null
   const here = new URL(request.url)
   const target = new URL(`${here.pathname}${here.search}`, base)

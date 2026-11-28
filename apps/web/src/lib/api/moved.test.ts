@@ -56,9 +56,23 @@ describe('movedToApi', () => {
     expect(response.status).toBe(404)
   })
 
-  // This runs on the server, where the render's own variable is the better
-  // answer: in the proxied deployment the browser's is empty, and 404ing on
-  // that would strand every subscription the first time a rewrite lost.
+  // The one place the render's own variable is *not* preferred. A 308 may be
+  // kept — RFC 7538 lets a client replace its stored URL with the target, and
+  // an .ics subscription is such a client — so what goes in it has to be the
+  // origin a browser is meant to reach. `API_BASE_URL` is the render's private
+  // shortcut at the service, which DEPLOY.md promises stays renameable because
+  // nothing publishes it.
+  it('sends a subscriber to the public origin, not the render shortcut', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api-events.onandon.cc')
+    process.env.API_BASE_URL = 'https://api-events-xyz.vercel.app'
+
+    expect(movedToApi(request('/api/feed.xml')).headers.get('location')).toBe(
+      'https://api-events.onandon.cc/api/feed.xml',
+    )
+  })
+
+  // With no public origin it is the fallback, because the alternative is a 404
+  // that strands every subscription the first time a rewrite lost the path.
   it('redirects to the origin a render was given when the browser has none', () => {
     vi.stubEnv('VITE_API_BASE_URL', '')
     process.env.API_BASE_URL = 'https://api-events.onandon.cc'

@@ -1,4 +1,4 @@
-import { withScheme } from '@onandon/events-core/config'
+import { parsesUrl, withScheme } from '@onandon/events-core/config'
 
 // Where this front end's API lives. Two readers, because the browser and the
 // SSR render do not necessarily reach the same URL.
@@ -22,10 +22,13 @@ function readBase(configured: string | undefined): string {
   const raw = (configured ?? '').trim()
   if (raw === '') return ''
   const url = withScheme(raw)
-  // Before the slashes are stripped, not after: the two in `https://` are the
-  // scheme's, and taking them off first leaves `https:`, which `withScheme`
-  // then reads as a hostname and parses happily.
-  if (!URL.canParse(url)) {
+  // Parsed before the slashes are stripped, not after: the two in `https://`
+  // are the scheme's, and taking them off first leaves `https:`, which
+  // `withScheme` then reads as a hostname and parses happily.
+  //
+  // `parsesUrl`, not the obvious `canParse`: core's reader, for the reason
+  // stated there — this is read on the first paint of every page.
+  if (!parsesUrl(url)) {
     if (!warnedBadBase) {
       warnedBadBase = true
       console.error(`the API base URL is not a valid URL, ignoring it: ${raw}`)

@@ -201,6 +201,80 @@ describe('server-only import protection', () => {
   })
 })
 
+// A second thing a specifier list cannot state: an API newer than the browsers
+// this client is built for. `vite build` downlevels *syntax* to its target and
+// says nothing about globals and methods, so a call like these compiles, ships,
+// and throws on the first paint — a blank page rather than a failed read. The
+// one that got here was `URL.canParse` in the API base-url reader, read on
+// every page whenever the browser calls another origin.
+describe('what the client build is new enough for', () => {
+  const TOO_NEW = [
+    // Vite's `baseline-widely-available` target is chrome111/safari16.4; this
+    // needs Chrome 120 / Safari 17.
+    { call: 'URL.canParse', instead: "`parsesUrl` in core's config" },
+  ]
+
+  /**
+   * Every module the client bundle evaluates: this app's own, minus what the
+   * framework strips, plus the core modules they reach — core's browser-safe
+   * half is in the same package as the backend, so its source is this app's
+   * source for this purpose.
+   */
+  function clientSources(): Array<{ file: string; source: string }> {
+    const out: Array<{ file: string; source: string }> = []
+    const seen = new Set<string>()
+    const walkCore = (entry: string) => {
+      if (seen.has(entry)) return
+      seen.add(entry)
+      const source = readFileSync(entry, 'utf8')
+      out.push({ file: entry.slice(CORE_SRC.length + 1), source })
+      for (const spec of importedSpecifiers(source)) {
+        if (!spec.startsWith('.')) continue
+        const path = resolve(entry, '..', spec)
+        if (existsSync(path)) walkCore(path)
+      }
+    }
+    for (const file of sourceFiles(SRC)) {
+      const relative = file.slice(SRC.length + 1)
+      const source = readFileSync(file, 'utf8')
+      const specs = importedSpecifiers(source)
+      if (specs.includes(MARKER)) continue
+      if (STRIPPED_BY_THE_FRAMEWORK.has(relative)) continue
+      out.push({ file: relative, source })
+      for (const spec of specs) {
+        const path = spec.startsWith('@onandon/events-core')
+          ? coreModulePath(spec)
+          : undefined
+        if (path !== undefined) walkCore(path)
+      }
+    }
+    return out
+  }
+
+  // Comments stripped first, not exempted per file: these modules are where
+  // the rule is written down, and a file both explaining it and breaking it is
+  // exactly the one to catch.
+  const code = (source: string) =>
+    source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ')
+
+  for (const { call, instead } of TOO_NEW) {
+    it(`calls no ${call} — use ${instead}`, () => {
+      expect(
+        clientSources()
+          .filter(({ source }) => code(source).includes(`${call}(`))
+          .map(({ file }) => file),
+      ).toEqual([])
+    })
+  }
+
+  it('reads core through this app, so the walk is not just app files', () => {
+    const files = clientSources().map(({ file }) => file)
+
+    expect(files.length).toBeGreaterThan(100)
+    expect(files).toContain('config.ts')
+  })
+})
+
 describe('the @onandon/events-core boundary', () => {
   it('imports only core modules that reach no node-only package', () => {
     const offenders = coreImports().filter(({ specifier }) => {

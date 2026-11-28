@@ -179,6 +179,24 @@ export function withScheme(raw: string): string {
 }
 
 /**
+ * Whether a string is a URL at all.
+ *
+ * `new URL` in a try rather than the obvious `canParse`, which is newer than
+ * the browser target apps/web builds its client for — and these readers are in
+ * the half of this package that reaches a browser, where the ReferenceError
+ * would be a blank page rather than a failed read
+ * (`apps/web/src/lib/client-safe-imports.test.ts`).
+ */
+export function parsesUrl(value: string): boolean {
+  try {
+    new URL(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Public origin of the deployment, scheme included, or undefined when nothing
  * configures one. `APP_URL` is the neutral name; the Vercel variables are the
  * fallback the deployed app runs on today — production uses the stable alias so
@@ -191,7 +209,7 @@ export function appUrl(): string | undefined {
     const url = withScheme(raw)
     // A malformed APP_URL degrades to no configured origin rather than
     // throwing from every request that builds a URL from it.
-    if (!URL.canParse(url)) {
+    if (!parsesUrl(url)) {
       if (!warnedBadAppUrl) {
         warnedBadAppUrl = true
         console.error(`APP_URL is not a valid URL, ignoring it: ${raw}`)
@@ -232,7 +250,7 @@ export function oauthClientOrigin(): string | undefined {
   const raw = env('OAUTH_CLIENT_ORIGIN')
   if (!raw) return appUrl()
   const url = withScheme(raw)
-  if (!URL.canParse(url)) {
+  if (!parsesUrl(url)) {
     if (!warnedBadOauthOrigin) {
       warnedBadOauthOrigin = true
       console.error(

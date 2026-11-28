@@ -1,5 +1,15 @@
 {
   "extends": "../../tsconfig.base.json",
+  // Vercel compiles this app's function entry points itself, and the
+  // compiler it uses reads this file without resolving `extends`: naming no
+  // `module` of our own makes it substitute `NodeNext` and `strict: false`
+  // over everything the base sets, and it emits with `noEmit` off, which
+  // leaves the `.ts` specifiers core imports by pointing at files it has
+  // renamed to `.js`. Asserted by `tests/vercel-function-compile.test.ts`.
+  "compilerOptions": {
+    "module": "ESNext",
+    "rewriteRelativeImportExtensions": true
+  },
   "include": [
     "src/**/*.ts",
     "api/**/*.ts",

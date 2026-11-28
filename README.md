@@ -63,10 +63,11 @@ is what applies it. Nothing in the app migrates: a service reaching a database
 nobody pushed to answers `/healthz` with `the event store schema is not
 present` and 503s, so **push before you deploy**.
 
-A merge does the push — `.github/workflows/supabase-migrations.yml` runs
-`supabase db push` on every commit that lands on `dev` or `main` touching
-`supabase/`, against the project the branch's GitHub environment names. By
-hand, against anything else:
+A deploy does the push — `apps/api`'s Vercel **production** build runs
+`supabase db push` against its own `DATABASE_URL` before the functions it is
+building go live (`apps/api/src/migrate.ts`, `apps/api/DEPLOY.md` §0.2). A
+preview build pushes nothing, and neither does a merge. By hand, against
+anything else:
 
 ```bash
 pnpm supabase db push --remote                   # the linked project

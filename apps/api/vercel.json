@@ -1,5 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node src/entry.migrate.ts",
+  "outputDirectory": "public",
   "functions": {
     "api/cron/replay.ts": {
       "maxDuration": 300

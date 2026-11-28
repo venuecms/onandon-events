@@ -21,20 +21,21 @@ nothing in Postgres is user-owned (saves and RSVPs live in the viewer's repo,
 sessions and the activity log in redis), so the new store rebuilds itself from
 the network while the current web deployment keeps serving the old one.
 
-Create the project, then give GitHub what it needs to push to it — after that
-a merge applies the schema and nothing here is run by hand again
-(`.github/workflows/supabase-migrations.yml`, §0.2). To push the first time
-from a checkout instead:
+Create the project and set `DATABASE_URL` on the Vercel project (§2). That is
+all the setup there is: **this service's own production build applies the
+schema** (§0.2), so the first deploy pushes it and every later one pushes
+whatever has been added. Nothing here is run by hand. To push from a checkout
+anyway — a database Vercel does not deploy to, or a first look before there is
+a project:
 
 ```bash
-pnpm supabase login                       # once, interactively
-pnpm supabase link --project-ref <ref>    # once; asks for the DB password
-pnpm supabase db push --remote            # applies supabase/migrations/
+pnpm supabase db push --remote="postgresql://postgres:<password>@<host>:5432/postgres"
 ```
 
 `--remote` is not optional: this CLI pushes to the **local** stack by default,
 so a bare `db push` on a machine with one applies the schema there and reports
-success.
+success. The connection string is the whole credential in that mode — there is
+no `login`, no `link` and no access token anywhere in this arrangement.
 
 Pointing either of those at the database apps/web is on does **not** migrate
 it: the baseline creates its five tables outright, so the push fails on the
@@ -129,33 +130,52 @@ redis lease, so it is the one to hold back until the new store is wanted —
 step 3 of §4, and the subsection after it for what the contention costs and
 the three ways around it.
 
-### 0.2 The push on merge
+### 0.2 The push on deploy
 
-`.github/workflows/supabase-migrations.yml` runs `pnpm supabase db push` when a
-commit touching `supabase/` lands on `dev` or `main`. It needs three values per
-branch, which is why it names a GitHub **environment** after the branch —
-`supabase-dev` and `supabase-main` — rather than reading repository secrets:
-the environment is what keeps a merge to `dev` away from the production
-project. Create both under Settings → Environments, each with:
+**The schema is applied by this project's own production build.** The build
+command is `node src/entry.migrate.ts` (`apps/api/vercel.json`), which runs
+`supabase db push` against `DATABASE_URL` and then lets Vercel compile the
+`api/` functions as before. Nothing else needs setting up: the variable the
+service needs anyway is the variable the push uses, and there is no Supabase
+account token, project ref or separate database password in this at all —
+`--remote=<url>` takes a connection string as its target and the CLI documents
+`--password` as unused in that mode.
 
-| Secret                  | Where to find it                                                          |
-| ----------------------- | ------------------------------------------------------------------------- |
-| `SUPABASE_ACCESS_TOKEN` | Supabase dashboard → Account → Access Tokens. A personal token; scope it. |
-| `SUPABASE_PROJECT_REF`  | The project's Settings → General → Reference ID (also in its URL).        |
-| `SUPABASE_DB_PASSWORD`  | The database password set when the project was created.                   |
+Four things follow from it being the build, and they are the reason it is:
 
-Point both environments at the **same** project while only the API has a new
-database, or give `dev` its own project — not at apps/web's database, which
-§0 explains refuses the push anyway. Until the secrets exist the workflow fails
-on the first push to a path under `supabase/`, deliberately: a schema change
-that silently did not apply is the failure this whole arrangement exists to
-prevent, and the run log is the only place it would ever have shown up. A
-`workflow_dispatch` re-runs it once they are set, so the secrets can arrive
-after the merge.
+- **A production build only.** The gate is `VERCEL_ENV`, so a preview build
+  pushes nothing. There is one Supabase project behind every environment, and
+  a preview that migrated would apply an unreviewed branch's schema to the
+  live store the moment someone opened a PR.
+- **Before the deployment it belongs to.** The push finishes before the new
+  functions serve a request, and the old ones are still serving while it runs.
+  That is the safe order for an additive migration, and it is the one thing a
+  merge-triggered push could not promise — it raced the build.
+- **A failed push is a failed build**, so nothing is promoted to a database
+  that refused it. A production build with no `DATABASE_URL` fails too, by
+  name: deploying a service with no database is not a smaller failure than not
+  deploying.
+- **Already applied is a no-op.** Every production deploy runs it, and the
+  migration history table is what decides there is nothing to do, so a build
+  that changed no SQL costs one connection.
 
-The workflow pushes and does nothing else — no `db reset`, no `db diff`, no
-branch database, and `--skip-vault` so it cannot touch the two secrets in
-§0.1. It can drop nothing that a reviewed migration does not drop.
+It pushes and does nothing else — no `db reset`, no `db diff`, no branch
+database, and `--skip-vault` so it cannot touch the two secrets in §0.1. It
+can drop nothing that a reviewed migration does not drop.
+
+Two things it does **not** do, deliberately. It does not migrate on a rollback
+— an instant rollback redeploys a build output rather than rebuilding, and
+migrations here are append-only and never reverted, so a rolled-back
+deployment runs against the newer schema. And it does not hold a lock: two
+production builds at once are two pushes against one database, and the history
+table records a version only after that file has succeeded — so each would see
+the other's work as pending. Promote one deploy at a time when a migration is
+in it.
+
+Where it fails, it says so in the build log of the deployment that failed,
+which is also the only place it prints the database it connected to — with the
+password replaced. A push whose own error mentions prepared statements is the
+pooler problem in §2.
 
 ## 1. A second Vercel project
 
@@ -167,13 +187,28 @@ builds one root directory. apps/web already points at `apps/web`
 - **Root Directory**: `apps/api`. Leave "Include files outside the root
   directory" **on** — the build needs `packages/*` and the lockfile.
 - **Framework Preset**: Other.
-- **Build Command**: none (the `api/` functions are built from source).
+- **Build Command**: leave the dashboard field **empty** — `vercel.json`
+  supplies it, and a value typed here would override that and take the
+  migration push with it (§0.2).
 - **Install Command**: default (`pnpm install`); the root `packageManager`
-  pins pnpm 10.34.3.
+  pins pnpm 10.34.3. It has to install the **workspace root's**
+  devDependencies, which is where the pinned Supabase CLI the build pushes
+  with lives.
+- **Node.js Version**: 22.x or later. The build command runs a `.ts` file
+  under plain `node`, which strips types from 22.18 on — the same thing
+  `pnpm start` relies on. Too old a version fails the build on a syntax
+  error, loudly.
 - **Production Branch**: `main`, matching apps/web.
 
 `apps/api/vercel.json` then supplies the rest:
 
+- `buildCommand` — the migration push (§0.2). The `api/` functions are
+  compiled by the platform from source either way; this is the whole of the
+  build.
+- `outputDirectory` — `public`, which is checked in and empty. Naming a build
+  command means naming one, and what Vercel serves from it wins over
+  `rewrites`: left to the default, a project with no output directory serves
+  its root, which here is `src/`, `package.json` and this file.
 - `functions` — `maxDuration: 300` on `api/cron/replay.ts` alone. The replay
   drains the firehose for ~55s and then backfills every known repo, so it
   needs the long budget; nothing else should get it, which is why the replay is
@@ -197,7 +232,8 @@ Development.
 
 | Variable                                | Notes                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it. Connect as `postgres`: the role is load-bearing, see below.                                                                                                                                                                        |
+| `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it. Connect as `postgres`: the role is load-bearing, see below. The production build also migrates through it (§0.2).                                                                                                                  |
+| `MIGRATION_DATABASE_URL`                | Only if `DATABASE_URL` is the **transaction** pooler. The build refuses that one and says so — see below.                                                                                                                                                                                                                                                                                        |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                               |
 | `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                           |
 | `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api-events.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                              |
@@ -208,6 +244,23 @@ Development.
 
 Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
 `packages/core/src/config.ts` and only needs setting to change it.
+
+**None of the keys on Supabase's API settings page are used here.**
+`SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_JWKS_URL` are
+for PostgREST and `supabase-js`; this service connects to Postgres directly
+over `pg`, and §0's baseline enables RLS with no policies precisely so those
+keys reach nothing. Leave all three unset. The only Supabase value this
+project needs is the connection string.
+
+**Which of the three connection strings.** Supabase's Connect dialog offers a
+direct connection and two pooled ones, and only the transaction pooler is
+unfit for migrations: pgbouncer's transaction mode hands each statement
+whatever connection is free, so a migration's session state and its advisory
+lock do not survive it. The build refuses that string by its port (6543, or
+`pgbouncer=true`) rather than letting the CLI fail with a Postgres error about
+prepared statements. If the runtime wants the transaction pooler, keep it in
+`DATABASE_URL` and put the session pooler or the direct connection — port 5432
+— in `MIGRATION_DATABASE_URL`, which the build prefers and takes as given.
 
 **Which role `DATABASE_URL` connects as is part of the schema.** §0's baseline
 enables RLS on all five tables and writes no policies, which is what stops the
@@ -295,16 +348,20 @@ is the only CSRF layer left.
 
 ## 4. Rollout order
 
-1. Create the Supabase project, give the `supabase-*` GitHub environments its
-   secrets (§0.2), and merge the migrations PR — that pushes the schema. The
-   push schedules the cron, which raises on every tick until step 3 gives it
-   its secrets — harmless, and it means nothing calls a service that does not
-   exist yet. This step stands alone: nothing after it is needed for the
-   current web deployment to keep working, which is why it is its own PR.
+1. Create the Supabase project (§0) and keep its connection string. Merging
+   the migrations PR applies nothing by itself — the schema arrives with step
+   2 — which is also why that PR stands alone: it changes nothing the current
+   web deployment serves.
 2. Create this Vercel project (§1) with its environment (§2) and the
-   `OAUTH_CLIENT_ORIGIN` the arrangement in §3 calls for. Check `/healthz`,
-   that `/api/cron/replay` reports a 300s budget, and that `/v1/events`
-   answers — with an empty `events` array, which is correct at this point.
+   `OAUTH_CLIENT_ORIGIN` the arrangement in §3 calls for. **The first
+   production deploy pushes the schema** (§0.2), so read its build log for
+   `supabase/migrations/ applied to …` before anything else; a preview deploy
+   pushes nothing, and `/healthz` on one before this point correctly reports
+   the schema missing. That push also schedules the cron, which raises on
+   every tick until step 3 gives it its secrets — harmless, and it means
+   nothing calls a service that is not up. Then check `/healthz`, that
+   `/api/cron/replay` reports a 300s budget, and that `/v1/events` answers —
+   with an empty `events` array, which is correct at this point.
 3. Create the two Vault secrets (§0.1), pointing `ingest_api_origin` at the
    project from step 2. Ingest starts on the next five-minute tick; confirm
    with `cron.job_run_details` and `net._http_response`.

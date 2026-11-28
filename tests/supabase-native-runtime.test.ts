@@ -66,9 +66,17 @@ describe('the local supabase runtime', () => {
     const parts = versionParts(pinned ?? '')
     const minimum = versionParts(MIN_CLI_VERSION)
     expect(parts.length).toBe(minimum.length)
+
+    // Lexicographic, so the *first* component that differs decides. A
+    // `some(part > minimum[i])` would pass 3.3.9 on its patch number alone,
+    // and 2.99.0 on its minor — both older than the release the native
+    // runtime arrived in.
+    const firstDifference = parts.findIndex(
+      (part, index) => part !== minimum[index],
+    )
     expect(
-      parts.some((part, index) => part > minimum[index]) ||
-        parts.every((part, index) => part === minimum[index]),
+      firstDifference === -1 ||
+        parts[firstDifference] > minimum[firstDifference],
     ).toBe(true)
   })
 

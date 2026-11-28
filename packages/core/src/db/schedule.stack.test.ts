@@ -36,6 +36,40 @@ const clearSecrets = () =>
     `delete from vault.secrets where name in ('ingest_api_origin', 'ingest_cron_secret')`,
   )
 
+/**
+ * Serves one request and reports it, so a test can see the URL the function
+ * actually built rather than the one the migration meant to build.
+ */
+async function standInApi(
+  deliveries: Array<Delivery>,
+): Promise<{ origin: string; close: () => void }> {
+  const api = createServer((request, response) => {
+    deliveries.push({
+      method: request.method ?? '',
+      url: request.url ?? '',
+      authorization: request.headers.authorization,
+    })
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end('{"replayed":0}')
+  })
+  await new Promise<void>((ready) => api.listen(0, '127.0.0.1', ready))
+  const address = api.address()
+  if (address === null || typeof address === 'string') {
+    throw new Error('the stand-in API did not get a port')
+  }
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    close: () => api.close(),
+  }
+}
+
+async function waitForDelivery(deliveries: Array<Delivery>): Promise<void> {
+  const deadline = Date.now() + 110_000
+  while (deliveries.length === 0 && Date.now() < deadline) {
+    await new Promise((wait) => setTimeout(wait, 1_000))
+  }
+}
+
 describe('the ingest schedule on a real supabase', () => {
   beforeAll(async () => {
     stack = startSupabaseStack()
@@ -44,8 +78,14 @@ describe('the ingest schedule on a real supabase', () => {
   })
 
   afterAll(async () => {
-    await db.end()
-    stopSupabaseStack()
+    // `finally`, because a `beforeAll` that failed before connecting leaves
+    // `db` unassigned and ending it throws — which would otherwise take the
+    // stack-stop with it and leave a Postgres running on the machine.
+    try {
+      await db.end()
+    } finally {
+      stopSupabaseStack()
+    }
   })
 
   it('runs as host processes, needing no container engine', () => {
@@ -122,25 +162,35 @@ describe('the ingest schedule on a real supabase', () => {
   // delivers the GET with the bearer token. The job is the shipped one, with
   // its own command, rescheduled to the minute so the test need not wait five
   // — `db reset` puts the five-minute schedule back for the next run.
-  it('calls the replay route with the bearer token when pg_cron runs it', async () => {
+  // DEPLOY.md asks for an origin with no trailing slash, and a secret is typed
+  // by hand. One slash too many makes the path `//api/cron/replay`, which this
+  // service answers with a redirect pg_net does not follow — and since pg_net
+  // reports asynchronously, the cron run is still recorded as succeeded. The
+  // ingest would simply stop, with every place a human looks saying it ran.
+  it('calls the route whether or not the origin ends in a slash', async () => {
     const delivered: Array<Delivery> = []
-    const api = createServer((request, response) => {
-      delivered.push({
-        method: request.method ?? '',
-        url: request.url ?? '',
-        authorization: request.headers.authorization,
-      })
-      response.writeHead(200, { 'content-type': 'application/json' })
-      response.end('{"replayed":0}')
-    })
-    await new Promise<void>((ready) => api.listen(0, '127.0.0.1', ready))
-    const address = api.address()
-    if (address === null || typeof address === 'string') {
-      throw new Error('the stand-in API did not get a port')
-    }
+    const api = await standInApi(delivered)
 
     try {
-      await putSecret('ingest_api_origin', `http://127.0.0.1:${address.port}`)
+      await putSecret('ingest_api_origin', `${api.origin}/`)
+      await putSecret('ingest_cron_secret', 'cron-secret-under-test')
+      await db.query(`select ops.trigger_ingest_replay()`)
+      await waitForDelivery(delivered)
+
+      expect(delivered.map((request) => request.url)).toEqual([
+        '/api/cron/replay',
+      ])
+    } finally {
+      api.close()
+    }
+  })
+
+  it('calls the replay route with the bearer token when pg_cron runs it', async () => {
+    const delivered: Array<Delivery> = []
+    const api = await standInApi(delivered)
+
+    try {
+      await putSecret('ingest_api_origin', api.origin)
       await putSecret('ingest_cron_secret', 'cron-secret-under-test')
 
       const { rows } = await db.query<{ command: string }>(
@@ -150,10 +200,7 @@ describe('the ingest schedule on a real supabase', () => {
         rows[0].command,
       ])
 
-      const deadline = Date.now() + 110_000
-      while (delivered.length === 0 && Date.now() < deadline) {
-        await new Promise((wait) => setTimeout(wait, 1_000))
-      }
+      await waitForDelivery(delivered)
 
       expect(delivered).toEqual([
         {

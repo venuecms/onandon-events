@@ -197,7 +197,7 @@ Development.
 
 | Variable                                | Notes                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it.                                                                                                                                                                                                                                    |
+| `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it. Connect as `postgres`: the role is load-bearing, see below.                                                                                                                                                                        |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                               |
 | `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                           |
 | `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api-events.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                              |
@@ -208,6 +208,17 @@ Development.
 
 Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
 `packages/core/src/config.ts` and only needs setting to change it.
+
+**Which role `DATABASE_URL` connects as is part of the schema.** §0's baseline
+enables RLS on all five tables and writes no policies, which is what stops the
+project's anon key reaching them over PostgREST. RLS does not apply to a
+table's owner, so the connection string Supabase gives you — `postgres`, the
+role the push ran as — reads and writes normally. Any other role gets zero
+rows from every select and no error, and the `/healthz` schema probe still
+answers ok because the tables do exist. That failure reads exactly like an
+empty database: a feed with nothing in it and an ingest that appears to run.
+A role other than the owner would need a policy per table, which is a
+migration, not a setting.
 
 On the **web** project, two variables and nothing else changes:
 

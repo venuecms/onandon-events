@@ -1,6 +1,10 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { applyMigrations } from '../test/migrations.ts'
+import {
+  applyMigration,
+  applyMigrations,
+  migrationFiles,
+} from '../test/migrations.ts'
 import { pgliteDb } from '../test/pglite.ts'
 
 // The ingest schedule, applied from supabase/migrations/ like the rest of the
@@ -55,8 +59,18 @@ describe('the ingest schedule migration', () => {
     expect(rows[0].public_execute).toBe(false)
   })
 
+  // This file alone, not the directory: the baseline deliberately refuses a
+  // second application (schema.test.ts), which is what stops a push at the
+  // live database from half-applying. This one has to survive being re-run,
+  // because re-running it is the documented fix for a database whose role
+  // could not schedule into `cron` on the first push.
   it('re-applies over a database that already has it', async () => {
     await applyMigrations(lite)
-    await expect(applyMigrations(lite)).resolves.toBeUndefined()
+    const schedule = migrationFiles().filter((file) =>
+      file.includes('ingest_replay_schedule'),
+    )
+    expect(schedule).toHaveLength(1)
+
+    await expect(applyMigration(lite, schedule[0])).resolves.toBeUndefined()
   })
 })

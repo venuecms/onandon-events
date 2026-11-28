@@ -4,6 +4,12 @@
 -- viewer's repo, activity and sessions in Redis), so it rebuilds itself from
 -- the network and starts empty. Their history is in git.
 --
+-- No `if not exists` anywhere below, deliberately: there is no in-place
+-- upgrade from those seven migrations to this baseline, so a push aimed at
+-- the database they built must fail on the first `create table` rather than
+-- report success having only enabled RLS on five tables it did not create.
+-- packages/core/src/db/schema.test.ts asserts the refusal.
+--
 -- Append-only from here: a shipped file is never edited, and the schema
 -- packages/core/src/db/ reads is whatever this directory applies — the store
 -- suites run the files themselves, so the two cannot drift.
@@ -19,7 +25,7 @@
 -- `locations_text` is one array entry per field, so a substring match cannot
 -- straddle a field boundary; folded in JS, not SQL lower(), which folds only
 -- ASCII under the C-style locales a managed Postgres defaults to.
-create table if not exists events (
+create table events (
   did text not null,
   collection text not null,
   rkey text not null,
@@ -49,29 +55,29 @@ create table if not exists events (
 );
 
 -- Derivable from the key triple, but it is what most read paths hold.
-create unique index if not exists events_uri_key on events (uri);
+create unique index events_uri_key on events (uri);
 
 -- Undated events sort after every dated one (SORT_TS coalesces NULL to
 -- 'infinity'): a raw (starts_at, uri) index would strand NULL rows, since a
 -- row-comparison cursor predicate never matches NULL.
-create index if not exists events_feed_idx
+create index events_feed_idx
   on events ((coalesce(starts_at, 'infinity'::timestamptz)), uri);
 
 -- The For You reads are per-repo or per-scope slices in feed order, which
 -- events_feed_idx cannot serve (did isn't its leading column). The coalesce
 -- must match SORT_TS exactly, and the column carries the uri tiebreak's
 -- collation.
-create index if not exists events_did_feed_idx
+create index events_did_feed_idx
   on events (did, (coalesce(starts_at, 'infinity'::timestamptz)), uri collate "C");
 
 -- The mode filter compares lower(e.mode), and nothing else reads mode by
 -- value, so a plain index on the column would never be picked.
-create index if not exists events_mode_lower_idx on events (lower(mode));
+create index events_mode_lower_idx on events (lower(mode));
 
-create index if not exists events_tags_idx on events using gin (tags);
-create index if not exists events_search_idx on events using gin (search);
-create index if not exists events_artists_idx on events using gin (artist_names);
-create index if not exists events_geo_idx on events using gin (geo_cells);
+create index events_tags_idx on events using gin (tags);
+create index events_search_idx on events using gin (search);
+create index events_artists_idx on events using gin (artist_names);
+create index events_geo_idx on events using gin (geo_cells);
 
 -- Keyed by (did, rkey): a sidecar cannot know which event collection its
 -- target lives in, and the pair is unique per repo across collections. Kept
@@ -79,7 +85,7 @@ create index if not exists events_geo_idx on events using gin (geo_cells);
 -- independently. `venue_name` is nullable with no default — a sidecar from a
 -- publisher that emits no `venue` must read the same as one written before the
 -- column existed — and unindexed, since search reaches it through search_text.
-create table if not exists event_extras (
+create table event_extras (
   did text not null,
   rkey text not null,
   artists jsonb not null default '[]'::jsonb,
@@ -93,9 +99,9 @@ create table if not exists event_extras (
   primary key (did, rkey)
 );
 
-create index if not exists event_extras_search_idx
+create index event_extras_search_idx
   on event_extras using gin (search);
-create index if not exists event_extras_artists_idx
+create index event_extras_artists_idx
   on event_extras using gin (artist_names);
 
 -- One row per known repo — row existence is the membership. Times are epoch
@@ -103,7 +109,7 @@ create index if not exists event_extras_artists_idx
 -- `gen` is the STORE_GENERATION whose walk last stamped the row: a rev-skip is
 -- only sound when the walk that stamped the rev wrote into the store now
 -- serving reads.
-create table if not exists repo_state (
+create table repo_state (
   did text primary key,
   pds text,
   pds_at_ms bigint,
@@ -114,14 +120,14 @@ create table if not exists repo_state (
 );
 
 -- Losing it would silently un-claim every venue page.
-create table if not exists venue_presence (
+create table venue_presence (
   did text primary key,
   record text not null,
   updated_at timestamptz not null default now()
 );
 
 -- Operational metadata (cursor stamps, discovery cadence).
-create table if not exists meta (
+create table meta (
   field text primary key,
   value text not null,
   updated_at timestamptz not null default now()

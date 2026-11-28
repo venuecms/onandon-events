@@ -13,6 +13,14 @@ export interface ClientCall {
   readonly method: 'GET' | 'POST' | 'DELETE'
   /** The path with its arguments substituted, no query string. */
   readonly path: string
+  /**
+   * Set where the service answers 204 and returns nothing. The transport holds
+   * these calls to that status exactly — a 200 of HTML from a missing rewrite
+   * also carries no body, and taking it for success would report a delete or a
+   * sign-out that never reached the service — so which calls they are is part
+   * of the surface rather than a detail of one suite's stub.
+   */
+  readonly noContent?: true
   readonly invoke: (client: ApiClient) => Promise<unknown>
 }
 
@@ -49,6 +57,7 @@ export const CLIENT_CALLS: ReadonlyArray<ClientCall> = [
     name: 'events.remove',
     method: 'DELETE',
     path: `/v1/events/${DID}/${RKEY}`,
+    noContent: true,
     invoke: (c) => c.events.remove(REF),
   },
   {
@@ -187,6 +196,7 @@ export const CLIENT_CALLS: ReadonlyArray<ClientCall> = [
     name: 'onboarding.prefs',
     method: 'POST',
     path: '/v1/onboarding/prefs',
+    noContent: true,
     invoke: (c) => c.onboarding.prefs({ region: null, interests: [] }),
   },
   {
@@ -205,6 +215,7 @@ export const CLIENT_CALLS: ReadonlyArray<ClientCall> = [
     name: 'auth.logout',
     method: 'POST',
     path: '/v1/auth/logout',
+    noContent: true,
     invoke: (c) => c.auth.logout(),
   },
   {

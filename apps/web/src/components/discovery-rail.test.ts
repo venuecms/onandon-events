@@ -13,7 +13,7 @@ const LOADING = {
   fetching: true,
   enabled: true,
   waitingOnViewport: false,
-  waitingForAccountRegion: false,
+  waitingForAccount: false,
 }
 
 describe('what the suggestions panel reads', () => {
@@ -31,15 +31,18 @@ describe('what the suggestions panel reads', () => {
   })
 
   // A disabled query still serves whatever is in its key, and while the
-  // account's region is outstanding that key is the one for no region: the
+  // account's half is outstanding that key is the one for no region: the
   // global ranking a viewer signed out on this device a moment ago. Reading it
-  // is the paint-then-replace the wait exists to prevent.
-  it('ignores the cached global ranking while it waits for the region', () => {
+  // is the paint-then-replace the wait exists to prevent. The viewer's follows
+  // are the other half of that wait — the rows carry Follow pills this side of
+  // the wire, so painting them early offers Follow for a venue already
+  // followed and then takes the row away.
+  it('ignores the cached rows while it waits for the account', () => {
     const read = suggestionsRead({
       ...LOADING,
       cached: ROWS,
       fetching: false,
-      waitingForAccountRegion: true,
+      waitingForAccount: true,
     })
 
     expect(read.candidates).toBeUndefined()
@@ -54,7 +57,7 @@ describe('what the suggestions panel reads', () => {
       suggestionsRead({
         ...LOADING,
         fetching: false,
-        waitingForAccountRegion: true,
+        waitingForAccount: true,
       }).pending,
     ).toBe(true)
   })
@@ -77,7 +80,7 @@ describe('what the suggestions panel reads', () => {
         ...LOADING,
         fetching: false,
         enabled: false,
-        waitingForAccountRegion: true,
+        waitingForAccount: true,
       }),
     ).toEqual({ candidates: undefined, pending: false })
   })

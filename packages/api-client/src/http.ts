@@ -134,8 +134,12 @@ export function createTransport(options: ApiClientOptions): Transport {
       query?: Query
       body?: unknown
       signal?: AbortSignal
-      /** A 204 is the answer, so no body is not a missing one. */
-      empty?: boolean
+      /**
+       * The only success this call accepts. Every mutation on the `/v1`
+       * surface answers 204 and nothing else, so "no body" is the answer
+       * rather than a missing one — but only at that status.
+       */
+      status?: 204
     },
   ): Promise<TResult> {
     const headers = new Headers(options.headers?.())
@@ -151,12 +155,20 @@ export function createTransport(options: ApiClientOptions): Transport {
     options.onResponse?.(response)
     const body = await readBody(response)
     if (!response.ok) throw problemError(response.status, body)
-    // A 2xx with no JSON in it is not this API answering: it is something in
-    // front of the service — a missing rewrite that let the front end's own
-    // index.html answer, a captive portal — and resolving it as `undefined`
-    // would hand a component a payload-shaped nothing and crash it in render
-    // rather than failing the read.
-    if (body === undefined && !init.empty) {
+    // A 2xx this call cannot have come from the service is not an answer: it
+    // is something in front of it — a missing rewrite that let the front
+    // end's own index.html answer, a captive portal. Resolving it would hand
+    // a component a payload-shaped nothing and crash it in render rather than
+    // failing the read, and for a mutation it is worse: a 200 of HTML would
+    // report a delete or a sign-out that never happened.
+    if (init.status !== undefined && response.status !== init.status) {
+      throw new ApiError(
+        response.status,
+        'unexpected_response',
+        `The API answered ${response.status} where ${init.status} was the only success`,
+      )
+    }
+    if (body === undefined && init.status === undefined) {
       throw new ApiError(
         response.status,
         'unexpected_response',
@@ -180,7 +192,7 @@ export function createTransport(options: ApiClientOptions): Transport {
       await request<unknown>(method, path, {
         body,
         signal: requestOptions?.signal,
-        empty: true,
+        status: 204,
       })
     },
   }

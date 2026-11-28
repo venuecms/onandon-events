@@ -341,6 +341,25 @@ describe('an answer with no body', () => {
     })
   })
 
+  // The same thing on a mutation, where it is worse: a 200 of HTML carries no
+  // body either, so counting "no body" as the answer would report a delete or
+  // a sign-out that never reached the service. Every mutation on this surface
+  // answers 204, so nothing else is one.
+  it('refuses a mutation answered by anything but a 204', async () => {
+    const http = createTransport({
+      baseUrl: '',
+      fetch: stub(
+        new Response('<!doctype html><title>onandon</title>', {
+          headers: { 'content-type': 'text/html' },
+        }),
+      ),
+    })
+
+    await expect(
+      http.send('DELETE', '/v1/events/did:plc:x/r'),
+    ).rejects.toMatchObject({ status: 200, code: 'unexpected_response' })
+  })
+
   it('refuses a 200 whose JSON did not parse', async () => {
     const http = createTransport({
       baseUrl: '',

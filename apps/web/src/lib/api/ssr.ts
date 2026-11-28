@@ -1,6 +1,6 @@
 import '@tanstack/react-start/server-only'
 import { createApiClient } from '@onandon/events-api-client'
-import { getRequest, setResponseHeader } from '@tanstack/react-start/server'
+import { getRequest, getResponseHeaders } from '@tanstack/react-start/server'
 import { apiBaseUrlFrom } from './base-url'
 import type { ApiClient } from '@onandon/events-api-client'
 
@@ -79,8 +79,19 @@ export function ssrApiClient(): ApiClient {
     // can carry that to the browser. Dropping it is what used to leave the
     // account menu up for the cookie's whole month (VEN-856).
     onResponse: (response) => {
-      const cookie = response.headers.get('set-cookie')
-      if (cookie) setResponseHeader('Set-Cookie', cookie)
+      // `getSetCookie`, not `get`: `get` comma-joins several values into one
+      // header no browser parses. And appended onto the document's own
+      // headers rather than set — a document makes several calls, and `set`
+      // (or `setResponseHeader` with an array, which clears the name first)
+      // would leave only the last response's cookie. Deduped, since every
+      // call in a render that finds the grant gone sends the same teardown.
+      const headers = getResponseHeaders()
+      const already = new Set(headers.getSetCookie())
+      for (const cookie of response.headers.getSetCookie()) {
+        if (already.has(cookie)) continue
+        already.add(cookie)
+        headers.append('set-cookie', cookie)
+      }
     },
   })
   perRequest.set(request, client)

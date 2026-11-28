@@ -49,26 +49,27 @@ const NO_FOLLOWS: readonly string[] = []
 /**
  * What the suggestions panel has, and whether more is coming. Separate from the
  * component because both halves fail in ways a render never shows: a disabled
- * query still serves whatever sits in its key, so the rail waiting for the
- * account's region would paint the cached global ranking and then replace it —
- * the swap the wait exists to prevent — and a wait that does not count as
- * pending collapses the panel to nothing before the skeleton appears.
+ * query still serves whatever sits in its key, so a rail waiting on the
+ * account's half of the payload would paint the cached rows and then replace
+ * them — the swap the wait exists to prevent — and a wait that does not count
+ * as pending collapses the panel to nothing before the skeleton appears.
  */
 export function suggestionsRead<T>(read: {
   readonly cached: T | undefined
   readonly fetching: boolean
   readonly enabled: boolean
   readonly waitingOnViewport: boolean
-  readonly waitingForAccountRegion: boolean
+  /** The account's region or its follow list, neither in hand yet. */
+  readonly waitingForAccount: boolean
 }): { readonly candidates: T | undefined; readonly pending: boolean } {
-  const waitingForRegion = read.enabled && read.waitingForAccountRegion
-  const candidates = waitingForRegion ? undefined : read.cached
+  const waitingForAccount = read.enabled && read.waitingForAccount
+  const candidates = waitingForAccount ? undefined : read.cached
   return {
     candidates,
     pending:
       candidates === undefined &&
       (read.waitingOnViewport ||
-        waitingForRegion ||
+        waitingForAccount ||
         (read.enabled && read.fetching)),
   }
 }
@@ -149,12 +150,20 @@ export function DiscoveryRail({
   // a failed read falls through to "no rail", and an unknown viewport counts as
   // waiting rather than blanking for a painted frame.
   const waitingOnViewport = screened === null
+  // The rows are public and the pills are not: a signed-in viewer's follows
+  // are subtracted here rather than on the wire, so rows painted before that
+  // list is in hand offer Follow for venues they already follow and then swap.
+  // The landing page hands its feed's copy in, which is why that page waits
+  // for nothing; the event page passes none, so the payload is the only
+  // source. Signed out there are no pills and nothing to wait for.
+  const waitingForFollowList =
+    viewerDid !== null && followedDids.length === 0 && !discoveryFetched
   const { candidates, pending: suggestionsPending } = suggestionsRead({
     cached: cachedCandidates,
     fetching: suggestionsFetch !== 'idle',
     enabled,
     waitingOnViewport,
-    waitingForAccountRegion,
+    waitingForAccount: waitingForAccountRegion || waitingForFollowList,
   })
 
   // Venues followed or unfollowed from this rail's own pills. See below.

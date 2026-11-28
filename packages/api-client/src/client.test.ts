@@ -9,11 +9,19 @@ import type { FetchLike } from './http.ts'
 
 type FetchArgs = Parameters<FetchLike>
 
-const fetchMock = vi.fn(
-  async (_input: FetchArgs[0], _init?: FetchArgs[1]) =>
-    new Response(JSON.stringify({}), {
-      headers: { 'content-type': 'application/json' },
-    }),
+// What the service answers, which the transport holds it to: JSON, or a 204
+// for the calls the table marks `noContent`. A stub answering 200 for one of
+// those is a service this client refuses to believe, which is the point of the
+// guard — so each test says which kind of call it is making.
+const JSON_OK = () =>
+  new Response(JSON.stringify({}), {
+    headers: { 'content-type': 'application/json' },
+  })
+
+let answer: () => Response = JSON_OK
+
+const fetchMock = vi.fn(async (_input: FetchArgs[0], _init?: FetchArgs[1]) =>
+  answer(),
 )
 
 const client = createApiClient({
@@ -36,6 +44,7 @@ function sent(): { method: string; url: URL; body: unknown } {
 
 beforeEach(() => {
   fetchMock.mockClear()
+  answer = JSON_OK
 })
 
 describe('every method', () => {
@@ -45,7 +54,8 @@ describe('every method', () => {
 
   it.each(CLIENT_CALLS)(
     '$name is a $method to $path',
-    async ({ method, path, invoke }) => {
+    async ({ method, path, noContent, invoke }) => {
+      if (noContent) answer = () => new Response(null, { status: 204 })
       await invoke(client)
 
       expect(sent().method).toBe(method)
@@ -53,11 +63,15 @@ describe('every method', () => {
     },
   )
 
-  it.each(CLIENT_CALLS)('$name sends one request', async ({ invoke }) => {
-    await invoke(client)
+  it.each(CLIENT_CALLS)(
+    '$name sends one request',
+    async ({ noContent, invoke }) => {
+      if (noContent) answer = () => new Response(null, { status: 204 })
+      await invoke(client)
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    },
+  )
 })
 
 describe('the reads', () => {
@@ -122,6 +136,7 @@ describe('the writes', () => {
   })
 
   it('sends a delete with no body at all', async () => {
+    answer = () => new Response(null, { status: 204 })
     await client.events.remove({ did: 'did:plc:v', rkey: 'r' })
 
     expect(sent().method).toBe('DELETE')

@@ -46,6 +46,36 @@ import { useTranslate } from '#/lib/i18n/context'
 const NO_DIDS: ReadonlySet<string> = new Set()
 const NO_FOLLOWS: readonly string[] = []
 
+/** Whose the payload is, and whether it is in hand. See `suggestionsRead`. */
+export type AccountHalf = 'none' | 'ready' | 'outstanding' | 'unread'
+
+/**
+ * Which of those four this render is in.
+ *
+ * A payload that merely arrived is not the question: the viewer half degrades
+ * to `signedIn: false` rather than failing, and an entry keyed for one account
+ * can outlive a switch in another tab — both answer for somebody else while
+ * reporting as fetched. Agreeing with the session about who is looking is the
+ * same test `worthKeeping` applies before caching one.
+ *
+ * A read that failed is `unread` rather than a wait: this rail reports no
+ * failure, and a skeleton left up is a failure report that never resolves.
+ */
+export function accountHalfOf(read: {
+  readonly viewerDid: string | null
+  readonly payload: { readonly signedIn: boolean } | undefined
+  /** Whether the read has settled, an error included. */
+  readonly fetched: boolean
+  readonly fetching: boolean
+}): AccountHalf {
+  if (read.viewerDid === null) return 'none'
+  if (read.payload?.signedIn === true) return 'ready'
+  if (read.payload === undefined && (!read.fetched || read.fetching)) {
+    return 'outstanding'
+  }
+  return 'unread'
+}
+
 /**
  * What the suggestions panel has, and whether more is coming. Separate from the
  * component because both halves fail in ways a render never shows: a disabled
@@ -61,18 +91,21 @@ export function suggestionsRead<T>(read: {
   readonly waitingOnViewport: boolean
   /**
    * The viewer's own half of the payload — the region the rows are ranked by
-   * and the follow list subtracted from them. `outstanding` while it is on its
-   * way, `unread` once it has answered for somebody else or not at all, which
-   * is a payload this viewer's follows cannot be read out of.
+   * and the follow list subtracted from them. `none` signed out, where there
+   * is no such half; `outstanding` while it is on its way; `unread` once it
+   * has answered for somebody else or not at all, which is a payload this
+   * viewer's follows cannot be read out of.
    */
-  readonly accountHalf: 'ready' | 'outstanding' | 'unread'
+  readonly accountHalf: AccountHalf
 }): {
   readonly candidates: T | undefined
   readonly pending: boolean
   /**
-   * Whether a row may carry a Follow pill. Without the viewer's follows a pill
-   * is a guess: it offers Follow for a venue they already follow and takes the
-   * row away when pressed. Rows without pills are still worth showing.
+   * Whether a row may carry a Follow pill. Signed out there is nothing to
+   * press — the write would 401 — and signed in without the viewer's follows a
+   * pill is a guess: it offers Follow for a venue they already follow and
+   * takes the row away when pressed. Rows without pills are still worth
+   * showing.
    */
   readonly pills: boolean
 } {
@@ -166,20 +199,14 @@ export function DiscoveryRail({
   // a failed read falls through to "no rail", and an unknown viewport counts as
   // waiting rather than blanking for a painted frame.
   const waitingOnViewport = screened === null
-  // Whether this viewer's own half of the payload is in hand, and `isFetched`
-  // is not the question: the viewer half degrades to `signedIn: false` rather
-  // than failing, and an entry keyed for one account can outlive a switch in
-  // another tab — both answer for somebody else while reporting as fetched. A
-  // payload that agrees with the session about who is looking is the same test
-  // `worthKeeping` applies before caching one. Waiting costs no requests: both
-  // reads start together, this holds the paint until the slower lands. Signed
-  // out there is no account half to wait for.
-  const accountHalf =
-    viewerDid === null || data?.signedIn === true
-      ? 'ready'
-      : data === undefined
-        ? 'outstanding'
-        : 'unread'
+  // Waiting on the viewer's own half costs no requests: both reads start
+  // together, and this only holds the paint until the slower one lands.
+  const accountHalf = accountHalfOf({
+    viewerDid,
+    payload: data,
+    fetched: discoveryFetched,
+    fetching: topicsFetch !== 'idle',
+  })
   const {
     candidates,
     pending: suggestionsPending,

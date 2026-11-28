@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { suggestionsRead } from '#/components/discovery-rail'
+import { accountHalfOf, suggestionsRead } from '#/components/discovery-rail'
 
 // The rail's two silent failures. Neither is a crash and neither shows up in a
 // screenshot taken a moment later: one paints the wrong ranking and corrects
@@ -125,5 +125,76 @@ describe('what the suggestions panel reads', () => {
         accountHalf: 'unread',
       }).pending,
     ).toBe(false)
+  })
+
+  // Signed out there is no account half at all — nothing to wait for, and no
+  // pill either: there is nothing to press, and the write behind it would 401.
+  it('draws no pill for a viewer who is not signed in', () => {
+    expect(
+      suggestionsRead({
+        ...LOADING,
+        cached: ROWS,
+        fetching: false,
+        accountHalf: 'none',
+      }),
+    ).toEqual({ candidates: ROWS, pending: false, pills: false })
+  })
+})
+
+describe('whose payload the rail has', () => {
+  const VIEWER = { viewerDid: 'did:plc:me', fetched: false, fetching: true }
+
+  it('is nobody\u2019s when signed out', () => {
+    expect(
+      accountHalfOf({ ...VIEWER, viewerDid: null, payload: undefined }),
+    ).toBe('none')
+  })
+
+  it('is in hand when the payload agrees about who is looking', () => {
+    expect(accountHalfOf({ ...VIEWER, payload: { signedIn: true } })).toBe(
+      'ready',
+    )
+  })
+
+  it('is outstanding while the read is in flight', () => {
+    expect(accountHalfOf({ ...VIEWER, payload: undefined })).toBe('outstanding')
+  })
+
+  // The degrade this whole distinction exists for: the viewer half failed, the
+  // catalog beside it did not, and the payload says signed-out while the
+  // session says otherwise.
+  it('is unread when the payload answers for somebody else', () => {
+    expect(
+      accountHalfOf({
+        ...VIEWER,
+        payload: { signedIn: false },
+        fetched: true,
+        fetching: false,
+      }),
+    ).toBe('unread')
+  })
+
+  // An errored read settles with no data at all. Counting that as outstanding
+  // leaves the skeleton up for the life of the mount.
+  it('is unread when the read failed outright', () => {
+    expect(
+      accountHalfOf({
+        ...VIEWER,
+        payload: undefined,
+        fetched: true,
+        fetching: false,
+      }),
+    ).toBe('unread')
+  })
+
+  it('is outstanding again while a failed read is retried', () => {
+    expect(
+      accountHalfOf({
+        ...VIEWER,
+        payload: undefined,
+        fetched: true,
+        fetching: true,
+      }),
+    ).toBe('outstanding')
   })
 })

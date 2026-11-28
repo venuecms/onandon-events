@@ -5,7 +5,7 @@
 import { tagKey } from '#/lib/onboarding/first-run'
 import type { Translator } from '#/lib/i18n/translate'
 
-export * from '@atoll/core/curation/feed'
+export * from '@onandon/events-core/curation/feed'
 
 // How many tags the For You rail shows, and how many more each "show more" adds.
 export const RAIL_TOPIC_PAGE = 100

@@ -5,35 +5,23 @@ import { describe, expect, it } from 'vitest'
 import {
   BRAND_DESCRIPTION,
   BRAND_NAME,
-  BRAND_SHORT_NAME,
   BRAND_SLUG,
   LAUNCHER_LABEL_BUDGET,
-  shortName,
 } from '#/lib/brand'
 import { en } from '#/lib/i18n/messages'
 
 const SRC = resolve(__dirname, '..')
 const PACKAGES = resolve(SRC, '..', '..', '..', 'packages')
-// Scanned alongside this app's own source: the SSR'd HTML is assembled from
-// core's reads too (VEN-1108), the lexicon NSIDs carrying the old name are
-// declared in contracts beside the schemas for the records they name, and
-// apps/api serves the calendar's filename and the feed's title at the same
-// URLs this app does. This app's own `src` stays first, so a path that could
-// be matched under two roots is reported relative to it.
+// The SSR'd HTML is assembled from core's reads too, the lexicon NSIDs carrying
+// an older name are declared in contracts, and apps/api serves the calendar and
+// the feed at the same URLs this app does. This app's own `src` stays first, so
+// a path under two roots is reported relative to it.
 const ROOTS = [
   SRC,
   resolve(PACKAGES, 'core', 'src'),
   resolve(PACKAGES, 'contracts', 'src'),
   resolve(SRC, '..', '..', 'api', 'src'),
 ]
-
-// A rename is only done if it reached every surface a viewer can read, and
-// those are scattered. `SURFACES` below is the count, not prose. The invariant
-// is structural rather than visual: the name is written once, in brand.ts, and
-// every surface reads it from there. A new surface that hardcodes the words
-// passes the "no old name" scan but fails the single-spelling one. Read through
-// the TypeScript parser rather than over the raw text: both names are discussed
-// at length in comments, and a text scan counts those.
 
 /**
  * Every shipped `.ts`/`.tsx` the app renders from, this package's and core's —
@@ -62,21 +50,23 @@ function sourceFiles(): string[] {
  * Template chunks count separately, which is what we want: an interpolation can
  * only ever be shorter than the name, so no literal is split across one.
  */
-function parse(path: string): ts.SourceFile {
+function parseSource(text: string, path: string): ts.SourceFile {
   return ts.createSourceFile(
     path,
-    readFileSync(path, 'utf8'),
+    text,
     ts.ScriptTarget.Latest,
     true,
     path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   )
 }
 
+function parse(path: string): ts.SourceFile {
+  return parseSource(readFileSync(path, 'utf8'), path)
+}
+
 /**
- * Module specifiers are skipped: no viewer reads one, and the workspace
- * packages are scoped `@atoll/*` (VEN-1107) while the product is not called
- * that — every `import … from '@atoll/core/…'` would otherwise report as a
- * leftover of the old name.
+ * Module specifiers are skipped: no viewer reads one, and a scan over them
+ * would report every `import … from '@onandon/events-core/…'`.
  */
 function literals(path: string): string[] {
   const source = parse(path)
@@ -111,11 +101,9 @@ function literals(path: string): string[] {
 
 /**
  * An import declaration rather than a substring of the source, which prose
- * satisfies — a comment explaining why a module reaches brand.ts by relative
- * path passed this check for a while. Match on the module name, not the prefix.
+ * satisfies. Match on the module name, not the prefix.
  */
-function readsBrand(path: string): boolean {
-  const source = parse(path)
+function readsBrandIn(source: ts.SourceFile): boolean {
   let found = false
   source.forEachChild((node) => {
     if (
@@ -127,6 +115,10 @@ function readsBrand(path: string): boolean {
     }
   })
   return found
+}
+
+function readsBrand(path: string): boolean {
+  return readsBrandIn(parse(path))
 }
 
 /** A SURFACES entry resolved against the root that holds it. */
@@ -149,33 +141,44 @@ function spelling(pattern: RegExp): string[] {
     .sort()
 }
 
-// The old name survives as an identifier in these files and nowhere else: the
-// iCalendar UID host, one set of localStorage keys, and two lexicon NSIDs —
-// both now declared once in contracts, which is why this lists one file where
-// it used to list two. Each is a key something outside this repo already
-// holds. Paths are relative to whichever package they are in, so
-// `constants.ts` is contracts'. Deliberately a whole-word scan rather than
-// `atoll.events`, which walked past `atoll-saved.ics` in a Content-Disposition
-// header. `\b` still spares `atoll_sid` and `__atoll_venue_label_memo__`,
-// which no viewer can read.
+// `atoll` survives as an identifier in these files and nowhere else: the
+// iCalendar UID host, two lexicon NSIDs, and one set of localStorage keys. Each
+// is a key something outside this repo already holds, and renaming one renames
+// nothing while breaking what points at it. Paths are relative to whichever
+// package they are in, so `constants.ts` is contracts'. A whole-word scan
+// rather than `atoll.events`, which walked past an `atoll-saved.ics`
+// Content-Disposition header; `\b` spares `atoll_sid` and `atoll_location`,
+// where the next character is a word character, but not the `atoll:` storage
+// keys — which is why first-run.ts is listed.
 const IDENTIFIERS_ONLY = [
   'calendar/ics.ts',
   'constants.ts',
   'lib/onboarding/first-run.ts',
 ]
 
-// Any capitalisation of the name that a hardcode would plausibly carry.
-// Case-insensitive, which the first name could not afford to be: "venue events"
-// is also an ordinary noun phrase. "onandon" is not English in any casing.
-const SECOND_SPELLING = /\bonandon\b/i
+// Any capitalisation a hardcode would plausibly carry. Case-insensitive, which
+// the first name could not afford to be: "venue events" is also an ordinary
+// noun phrase, where "on+on" is a product name every time.
+const SECOND_SPELLING = /\bon\+on\b/i
 
-// The two names this one replaced, neither of which survives as an identifier.
-// Three patterns rather than one: an ampersand between two spaces has spellings
-// a plain ` & ` walks past — `&amp;`, a non-breaking space either as U+00A0 or
-// `&nbsp;`, no space at all, and the ampersand written out. The ampersand forms
-// can be case-insensitive, since "on & on" in a string is a product name every
-// time. The written-out form cannot: "on and on" is the adverbial phrase, so
-// only a capital at both ends tells it from a brand.
+// The brand written out rather than spelled the way the site shows it. Not a
+// retired name — it is what `on+on` says — but a literal carrying it is a
+// hardcode in the wrong spelling. A dot before it, or a dot and a letter
+// after, is the deployment's hostname rather than its name; a dot at the end
+// of a sentence is not, which is why the trailing exclusion needs the letter.
+const WRITTEN_OUT = /(?<![.\w])onandon(?!\w|\.[a-z])/i
+
+// The slug is derived from the name, so a hand-written copy of it is a second
+// spelling that neither guard above would see.
+const SLUG_SPELLED_OUT = new RegExp(`\\b${BRAND_SLUG}\\b`, 'i')
+
+// The two names this one replaced. Three patterns rather than one: an ampersand
+// between two spaces has spellings a plain ` & ` walks past — `&amp;`, a
+// non-breaking space either as U+00A0 or `&nbsp;`, no space at all, and the
+// ampersand written out. The ampersand forms can be case-insensitive, since
+// "on & on" in a string is a product name every time. The written-out form
+// cannot: "on and on" is the adverbial phrase, so only a capital at both ends
+// tells it from a brand.
 const SEP = /(?:\s|&nbsp;)*/.source
 const RETIRED_AMPERSAND = new RegExp(`\\bon${SEP}(?:&amp;|&)${SEP}on\\b`, 'i')
 const RETIRED_SPELLED_OUT = new RegExp(`\\bOn${SEP}[Aa]nd${SEP}On\\b`)
@@ -189,34 +192,36 @@ const PREVIOUS_SPELLINGS = [
 ]
 
 // Where the name is allowed to reach a viewer. Each must read it from brand.ts
-// rather than spell it, which is what makes the scan above cover them.
-// Relative to whichever root holds it, like the paths `spelling` reports: the
-// consent screen is rendered from OAuth client metadata, which is core's since
-// VEN-1109.
+// rather than spell it, which is what makes the scan above cover them. Relative
+// to whichever root holds it, like the paths `spelling` reports.
 const SURFACES = [
   'components/site-header.tsx',
+  'components/add-event-dialog.tsx',
   'routes/__root.tsx',
   'routes/welcome.tsx',
+  'openapi.ts',
   'auth/client-metadata.ts',
   'calendar/ics.ts',
   // The calendar and the feed, which the API serves — this app keeps only the
-  // addresses they used to be served at (lib/api/moved.ts).
+  // addresses they used to be served at (lib/api/moved.ts), and an address
+  // spells no name, which is why the two route files are not listed here.
   'routes/calendar.ts',
-  // The install dialog and the label under the home screen icon.
   'lib/pwa/manifest.ts',
-  // The Saved page: copy that arrived on a branch cut before the rename
-  // existed, so no PR's test run ever saw the two together.
   'routes/saved.tsx',
-  // The title a feed reader files the viewer's RSS subscription under.
   'feed/rss.ts',
 ]
 
 describe('product name', () => {
-  // core's, not this app's: the name is served to a viewer's PDS as OAuth
-  // client metadata, so it has to live where the backend can read it, and
-  // `lib/brand.ts` re-exports it from there.
   it('is spelled in exactly one place', () => {
     expect(spelling(SECOND_SPELLING)).toEqual(['brand.ts'])
+  })
+
+  it('is never written out where a viewer can read it', () => {
+    expect(spelling(WRITTEN_OUT)).toEqual([])
+  })
+
+  it('derives the filename slug rather than spelling it out', () => {
+    expect(spelling(SLUG_SPELLED_OUT)).toEqual([])
   })
 
   it('leaves the old name behind only where it is an identifier', () => {
@@ -233,19 +238,39 @@ describe('product name', () => {
     // The guard above only reports files, so a hole in the pattern reads as "no
     // second spelling" — the same answer as success. Asserted against the
     // pattern.
-    for (const hardcode of [
-      'Onandon',
-      'onandon',
-      'ONANDON',
-      'OnAndOn', // camel-cased out of habit
-      'Welcome to Onandon',
-    ]) {
+    for (const hardcode of ['on+on', 'On+On', 'ON+ON', 'Welcome to on+on']) {
       expect(SECOND_SPELLING.test(hardcode)).toBe(true)
     }
     // And the phrases it must not mistake for the brand, or the guard earns an
     // allowlist entry that hides the next real hardcode.
     for (const prose of ['on and on', 'later on', 'on or off']) {
       expect(SECOND_SPELLING.test(prose)).toBe(false)
+    }
+  })
+
+  it('catches the written-out brand without catching the prose phrase', () => {
+    for (const hardcode of [
+      'onandon',
+      'Onandon',
+      'ONANDON',
+      'onandon events',
+      // A sentence ending on the name, which the hostname exclusion must not
+      // read as a domain.
+      'Published to onandon.',
+    ]) {
+      expect(WRITTEN_OUT.test(hardcode)).toBe(true)
+    }
+    for (const prose of [
+      'on and on',
+      'on+on',
+      BRAND_NAME,
+      // Hostnames, which are identifiers and spelled however DNS has them.
+      'https://events.onandon.cc',
+      'onandon.example',
+      'api-events.onandon.cc',
+      'onandon.cc',
+    ]) {
+      expect(WRITTEN_OUT.test(prose)).toBe(false)
     }
   })
 
@@ -282,63 +307,39 @@ describe('product name', () => {
   it('is not satisfied by a file that merely discusses brand.ts', () => {
     // The negative control the check above needs: it read the raw source once,
     // and a surface passed on the strength of a comment naming the module it
-    // had chosen not to import. core's brand.ts is where the name is spelled,
-    // so it names this app's copy in prose and imports nothing.
-    expect(readsBrand(join(ROOTS[1], 'brand.ts'))).toBe(false)
+    // had chosen not to import. Fixtures rather than a real file, so stripping
+    // a comment somewhere cannot quietly retire the control.
+    const prose =
+      '// reaches #/lib/brand by relative path\nexport const x = 1\n'
+    const reader =
+      "import { BRAND_NAME } from '#/lib/brand'\nexport { BRAND_NAME }\n"
+    expect(readsBrandIn(parseSource(prose, 'prose.ts'))).toBe(false)
+    expect(readsBrandIn(parseSource(reader, 'reader.ts'))).toBe(true)
   })
 
-  it('reads as a product name, not a hostname', () => {
-    expect(BRAND_NAME).toBe('onandon')
+  it('is the umbrella company, in the spelling the site shows', () => {
+    expect(BRAND_NAME).toBe('on+on')
     // Pinned as its own assertion: the equality above would also pass if
     // someone "fixed" the capital and updated the constant to match.
     expect(BRAND_NAME).toBe(BRAND_NAME.toLowerCase())
   })
 
-  it('fits under a home screen icon', () => {
-    // The budget the derivation in brand.ts is for, asserted rather than described.
-    expect(BRAND_SHORT_NAME.length).toBeLessThanOrEqual(LAUNCHER_LABEL_BUDGET)
-    // A prefix rather than equality, because the derivation falls back to the
-    // first word for a name too long to fit.
-    expect(BRAND_NAME.startsWith(BRAND_SHORT_NAME)).toBe(true)
-  })
-
-  it('goes under the icon whole while the name is short enough', () => {
-    // The branch the current name takes, pinned separately so a rename that
-    // silently starts truncating fails here rather than passing the prefix
-    // check above.
-    expect(BRAND_SHORT_NAME).toBe(BRAND_NAME)
-  })
-
-  it('falls back to the first word for a name that would not fit', () => {
-    // The other branch, which no constant exercises now that the name is seven
-    // characters. A made-up name rather than the retired one, which the scan
-    // above says survives in no literal — and a fixture is a literal. Both
-    // fixtures are as long as they say: twelve is over the budget and loses its
-    // second word, eleven is exactly on it and keeps both.
-    expect('Twelve Chars').toHaveLength(LAUNCHER_LABEL_BUDGET + 1)
-    expect('Eleven Char').toHaveLength(LAUNCHER_LABEL_BUDGET)
-    expect(shortName('Twelve Chars')).toBe('Twelve')
-    expect(shortName('Eleven Char')).toBe('Eleven Char')
-    expect(shortName(BRAND_NAME)).toBe(BRAND_NAME)
+  it('fits under a home screen icon whole, which is why there is no short form', () => {
+    expect(BRAND_NAME.length).toBeLessThanOrEqual(LAUNCHER_LABEL_BUDGET)
   })
 
   it('carries into a filename without anything a header has to quote', () => {
-    expect(BRAND_SLUG).toBe('onandon')
+    expect(BRAND_SLUG).toBe('on-on')
     expect(BRAND_SLUG).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   })
 })
 
-// The page description moved to the catalogs, so a Swedish document gets a
-// Swedish snippet. BRAND_DESCRIPTION stayed for the locale-less PWA manifest,
-// leaving the same sentence in two places; this is what keeps them one.
 describe('the brand description and its catalog entry', () => {
   it('say the same thing, so the page and the install dialog agree', () => {
     expect(en['meta.description']).toBe(BRAND_DESCRIPTION)
   })
 
   it('names the app in the catalog tagline without repeating the brand', () => {
-    // The title is built as `${BRAND_NAME} — ${t('meta.tagline')}`, so a
-    // tagline that also carried the name would print it twice.
     expect(en['meta.tagline']).not.toContain(BRAND_NAME)
   })
 })

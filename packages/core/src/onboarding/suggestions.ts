@@ -1,4 +1,4 @@
-import type { FollowSuggestion } from '@atoll/contracts'
+import type { FollowSuggestion } from '@onandon/events-contracts'
 // The discovery rail's Follow Suggestions (VEN-1032): accounts holding a venue
 // sidecar (com.venuecms.event.extras), nearest first, never one the viewer
 // follows. With no region for the viewer it is a varied set of the same accounts.
@@ -40,7 +40,10 @@ export type FollowCandidate = {
   city: string | null
 }
 
-export type { FollowSuggestion, FollowSuggestionsData } from '@atoll/contracts'
+export type {
+  FollowSuggestion,
+  FollowSuggestionsData,
+} from '@onandon/events-contracts'
 
 // FNV-1a. Only has to scatter DIDs evenly and give the same answer every time.
 function scatter(value: string): number {

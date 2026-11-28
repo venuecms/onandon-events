@@ -1,5 +1,5 @@
 import { api } from '#/lib/api/client'
-import type { RequestOptions } from '@atoll/api-client'
+import type { RequestOptions } from '@onandon/events-api-client'
 
 /**
  * The locale for this request, as the API read it off the request's own

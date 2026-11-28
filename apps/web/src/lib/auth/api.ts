@@ -1,10 +1,10 @@
 import { api } from '#/lib/api/client'
-import type { RequestOptions } from '@atoll/api-client'
+import type { RequestOptions } from '@onandon/events-api-client'
 import type {
   LoginInput,
   SessionUser,
   StartLoginResult,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
 export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
 

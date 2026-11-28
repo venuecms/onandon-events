@@ -21,7 +21,7 @@ import {
 const PUBLIC = resolve(__dirname, '../../../public')
 const FAVICON = resolve(PUBLIC, 'favicon.svg')
 
-/** The `d` of the single path the Venue mark is drawn with. */
+/** The `d` of the single path the mark is drawn with. */
 function favicon(): string {
   const svg = readFileSync(FAVICON, 'utf8')
   const match = svg.match(/\sd="([^"]+)"/)
@@ -239,7 +239,7 @@ describe('the committed icons', () => {
     })
   })
 
-  // `pnpm --filter @atoll/web generate-pwa` writes these, and this is what
+  // `pnpm --filter @onandon/events-web generate-pwa` writes these, and this is what
   // makes running it a step somebody has to take: a revision of the artwork
   // changes favicon.svg and the header mark, and without this the home screen
   // would keep the old rings until a human noticed. Re-run the script when it

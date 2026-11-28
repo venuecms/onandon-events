@@ -3,4 +3,4 @@
 // and the calendar export) need the plain-text half. One copy, read from both
 // sides of the HTTP boundary.
 
-export * from '@atoll/core/markdown'
+export * from '@onandon/events-core/markdown'

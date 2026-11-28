@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { base64Bytes, isBase64 } from '@atoll/contracts/primitives'
+import { base64Bytes, isBase64 } from '@onandon/events-contracts/primitives'
 import { bytesToBase64, COVER_MAX_EDGE, scaledSize } from './cover'
 
 describe('scaledSize', () => {

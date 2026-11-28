@@ -48,7 +48,7 @@ import { cn } from '#/lib/utils'
 import type { OnboardingPayload } from '#/lib/onboarding/api'
 import type { SavedRegion } from '#/lib/onboarding/first-run'
 import type { FacetOption } from '#/lib/events/filter'
-import type { StarterPack } from '@atoll/contracts'
+import type { StarterPack } from '@onandon/events-contracts'
 import { useTranslate } from '#/lib/i18n/context'
 import { isPlainMessageKey } from '#/lib/i18n/translate'
 import type { Translator } from '#/lib/i18n/translate'
@@ -94,7 +94,7 @@ export const Route = createFileRoute('/welcome')({
 /**
  * A pack's title or description, which travel as catalog keys.
  *
- * The keys are the curated ones in @atoll/core/onboarding/packs and
+ * The keys are the curated ones in @onandon/events-core/onboarding/packs and
  * coverage.test.ts proves this app's catalog carries every one — but they
  * arrive as data, over HTTP and through two caches, so a payload written by
  * the deployment before a rename can name a key this build no longer has. Such

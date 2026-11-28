@@ -3,12 +3,12 @@ import {
   discoveryPrefsPatchInputSchema,
   followPackInputInputSchema,
   onboardingViewerSchema,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
-} from '@atoll/core/onboarding/submit'
-import { readOnboardingViewer } from '@atoll/core/onboarding/viewer'
+} from '@onandon/events-core/onboarding/submit'
+import { readOnboardingViewer } from '@onandon/events-core/onboarding/viewer'
 import { noStore } from '../cache-policy.ts'
 import { FOLLOW_PACK_EXAMPLE, PREFS_EXAMPLE } from '../examples.ts'
 import {

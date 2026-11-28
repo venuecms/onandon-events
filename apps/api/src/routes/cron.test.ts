@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
 import { PROBLEM_CONTENT_TYPE } from '../errors.ts'
-import type { ForceReplayResult } from '@atoll/core/events/jetstream'
+import type { ForceReplayResult } from '@onandon/events-core/events/jetstream'
 
 function report(overrides: Partial<ForceReplayResult> = {}): ForceReplayResult {
   return {
@@ -85,7 +85,9 @@ describe('GET /api/cron/replay', () => {
   // looking when a cron goes red.
   it('keeps the report out of the response and writes it to the log', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const failed = { store: 'password authentication failed for user "atoll"' }
+    const failed = {
+      store: 'password authentication failed for user "onandon"',
+    }
     const { response } = get(report({ ok: false, failed }))
 
     const body = JSON.stringify(await (await response).json())

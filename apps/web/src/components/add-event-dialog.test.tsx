@@ -18,7 +18,7 @@ import { ComposeProvider } from './compose-provider'
 import { createEvent, lookupPlaces } from '#/lib/events/api'
 import { readCover } from '#/lib/events/cover'
 import type { CoverResult } from '#/lib/events/cover'
-import type { GeocodedPlace } from '@atoll/contracts'
+import type { GeocodedPlace } from '@onandon/events-contracts'
 import type { ReactElement } from 'react'
 import type { Root } from 'react-dom/client'
 

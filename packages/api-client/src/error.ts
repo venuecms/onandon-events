@@ -1,4 +1,4 @@
-import type { Problem, ProblemIssue } from '@atoll/contracts'
+import type { Problem, ProblemIssue } from '@onandon/events-contracts'
 
 /**
  * A refusal the API stated, as an error a caller can branch on.

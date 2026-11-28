@@ -1,10 +1,13 @@
-import { MEDIA_PROXY_PREFIX, proxiedMediaHref } from '@atoll/core/media/url'
+import {
+  MEDIA_PROXY_PREFIX,
+  proxiedMediaHref,
+} from '@onandon/events-core/media/url'
 import { publicApiBaseUrl } from '#/lib/api/base-url'
 
 // The rewrite itself lives in packages/core, because the proxy that serves
 // what these hrefs point at reads the same path from the other side.
 
-export * from '@atoll/core/media/url'
+export * from '@onandon/events-core/media/url'
 
 /**
  * The href an `<img src>` should use for a record's media URL.

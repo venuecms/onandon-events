@@ -4,9 +4,9 @@ import {
   rsvpInputInputSchema,
   viewerEventStateSchema,
   viewerRsvpSelectionSchema,
-} from '@atoll/contracts'
-import { submitRsvp } from '@atoll/core/rsvp/submit'
-import { readViewerEventState } from '@atoll/core/viewer/read'
+} from '@onandon/events-contracts'
+import { submitRsvp } from '@onandon/events-core/rsvp/submit'
+import { readViewerEventState } from '@onandon/events-core/viewer/read'
 import { noStore } from '../cache-policy.ts'
 import { RSVP_EXAMPLE } from '../examples.ts'
 import {

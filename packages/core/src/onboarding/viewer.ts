@@ -2,7 +2,7 @@ import { listFollowedDids } from '../curation/curation.ts'
 import { readViewerDiscoveryPrefs } from './prefs.ts'
 import type { AuthRequest } from '../auth/request.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
-import type { OnboardingViewer } from '@atoll/contracts'
+import type { OnboardingViewer } from '@onandon/events-contracts'
 
 /**
  * The viewer's half of the welcome screen and the discovery rail: whether they

@@ -1,7 +1,7 @@
 import { z } from '@hono/zod-openapi'
-import { PROBLEM_CONTENT_TYPE, problemSchema } from '@atoll/contracts'
+import { PROBLEM_CONTENT_TYPE, problemSchema } from '@onandon/events-contracts'
 import { HTTPException } from 'hono/http-exception'
-import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
+import { RelationshipsBudgetError } from '@onandon/events-core/graph/appview'
 import {
   EventNotOwnedError,
   GeocodeBusyError,
@@ -10,14 +10,14 @@ import {
   SubjectNotFoundError,
   UnlistableEventError,
   VenueNotOwnedError,
-} from '@atoll/core/errors'
-import type { Problem, ProblemIssue } from '@atoll/contracts'
+} from '@onandon/events-core/errors'
+import type { Problem, ProblemIssue } from '@onandon/events-contracts'
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiEnv } from './types.ts'
 
-// The problem document itself lives in @atoll/contracts: the service writes
-// these and @atoll/api-client reads them, so the shape is a contract rather
+// The problem document itself lives in @onandon/events-contracts: the service writes
+// these and @onandon/events-api-client reads them, so the shape is a contract rather
 // than an implementation detail of this app.
 export { PROBLEM_CONTENT_TYPE, problemSchema }
 export type { Problem, ProblemIssue }

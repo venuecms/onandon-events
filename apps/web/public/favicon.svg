@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="32" height="32">
   <!--
-    The Venue mark (VEN-1015), the same rings src/components/venue-mark.tsx
-    draws — venue-mark.test.tsx holds the two to the same geometry. A tab
-    strip is not the app and this file inherits nothing from it, so the ink
-    is stated outright, and flipped for a dark strip so the mark does not
-    disappear into either one.
+    The same rings src/components/venue-mark.tsx draws; venue-mark.test.tsx
+    holds the two to the same geometry. A tab strip is not the app and this
+    file inherits nothing from it, so the ink is stated outright, and flipped
+    for a dark strip so the mark does not disappear into either one.
   -->
   <style>
     path { fill: #1c1c17 }

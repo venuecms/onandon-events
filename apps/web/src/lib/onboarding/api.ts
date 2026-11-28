@@ -1,5 +1,5 @@
 import { api } from '#/lib/api/client'
-import type { RequestOptions } from '@atoll/api-client'
+import type { RequestOptions } from '@onandon/events-api-client'
 import type {
   DiscoveryPrefs,
   DiscoveryPrefsPatch,
@@ -8,9 +8,9 @@ import type {
   OnboardingCatalog,
   OnboardingViewer,
   SavedRegion,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
-export type { FollowPackInput } from '@atoll/contracts'
+export type { FollowPackInput } from '@onandon/events-contracts'
 
 /**
  * The welcome screen's payload: the public catalog with the viewer's own half

@@ -1,6 +1,6 @@
-import { isApiError } from '@atoll/api-client'
+import { isApiError } from '@onandon/events-api-client'
 import { api } from '#/lib/api/client'
-import type { RequestOptions } from '@atoll/api-client'
+import type { RequestOptions } from '@onandon/events-api-client'
 import type {
   CreateEventInput,
   CreatedEvent,
@@ -11,11 +11,11 @@ import type {
   FacetQuery,
   GeocodeRequest,
   GeocodedPlace,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 import type { VenueEvent } from './types'
 
 // The event reads and writes as this app asks for them. Thin on purpose: what
-// each endpoint means lives in apps/api and @atoll/core, and what is here is
+// each endpoint means lives in apps/api and @onandon/events-core, and what is here is
 // only the two places an HTTP answer is not the answer a component wants — a
 // 404 that is a value, and a refusal the viewer can act on.
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { geocodeResultSchema } from '@atoll/contracts'
+import { geocodeResultSchema } from '@onandon/events-contracts'
 import { GeocodeBusyError, GeocodeUnavailableError } from '../errors.ts'
 import { geocodePlaces } from './geocode.ts'
 import type { GeocodeFetch } from './geocode.ts'
@@ -117,7 +117,7 @@ describe('the free provider', () => {
     // A request without one is refused outright, and a generic one is how a
     // deployment gets blocked for someone else's traffic.
     expect(init.headers['user-agent']).toBe(
-      'onandon (+https://events.onandon.cc)',
+      'on+on (+https://events.onandon.cc)',
     )
   })
 

@@ -27,7 +27,7 @@ import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { useTranslate } from '#/lib/i18n/context'
 import { clearLocationSelection } from '#/lib/events/location-selection'
 import { clearSavedPicks } from '#/lib/onboarding/first-run'
-import type { SessionUser } from '@atoll/contracts'
+import type { SessionUser } from '@onandon/events-contracts'
 
 // Every tab is a link to a route, rendered from the shared model alone, so
 // there is no second list to drift from it.
@@ -199,13 +199,10 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-6">
-        {/* Mark then wordmark, as one link home. The mark is `shrink-0` because
-            the row is a flex container and a phone has nothing to spare. The
-            words stay breakable, since the fixed bottom bar below lg is
-            measured against the widest unbreakable run on the page. `text-base`
-            is the scale's `text-md` step — 16px. The bar used to set the
-            wordmark on `text-lg`, which here is the design's 24px and read
-            louder than the nav beside it. */}
+        {/* The mark is `shrink-0` because the row is a flex container and a
+            phone has nothing to spare. `text-base` is the scale's `text-md`
+            step — 16px; `text-lg` here is the design's 24px and read louder
+            than the nav beside it. */}
         <Link
           to="/"
           className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-foreground"

@@ -67,7 +67,7 @@ export interface ApiClientOptions {
  * A query string, or `''` when nothing survives.
  *
  * Absent is absent: `undefined` and `null` are dropped rather than sent as the
- * strings "undefined" and "null", which every input schema in @atoll/contracts
+ * strings "undefined" and "null", which every input schema in @onandon/events-contracts
  * would then read as a filter the viewer never set. An array repeats its key,
  * which is how the API reads a multi-select (see the tag filter).
  */

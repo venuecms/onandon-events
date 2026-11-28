@@ -39,7 +39,7 @@ const BOUNDARIES = new Map<
   { dir: string; forbidden: Array<RegExp>; mayDependOn: Array<string> }
 >([
   [
-    '@atoll/core',
+    '@onandon/events-core',
     {
       dir: 'packages/core',
       forbidden: FRONTEND,
@@ -48,11 +48,11 @@ const BOUNDARIES = new Map<
       // its own copy is how the API's schemas and the store's types drift.
       // Never the reverse — contracts stays node-free, and its
       // `mayDependOn` below is empty for that reason.
-      mayDependOn: ['@atoll/contracts'],
+      mayDependOn: ['@onandon/events-contracts'],
     },
   ],
   [
-    '@atoll/api',
+    '@onandon/events-api',
     {
       dir: 'apps/api',
       forbidden: FRONTEND,
@@ -60,11 +60,15 @@ const BOUNDARIES = new Map<
       // the service's suite drives the client against its own router, which
       // is the only thing that proves the two halves of the HTTP contract
       // agree on where each route lives (client-surface.test.ts).
-      mayDependOn: ['@atoll/core', '@atoll/contracts', '@atoll/api-client'],
+      mayDependOn: [
+        '@onandon/events-core',
+        '@onandon/events-contracts',
+        '@onandon/events-api-client',
+      ],
     },
   ],
   [
-    '@atoll/contracts',
+    '@onandon/events-contracts',
     {
       dir: 'packages/contracts',
       forbidden: [...FRONTEND, ...NODE_ONLY],
@@ -72,25 +76,29 @@ const BOUNDARIES = new Map<
     },
   ],
   [
-    '@atoll/api-client',
+    '@onandon/events-api-client',
     {
       dir: 'packages/api-client',
       forbidden: [...FRONTEND, ...NODE_ONLY],
-      mayDependOn: ['@atoll/contracts'],
+      mayDependOn: ['@onandon/events-contracts'],
     },
   ],
   [
-    '@atoll/web',
+    '@onandon/events-web',
     {
       dir: 'apps/web',
       forbidden: [],
-      // `@atoll/core` is still here, and the manifest is the wrong place to
+      // `@onandon/events-core` is still here, and the manifest is the wrong place to
       // judge it: web reaches the backend over HTTP now, and what it imports
       // from that package is the browser-safe half — the renderers and parsers
       // the API renders the same payloads with. Which modules those are is a
       // question about imports, not about dependencies, and
       // apps/web/src/lib/client-safe-imports.test.ts is what answers it.
-      mayDependOn: ['@atoll/core', '@atoll/api-client', '@atoll/contracts'],
+      mayDependOn: [
+        '@onandon/events-core',
+        '@onandon/events-api-client',
+        '@onandon/events-contracts',
+      ],
     },
   ],
 ])

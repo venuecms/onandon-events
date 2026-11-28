@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
 
 // The proxy's own behaviour — upstream headers, timeouts, what it forwards and
-// what it refuses — is asserted in @atoll/core/media/proxy. What this covers is
+// what it refuses — is asserted in @onandon/events-core/media/proxy. What this covers is
 // the wiring: that the greedy path reaches it intact, under both methods, and
 // that nothing in the middleware chain rewrites the bytes on the way out.
 

@@ -6,9 +6,9 @@ import {
   normalizeInterests,
   parseInterests,
   parseRegion,
-} from '@atoll/contracts/primitives'
+} from '@onandon/events-contracts/primitives'
 import { readPref, writePref } from '#/lib/client-prefs'
-import type { DiscoveryPrefs, SavedRegion } from '@atoll/contracts'
+import type { DiscoveryPrefs, SavedRegion } from '@onandon/events-contracts'
 import type { StorageLike } from '#/lib/client-prefs'
 import type { EventFilters } from '#/lib/events/types'
 
@@ -17,7 +17,7 @@ const INTERESTS_KEY = 'atoll:interests'
 const REGION_KEY = 'atoll:region'
 const LOCATION_PROMPT_KEY = 'atoll:location-prompt'
 
-// The picks' own normalization lives in @atoll/contracts: localStorage and the
+// The picks' own normalization lives in @onandon/events-contracts: localStorage and the
 // account-prefs endpoint pass through the same gates, which is what lets a
 // region read back off this device compare equal to one saved from another.
 export {
@@ -26,8 +26,8 @@ export {
   parseInterests,
   parseRegion,
   tagKey,
-} from '@atoll/contracts/primitives'
-export type { SavedRegion } from '@atoll/contracts/primitives'
+} from '@onandon/events-contracts/primitives'
+export type { SavedRegion } from '@onandon/events-contracts/primitives'
 
 // `storage` is a test seam; omitted, the client-prefs default applies.
 export function isOnboarded(storage?: StorageLike | null): boolean {

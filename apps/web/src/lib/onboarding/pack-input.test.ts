@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { followPackInputInputSchema } from '@atoll/contracts'
+import { followPackInputInputSchema } from '@onandon/events-contracts'
 import { MAX_PACK_VENUES } from './packs'
 
 // The coercers these cases were written against are schemas in
-// @atoll/contracts now, parsed by the API exactly as this parses them. They
+// @onandon/events-contracts now, parsed by the API exactly as this parses them. They
 // stay as a second reading of the rules, independent of that package's own
 // equivalence suite — and of what the follow-pack card sends.
 

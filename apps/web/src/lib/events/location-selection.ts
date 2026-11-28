@@ -26,9 +26,8 @@ import { parseRegion } from '#/lib/onboarding/first-run'
 // position would otherwise reproduce.
 import type { EventFilters as Filters } from '#/lib/events/types'
 
-// The underscore spelling is deliberate: cookie names take no colon, and the
-// word-boundary brand scan ignores identifiers that continue with a word character
-// (see brand.test.ts on `atoll_sid`).
+// Keeps the retired name: renaming it drops the city every viewer already
+// picked, and a cookie name is not a surface anyone reads.
 export const LOCATION_COOKIE = 'atoll_location'
 
 // A year, like the discovery prefs' TTL: the selection is where the viewer lives,

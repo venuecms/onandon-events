@@ -43,7 +43,7 @@ import type {
   ViewerEventState,
   ViewerRsvpSelection,
   RsvpInput,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
 // The API as a set of functions. Grouped by the surface's own tags rather than
 // by what apps/web happens to call them from, so this reads as the service's

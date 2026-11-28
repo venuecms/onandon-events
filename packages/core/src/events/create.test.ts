@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { EVENT_COLLECTION } from '@atoll/contracts/primitives'
+import { EVENT_COLLECTION } from '@onandon/events-contracts/primitives'
 import { SignInRequiredError, UnlistableEventError } from '../errors.ts'
 import { buildEventRecord, createEvent } from './create.ts'
 import { toEvent } from './parse.ts'
 import { addKnownRepo, upsertEvent } from './store.ts'
 import type { AtprotoSession, UploadedBlob } from '../atproto/session.ts'
-import type { CreateEventInput, GeocodedPlace } from '@atoll/contracts'
+import type { CreateEventInput, GeocodedPlace } from '@onandon/events-contracts'
 
 vi.mock('./store.ts', () => ({
   upsertEvent: vi.fn(async () => {}),

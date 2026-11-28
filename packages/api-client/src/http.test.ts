@@ -41,7 +41,7 @@ describe('queryString', () => {
   })
 
   // The strings "undefined" and "null" would be read as filters the viewer
-  // never set by every input schema in @atoll/contracts.
+  // never set by every input schema in @onandon/events-contracts.
   it('drops absent values rather than spelling them out', () => {
     expect(queryString({ q: undefined, city: null, lat: 0 })).toBe('?lat=0')
   })

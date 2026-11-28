@@ -2,7 +2,7 @@ import * as z from 'zod'
 
 // RFC 9457, the one shape every refusal on this API takes. Here rather than in
 // apps/api because it is half of a contract: the service writes these and
-// @atoll/api-client reads them, and a client branching on `code` needs the
+// @onandon/events-api-client reads them, and a client branching on `code` needs the
 // same definition the OpenAPI document publishes.
 
 export const problemIssueSchema = z

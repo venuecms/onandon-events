@@ -1,7 +1,7 @@
 import { Agent } from '@atproto/api'
 import { OAuthCallbackError } from '@atproto/oauth-client-node'
 import type { OAuthSession } from '@atproto/oauth-client-node'
-import { sanitizeReturnTo } from '@atoll/contracts/primitives'
+import { sanitizeReturnTo } from '@onandon/events-contracts/primitives'
 import { APP_SESSION_TTL_SECONDS, createAppSession } from './app-session.ts'
 import type { SessionUser } from './app-session.ts'
 import { sessionCookie } from './cookie.ts'

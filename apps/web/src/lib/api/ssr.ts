@@ -1,8 +1,8 @@
 import '@tanstack/react-start/server-only'
-import { createApiClient } from '@atoll/api-client'
+import { createApiClient } from '@onandon/events-api-client'
 import { getRequest, setResponseHeader } from '@tanstack/react-start/server'
 import { publicApiBaseUrl } from './base-url'
-import type { ApiClient } from '@atoll/api-client'
+import type { ApiClient } from '@onandon/events-api-client'
 
 // The API client an SSR render uses. Server-only, and the marker above is what
 // holds that: if the client graph ever reaches this module, `vite build` fails

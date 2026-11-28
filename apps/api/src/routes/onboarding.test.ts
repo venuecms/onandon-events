@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeTestEvent } from '@atoll/core/test/event'
-import { usePgStore } from '@atoll/core/test/store-fixture'
+import { makeTestEvent } from '@onandon/events-core/test/event'
+import { usePgStore } from '@onandon/events-core/test/store-fixture'
 import { cdnPolicy, freshApp } from '../test/fresh-app.ts'
-import type { FollowSuggestionsData, OnboardingCatalog } from '@atoll/contracts'
+import type {
+  FollowSuggestionsData,
+  OnboardingCatalog,
+} from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
 // The public legs only. Both server fns resolve the viewer alongside these
@@ -53,7 +56,7 @@ afterEach(() => {
 // signed-in rail applies — so one publisher gets extras and one does not.
 async function seed() {
   app = await freshApp()
-  const store = await import('@atoll/core/events/store')
+  const store = await import('@onandon/events-core/events/store')
   await store.upsertEvents([
     musicEvent(NEAR_STOCKHOLM, 'sthlm1', 'Stockholm', STOCKHOLM),
     musicEvent(NEAR_STOCKHOLM, 'sthlm2', 'Stockholm', STOCKHOLM),
@@ -114,7 +117,8 @@ describe('GET /v1/onboarding against a populated store', () => {
   // store's own localities alone would be at the mercy of whoever publishes
   // most.
   it('leads its cities with the curated list', async () => {
-    const { DEFAULT_CITIES } = await import('@atoll/core/events/cities')
+    const { DEFAULT_CITIES } =
+      await import('@onandon/events-core/events/cities')
 
     const body = (await (
       await app.request('/v1/onboarding')
@@ -201,12 +205,13 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
   })
 
   it('is the ranking the store rows and the ranker produce for no viewer', async () => {
-    const { loadFollowCandidateRows } = await import('@atoll/core/events/store')
+    const { loadFollowCandidateRows } =
+      await import('@onandon/events-core/events/store')
     const {
       FOLLOW_CANDIDATE_CAP,
       PUBLIC_SUGGESTION_POOL,
       rankFollowCandidates,
-    } = await import('@atoll/core/onboarding/suggestions')
+    } = await import('@onandon/events-core/onboarding/suggestions')
     const expected = rankFollowCandidates(
       await loadFollowCandidateRows(STOCKHOLM, FOLLOW_CANDIDATE_CAP),
       [],

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 // fails `vite build` (the path Vercel runs) with a traced import chain
 // whenever the client graph reaches a denied specifier or a module marked with
 // the `@tanstack/react-start/server-only` poison. What these tests add is the
-// half a specifier list cannot state: this app imports @atoll/core, whose
+// half a specifier list cannot state: this app imports @onandon/events-core, whose
 // browser-safe modules (the renderers, the parsers, the display helpers) sit
 // in the same package as the event store — so the boundary is not "which
 // package" but "which module, and what that module reaches".
@@ -85,9 +85,9 @@ function usesServerPackage(specs: string[]): boolean {
   return specs.some(isServerPackage)
 }
 
-/** `@atoll/core/events/store` → the file it resolves to in that package. */
+/** `@onandon/events-core/events/store` → the file it resolves to in that package. */
 function coreModulePath(specifier: string): string | undefined {
-  const subpath = specifier.replace(/^@atoll\/core\/?/, '')
+  const subpath = specifier.replace(/^@onandon\/events-core\/?/, '')
   const candidates = subpath
     ? [`${subpath}.ts`, join(subpath, 'index.ts')]
     : ['index.ts']
@@ -138,7 +138,10 @@ function coreImports(): CoreImport[] {
     if (specs.includes(MARKER)) continue
     if (STRIPPED_BY_THE_FRAMEWORK.has(relative)) continue
     for (const specifier of specs) {
-      if (specifier === '@atoll/core' || specifier.startsWith('@atoll/core/')) {
+      if (
+        specifier === '@onandon/events-core' ||
+        specifier.startsWith('@onandon/events-core/')
+      ) {
         out.push({ file: relative, specifier })
       }
     }
@@ -198,7 +201,7 @@ describe('server-only import protection', () => {
   })
 })
 
-describe('the @atoll/core boundary', () => {
+describe('the @onandon/events-core boundary', () => {
   it('imports only core modules that reach no node-only package', () => {
     const offenders = coreImports().filter(({ specifier }) => {
       const path = coreModulePath(specifier)
@@ -219,15 +222,15 @@ describe('the @atoll/core boundary', () => {
   // Proves the walk can say no — without this, a mistake in `coreModulePath`
   // or in the recursion would make the rule above vacuous.
   it('sees the store, and what it reaches, as off limits', () => {
-    const store = coreModulePath('@atoll/core/events/store')
+    const store = coreModulePath('@onandon/events-core/events/store')
 
     expect(store).toBeDefined()
     expect(reachesServerPackage(store!)).toBe(true)
     // A module whose own imports are clean but whose imports' are not: the
     // boundary is transitive or it is nothing.
-    expect(reachesServerPackage(coreModulePath('@atoll/core/cache')!)).toBe(
-      true,
-    )
+    expect(
+      reachesServerPackage(coreModulePath('@onandon/events-core/cache')!),
+    ).toBe(true)
   })
 
   // The one arrow left from this app's *server* half into core's: the OAuth
@@ -251,14 +254,14 @@ describe('the @atoll/core boundary', () => {
   // contracts without running them — so the rule is the whole app's, not just
   // the per-domain `types.ts` files it used to be about.
   //
-  // `@atoll/contracts/primitives` is the zod-free subpath and is fine to take
+  // `@onandon/events-contracts/primitives` is the zod-free subpath and is fine to take
   // values from; the root entry is where the schemas are, and that is the
   // whole distinction.
-  it('imports no value from the @atoll/contracts root, only types', () => {
+  it('imports no value from the @onandon/events-contracts root, only types', () => {
     const offenders: Array<string> = []
     for (const file of sourceFiles(SRC)) {
       const specs = importedSpecifiers(readFileSync(file, 'utf8'))
-      if (specs.includes('@atoll/contracts')) {
+      if (specs.includes('@onandon/events-contracts')) {
         offenders.push(file.slice(SRC.length + 1))
       }
     }
@@ -268,7 +271,7 @@ describe('the @atoll/core boundary', () => {
   // The same rule stated about re-exports, which `importedSpecifiers` does not
   // see as imports: `export { x } from` puts the value in this app's graph
   // just as surely.
-  it('re-exports no value from the @atoll/contracts root either', () => {
+  it('re-exports no value from the @onandon/events-contracts root either', () => {
     const offenders: Array<string> = []
     for (const file of sourceFiles(SRC)) {
       const source = readFileSync(file, 'utf8')
@@ -277,7 +280,7 @@ describe('the @atoll/core boundary', () => {
       // subpath followed by a type export from the root read as a single
       // offending statement and reported both files.
       for (const [statement] of source.matchAll(
-        /(?:^|\n)export\s+(?!type\b)(?:\{[^}]*\}|\*)\s+from\s+'@atoll\/contracts'/g,
+        /(?:^|\n)export\s+(?!type\b)(?:\{[^}]*\}|\*)\s+from\s+'@onandon\/events-contracts'/g,
       )) {
         offenders.push(`${file.slice(SRC.length + 1)}: ${statement.trim()}`)
       }

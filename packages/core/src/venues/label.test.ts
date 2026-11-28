@@ -7,6 +7,7 @@ import {
 } from '../events/store.ts'
 import { usePgStore } from '../test/store-fixture.ts'
 import {
+  LABEL_MEMO_SEAM_KEY,
   loadVenueLabel,
   loadVenueLabels,
   venueEventIdentities,
@@ -58,7 +59,7 @@ async function deps(profile: ActorProfile | null, events: VenueEvent[]) {
 usePgStore({ maxAgeDays: 36_500 })
 
 beforeEach(() => {
-  delete (globalThis as Record<string, unknown>)['__atoll_venue_label_memo__']
+  delete (globalThis as Record<string, unknown>)[LABEL_MEMO_SEAM_KEY]
 })
 
 describe('loadVenueLabel', () => {

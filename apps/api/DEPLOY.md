@@ -1,4 +1,4 @@
-# Deploying @atoll/api
+# Deploying @onandon/events-api
 
 **Nothing here has been applied.** No agent touches production; these are the
 exact steps and values for scazan to run. Until they are, `apps/api` is built
@@ -159,7 +159,7 @@ it can be announced. A subdomain (`api-events.onandon.cc` beside
 `events.onandon.cc`) keeps the cookie same-site, so `SameSite=Lax` stays a real
 backstop under the CSRF check;
 a different registrable domain needs `SameSite=None; Secure` and a `Domain`
-attribute in `@atoll/core/auth/cookie` first, after which the origin allowlist
+attribute in `@onandon/events-core/auth/cookie` first, after which the origin allowlist
 is the only CSRF layer left.
 
 ## 4. Rollout order

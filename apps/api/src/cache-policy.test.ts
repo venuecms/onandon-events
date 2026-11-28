@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
-import { PUBLIC_CACHE_HEADERS } from '@atoll/core/http/public-cache'
+import { PUBLIC_CACHE_HEADERS } from '@onandon/events-core/http/public-cache'
 import {
   PublicCacheViolation,
   cachePolicy,

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CLIENT_CALLS, createApiClient } from '@atoll/api-client'
+import { CLIENT_CALLS, createApiClient } from '@onandon/events-api-client'
 import { createApp } from '../app.ts'
 
-// The seam between the two halves of VEN-1116: every call @atoll/api-client
+// The seam between the two halves of VEN-1116: every call @onandon/events-api-client
 // can make has to address a route this service registers, with the method it
 // registered it under. Without this, a renamed path is a 404 nothing fails on
 // until a page is opened — the client's types say nothing about where it
@@ -66,7 +66,7 @@ function routes(): Array<{ matcher: RegExp; methods: Set<string> }> {
   }))
 }
 
-describe('@atoll/api-client against this service', () => {
+describe('@onandon/events-api-client against this service', () => {
   it('addresses a registered route with every call it makes', async () => {
     const registered = routes()
 

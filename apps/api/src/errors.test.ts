@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from '@hono/zod-openapi'
 import { describe, expect, it } from 'vitest'
-import { RelationshipsBudgetError } from '@atoll/core/graph/appview'
+import { RelationshipsBudgetError } from '@onandon/events-core/graph/appview'
 import {
   ApiError,
   badRequest,
@@ -84,7 +84,7 @@ describe('toProblem', () => {
       new ApiError(
         502,
         'upstream_failed',
-        'pg: no pg_hba.conf entry for host "10.0.0.4", user "atoll"',
+        'pg: no pg_hba.conf entry for host "10.0.0.4", user "onandon"',
       ),
     )
 

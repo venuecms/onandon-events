@@ -1,5 +1,5 @@
 import { api } from '#/lib/api/client'
-import type { RequestOptions } from '@atoll/api-client'
+import type { RequestOptions } from '@onandon/events-api-client'
 import type {
   EarlierFeedPayload,
   EarlierInput,
@@ -9,10 +9,10 @@ import type {
   ForYouPayload,
   SaveInput,
   SavedPayload,
-} from '@atoll/contracts'
+} from '@onandon/events-contracts'
 
 // What these payloads are and why none of them may be cached lives in
-// @atoll/core/curation/for-you, which the API serves them from.
+// @onandon/events-core/curation/for-you, which the API serves them from.
 
 export function submitSave(input: SaveInput): Promise<{ saved: boolean }> {
   return api().curation.save(input)

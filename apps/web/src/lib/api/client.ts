@@ -1,8 +1,8 @@
 import { createIsomorphicFn } from '@tanstack/react-start'
-import { createApiClient } from '@atoll/api-client'
+import { createApiClient } from '@onandon/events-api-client'
 import { publicApiBaseUrl } from './base-url'
 import { ssrApiClient } from './ssr'
-import type { ApiClient } from '@atoll/api-client'
+import type { ApiClient } from '@onandon/events-api-client'
 
 // How every read and write in this app reaches the backend. There is no
 // in-process path left: `api()` is an HTTP client on both sides of hydration,

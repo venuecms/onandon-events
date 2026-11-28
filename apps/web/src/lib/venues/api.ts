@@ -3,7 +3,7 @@ import type {
   ClaimRequest,
   RequestOptions,
   VenueEventsPage,
-} from '@atoll/api-client'
+} from '@onandon/events-api-client'
 import type {
   VenueClaimResult,
   VenueEventsPayload,

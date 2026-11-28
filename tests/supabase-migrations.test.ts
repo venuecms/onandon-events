@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { REPO_ROOT } from './workspace-layout'
+import { REPO_ROOT, readManifest } from './workspace-layout'
 import { migrationFiles } from '../packages/core/src/test/migrations'
 
 // `supabase db push` is the only thing that changes the schema now, and it
@@ -27,11 +27,30 @@ function grep(pattern: string, pathspecs: Array<string>): string {
   }
 }
 
+/** `@onandon/events` → `onandon-events`. */
+function workspaceStackName(): string {
+  return (readManifest('.').name ?? '').replace(/^@/, '').replace(/\//g, '-')
+}
+
 describe('supabase project', () => {
   it('is a project the CLI will recognise from the repo root', () => {
     const config = resolve(REPO_ROOT, 'supabase/config.toml')
     expect(existsSync(config)).toBe(true)
     expect(readFileSync(config, 'utf8')).toMatch(/^project_id = ".+"$/m)
+  })
+
+  // The id namespaces the local stack and nothing outside the repo holds it,
+  // so it is free to follow the workspace — which is the only reason a retired
+  // brand name can be asserted away here and not in the five wire identifiers
+  // (`atoll_sid`, the lexicon NSIDs, the iCalendar UID host) that viewers do.
+  it('names the stack after the workspace', () => {
+    const config = readFileSync(
+      resolve(REPO_ROOT, 'supabase/config.toml'),
+      'utf8',
+    )
+    expect(/^project_id = "(.+)"$/m.exec(config)?.[1]).toBe(
+      workspaceStackName(),
+    )
   })
 })
 

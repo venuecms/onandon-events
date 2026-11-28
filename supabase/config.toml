@@ -3,7 +3,7 @@
 # the whole backend is apps/api, and Supabase is the Postgres under it.
 # major_version has to match the remote, or `db diff`'s shadow database
 # reports every difference between two Postgres releases as a schema change.
-project_id = "atoll"
+project_id = "onandon-events"
 
 [db]
 major_version = 17

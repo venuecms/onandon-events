@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { PGlite } from '@electric-sql/pglite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeRedis } from '@atoll/core/test/fake-redis'
+import { clearDbSeam, installDbSeam, pgliteDb } from '@atoll/core/test/pglite'
 import { usePgStore } from '@atoll/core/test/store-fixture'
 import { createApp } from '../app.ts'
 
@@ -97,6 +99,39 @@ describe('the service with no database', () => {
       status: 'down',
       checks: {
         db: { status: 'down', detail: 'DATABASE_URL is not configured' },
+      },
+    })
+  })
+})
+
+// The one failure the move to `supabase db push` introduces: the service no
+// longer migrates, so a deploy can reach a database whose schema nobody
+// pushed. It connects, it authenticates, and every read 500s — so this
+// endpoint has to say which of the two it is, or the operator goes looking at
+// the network for a schema they simply have not applied yet.
+describe('the service against a database with no schema', () => {
+  let lite: PGlite
+
+  beforeEach(() => {
+    lite = new PGlite()
+    installDbSeam(pgliteDb(lite))
+  })
+
+  afterEach(async () => {
+    clearDbSeam()
+    await lite.close()
+  })
+
+  it('reports down, and names the schema rather than the connection', async () => {
+    const response = await createApp({
+      health: { getRedis: fakeRedis },
+    }).request('/healthz')
+
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({
+      status: 'down',
+      checks: {
+        db: { status: 'down', detail: 'the event store schema is not present' },
       },
     })
   })

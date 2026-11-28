@@ -24,8 +24,8 @@
  * real install. See manifest.test.ts for the check that keeps the committed
  * file equal to this function.
  */
-// Extensioned relative imports, as src/lib/db/migrations.ts has for the same
-// reason: `node scripts/generate-pwa.ts` resolves this module without Vite,
+// Extensioned relative imports, as every module in packages/core has for the
+// same reason: `node scripts/generate-pwa.ts` resolves this module without Vite,
 // and `#/lib/brand` lands on an extensionless path node will not complete.
 import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_SHORT_NAME } from '../brand.ts'
 import { APP_ICONS, APPLE_TOUCH_ICON, ICON_BACKGROUND } from './icons.ts'

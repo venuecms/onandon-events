@@ -11,10 +11,9 @@ import type { ApiEnv } from '../types.ts'
 // everything else fine.
 export const HEALTH_TIMEOUT_MS = 2_000
 
-// The db probe goes through getDb(), which migrates on a process's first call
-// — the same cost the first real request pays, and behind an advisory lock a
-// concurrent deploy can hold. So this budget covers a migration, and an
-// instance that has not finished one genuinely cannot serve a query yet.
+// The db probe's own budget: a managed Postgres that has scaled to zero
+// answers its first connection in seconds, and an instance still dialling one
+// genuinely cannot serve a query yet.
 export const HEALTH_DB_TIMEOUT_MS = 10_000
 
 const checkSchema = z.object({
@@ -76,7 +75,22 @@ async function checkDb(): Promise<Check> {
   try {
     const db = await withTimeout(getDb(), 'postgres', HEALTH_DB_TIMEOUT_MS)
     if (!db) return { status: 'down', detail: 'DATABASE_URL is not configured' }
-    await withTimeout(db.query('select 1'), 'postgres', HEALTH_TIMEOUT_MS)
+    // Still one round trip and still no store read — `to_regclass` answers
+    // from the catalog and returns null rather than raising. What it buys is
+    // the one way a reachable database cannot serve: nobody ran
+    // `supabase db push` against it. The service stopped migrating when
+    // Supabase took that over, so a deploy can land ahead of its schema, and
+    // `select 1` would call that healthy while every read 500s.
+    const { rows } = await withTimeout(
+      db.query<{ present: boolean }>(
+        `select to_regclass('public.events') is not null as present`,
+      ),
+      'postgres',
+      HEALTH_TIMEOUT_MS,
+    )
+    if (!rows[0]?.present) {
+      return { status: 'down', detail: 'the event store schema is not present' }
+    }
     return { status: 'ok' }
   } catch (error) {
     return down('postgres', error)

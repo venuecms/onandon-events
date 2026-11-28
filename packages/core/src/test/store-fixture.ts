@@ -1,9 +1,9 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeAll, beforeEach, vi } from 'vitest'
+import { applyMigrations } from './migrations.ts'
 import { clearDbSeam, installDbSeam, pgliteDb } from './pglite.ts'
 import { clearServingSeams } from './store-seams.ts'
-import { runMigrations } from '../db/migrations.ts'
-import type { DbClient } from '../db/migrations.ts'
+import type { DbClient } from '../db/schema.ts'
 
 // A migrated PGlite behind the db seam, emptied between tests, with the
 // redis/memory seams cleared and optionally a fixed serving horizon.
@@ -32,14 +32,10 @@ let shared: DbClient | undefined
 
 async function sharedDb(): Promise<DbClient> {
   if (shared) return shared
-  const db = pgliteDb(new PGlite())
-  // Migrated here rather than through getDb()'s per-process stamp: the stamp
-  // is cleared with the seam between tests, and re-running the migrator on
-  // every one of them is most of what this fixture exists to avoid.
-  // runMigrations is idempotent either way.
-  await runMigrations(db)
-  shared = db
-  return db
+  const instance = new PGlite()
+  await applyMigrations(instance)
+  shared = pgliteDb(instance)
+  return shared
 }
 
 export function usePgStore(
@@ -52,9 +48,7 @@ export function usePgStore(
   })
 
   beforeEach(async () => {
-    // Every table the store writes. Listed rather than discovered from the
-    // catalog so schema_migrations is never in it — truncating the ledger
-    // would make getDb() re-run the whole migrator on the next test.
+    // Every table the store writes; a migration adding one adds it here.
     await db.query(
       `truncate events, event_extras, repo_state, venue_presence, meta`,
     )

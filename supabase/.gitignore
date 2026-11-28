@@ -1,0 +1,4 @@
+# Supabase CLI scratch: the linked project ref, pooler settings and the
+# version check it caches.
+.branches
+.temp

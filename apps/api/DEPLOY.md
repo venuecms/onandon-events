@@ -9,6 +9,34 @@ and `/v1/*` reaches it.
 The cron is this project's alone: `apps/web/vercel.json` no longer schedules
 one.
 
+## 0. The database
+
+This project points at a **new, empty Supabase database**, not the one apps/web
+is serving from today. That is what lets the API ship before the front end:
+nothing in Postgres is user-owned (saves and RSVPs live in the viewer's repo,
+sessions and the activity log in redis), so the new store rebuilds itself from
+the network while the current web deployment keeps serving the old one.
+
+```bash
+supabase link --project-ref <ref>   # once, interactively; asks for the DB password
+supabase db push                    # applies supabase/migrations/
+```
+
+One migration, `20261128000000_event_store.sql`, creating five tables and their
+indexes. It needs no extension and no elevated role, and it enables RLS on
+every table with no policies — Supabase serves `public` over PostgREST, and
+without that the project's anon key could read and write `events`. This service
+connects as the tables' owner, which RLS does not apply to.
+
+Set `db.major_version` in `supabase/config.toml` to the project's own Postgres
+version if it is not 17 (`show server_version;`). It only affects `db diff`, but
+a mismatch makes that command report two Postgres releases' differences as
+schema drift.
+
+Verify with `/healthz` once §1 is up: a database with no schema answers 503 and
+`the event store schema is not present`, which distinguishes "not pushed" from
+"not reachable".
+
 ## 1. A second Vercel project
 
 The repo is a pnpm workspace with two deployable apps, and a Vercel project
@@ -49,7 +77,7 @@ Development.
 
 | Variable                                | Notes                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                          | Required. Same Postgres as apps/web — it is one event store, not two.                                                                                                                                                                                                                                                                                                                            |
+| `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it.                                                                                                                                                                                                                                    |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                               |
 | `CRON_SECRET`                           | **Check this is set.** An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                    |
 | `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api-events.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                              |
@@ -136,26 +164,48 @@ is the only CSRF layer left.
 
 ## 4. Rollout order
 
-1. Create this project (§1) with its environment (§2) and the
+1. Create the Supabase project and push the schema (§0).
+2. Create this Vercel project (§1) with its environment (§2) and the
    `OAUTH_CLIENT_ORIGIN` the arrangement in §3 calls for. Check `/healthz`,
    that `/api/cron/replay` reports a 300s budget, and that `/v1/events`
-   answers.
-2. Set the web project's `API_BASE_URL` (and `VITE_API_BASE_URL` if separate
+   answers — with an empty `events` array, which is correct at this point.
+3. **Wait for the new store to fill.** The cron discovers publishers from the
+   relay and backfills 50 repos a tick, so roughly 635 ÷ 50 ≈ an hour of
+   five-minute ticks before coverage is complete. Watch
+   `select count(*) from events` rather than guessing. Nothing is cut over
+   while this runs: the web app is still serving the old database.
+4. Set the web project's `API_BASE_URL` (and `VITE_API_BASE_URL` if separate
    origins) and add the rewrites. A web deploy is needed either way:
    `VITE_*` is inlined at build time.
-3. Deploy the release branch to the web project. Check a feed page, an event
+5. Deploy the release branch to the web project. Check a feed page, an event
    page, a sign-in, a save, that an event card's **artist images load** — those
    come through `/api/v2/media/*`, which only the rewrite serves now — and that
    `/api/calendar.ics?did=…` still answers for an existing subscriber URL.
-4. Rolling back is the reverse of 2 — the previous web deployment carries its
+6. Rolling back is the reverse of 4 — the previous web deployment carries its
    own backend copy only if it predates VEN-1116, so after that the rollback
    is to the API project's previous deployment, not the web one's.
 
-Between 1 and 3 both projects run the replay cron, which is safe: the two
-contend for the same redis ingest lease, which is the one key shared across
-environments, so the loser returns having done nothing. The web one stops on
-its own at step 3 — Vercel takes the schedule from `vercel.json`, and that
-file no longer has one.
+### The two crons contend during step 3
+
+Both projects schedule the replay every five minutes, and they take the same
+redis ingest lease — the one key `environmentKey` does not scope, because it
+guards writes to Postgres and environments sharing a redis may share a
+database. They no longer do, so the lease stops being a safety net and becomes
+a coin toss: whichever project wins the tick ingests, and the other returns
+having done nothing. Each store then fills at about half rate, which doubles
+step 3 and halves production's ingest while it runs.
+
+Three ways out, and nothing in the code needs to change for any of them:
+
+- **Pause the web project's cron** in its Vercel settings for the hour, then
+  delete it (step 5 removes it from `vercel.json` anyway). The API gets every
+  tick, step 3 takes the hour it should, and production's feed goes an hour
+  without new events — it loses nothing it already has.
+- **Do nothing** and accept ~2 hours. Correct, just slow, and production ingest
+  is halved meanwhile.
+- Give this project its own `REDIS_URL` for the window. Fastest, but then
+  switch it back to production's redis before step 5 — sessions live there, and
+  cutting over on a different redis signs every viewer out.
 
 ## 5. Preview deployments
 

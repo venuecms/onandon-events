@@ -1,4 +1,4 @@
-// Each function takes the DbConn rather than resolving it, so the PGlite tests
+// Each function takes the DbClient rather than resolving it, so the PGlite tests
 // drive the identical SQL. Pure module: no pg import, no env reads.
 
 import {
@@ -21,8 +21,8 @@ import {
   toArtists,
 } from '../events/parse.ts'
 import { queryTokens } from '../events/text.ts'
-import { orderTsSql } from './migrations.ts'
-import type { DbConn } from './migrations.ts'
+import { orderTsSql } from './schema.ts'
+import type { DbClient } from './schema.ts'
 import type { FeedCursor, FeedKey } from '../events/page.ts'
 import type { FeedPage, RepoState, VenueEventsPage } from '../events/store.ts'
 import { CARD_EVENT_OMITS, LEAN_EVENT_OMITS } from '../events/types.ts'
@@ -321,7 +321,7 @@ function resumeArm(after: FeedCursor, dir: '>' | '<', sql: SqlParams): string {
 }
 
 async function keysetEventsPage(
-  db: DbConn,
+  db: DbClient,
   sql: SqlParams,
   clauses: string[],
   opts: { cursor?: string | null; limit?: number },
@@ -339,7 +339,7 @@ async function keysetEventsPage(
 // One row past `limit` proves a next page without a second query. The cursor is
 // minted from the last sort key, so a failed hydration still consumes its slot.
 async function keysetWindow(
-  db: DbConn,
+  db: DbClient,
   sql: SqlParams,
   clauses: string[],
   order: string,
@@ -366,7 +366,7 @@ async function keysetWindow(
 }
 
 export async function pgCountEvents(
-  db: DbConn,
+  db: DbClient,
   cutoffMs: number,
 ): Promise<number> {
   const sql: SqlParams = { params: [] }
@@ -379,7 +379,7 @@ export async function pgCountEvents(
 }
 
 export async function pgLoadModes(
-  db: DbConn,
+  db: DbClient,
   cutoffMs: number,
 ): Promise<string[]> {
   const sql: SqlParams = { params: [] }
@@ -395,7 +395,7 @@ export async function pgLoadModes(
 // One WHERE clause, shared with the count below, so `matched` is the match
 // count and never a floor.
 export async function pgLoadFeedPage(
-  db: DbConn,
+  db: DbClient,
   filters: EventFilters,
   opts: { cursor?: string | null; limit?: number },
   nowMs: number,
@@ -439,7 +439,7 @@ export async function pgLoadFeedPage(
 }
 
 export async function pgLoadVenueEventsPage(
-  db: DbConn,
+  db: DbClient,
   did: string,
   opts: { cursor?: string | null; limit?: number },
   nowMs: number,
@@ -504,7 +504,7 @@ export type MapEventsRead = {
 // Only the rows it can plot leave the database, and the extras join is paid
 // only when the artist filter needs it.
 export async function pgLoadMapEvents(
-  db: DbConn,
+  db: DbClient,
   filters: EventFilters,
   nowMs: number,
   cutoffMs: number,
@@ -540,7 +540,7 @@ export async function pgLoadMapEvents(
 }
 
 export async function pgHasPlottableEvents(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
   cutoffMs: number,
 ): Promise<boolean> {
@@ -565,7 +565,7 @@ export async function pgHasPlottableEvents(
 const LATEST_FIRST = `order by ${SORT_TS} desc, e.uri collate "C" desc`
 
 export async function pgLoadAllEvents(
-  db: DbConn,
+  db: DbClient,
   cutoffMs: number,
 ): Promise<VenueEvent[]> {
   const sql: SqlParams = { params: [] }
@@ -583,7 +583,7 @@ const LEAN_SELECT = `${LEAN_PAYLOAD}, ${extrasColumns(true)}`
 // Both halves cap the haul before hydrating, so one keystroke never pulls more
 // than `cap` events.
 export async function pgFacetCandidateEvents(
-  db: DbConn,
+  db: DbClient,
   q: string,
   cap: number,
   nowMs: number,
@@ -648,7 +648,7 @@ type UriRow = EventQueryRow & { uri: string; recovered_cid: string | null }
 // Input order (SQL's any() has none), deduped, misses dropped — the mGet
 // contract. A uri carrying a NUL is dropped like any other miss.
 async function eventRowsByUris(
-  db: DbConn,
+  db: DbClient,
   uris: string[],
   cutoffMs: number,
   opts: { card?: boolean; sinceMs?: number } = {},
@@ -677,7 +677,7 @@ async function eventRowsByUris(
 // The record's own inline cid travels in the payload and wins; the cid column
 // fills a backfill gap.
 export async function pgLoadEventByUris(
-  db: DbConn,
+  db: DbClient,
   uris: string[],
   cutoffMs: number,
 ): Promise<VenueEvent | null> {
@@ -692,7 +692,7 @@ export async function pgLoadEventByUris(
 }
 
 export async function pgLoadEventsByUris(
-  db: DbConn,
+  db: DbClient,
   uris: string[],
   cutoffMs: number,
 ): Promise<VenueEvent[]> {
@@ -700,7 +700,7 @@ export async function pgLoadEventsByUris(
 }
 
 export async function pgLoadCardEventsByUris(
-  db: DbConn,
+  db: DbClient,
   uris: string[],
   cutoffMs: number,
   opts: { sinceMs?: number } = {},
@@ -713,7 +713,7 @@ export async function pgLoadCardEventsByUris(
 // Existence over a uri set, so neither caller reads a payload —
 // pgLoadEventsByUris would parse every one of them to decide a boolean.
 export async function pgExistingEventUris(
-  db: DbConn,
+  db: DbClient,
   uris: string[],
   cutoffMs: number,
 ): Promise<Set<string>> {
@@ -737,7 +737,7 @@ export type EventIdentityFields = Pick<VenueEvent, 'did' | 'locations' | 'uris'>
 // Locations from the real columns: the label batches resolve up to
 // VENUE_NAME_SCAN_CAP events per DID and must not detoast a payload per row.
 export async function pgLoadEventLocationsByUris(
-  db: DbConn,
+  db: DbClient,
   uris: string[],
   cutoffMs: number,
 ): Promise<EventLocations[]> {
@@ -759,7 +759,7 @@ export async function pgLoadEventLocationsByUris(
 // null` is a jsonb value coalesce passes through, and downstream iterates this
 // field.
 export async function pgLoadEventIdentityByUris(
-  db: DbConn,
+  db: DbClient,
   uris: string[],
   cutoffMs: number,
 ): Promise<EventIdentityFields[]> {
@@ -790,7 +790,7 @@ function cleanDids(dids: string[]): string[] {
 // aggregator's thousands of URIs are bounded in the database rather than
 // shipped and truncated.
 export async function pgLoadEventUrisByDids(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
   cutoffMs: number,
   opts: { perDidLimit?: number } = {},
@@ -828,7 +828,7 @@ export async function pgLoadEventUrisByDids(
 // Each repo's first events in feed order, so a cap drops its furthest-out
 // events rather than its upcoming ones. The LIMIT sits inside the LATERAL.
 export async function pgLoadCardEventsByDids(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
   perDidLimit: number,
   nowMs: number,
@@ -861,7 +861,7 @@ export async function pgLoadCardEventsByDids(
 // Not pgLoadCardEventsByDids with the filter added, whose per-repo cap would
 // hide matches past a venue's soonest few; this caps the matches as a whole.
 export async function pgLoadCardEventsInScope(
-  db: DbConn,
+  db: DbClient,
   filters: EventFilters,
   scope: { dids: string[]; uris: string[] },
   limit: number,
@@ -892,7 +892,7 @@ export async function pgLoadCardEventsInScope(
 // cursor's pinned clock keeps every page comparing against the same `now`, so
 // an event whose start passes mid-session cannot appear twice or vanish.
 export async function pgLoadEarlierCardEventsInScope(
-  db: DbConn,
+  db: DbClient,
   scope: { dids: string[]; uris: string[] },
   opts: { cursor?: string | null; limit?: number },
   nowMs: number,
@@ -930,7 +930,7 @@ export async function pgLoadEarlierCardEventsInScope(
 // The same scope as above, uncapped by repo or by page. Ties break by name so
 // the rail doesn't reshuffle between reads.
 export async function pgLoadTagsInScope(
-  db: DbConn,
+  db: DbClient,
   scope: { dids: string[]; uris: string[] },
   limit: number,
   cutoffMs: number,
@@ -964,7 +964,7 @@ export async function pgLoadTagsInScope(
  * is whether the account wrote a sidecar at all.
  */
 export async function pgDidsWithExtras(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
 ): Promise<Set<string>> {
   const wanted = cleanDids(dids)
@@ -984,7 +984,7 @@ export async function pgDidsWithExtras(
 // every viewer and cacheable as such. `limit` ranks by the events that can
 // still become a card, so the cut drops dormant repos before active ones.
 export async function pgEventPublisherDids(
-  db: DbConn,
+  db: DbClient,
   cutoffMs: number,
   limit: number,
   nowMs: number,
@@ -1006,7 +1006,7 @@ export async function pgEventPublisherDids(
 }
 
 export async function pgDidsWithEvents(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
   cutoffMs: number,
 ): Promise<Set<string>> {
@@ -1024,7 +1024,7 @@ export async function pgDidsWithEvents(
 }
 
 export async function pgGetVenuePresence(
-  db: DbConn,
+  db: DbClient,
   did: string,
 ): Promise<string | null> {
   // Trimmed like every other presence leg, so a padded did finds the row they
@@ -1043,7 +1043,7 @@ export async function pgGetVenuePresence(
  * `map.has(did)`.
  */
 export async function pgGetVenuePresences(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
 ): Promise<Map<string, string>> {
   const wanted = cleanDids(dids)
@@ -1067,7 +1067,7 @@ export type FollowCandidateRow = {
 // its own record has none; the city comes from that location or a sibling
 // entry.
 export async function pgLoadFollowCandidates(
-  db: DbConn,
+  db: DbClient,
   near: { lat: number; lng: number } | null,
   limit: number,
   cutoffMs: number,
@@ -1128,7 +1128,7 @@ export async function pgLoadFollowCandidates(
 // optional-field contract, and an absent row answers as the empty state.
 
 export async function pgGetMeta(
-  db: DbConn,
+  db: DbClient,
   field: string,
 ): Promise<string | null> {
   const { rows } = await db.query<{ value: string }>(
@@ -1164,7 +1164,7 @@ function repoStateOfRow(row: RepoStateRow): RepoState {
 const REPO_STATE_COLUMNS = `did, pds, pds_at_ms, rev, gen, presence_failed`
 
 export async function pgGetRepoState(
-  db: DbConn,
+  db: DbClient,
   did: string,
 ): Promise<RepoState> {
   const key = did.trim()
@@ -1177,7 +1177,7 @@ export async function pgGetRepoState(
 }
 
 export async function pgGetRepoStates(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
 ): Promise<Record<string, RepoState>> {
   const keys = cleanDids(dids)
@@ -1191,7 +1191,7 @@ export async function pgGetRepoStates(
   return out
 }
 
-export async function pgKnownRepos(db: DbConn): Promise<string[]> {
+export async function pgKnownRepos(db: DbClient): Promise<string[]> {
   const { rows } = await db.query<{ did: string }>(`select did from repo_state`)
   return rows.map((r) => r.did)
 }
@@ -1200,7 +1200,7 @@ export async function pgKnownRepos(db: DbConn): Promise<string[]> {
 // there. repo_state grows with network-wide discovery, so reading all of it per
 // sweep would scale transfer with the whole network.
 export async function pgRepoSweepCandidates(
-  db: DbConn,
+  db: DbClient,
   seeds: string[],
   dueBeforeMs: number,
   limit: number,
@@ -1226,7 +1226,7 @@ export async function pgRepoSweepCandidates(
 }
 
 export async function pgRepoSyncTimes(
-  db: DbConn,
+  db: DbClient,
 ): Promise<Record<string, number>> {
   const { rows } = await db.query<{
     did: string

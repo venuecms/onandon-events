@@ -1,0 +1,9 @@
+# Only the keys a migrations-only project reads. `supabase init` writes 400
+# lines configuring a local auth/storage/realtime stack this repo never starts:
+# the whole backend is apps/api, and Supabase is the Postgres under it.
+# major_version has to match the remote, or `db diff`'s shadow database
+# reports every difference between two Postgres releases as a schema change.
+project_id = "atoll"
+
+[db]
+major_version = 17

@@ -6,8 +6,8 @@ Event discovery across the open social web. Aggregates calendar events published
 
 - [TanStack Start](https://tanstack.com/start) (React, SSR, server functions) on Vercel
 - shadcn/ui + Tailwind CSS v4
-- Postgres (`DATABASE_URL`) for the event store — required; there is no
-  fallback, and a process without it throws on the first store read
+- Supabase Postgres (`DATABASE_URL`) for the event store — required; there is
+  no fallback, and a process without it throws on the first store read
 - Redis (`REDIS_URL`) for the activity log, OAuth sessions, and the ingest
   lease — optional in local dev, where an in-process twin stands in
 
@@ -22,6 +22,7 @@ apps/api          the Hono service: the /v1 surface, the infra routes, the cron
 packages/core     the backend with no framework attached: db, redis, store, ingest
 packages/contracts  zod schemas shared by the API, the client and the web app
 packages/api-client typed fetch client for the API
+supabase          config.toml and the migrations that define the event store
 ```
 
 `packages/core` holds no react, vite or `@tanstack/*` dependency, and every
@@ -34,7 +35,7 @@ is what holds.
 
 ```bash
 pnpm install
-export DATABASE_URL=postgres://…   # required; migrations run on first use
+export DATABASE_URL=postgres://…   # required; push the schema first, see below
 pnpm dev        # http://localhost:3000
 pnpm test       # vitest across every package (PGlite in-process, no DATABASE_URL needed)
 pnpm typecheck  # tsc --noEmit per package
@@ -52,9 +53,35 @@ Vite loads `.env` from the app, so a local `.env` belongs in `apps/web/`
 next to `.env.example` — one at the repo root is read by nothing.
 
 ```bash
-pnpm --filter @atoll/api db:migrate    # run migrations ahead of traffic
 pnpm --filter @atoll/web generate-pwa  # rebuild the manifest and icons
 ```
+
+## The database
+
+The schema lives in `supabase/migrations/`, and the
+[Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started)
+is what applies it. Nothing in the app migrates: a service reaching a database
+nobody pushed to answers `/healthz` with `the event store schema is not
+present` and 503s, so **push before you deploy**.
+
+```bash
+supabase db push                            # the linked project
+supabase db push --db-url "$DATABASE_URL"   # a branch database, or any TLS Postgres
+supabase db push --local                    # a plain Postgres on config.toml's db.port
+supabase migration new <name>               # a new, append-only step
+```
+
+`--db-url` insists on TLS and fails with `server refused TLS connection`
+against a local Postgres whatever `sslmode` says, which is what `--local` is
+for: it dials `127.0.0.1` on `db.port` (54322) as `postgres`/`postgres`.
+`db.major_version` matters only to the shadow database `db diff` and
+`supabase start` build, and has to match whatever the CLI is pointed at.
+
+Append-only: a file that has shipped is never edited — the CLI keys applied
+migrations on the leading timestamp and will not notice a changed body. Pick up
+a schema change in the suites by nothing more than writing the file; every
+PGlite store test applies this directory (`packages/core/src/test/migrations.ts`),
+so the SQL under test is the SQL that ships.
 
 ## Deployment
 

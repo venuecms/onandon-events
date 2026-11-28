@@ -7,7 +7,7 @@ import {
 import { pgliteDb } from '../test/pglite.ts'
 import { toEventFilters } from '../events/filter.ts'
 import { atUri } from '../events/parse.ts'
-import { runMigrations } from './migrations.ts'
+import { applyMigrations } from '../test/migrations.ts'
 import {
   pgCountEvents,
   pgDidsWithEvents,
@@ -37,7 +37,7 @@ import {
   pgUpsertEvents,
   pgUpsertExtras,
 } from './writes.ts'
-import type { DbClient } from './migrations.ts'
+import type { DbClient } from './schema.ts'
 import type { EventFilters, VenueEvent } from '../events/types.ts'
 
 // The SQL read path against a real (WASM) Postgres, seeded through the real
@@ -147,7 +147,7 @@ describe('postgres read path', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, FEED_ORDER)
     await pgUpsertExtras(
       db,
@@ -599,7 +599,7 @@ describe('serving horizon', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, [AGED, LIVE])
   })
 
@@ -679,7 +679,7 @@ describe('facet browse slice on the orderScore clock', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
   })
 
   afterAll(async () => {
@@ -717,7 +717,7 @@ describe('recovered-cid fill', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
   })
 
   afterAll(async () => {
@@ -753,7 +753,7 @@ describe('pgLoadCardEventsByDids', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, [
       at('past', '2026-10-20T00:00:00.000Z'),
       at('undated'),
@@ -857,7 +857,7 @@ describe('pgLoadEarlierCardEventsInScope', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, [
       latest,
       mid,
@@ -971,7 +971,7 @@ describe('feed filters', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, ALL)
     await pgUpsertExtras(
       db,
@@ -1061,7 +1061,7 @@ describe('pgLoadFollowCandidates', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, [
       // Two places: distance and city both come from the closer one. Locality
       // sits in a sibling entry for the other event, the way publishers split
@@ -1169,7 +1169,7 @@ describe('pgLoadTagsInScope', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, [
       tagged(ALPHA, 'one', ['jazz', 'noise']),
       tagged(ALPHA, 'two', ['jazz', 'ambient']),
@@ -1239,7 +1239,7 @@ describe('pgLoadCardEventsInScope', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
     await pgUpsertEvents(db, [
       followedJazz,
       followedNoise,
@@ -1299,7 +1299,7 @@ describe('event publisher list (VEN-1086)', () => {
   beforeAll(async () => {
     lite = new PGlite()
     db = pgliteDb(lite)
-    await runMigrations(db)
+    await applyMigrations(lite)
   })
 
   afterAll(async () => {
@@ -1369,7 +1369,7 @@ describe('event publisher list (VEN-1086)', () => {
     const empty = new PGlite()
     try {
       const emptyDb = pgliteDb(empty)
-      await runMigrations(emptyDb)
+      await applyMigrations(empty)
       expect(await pgEventPublisherDids(emptyDb, CUTOFF, 10, NOW)).toEqual([])
     } finally {
       await empty.close()

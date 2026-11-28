@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { makeTestEvent } from '@atoll/core/test/event'
 import { pgliteDb } from '@atoll/core/test/pglite'
 import { isPlottable } from '#/lib/map/points'
-import { runMigrations } from '@atoll/core/db/migrations'
+import { applyMigrations } from '@atoll/core/test/migrations'
 import {
   pgFacetCandidateEvents,
   pgLoadFeedPage,
@@ -21,7 +21,7 @@ import {
   pgUpsertEvents,
   pgUpsertExtras,
 } from '@atoll/core/db/writes'
-import type { DbClient } from '@atoll/core/db/migrations'
+import type { DbClient } from '@atoll/core/db/schema'
 import type { EventLocation } from '#/lib/events/types'
 
 // What leaves the database for the readers that scan many rows, and what a
@@ -56,7 +56,7 @@ function useFreshDb() {
   beforeAll(async () => {
     pg = new PGlite()
     db = pgliteDb(pg)
-    await runMigrations(db)
+    await applyMigrations(pg)
   })
 
   afterAll(async () => {

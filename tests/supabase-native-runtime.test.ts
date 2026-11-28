@@ -112,7 +112,6 @@ describe('the local supabase runtime', () => {
 
     const workspace = (rootConfig.test?.projects ?? []).flatMap((project) =>
       typeof project === 'object' &&
-      project !== null &&
       'test' in project &&
       project.test?.name === 'workspace'
         ? [project.test]

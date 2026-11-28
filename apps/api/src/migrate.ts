@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 // `supabase db push`, run by this service's own Vercel production build and by
@@ -22,8 +22,11 @@ import { resolve } from 'node:path'
 // behind every environment, so a preview that migrated would apply an
 // unreviewed branch's schema to the live store.
 
+/** This package, which is the root directory of the Vercel project that builds it. */
+export const PACKAGE_DIR = resolve(import.meta.dirname, '..')
+
 /** The directory holding `supabase/`, which the CLI is pointed at explicitly. */
-export const WORKDIR = resolve(import.meta.dirname, '../../..')
+export const WORKDIR = resolve(PACKAGE_DIR, '../..')
 
 /**
  * The pinned CLI, not whichever one a PATH has — the same binary the lockfile
@@ -78,6 +81,32 @@ export function redactDatabaseUrl(value: string): string {
   return `${url.protocol}//${auth}${url.host}${url.pathname}`
 }
 
+/** Through any symlink, since a build directory is reached through several. */
+function samePath(a: string, b: string): boolean {
+  const real = (path: string) => {
+    try {
+      return realpathSync(path)
+    } catch {
+      return resolve(path)
+    }
+  }
+  return real(a) === real(b)
+}
+
+/**
+ * Whether this is the build of the project that asked for it. Both deployable
+ * apps have a `DATABASE_URL` under that name and they are different
+ * databases, so the one thing that must never happen is this push running
+ * from the web app's build — it would apply the API's schema to the store that
+ * app serves. A Vercel project builds in its own root directory, so the
+ * directory is which project's build this is, and only this package's own is
+ * this project's. Nowhere else, including the workspace root: a build rooted
+ * there is some project with a `DATABASE_URL` of its own.
+ */
+function ownBuild(cwd: string): boolean {
+  return samePath(cwd, PACKAGE_DIR)
+}
+
 function pooled(url: URL): boolean {
   return (
     url.port === TRANSACTION_POOLER_PORT ||
@@ -90,7 +119,12 @@ function pooled(url: URL): boolean {
  * so that the decision — which is the part that fails invisibly — is the part
  * under test.
  */
-export function planMigration(env: Env): MigrationPlan {
+export function planMigration(
+  env: Env,
+  /** Where the build is running. Defaulted so the decisions below read as the
+   * project's own; `migrateOnDeploy` passes the real one. */
+  cwd: string = PACKAGE_DIR,
+): MigrationPlan {
   const vercelEnv = env.VERCEL_ENV?.trim() ?? ''
   if (vercelEnv !== 'production') {
     return {
@@ -99,6 +133,13 @@ export function planMigration(env: Env): MigrationPlan {
         vercelEnv === ''
           ? 'not migrating: VERCEL_ENV is unset, so this is not a Vercel production build'
           : `not migrating: VERCEL_ENV is ${vercelEnv}, and only a production build pushes the schema`,
+    }
+  }
+
+  if (!ownBuild(cwd)) {
+    return {
+      action: 'refuse',
+      reason: `a production build running from ${cwd}, and this push belongs to the Vercel project whose root directory is apps/api. Every deployment here has a ${DATABASE_URL_VARIABLE} of its own, pointing at the store it serves, so a build that is not this project's is a build whose database this schema does not belong in. If this is the API's own build, its root directory is the setting to check (apps/api/DEPLOY.md §1)`,
     }
   }
 
@@ -178,6 +219,7 @@ function pushWithCli(argv: ReadonlyArray<string>): void {
 
 export interface MigrateOptions {
   readonly env?: Env
+  readonly cwd?: string
   readonly run?: (argv: ReadonlyArray<string>) => void
   readonly log?: (message: string) => void
   readonly fail?: (message: string) => void
@@ -189,7 +231,7 @@ export function migrateOnDeploy(options: MigrateOptions = {}): number {
   const log = options.log ?? ((message: string) => console.info(message))
   const fail = options.fail ?? ((message: string) => console.error(message))
 
-  const plan = planMigration(env)
+  const plan = planMigration(env, options.cwd ?? process.cwd())
   if (plan.action === 'skip') {
     log(plan.reason)
     return 0

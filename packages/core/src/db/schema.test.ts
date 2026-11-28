@@ -279,10 +279,10 @@ describe('event store schema', () => {
     expect(await searchHits('event_extras', 'did', 'malo:*')).toEqual([KEY.did])
   })
 
-  it('adds the sidecar venue name to a table that predates it', async () => {
-    // The column arrives by `alter table` on an existing event_extras
-    // (VEN-1027), so a row written before it must read as naming no venue —
-    // not as an empty string, which the display rule would have to undo.
+  it('leaves the sidecar venue name null when a write omits it', async () => {
+    // Nullable with no default: a sidecar whose publisher emits no `venue` has
+    // to read as naming no venue, not as an empty string the display rule
+    // would then have to undo.
     await db.query(
       `insert into event_extras (did, rkey, artists, artist_names, search_text)
        values ($1, $2, '[]'::jsonb, '{}', '')`,

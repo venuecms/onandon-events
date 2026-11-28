@@ -33,16 +33,33 @@ Two migrations:
   as the tables' owner, which RLS does not apply to.
 - `20261128180000_ingest_replay_schedule.sql` enables `pg_cron` and `pg_net`
   and schedules the replay (§0.1). Both extensions are available on every
-  Supabase project; the push enables them. Run against `supabase/postgres`
-  17.12 as `postgres`, which is what the push connects as: supautils hands the
-  `cron` schema to `supabase_admin` and leaves `postgres` able to schedule into
-  it. Should a hosted project refuse the schedule for want of privileges,
-  enable pg_cron from Database → Extensions first and push again.
+  Supabase project; the push enables them. It applies as `postgres`, which is
+  what the push connects as: supautils hands the `cron` schema to
+  `supabase_admin` and leaves `postgres` able to schedule into it. Should a
+  hosted project refuse the schedule for want of privileges, enable pg_cron
+  from Database → Extensions first and push again.
 
 Set `db.major_version` in `supabase/config.toml` to the project's own Postgres
 version if it is not 17 (`show server_version;`). It only affects `db diff`, but
 a mismatch makes that command report two Postgres releases' differences as
 schema drift.
+
+Both migrations are checked against a real Supabase Postgres before they are
+pushed — the PGlite the store suites use has no `pg_cron`, `pg_net` or Vault:
+
+```bash
+pnpm test:stack   # starts a local Supabase, resets it, asserts §0.1 end to end
+```
+
+That runs the CLI's native runtime — host processes, no container engine — and
+asserts the extensions, the `cron.job` entry, the raise when a secret is
+missing, and a real request arriving at a stand-in for this service. It leaves
+nothing running. To poke at the same database by hand:
+
+```bash
+pnpm supabase start --runtime native   # prints the port it chose
+pnpm supabase stop
+```
 
 Verify with `/healthz` once §1 is up: a database with no schema answers 503 and
 `the event store schema is not present`, which distinguishes "not pushed" from

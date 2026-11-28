@@ -67,15 +67,35 @@ present` and 503s, so **push before you deploy**.
 ```bash
 supabase db push                            # the linked project
 supabase db push --db-url "$DATABASE_URL"   # a branch database, or any TLS Postgres
-supabase db push --local                    # a plain Postgres on config.toml's db.port
 supabase migration new <name>               # a new, append-only step
 ```
 
 `--db-url` insists on TLS and fails with `server refused TLS connection`
-against a local Postgres whatever `sslmode` says, which is what `--local` is
-for: it dials `127.0.0.1` on `db.port` (54322) as `postgres`/`postgres`.
-`db.major_version` matters only to the shadow database `db diff` and
-`supabase start` build, and has to match whatever the CLI is pointed at.
+against a local Postgres whatever `sslmode` says, so a local check goes through
+the CLI's own stack instead. The repo pins the CLI (3.4.0, `pnpm supabase`) and
+`supabase/config.toml` opts into the stack backend, which runs Postgres as host
+processes — no container engine, and no port to keep clear, since each stack is
+handed its own:
+
+```bash
+pnpm supabase start --runtime native        # prints the port it chose
+pnpm supabase db reset                      # re-apply every migration to it
+pnpm supabase stop                          # keeps its data
+pnpm test:stack                             # what no PGlite can check: see below
+```
+
+`--runtime native` is not the default. Left to `auto` the CLI takes Docker when
+an engine is reachable, and the choice sticks to the stack it created.
+
+`pg_cron`, `pg_net` and Vault ship with the Supabase server, so the ingest
+schedule is the one part of the schema no PGlite suite can execute.
+`pnpm test:stack` is that check — the extensions, the `cron.job` entry, and a
+request from pg_cron arriving at a stand-in for the API
+(`packages/core/src/db/schedule.stack.test.ts`).
+
+`db.major_version` matters only to the shadow database `db diff` builds and to
+which server a local stack runs, and has to match whatever the CLI is pointed
+at.
 
 Append-only: a file that has shipped is never edited — the CLI keys applied
 migrations on the leading timestamp and will not notice a changed body. Pick up

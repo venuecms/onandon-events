@@ -1,160 +1,165 @@
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import picomatch from 'picomatch'
 import { describe, expect, it } from 'vitest'
-import { parse } from 'yaml'
 import { REPO_ROOT } from './workspace-layout'
-import { migrationFiles } from '../packages/core/src/test/migrations'
+import {
+  DATABASE_URL_VARIABLE,
+  MIGRATION_URL_VARIABLE,
+} from '../apps/api/src/migrate.ts'
 
-// Nothing in the app migrates any more, so a merge is the only thing that
-// changes the schema. Every assertion here is a way that can fail while
-// looking like it worked: a path filter that does not match the new file, a
-// `db push` that pushed to nowhere, a dry run that printed instead of
-// applying. The service then starts against a database missing the column, and
-// the green check on the PR is the last place anyone would look.
+// Nothing in the app migrates, so something outside it has to, and that
+// something is the API's own Vercel production build
+// (`apps/api/src/migrate.ts`, decisions tested beside it). What this file
+// guards is the wiring, every piece of which can come apart while a
+// deployment still goes Ready: a build command pointing at a file that no
+// longer pushes, a push moved back into a shell line where the
+// production-only gate does not apply, a variable the build reads that the
+// deploy doc never tells anyone to set. The service then starts against a
+// database missing the column, and a green deployment is the last place
+// anyone would look.
 
-const WORKFLOW = '.github/workflows/supabase-migrations.yml'
+const CONFIG = 'apps/api/vercel.json'
+const ENTRY = 'apps/api/src/entry.migrate.ts'
+const DOC = 'apps/api/DEPLOY.md'
 
-type Workflow = {
-  on?: {
-    push?: { branches?: Array<string>; paths?: Array<string> }
-    workflow_dispatch?: unknown
-  }
-  concurrency?: { group?: string; 'cancel-in-progress'?: boolean }
-  jobs?: Record<
-    string,
-    {
-      environment?: string
-      steps?: Array<{
-        uses?: string
-        run?: string
-        env?: Record<string, string>
-      }>
-    }
-  >
+type VercelConfig = {
+  buildCommand?: string
+  outputDirectory?: string
 }
 
-function workflow(): Workflow {
-  return parse(readFileSync(resolve(REPO_ROOT, WORKFLOW), 'utf8')) as Workflow
+const read = (relativePath: string) =>
+  readFileSync(resolve(REPO_ROOT, relativePath), 'utf8')
+
+function config(): VercelConfig {
+  return JSON.parse(read(CONFIG)) as VercelConfig
 }
 
-/** Every `run:` line in the workflow, joined — the push is one of them. */
-function runScripts(): string {
-  return Object.values(workflow().jobs ?? {})
-    .flatMap((job) => job.steps ?? [])
-    .map((step) => step.run ?? '')
-    .join('\n')
-}
-
-/** The one command that applies the schema. */
-function pushCommand(): string {
-  const lines = runScripts()
+/** Tracked files under a directory, or none if git knows of none. */
+function tracked(pathspec: string): Array<string> {
+  return execFileSync('git', ['ls-files', '--', pathspec], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  })
+    .trim()
     .split('\n')
-    .filter((line) => /\bdb\s+push\b/.test(line))
-
-  expect(lines).toHaveLength(1)
-  return lines[0]
+    .filter(Boolean)
 }
 
-describe('the workflow that pushes the schema', () => {
-  it('runs on the branches a PR is merged into', () => {
-    expect(workflow().on?.push?.branches).toEqual(['dev', 'main'])
+describe('the build that applies the schema', () => {
+  it('runs on a build command of its own, from the file under test', () => {
+    const buildCommand = config().buildCommand ?? ''
+
+    // The cwd of a build is the project's root directory, `apps/api`.
+    expect(buildCommand).toContain('src/entry.migrate.ts')
+    expect(existsSync(resolve(REPO_ROOT, ENTRY))).toBe(true)
+    expect(read(ENTRY)).toContain('migrateOnDeploy')
   })
 
-  // The filter is the whole trigger: a migration whose path it does not match
-  // merges, deploys and is never applied, and `supabase db push` is not run to
-  // say so.
-  it('matches every migration in the directory it pushes', () => {
-    const paths = workflow().on?.push?.paths ?? []
-    const matches = picomatch(paths)
-
-    expect(
-      migrationFiles().filter(
-        (file) => !matches(`supabase/migrations/${file}`),
-      ),
-    ).toEqual([])
+  // The whole gate — production only, a refusal when there is no database,
+  // and no password in the log — lives in the module that entry calls. A
+  // shell line doing the push directly looks equivalent and has none of it:
+  // it would migrate from every preview build too.
+  it('does not push from the build command itself', () => {
+    expect(config().buildCommand).not.toMatch(/\bdb\s+push\b/)
   })
 
-  // `config.toml` decides which Postgres version the shadow build uses and
-  // which services a stack starts; the CLI reads it on every push.
-  it('matches the project config too', () => {
-    expect(
-      picomatch(workflow().on?.push?.paths ?? [])('supabase/config.toml'),
-    ).toBe(true)
-  })
-
-  // A branch whose secrets are missing should fail, not fall through to
-  // another branch's project. An interpolated name cannot resolve to one
-  // shared environment the way a literal can.
-  it('takes its project from an environment named after the branch', () => {
-    const environments = Object.values(workflow().jobs ?? {}).map(
-      (job) => job.environment,
-    )
-
-    expect(environments).toHaveLength(1)
-    expect(environments[0]).toContain('github.ref_name')
-  })
-
-  // Two merges in a minute would otherwise run two pushes at once against one
-  // database. Cancelling the loser is worse than queueing it: the CLI records
-  // a version as applied after the file succeeds, so a push killed between two
-  // files leaves the history table saying less than the database holds.
-  it('queues a second push rather than cancelling the first', () => {
-    expect(workflow().concurrency?.group).toBeTruthy()
-    expect(workflow().concurrency?.['cancel-in-progress']).toBe(false)
-  })
-
-  it('pushes with the CLI the lockfile pins, not one CI installs', () => {
-    expect(pushCommand()).toMatch(/\bpnpm\b.*\bsupabase\b/)
-    expect(
-      Object.values(workflow().jobs ?? {})
-        .flatMap((job) => job.steps ?? [])
-        .map((step) => step.uses ?? ''),
-    ).not.toContain('supabase/setup-cli')
-  })
-
-  // `db push` targets the local stack by default in this CLI, and there is no
-  // local stack on a runner: without `--remote` the step fails, or worse
-  // succeeds against something that is not the project.
-  it('names a remote to push to', () => {
-    expect(pushCommand()).toMatch(/--remote[= ]/)
-  })
-
-  // Hosted changes prompt, and a prompt on a runner is a hung job.
-  it('answers the prompt it would otherwise wait on', () => {
-    expect(pushCommand()).toContain('--yes')
-  })
-
-  // The schedule's API origin and cron secret are Vault secrets created by
-  // hand per database (apps/api/DEPLOY.md §0.1). `db push` syncs Vault from
-  // config.toml unless told not to, and config.toml declares none — so without
-  // this flag a push is one upstream default away from clearing the two
-  // secrets the ingest reads.
-  it('leaves the vault alone', () => {
-    expect(pushCommand()).toContain('--skip-vault')
-  })
-
-  // The failure this file exists for: a workflow that prints what it would do,
-  // goes green, and applies nothing.
-  it('applies the migrations rather than printing them', () => {
-    expect(pushCommand()).not.toContain('--dry-run')
+  it('runs the entry under plain node, which is what the service already does', () => {
+    expect(config().buildCommand).toMatch(/^node\s/)
   })
 })
 
-describe('what the workflow needs set up', () => {
-  // The secrets are the one part nobody can read off the repo. A workflow
-  // reading a secret the deploy doc never mentions is a push that fails the
-  // first time it matters, for a reason only the run log holds.
-  it('reads only secrets the deploy doc tells scazan to create', () => {
-    const doc = readFileSync(resolve(REPO_ROOT, 'apps/api/DEPLOY.md'), 'utf8')
-    const source = readFileSync(resolve(REPO_ROOT, WORKFLOW), 'utf8')
-    const read = [
-      ...new Set(
-        [...source.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]),
-      ),
-    ]
+// Naming a build command means naming an output directory, and whatever is in
+// it is served ahead of the `rewrites` entry that hands everything else to the
+// Hono app. The default is the project root — `src/`, `package.json`,
+// `DEPLOY.md` — so the directory exists, is declared, and holds nothing.
+describe('what the build publishes', () => {
+  it('declares an output directory that exists', () => {
+    const output = config().outputDirectory
+    expect(output).toBe('public')
+    expect(existsSync(resolve(REPO_ROOT, 'apps/api', output ?? ''))).toBe(true)
+  })
 
-    expect(read.length).toBeGreaterThan(0)
-    expect(read.filter((secret) => !doc.includes(secret))).toEqual([])
+  it('publishes nothing from it', () => {
+    expect(
+      readdirSync(resolve(REPO_ROOT, 'apps/api/public')).filter(
+        (entry) => entry !== '.gitkeep',
+      ),
+    ).toEqual([])
+  })
+})
+
+describe('where the push no longer happens', () => {
+  // It was a GitHub Actions workflow, which put the schema on a different
+  // trigger from the deployment that needs it — a merge, racing the build.
+  // Nothing in this repo runs on GitHub, and a workflow pushing to Supabase
+  // would now be a second thing applying migrations on its own schedule.
+  it('is not a GitHub workflow', () => {
+    const workflows = tracked('.github/**')
+
+    expect(
+      workflows.filter((file) => /\bdb\s+push\b/.test(read(file))),
+    ).toEqual([])
+  })
+
+  // The positive control for the assertion above: it passes when the push is
+  // wired up correctly and when it is wired up nowhere at all.
+  it('is wired up somewhere, so the absence above means something', () => {
+    expect(read(ENTRY)).toContain('migrateOnDeploy')
+    expect(config().buildCommand).toBeTruthy()
+  })
+
+  // Prose is how the next person finds the mechanism. A document still
+  // describing the workflow would send them to a file that is not there.
+  it('is not described as one anywhere', () => {
+    const docs = tracked('*.md')
+    expect(docs.length).toBeGreaterThan(3)
+
+    expect(
+      docs.filter((file) => read(file).includes('supabase-migrations.yml')),
+    ).toEqual([])
+  })
+})
+
+describe('what the build needs set up', () => {
+  /**
+   * Every environment variable the migration step reads: the one it branches
+   * on, plus the two connection strings it names as constants. The deploy doc
+   * is the only place their values can come from, so each has to be in it.
+   */
+  function variablesRead(): Array<string> {
+    const source = read('apps/api/src/migrate.ts')
+    const branched = [...source.matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)].map(
+      (match) => match[1],
+    )
+    return [
+      ...new Set([...branched, DATABASE_URL_VARIABLE, MIGRATION_URL_VARIABLE]),
+    ]
+  }
+
+  it('reads the three variables it is documented to read', () => {
+    expect(variablesRead().sort()).toEqual([
+      'DATABASE_URL',
+      'MIGRATION_DATABASE_URL',
+      'VERCEL_ENV',
+    ])
+  })
+
+  it('reads only variables the deploy doc tells scazan about', () => {
+    const doc = read(DOC)
+
+    expect(variablesRead().filter((name) => !doc.includes(name))).toEqual([])
+  })
+
+  // The CLI is the lockfile's, not whichever one a PATH holds, so the build's
+  // install step has to reach the workspace root's devDependencies. A build
+  // installing only `apps/api` fails at the push with the CLI missing.
+  it('pushes with the CLI the lockfile pins', () => {
+    expect(
+      JSON.parse(read('package.json')).devDependencies?.supabase,
+    ).toBeTruthy()
+    expect(read('apps/api/src/migrate.ts')).toContain(
+      'node_modules/.bin/supabase',
+    )
   })
 })

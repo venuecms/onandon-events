@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { REPO_ROOT, readManifest } from './workspace-layout'
 import { START_ARGS } from '../packages/core/src/test/supabase-stack'
 import coreConfig from '../packages/core/vitest.config'
+import rootConfig from '../vitest.config'
 import stackConfig from '../vitest.stack.config'
 
 // The local Supabase runs as host processes, not containers. Three pieces have
@@ -102,6 +103,26 @@ describe('the local supabase runtime', () => {
         stackConfig.test?.include ?? [],
       ),
     ).toBe(true)
+  })
+
+  // The same split for the workspace guards, whose project collects
+  // `tests/**/*.test.ts` — a name a `.stack.test.ts` matches.
+  it('keeps a workspace stack suite out of the default run too', () => {
+    const file = 'tests/supabase-remote-url.stack.test.ts'
+
+    const workspace = (rootConfig.test?.projects ?? []).flatMap((project) =>
+      typeof project === 'object' &&
+      project !== null &&
+      'test' in project &&
+      project.test?.name === 'workspace'
+        ? [project.test]
+        : [],
+    )
+    expect(workspace).toHaveLength(1)
+
+    expect(picomatch.isMatch(file, workspace[0].include ?? [])).toBe(true)
+    expect(picomatch.isMatch(file, workspace[0].exclude ?? [])).toBe(true)
+    expect(picomatch.isMatch(file, stackConfig.test?.include ?? [])).toBe(true)
   })
 
   it('starts the suite stack natively', () => {

@@ -13,21 +13,22 @@ const LOADING = {
   fetching: true,
   enabled: true,
   waitingOnViewport: false,
-  waitingForAccount: false,
-}
+  accountHalf: 'ready',
+} as const
 
 describe('what the suggestions panel reads', () => {
   it('shows the skeleton while the read is in flight', () => {
     expect(suggestionsRead(LOADING)).toEqual({
       candidates: undefined,
       pending: true,
+      pills: true,
     })
   })
 
   it('shows the rows it has', () => {
     expect(
       suggestionsRead({ ...LOADING, cached: ROWS, fetching: false }),
-    ).toEqual({ candidates: ROWS, pending: false })
+    ).toEqual({ candidates: ROWS, pending: false, pills: true })
   })
 
   // A disabled query still serves whatever is in its key, and while the
@@ -42,7 +43,7 @@ describe('what the suggestions panel reads', () => {
       ...LOADING,
       cached: ROWS,
       fetching: false,
-      waitingForAccount: true,
+      accountHalf: 'outstanding',
     })
 
     expect(read.candidates).toBeUndefined()
@@ -57,7 +58,7 @@ describe('what the suggestions panel reads', () => {
       suggestionsRead({
         ...LOADING,
         fetching: false,
-        waitingForAccount: true,
+        accountHalf: 'outstanding',
       }).pending,
     ).toBe(true)
   })
@@ -69,7 +70,7 @@ describe('what the suggestions panel reads', () => {
         cached: { suggestions: [] },
         fetching: false,
       }),
-    ).toEqual({ candidates: { suggestions: [] }, pending: false })
+    ).toEqual({ candidates: { suggestions: [] }, pending: false, pills: true })
   })
 
   // Below xl the reads never ran, and a rail that is never painted must not
@@ -80,9 +81,9 @@ describe('what the suggestions panel reads', () => {
         ...LOADING,
         fetching: false,
         enabled: false,
-        waitingForAccount: true,
+        accountHalf: 'outstanding',
       }),
-    ).toEqual({ candidates: undefined, pending: false })
+    ).toEqual({ candidates: undefined, pending: false, pills: false })
   })
 
   // An unobserved viewport is a wait rather than a blank: the alternative is
@@ -96,5 +97,33 @@ describe('what the suggestions panel reads', () => {
         waitingOnViewport: true,
       }).pending,
     ).toBe(true)
+  })
+
+  // The viewer half answered for somebody else, or not at all: a read that
+  // degrades rather than fails, an entry left by another tab's account. The
+  // rows are public and still worth showing — what cannot be shown is a pill,
+  // which without the viewer's follows offers Follow for a venue they already
+  // follow and takes the row away when pressed.
+  it('shows the rows without pills when the account half is unread', () => {
+    expect(
+      suggestionsRead({
+        ...LOADING,
+        cached: ROWS,
+        fetching: false,
+        accountHalf: 'unread',
+      }),
+    ).toEqual({ candidates: ROWS, pending: false, pills: false })
+  })
+
+  // And it is not a wait: this rail reports no failure, so a half that is not
+  // coming must not leave a skeleton up for the life of the page.
+  it('does not wait for an account half that has already answered', () => {
+    expect(
+      suggestionsRead({
+        ...LOADING,
+        fetching: false,
+        accountHalf: 'unread',
+      }).pending,
+    ).toBe(false)
   })
 })

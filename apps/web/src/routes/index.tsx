@@ -464,19 +464,19 @@ function YourFeed({
   // The whole composed list, not the past bucket alone, so the Earlier
   // section's (did, rkey) dedupe spans the boundary.
   const { sections, handoff, now } = useMemo(() => {
-    const now = new Date()
+    const at = new Date()
     const all = whenSections(
       items.map((i: FeedEvent) => i.event),
-      now,
+      at,
       timeZone,
     )
-    if (searched) return { sections: all, handoff: [], now }
+    if (searched) return { sections: all, handoff: [], now: at }
     return {
       sections: all.filter((s) => !isPastSection(s)),
       handoff: items.filter((item: FeedEvent) =>
-        keepInUpcomingFeed(item, now.getTime()),
+        keepInUpcomingFeed(item, at.getTime()),
       ),
-      now,
+      now: at,
     }
   }, [items, timeZone, searched])
 

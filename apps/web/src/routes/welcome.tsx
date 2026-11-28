@@ -127,12 +127,23 @@ function WelcomeBody({
 }: {
   payload: OnboardingPayload
   // Keys the cached onboarding entry this page was loaded through, so a
-  // confirmed pack follow is written back into the right one.
+  // confirmed pack follow is written back into the right one — and says
+  // whether anyone is signed in, which is what `signedIn` below reads.
   viewerDid: string | null
 }) {
   const t = useTranslate()
   const navigate = useNavigate()
   const router = useRouter()
+
+  // The session this document was rendered for, rather than the payload's own
+  // answer. Its viewer half degrades to not-signed-in when that one read fails
+  // — the catalog beside it is a separate request — and this screen's whole
+  // purpose turns on the answer: read as signed out, a signed-in viewer gets
+  // the sign-in prompt, unfollowable packs, and their picks written to this
+  // browser instead of their account, silently. A write attempted on a session
+  // that has since expired fails and says so, which is the better of the two
+  // wrong answers.
+  const signedIn = viewerDid !== null
 
   // Held locally until "Show me events" applies them.
   const [region, setRegion] = useState<SavedRegion | null>(null)
@@ -241,7 +252,7 @@ function WelcomeBody({
     // The device's saved interests — this screen can no longer produce them,
     // only carry them.
     const interests = readInterests()
-    if (payload.signedIn) {
+    if (signedIn) {
       // Fire and forget: the save must not be able to trap the viewer here. An
       // empty device submits interests as null — "no opinion", which the server
       // answers by keeping the account copy — never as [], which is an explicit
@@ -294,7 +305,7 @@ function WelcomeBody({
       {/* Signing in first is what lets the rest of the flow stick: picks are
           saved to the account instead of this browser, and starter packs become
           followable. */}
-      {!payload.signedIn ? (
+      {!signedIn ? (
         <section className="flex items-center gap-3 rounded-2xl border border-border/60 bg-card p-4">
           <AtSignIcon
             className="hidden size-5 shrink-0 text-muted-foreground sm:block"
@@ -392,7 +403,7 @@ function WelcomeBody({
           title={t('welcome.stepPacksTitle')}
           hint={t('welcome.stepPacksHint')}
         />
-        {!payload.signedIn && payload.packs.length > 0 ? (
+        {!signedIn && payload.packs.length > 0 ? (
           <p className="text-sm text-muted-foreground">
             <Link
               to="/login"
@@ -415,7 +426,7 @@ function WelcomeBody({
               key={pack.slug}
               pack={pack}
               viewerDid={viewerDid}
-              signedIn={payload.signedIn}
+              signedIn={signedIn}
               followed={followed}
               locked={followingPack !== null && followingPack !== pack.slug}
               onPendingChange={(pending) =>

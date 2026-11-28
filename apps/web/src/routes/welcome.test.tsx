@@ -20,7 +20,7 @@ vi.mock('@tanstack/react-router', () => ({
     search?: unknown
     params?: unknown
   } & ComponentProps<'a'>): ReactNode => <a href={to} {...rest} />,
-  useLoaderData: () => null,
+  useLoaderData: () => loaderData,
   useNavigate: () => () => Promise.resolve(),
   useRouter: () => ({ invalidate: () => Promise.resolve() }),
 }))
@@ -46,6 +46,10 @@ vi.mock('#/lib/use-locate-me', () => ({
     cancelLocate: vi.fn(),
   }),
 }))
+
+// The root match's session, which is what says whether anyone is signed in.
+// Mutable so a case can be a signed-in viewer without a second module graph.
+let loaderData: { did: string } | null = null
 
 const PAYLOAD: OnboardingPayload = {
   signedIn: false,
@@ -87,5 +91,26 @@ describe('welcome', () => {
   it('still offers the sign-in path to the login screen', () => {
     expect(html).toContain('href="/login"')
     expect(html).toContain('Sign in')
+  })
+})
+
+// The payload is two HTTP reads joined, and its viewer half degrades to
+// not-signed-in rather than failing — so a signed-in viewer whose half did not
+// arrive used to get this screen's signed-out shape: the sign-in prompt,
+// unfollowable packs, and picks saved to the browser rather than the account.
+// The session the document was rendered for is the answer.
+describe('welcome for a viewer whose own half of the payload failed', () => {
+  it('takes the session over the payload', () => {
+    loaderData = { did: 'did:plc:me' }
+    try {
+      const html = renderToStaticMarkup(<Welcome />)
+
+      expect(PAYLOAD.signedIn).toBe(false)
+      expect(html).not.toContain('href="/login"')
+      // The pack's Follow button, which a signed-out viewer cannot press.
+      expect(html).not.toMatch(/<button[^>]*disabled[^>]*>\s*Follow/)
+    } finally {
+      loaderData = null
+    }
   })
 })

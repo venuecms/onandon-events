@@ -582,7 +582,7 @@ describe('the landing page', () => {
       // panels are still decided apart.
       const source = rail()
       expect(source).toMatch(
-        /const \{ candidates, pending: suggestionsPending \} = suggestionsRead\(/,
+        /pending: suggestionsPending,?\s*\n?[^=]*} = suggestionsRead\(/,
       )
       expect(source).toMatch(/const topicsPending =\s*\n\s*!topics/)
     })

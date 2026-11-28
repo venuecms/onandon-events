@@ -59,18 +59,31 @@ export function suggestionsRead<T>(read: {
   readonly fetching: boolean
   readonly enabled: boolean
   readonly waitingOnViewport: boolean
-  /** The account's region or its follow list, neither in hand yet. */
-  readonly waitingForAccount: boolean
-}): { readonly candidates: T | undefined; readonly pending: boolean } {
-  const waitingForAccount = read.enabled && read.waitingForAccount
-  const candidates = waitingForAccount ? undefined : read.cached
+  /**
+   * The viewer's own half of the payload — the region the rows are ranked by
+   * and the follow list subtracted from them. `outstanding` while it is on its
+   * way, `unread` once it has answered for somebody else or not at all, which
+   * is a payload this viewer's follows cannot be read out of.
+   */
+  readonly accountHalf: 'ready' | 'outstanding' | 'unread'
+}): {
+  readonly candidates: T | undefined
+  readonly pending: boolean
+  /**
+   * Whether a row may carry a Follow pill. Without the viewer's follows a pill
+   * is a guess: it offers Follow for a venue they already follow and takes the
+   * row away when pressed. Rows without pills are still worth showing.
+   */
+  readonly pills: boolean
+} {
+  const waiting = read.enabled && read.accountHalf === 'outstanding'
+  const candidates = waiting ? undefined : read.cached
   return {
     candidates,
     pending:
       candidates === undefined &&
-      (read.waitingOnViewport ||
-        waitingForAccount ||
-        (read.enabled && read.fetching)),
+      (read.waitingOnViewport || waiting || (read.enabled && read.fetching)),
+    pills: read.accountHalf === 'ready',
   }
 }
 
@@ -153,21 +166,30 @@ export function DiscoveryRail({
   // a failed read falls through to "no rail", and an unknown viewport counts as
   // waiting rather than blanking for a painted frame.
   const waitingOnViewport = screened === null
-  // A signed-in viewer's panel waits for their own half of the payload, which
-  // is two things at once: the region it is ranked by, and the follow list
-  // subtracted from it — the rows are public and the pills are not, so rows
-  // painted early offer Follow for venues already followed and then drop them.
-  // The feed's copy of the follows is a head start, never the whole list, so
-  // having it is not a reason to paint. Waiting costs nothing in requests:
-  // both reads start together, this holds the paint until the slower lands.
-  // Signed out there is no account half and nothing to wait for.
-  const waitingForAccount = viewerDid !== null && !discoveryFetched
-  const { candidates, pending: suggestionsPending } = suggestionsRead({
+  // Whether this viewer's own half of the payload is in hand, and `isFetched`
+  // is not the question: the viewer half degrades to `signedIn: false` rather
+  // than failing, and an entry keyed for one account can outlive a switch in
+  // another tab — both answer for somebody else while reporting as fetched. A
+  // payload that agrees with the session about who is looking is the same test
+  // `worthKeeping` applies before caching one. Waiting costs no requests: both
+  // reads start together, this holds the paint until the slower lands. Signed
+  // out there is no account half to wait for.
+  const accountHalf =
+    viewerDid === null || data?.signedIn === true
+      ? 'ready'
+      : data === undefined
+        ? 'outstanding'
+        : 'unread'
+  const {
+    candidates,
+    pending: suggestionsPending,
+    pills,
+  } = suggestionsRead({
     cached: cachedCandidates,
     fetching: suggestionsFetch !== 'idle',
     enabled,
     waitingOnViewport,
-    waitingForAccount,
+    accountHalf,
   })
 
   // Venues followed or unfollowed from this rail's own pills. See below.
@@ -219,14 +241,12 @@ export function DiscoveryRail({
     // `follows` for the same reason the rows take `following`: signed out there
     // is no pill, and reserving one would snap every name narrower when the
     // rows land.
-    suggestionsPanel = (
-      <FollowSuggestionsSkeleton follows={viewerDid !== null} />
-    )
+    suggestionsPanel = <FollowSuggestionsSkeleton follows={pills} />
   } else if (suggestions.length > 0) {
     suggestionsPanel = (
       <FollowSuggestions
         suggestions={suggestions}
-        following={viewerDid === null ? null : live}
+        following={pills ? live : null}
         onFollowingChange={onFollowingChange}
       />
     )

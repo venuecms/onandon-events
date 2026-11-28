@@ -598,10 +598,19 @@ describe('the landing page', () => {
       expect(assigned.indexOf('data === undefined')).toBeLessThan(
         assigned.indexOf('Fetch !== '),
       )
-      // And nothing latched across the mount: a latch outlives the query key it
-      // was about, so a viewer change under a live component would leave the
-      // rail blank.
+      // A latch outlives the query key it was about, so any of them here has
+      // to be keyed by the viewer: unkeyed, a sign-out under a live rail keeps
+      // ranking the next viewer's rows by the last one's region. The viewport
+      // latch is the exception the hook itself argues for (it is nobody's),
+      // and `useEverTrue` is not used here at all.
       expect(source).not.toContain('useEverTrue')
+      for (const [, args] of source.matchAll(
+        /useFirstKnown\(([\s\S]*?)\)\n/g,
+      )) {
+        expect(args, 'every latch is keyed by the viewer').toContain(
+          'viewerDid',
+        )
+      }
     })
 
     it('reads fetchStatus, so a failed read falls through to no rail at all', () => {

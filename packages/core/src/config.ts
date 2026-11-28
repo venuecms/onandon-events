@@ -187,13 +187,17 @@ export function withScheme(raw: string): string {
  * would be a blank page rather than a failed read
  * (`apps/web/src/lib/client-safe-imports.test.ts`).
  */
-export function parsesUrl(value: string): boolean {
+export function parseUrl(value: string): URL | undefined {
   try {
-    new URL(value)
-    return true
+    return new URL(value)
   } catch {
-    return false
+    return undefined
   }
+}
+
+/** Whether a string is a URL at all. `parseUrl` where the URL itself is wanted. */
+export function parsesUrl(value: string): boolean {
+  return parseUrl(value) !== undefined
 }
 
 /**
@@ -292,7 +296,7 @@ export function webOrigins(): string[] {
   const out = new Set<string>()
   for (const value of raw) {
     if (!value) continue
-    const origin = URL.parse(withScheme(value))?.origin
+    const origin = parseUrl(withScheme(value))?.origin
     // `null` is what a non-special scheme parses to, and it is also the literal
     // an opaque origin sends; allowlisting it would match those requests.
     if (!origin || origin === 'null') {

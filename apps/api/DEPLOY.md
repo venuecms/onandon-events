@@ -218,9 +218,10 @@ builds one root directory. apps/web already points at `apps/web`
 - `buildCommand` — `node src/deploy/vercel/entry.build.ts`: the migration push
   (§0.2), then the deployment itself. The platform compiles nothing of ours.
 - `outputDirectory` — `public`, which is checked in and empty. Naming a build
-  command means naming one, and what Vercel serves from it wins over routing:
-  left to the default, a project with no output directory serves its root,
-  which here is `src/`, `package.json` and this file.
+  command means naming one, and the build below writes `.vercel/output`, which
+  the platform prefers over it — so this is the belt for the case where that is
+  missing: with no output directory a project serves its root, which here is
+  `src/`, `package.json` and this file.
 
 Everything that used to be configuration here — which paths are functions,
 which gets the long duration, what catches the rest — is written by that build

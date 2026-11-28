@@ -1,3 +1,4 @@
+import { parseUrl } from '../config.ts'
 import { cookieValue } from '../http/cookies.ts'
 import { SESSION_COOKIE_NAME } from './cookie.ts'
 import { isSecureContext } from './oauth.ts'
@@ -49,6 +50,6 @@ export function requestIsSecure(request: AuthRequest): boolean {
   // A request whose url does not parse is not one a cookie can be scoped to
   // over https on its own evidence; the deployment's own scheme still decides.
   return isSecureContext(
-    forwarded === 'http' ? undefined : (URL.parse(request.url) ?? undefined),
+    forwarded === 'http' ? undefined : parseUrl(request.url),
   )
 }

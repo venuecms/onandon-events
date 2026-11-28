@@ -25,7 +25,15 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const { createApp } = await import('./app.ts')
+const { withForwardedProto } = await import('./forwarded.ts')
 
-serve({ fetch: createApp().fetch, port }, (info) => {
+const app = createApp()
+// Corrected here too, not only in the deployed adapter: a host that runs this
+// as a process puts its own TLS-terminating proxy in front of it, and the
+// request this sees is then the same plain http one.
+const fetch: typeof app.fetch = (request, env, executionCtx) =>
+  app.fetch(withForwardedProto(request), env, executionCtx)
+
+serve({ fetch, port }, (info) => {
   console.info(`api listening on http://localhost:${info.port}`)
 })

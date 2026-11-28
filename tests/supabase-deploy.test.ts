@@ -216,8 +216,25 @@ describe('what the build needs set up', () => {
    * from, so each has to be in it.
    */
   function variablesRead(): Array<string> {
+    const source = read('apps/api/src/migrate.ts')
+    // `env[NAME]` and `env.NAME` both, since the step reads some by name from
+    // a list and the rest as properties. Scraped rather than listed, so a
+    // variable added to that file cannot stay out of the doc by staying out of
+    // this test.
+    // A bracket read names the module's own constant, so the two it exports
+    // are resolved back to the variable they hold. One it does not export
+    // scrapes as the constant's name and fails the doc check below under that
+    // name — loud and roughly right, which is the failure to prefer.
+    const named: Record<string, string | undefined> = {
+      DATABASE_URL_VARIABLE,
+      MIGRATION_URL_VARIABLE,
+    }
+    const scraped = [
+      ...source.matchAll(/\benv(?:\.|\[)([A-Z][A-Z0-9_]*)/g),
+    ].map((match) => named[match[1]] ?? match[1])
     return [
       ...new Set([
+        ...scraped,
         ...DEPLOY_ENV_VARIABLES,
         DATABASE_URL_VARIABLE,
         MIGRATION_URL_VARIABLE,

@@ -11,19 +11,24 @@ export function useEverTrue(value: boolean): boolean {
 }
 
 /**
- * The first value that was not null, for the rest of the mount. Written during
- * render for the same reason as `useEverTrue`, and idempotent the same way.
+ * The first value that was not null, until `of` changes. Written during render
+ * for the same reason as `useEverTrue`, and idempotent the same way.
  *
  * What it is for: a payload that answered once can answer again with less.
  * `fetchOnboarding` degrades its viewer half to `prefs: null` rather than
  * failing, so a refetch that loses it would re-key a query derived from it —
  * and the component would swap the answer it is already showing for a worse
  * one, with nothing on screen to say why.
+ *
+ * `of` is whose value it is, and it is not optional: a latch that outlived the
+ * viewer it was about would answer a sign-out with the previous account's
+ * region. Everything latched here belongs to somebody.
  */
-export function useFirstKnown<T>(value: T | null): T | null {
-  const known = useRef<T | null>(null)
-  if (value !== null && known.current === null) known.current = value
-  return known.current ?? value
+export function useFirstKnown<T>(value: T | null, of: unknown): T | null {
+  const known = useRef<{ of: unknown; value: T } | null>(null)
+  if (known.current !== null && known.current.of !== of) known.current = null
+  if (value !== null && known.current === null) known.current = { of, value }
+  return known.current?.value ?? value
 }
 
 // Latches on: once a media-gated column has been on screen, narrowing the

@@ -40,6 +40,23 @@ describe('the node entry', () => {
   })
 })
 
+// Every arrangement this service runs in terminates TLS in front of it, so an
+// entry that hands the app the request as it arrived publishes `http://` URLs
+// in the feed and the ics documents. The correction is one call and there is
+// nothing in a response to show it is missing — `forwarded.test.ts` has the
+// behaviour, this says both entries ask for it.
+describe('the server entries', () => {
+  const source = (path: string) =>
+    readFileSync(new URL(path, import.meta.url), 'utf8')
+
+  it('read the scheme the client used, not the socket', () => {
+    expect(source('./entry.node.ts')).toContain('withForwardedProto(request)')
+    expect(source('./deploy/vercel/entry.ts')).toContain(
+      'withForwardedProto(request)',
+    )
+  })
+})
+
 describe('the build entries', () => {
   // The bundle writes the server and applies no schema, so a recursive build
   // in another app's deploy can run it harmlessly — and the push is a second

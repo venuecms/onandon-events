@@ -44,7 +44,10 @@ describe('useFirstKnown', () => {
   it('keeps the first value that was not null', () => {
     const inputs = ['stockholm', null, 'berlin']
     let next = 0
-    const out = renders(() => useFirstKnown(inputs[next++] ?? null), inputs)
+    const out = renders(
+      () => useFirstKnown(inputs[next++] ?? null, 'did:plc:a'),
+      inputs,
+    )
 
     expect(out).toEqual(['stockholm', 'stockholm', 'stockholm'])
   })
@@ -52,9 +55,31 @@ describe('useFirstKnown', () => {
   it('passes null through until something arrives', () => {
     const inputs = [null, null, 'stockholm']
     let next = 0
-    const out = renders(() => useFirstKnown(inputs[next++] ?? null), inputs)
+    const out = renders(
+      () => useFirstKnown(inputs[next++] ?? null, 'did:plc:a'),
+      inputs,
+    )
 
     expect(out).toEqual([null, null, 'stockholm'])
+  })
+
+  // The whole reason it takes a key: a sign-out under a live component would
+  // otherwise keep answering with the account's value — the previous viewer's
+  // region ranking the rows the next one is shown.
+  it('forgets what it knew when the value stops being theirs', () => {
+    const passes = [
+      { of: 'did:plc:a', value: 'stockholm' },
+      { of: 'did:plc:a', value: null },
+      { of: null, value: null },
+      { of: 'did:plc:b', value: 'berlin' },
+    ]
+    let next = 0
+    const out = renders(() => {
+      const pass = passes[next++]
+      return useFirstKnown(pass.value, pass.of)
+    }, passes)
+
+    expect(out).toEqual(['stockholm', 'stockholm', null, 'berlin'])
   })
 })
 

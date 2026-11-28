@@ -212,6 +212,8 @@ describe('what the client build is new enough for', () => {
     // Vite's `baseline-widely-available` target is chrome111/safari16.4; this
     // needs Chrome 120 / Safari 17.
     { call: 'URL.canParse', instead: "`parsesUrl` in core's config" },
+    // Newer still: Chrome 126 / Safari 18.
+    { call: 'URL.parse', instead: "`parseUrl` in core's config" },
   ]
 
   /**

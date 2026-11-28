@@ -128,21 +128,24 @@ export function DiscoveryRail({
   // mount, so the rows cannot move under the viewer.
   const [deviceRegion] = useState(() => readRegion())
   // The account's copy covers the device that has never picked one — a viewer
-  // who onboarded in another browser. That is the only case the payload above
-  // decides the ranking, and the only one that waits for it: asking now would
-  // paint the global rail and then replace it with the local one, and asking
-  // *everyone* to wait would serialize two reads for the viewers whose device
-  // already answers.
-  const waitingForAccountRegion =
+  // who onboarded in another browser. Only *that* viewer's read waits for the
+  // payload before it starts: asking everyone to would serialize two reads for
+  // the viewers whose device already answers. Painting is gated further down,
+  // which is a different question from what to fetch.
+  const regionOutstanding =
     deviceRegion === null && viewerDid !== null && !discoveryFetched
-  // Latched for the same reason the device's copy is read once: the payload
+  // Latched for the same reason the device's copy is read once, and keyed by
+  // the viewer so a sign-out does not keep the previous account's: the payload
   // degrades its viewer half to `prefs: null` rather than failing, so a refetch
   // that lost the account's region would re-key the read below and swap the
   // rows the viewer is reading for the global ranking.
-  const region = useFirstKnown(railRegion(deviceRegion, data?.prefs ?? null))
+  const region = useFirstKnown(
+    railRegion(deviceRegion, data?.prefs ?? null),
+    viewerDid,
+  )
   const { data: cachedCandidates, fetchStatus: suggestionsFetch } = useQuery({
     ...followSuggestionsQuery(region),
-    enabled: enabled && !waitingForAccountRegion,
+    enabled: enabled && !regionOutstanding,
   })
 
   // Per panel, since the two reads land separately. `fetchStatus` rather than
@@ -150,20 +153,21 @@ export function DiscoveryRail({
   // a failed read falls through to "no rail", and an unknown viewport counts as
   // waiting rather than blanking for a painted frame.
   const waitingOnViewport = screened === null
-  // The rows are public and the pills are not: a signed-in viewer's follows
-  // are subtracted here rather than on the wire, so rows painted before that
-  // list is in hand offer Follow for venues they already follow and then swap.
-  // The landing page hands its feed's copy in, which is why that page waits
-  // for nothing; the event page passes none, so the payload is the only
-  // source. Signed out there are no pills and nothing to wait for.
-  const waitingForFollowList =
-    viewerDid !== null && followedDids.length === 0 && !discoveryFetched
+  // A signed-in viewer's panel waits for their own half of the payload, which
+  // is two things at once: the region it is ranked by, and the follow list
+  // subtracted from it — the rows are public and the pills are not, so rows
+  // painted early offer Follow for venues already followed and then drop them.
+  // The feed's copy of the follows is a head start, never the whole list, so
+  // having it is not a reason to paint. Waiting costs nothing in requests:
+  // both reads start together, this holds the paint until the slower lands.
+  // Signed out there is no account half and nothing to wait for.
+  const waitingForAccount = viewerDid !== null && !discoveryFetched
   const { candidates, pending: suggestionsPending } = suggestionsRead({
     cached: cachedCandidates,
     fetching: suggestionsFetch !== 'idle',
     enabled,
     waitingOnViewport,
-    waitingForAccount: waitingForAccountRegion || waitingForFollowList,
+    waitingForAccount,
   })
 
   // Venues followed or unfollowed from this rail's own pills. See below.

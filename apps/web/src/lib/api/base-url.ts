@@ -1,5 +1,39 @@
+import { withScheme } from '@onandon/events-core/config'
+
 // Where this front end's API lives. Two readers, because the browser and the
 // SSR render do not necessarily reach the same URL.
+
+let warnedBadBase = false
+
+/**
+ * A configured base, normalised, or empty if it is not a URL at all.
+ *
+ * `withScheme` is core's, the same rule `APP_URL` and `WEB_ORIGINS` get: a
+ * dashboard field invites `api-events.onandon.cc`, and left as typed that is a
+ * *relative* path — so every browser call would go to the app's own origin
+ * under a path it does not serve, while SSR, which joins its own absolute base,
+ * kept working. An unparseable value degrades to same-origin, which is the
+ * recommended arrangement anyway, rather than making every request throw.
+ *
+ * A trailing slash is stripped: every caller joins a rooted path onto this, and
+ * `https://api.host//api/v2/media/…` is a path the service does not serve.
+ */
+function readBase(configured: string | undefined): string {
+  const raw = (configured ?? '').trim()
+  if (raw === '') return ''
+  const url = withScheme(raw)
+  // Before the slashes are stripped, not after: the two in `https://` are the
+  // scheme's, and taking them off first leaves `https:`, which `withScheme`
+  // then reads as a hostname and parses happily.
+  if (!URL.canParse(url)) {
+    if (!warnedBadBase) {
+      warnedBadBase = true
+      console.error(`the API base URL is not a valid URL, ignoring it: ${raw}`)
+    }
+    return ''
+  }
+  return url.replace(/\/+$/, '')
+}
 
 /**
  * The origin the *browser* calls, inlined at build time.
@@ -13,11 +47,11 @@
  * `/oauth/callback`, and take the one-time re-consent that moving a client id
  * costs. See the README.
  *
- * A trailing slash is stripped: every caller joins a rooted path onto this,
- * and `https://api.host//api/v2/media/…` is a path the service does not serve.
+ * Normalised by `readBase` above, which is where the scheme and the trailing
+ * slash are dealt with.
  */
 export function publicApiBaseUrl(): string {
-  return (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+  return readBase(import.meta.env.VITE_API_BASE_URL)
 }
 
 /**
@@ -29,6 +63,6 @@ export function publicApiBaseUrl(): string {
  * keeping the empty string would skip a browser origin that is configured.
  */
 export function apiBaseUrlFrom(configured: string | undefined): string {
-  const base = (configured ?? '').replace(/\/+$/, '')
+  const base = readBase(configured)
   return base === '' ? publicApiBaseUrl() : base
 }

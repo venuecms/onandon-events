@@ -25,6 +25,27 @@ describe('publicApiBaseUrl', () => {
     vi.stubEnv('VITE_API_BASE_URL', 'https://api-events.onandon.cc//')
     expect(publicApiBaseUrl()).toBe('https://api-events.onandon.cc')
   })
+
+  // A dashboard field invites a bare hostname, and left as typed it is a
+  // relative path: every browser call would go to this app's own origin under
+  // a path it does not serve, while SSR — which joins its own absolute base —
+  // kept working. Loopback gets http, so a dev base does not come back Secure.
+  it('adds the scheme a bare hostname is missing', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'api-events.onandon.cc')
+    expect(publicApiBaseUrl()).toBe('https://api-events.onandon.cc')
+    vi.stubEnv('VITE_API_BASE_URL', 'localhost:3001')
+    expect(publicApiBaseUrl()).toBe('http://localhost:3001')
+  })
+
+  it('falls back to same-origin rather than issuing calls at a non-URL', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://')
+    expect(publicApiBaseUrl()).toBe('')
+  })
+
+  it('reads whitespace as unset, which is what a cleared field leaves', () => {
+    vi.stubEnv('VITE_API_BASE_URL', '   ')
+    expect(publicApiBaseUrl()).toBe('')
+  })
 })
 
 describe('apiBaseUrlFrom', () => {

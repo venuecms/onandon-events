@@ -31,7 +31,7 @@ import {
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
-import { useOnceOnScreen } from '#/lib/use-once-on-screen'
+import { useFirstKnown, useOnceOnScreen } from '#/lib/use-once-on-screen'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 import { useTranslate } from '#/lib/i18n/context'
 
@@ -134,7 +134,11 @@ export function DiscoveryRail({
   // already answers.
   const waitingForAccountRegion =
     deviceRegion === null && viewerDid !== null && !discoveryFetched
-  const region = railRegion(deviceRegion, data?.prefs ?? null)
+  // Latched for the same reason the device's copy is read once: the payload
+  // degrades its viewer half to `prefs: null` rather than failing, so a refetch
+  // that lost the account's region would re-key the read below and swap the
+  // rows the viewer is reading for the global ranking.
+  const region = useFirstKnown(railRegion(deviceRegion, data?.prefs ?? null))
   const { data: cachedCandidates, fetchStatus: suggestionsFetch } = useQuery({
     ...followSuggestionsQuery(region),
     enabled: enabled && !waitingForAccountRegion,

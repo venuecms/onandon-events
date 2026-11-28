@@ -3,6 +3,7 @@ import {
   appUrl,
   appviewUrl,
   deployEnv,
+  isProductionDeploy,
   envNumber,
   knob,
   knobVariable,
@@ -133,6 +134,44 @@ describe('deployEnv', () => {
     expect(deployEnv()).toBe('preview')
     delete process.env.VERCEL_ENV
     expect(deployEnv()).toBe('development')
+  })
+
+  it('reads a blank value as unset rather than as an environment', () => {
+    process.env.DEPLOY_ENV = '  '
+    process.env.VERCEL_ENV = 'preview'
+    expect(deployEnv()).toBe('preview')
+  })
+})
+
+// A different rule from `deployEnv`'s precedence, and deliberately: the step
+// that reads this applies migrations, so every variable that names a
+// deployment has to agree. `DEPLOY_ENV=production` on a preview is how a
+// preview is told to share production's redis keys — a legitimate setting that
+// must not also become permission to push a schema.
+describe('isProductionDeploy', () => {
+  const asked = (deployment: Record<string, string>) =>
+    isProductionDeploy((name) => deployment[name])
+
+  it('is true where the only variable set says production', () => {
+    expect(asked({ DEPLOY_ENV: 'production' })).toBe(true)
+    expect(asked({ VERCEL_ENV: 'production' })).toBe(true)
+    expect(asked({ DEPLOY_ENV: 'production', VERCEL_ENV: 'production' })).toBe(
+      true,
+    )
+  })
+
+  it('is false when they disagree, whichever way round', () => {
+    expect(asked({ DEPLOY_ENV: 'production', VERCEL_ENV: 'preview' })).toBe(
+      false,
+    )
+    expect(asked({ DEPLOY_ENV: 'preview', VERCEL_ENV: 'production' })).toBe(
+      false,
+    )
+  })
+
+  it('is false where nothing names a deployment at all', () => {
+    expect(asked({})).toBe(false)
+    expect(asked({ DEPLOY_ENV: '   ' })).toBe(false)
   })
 })
 

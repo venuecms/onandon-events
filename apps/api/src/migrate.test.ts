@@ -53,14 +53,27 @@ describe('when the build migrates', () => {
     ).toBe('push')
   })
 
-  it('prefers the neutral variable when both are set', () => {
+  // Both variables, and they have to agree. Either disagreement is a real
+  // arrangement: `DEPLOY_ENV=production` on a preview is how a preview is told
+  // to share production's redis namespace, and it must not thereby push an
+  // unreviewed branch's schema to the one database every environment shares.
+  it('pushes only where every variable that is set says production', () => {
+    const skips = [
+      { DEPLOY_ENV: 'preview', VERCEL_ENV: 'production' },
+      { DEPLOY_ENV: 'production', VERCEL_ENV: 'preview' },
+    ].map(
+      (deployment) =>
+        planMigration({ ...deployment, DATABASE_URL: DIRECT }).action,
+    )
+
+    expect(skips).toEqual(['skip', 'skip'])
     expect(
       planMigration({
-        DEPLOY_ENV: 'preview',
+        DEPLOY_ENV: 'production',
         VERCEL_ENV: 'production',
         DATABASE_URL: DIRECT,
       }).action,
-    ).toBe('skip')
+    ).toBe('push')
   })
 
   // A preview deployment points at the same database as production — there is

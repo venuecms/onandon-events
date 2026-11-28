@@ -130,25 +130,50 @@ export function resolveDeployEnv(
  * This process's deployment. What `environmentKey` keys off, to keep one
  * environment's redis keys out of another's.
  *
- * Nothing else may read these variables: an operator setting `DEPLOY_ENV` is
- * namespacing redis, and `appUrl` below reading it too would make
- * `DEPLOY_ENV=production` on a preview retarget the OAuth client identity at
- * the production host and break every login there.
+ * Nothing else may read these variables for *this* question: an operator
+ * setting `DEPLOY_ENV` is namespacing redis, and `appUrl` below reading it too
+ * would make `DEPLOY_ENV=production` on a preview retarget the OAuth client
+ * identity at the production host and break every login there.
  */
 export function deployEnv(): string {
   return resolveDeployEnv(env)
+}
+
+/**
+ * Whether this really is the production deployment — every variable that names
+ * one agreeing, not the first that answers.
+ *
+ * Deliberately not `deployEnv() === 'production'`, because precedence is the
+ * wrong rule for an irreversible step. `DEPLOY_ENV=production` on a preview is
+ * a legitimate thing to set: it is how a preview is told to share production's
+ * redis namespace. A build that read it as "push the schema" would then apply
+ * an unreviewed branch's migrations to the one database every environment
+ * shares, and the host's own variable — which still says `preview` — is the
+ * thing that knows better.
+ */
+export function isProductionDeploy(
+  read: (name: string) => string | undefined,
+): boolean {
+  const named = DEPLOY_ENV_VARIABLES.map((name) => read(name)?.trim()).filter(
+    (value) => value !== undefined && value !== '',
+  )
+  return named.length > 0 && named.every((value) => value === 'production')
 }
 
 let warnedBadAppUrl = false
 
 /**
  * A scheme-less value is tolerated throughout (the Vercel variables are
- * scheme-less, which invites the same mistake in `APP_URL` and `WEB_ORIGINS`).
- * Loopback hosts get http, not https: guessing https for `localhost:3000`
- * would mark the deployment secure, emit Secure cookies over http, and break
- * every dev login silently.
+ * scheme-less, which invites the same mistake in `APP_URL`, `WEB_ORIGINS` and
+ * the front end's `VITE_API_BASE_URL`). Loopback hosts get http, not https:
+ * guessing https for `localhost:3000` would mark the deployment secure, emit
+ * Secure cookies over http, and break every dev login silently.
+ *
+ * Exported because apps/web reads an origin of its own and the rule has to be
+ * the same one: a second copy is how `localhost` starts getting https in one
+ * place and not the other.
  */
-function withScheme(raw: string): string {
+export function withScheme(raw: string): string {
   if (raw.includes('://')) return raw
   return /^(localhost|127\.)/.test(raw) ? `http://${raw}` : `https://${raw}`
 }

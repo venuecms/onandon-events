@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   DEPLOY_ENV_VARIABLES,
+  isProductionDeploy,
   resolveDeployEnv,
 } from '@onandon/events-core/config'
 import { PACKAGE_DIR, WORKDIR } from './paths.ts'
@@ -125,12 +126,14 @@ export function planMigration(
   cwd: string = PACKAGE_DIR,
 ): MigrationPlan {
   const named = DEPLOY_ENV_VARIABLES.some((name) => env[name]?.trim())
-  const deployEnv = resolveDeployEnv((name) => env[name])
-  if (deployEnv !== 'production') {
+  // Every variable agreeing, not the first that answers: `DEPLOY_ENV` alone
+  // says production on a preview told to share production's redis namespace,
+  // and pushing from there is the one mistake with no way back.
+  if (!isProductionDeploy((name) => env[name])) {
     return {
       action: 'skip',
       reason: named
-        ? `not migrating: this deployment is ${deployEnv}, and only a production one pushes the schema`
+        ? `not migrating: this deployment is ${resolveDeployEnv((name) => env[name])}, and the schema is pushed only where every one of ${DEPLOY_ENV_VARIABLES.join(', ')} that is set says production`
         : `not migrating: none of ${DEPLOY_ENV_VARIABLES.join(' or ')} is set, so this is not a production deploy`,
     }
   }

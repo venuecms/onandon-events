@@ -64,15 +64,22 @@ is what applies it. Nothing in the app migrates: a service reaching a database
 nobody pushed to answers `/healthz` with `the event store schema is not
 present` and 503s, so **push before you deploy**.
 
+A merge does the push — `.github/workflows/supabase-migrations.yml` runs
+`supabase db push` on every commit that lands on `dev` or `main` touching
+`supabase/`, against the project the branch's GitHub environment names. By
+hand, against anything else:
+
 ```bash
-supabase db push                            # the linked project
-supabase db push --db-url "$DATABASE_URL"   # a branch database, or any TLS Postgres
-supabase migration new <name>               # a new, append-only step
+pnpm supabase db push --remote                   # the linked project
+pnpm supabase db push --remote="$DATABASE_URL"   # a branch database, or any TLS Postgres
+pnpm supabase migration new <name>               # a new, append-only step
 ```
 
-`--db-url` insists on TLS and fails with `server refused TLS connection`
-against a local Postgres whatever `sslmode` says, so a local check goes through
-the CLI's own stack instead. The repo pins the CLI (3.4.0, `pnpm supabase`) and
+`--remote` is the whole of it: **local is this CLI's default target**, so a
+bare `db push` applies the schema to a local stack and says it succeeded. A
+remote URL insists on TLS and fails with `server refused TLS connection`
+against a plain local Postgres whatever `sslmode` says, so a local check goes
+through the CLI's own stack instead. The repo pins the CLI (3.4.0, `pnpm supabase`) and
 `supabase/config.toml` opts into the stack backend, which runs Postgres as host
 processes — no container engine, and no port to keep clear, since each stack is
 handed its own:
@@ -102,6 +109,18 @@ migrations on the leading timestamp and will not notice a changed body. Pick up
 a schema change in the suites by nothing more than writing the file; every
 PGlite store test applies this directory (`packages/core/src/test/migrations.ts`),
 so the SQL under test is the SQL that ships.
+
+### Which database
+
+`supabase/migrations/` starts from an empty database: the first file creates the
+five tables outright rather than altering anything. The project it describes is
+the **new** one `apps/api` will serve from, not the database `apps/web` is
+serving today — pointing the push at that one fails on the first `create table`,
+which is the behaviour to want, since the alternative is a half-applied baseline
+over live data. The two databases are independent for as long as both backends
+run: nothing in Postgres is user-owned (saves and RSVPs live in the viewer's
+repo, sessions and the activity log in redis), so the new store rebuilds itself
+from the network while the old one keeps serving.
 
 ## Deployment
 

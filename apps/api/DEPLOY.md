@@ -19,10 +19,26 @@ nothing in Postgres is user-owned (saves and RSVPs live in the viewer's repo,
 sessions and the activity log in redis), so the new store rebuilds itself from
 the network while the current web deployment keeps serving the old one.
 
+Create the project, then give GitHub what it needs to push to it — after that
+a merge applies the schema and nothing here is run by hand again
+(`.github/workflows/supabase-migrations.yml`, §0.2). To push the first time
+from a checkout instead:
+
 ```bash
-supabase link --project-ref <ref>   # once, interactively; asks for the DB password
-supabase db push                    # applies supabase/migrations/
+pnpm supabase login                       # once, interactively
+pnpm supabase link --project-ref <ref>    # once; asks for the DB password
+pnpm supabase db push --remote            # applies supabase/migrations/
 ```
+
+`--remote` is not optional: this CLI pushes to the **local** stack by default,
+so a bare `db push` on a machine with one applies the schema there and reports
+success.
+
+Pointing either of those at the database apps/web is on does **not** migrate
+it: the baseline creates its five tables outright, so the push fails on the
+first `create table` with nothing applied. That is the intended behaviour —
+there is no in-place upgrade from the seven hand-rolled steps to the baseline,
+and a partial one over live data is worse than a refusal.
 
 Two migrations:
 
@@ -101,7 +117,43 @@ rows about six hours. The request carries the route's own 300s timeout, which
 matches `maxDuration`; a replay uses most of it.
 
 An unreachable API is harmless and self-healing — the replay is idempotent and
-the next tick picks up where the cursor left off.
+the next tick picks up where the cursor left off. That is also why pushing this
+migration ahead of §1 is safe: with no secrets in Vault the job raises every
+five minutes and calls nothing, and with them set but no service deployed the
+pg_net request simply fails.
+
+Creating the secrets is the step that starts the two ingests competing for the
+redis lease, so it is the one to hold back until the new store is wanted —
+step 3 of §4, and the subsection after it for what the contention costs and
+the three ways around it.
+
+### 0.2 The push on merge
+
+`.github/workflows/supabase-migrations.yml` runs `pnpm supabase db push` when a
+commit touching `supabase/` lands on `dev` or `main`. It needs three values per
+branch, which is why it names a GitHub **environment** after the branch —
+`supabase-dev` and `supabase-main` — rather than reading repository secrets:
+the environment is what keeps a merge to `dev` away from the production
+project. Create both under Settings → Environments, each with:
+
+| Secret                  | Where to find it                                                          |
+| ----------------------- | ------------------------------------------------------------------------- |
+| `SUPABASE_ACCESS_TOKEN` | Supabase dashboard → Account → Access Tokens. A personal token; scope it. |
+| `SUPABASE_PROJECT_REF`  | The project's Settings → General → Reference ID (also in its URL).        |
+| `SUPABASE_DB_PASSWORD`  | The database password set when the project was created.                   |
+
+Point both environments at the **same** project while only the API has a new
+database, or give `dev` its own project — not at apps/web's database, which
+§0 explains refuses the push anyway. Until the secrets exist the workflow fails
+on the first push to a path under `supabase/`, deliberately: a schema change
+that silently did not apply is the failure this whole arrangement exists to
+prevent, and the run log is the only place it would ever have shown up. A
+`workflow_dispatch` re-runs it once they are set, so the secrets can arrive
+after the merge.
+
+The workflow pushes and does nothing else — no `db reset`, no `db diff`, no
+branch database, and `--skip-vault` so it cannot touch the two secrets in
+§0.1. It can drop nothing that a reviewed migration does not drop.
 
 ## 1. A second Vercel project
 
@@ -230,9 +282,12 @@ is the only CSRF layer left.
 
 ## 4. Rollout order
 
-1. Create the Supabase project and push the schema (§0). The push schedules
-   the cron, which raises on every tick until step 3 gives it its secrets —
-   harmless, and it means nothing calls a service that does not exist yet.
+1. Create the Supabase project, give the `supabase-*` GitHub environments its
+   secrets (§0.2), and merge the migrations PR — that pushes the schema. The
+   push schedules the cron, which raises on every tick until step 3 gives it
+   its secrets — harmless, and it means nothing calls a service that does not
+   exist yet. This step stands alone: nothing after it is needed for the
+   current web deployment to keep working, which is why it is its own PR.
 2. Create this Vercel project (§1) with its environment (§2) and the
    `OAUTH_CLIENT_ORIGIN` the arrangement in §3 calls for. Check `/healthz`,
    that `/api/cron/replay` reports a 300s budget, and that `/v1/events`

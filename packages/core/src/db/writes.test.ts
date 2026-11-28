@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { TEST_EVENT_COLLECTION, makeTestEvent } from '../test/event.ts'
 import { pgliteDb } from '../test/pglite.ts'
 import { atUri } from '../events/parse.ts'
-import { runMigrations } from './migrations.ts'
+import { applyMigrations } from '../test/migrations.ts'
 import {
   pgAddKnownRepos,
   pgDeleteEvent,
@@ -18,7 +18,7 @@ import {
   pgUpsertEvents,
   pgUpsertExtras,
 } from './writes.ts'
-import type { DbClient, DbRow } from './migrations.ts'
+import type { DbClient, DbRow } from './schema.ts'
 import type { VenueEvent } from '../events/types.ts'
 
 // The SQL write path against a real (WASM) Postgres — the exact statements
@@ -30,7 +30,7 @@ let db: DbClient
 beforeEach(async () => {
   lite = new PGlite()
   db = pgliteDb(lite)
-  await runMigrations(db)
+  await applyMigrations(lite)
 })
 
 afterEach(async () => {

@@ -100,8 +100,8 @@ part of the chain — `/api/cron/replay` carries it in its own `createRoute`.
 
 Six routes that are not RPC, each at the URL apps/web serves it at today,
 because an external consumer already points at that URL: calendar
-subscriptions, RSS readers, a record's media hrefs, Vercel's cron, and an
-authorization server's redirect.
+subscriptions, RSS readers, a record's media hrefs, the event store's own
+pg_cron job, and an authorization server's redirect.
 
 | Route                             | Notes                                     |
 | --------------------------------- | ----------------------------------------- |
@@ -128,10 +128,17 @@ self-link stays request-derived, since that one has to say where the document
 is.
 
 **`/api/cron/replay` keeps the report out of the response.** A failed stage is
-still a 500, which is what Vercel's cron log reads. The report itself goes to
+still a 500, which is what the function log reads. The report itself goes to
 `console.error`: it carries each stage's error message, which for a store
 failure is a pg error naming the host and the role, and the route answers
 unauthenticated whenever `CRON_SECRET` is unset.
+
+Its caller is a pg_cron job in the event store's database, not a Vercel cron
+(`supabase/migrations/20261128180000_ingest_replay_schedule.sql`). pg_net
+answers asynchronously, so the schedule reports success as soon as the request
+is queued and a 500 here is visible only in `net._http_response` and the
+function log. DEPLOY.md §0.1 has the Vault secrets it reads and the two
+queries that watch it.
 
 The media proxy is the one route not declared with `createRoute`. It serves
 arbitrary bytes under a greedy wildcard, and an OpenAPI `{path}` template
@@ -324,5 +331,5 @@ reads from.
 ## Deploying
 
 `vercel.json` and DEPLOY.md are prepared but **not applied**: creating the
-Vercel project, setting its environment and moving the cron are scazan's to
-run.
+Vercel project, setting its environment, pushing the migrations and creating
+the two Vault secrets the schedule reads are scazan's to run.

@@ -1,7 +1,6 @@
 import pg from 'pg'
 import { databaseUrl, knob } from '../config.ts'
-import { runMigrations } from './migrations.ts'
-import type { DbClient, DbConn } from './migrations.ts'
+import type { DbClient } from './schema.ts'
 
 // Postgres client for the event store (VEN-972). Mirrors the redis client's
 // contract in src/lib/events/store.ts: gated on an env URL (absent → null, and
@@ -11,13 +10,10 @@ import type { DbClient, DbConn } from './migrations.ts'
 // DbClient, not a promise — pg.Pool construction is synchronous (connections
 // are dialed per query), so there is nothing to await until the first query.
 //
-// Migrations run once per process before the first query is answered. That is
-// what "run on deploy" means on serverless: the first request a fresh deploy
-// serves migrates, every later request awaits the same settled promise, and
-// the transaction-level advisory lock in runMigrations serializes concurrent
-// instances. In the steady state that first call costs one read (the fast
-// path in runMigrations). scripts/db-migrate.ts does the same work ahead of
-// traffic for a manual run.
+// It does no DDL of its own: the schema is whatever `supabase db push` last
+// applied from supabase/migrations/. A deploy that runs ahead of its push
+// therefore fails on the missing relation, which is the intended order —
+// push, then deploy.
 
 const DATABASE_URL = databaseUrl()
 
@@ -47,13 +43,11 @@ const QUERY_TIMEOUT_MS = Math.max(1, Math.floor(knob('pgQueryTimeoutMs')))
 // How long a task may queue for pool admission before failing (see fifoGate).
 const GATE_WAIT_MS = Math.max(1, Math.floor(knob('pgGateWaitMs')))
 
-// globalThis seam keys, exported so tests inject and clean up the exact slots
-// this module reads instead of re-typing the strings.
+// globalThis seam key, exported so tests inject and clean up the exact slot
+// this module reads instead of re-typing the string.
 export const DB_SEAM_KEY = '__venue_events_db__'
-export const DB_MIGRATED_SEAM_KEY = '__venue_events_db_migrated__'
 
-type G = typeof globalThis &
-  Record<string, DbClient | Promise<void> | undefined>
+type G = typeof globalThis & Record<string, DbClient | undefined>
 
 // Admission gate in front of the pool, sized to it. node-postgres races
 // every pool.connect() — queued waiters included — against
@@ -121,74 +115,33 @@ function poolClient(pool: pg.Pool): DbClient {
   return {
     query: async (text, values) =>
       admit(() => pool.query(text, values as unknown[])),
-    withConn: (fn) => admit(() => withPoolConn(pool, fn)),
   }
 }
 
-async function withPoolConn<T>(
-  pool: pg.Pool,
-  fn: (conn: DbConn) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect()
-  const conn: DbConn = {
-    query: async (text, values) => client.query(text, values as unknown[]),
-  }
-  try {
-    const result = await fn(conn)
-    client.release()
-    return result
-  } catch (err) {
-    // Destroy rather than recycle: the failure may have left the session
-    // inside an aborted transaction (or worse, mid-protocol), and a
-    // recycled connection would fail every later borrower with
-    // "current transaction is aborted".
-    client.release(true)
-    throw err
-  }
-}
-
-// Once per process, shared across concurrent callers; a failure un-caches
-// itself so the next request retries (behind runMigrations' fast path, so a
-// persistent failure costs one read per request, not repeated DDL).
-function migrateOnce(db: DbClient): Promise<void> {
-  const g = globalThis as G
-  const existing = g[DB_MIGRATED_SEAM_KEY] as Promise<void> | undefined
-  if (existing) return existing
-  const pending = runMigrations(db).catch((err: unknown) => {
-    g[DB_MIGRATED_SEAM_KEY] = undefined
-    throw err
-  })
-  g[DB_MIGRATED_SEAM_KEY] = pending
-  return pending
-}
-
-// The store's connection, migrated and ready, or null when DATABASE_URL is
-// unset. Null is a misconfiguration, not a mode: store.ts turns it into a
-// thrown error (requireDb), because Postgres is the event store and the
-// redis leg that used to answer without one is gone (VEN-980). It stays a
-// null rather than throwing here so the test seam can be cleared and
-// reinstalled without the module caring.
+// The store's connection, or null when DATABASE_URL is unset. Null is a
+// misconfiguration, not a mode: store.ts turns it into a thrown error
+// (requireDb), because Postgres is the event store and the redis leg that used
+// to answer without one is gone (VEN-980). It stays a null rather than
+// throwing here so the test seam can be cleared and reinstalled without the
+// module caring.
 export async function getDb(): Promise<DbClient | null> {
   const g = globalThis as G
-  let db = g[DB_SEAM_KEY] as DbClient | undefined
-  if (!db) {
-    if (!DATABASE_URL) return null
-    const pool = new pg.Pool({
-      connectionString: DATABASE_URL,
-      max: POOL_MAX,
-      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-      query_timeout: QUERY_TIMEOUT_MS,
-    })
-    // Idle clients can error between queries (server restart, network drop);
-    // without a listener that is an uncaught exception that kills the
-    // process. The pool discards the broken client and the next query gets a
-    // fresh one.
-    pool.on('error', (err) => {
-      console.error('[pg] pool error', err)
-    })
-    db = poolClient(pool)
-    g[DB_SEAM_KEY] = db
-  }
-  await migrateOnce(db)
+  const seamed = g[DB_SEAM_KEY]
+  if (seamed) return seamed
+  if (!DATABASE_URL) return null
+  const pool = new pg.Pool({
+    connectionString: DATABASE_URL,
+    max: POOL_MAX,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    query_timeout: QUERY_TIMEOUT_MS,
+  })
+  // Idle clients can error between queries (server restart, network drop);
+  // without a listener that is an uncaught exception that kills the process.
+  // The pool discards the broken client and the next query gets a fresh one.
+  pool.on('error', (err) => {
+    console.error('[pg] pool error', err)
+  })
+  const db = poolClient(pool)
+  g[DB_SEAM_KEY] = db
   return db
 }

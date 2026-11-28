@@ -5,7 +5,7 @@ import { freshStore } from '../test/store-seams.ts'
 import { usePgStore } from '../test/store-fixture.ts'
 import type * as StoreModule from './store.ts'
 import type { RsvpActivityUpsert } from './store.ts'
-import type { DbClient } from '../db/migrations.ts'
+import type { DbClient } from '../db/schema.ts'
 import type { VenueEvent } from './types.ts'
 
 // RSVP entries in the social activity log — redis state (see

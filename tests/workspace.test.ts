@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -212,5 +212,69 @@ describe('apps/web', () => {
     expect(
       existsSync(resolve(REPO_ROOT, 'apps/web/src/routeTree.gen.ts')),
     ).toBe(true)
+  })
+})
+
+// Each backend is scheduled by whatever owns its database. apps/api's store is
+// Supabase, so its replay runs on pg_cron inside it: the schedule is
+// reviewable in the diff and arrives with `supabase db push`. apps/web still
+// owns the database it serves and still schedules on Vercel, which is the one
+// thing the two arrangements must not both do for the same store — two
+// schedules over one store take the same redis ingest lease, so each tick one
+// of them wins and the other returns having ingested nothing.
+describe('the ingest schedule', () => {
+  const MIGRATIONS = 'supabase/migrations'
+
+  function vercelConfig(app: string): {
+    crons?: Array<{ path?: string }>
+    functions?: Record<string, { maxDuration?: number }>
+  } {
+    return JSON.parse(
+      readFileSync(resolve(REPO_ROOT, app, 'vercel.json'), 'utf8'),
+    )
+  }
+
+  function migrationsScheduling(): Array<string> {
+    return readdirSync(resolve(REPO_ROOT, MIGRATIONS))
+      .filter((name) => name.endsWith('.sql'))
+      .filter((name) =>
+        readFileSync(resolve(REPO_ROOT, MIGRATIONS, name), 'utf8').includes(
+          'cron.schedule',
+        ),
+      )
+  }
+
+  it('belongs to Postgres for the API, and is declared once', () => {
+    expect('crons' in vercelConfig('apps/api')).toBe(false)
+    expect(migrationsScheduling()).toHaveLength(1)
+  })
+
+  // The transitional half, and the reason it is asserted rather than assumed:
+  // apps/web has its own store until the frontend cutover, and dropping this
+  // cron before that deploy stops its ingest with nothing taking over. The
+  // cutover is what deletes it — and what rewrites this assertion.
+  it('stays Vercel for as long as apps/web has a store to fill', () => {
+    expect(vercelConfig('apps/web').crons?.map((cron) => cron.path)).toEqual([
+      '/api/cron/replay',
+    ])
+  })
+
+  // Declaring no `crons` must not take the function entry with it: the
+  // schedule calls the same path over HTTP, and without the entry Vercel gives
+  // that request the default budget instead of the five minutes a replay needs.
+  it('leaves the replay its own function, with the long budget', () => {
+    expect(
+      vercelConfig('apps/api').functions?.['api/cron/replay.ts']?.maxDuration,
+    ).toBe(300)
+  })
+
+  it('calls the replay route every five minutes', () => {
+    const sql = readFileSync(
+      resolve(REPO_ROOT, MIGRATIONS, migrationsScheduling()[0]),
+      'utf8',
+    )
+
+    expect(sql).toContain("'*/5 * * * *'")
+    expect(sql).toContain('/api/cron/replay')
   })
 })

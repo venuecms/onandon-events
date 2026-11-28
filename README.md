@@ -89,8 +89,8 @@ Two Vercel projects, one per app. Each one's **Root Directory** is its app
 directory (`apps/web`, `apps/api`), with "Include source files outside of the
 Root Directory" left on so the build can read `pnpm-workspace.yaml`, the
 lockfile and `tsconfig.base.json`. Vercel reads `vercel.json` from that root
-directory only, so with the setting unset the API project's cron and its 300s
-budget are silently dropped.
+directory only, so with the setting unset the API project's 300s cron budget is
+silently dropped.
 
 ### Where the front end finds the API
 
@@ -156,5 +156,6 @@ their query string in `before_send`.
 
 ## Ingestion
 
-- `GET /api/cron/replay` (Vercel cron, `CRON_SECRET` bearer auth) replays the jetstream firehose and backfills every known repo directly from its PDS via `com.atproto.repo.listRecords`.
+- `GET /api/cron/replay` (`CRON_SECRET` bearer auth) replays the jetstream firehose and backfills every known repo directly from its PDS via `com.atproto.repo.listRecords`.
+- The schedule is a **pg_cron job in the event store's own database**, `supabase/migrations/20261128180000_ingest_replay_schedule.sql`: `ops.trigger_ingest_replay()` reads the API origin and the cron secret from Vault and calls the route over pg_net every five minutes. Nothing is scheduled on Vercel. A new database needs its two Vault secrets before the cron can do anything — see `apps/api/DEPLOY.md`.
 - `VENUE_SEED_DIDS` seeds known publisher repos; repos discovered on the firehose are remembered in the store.

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -212,5 +212,59 @@ describe('apps/web', () => {
     expect(
       existsSync(resolve(REPO_ROOT, 'apps/web/src/routeTree.gen.ts')),
     ).toBe(true)
+  })
+})
+
+// The replay runs on pg_cron inside the database that stores what it ingests,
+// so the schedule is reviewable in the diff and arrives with `supabase db
+// push`. A `crons` entry kept beside it would not be a redundant backup: both
+// schedules take the same redis ingest lease, so each tick one of them wins
+// and the other returns having ingested nothing.
+describe('the ingest schedule', () => {
+  const MIGRATIONS = 'supabase/migrations'
+
+  function vercelConfig(app: string): {
+    crons?: unknown
+    functions?: Record<string, { maxDuration?: number }>
+  } {
+    return JSON.parse(
+      readFileSync(resolve(REPO_ROOT, app, 'vercel.json'), 'utf8'),
+    )
+  }
+
+  function migrationsScheduling(): Array<string> {
+    return readdirSync(resolve(REPO_ROOT, MIGRATIONS))
+      .filter((name) => name.endsWith('.sql'))
+      .filter((name) =>
+        readFileSync(resolve(REPO_ROOT, MIGRATIONS, name), 'utf8').includes(
+          'cron.schedule',
+        ),
+      )
+  }
+
+  it('is scheduled by Postgres and by no Vercel project', () => {
+    expect(
+      ['apps/api', 'apps/web'].filter((app) => 'crons' in vercelConfig(app)),
+    ).toEqual([])
+    expect(migrationsScheduling()).toHaveLength(1)
+  })
+
+  // Dropping `crons` must not take the function entry with it: the schedule
+  // calls the same path over HTTP, and without the entry Vercel gives that
+  // request the default budget instead of the five minutes a replay needs.
+  it('leaves the replay its own function, with the long budget', () => {
+    expect(
+      vercelConfig('apps/api').functions?.['api/cron/replay.ts']?.maxDuration,
+    ).toBe(300)
+  })
+
+  it('calls the replay route every five minutes', () => {
+    const sql = readFileSync(
+      resolve(REPO_ROOT, MIGRATIONS, migrationsScheduling()[0]),
+      'utf8',
+    )
+
+    expect(sql).toContain("'*/5 * * * *'")
+    expect(sql).toContain('/api/cron/replay')
   })
 })

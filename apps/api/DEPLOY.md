@@ -6,8 +6,10 @@ and tested in CI and deployed nowhere — and since VEN-1116 `apps/web` has no
 backend of its own, so **the web app does not work until this project exists**
 and `/v1/*` reaches it.
 
-The cron is this project's alone: `apps/web/vercel.json` no longer schedules
-one.
+**No Vercel project schedules the ingest any more.** It is a pg_cron job in the
+event store's own database (§0.1), which calls this service's
+`/api/cron/replay` over HTTP. `apps/web/vercel.json` has no cron, and neither
+does this project's.
 
 ## 0. The database
 
@@ -22,11 +24,20 @@ supabase link --project-ref <ref>   # once, interactively; asks for the DB passw
 supabase db push                    # applies supabase/migrations/
 ```
 
-One migration, `20261128000000_event_store.sql`, creating five tables and their
-indexes. It needs no extension and no elevated role, and it enables RLS on
-every table with no policies — Supabase serves `public` over PostgREST, and
-without that the project's anon key could read and write `events`. This service
-connects as the tables' owner, which RLS does not apply to.
+Two migrations:
+
+- `20261128000000_event_store.sql` creates five tables and their indexes. It
+  needs no extension and no elevated role, and it enables RLS on every table
+  with no policies — Supabase serves `public` over PostgREST, and without that
+  the project's anon key could read and write `events`. This service connects
+  as the tables' owner, which RLS does not apply to.
+- `20261128180000_ingest_replay_schedule.sql` enables `pg_cron` and `pg_net`
+  and schedules the replay (§0.1). Both extensions are available on every
+  Supabase project; the push enables them. Run against `supabase/postgres`
+  17.12 as `postgres`, which is what the push connects as: supautils hands the
+  `cron` schema to `supabase_admin` and leaves `postgres` able to schedule into
+  it. Should a hosted project refuse the schedule for want of privileges,
+  enable pg_cron from Database → Extensions first and push again.
 
 Set `db.major_version` in `supabase/config.toml` to the project's own Postgres
 version if it is not 17 (`show server_version;`). It only affects `db diff`, but
@@ -36,6 +47,44 @@ schema drift.
 Verify with `/healthz` once §1 is up: a database with no schema answers 503 and
 `the event store schema is not present`, which distinguishes "not pushed" from
 "not reachable".
+
+### 0.1 The ingest schedule, and the two Vault secrets it needs
+
+`cron.job` gets one entry, `ingest-replay`, running
+`select ops.trigger_ingest_replay()` every five minutes. That function GETs
+`<origin>/api/cron/replay` with a bearer token, both of which it reads from
+Vault at call time — the schedule is checked in, the environment is not. **It
+raises until both secrets exist**, so run this once per database, after the
+push:
+
+```sql
+select vault.create_secret('https://api-events.onandon.cc', 'ingest_api_origin');
+select vault.create_secret('<the same value as this project''s CRON_SECRET>', 'ingest_cron_secret');
+```
+
+No trailing slash on the origin, and it must be the API's own host (§1), not
+the web app's — the route exists only here. To change either later,
+`select vault.update_secret(id, '<new value>')`; do not add a second secret
+under the same name, since the function reads by name and would then pick
+arbitrarily.
+
+Watching it:
+
+```sql
+select status, return_message, start_time from cron.job_run_details
+  where jobid = (select jobid from cron.job where jobname = 'ingest-replay')
+  order by start_time desc limit 10;
+select status_code, error_msg, created from net._http_response order by id desc limit 10;
+```
+
+The first is the only place a missing secret shows up. The second is the only
+place an HTTP failure does: pg_net answers asynchronously, so a 401 or a
+timeout leaves the cron run itself reported as succeeded. pg_net keeps those
+rows about six hours. The request carries the route's own 300s timeout, which
+matches `maxDuration`; a replay uses most of it.
+
+An unreachable API is harmless and self-healing — the replay is idempotent and
+the next tick picks up where the cursor left off.
 
 ## 1. A second Vercel project
 
@@ -54,12 +103,12 @@ builds one root directory. apps/web already points at `apps/web`
 
 `apps/api/vercel.json` then supplies the rest:
 
-- `crons` — `/api/cron/replay` every five minutes, the same schedule
-  `apps/web/vercel.json` has today.
 - `functions` — `maxDuration: 300` on `api/cron/replay.ts` alone. The replay
   drains the firehose for ~55s and then backfills every known repo, so it
-  needs the long budget; nothing else should get it, which is why the cron is
-  its own function file rather than a path inside the catch-all.
+  needs the long budget; nothing else should get it, which is why the replay is
+  its own function file rather than a path inside the catch-all. No `crons`
+  key: the schedule is the database's (§0.1), but the budget is still this
+  project's, since the budget belongs to whoever serves the request.
 - `rewrites` — everything that is not a function file goes to the catch-all,
   so the Hono app owns paths outside `/api` (`/healthz` and `/oauth/*`).
 
@@ -79,7 +128,7 @@ Development.
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it.                                                                                                                                                                                                                                    |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                               |
-| `CRON_SECRET`                           | **Check this is set.** An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                    |
+| `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                           |
 | `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api-events.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                              |
 | `OAUTH_CLIENT_ORIGIN`                   | **New variable**: the origin serving `/oauth/*`, which _is_ the OAuth client a PDS has on file. Set it to the **web app's** origin in the proxied arrangement — see §3. Unset it follows `APP_URL`, which moves the identity here and signs every viewer out.                                                                                                                                    |
 | `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed. |
@@ -164,47 +213,56 @@ is the only CSRF layer left.
 
 ## 4. Rollout order
 
-1. Create the Supabase project and push the schema (§0).
+1. Create the Supabase project and push the schema (§0). The push schedules
+   the cron, which raises on every tick until step 3 gives it its secrets —
+   harmless, and it means nothing calls a service that does not exist yet.
 2. Create this Vercel project (§1) with its environment (§2) and the
    `OAUTH_CLIENT_ORIGIN` the arrangement in §3 calls for. Check `/healthz`,
    that `/api/cron/replay` reports a 300s budget, and that `/v1/events`
    answers — with an empty `events` array, which is correct at this point.
-3. **Wait for the new store to fill.** The cron discovers publishers from the
+3. Create the two Vault secrets (§0.1), pointing `ingest_api_origin` at the
+   project from step 2. Ingest starts on the next five-minute tick; confirm
+   with `cron.job_run_details` and `net._http_response`.
+4. **Wait for the new store to fill.** The cron discovers publishers from the
    relay and backfills 50 repos a tick, so roughly 635 ÷ 50 ≈ an hour of
    five-minute ticks before coverage is complete. Watch
    `select count(*) from events` rather than guessing. Nothing is cut over
    while this runs: the web app is still serving the old database.
-4. Set the web project's `API_BASE_URL` (and `VITE_API_BASE_URL` if separate
+5. Set the web project's `API_BASE_URL` (and `VITE_API_BASE_URL` if separate
    origins) and add the rewrites. A web deploy is needed either way:
    `VITE_*` is inlined at build time.
-5. Deploy the release branch to the web project. Check a feed page, an event
+6. Deploy the release branch to the web project. Check a feed page, an event
    page, a sign-in, a save, that an event card's **artist images load** — those
    come through `/api/v2/media/*`, which only the rewrite serves now — and that
    `/api/calendar.ics?did=…` still answers for an existing subscriber URL.
-6. Rolling back is the reverse of 4 — the previous web deployment carries its
+7. Rolling back is the reverse of 5 — the previous web deployment carries its
    own backend copy only if it predates VEN-1116, so after that the rollback
-   is to the API project's previous deployment, not the web one's.
+   is to the API project's previous deployment, not the web one's. The
+   schedule is not part of either rollback: it lives in the database and keeps
+   calling whatever `ingest_api_origin` names.
 
-### The two crons contend during step 3
+### The two crons contend during step 4
 
-Both projects schedule the replay every five minutes, and they take the same
-redis ingest lease — the one key `environmentKey` does not scope, because it
-guards writes to Postgres and environments sharing a redis may share a
-database. They no longer do, so the lease stops being a safety net and becomes
-a coin toss: whichever project wins the tick ingests, and the other returns
-having done nothing. Each store then fills at about half rate, which doubles
-step 3 and halves production's ingest while it runs.
+The web project's cron is gone from this branch, but **the deployment serving
+production still has it** — its `vercel.json` is whatever shipped with it — so
+until step 6 two schedules run: that one, and the new pg_cron job. They take
+the same redis ingest lease, the one key `environmentKey` does not scope,
+because it guards writes to Postgres and environments sharing a redis may
+share a database. They no longer do, so the lease stops being a safety net and
+becomes a coin toss: whichever caller wins the tick ingests, and the other
+returns having done nothing. Each store then fills at about half rate, which
+doubles step 4 and halves production's ingest while it runs.
 
 Three ways out, and nothing in the code needs to change for any of them:
 
-- **Pause the web project's cron** in its Vercel settings for the hour, then
-  delete it (step 5 removes it from `vercel.json` anyway). The API gets every
-  tick, step 3 takes the hour it should, and production's feed goes an hour
-  without new events — it loses nothing it already has.
+- **Pause the web project's cron** in its Vercel settings for the hour. Step 6
+  removes it for good, since the deployment it belongs to is replaced. The API
+  gets every tick, step 4 takes the hour it should, and production's feed goes
+  an hour without new events — it loses nothing it already has.
 - **Do nothing** and accept ~2 hours. Correct, just slow, and production ingest
   is halved meanwhile.
 - Give this project its own `REDIS_URL` for the window. Fastest, but then
-  switch it back to production's redis before step 5 — sessions live there, and
+  switch it back to production's redis before step 6 — sessions live there, and
   cutting over on a different redis signs every viewer out.
 
 ## 5. Preview deployments

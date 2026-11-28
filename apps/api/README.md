@@ -1,15 +1,23 @@
 # @onandon/events-api
 
 The Hono service that hosts the API surface. `createApp()` in `src/app.ts`
-builds it; `src/entry.node.ts` serves it under plain node and
-`src/entry.vercel.ts` under Vercel, and those two entries are the only files
-that know which. It serves `GET /healthz`, the six infra routes below, and
-under `/v1` the public reads and the viewer/session surface.
+builds it and `src/entry.node.ts` serves it on `$PORT`. It serves
+`GET /healthz`, the six infra routes below, and under `/v1` the public reads
+and the viewer/session surface.
 
 ```
 pnpm --filter @onandon/events-api dev     # node --watch, reads .env, port 3001
 pnpm --filter @onandon/events-api test
+pnpm --filter @onandon/events-api bundle  # dist/server.mjs, one file, no deps
 ```
+
+**Nothing here knows which platform it runs on.** `src/deploy/` holds one
+directory per host — an entry adapting `createApp()` to what that host calls,
+and a build packaging the bundle the way it expects — and `vercel.json` is the
+only platform config file. Delete both and `pnpm bundle` plus
+`node dist/server.mjs` still deploy the service anywhere that runs Node;
+`src/deploy/boundary.test.ts` fails if that stops being true. DEPLOY.md §1.1
+has the commands.
 
 Copy `.env.example` to `.env` for local dev. `DATABASE_URL` is the only
 required variable; migrations run on the first query.
@@ -128,16 +136,16 @@ self-link stays request-derived, since that one has to say where the document
 is.
 
 **`/api/cron/replay` keeps the report out of the response.** A failed stage is
-still a 500, which is what the function log reads. The report itself goes to
+still a 500, which is what the deployment's log reads. The report itself goes to
 `console.error`: it carries each stage's error message, which for a store
 failure is a pg error naming the host and the role, and the route answers
 unauthenticated whenever `CRON_SECRET` is unset.
 
-Its caller is a pg_cron job in the event store's database, not a Vercel cron
-(`supabase/migrations/20261128180000_ingest_replay_schedule.sql`). pg_net
-answers asynchronously, so the schedule reports success as soon as the request
-is queued and a 500 here is visible only in `net._http_response` and the
-function log. DEPLOY.md §0.1 has the Vault secrets it reads and the two
+Its caller is a pg_cron job in the event store's database, not a schedule on
+the host (`supabase/migrations/20261128180000_ingest_replay_schedule.sql`).
+pg_net answers asynchronously, so the schedule reports success as soon as the
+request is queued and a 500 here is visible only in `net._http_response` and
+the deployment's log. DEPLOY.md §0.1 has the Vault secrets it reads and the two
 queries that watch it.
 
 The media proxy is the one route not declared with `createRoute`. It serves

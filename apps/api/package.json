@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --watch src/entry.node.ts",
     "start": "node src/entry.node.ts",
+    "bundle": "node src/entry.bundle.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -25,6 +26,7 @@
     "@onandon/events-api-client": "workspace:*",
     "@electric-sql/pglite": "^0.5.14",
     "@seriousme/openapi-schema-validator": "^2.12.0",
+    "esbuild": "^0.28.2",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

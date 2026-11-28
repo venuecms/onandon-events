@@ -2,6 +2,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  CRON_FUNCTION,
+  REPLAY_MAX_DURATION_SECONDS,
+} from '../apps/api/src/deploy/vercel/build.ts'
+import {
   REPO_ROOT,
   discoverCargoManifests,
   discoverPackageDirs,
@@ -258,6 +262,9 @@ describe('the local environment the examples describe', () => {
 describe('the ingest schedule', () => {
   const MIGRATIONS = 'supabase/migrations'
 
+  /** What pg_cron calls, what the route serves, and what the function is. */
+  const REPLAY_PATH = `/${CRON_FUNCTION}`
+
   function vercelConfig(app: string): {
     crons?: unknown
     functions?: Record<string, { maxDuration?: number }>
@@ -277,20 +284,24 @@ describe('the ingest schedule', () => {
       )
   }
 
-  it('is scheduled by Postgres and by no Vercel project', () => {
+  it('is scheduled by Postgres and by no deploy config', () => {
     expect(
       ['apps/api', 'apps/web'].filter((app) => 'crons' in vercelConfig(app)),
     ).toEqual([])
     expect(migrationsScheduling()).toHaveLength(1)
   })
 
-  // Dropping `crons` must not take the function entry with it: the schedule
-  // calls the same path over HTTP, and without the entry Vercel gives that
-  // request the default budget instead of the five minutes a replay needs.
-  it('leaves the replay its own function, with the long budget', () => {
+  // Dropping `crons` must not take the long budget with it: the schedule calls
+  // the same path over HTTP, and a host that caps a request's duration gives
+  // that one the default instead of the five minutes a replay needs. Which is
+  // the adapter's business now — asserted on the output it writes, in
+  // `apps/api/src/deploy/vercel/build.test.ts` — so what this holds is that
+  // the path the schedule calls and the path that gets the budget are one.
+  it('gives the path the schedule calls its own function', () => {
     expect(
-      vercelConfig('apps/api').functions?.['api/cron/replay.ts']?.maxDuration,
-    ).toBe(300)
+      readFileSync(resolve(REPO_ROOT, 'apps/api/src/routes/cron.ts'), 'utf8'),
+    ).toContain(`path: '${REPLAY_PATH}'`)
+    expect(REPLAY_MAX_DURATION_SECONDS).toBe(300)
   })
 
   it('calls the replay route every five minutes', () => {
@@ -300,6 +311,6 @@ describe('the ingest schedule', () => {
     )
 
     expect(sql).toContain("'*/5 * * * *'")
-    expect(sql).toContain('/api/cron/replay')
+    expect(sql).toContain(REPLAY_PATH)
   })
 })

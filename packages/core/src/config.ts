@@ -103,18 +103,40 @@ export function redisKeyPrefix(): string {
 }
 
 /**
- * Which deployment this process is: `production`, or anything else (a preview,
- * a branch deploy, a dev box). What `environmentKey` keys off, to keep one
+ * What may name the deployment, in precedence order: `DEPLOY_ENV` so a host
+ * that is not Vercel can say it, then the variable Vercel sets itself. The one
+ * place in this workspace that maps a platform's variable onto our own notion
+ * of an environment, so that a build step and a running process cannot
+ * disagree about which deployment they are.
+ */
+export const DEPLOY_ENV_VARIABLES = ['DEPLOY_ENV', 'VERCEL_ENV'] as const
+
+/**
+ * Which deployment this is: `production`, or anything else (a preview, a
+ * branch deploy, a dev box). Takes its reader so a build step can ask the same
+ * question of an environment that is not this process's.
+ */
+export function resolveDeployEnv(
+  read: (name: string) => string | undefined,
+): string {
+  for (const name of DEPLOY_ENV_VARIABLES) {
+    const value = read(name)?.trim()
+    if (value) return value
+  }
+  return 'development'
+}
+
+/**
+ * This process's deployment. What `environmentKey` keys off, to keep one
  * environment's redis keys out of another's.
  *
- * `DEPLOY_ENV` first so a host that is not Vercel can say it; `VERCEL_ENV` is
- * the fallback the deployed app has always run on. Nothing else may read this:
- * an operator setting it is namespacing redis, and `appUrl` below reading it
- * too would make `DEPLOY_ENV=production` on a preview retarget the OAuth
- * client identity at the production host and break every login there.
+ * Nothing else may read these variables: an operator setting `DEPLOY_ENV` is
+ * namespacing redis, and `appUrl` below reading it too would make
+ * `DEPLOY_ENV=production` on a preview retarget the OAuth client identity at
+ * the production host and break every login there.
  */
 export function deployEnv(): string {
-  return env('DEPLOY_ENV') ?? env('VERCEL_ENV') ?? 'development'
+  return resolveDeployEnv(env)
 }
 
 let warnedBadAppUrl = false

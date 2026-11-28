@@ -7,9 +7,10 @@ import { CRON_SECRET_REQUIRED } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// The ingest replay, on a schedule. `maxDuration: 300` in vercel.json applies
-// to `api/cron/replay.ts`, the second Vercel entry that exists so this route
-// gets five minutes without every request getting them.
+// The ingest replay, on a schedule: a pg_cron job calls this path every five
+// minutes. It can run for minutes, which a host that caps a request's duration
+// has to be told about — `src/deploy/` is where that lives, since nothing here
+// should know whether there is a cap.
 
 const replaySchema = z
   .object({

@@ -1,13 +1,18 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
+import {
+  DEPLOY_ENV_VARIABLES,
+  resolveDeployEnv,
+} from '@onandon/events-core/config'
+import { PACKAGE_DIR, WORKDIR } from './paths.ts'
 
-// `supabase db push`, run by this service's own Vercel production build and by
+// `supabase db push`, run by this service's own production build and by
 // nothing else. Nothing in the app migrates — a service reaching a database
 // nobody pushed to answers /healthz with `the event store schema is not
 // present` — so the push has to happen somewhere, and the build is the one
 // place that runs before the deployment it belongs to goes live. Additive
-// migrations then apply while the old functions are still serving, which is
+// migrations then apply while the old deployment is still serving, which is
 // the order that makes them safe.
 //
 // The push is `--remote=<url>`, which is why there is no Supabase access
@@ -21,12 +26,6 @@ import { resolve } from 'node:path'
 // Preview builds deliberately do not push: there is one Supabase project
 // behind every environment, so a preview that migrated would apply an
 // unreviewed branch's schema to the live store.
-
-/** This package, which is the root directory of the Vercel project that builds it. */
-export const PACKAGE_DIR = resolve(import.meta.dirname, '..')
-
-/** The directory holding `supabase/`, which the CLI is pointed at explicitly. */
-export const WORKDIR = resolve(PACKAGE_DIR, '../..')
 
 /**
  * The pinned CLI, not whichever one a PATH has — the same binary the lockfile
@@ -98,10 +97,10 @@ function samePath(a: string, b: string): boolean {
  * apps have a `DATABASE_URL` under that name and they are different
  * databases, so the one thing that must never happen is this push running
  * from the web app's build — it would apply the API's schema to the store that
- * app serves. A Vercel project builds in its own root directory, so the
- * directory is which project's build this is, and only this package's own is
- * this project's. Nowhere else, including the workspace root: a build rooted
- * there is some project with a `DATABASE_URL` of its own.
+ * app serves. A deploy builds in the directory it is rooted at, so the
+ * directory is which build this is, and only this package's own is this
+ * service's. Nowhere else, including the workspace root: a build rooted there
+ * is some project with a `DATABASE_URL` of its own.
  */
 function ownBuild(cwd: string): boolean {
   return samePath(cwd, PACKAGE_DIR)
@@ -125,21 +124,21 @@ export function planMigration(
    * project's own; `migrateOnDeploy` passes the real one. */
   cwd: string = PACKAGE_DIR,
 ): MigrationPlan {
-  const vercelEnv = env.VERCEL_ENV?.trim() ?? ''
-  if (vercelEnv !== 'production') {
+  const named = DEPLOY_ENV_VARIABLES.some((name) => env[name]?.trim())
+  const deployEnv = resolveDeployEnv((name) => env[name])
+  if (deployEnv !== 'production') {
     return {
       action: 'skip',
-      reason:
-        vercelEnv === ''
-          ? 'not migrating: VERCEL_ENV is unset, so this is not a Vercel production build'
-          : `not migrating: VERCEL_ENV is ${vercelEnv}, and only a production build pushes the schema`,
+      reason: named
+        ? `not migrating: this deployment is ${deployEnv}, and only a production one pushes the schema`
+        : `not migrating: none of ${DEPLOY_ENV_VARIABLES.join(' or ')} is set, so this is not a production deploy`,
     }
   }
 
   if (!ownBuild(cwd)) {
     return {
       action: 'refuse',
-      reason: `a production build running from ${cwd}, and this push belongs to the Vercel project whose root directory is apps/api. Every deployment here has a ${DATABASE_URL_VARIABLE} of its own, pointing at the store it serves, so a build that is not this project's is a build whose database this schema does not belong in. If this is the API's own build, its root directory is the setting to check (apps/api/DEPLOY.md §1)`,
+      reason: `a production build running from ${cwd}, and this push belongs to the deploy rooted at apps/api. Every deployment here has a ${DATABASE_URL_VARIABLE} of its own, pointing at the store it serves, so a build that is not this service's is a build whose database this schema does not belong in. If this is the API's own build, its root directory is the setting to check (apps/api/DEPLOY.md §1)`,
     }
   }
 
@@ -150,7 +149,7 @@ export function planMigration(
   if (value === '') {
     return {
       action: 'refuse',
-      reason: `a production build with no ${DATABASE_URL_VARIABLE}: there is no database to apply supabase/migrations/ to, and the service could not serve one either. Set it on the Vercel project (apps/api/DEPLOY.md §2)`,
+      reason: `a production build with no ${DATABASE_URL_VARIABLE}: there is no database to apply supabase/migrations/ to, and the service could not serve one either. Set it on the deployment (apps/api/DEPLOY.md §2)`,
     }
   }
 

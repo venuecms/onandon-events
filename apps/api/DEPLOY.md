@@ -156,6 +156,20 @@ Four things follow from it being the build, and they are the reason it is:
 - **Already applied is a no-op.** Every production deploy runs it, and the
   migration history table is what decides there is nothing to do, so a build
   that changed no SQL costs one connection.
+- **This project's build, not the web project's.** Both apps have a
+  `DATABASE_URL` under that name and they are two different databases, so the
+  one accident worth engineering against is a web build running this push and
+  applying the API's schema to the store apps/web serves. Nothing offers it
+  the chance: apps/api declares no `build` script, so the root's
+  `pnpm -r run build` and the install both run nothing here, and the web build
+  is `vite build` over its own directory with no build command in
+  `apps/web/vercel.json` — each of those asserted in
+  `tests/supabase-deploy.test.ts`. And if one were wired up anyway, the step
+  refuses: a Vercel project builds in its own root directory, so a production
+  build running anywhere but `apps/api` fails instead of pushing. The
+  corollary is that this project's **Root Directory** (§1) is load-bearing
+  twice over — set to anything else, the build refuses by name rather than
+  migrating something.
 
 It pushes and does nothing else — no `db reset`, no `db diff`, no branch
 database, and `--skip-vault` so it cannot touch the two secrets in §0.1. It
@@ -257,8 +271,17 @@ whatever connection is free, so a migration's session state and its advisory
 lock do not survive it. The build refuses that string by its port (6543, or
 `pgbouncer=true`) rather than letting the CLI fail with a Postgres error about
 prepared statements. If the runtime wants the transaction pooler, keep it in
-`DATABASE_URL` and put the session pooler or the direct connection — port 5432
-— in `MIGRATION_DATABASE_URL`, which the build prefers and takes as given.
+`DATABASE_URL` and put the **session pooler** — the `pooler.supabase.com` host
+on port 5432 — in `MIGRATION_DATABASE_URL`, which the build prefers and takes
+as given.
+
+The session pooler rather than the direct connection, and this is worth
+checking before the first deploy: Supabase's direct host
+(`db.<ref>.supabase.co`) resolves to IPv6 only unless the project has the IPv4
+add-on, and Vercel's build and function networking is IPv4. The failure is the
+CLI's own connection error, naming the host, in the build log — so if that is
+what the first production build says, the two pooler strings from the same
+Connect dialog are the fix rather than anything in this repo.
 
 **Which role `DATABASE_URL` connects as is part of the schema.** §0's baseline
 enables RLS on all five tables and writes no policies, which is what stops the
@@ -279,6 +302,12 @@ On the **web** project, two variables and nothing else changes:
 | `VITE_API_BASE_URL` | Leave **unset** for the proxied arrangement (§3). Build-time, so setting or clearing it needs a redeploy, not just a redeploy of the env.                                     |
 
 A preview deployment needs `API_BASE_URL` too, or previews render nothing.
+
+The web project keeps its own `DATABASE_URL`, pointing at the store it is
+serving, and it must stay that way — nothing on that project migrates
+anything (§0.2). Leave its **Build Command empty** as well: the framework
+preset builds the app, and a command typed there is the only place a push
+could be spelled out by hand against the wrong database.
 
 ## 2b. Domains
 

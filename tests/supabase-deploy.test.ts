@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { REPO_ROOT } from './workspace-layout'
+import { REPO_ROOT, readManifest, workspacePackages } from './workspace-layout'
 import {
   DATABASE_URL_VARIABLE,
   MIGRATION_URL_VARIABLE,
@@ -86,6 +86,91 @@ describe('what the build publishes', () => {
         (entry) => entry !== '.gitkeep',
       ),
     ).toEqual([])
+  })
+})
+
+// apps/web and apps/api are two Vercel projects over one repo, and each has a
+// `DATABASE_URL` — the same variable name, two different databases. So the
+// push must be reachable from one project's build and from no other: a web
+// build that ran it would apply the API's schema to the store the web app is
+// serving, and the first `create table` it collided with would fail that
+// deploy. The runtime half of this is in `apps/api/src/migrate.ts`, which
+// refuses a production build that is not running from `apps/api`; what is
+// asserted here is that nothing offers it the chance.
+describe('the builds that cannot reach the push', () => {
+  const LIFECYCLE = new Set([
+    'preinstall',
+    'install',
+    'postinstall',
+    'prepare',
+    'prepack',
+    'prepublish',
+    'prepublishOnly',
+    'prebuild',
+    'build',
+    'postbuild',
+    'vercel-build',
+  ])
+
+  // `pnpm -r run build` and `pnpm install` are the two things that run a
+  // script in a package nobody asked about. apps/api declares neither, which
+  // is why the API deploy needs a `buildCommand` at all.
+  it('leaves apps/api nothing a recursive build or an install would run', () => {
+    expect(
+      Object.keys(readManifest('apps/api').scripts ?? {}).filter((name) =>
+        LIFECYCLE.has(name),
+      ),
+    ).toEqual([])
+  })
+
+  it('builds one app from the root, and it is the web app', () => {
+    expect(
+      workspacePackages()
+        .filter((pkg) => pkg.manifest.scripts?.build)
+        .map((pkg) => pkg.dir),
+    ).toEqual(['apps/web'])
+  })
+
+  // The web build is one tool over its own directory. Anything fanning out
+  // from here — `pnpm -r`, a `--filter`, a path into another app — is a web
+  // deploy running part of the API's, and `VERCEL_ENV` is production for both.
+  it('keeps the web build inside the web app', () => {
+    expect(readManifest('apps/web').scripts?.build).toBe('vite build')
+  })
+
+  it('runs no step the deploy configs do not show', () => {
+    const scripts = [
+      readManifest('.'),
+      ...workspacePackages().map((p) => p.manifest),
+    ].flatMap((manifest) => Object.values(manifest.scripts ?? {}))
+
+    expect(scripts.filter((script) => script.includes('migrate'))).toEqual([])
+  })
+
+  // A build command on the web project is the one place a push could be
+  // spelled out by hand, and the dashboard field overrides this file — so the
+  // doc says to leave that empty (DEPLOY.md §1) and this says the repo asks
+  // for nothing there.
+  it('gives the web project no build or install command of its own', () => {
+    const web = JSON.parse(read('apps/web/vercel.json')) as Record<
+      string,
+      unknown
+    >
+
+    expect('buildCommand' in web).toBe(false)
+    expect('installCommand' in web).toBe(false)
+  })
+
+  // The build command is `node src/entry.migrate.ts`, resolved against the
+  // project's root directory. No other root directory in this repo has that
+  // path, so the command cannot be run by a project it was not written for
+  // even if the field were copied across verbatim.
+  it('names the entry by a path only a project rooted at apps/api resolves', () => {
+    const roots = ['.', 'apps/web', ...workspacePackages().map((p) => p.dir)]
+      .filter((dir) => dir !== 'apps/api')
+      .map((dir) => resolve(REPO_ROOT, dir, 'src/entry.migrate.ts'))
+
+    expect(roots.filter(existsSync)).toEqual([])
   })
 })
 

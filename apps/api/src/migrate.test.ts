@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  PACKAGE_DIR,
   WORKDIR,
   migrateOnDeploy,
   planMigration,
@@ -80,6 +81,64 @@ describe('when the build migrates', () => {
     expect(
       planMigration({ VERCEL_ENV: '  ', DATABASE_URL: DIRECT }).action,
     ).toBe('skip')
+  })
+})
+
+describe('whose build it is', () => {
+  const WEB = resolve(WORKDIR, 'apps/web')
+  const PRODUCTION = { VERCEL_ENV: 'production', DATABASE_URL: DIRECT }
+
+  // Both deployable apps carry a `DATABASE_URL`, under that name, and they are
+  // different databases. A Vercel project builds from its own root directory,
+  // so the directory this runs in is which project's build it is — and a push
+  // from the web app's would apply this schema to the store that app serves.
+  // Nothing wires it there (`tests/supabase-deploy.test.ts` guards the scripts
+  // and both vercel.json files); this is what it costs to be sure.
+  it('refuses a production build running from another app', () => {
+    const plan = planMigration(PRODUCTION, WEB)
+
+    expect(plan.action).toBe('refuse')
+    expect(plan.reason).toContain('apps/api')
+  })
+
+  it('pushes from the api package, which is where its build command runs', () => {
+    expect(planMigration(PRODUCTION, PACKAGE_DIR).action).toBe('push')
+  })
+
+  // Not even the workspace root, which is some other project's root directory
+  // if it is anyone's — and that project has a DATABASE_URL of its own.
+  it('refuses a production build running from the workspace root', () => {
+    expect(planMigration(PRODUCTION, WORKDIR).action).toBe('refuse')
+  })
+
+  // A checkout is not a deployment: `node src/entry.migrate.ts` run by hand
+  // from anywhere has to stay the silent no-op it already is, rather than
+  // becoming a failure that reads as something being wrong.
+  it('skips rather than refuses outside Vercel, wherever it is run from', () => {
+    expect(planMigration({ DATABASE_URL: DIRECT }, WEB).action).toBe('skip')
+  })
+
+  it('takes the directory the build actually runs in', () => {
+    const push = spy()
+    const out = logger()
+    const previous = process.cwd()
+
+    process.chdir(WEB)
+    try {
+      expect(
+        migrateOnDeploy({
+          env: PRODUCTION,
+          run: push.run,
+          log: out.log,
+          fail: out.fail,
+        }),
+      ).toBe(1)
+    } finally {
+      process.chdir(previous)
+    }
+
+    expect(push.calls).toEqual([])
+    expect(out.output()).toContain('apps/api')
   })
 })
 
@@ -314,6 +373,7 @@ describe('running the step', () => {
 
     const code = migrateOnDeploy({
       env: { VERCEL_ENV: 'preview', DATABASE_URL: DIRECT },
+      cwd: PACKAGE_DIR,
       run: push.run,
       log: out.log,
       fail: out.fail,
@@ -330,6 +390,7 @@ describe('running the step', () => {
 
     const code = migrateOnDeploy({
       env: { VERCEL_ENV: 'production', DATABASE_URL: DIRECT },
+      cwd: PACKAGE_DIR,
       run: push.run,
       log: out.log,
       fail: out.fail,
@@ -347,6 +408,7 @@ describe('running the step', () => {
 
     const code = migrateOnDeploy({
       env: { VERCEL_ENV: 'production' },
+      cwd: PACKAGE_DIR,
       run: push.run,
       log: out.log,
       fail: out.fail,
@@ -365,6 +427,7 @@ describe('running the step', () => {
 
     const code = migrateOnDeploy({
       env: { VERCEL_ENV: 'production', DATABASE_URL: DIRECT },
+      cwd: PACKAGE_DIR,
       run: () => {
         throw new Error(
           `Command failed: supabase db push --remote=${DIRECT} --yes`,

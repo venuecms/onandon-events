@@ -83,8 +83,8 @@ create index events_geo_idx on events using gin (geo_cells);
 -- target lives in, and the pair is unique per repo across collections. Kept
 -- out of `events` because the two records land in either order and
 -- independently. `venue_name` is nullable with no default — a sidecar from a
--- publisher that emits no `venue` must read the same as one written before the
--- column existed — and unindexed, since search reaches it through search_text.
+-- publisher that emits no `venue` has to read as naming none rather than as an
+-- empty string — and unindexed, since search reaches it through search_text.
 create table event_extras (
   did text not null,
   rkey text not null,

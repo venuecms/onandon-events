@@ -11,9 +11,10 @@ import type { ApiEnv } from '../types.ts'
 // everything else fine.
 export const HEALTH_TIMEOUT_MS = 2_000
 
-// The db probe's own budget: a managed Postgres that has scaled to zero
-// answers its first connection in seconds, and an instance still dialling one
-// genuinely cannot serve a query yet.
+// The db probe's own budget, and it belongs to the query: a managed Postgres
+// that has scaled to zero answers its first connection in seconds, `getDb()`
+// only constructs a pool, and pg dials per query. An instance still waiting on
+// that resume genuinely cannot serve yet.
 export const HEALTH_DB_TIMEOUT_MS = 10_000
 
 const checkSchema = z.object({
@@ -73,7 +74,7 @@ function down(label: string, error: unknown): Check {
 
 async function checkDb(): Promise<Check> {
   try {
-    const db = await withTimeout(getDb(), 'postgres', HEALTH_DB_TIMEOUT_MS)
+    const db = await getDb()
     if (!db) return { status: 'down', detail: 'DATABASE_URL is not configured' }
     // Still one round trip and still no store read — `to_regclass` answers
     // from the catalog and returns null rather than raising. What it buys is
@@ -86,7 +87,7 @@ async function checkDb(): Promise<Check> {
         `select to_regclass('public.events') is not null as present`,
       ),
       'postgres',
-      HEALTH_TIMEOUT_MS,
+      HEALTH_DB_TIMEOUT_MS,
     )
     if (!rows[0]?.present) {
       return { status: 'down', detail: 'the event store schema is not present' }

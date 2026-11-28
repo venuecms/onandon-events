@@ -19,3 +19,16 @@
 export function publicApiBaseUrl(): string {
   return (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 }
+
+/**
+ * The base a server render or a server route calls: its own `API_BASE_URL`,
+ * handed in by the caller so this module reads no server environment, falling
+ * back to the browser's.
+ *
+ * An empty value counts as unset — it is how a dashboard says "not set", and
+ * keeping the empty string would skip a browser origin that is configured.
+ */
+export function apiBaseUrlFrom(configured: string | undefined): string {
+  const base = (configured ?? '').replace(/\/+$/, '')
+  return base === '' ? publicApiBaseUrl() : base
+}

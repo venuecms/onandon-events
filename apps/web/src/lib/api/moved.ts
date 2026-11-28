@@ -1,4 +1,4 @@
-import { publicApiBaseUrl } from './base-url'
+import { apiBaseUrlFrom } from './base-url'
 
 // Two URLs this app used to serve and the API serves now: the saved-events
 // calendar and the RSS feed. Both are addresses a viewer or a calendar client
@@ -18,7 +18,7 @@ import { publicApiBaseUrl } from './base-url'
  * stopped winning the path — which is the failure this route exists to prevent.
  */
 function movedTo(request: Request): string | null {
-  const base = process.env.API_BASE_URL ?? publicApiBaseUrl()
+  const base = apiBaseUrlFrom(process.env.API_BASE_URL)
   if (!base) return null
   const here = new URL(request.url)
   const target = new URL(`${here.pathname}${here.search}`, base)

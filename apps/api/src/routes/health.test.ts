@@ -8,6 +8,8 @@ import {
 } from '@onandon/events-core/test/pglite'
 import { usePgStore } from '@onandon/events-core/test/store-fixture'
 import { createApp } from '../app.ts'
+import { HEALTH_TIMEOUT_MS } from './health.ts'
+import type { DbClient, DbRow } from '@onandon/events-core/db/schema'
 
 const fakeRedis = async () => new FakeRedis()
 
@@ -104,6 +106,43 @@ describe('the service with no database', () => {
       checks: {
         db: { status: 'down', detail: 'DATABASE_URL is not configured' },
       },
+    })
+  })
+})
+
+// A Supabase project that has scaled to zero answers its first connection in
+// seconds, and `getDb()` only builds a pool — pg dials on the first query. So
+// the budget that has to cover the resume is that query's; under the general
+// one a resuming database reports down and the instance leaves the rotation
+// just as it was about to be able to serve.
+describe('the service against a database still resuming', () => {
+  afterEach(() => {
+    clearDbSeam()
+    vi.useRealTimers()
+  })
+
+  // An empty answer is still an answer, and which of the two details comes
+  // back is the whole assertion: the schema one means the query completed,
+  // where a probe that gave up on it reports having been told nothing.
+  it('waits out a first round trip slower than the general budget', async () => {
+    const resuming: DbClient = {
+      query: async <T extends DbRow = DbRow>() => {
+        await new Promise((resolve) =>
+          setTimeout(resolve, HEALTH_TIMEOUT_MS + 1),
+        )
+        return { rows: [] as Array<T> }
+      },
+    }
+    installDbSeam(resuming)
+    vi.useFakeTimers()
+
+    const response = createApp({ health: { getRedis: fakeRedis } }).request(
+      '/healthz',
+    )
+    await vi.advanceTimersByTimeAsync(HEALTH_TIMEOUT_MS + 1)
+
+    expect(await (await response).json()).toMatchObject({
+      checks: { db: { detail: 'the event store schema is not present' } },
     })
   })
 })

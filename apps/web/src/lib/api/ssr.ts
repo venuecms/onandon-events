@@ -1,7 +1,7 @@
 import '@tanstack/react-start/server-only'
 import { createApiClient } from '@onandon/events-api-client'
 import { getRequest, setResponseHeader } from '@tanstack/react-start/server'
-import { publicApiBaseUrl } from './base-url'
+import { apiBaseUrlFrom } from './base-url'
 import type { ApiClient } from '@onandon/events-api-client'
 
 // The API client an SSR render uses. Server-only, and the marker above is what
@@ -53,7 +53,7 @@ function forwarded(request: Request): Record<string, string> {
  * unconfigured fails loudly, once, naming the variable.
  */
 function baseUrl(): string {
-  const configured = process.env.API_BASE_URL ?? publicApiBaseUrl()
+  const configured = apiBaseUrlFrom(process.env.API_BASE_URL)
   if (!configured) {
     throw new Error(
       'API_BASE_URL is not set, so this render has no API to read from',

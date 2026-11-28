@@ -215,6 +215,41 @@ describe('apps/web', () => {
   })
 })
 
+// Two files, one local setup: a developer copies both and runs the apps side
+// by side. The browser reaches the web app at its `APP_URL` and sends that as
+// its `Origin`, which the API compares against `WEB_ORIGINS` for CORS and
+// again for CSRF — so examples that name different hosts for the same machine
+// refuse every read, from the setup the files themselves prescribed.
+describe('the local environment the examples describe', () => {
+  function example(app: string): Record<string, string> {
+    const entries = readFileSync(
+      resolve(REPO_ROOT, app, '.env.example'),
+      'utf8',
+    )
+      .split('\n')
+      .filter((line) => /^\s*[A-Z]/.test(line))
+      .map((line) => line.split('=') as [string, string])
+
+    return Object.fromEntries(
+      entries.map(([name, ...value]) => [name, value.join('=')]),
+    )
+  }
+
+  it('lets the web app call the API from the origin it is served on', () => {
+    expect(example('apps/api').WEB_ORIGINS.split(',')).toContain(
+      example('apps/web').APP_URL,
+    )
+  })
+
+  // One redis for both: apps/api writes the OAuth state when a sign-in starts
+  // and apps/web's callback reads it, so two in-process stores cannot finish
+  // one sign-in between them.
+  it('points both apps at a redis, which sign-in spans', () => {
+    expect(example('apps/api').REDIS_URL).not.toBe('')
+    expect(example('apps/web').REDIS_URL).toBe(example('apps/api').REDIS_URL)
+  })
+})
+
 // The replay runs on pg_cron inside the database that stores what it ingests,
 // so the schedule is reviewable in the diff and arrives with `supabase db
 // push`. A `crons` entry kept beside it would not be a redundant backup: both

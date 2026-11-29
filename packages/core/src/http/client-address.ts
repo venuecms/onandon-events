@@ -40,14 +40,19 @@ export function addressValue(value: string | undefined): string | undefined {
  * The client's address as the proxy in front reports it, or undefined when
  * nothing does.
  *
- * `x-real-ip` first: it is a proxy's own single-value statement, with no chain
- * to interpret. `x-forwarded-for` is a list a chain appends to, and the first
- * entry is the client — the convention, and correct whenever the outermost
- * proxy replaces what the client sent rather than appending to it.
+ * `x-forwarded-for`'s *first* entry first, and the precedence is load-bearing.
+ * Each hop appends, so the first entry is the client and every later one is a
+ * proxy, while `x-real-ip` is a single value naming only the peer the nearest
+ * proxy accepted. With two proxies in front — the deployed arrangement, where
+ * a rewrite on the front end's origin carries browser traffic here —
+ * `x-real-ip` is that rewrite's own address, the same for every viewer, so
+ * preferring it would key every anonymous caller to one bucket. With a single
+ * proxy the two agree, so reading the chain gives nothing up.
  */
 export function clientAddress(request: AddressedRequest): string | undefined {
-  const real = addressValue(request.headers.get('x-real-ip') ?? undefined)
-  if (real) return real
   const [first] = (request.headers.get('x-forwarded-for') ?? '').split(',')
-  return addressValue(first)
+  return (
+    addressValue(first) ??
+    addressValue(request.headers.get('x-real-ip') ?? undefined)
+  )
 }

@@ -6,12 +6,33 @@ function withHeaders(headers: Record<string, string>): Request {
 }
 
 describe('clientAddress', () => {
-  it('prefers the single-value header a proxy sets itself', () => {
+  // The chain wins, and that is the whole point: `x-real-ip` names only the
+  // peer the nearest proxy accepted, which behind the front end's rewrite is
+  // that rewrite — the same value for every viewer. Preferring it would key
+  // every anonymous caller to one bucket.
+  it('prefers the forwarded chain over the nearest proxy’s own address', () => {
     expect(
       clientAddress(
         withHeaders({
           'x-real-ip': '203.0.113.7',
           'x-forwarded-for': '198.51.100.2',
+        }),
+      ),
+    ).toBe('198.51.100.2')
+  })
+
+  it('falls back to the single-value header when no chain is sent', () => {
+    expect(clientAddress(withHeaders({ 'x-real-ip': '203.0.113.7' }))).toBe(
+      '203.0.113.7',
+    )
+  })
+
+  it('falls back when the chain holds nothing usable', () => {
+    expect(
+      clientAddress(
+        withHeaders({
+          'x-forwarded-for': ' , ',
+          'x-real-ip': '203.0.113.7',
         }),
       ),
     ).toBe('203.0.113.7')

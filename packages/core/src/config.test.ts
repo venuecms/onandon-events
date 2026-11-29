@@ -28,6 +28,7 @@ const EVERY_KNOB: Array<Knob> = [
   'redisMaxActivity',
   'rateLimitReadPerMinute',
   'rateLimitWritePerMinute',
+  'rateLimitMediaPerMinute',
   'backfillPdsTtlMs',
   'backfillFetchTimeoutMs',
   'backfillReconcileMax',

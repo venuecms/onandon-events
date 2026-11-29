@@ -17,8 +17,8 @@ import type { ApiEnv } from '../types.ts'
 // every caller.
 
 /**
- * The window both budgets are expressed in, and the reason the knobs are named
- * per-minute: the budget and the window have to be read as one number, and a
+ * The window every budget is expressed in, and the reason the knobs are named
+ * per-minute: a budget and its window have to be read as one number, and a
  * window that was also configurable would let the two be set apart.
  */
 const WINDOW_MS = 60_000
@@ -41,40 +41,55 @@ const ALWAYS_EXEMPT = '/healthz'
  */
 const CRON_PATH = '/api/cron/replay'
 
+/** Proxied bytes, which get a budget of their own — see the knob's comment. */
+const MEDIA_PREFIX = '/api/v2/media/'
+
 export interface RateLimitOptions {
   reads?: () => number
   writes?: () => number
+  media?: () => number
   count?: RateCounter
   cronSecret?: () => string | undefined
+}
+
+/** Which budget a request spends from. */
+function bucketFor(method: string, path: string): 'read' | 'write' | 'media' {
+  if (!SAFE_METHODS.has(method)) return 'write'
+  return path.startsWith(MEDIA_PREFIX) ? 'media' : 'read'
 }
 
 /**
  * Who is spending, or undefined when nothing identifies the caller.
  *
- * The session cookie's hash first, so one viewer's server renders and browser
- * calls share a budget however they reach us. Hashed because the value is a
- * live credential and a redis key is not the place for one; read straight off
- * the header because resolving the viewer would cost a KV read and an OAuth
- * restore, and would mark the request as having read the session — which is
- * what `publicCache()` refuses to put CDN headers on, so a limiter that did it
- * would turn edge caching off on every public read.
+ * The **address** first, and the order matters: a session cookie is a value
+ * the caller chooses, never validated here, so keying on it in preference
+ * would hand anyone a fresh budget per request for the cost of a random
+ * `atoll_sid` — the address ceiling would then apply to nobody. The cookie is
+ * only the subject where there is no address to use, which is a caller we
+ * could otherwise not place at all.
+ *
+ * It is hashed because the value is a live credential and a redis key is no
+ * place for one, and read straight off the header because resolving the viewer
+ * would cost a KV read and an OAuth restore and would mark the request as
+ * having read the session — which is what `publicCache()` refuses to put CDN
+ * headers on, so a limiter that did it would turn edge caching off on every
+ * public read.
  */
 function subjectOf(c: Context<ApiEnv>): string | undefined {
-  // Trimmed and required to be non-empty: `Cookie: atoll_sid=` is a cookie
-  // every caller sending one would share the hash of, so a blank value has to
-  // mean "no session" and fall through to the address. It cannot resolve to a
-  // viewer either way.
-  const sid = cookieValue(c.req.header('cookie'), SESSION_COOKIE_NAME)?.trim()
-  if (sid) {
-    return `s:${createHash('sha256').update(sid).digest('base64url').slice(0, 22)}`
-  }
   const address = c.var.clientAddress
-  return address === undefined ? undefined : `a:${address}`
+  if (address !== undefined) return `a:${address}`
+  // Trimmed and required to be non-empty: `Cookie: atoll_sid=` is a cookie
+  // anyone can send, and every caller sending one would otherwise share the
+  // hash of the empty string.
+  const sid = cookieValue(c.req.header('cookie'), SESSION_COOKIE_NAME)?.trim()
+  if (!sid) return undefined
+  return `s:${createHash('sha256').update(sid).digest('base64url').slice(0, 22)}`
 }
 
 export function rateLimit(options: RateLimitOptions = {}) {
   const reads = options.reads ?? (() => knob('rateLimitReadPerMinute'))
   const writes = options.writes ?? (() => knob('rateLimitWritePerMinute'))
+  const media = options.media ?? (() => knob('rateLimitMediaPerMinute'))
   const cronSecretConfigured = options.cronSecret ?? cronSecret
 
   return createMiddleware<ApiEnv>(async (c, next) => {
@@ -91,11 +106,12 @@ export function rateLimit(options: RateLimitOptions = {}) {
     const subject = subjectOf(c)
     if (subject === undefined) return next()
 
-    const write = !SAFE_METHODS.has(c.req.method)
+    const bucket = bucketFor(c.req.method, c.req.path)
+    const budget = { read: reads, write: writes, media: media }[bucket]
     const decision = await consumeRateToken({
-      bucket: write ? 'write' : 'read',
+      bucket,
       subject,
-      limit: write ? writes() : reads(),
+      limit: budget(),
       windowMs: WINDOW_MS,
       count: options.count,
     })
@@ -109,6 +125,14 @@ export function rateLimit(options: RateLimitOptions = {}) {
     }
 
     if (!decision.allowed) {
+      // The only signal this fired. `posthogCapture` is innermost and never
+      // sees a request refused here, deliberately — what it reports is a
+      // handler failing — so without this line a limiter throttling real
+      // traffic would be invisible. The subject's kind, never the subject: it
+      // is an address or the hash of a live credential.
+      console.warn(
+        `[${c.var.requestId}] rate limited ${c.req.method} ${c.req.path} (${bucket}, ${subject.slice(0, 2)}, limit ${decision.limit})`,
+      )
       return problemResponse(
         c,
         toProblem(

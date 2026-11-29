@@ -456,12 +456,22 @@ in front of it, and which address the second one reports — the browser's, or
 the first edge's — decides whether anonymous browser calls are counted per
 visitor or all together. `SERVICE_TOKEN` does not help here: a rewrite forwards
 the browser's own headers and cannot add one, so this half cannot be made
-token-bearing at all. Nothing in a test can reach it. After step 6, confirm two
-or more anonymous clients on different networks are not sharing a budget —
-`RateLimit-Remaining` on a public read dropping faster than your own requests
-account for is the symptom. If they are, `RATE_LIMIT_READ_PER_MINUTE=0` turns
-the read ceiling off immediately with no deploy, and the fix is to key the
-anonymous bucket on something the second edge preserves.
+token-bearing at all. Nothing in a test can reach it.
+
+`RateLimit-Remaining` is **not** the way to check: it is deliberately withheld
+from anything a shared cache may hold, which is every public read. Ask redis
+instead — the keys name their subject, so one bucket for the whole world looks
+like one `a:` key with a large count where there should be many:
+
+```
+SCAN 0 MATCH 'ratelimit:read:a:*' COUNT 1000
+```
+
+(Prefixed with the environment on anything but production.) A handful of keys
+while real traffic is arriving is the collapse; hundreds is the healthy shape.
+`RATE_LIMIT_READ_PER_MINUTE=0` turns the read ceiling off immediately, with no
+deploy, if it is wrong — and the service logs a line per refusal
+(`rate limited GET /v1/events …`), which is the other place this shows up.
 
 ## 2b. Domains
 

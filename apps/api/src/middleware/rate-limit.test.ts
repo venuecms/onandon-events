@@ -127,26 +127,73 @@ describe('rateLimit', () => {
     expect(other.status).toBe(200)
   })
 
-  // The subject is the cookie's hash, so a viewer's SSR and browser calls
-  // share one budget wherever they arrive from.
-  it('counts a session apart from the address it arrives on', async () => {
+  // The cookie is never validated here, so keying on it in preference to the
+  // address would sell a fresh budget for the price of a random `atoll_sid`
+  // and the address ceiling would apply to nobody.
+  it('does not let a made-up session cookie escape the address ceiling', async () => {
     const instance = app({ reads: 1 })
-    await request(instance, '/v1/events', { headers: { cookie: SESSION } })
+    await request(instance, '/v1/events', {
+      headers: { cookie: 'atoll_sid=first' },
+    })
 
-    expect((await request(instance, '/v1/events')).status).toBe(200)
-    expect(
-      (await request(instance, '/v1/events', { headers: { cookie: SESSION } }))
-        .status,
-    ).toBe(429)
+    const rotated = await request(instance, '/v1/events', {
+      headers: { cookie: 'atoll_sid=second' },
+    })
+
+    expect(rotated.status).toBe(429)
+  })
+
+  // The one case the cookie is the subject: a caller no proxy placed, who
+  // would otherwise be skipped entirely.
+  it('falls back to the session when nothing reports an address', async () => {
+    const instance = app({ reads: 1 })
+    const call = (cookie: string) =>
+      instance.request('https://api.example/v1/events', {
+        headers: { cookie },
+      })
+
+    expect((await call(SESSION)).status).toBe(200)
+    expect((await call(SESSION)).status).toBe(429)
+    expect((await call('atoll_sid=someone-else')).status).toBe(200)
   })
 
   it('never puts the session cookie itself in a key', async () => {
     const { count, keys } = counting()
-    await request(app({ count }), '/v1/events', {
+    const instance = new Hono<ApiEnv>()
+    instance.use(serviceTokenMiddleware(() => undefined))
+    instance.use(rateLimit({ reads: () => 5, writes: () => 5, count }))
+    instance.get('/v1/events', (c) => c.text('read'))
+    // No address, so the cookie is what the subject is built from.
+    await instance.request('https://api.example/v1/events', {
       headers: { cookie: SESSION },
     })
 
     expect([...keys.keys()].join()).not.toContain('abc')
+    expect([...keys.keys()].join()).toContain('s:')
+  })
+
+  // Image bytes are proxied through this service, and one feed page is a cache
+  // miss per card: sharing the read budget would have a few image-heavy pages
+  // spend a viewer's ability to read the feed at all.
+  it('spends proxied media from a budget of its own', async () => {
+    const instance = new Hono<ApiEnv>()
+    instance.onError(errorHandler)
+    instance.use(serviceTokenMiddleware(() => undefined))
+    instance.use(
+      rateLimit({
+        reads: () => 1,
+        writes: () => 1,
+        media: () => 1,
+        count: counting().count,
+      }),
+    )
+    instance.get('/v1/events', (c) => c.text('read'))
+    instance.get('/api/v2/media/thing', (c) => c.text('bytes'))
+
+    await request(instance, '/api/v2/media/thing')
+
+    expect((await request(instance, '/api/v2/media/thing')).status).toBe(429)
+    expect((await request(instance, '/v1/events')).status).toBe(200)
   })
 
   // The probe a load balancer polls, and a 300s ingest route whose own bearer

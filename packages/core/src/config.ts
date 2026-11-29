@@ -61,6 +61,11 @@ const KNOBS = {
   // be slow than refuse anyone.
   rateLimitReadPerMinute: ['RATE_LIMIT_READ_PER_MINUTE', 600],
   rateLimitWritePerMinute: ['RATE_LIMIT_WRITE_PER_MINUTE', 120],
+  // Proxied image bytes, which are counted apart from the reads for a reason:
+  // one feed page is a handful of API calls but a cache miss on every card's
+  // artwork, so sharing the read budget would have a few image-heavy pages
+  // spend a viewer's ability to read the feed at all.
+  rateLimitMediaPerMinute: ['RATE_LIMIT_MEDIA_PER_MINUTE', 600],
 
   backfillPdsTtlMs: ['BACKFILL_PDS_TTL_MS', 24 * 60 * 60 * 1000],
   backfillFetchTimeoutMs: ['BACKFILL_FETCH_TIMEOUT_MS', 10_000],

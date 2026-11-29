@@ -4,7 +4,11 @@ import { getHandleResolver } from './handle-resolver.ts'
 import { InMemoryAuthKv } from './kv.ts'
 import type { AuthKv } from './kv.ts'
 import { oauthRequestLock } from './lock.ts'
-import { createSessionStore, createStateStore } from './oauth-stores.ts'
+import {
+  createOAuthCaches,
+  createSessionStore,
+  createStateStore,
+} from './oauth-stores.ts'
 import { getAuthRedisClient } from './redis.ts'
 import type { AuthRedisClient } from './redis.ts'
 import { appUrl, isProductionBuild, oauthClientOrigin } from '../config.ts'
@@ -84,6 +88,7 @@ export function getOAuthClient(): NodeOAuthClient {
     responseMode: 'query',
     stateStore: createStateStore(lazyKv),
     sessionStore: createSessionStore(lazyKv),
+    ...createOAuthCaches(lazyKv),
     handleResolver: getHandleResolver(),
     requestLock: oauthRequestLock,
   })

@@ -4,7 +4,12 @@ import type {
   NodeSavedState,
 } from '@atproto/oauth-client-node'
 import { InMemoryAuthKv } from './kv.ts'
-import { createSessionStore, createStateStore } from './oauth-stores.ts'
+import type { AuthKv } from './kv.ts'
+import {
+  createOAuthCaches,
+  createSessionStore,
+  createStateStore,
+} from './oauth-stores.ts'
 import { environmentKey } from '../redis.ts'
 
 const savedState = {
@@ -83,5 +88,79 @@ describe('createSessionStore', () => {
     const sessions = createSessionStore(kv)
     await states.set('did:plc:abc', savedState)
     expect(await sessions.get('did:plc:abc')).toBeUndefined()
+  })
+})
+
+describe('createOAuthCaches', () => {
+  const didDoc = { id: 'did:plc:abc', service: [] }
+
+  it('round-trips DID documents through the kv', async () => {
+    const { didCache } = createOAuthCaches(new InMemoryAuthKv())
+    await didCache.set('did:plc:abc', didDoc as never)
+    expect(await didCache.get('did:plc:abc')).toEqual(didDoc)
+  })
+
+  it('returns undefined for unknown keys', async () => {
+    const { authorizationServerMetadataCache } = createOAuthCaches(
+      new InMemoryAuthKv(),
+    )
+    expect(await authorizationServerMetadataCache.get('https://pds')).toBe(
+      undefined,
+    )
+  })
+
+  it('serves a stored null as null, not a miss', async () => {
+    const { protectedResourceMetadataCache } = createOAuthCaches(
+      new InMemoryAuthKv(),
+    )
+    await protectedResourceMetadataCache.set('https://pds', null)
+    expect(await protectedResourceMetadataCache.get('https://pds')).toBeNull()
+  })
+
+  it('builds no handle cache, which would store failed resolutions for every instance', () => {
+    expect('handleCache' in createOAuthCaches(new InMemoryAuthKv())).toBe(false)
+  })
+
+  it('keeps each cache in its own keyspace', async () => {
+    const kv = new InMemoryAuthKv()
+    const caches = createOAuthCaches(kv)
+    await caches.dpopNonceCache.set('did:plc:abc', 'nonce-1')
+    expect(await caches.didCache.get('did:plc:abc')).toBeUndefined()
+    expect(await caches.dpopNonceCache.get('did:plc:abc')).toBe('nonce-1')
+  })
+
+  it('expires metadata entries', async () => {
+    let now = 0
+    const { didCache } = createOAuthCaches(new InMemoryAuthKv(() => now))
+    await didCache.set('did:plc:abc', didDoc as never)
+    now += 2 * 60 * 60 * 1000
+    expect(await didCache.get('did:plc:abc')).toBeUndefined()
+  })
+
+  it('treats a failing kv as a miss instead of failing the restore', async () => {
+    const broken: AuthKv = {
+      get: async () => {
+        throw new Error('redis down')
+      },
+      set: async () => {
+        throw new Error('redis down')
+      },
+      del: async () => {
+        throw new Error('redis down')
+      },
+    }
+    const { didCache } = createOAuthCaches(broken)
+    await expect(didCache.set('did:plc:abc', didDoc as never)).resolves.toBe(
+      undefined,
+    )
+    expect(await didCache.get('did:plc:abc')).toBeUndefined()
+    await expect(didCache.del('did:plc:abc')).resolves.toBe(undefined)
+  })
+
+  it('treats a corrupt entry as a miss', async () => {
+    const kv = new InMemoryAuthKv()
+    await kv.set(environmentKey('auth:oauth:cache:did:did:plc:abc'), '{nope')
+    const { didCache } = createOAuthCaches(kv)
+    expect(await didCache.get('did:plc:abc')).toBeUndefined()
   })
 })

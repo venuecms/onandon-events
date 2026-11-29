@@ -1,6 +1,7 @@
 import { cache } from '../cache.ts'
 import { eventPublisherDids, KEY_PREFIX } from '../events/store.ts'
 import { failFastRedisClient } from '../redis.ts'
+import { detach } from '../utils.ts'
 import {
   fetchFollowedAmong,
   RELATIONSHIPS_BUDGET_MS,
@@ -9,7 +10,13 @@ import {
 
 // Per-viewer, so not cache.ts (which holds reads that are the same for every viewer).
 
-const FOLLOWED_TTL_SECONDS = 600
+// Within this window a stored answer is served as-is; past it the answer is
+// still served but a detached refresh is launched (VEN-1186: blocking the
+// render on the appview fan-out is what made For You slow).
+const FOLLOWED_FRESH_SECONDS = 600
+
+// How long a stale answer may keep serving if no refresh lands.
+const FOLLOWED_TTL_SECONDS = 24 * 60 * 60
 
 // Circuit breaker: without it every render re-pays the appview round trips.
 const FAILED_TTL_SECONDS = 60
@@ -30,6 +37,12 @@ function followsKey(viewerDid: string): string {
   return `${KEY_PREFIX}:followed-publishers:${FOLLOWS_CACHE_VERSION}:${viewerDid}`
 }
 
+// Beside the answer, not on it: a failure written over the main key would
+// displace a serveable stale answer for the whole backoff.
+function backoffKey(viewerDid: string): string {
+  return `${KEY_PREFIX}:followed-publishers:${FOLLOWS_CACHE_VERSION}:backoff:${viewerDid}`
+}
+
 async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
@@ -45,17 +58,22 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-export type CachedFollowed = { dids: string[] } | { failed: true }
+export type CachedFollowed =
+  { dids: string[]; fetchedAt?: number } | { failed: true }
 
 function parseCached(raw: string): CachedFollowed | null {
   try {
     const value: unknown = JSON.parse(raw)
     if (typeof value !== 'object' || value === null) return null
     if ((value as { failed?: unknown }).failed === true) return { failed: true }
-    const { dids } = value as { dids?: unknown }
+    const { dids, fetchedAt } = value as { dids?: unknown; fetchedAt?: unknown }
     if (!Array.isArray(dids)) return null
     if (dids.some((did) => typeof did !== 'string')) return null
-    return { dids: dids as string[] }
+    return {
+      dids: dids as string[],
+      // An entry from before the stamp existed reads as stale, never as fresh.
+      ...(typeof fetchedAt === 'number' ? { fetchedAt } : {}),
+    }
   } catch {
     return null
   }
@@ -83,7 +101,9 @@ async function writeCached(
   ttlSeconds = 'failed' in value ? FAILED_TTL_SECONDS : FOLLOWED_TTL_SECONDS,
 ): Promise<void> {
   try {
-    const raw = JSON.stringify(value)
+    const raw = JSON.stringify(
+      'failed' in value ? value : { dids: value.dids, fetchedAt: Date.now() },
+    )
     if (Buffer.byteLength(raw) > MAX_ENTRY_BYTES) return
     await withTimeout(
       (async () => {
@@ -94,6 +114,37 @@ async function writeCached(
     )
   } catch (error) {
     console.error('[follows] write failed', error)
+  }
+}
+
+async function readBackoff(viewerDid: string): Promise<boolean> {
+  try {
+    return await withTimeout(
+      (async () => {
+        const redis = await getFollowsRedisClient()
+        return redis ? (await redis.exists(backoffKey(viewerDid))) > 0 : false
+      })(),
+    )
+  } catch (error) {
+    console.error('[follows] backoff read failed', error)
+    return false
+  }
+}
+
+async function writeBackoff(
+  viewerDid: string,
+  pauseSeconds: number,
+): Promise<void> {
+  try {
+    await withTimeout(
+      (async () => {
+        const redis = await getFollowsRedisClient()
+        if (!redis) return
+        await redis.set(backoffKey(viewerDid), '1', { EX: pauseSeconds })
+      })(),
+    )
+  } catch (error) {
+    console.error('[follows] backoff write failed', error)
   }
 }
 
@@ -125,6 +176,8 @@ export type FollowedPublisherDeps = {
   fetchFollowedAmong: typeof fetchFollowedPublishers
   readCached: typeof readCached
   writeCached: typeof writeCached
+  readBackoff: typeof readBackoff
+  writeBackoff: typeof writeBackoff
 }
 
 const inFlight = new Map<string, Promise<string[]>>()
@@ -151,7 +204,7 @@ function readMemory(viewerDid: string): CachedFollowed | null {
 function writeMemory(
   viewerDid: string,
   value: CachedFollowed,
-  ttlSeconds = 'failed' in value ? FAILED_TTL_SECONDS : FOLLOWED_TTL_SECONDS,
+  ttlSeconds = 'failed' in value ? FAILED_TTL_SECONDS : FOLLOWED_FRESH_SECONDS,
 ): void {
   const now = Date.now()
   for (const [did, entry] of memory) {
@@ -173,6 +226,8 @@ export function loadFollowedPublishers(
     fetchFollowedAmong: fetchFollowedPublishers,
     readCached,
     writeCached,
+    readBackoff,
+    writeBackoff,
   },
 ): Promise<string[]> {
   const pending = inFlight.get(viewerDid)
@@ -211,28 +266,72 @@ async function resolveFollowedPublishers(
   }
   if (cached) {
     writeMemory(viewerDid, cached, STORED_MEMORY_TTL_SECONDS)
+    const fresh =
+      cached.fetchedAt !== undefined &&
+      Date.now() - cached.fetchedAt <= FOLLOWED_FRESH_SECONDS * 1000
+    // A remembered failure is the backoff: no refresh while it holds.
+    if (!fresh && !remembered) revalidateFollowed(viewerDid, deps)
     return cached.dids
   }
   // Only after the redis read: another instance may have written a real answer since.
   if (remembered) throw new Error('followed publishers unavailable')
-  // Outside the backoff: a store hiccup must not arm the appview's breaker.
-  const publishers = await deps.loadPublishers()
+  const dids = await fanOut(viewerDid, deps, async (pause) => {
+    writeMemory(viewerDid, { failed: true }, pause)
+    await deps.writeCached(viewerDid, { failed: true }, pause)
+  })
   // Not cached: an empty store is mid-backfill, not a fact about this viewer.
-  if (publishers.length === 0) return []
-  let dids: string[]
+  if (dids === null) return []
+  // An empty answer is cached: "follows nobody who puts on events" is stable.
+  writeMemory(viewerDid, { dids })
+  await deps.writeCached(viewerDid, { dids })
+  return dids
+}
+
+// Null when the store has no publishers to ask about.
+async function fanOut(
+  viewerDid: string,
+  deps: FollowedPublisherDeps,
+  onCheckFailure: (pauseSeconds: number) => Promise<void>,
+): Promise<string[] | null> {
+  // Outside the handler: a store hiccup must not arm the appview's breaker.
+  const publishers = await deps.loadPublishers()
+  if (publishers.length === 0) return null
   try {
-    dids = [...(await deps.fetchFollowedAmong(viewerDid, publishers))]
+    return [...(await deps.fetchFollowedAmong(viewerDid, publishers))]
   } catch (error) {
     const pause =
       error instanceof RelationshipsBudgetError
         ? SLOW_PAUSE_SECONDS
         : FAILED_TTL_SECONDS
-    writeMemory(viewerDid, { failed: true }, pause)
-    await deps.writeCached(viewerDid, { failed: true }, pause)
+    await onCheckFailure(pause)
     throw error
   }
-  // An empty answer is cached: "follows nobody who puts on events" is stable.
-  writeMemory(viewerDid, { dids })
-  await deps.writeCached(viewerDid, { dids })
-  return dids
+}
+
+const revalidating = new Set<string>()
+
+// Detached: the render serves the stale answer it already has. A failure arms
+// the in-process backoff and the sidecar key — never the main key, which
+// still holds the serveable answer.
+function revalidateFollowed(
+  viewerDid: string,
+  deps: FollowedPublisherDeps,
+): void {
+  if (revalidating.has(viewerDid)) return
+  revalidating.add(viewerDid)
+  const refreshing = (async () => {
+    // Off the render path, so this read costs no request anything. It is what
+    // keeps a fleet of fresh instances from re-asking a failing appview.
+    if (await deps.readBackoff(viewerDid)) return
+    const dids = await fanOut(viewerDid, deps, async (pause) => {
+      writeMemory(viewerDid, { failed: true }, pause)
+      await deps.writeBackoff(viewerDid, pause)
+    })
+    if (dids === null) return
+    writeMemory(viewerDid, { dids })
+    await deps.writeCached(viewerDid, { dids })
+  })().finally(() => {
+    revalidating.delete(viewerDid)
+  })
+  detach(refreshing)
 }

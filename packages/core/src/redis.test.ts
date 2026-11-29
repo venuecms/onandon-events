@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { environmentKey } from './redis.ts'
+import {
+  environmentKey,
+  failFastRedisClient,
+  warmRedisClients,
+} from './redis.ts'
 
 describe('environmentKey', () => {
   afterEach(() => {
@@ -29,5 +33,23 @@ describe('environmentKey', () => {
     vi.stubEnv('VERCEL_ENV', 'preview')
     vi.stubEnv('DEPLOY_ENV', 'production')
     expect(environmentKey('venue:v1')).toBe('venue:v1')
+  })
+})
+
+describe('warmRedisClients', () => {
+  // The kicked getters read the environment, and this suite must not dial a
+  // developer's real redis.
+  beforeEach(() => {
+    vi.stubEnv('REDIS_URL', undefined)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('kicks every client failFastRedisClient has created', () => {
+    const before = warmRedisClients()
+    failFastRedisClient('warm-test')
+    expect(warmRedisClients()).toBe(before + 1)
   })
 })

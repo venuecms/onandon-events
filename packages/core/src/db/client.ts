@@ -83,6 +83,9 @@ export async function getDb(): Promise<DbClient | null> {
     max: POOL_MAX,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     query_timeout: QUERY_TIMEOUT_MS,
+    // Idle connections otherwise die quietly behind NATs and poolers, and the
+    // next query pays a full TLS handshake.
+    keepAlive: true,
   })
   // Without a listener an idle client's error is an uncaught exception that kills the process.
   pool.on('error', (err) => {

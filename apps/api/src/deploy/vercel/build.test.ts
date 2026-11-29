@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   buildConfig,
+  planRegions,
   CRON_FUNCTION,
   FUNCTION,
   functionConfig,
@@ -53,6 +54,26 @@ describe('functionConfig', () => {
   it('carries no duration unless one is asked for', () => {
     expect('maxDuration' in functionConfig('nodejs22.x')).toBe(false)
     expect(functionConfig('nodejs22.x', 300).maxDuration).toBe(300)
+  })
+
+  it('carries regions only when the deployment pins them', () => {
+    expect('regions' in functionConfig('nodejs22.x')).toBe(false)
+    expect(functionConfig('nodejs22.x', undefined, ['arn1']).regions).toEqual([
+      'arn1',
+    ])
+  })
+})
+
+describe('planRegions', () => {
+  it('reads a comma-separated list, however spaced', () => {
+    expect(planRegions('arn1')).toEqual(['arn1'])
+    expect(planRegions('arn1, fra1')).toEqual(['arn1', 'fra1'])
+  })
+
+  it('reads unset and blank alike as no pin', () => {
+    expect(planRegions(undefined)).toBeUndefined()
+    expect(planRegions('')).toBeUndefined()
+    expect(planRegions(' , ')).toBeUndefined()
   })
 })
 
@@ -107,6 +128,11 @@ describe('the output a deploy reads', () => {
     expect('maxDuration' in config(FUNCTION)).toBe(false)
   })
 
+  it('pins no region unless the deployment asks for one', () => {
+    expect('regions' in config(FUNCTION)).toBe(false)
+    expect('regions' in config(CRON_FUNCTION)).toBe(false)
+  })
+
   it('deploys the same bytes to both, not a link to one', () => {
     expect(read('functions', `${CRON_FUNCTION}.func`, 'index.mjs')).toBe(
       read('functions', `${FUNCTION}.func`, 'index.mjs'),
@@ -136,6 +162,33 @@ describe('the output a deploy reads', () => {
       expect(document.openapi).toMatch(/^3\.1/)
     } finally {
       await new Promise((closed) => server.close(closed))
+    }
+  })
+})
+
+describe('a deployment that pins its region (VEN-1186)', () => {
+  let dir: string
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'api-vercel-regions-'))
+    vi.stubEnv('FUNCTION_REGIONS', 'arn1')
+    await writeBuildOutput({ outputDir: dir, log: () => {} })
+  }, 60_000)
+
+  afterAll(() => {
+    vi.unstubAllEnvs()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('pins both functions beside the data stores', () => {
+    for (const fn of [FUNCTION, CRON_FUNCTION]) {
+      const config = JSON.parse(
+        readFileSync(
+          join(dir, 'functions', `${fn}.func`, '.vc-config.json'),
+          'utf8',
+        ),
+      ) as Record<string, unknown>
+      expect(config.regions).toEqual(['arn1'])
     }
   })
 })

@@ -34,12 +34,26 @@ async function connectRedis(url: string, label: string) {
 
 export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
 
+const registeredGetters: Array<() => Promise<FailFastRedisClient | null>> = []
+
+/**
+ * Starts every registered client's connection, so a cold instance pays the
+ * TLS handshakes alongside its first request instead of inside its first
+ * reads. Returns how many it kicked, which is also the test seam.
+ */
+export function warmRedisClients(): number {
+  for (const getter of registeredGetters) {
+    getter().catch(() => undefined)
+  }
+  return registeredGetters.length
+}
+
 /** Neither a failed connect nor a dead connection is memoized. */
 export function failFastRedisClient(
   label: string,
 ): () => Promise<FailFastRedisClient | null> {
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
-  return () => {
+  const getter = () => {
     if (!clientPromise) {
       const attempt = (async () => {
         const url = redisUrl()
@@ -58,4 +72,6 @@ export function failFastRedisClient(
     }
     return clientPromise
   }
+  registeredGetters.push(getter)
+  return getter
 }

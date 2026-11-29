@@ -37,6 +37,7 @@ export interface FunctionConfig {
   readonly shouldAddHelpers: false
   readonly supportsResponseStreaming: true
   readonly maxDuration?: number
+  readonly regions?: readonly string[]
 }
 
 export interface BuildOutputConfig {
@@ -76,6 +77,7 @@ export function runtimeTarget(runtime: string): string {
 export function functionConfig(
   runtime: string,
   maxDuration?: number,
+  regions?: readonly string[],
 ): FunctionConfig {
   return {
     runtime,
@@ -84,7 +86,23 @@ export function functionConfig(
     shouldAddHelpers: false,
     supportsResponseStreaming: true,
     ...(maxDuration === undefined ? {} : { maxDuration }),
+    ...(regions === undefined ? {} : { regions }),
   }
+}
+
+/**
+ * `FUNCTION_REGIONS` ("arn1" or "arn1,fra1") pins the functions beside the
+ * data stores; every database and redis round trip otherwise crosses the
+ * distance between Vercel's default region and them (VEN-1186). Unset leaves
+ * the platform default.
+ */
+export function planRegions(raw: string | undefined): string[] | undefined {
+  if (!raw) return undefined
+  const regions = raw
+    .split(',')
+    .map((region) => region.trim())
+    .filter((region) => region.length > 0)
+  return regions.length > 0 ? regions : undefined
 }
 
 /**
@@ -102,6 +120,7 @@ export interface BuildOutputOptions {
   readonly packageDir?: string
   readonly outputDir?: string
   readonly nodeVersion?: string
+  readonly regions?: readonly string[]
   readonly log?: (message: string) => void
 }
 
@@ -112,6 +131,7 @@ export async function writeBuildOutput(
   const packageDir = options.packageDir ?? PACKAGE_DIR
   const log = options.log ?? ((message: string) => console.info(message))
   const runtime = planRuntime(options.nodeVersion ?? process.version)
+  const regions = options.regions ?? planRegions(process.env.FUNCTION_REGIONS)
 
   const outputDir = options.outputDir ?? resolve(packageDir, OUTPUT_DIRECTORY)
   rmSync(outputDir, { recursive: true, force: true })
@@ -130,7 +150,7 @@ export async function writeBuildOutput(
   )
   writeFileSync(
     resolve(dirname(bundle), '.vc-config.json'),
-    `${JSON.stringify(functionConfig(runtime), null, 2)}\n`,
+    `${JSON.stringify(functionConfig(runtime, undefined, regions), null, 2)}\n`,
   )
 
   // A copy, not a symlink: a `.func` that silently deployed empty would show only as ingest stopping.
@@ -140,7 +160,7 @@ export async function writeBuildOutput(
   writeFileSync(
     resolve(dirname(replay), '.vc-config.json'),
     `${JSON.stringify(
-      functionConfig(runtime, REPLAY_MAX_DURATION_SECONDS),
+      functionConfig(runtime, REPLAY_MAX_DURATION_SECONDS, regions),
       null,
       2,
     )}\n`,

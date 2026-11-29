@@ -15,6 +15,8 @@ function fakeCache(seed: Record<string, CachedFollowed> = {}) {
   const writes: Array<{ did: string; value: CachedFollowed }> = []
   const ttls: Array<number | undefined> = []
   const publisherReads: number[] = []
+  const backoffs: Array<{ did: string; pauseSeconds: number }> = []
+  let backoffHeld = false
   const deps = (
     followed: string[] | Error,
     publishers: string[] | Error = ['did:plc:a', 'did:plc:b'],
@@ -35,8 +37,25 @@ function fakeCache(seed: Record<string, CachedFollowed> = {}) {
       ttls.push(ttlSeconds)
       store.set(viewerDid, value)
     },
+    readBackoff: async () => backoffHeld,
+    writeBackoff: async (viewerDid, pauseSeconds) => {
+      backoffs.push({ did: viewerDid, pauseSeconds })
+      backoffHeld = true
+    },
   })
-  return { deps, asked, writes, store, publisherReads, ttls }
+  const holdBackoff = () => {
+    backoffHeld = true
+  }
+  return {
+    deps,
+    asked,
+    writes,
+    store,
+    publisherReads,
+    ttls,
+    backoffs,
+    holdBackoff,
+  }
 }
 
 describe('loadFollowedPublishers (VEN-1086)', () => {
@@ -59,7 +78,9 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('keeps a stored hit in this process too', async () => {
-    const { deps } = fakeCache({ [VIEWER]: { dids: ['did:plc:a'] } })
+    const { deps } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:a'], fetchedAt: Date.now() },
+    })
     await loadFollowedPublishers(VIEWER, deps(['did:plc:b']))
     expect(await cachedFollowedPublishers(VIEWER, async () => null)).toEqual([
       'did:plc:a',
@@ -67,7 +88,9 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('does not give a stored hit a fresh full lifetime in this process', async () => {
-    const { deps } = fakeCache({ [VIEWER]: { dids: ['did:plc:a'] } })
+    const { deps } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:a'], fetchedAt: Date.now() },
+    })
     await loadFollowedPublishers(VIEWER, deps(['did:plc:b']))
     vi.useFakeTimers()
     try {
@@ -82,7 +105,7 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
 
   it('answers a hit without touching the appview or the store', async () => {
     const { deps, asked, publisherReads } = fakeCache({
-      [VIEWER]: { dids: ['did:plc:a'] },
+      [VIEWER]: { dids: ['did:plc:a'], fetchedAt: Date.now() },
     })
     expect(await loadFollowedPublishers(VIEWER, deps(['did:plc:b']))).toEqual([
       'did:plc:a',
@@ -240,6 +263,8 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
       },
       readCached: async () => null,
       writeCached: async () => {},
+      readBackoff: async () => false,
+      writeBackoff: async () => {},
     }
     await expect(loadFollowedPublishers(VIEWER, failing)).rejects.toThrow(
       'appview down',
@@ -304,5 +329,113 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
       loadFollowedPublishers(other, shared),
     ])
     expect(asked.map((a) => a.viewer).sort()).toEqual([VIEWER, other].sort())
+  })
+})
+
+describe('stale stored answers (VEN-1186)', () => {
+  beforeEach(resetFollowsMemory)
+
+  it('serves a stale answer at once and refreshes it in the background', async () => {
+    const { deps, writes, asked } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:old'], fetchedAt: 0 },
+    })
+    await expect(
+      loadFollowedPublishers(VIEWER, deps(['did:plc:new'])),
+    ).resolves.toEqual(['did:plc:old'])
+    await vi.waitFor(() =>
+      expect(writes).toEqual([
+        { did: VIEWER, value: { dids: ['did:plc:new'] } },
+      ]),
+    )
+    expect(asked).toHaveLength(1)
+  })
+
+  it('launches no refresh for a fresh answer', async () => {
+    const { deps, asked } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:kept'], fetchedAt: Date.now() },
+    })
+    await expect(
+      loadFollowedPublishers(VIEWER, deps(['did:plc:unused'])),
+    ).resolves.toEqual(['did:plc:kept'])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(asked).toHaveLength(0)
+  })
+
+  it('treats an answer from before the stamp existed as stale', async () => {
+    const { deps, writes } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:old'] },
+    })
+    await expect(
+      loadFollowedPublishers(VIEWER, deps(['did:plc:new'])),
+    ).resolves.toEqual(['did:plc:old'])
+    await vi.waitFor(() =>
+      expect(writes).toEqual([
+        { did: VIEWER, value: { dids: ['did:plc:new'] } },
+      ]),
+    )
+  })
+
+  it('keeps the stale answer when the refresh fails, and backs off re-asking', async () => {
+    const { deps, writes, asked, backoffs } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:old'], fetchedAt: 0 },
+    })
+    const failing = deps(new Error('appview down'))
+
+    await expect(loadFollowedPublishers(VIEWER, failing)).resolves.toEqual([
+      'did:plc:old',
+    ])
+    await vi.waitFor(() => expect(asked).toHaveLength(1))
+    // The failure must not displace the serveable stored answer.
+    expect(writes).toEqual([])
+    await vi.waitFor(() =>
+      expect(backoffs).toEqual([{ did: VIEWER, pauseSeconds: 60 }]),
+    )
+
+    await expect(loadFollowedPublishers(VIEWER, failing)).resolves.toEqual([
+      'did:plc:old',
+    ])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(asked).toHaveLength(1)
+  })
+
+  it('honours a backoff armed by another instance', async () => {
+    const { deps, asked, holdBackoff } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:old'], fetchedAt: 0 },
+    })
+    holdBackoff()
+
+    await expect(
+      loadFollowedPublishers(VIEWER, deps(['did:plc:new'])),
+    ).resolves.toEqual(['did:plc:old'])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(asked).toHaveLength(0)
+  })
+
+  it('shares one background refresh across stale reads', async () => {
+    const { deps, asked, writes } = fakeCache({
+      [VIEWER]: { dids: ['did:plc:old'], fetchedAt: 0 },
+    })
+    let release: (dids: Set<string>) => void = () => undefined
+    const gated = new Promise<Set<string>>((resolve) => {
+      release = resolve
+    })
+    const d: FollowedPublisherDeps = {
+      ...deps(['did:plc:unused']),
+      fetchFollowedAmong: (viewerDid, dids) => {
+        asked.push({ viewer: viewerDid, publishers: [...dids] })
+        return gated
+      },
+    }
+    resetFollowsMemory()
+    await loadFollowedPublishers(VIEWER, d)
+    resetFollowsMemory()
+    await loadFollowedPublishers(VIEWER, d)
+    expect(asked).toHaveLength(1)
+    release(new Set(['did:plc:new']))
+    await vi.waitFor(() =>
+      expect(writes).toEqual([
+        { did: VIEWER, value: { dids: ['did:plc:new'] } },
+      ]),
+    )
   })
 })

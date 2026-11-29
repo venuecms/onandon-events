@@ -613,6 +613,33 @@ Three ways out, and nothing in the code needs to change for any of them:
   switch it back to production's redis before step 6 — sessions live there, and
   cutting over on a different redis signs every viewer out.
 
+### The two deployments also share one cache during step 4
+
+The lease is not the only unscoped key. Both deployments call themselves
+production, so `environmentKey` leaves both their cache prefixes bare, and
+`CACHE_VERSION` is the same `v2` on either side — the cutover changed no cache
+type. For the length of the window they therefore read and write one set of
+`cache:v2:*` entries while backed by two different databases, and whoever
+refreshes an entry last decides what the other serves.
+
+Where it shows is the index-wide counts, because a count is the one cached
+value that cannot be mistaken for the other store's. Measured on 2026-11-29,
+40 minutes after the merge: `/v1/map/events` reported `total` 66,829 while
+`/v1/events` reported 34,158 and climbing, from the same `pgCountEvents` on the
+same horizon. The map's number is the old database's — the new store had never
+held it — because `loadMapSummary` is cached under one `mapEvents:summary` key
+and the feed's `total` is counted per request.
+
+Nothing viewer-scoped crosses: `packages/core/src/cache.ts` holds public event
+reads and never session data. Event content crosses in principle and is mostly
+invisible in practice, since both stores are filling from the same network and
+agree on the near-term window — production's `/events` served the same 24
+events throughout. So the honest expectation for step 4 is that counts
+disagree between routes and neither is worth debugging. It clears at step 6,
+when the deployment holding the old database is replaced. If the disagreement
+is intolerable while it runs, the `REDIS_URL` option above is the fix, with the
+cost it already carries.
+
 ## 5. Preview deployments
 
 The rewrite destination in `apps/web/vercel.json` is a literal, so a preview

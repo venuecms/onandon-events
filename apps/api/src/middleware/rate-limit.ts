@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createMiddleware } from 'hono/factory'
-import { knob } from '@onandon/events-core/config'
+import { cronSecret, knob } from '@onandon/events-core/config'
 import { SESSION_COOKIE_NAME } from '@onandon/events-core/auth/cookie'
 import { cookieValue } from '@onandon/events-core/http/cookies'
 import { consumeRateToken } from '@onandon/events-core/http/rate-limit'
@@ -25,17 +25,26 @@ const WINDOW_MS = 60_000
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
- * `/healthz` is polled by a load balancer on a schedule nobody should have to
- * budget for, and the ingest replay is bearer-authenticated, called by one
- * scheduler, and runs for minutes — a 429 there would skip an ingest tick to
- * save a request this service wants.
+ * Polled by a load balancer on a schedule nobody should have to budget for,
+ * and it is the probe that reports whether this service is up at all.
  */
-const EXEMPT_PATHS = new Set(['/healthz', '/api/cron/replay'])
+const ALWAYS_EXEMPT = '/healthz'
+
+/**
+ * The ingest replay, exempt only while its own bearer check is the gate: it is
+ * called by one scheduler and runs for minutes, so a 429 there skips an ingest
+ * tick to save a request this service wants. With `CRON_SECRET` unset
+ * `requireCronSecret()` warns and lets every caller through, and then this is
+ * the only ceiling left on a 300-second function — so the exemption follows
+ * the secret rather than the path.
+ */
+const CRON_PATH = '/api/cron/replay'
 
 export interface RateLimitOptions {
   reads?: () => number
   writes?: () => number
   count?: RateCounter
+  cronSecret?: () => string | undefined
 }
 
 /**
@@ -50,8 +59,12 @@ export interface RateLimitOptions {
  * would turn edge caching off on every public read.
  */
 function subjectOf(c: Context<ApiEnv>): string | undefined {
-  const sid = cookieValue(c.req.header('cookie'), SESSION_COOKIE_NAME)
-  if (sid !== undefined) {
+  // Trimmed and required to be non-empty: `Cookie: atoll_sid=` is a cookie
+  // every caller sending one would share the hash of, so a blank value has to
+  // mean "no session" and fall through to the address. It cannot resolve to a
+  // viewer either way.
+  const sid = cookieValue(c.req.header('cookie'), SESSION_COOKIE_NAME)?.trim()
+  if (sid) {
     return `s:${createHash('sha256').update(sid).digest('base64url').slice(0, 22)}`
   }
   const address = c.var.clientAddress
@@ -61,9 +74,13 @@ function subjectOf(c: Context<ApiEnv>): string | undefined {
 export function rateLimit(options: RateLimitOptions = {}) {
   const reads = options.reads ?? (() => knob('rateLimitReadPerMinute'))
   const writes = options.writes ?? (() => knob('rateLimitWritePerMinute'))
+  const cronSecretConfigured = options.cronSecret ?? cronSecret
 
   return createMiddleware<ApiEnv>(async (c, next) => {
-    if (EXEMPT_PATHS.has(c.req.path)) return next()
+    if (c.req.path === ALWAYS_EXEMPT) return next()
+    if (c.req.path === CRON_PATH && cronSecretConfigured() !== undefined) {
+      return next()
+    }
 
     // Nothing identifies this caller — no session, and no proxy reporting an
     // address. Counting them all into one bucket is the failure worth avoiding:
@@ -105,6 +122,11 @@ export function rateLimit(options: RateLimitOptions = {}) {
     }
 
     await next()
+    // Never onto a response the CDN will hold, the way `requestId` is not: the
+    // remaining count belongs to the one caller who happened to miss, and
+    // every hit for the rest of the window would be served their budget as its
+    // own.
+    if (c.res.headers.has('cdn-cache-control')) return
     for (const [header, value] of Object.entries(headers)) {
       c.res.headers.set(header, value)
     }

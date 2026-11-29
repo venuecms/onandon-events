@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { consumeRateToken, redisRateCounter } from './rate-limit.ts'
+import {
+  consumeRateToken,
+  countFromReplies,
+  redisRateCounter,
+} from './rate-limit.ts'
 import { FakeRedis } from '../test/fake-redis.ts'
 import type { RateCounter } from './rate-limit.ts'
 
@@ -164,16 +168,30 @@ describe('redisRateCounter', () => {
   })
 
   // The real commands, against the double the store suites use: one INCR per
-  // call, and a TTL from the moment the key exists.
+  // call, and a TTL from the moment the key exists. The count is read by the
+  // shipped `countFromReplies` rather than by a second copy of that logic
+  // here, because reading the wrong reply slot is the failure that would leave
+  // the limiter enforcing nothing with this test still green.
   it('increments the key and gives it a ttl', async () => {
     const redis = new FakeRedis()
-    const counter = async (key: string, ttlMs: number) => {
-      const [count] = await redis.multi().incr(key).pExpire(key, ttlMs).exec()
-      return Number(count)
-    }
+    const counter = async (key: string, ttlMs: number) =>
+      countFromReplies(await redis.multi().incr(key).pExpire(key, ttlMs).exec())
 
     expect(await counter('k', MINUTE)).toBe(1)
     expect(await counter('k', MINUTE)).toBe(2)
     expect(redis.ttlOf('k')).toBe(MINUTE)
+  })
+})
+
+describe('countFromReplies', () => {
+  // `pExpire` is the second reply and answers a boolean, so slot one would
+  // make every call read as 1 and nothing would ever exceed its budget.
+  it('reads the INCR reply, which is the first', () => {
+    expect(countFromReplies([7, true])).toBe(7)
+  })
+
+  it('answers null for a reply that is not a number', () => {
+    expect(countFromReplies([])).toBeNull()
+    expect(countFromReplies(['nope', true])).toBeNull()
   })
 })

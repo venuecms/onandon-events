@@ -408,10 +408,21 @@ answering. Set it to the same value on both projects:
 openssl rand -hex 32
 ```
 
-A mismatch is not a lockout — the API ignores the forwarded address and counts
-renders against the front end's own, which only makes the ceiling coarser — so
-rotating it is: set the new value on both projects, redeploy the env on both.
-There is no window in which requests are refused.
+**Set it, and do not leave it unset.** A mismatch refuses nobody directly — the
+API just stops believing the forwarded address — but what it falls back to is
+the address the render left from, and every server render of the web app leaves
+from the same handful of Vercel egress addresses. All anonymous server-rendered
+traffic then shares **one** 600-reads-a-minute bucket, which is the whole site
+behind one caller's budget: a crawler walking distinct URLs can spend it and
+429 real visitors. The service logs `SERVICE_TOKEN is unset: the front end's
+renders are rate-limited as one caller` once per process, which is the only
+outward sign. Signed-in traffic is unaffected either way, since that is keyed
+on the session.
+
+Rotating it is therefore: set the new value on **both** projects, then redeploy
+the env on both. Requests are never refused for the mismatch itself, so the
+order does not matter and there is no coordinated window — the cost of the gap
+is the coarser bucket above, for its duration.
 
 **The budgets.** Two per-minute ceilings per caller, `RATE_LIMIT_READ_PER_MINUTE`
 (600) and `RATE_LIMIT_WRITE_PER_MINUTE` (120), counted per session where a
@@ -435,7 +446,22 @@ therefore has no rate limiting, which is also what a dev box is.
 One caller the limiter deliberately skips: a request that nothing identifies —
 no session cookie and no address reported by any proxy. Counting those
 together would put every anonymous render behind one bucket and throttle the
-whole site the moment a header stopped being forwarded.
+whole site the moment a header stopped being forwarded. A token-bearing render
+that forwards no address is in exactly that case and is skipped rather than
+charged to the front end's egress address.
+
+**Unverified, and the one thing to check on the first deploy.** Browser traffic
+reaches this service through the web project's rewrite, so there are two edges
+in front of it, and which address the second one reports — the browser's, or
+the first edge's — decides whether anonymous browser calls are counted per
+visitor or all together. `SERVICE_TOKEN` does not help here: a rewrite forwards
+the browser's own headers and cannot add one, so this half cannot be made
+token-bearing at all. Nothing in a test can reach it. After step 6, confirm two
+or more anonymous clients on different networks are not sharing a budget —
+`RateLimit-Remaining` on a public read dropping faster than your own requests
+account for is the symptom. If they are, `RATE_LIMIT_READ_PER_MINUTE=0` turns
+the read ceiling off immediately with no deploy, and the fix is to key the
+anonymous bucket on something the second edge preserves.
 
 ## 2b. Domains
 

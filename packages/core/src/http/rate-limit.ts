@@ -62,6 +62,20 @@ const COUNTER_TIMEOUT_MS = 250
 const getRateRedisClient = failFastRedisClient('ratelimit')
 
 /**
+ * The new count out of the pipeline's replies, or null when it does not read
+ * as a number.
+ *
+ * Its own function so a test drives the real slot: `INCR` is queued first, so
+ * the count is slot zero, and reading slot one instead would take `pExpire`'s
+ * boolean — `Number(true)` is 1, so every caller would look like their first
+ * request of the window and nothing would ever be refused.
+ */
+export function countFromReplies(replies: Array<unknown>): number | null {
+  const value = Number(replies[0])
+  return Number.isFinite(value) ? value : null
+}
+
+/**
  * The redis counter, failing *open* for a missing redis, a failing one and a
  * slow one alike.
  *
@@ -78,13 +92,12 @@ export const redisRateCounter: RateCounter = async (key, ttlMs) => {
       // One round trip for both: the counter has to carry a TTL from the
       // moment it exists, or a window whose key is never touched again is kept
       // for ever.
-      const [count] = await redis
+      const replies = await redis
         .multi()
         .incr(key)
         .pExpire(key, Math.ceil(ttlMs))
         .exec()
-      const value = Number(count)
-      return Number.isFinite(value) ? value : null
+      return countFromReplies(replies)
     }
     // Cleared in the `finally`: a timer left pending holds a serverless
     // function awake for the rest of its deadline, and strands a callback

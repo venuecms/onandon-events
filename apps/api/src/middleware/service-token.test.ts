@@ -25,10 +25,9 @@ async function get(
   headers: Record<string, string>,
   configured?: string | undefined,
 ) {
-  const response = await app(configured).request(
-    'https://api.example/thing',
-    { headers },
-  )
+  const response = await app(configured).request('https://api.example/thing', {
+    headers,
+  })
   return (await response.json()) as {
     serviceHop: boolean
     clientAddress: string | null
@@ -55,9 +54,9 @@ describe('serviceTokenMiddleware', () => {
   // An unset variable must not make every caller the service hop, which is
   // what an `expected === presented` comparison on two undefineds would do.
   it('trusts nobody when no token is configured', async () => {
-    expect(
-      await get({ [SERVICE_TOKEN_HEADER]: '' }, undefined),
-    ).toMatchObject({ serviceHop: false })
+    expect(await get({ [SERVICE_TOKEN_HEADER]: '' }, undefined)).toMatchObject({
+      serviceHop: false,
+    })
     expect(await get({}, undefined)).toMatchObject({ serviceHop: false })
   })
 
@@ -90,15 +89,17 @@ describe('serviceTokenMiddleware', () => {
     ).toMatchObject({ clientAddress: '203.0.113.7' })
   })
 
-  // A trusted caller that forwards nothing falls back to its own address
-  // rather than to none, so the limiter still has a subject.
-  it('falls back to the proxy address when the service hop forwards none', async () => {
+  // A trusted hop's own address is the front end's egress address, shared by
+  // every render the deployment makes. Falling back to it would put all of
+  // them in one rate-limit bucket and throttle the whole site, so a trusted
+  // hop that forwards nothing is unattributable instead.
+  it('never falls back to the service hop’s own address', async () => {
     expect(
       await get({
         [SERVICE_TOKEN_HEADER]: TOKEN,
         'x-real-ip': '203.0.113.7',
       }),
-    ).toMatchObject({ clientAddress: '203.0.113.7', serviceHop: true })
+    ).toMatchObject({ clientAddress: null, serviceHop: true })
   })
 
   it('holds a forwarded address to the same cap as a reported one', async () => {

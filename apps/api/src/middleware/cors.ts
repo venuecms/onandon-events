@@ -7,6 +7,20 @@ export const ALLOWED_HEADERS = ['content-type', 'x-request-id']
 export const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE']
 
 /**
+ * What a browser may read off the response. None of the rate-limit headers is
+ * CORS-safelisted, `Retry-After` included, so in the split-origin arrangement
+ * — which local dev is — a client would read `null` for every one of them and
+ * the budget the OpenAPI document promises would be invisible.
+ */
+export const EXPOSED_HEADERS = [
+  'x-request-id',
+  'ratelimit-limit',
+  'ratelimit-remaining',
+  'ratelimit-reset',
+  'retry-after',
+]
+
+/**
  * CORS for the configured front ends, with credentials.
  *
  * The allowlist is read per request rather than closed over, so a deployment
@@ -23,7 +37,7 @@ export function corsMiddleware(
     credentials: true,
     allowHeaders: ALLOWED_HEADERS,
     allowMethods: ALLOWED_METHODS,
-    exposeHeaders: ['x-request-id'],
+    exposeHeaders: EXPOSED_HEADERS,
     maxAge: 600,
   })
 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.ts'
+import { publicCache } from './cache-policy.ts'
 import { PROBLEM_CONTENT_TYPE } from './errors.ts'
 
 const manifest = JSON.parse(
@@ -166,6 +167,62 @@ describe('createApp', () => {
     await app.request('/probe')
 
     expect(sessionRead).toBe(false)
+  })
+
+  // The limiter runs on every request in this chain, so its headers meet
+  // `publicCache()` here and nowhere a middleware test can reach. A budget is
+  // one caller's, and a response the CDN holds is served to everyone.
+  describe('the rate limiter in the real middleware chain', () => {
+    /** A counter with no redis, so the budget is actually enforced here. */
+    function spent() {
+      const counts = new Map<string, number>()
+      return (key: string) => {
+        const next = (counts.get(key) ?? 0) + 1
+        counts.set(key, next)
+        return Promise.resolve(next)
+      }
+    }
+
+    it('puts no budget headers on a publicly cached read', async () => {
+      const app = createApp({
+        rateLimit: { reads: () => 100, writes: () => 100, count: spent() },
+      })
+      app.get('/public-probe', publicCache(), (c) => {
+        c.var.cachePublicly()
+        return c.text('held')
+      })
+      app.get('/private-probe', (c) => c.text('mine'))
+      const headers = { 'x-real-ip': '203.0.113.7' }
+
+      const cached = await app.request('/public-probe', { headers })
+      const private_ = await app.request('/private-probe', { headers })
+
+      expect(cached.headers.get('cdn-cache-control')).toContain('s-maxage')
+      expect(cached.headers.get('ratelimit-remaining')).toBeNull()
+      // The same chain, the same caller: proof the header is withheld for
+      // being cacheable rather than never set at all.
+      expect(private_.headers.get('ratelimit-remaining')).not.toBeNull()
+    })
+
+    it('refuses over the budget without ever reading the session', async () => {
+      const app = createApp({
+        rateLimit: { reads: () => 1, writes: () => 1, count: spent() },
+      })
+      let sessionRead: boolean | undefined
+      app.get('/probe', (c) => {
+        sessionRead = c.var.sessionRead()
+        return c.text('ok')
+      })
+      const headers = { 'x-real-ip': '203.0.113.7', cookie: 'atoll_sid=abc' }
+
+      expect((await app.request('/probe', { headers })).status).toBe(200)
+      const refused = await app.request('/probe', { headers })
+
+      expect(refused.status).toBe(429)
+      expect(await refused.json()).toMatchObject({ code: 'rate_limited' })
+      expect(refused.headers.get('retry-after')).not.toBeNull()
+      expect(sessionRead).toBe(false)
+    })
   })
 })
 

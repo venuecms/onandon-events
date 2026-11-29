@@ -30,11 +30,23 @@ export const SERVICE_TOKEN_HEADER = 'x-service-token'
 /** Header a trusted caller names the viewer's own address on. */
 export const CLIENT_ADDRESS_HEADER = 'x-client-address'
 
+let warnedAboutMissingToken = false
+
 export function serviceTokenMiddleware(
   configured: () => string | undefined = serviceToken,
 ) {
   return createMiddleware<ApiEnv>(async (c, next) => {
     const expected = configured()
+    // Unset is a working deployment with a coarser limiter, and the cost is
+    // invisible from the outside: with the front end's renders unidentified,
+    // every anonymous one of them counts against the address it left from, so
+    // one budget covers the whole site's server-rendered traffic.
+    if (expected === undefined && !warnedAboutMissingToken) {
+      warnedAboutMissingToken = true
+      console.warn(
+        'SERVICE_TOKEN is unset: the front end’s renders are rate-limited as one caller',
+      )
+    }
     const presented = c.req.header(SERVICE_TOKEN_HEADER)
     // Both checked for presence before the compare: an unset variable beside
     // an absent header is two undefineds, and an equality that read those as
@@ -45,11 +57,16 @@ export function serviceTokenMiddleware(
       tokenEquals(presented, expected)
 
     c.set('serviceHop', serviceHop)
+    // A trusted hop's own address is never the answer, even when it forwards
+    // none: it is the front end's egress address, shared by every render the
+    // deployment makes, so falling back to it would put every anonymous render
+    // in one bucket and throttle the whole site. No forwarded address on a
+    // trusted hop means unattributable, which the limiter skips instead.
     c.set(
       'clientAddress',
-      (serviceHop
+      serviceHop
         ? addressValue(c.req.header(CLIENT_ADDRESS_HEADER))
-        : undefined) ?? clientAddress(c.req.raw),
+        : clientAddress(c.req.raw),
     )
 
     await next()

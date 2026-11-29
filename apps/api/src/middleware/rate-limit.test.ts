@@ -21,7 +21,12 @@ function counting() {
 }
 
 function app(
-  options: { reads?: number; writes?: number; count?: RateCounter } = {},
+  options: {
+    reads?: number
+    writes?: number
+    count?: RateCounter
+    cronSecret?: () => string | undefined
+  } = {},
 ) {
   const instance = new Hono<ApiEnv>()
   instance.onError(errorHandler)
@@ -31,6 +36,7 @@ function app(
       reads: () => options.reads ?? 2,
       writes: () => options.writes ?? 2,
       count: options.count ?? counting().count,
+      cronSecret: options.cronSecret ?? (() => 'a-cron-secret'),
     }),
   )
   instance.get('/healthz', (c) => c.text('ok'))
@@ -154,6 +160,58 @@ describe('rateLimit', () => {
 
     expect((await request(instance, '/healthz')).status).toBe(200)
     expect((await request(instance, '/api/cron/replay')).status).toBe(200)
+  })
+
+  // With no cron secret set, `requireCronSecret()` warns and lets every caller
+  // through, so this is the only ceiling left on a 300-second function.
+  it('stops exempting the ingest cron when no cron secret gates it', async () => {
+    const instance = app({ reads: 1, cronSecret: () => undefined })
+    await request(instance, '/api/cron/replay')
+
+    expect((await request(instance, '/api/cron/replay')).status).toBe(429)
+  })
+
+  it('still exempts the health probe with no cron secret set', async () => {
+    const instance = app({ reads: 1, cronSecret: () => undefined })
+    await request(instance, '/healthz')
+
+    expect((await request(instance, '/healthz')).status).toBe(200)
+  })
+
+  // The budget belongs to one caller, so a response the CDN holds must not
+  // carry it: every hit for the rest of the window would be served that
+  // caller's remaining count as its own.
+  it('puts no budget headers on a response the CDN will hold', async () => {
+    const instance = new Hono<ApiEnv>()
+    instance.use(serviceTokenMiddleware(() => undefined))
+    instance.use(
+      rateLimit({ reads: () => 5, writes: () => 5, count: counting().count }),
+    )
+    instance.get('/v1/events', (c) => {
+      c.header('cdn-cache-control', 'public, s-maxage=30')
+      return c.text('read')
+    })
+
+    const response = await request(instance, '/v1/events')
+
+    expect(response.headers.get('cdn-cache-control')).toBe(
+      'public, s-maxage=30',
+    )
+    expect(response.headers.get('ratelimit-limit')).toBeNull()
+    expect(response.headers.get('ratelimit-remaining')).toBeNull()
+  })
+
+  // `Cookie: atoll_sid=` is a cookie anyone can send, and every caller sending
+  // one would otherwise share the hash of the empty string.
+  it('does not treat a blank session cookie as a session', async () => {
+    const instance = app({ reads: 1 })
+    await request(instance, '/v1/events', { headers: { cookie: 'atoll_sid=' } })
+
+    const other = await instance.request('https://api.example/v1/events', {
+      headers: { 'x-real-ip': '198.51.100.9', cookie: 'atoll_sid=' },
+    })
+
+    expect(other.status).toBe(200)
   })
 
   // Our own redis being down must not become an outage of the service: the

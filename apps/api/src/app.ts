@@ -56,6 +56,7 @@ import {
 import type { CalendarDeps } from './routes/calendar.ts'
 import type { FeedDeps } from './routes/feed.ts'
 import type { HealthProbes } from './routes/health.ts'
+import type { RateLimitOptions } from './middleware/rate-limit.ts'
 import type { SessionReaders } from './middleware/session.ts'
 import type { handleMediaProxy } from '@onandon/events-core/media/proxy'
 import type { completeOAuthCallback } from '@onandon/events-core/auth/callback'
@@ -83,6 +84,13 @@ export interface AppOptions {
    * and a live atproto grant.
    */
   session?: SessionReaders
+  /**
+   * The request budgets. Defaults to the knobs over redis; a test supplies a
+   * counter so the limiter can be driven through this whole chain, which is
+   * where its interaction with `publicCache()` lives — with no redis it fails
+   * open and a test of the real app would pass without exercising it.
+   */
+  rateLimit?: RateLimitOptions
 }
 
 // zod-openapi answers a failed `createRoute` validation itself unless a hook
@@ -131,7 +139,7 @@ export function createApp(options: AppOptions = {}) {
   app.use(cachePolicy)
   app.use(corsMiddleware())
   app.use(serviceTokenMiddleware())
-  app.use(rateLimit())
+  app.use(rateLimit(options.rateLimit))
   app.use(sessionMiddleware(options.session))
   app.use(csrfProtection())
   app.use(posthogCapture())

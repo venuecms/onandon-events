@@ -110,9 +110,11 @@ client address otherwise. An answer inside its budget carries
 the answer is a 429 problem document with \`code: "rate_limited"\` and a
 \`Retry-After\` in seconds. \`/healthz\` and the ingest replay are exempt.
 Deliberately a ceiling on abuse rather than a guarantee: where the counter
-behind it cannot answer, requests pass uncounted and carry no \`RateLimit-*\`
-headers at all, so treat their absence as "not measured" and not as "no
-limit".
+behind it cannot answer, requests pass uncounted. Those carry no
+\`RateLimit-*\` headers at all, and neither do the public reads that are
+cacheable at the edge — one caller's remaining budget must not be stored and
+served to the next — so treat the absence of these headers as "not reported"
+rather than as "no limit".
 
 **Caching.** The public reads carry CDN cache headers and may be answered from
 an edge or from a shared read-through cache, so a write is not immediately

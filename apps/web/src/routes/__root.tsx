@@ -30,6 +30,7 @@ import { THEME_INIT_SCRIPT } from '#/lib/theme/theme'
 import { localeQuery } from '#/lib/i18n/queries'
 import { DEFAULT_LOCALE } from '#/lib/i18n/locales'
 import { shareCardTags, siteShareCard } from '#/lib/share-card'
+import { siteOrigin } from '#/lib/site-origin'
 import {
   LocaleProvider,
   useResolvedLocale,
@@ -77,7 +78,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
           content: VIEWPORT_CONTENT,
         },
         ...PWA_META,
-        ...shareCardTags(siteShareCard(translatorFor(locale))),
+        ...shareCardTags(siteShareCard(translatorFor(locale), siteOrigin())),
       ],
       links: [
         {

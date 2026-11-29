@@ -13,7 +13,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '#/components/ui/popover'
-import { VenueMark } from '#/components/venue-mark'
 import {
   accountDisplayName,
   accountInitial,
@@ -207,7 +206,13 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
           to="/"
           className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-foreground"
         >
-          <VenueMark className="size-6 shrink-0" />
+          <img
+            src="/icon-512.png"
+            alt=""
+            width={24}
+            height={24}
+            className="size-6 shrink-0 dark:invert"
+          />
           {BRAND_NAME}
         </Link>
         {/* Below lg the bottom tab bar is the nav, so this row hides rather

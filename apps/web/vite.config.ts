@@ -27,7 +27,7 @@ const config = defineConfig(({ mode }) => {
       devtools(),
       nitro({
         routeRules: {
-          '/favicon.svg': { headers: { 'cache-control': ICON_CACHE } },
+          '/favicon.png': { headers: { 'cache-control': ICON_CACHE } },
           '/icon-*.png': { headers: { 'cache-control': ICON_CACHE } },
         },
       }),

@@ -106,11 +106,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
           rel: 'stylesheet',
           href: appCss,
         },
-        // The same mark the header draws, served from public/.
         {
           rel: 'icon',
-          type: 'image/svg+xml',
-          href: '/favicon.svg',
+          type: 'image/png',
+          href: '/favicon.png',
         },
         // The manifest and the one icon link Safari reads (VEN-1016).
         ...PWA_LINKS,

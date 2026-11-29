@@ -39,11 +39,6 @@ const REDIS_TIMEOUT_MS = 250
 // a miss costs: a second spent connecting is far cheaper than paginating the
 // collection out of the PDS.
 const CONNECT_BUDGET_MS = 1_000
-
-// A drop is worth more waiting than a read: losing a read is a slow page, where
-// losing a drop is a wrong one for the whole TTL above. It sits in a save's
-// response, which has already paid a write to the viewer's PDS.
-const DROP_CONNECT_BUDGET_MS = 2_000
 const getListsRedisClient = failFastRedisClient(
   'viewer-lists',
   CONNECT_BUDGET_MS,
@@ -93,15 +88,16 @@ const redisDeps: SubjectsCacheDeps = {
     await withTimeout(redis.set(key, raw, { EX: TTL_SECONDS }))
   },
   dropCached: async (key) => {
-    const redis = await getListsRedisClient(DROP_CONNECT_BUDGET_MS)
+    const redis = await getListsRedisClient()
     if (redis) {
       await withTimeout(redis.del(key))
       return true
     }
     // With no redis configured nothing was stored to begin with, so the entry
     // is as gone as it can be. Only a redis we have and could not reach leaves
-    // one behind.
-    return redisUrl() === undefined
+    // one behind. Falsy rather than undefined, to agree with what redis.ts
+    // treats as unconfigured.
+    return !redisUrl()
   },
 }
 

@@ -18,12 +18,17 @@ export const CACHE_TTL_SECONDS = 120
 // client, because the store's queues commands indefinitely while it reconnects.
 const REDIS_TIMEOUT_MS = 250
 
-// Barely anything, unlike the per-viewer caches' budget: what a miss here costs
-// is one Postgres read, so a cold instance is better off going to the store and
-// letting the connection warm for the next read than waiting out a handshake.
-// Non-zero only so a connection that is nearly up is still used.
-const CONNECT_BUDGET_MS = 25
-const getCacheRedisClient = failFastRedisClient('cache', CONNECT_BUDGET_MS)
+// Barely anything for a read, unlike the per-viewer caches' budget: what a miss
+// here costs is one Postgres read, so a cold instance is better off going to the
+// store and letting the connection warm than waiting out a handshake. Non-zero
+// only so a connection that is nearly up is still used.
+const READ_CONNECT_BUDGET_MS = 25
+
+// A write waits, where a read does not: the entry is what every *other*
+// instance reads instead of Postgres, so dropping it for the want of a
+// handshake spends the miss again on each of them.
+const WRITE_CONNECT_BUDGET_MS = 500
+const getCacheRedisClient = failFastRedisClient('cache', READ_CONNECT_BUDGET_MS)
 
 // A default feed page fits; a very large response stays in memory and the CDN
 // rather than taking up shared memory for two minutes.
@@ -128,7 +133,7 @@ async function writeRemote(key: string, entry: Entry): Promise<void> {
   try {
     const raw = JSON.stringify(entry)
     if (Buffer.byteLength(raw) > MAX_REMOTE_ENTRY_BYTES) return
-    const redis = await getCacheRedisClient()
+    const redis = await getCacheRedisClient(WRITE_CONNECT_BUDGET_MS)
     if (redis) await withTimeout(redis.set(key, raw, { EX: CACHE_TTL_SECONDS }))
   } catch (error) {
     console.error('[cache] write failed', error)

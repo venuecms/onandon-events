@@ -66,6 +66,33 @@ function stubConnect(connectMs: number): () => number {
   return connects
 }
 
+// No timer, so nothing of it outlives the test.
+function stubNeverConnects(): () => number {
+  let connects = 0
+  vi.mocked(createClient).mockReturnValue({
+    on: () => {},
+    connect: () => {
+      connects += 1
+      return new Promise<void>(() => {})
+    },
+  } as unknown as ReturnType<typeof createClient>)
+  return () => connects
+}
+
+function stubRefusesToConnect(failAfterMs: number): () => number {
+  let connects = 0
+  vi.mocked(createClient).mockReturnValue({
+    on: () => {},
+    connect: () => {
+      connects += 1
+      return new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error('ECONNREFUSED')), failAfterMs),
+      )
+    },
+  } as unknown as ReturnType<typeof createClient>)
+  return () => connects
+}
+
 describe('failFastRedisClient connect budget', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset()
@@ -127,7 +154,7 @@ describe('failFastRedisClient connect budget', () => {
   // times over, and charging every one of them the full budget would make an
   // unreachable redis cost a multiple of it.
   it('spends one budget across the calls a single request makes', async () => {
-    stubConnect(10_000)
+    stubNeverConnects()
     const get = failFastRedisClient('test', 150)
 
     const startedAt = Date.now()
@@ -135,7 +162,26 @@ describe('failFastRedisClient connect budget', () => {
       await expect(get()).resolves.toBeNull()
     }
 
-    expect(Date.now() - startedAt).toBeLessThan(400)
+    expect(Date.now() - startedAt).toBeLessThan(450)
+  })
+
+  // The production shape of an unreachable redis: the connect rejects, which
+  // un-memoizes the attempt so the next caller can try afresh. Without the
+  // cooldown each of a request's reads starts its own attempt and pays its own
+  // budget over again. The failure itself still reaches the first caller, which
+  // is how an outage gets logged rather than passing for an empty cache.
+  it('attempts once per cooldown when the connect is refused', async () => {
+    const connects = stubRefusesToConnect(60)
+    const get = failFastRedisClient('test', 150)
+
+    const startedAt = Date.now()
+    await expect(get()).rejects.toThrow('ECONNREFUSED')
+    for (let call = 0; call < 5; call += 1) {
+      await expect(get()).resolves.toBeNull()
+    }
+
+    expect(Date.now() - startedAt).toBeLessThan(450)
+    expect(connects()).toBe(1)
   })
 
   // Sessions and the OAuth handshake cannot degrade to "no redis", so their

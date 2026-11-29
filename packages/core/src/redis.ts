@@ -4,6 +4,14 @@ import { deployEnv, redisUrl } from './config.ts'
 const CONNECT_TIMEOUT_MS = 5_000
 const MAX_RECONNECT_ATTEMPTS = 3
 
+// How long a budgeted getter answers "no redis" after a connect has failed,
+// without attempting another. A refused connect is not memoized — the next
+// caller is meant to get a fresh attempt — but a request that asks several
+// times over would otherwise start an attempt, and pay a budget, at every one.
+// Long enough to cover a request, short enough that a recovered redis is picked
+// up in the next.
+const CONNECT_FAILURE_COOLDOWN_MS = 2_000
+
 /**
  * Keeps one environment's keys from reaching another's when they share a redis
  * URL. Production keeps its bare keys, so sessions and the activity log, which
@@ -54,22 +62,33 @@ export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
  * connect and read as a hard failure. The attempt outlives the budget, so the
  * next caller finds the connection ready instead of starting another.
  *
- * The budget belongs to the *attempt*, not to each call of this getter: a
- * request that asks several times over — the For You render asks six — would
- * otherwise wait the whole of it again at every one, turning an unreachable
- * redis into a multiple of the budget rather than the budget.
+ * The budget is spent from when the attempt started, not from each call of this
+ * getter: a request that asks several times over — the For You render asks six
+ * — would otherwise wait the whole of it again at every one, turning a redis
+ * that is merely slow into a multiple of the budget. A *failed* connect is
+ * bounded by the cooldown above instead, since it un-memoizes the attempt.
  *
- * Without a budget a caller waits on connectTimeout, which is what the callers
- * that have no degraded mode — sessions, the OAuth handshake — need.
+ * A caller may pass its own budget, for the writes whose worth is not the same
+ * as their reads'. Without one, either way, the caller waits on connectTimeout,
+ * which is what the callers that have no degraded mode — sessions, the OAuth
+ * handshake — need.
  */
 export function failFastRedisClient(
   label: string,
   connectBudgetMs?: number,
-): () => Promise<FailFastRedisClient | null> {
+): (budgetMs?: number) => Promise<FailFastRedisClient | null> {
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
   let connecting = false
-  let deadline = 0
-  return () => {
+  let attemptStartedAt = 0
+  let failedAt = 0
+  return (budgetMs = connectBudgetMs) => {
+    if (
+      budgetMs !== undefined &&
+      !clientPromise &&
+      Date.now() - failedAt < CONNECT_FAILURE_COOLDOWN_MS
+    ) {
+      return Promise.resolve(null)
+    }
     if (!clientPromise) {
       const attempt = (async () => {
         const url = redisUrl()
@@ -83,11 +102,16 @@ export function failFastRedisClient(
       })()
       clientPromise = attempt
       connecting = true
-      deadline = Date.now() + (connectBudgetMs ?? 0)
-      const settle = () => {
-        connecting = false
-      }
-      attempt.then(settle, settle)
+      attemptStartedAt = Date.now()
+      attempt.then(
+        () => {
+          connecting = false
+        },
+        () => {
+          connecting = false
+          failedAt = Date.now()
+        },
+      )
       attempt.catch(() => {
         if (clientPromise === attempt) clientPromise = undefined
       })
@@ -95,8 +119,11 @@ export function failFastRedisClient(
     // Only an attempt still in flight is budgeted. A settled one is answered
     // from as it is, so a connection that came up late is not thrown away by a
     // budget that has since run out.
-    if (connectBudgetMs === undefined || !connecting) return clientPromise
-    return withBudget(clientPromise, Math.max(0, deadline - Date.now()))
+    if (budgetMs === undefined || !connecting) return clientPromise
+    return withBudget(
+      clientPromise,
+      Math.max(0, attemptStartedAt + budgetMs - Date.now()),
+    )
   }
 }
 

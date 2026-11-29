@@ -151,16 +151,14 @@ describe('failFastRedisClient connect budget', () => {
   // The budget is the attempt's, not each call's: a For You render asks six
   // times over, and charging every one of them the full budget would make an
   // unreachable redis cost a multiple of it.
-  it('spends one budget across the calls a single request makes', async () => {
+  it('holds no caller longer than the budget it asked for', async () => {
     stubNeverConnects()
-    const get = failFastRedisClient('test', 150)
+    const get = failFastRedisClient('test', 1_000)
 
     const startedAt = Date.now()
-    for (let call = 0; call < 4; call += 1) {
-      await expect(get()).resolves.toBeNull()
-    }
+    await expect(get(60)).resolves.toBeNull()
 
-    expect(Date.now() - startedAt).toBeLessThan(450)
+    expect(Date.now() - startedAt).toBeLessThan(250)
   })
 
   // The shape an unreachable redis really takes: a rejecting connect, which
@@ -193,12 +191,12 @@ describe('failFastRedisClient connect budget', () => {
     await expect(get(500)).resolves.not.toBeNull()
   })
 
-  // Concurrent callers wait as one and are charged for it once. Charged
-  // separately, the three reads a landing render fires would spend triple what
-  // they waited and starve the write that follows them of its own budget.
-  it('charges concurrent callers one budget between them', async () => {
+  // A short-budget read must not spend a later, more patient caller's budget
+  // for it: the write that follows a landing render's reads is what fills the
+  // cache for every other instance.
+  it('leaves a later caller its full budget after short ones gave up', async () => {
     stubConnect(400)
-    const get = failFastRedisClient('test', 150)
+    const get = failFastRedisClient('test', 25)
 
     expect(await Promise.all([get(), get(), get()])).toEqual([null, null, null])
 

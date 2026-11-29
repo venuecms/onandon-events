@@ -38,11 +38,6 @@ const REDIS_TIMEOUT_MS = 250
 // a miss costs: a second spent connecting is far cheaper than paginating the
 // collection out of the PDS.
 const CONNECT_BUDGET_MS = 1_000
-
-// A drop waits longer than a read, because losing one is not a slow page but a
-// wrong one: the viewer keeps looking at a list they have already changed until
-// the TTL runs out. Bounded all the same — it sits in a save's response.
-const DROP_CONNECT_BUDGET_MS = 2_000
 const getListsRedisClient = failFastRedisClient(
   'viewer-lists',
   CONNECT_BUDGET_MS,
@@ -92,7 +87,7 @@ const redisDeps: SubjectsCacheDeps = {
     await withTimeout(redis.set(key, raw, { EX: TTL_SECONDS }))
   },
   dropCached: async (key) => {
-    const redis = await getListsRedisClient(DROP_CONNECT_BUDGET_MS)
+    const redis = await getListsRedisClient()
     if (!redis) return false
     await withTimeout(redis.del(key))
     return true

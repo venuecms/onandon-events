@@ -64,10 +64,10 @@ export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
  * spans this call covers the handshake, which is how a cold instance comes to
  * read its first command as a hard failure.
  *
- * A budget bounds time spent *waiting* on one attempt, not elapsed time, and
- * concurrent callers share a wait. So the several asks one request makes cost
- * it the budget rather than a multiple, while an ask arriving after the request
- * went off and did something else still has its own willingness to wait.
+ * Each call waits at most its own budget, and no more than one connection is
+ * ever in flight. What bounds an unreachable redis is therefore not the budget
+ * but the cooldown above and connectTimeout, since a request's asks are mostly
+ * concurrent and a concurrent wait is one wait.
  */
 export function failFastRedisClient(
   label: string,
@@ -76,9 +76,6 @@ export function failFastRedisClient(
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
   let connecting = false
   let failedAt = 0
-  let waitedMs = 0
-  let capMs = 0
-  let sharedWait: Promise<FailFastRedisClient | null> | undefined
   return (budgetMs = connectBudgetMs) => {
     if (
       budgetMs !== undefined &&
@@ -100,9 +97,6 @@ export function failFastRedisClient(
       })()
       clientPromise = attempt
       connecting = true
-      waitedMs = 0
-      capMs = 0
-      sharedWait = undefined
       attempt.then(
         () => {
           connecting = false
@@ -119,17 +113,7 @@ export function failFastRedisClient(
     // A settled attempt is answered from as it is, so a connection that came up
     // late is not thrown away by a budget that has since run out.
     if (budgetMs === undefined || !connecting) return clientPromise
-    if (sharedWait) return sharedWait
-    capMs = Math.max(capMs, budgetMs)
-    const grantMs = Math.min(budgetMs, capMs - waitedMs)
-    if (grantMs <= 0) return Promise.resolve(null)
-    const waitingSince = Date.now()
-    const wait = withBudget(clientPromise, grantMs).finally(() => {
-      waitedMs += Date.now() - waitingSince
-      if (sharedWait === wait) sharedWait = undefined
-    })
-    sharedWait = wait
-    return wait
+    return withBudget(clientPromise, budgetMs)
   }
 }
 

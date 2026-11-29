@@ -367,10 +367,10 @@ const GATE_TIMEOUT_MS = 250
 // there is no counter to raise.
 const SECOND_MS = 1_000
 
-// Waits for the handshake where the gate will not wait for a command, because
-// what it gives up on is not a slow answer but the ceiling itself: this gate
-// fails open, so a cold instance that skipped it would send unmetered.
-const CONNECT_BUDGET_MS = 1_000
+// The handshake's own allowance, so a cold instance does not lose the deadline
+// above to it and send without having claimed anything. No larger than that
+// deadline: what this gate must not become is what the viewer is waiting for.
+const CONNECT_BUDGET_MS = GATE_TIMEOUT_MS
 const getGateRedisClient = failFastRedisClient('geocode', CONNECT_BUDGET_MS)
 
 /**
@@ -389,18 +389,6 @@ const getGateRedisClient = failFastRedisClient('geocode', CONNECT_BUDGET_MS)
  * standing in for one of theirs.
  */
 async function claimSecond(): Promise<boolean> {
-  // Deliberately NOT scoped by environment, the one other key that is not
-  // (store.ts's ingest lease): the ceiling belongs to the egress IP the
-  // provider sees, and a preview sharing a redis URL with production is
-  // sharing that address too. Scoped, each would hold a second of its own and
-  // the two together would send twice the rate from one place.
-  //
-  // The clock is read here rather than passed in: a timestamp captured before
-  // the cache's own redis round trip can name a second that has already
-  // passed, and claiming a past second puts two requests into one real one.
-  const key = `${redisKeyPrefix()}:geocode:rate:${Math.floor(
-    Date.now() / SECOND_MS,
-  )}`
   // Cleared in the `finally`, the way cache.ts's withTimeout does it: a timer
   // left pending after redis has answered holds a serverless function awake
   // for the rest of its deadline, and strands a callback under fake timers.
@@ -411,6 +399,18 @@ async function claimSecond(): Promise<boolean> {
     // without having claimed anything.
     const redis = await getGateRedisClient()
     if (!redis) return true
+    // Deliberately NOT scoped by environment, the one other key that is not
+    // (store.ts's ingest lease): the ceiling belongs to the egress IP the
+    // provider sees, and a preview sharing a redis URL with production is
+    // sharing that address too. Scoped, each would hold a second of its own and
+    // the two together would send twice the rate from one place.
+    //
+    // The clock is read after the handshake, not before: a timestamp taken
+    // ahead of a redis round trip can name a second that has already passed,
+    // and claiming a past second leaves the real one free for a second sender.
+    const key = `${redisKeyPrefix()}:geocode:rate:${Math.floor(
+      Date.now() / SECOND_MS,
+    )}`
     const claim = redis.set(key, '1', {
       condition: 'NX',
       expiration: { type: 'PX', value: SECOND_MS },

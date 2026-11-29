@@ -482,6 +482,14 @@ there: the two paths with no fallback, one origin, and each path rewritten to
 itself. Renaming the API host is therefore a commit, which is the trade for
 the two halves never being able to ship apart.
 
+**The steps below are deploys of two projects, and one merge triggers both.**
+Both Vercel projects build this repo from `main`, so merging the release PR
+deploys the API's fix _and_ the web app's cutover at the same moment — which
+would cut over onto a store that is still empty, because the API cannot ingest
+until that same merge lands. Step 4 is a window between two deploys of
+different projects, and getting it needs the web project's build held back for
+the length of it. §4a is how.
+
 1. Create the Supabase project (§0) and keep its connection string. Merging
    the migrations PR applies nothing by itself — the schema arrives with step
    2 — which is also why that PR stands alone: it changes nothing the current
@@ -496,6 +504,17 @@ the two halves never being able to ship apart.
    nothing calls a service that is not up. Then check `/healthz`, that
    `/api/cron/replay` reports a 300s budget, and that `/v1/events` answers —
    with an empty `events` array, which is correct at this point.
+
+   If the project was already created from a commit that predates this branch,
+   this step is done apart from the serving: that build pushed the schema, so
+   the tables are there and empty, while the functions cannot load at all —
+   every path 404s and `/api/cron/replay` 500s. The two halves came from
+   different parts of the build, which is why one worked. The fix is this
+   branch's `src/deploy/` build, so re-check `/healthz` after the merge that
+   carries it rather than before, and read §4a first — with the project
+   already up, that merge is what starts step 4, and it is also the one that
+   would cut the web app over.
+
 3. Create the two Vault secrets (§0.1), pointing `ingest_api_origin` at the
    project from step 2. Ingest starts on the next five-minute tick; confirm
    with `cron.job_run_details` and `net._http_response`.
@@ -523,6 +542,52 @@ the two halves never being able to ship apart.
    is to the API project's previous deployment, not the web one's. The
    schedule is not part of either rollback: it lives in the database and keeps
    calling whatever `ingest_api_origin` names.
+
+### 4a. Holding the web build so step 4 has a window
+
+The API project's boot fix and the web app's cutover are in the same branch, so
+one merge to `main` is both deploys. Three ways to separate them; the first is
+the one to use.
+
+**Hold the web project's build.** Before merging, set the **web** project's
+_Ignored Build Step_ (Settings → Git) to:
+
+```sh
+exit 0
+```
+
+Exit 0 means _skip_, so every push to `main` records a skipped deployment and
+the production alias does not move: the web app keeps serving the deployment
+that is live now, with its own backend, its own `DATABASE_URL` and its own
+cron. The API project has its own setting and is untouched, so it builds, boots
+and ingests. Then step 4 runs for as long as it takes, step 5's env var is set
+whenever, and the cutover is: clear the field, **Redeploy** the latest `main`
+deployment with the build cache off (or push an empty commit to `main` — a
+skipped deployment is not always offered a redeploy). Nothing about the merge
+is re-done.
+
+So the merge is not step 6, it sits between steps 3 and 4: hold the build,
+merge, watch the store fill, then release the hold. Step 6 is the redeploy.
+
+Two properties worth knowing: the hold applies to _every_ push to `main`, which
+is the point but also means an unrelated hotfix will not ship while it is on;
+and the web cron is still running the whole time, from the live deployment, so
+pause it as well for the reason below.
+
+**Or split the merge.** Land an apps/api-only PR first, then the rest. Faithful
+to git rather than to a dashboard, but the API's half of this branch does not
+stand alone: it needs the `packages/core` config and onboarding changes, which
+the web app also builds against, so the "inert" half is not inert. It costs a
+rebase of the cutover branch onto it, and the review of a split neither half
+was written as.
+
+**Or merge and roll the web back.** No preparation at all: merge, then use the
+web project's instant rollback to the pre-cutover deployment, and promote the
+cutover one when the store is full. The cost is a real window — the build's
+duration plus however long until someone clicks — during which production
+serves the empty store, and a cutover that is now waiting on a human to
+remember to promote. Check the Crons tab after rolling back: the schedule
+belongs to whichever deployment is production.
 
 ### The two crons contend during step 4
 

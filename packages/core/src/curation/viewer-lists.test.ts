@@ -22,6 +22,7 @@ function fakeDeps(): SubjectsCacheDeps & { store: Map<string, string> } {
     },
     dropCached: async (key) => {
       store.delete(key)
+      return true
     },
   }
 }
@@ -131,7 +132,7 @@ describe('cachedSubjects', () => {
       writeCached: async () => {
         throw new Error('redis down')
       },
-      dropCached: async () => undefined,
+      dropCached: async () => true,
     }
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
@@ -187,6 +188,25 @@ describe('invalidateSubjects', () => {
       }),
     ).resolves.toBeUndefined()
 
+    error.mockRestore()
+  })
+
+  // A drop that never reached redis leaves the viewer looking at a list they
+  // have already changed, so it is reported rather than passing for a success.
+  it('says so when a drop never reached redis', async () => {
+    const deps = fakeDeps()
+    await cachedSubjects(VIEWER, COLLECTION, async () => ['at://before'], deps)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await invalidateSubjects(VIEWER, COLLECTION, {
+      ...deps,
+      dropCached: async () => false,
+    })
+
+    expect(error).toHaveBeenCalledWith(
+      '[viewer-lists] drop skipped, no redis',
+      subjectsKey(VIEWER, COLLECTION),
+    )
     error.mockRestore()
   })
 

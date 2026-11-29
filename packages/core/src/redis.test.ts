@@ -109,10 +109,8 @@ describe('failFastRedisClient connect budget', () => {
     await expect(get()).resolves.toBeNull()
   })
 
-  // The bug this budget exists for: a connect slower than a caller's per-command
-  // deadline but far faster than the PDS walk the cache stands in for. Charged
-  // to the command deadline it read as a hard error and a miss on every cold
-  // instance.
+  // The case the budget exists for: a connect slower than a caller's command
+  // deadline but far faster than the walk a miss costs.
   it('waits for a connect that finishes inside the budget', async () => {
     stubConnect(120)
     const get = failFastRedisClient('test', 1_000)
@@ -165,11 +163,9 @@ describe('failFastRedisClient connect budget', () => {
     expect(Date.now() - startedAt).toBeLessThan(450)
   })
 
-  // The production shape of an unreachable redis: the connect rejects, which
-  // un-memoizes the attempt so the next caller can try afresh. Without the
-  // cooldown each of a request's reads starts its own attempt and pays its own
-  // budget over again. The failure itself still reaches the first caller, which
-  // is how an outage gets logged rather than passing for an empty cache.
+  // The shape an unreachable redis really takes: a rejecting connect, which
+  // un-memoizes the attempt. The failure still reaches the first caller, so an
+  // outage is logged rather than passing for an empty cache.
   it('attempts once per cooldown when the connect is refused', async () => {
     const connects = stubRefusesToConnect(60)
     const get = failFastRedisClient('test', 150)
@@ -182,6 +178,31 @@ describe('failFastRedisClient connect budget', () => {
 
     expect(Date.now() - startedAt).toBeLessThan(450)
     expect(connects()).toBe(1)
+  })
+
+  // cache.ts's shape: a short-budget read, the fetch a miss costs, then a write
+  // worth more waiting than the read was. Charged against elapsed time since
+  // the attempt began, the fetch alone would have spent the write's budget.
+  it('gives a later caller its own budget after a long gap', async () => {
+    stubConnect(260)
+    const get = failFastRedisClient('test', 25)
+
+    await expect(get()).resolves.toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+
+    await expect(get(500)).resolves.not.toBeNull()
+  })
+
+  // Concurrent callers wait as one and are charged for it once. Charged
+  // separately, the three reads a landing render fires would spend triple what
+  // they waited and starve the write that follows them of its own budget.
+  it('charges concurrent callers one budget between them', async () => {
+    stubConnect(400)
+    const get = failFastRedisClient('test', 150)
+
+    expect(await Promise.all([get(), get(), get()])).toEqual([null, null, null])
+
+    await expect(get(500)).resolves.not.toBeNull()
   })
 
   // Sessions and the OAuth handshake cannot degrade to "no redis", so their

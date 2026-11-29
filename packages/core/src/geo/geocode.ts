@@ -366,7 +366,12 @@ const GATE_TIMEOUT_MS = 250
 // allowance is one by construction: whoever sets the key has that second, and
 // there is no counter to raise.
 const SECOND_MS = 1_000
-const getGateRedisClient = failFastRedisClient('geocode')
+
+// Waits for the handshake where the gate will not wait for a command, because
+// what it gives up on is not a slow answer but the ceiling itself: this gate
+// fails open, so a cold instance that skipped it would send unmetered.
+const CONNECT_BUDGET_MS = 1_000
+const getGateRedisClient = failFastRedisClient('geocode', CONNECT_BUDGET_MS)
 
 /**
  * Take the request for the second the clock is in, or answer false because
@@ -401,18 +406,19 @@ async function claimSecond(): Promise<boolean> {
   // for the rest of its deadline, and strands a callback under fake timers.
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const claim = async () => {
-      const redis = await getGateRedisClient()
-      if (!redis) return 'OK'
-      return redis.set(key, '1', {
-        condition: 'NX',
-        expiration: { type: 'PX', value: SECOND_MS },
-      })
-    }
+    // Taken before the deadline below starts: a deadline spanning the handshake
+    // is one a cold instance loses every time, and losing it here means sending
+    // without having claimed anything.
+    const redis = await getGateRedisClient()
+    if (!redis) return true
+    const claim = redis.set(key, '1', {
+      condition: 'NX',
+      expiration: { type: 'PX', value: SECOND_MS },
+    })
     const timeout = new Promise<'OK'>((resolve) => {
       timer = setTimeout(() => resolve('OK'), GATE_TIMEOUT_MS)
     })
-    return (await Promise.race([claim(), timeout])) === 'OK'
+    return (await Promise.race([claim, timeout])) === 'OK'
   } catch (error) {
     console.error('[geocode] the rate gate failed open', error)
     return true

@@ -4,12 +4,11 @@ import { deployEnv, redisUrl } from './config.ts'
 const CONNECT_TIMEOUT_MS = 5_000
 const MAX_RECONNECT_ATTEMPTS = 3
 
-// How long a budgeted getter answers "no redis" after a connect has failed,
-// without attempting another. A refused connect is not memoized — the next
-// caller is meant to get a fresh attempt — but a request that asks several
-// times over would otherwise start an attempt, and pay a budget, at every one.
-// Long enough to cover a request, short enough that a recovered redis is picked
-// up in the next.
+// How long a budgeted getter answers "no redis" after a failed connect without
+// attempting another. A refused connect is deliberately not memoized, so
+// without this a request that asks several times over starts an attempt, and
+// pays a budget, at every one. Long enough to cover a request, short enough
+// that the next one picks up a recovered redis.
 const CONNECT_FAILURE_COOLDOWN_MS = 2_000
 
 /**
@@ -55,23 +54,20 @@ export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
  * connect nor a dead connection is memoized: the next caller gets a fresh
  * connection attempt instead of a stale error or a closed client.
  *
- * `connectBudgetMs` bounds how long a caller waits for the handshake, and
- * answers `null` — "no redis for this call" — past it. It belongs here rather
- * than in a caller's own deadline because that deadline bounds a *command*: a
- * cold instance's first read would otherwise spend the whole of it on the
- * connect and read as a hard failure. The attempt outlives the budget, so the
- * next caller finds the connection ready instead of starting another.
+ * `connectBudgetMs` bounds the wait for the handshake, answering `null` past
+ * it; a caller may pass its own for an operation worth more or less waiting
+ * than the rest. With no budget the caller waits on connectTimeout, which is
+ * what the callers with no degraded mode — sessions, the OAuth handshake —
+ * need.
  *
- * The budget is spent from when the attempt started, not from each call of this
- * getter: a request that asks several times over — the For You render asks six
- * — would otherwise wait the whole of it again at every one, turning a redis
- * that is merely slow into a multiple of the budget. A *failed* connect is
- * bounded by the cooldown above instead, since it un-memoizes the attempt.
+ * **Take the client before starting any deadline of your own.** A deadline that
+ * spans this call covers the handshake, which is how a cold instance comes to
+ * read its first command as a hard failure.
  *
- * A caller may pass its own budget, for the writes whose worth is not the same
- * as their reads'. Without one, either way, the caller waits on connectTimeout,
- * which is what the callers that have no degraded mode — sessions, the OAuth
- * handshake — need.
+ * A budget bounds time spent *waiting* on one attempt, not elapsed time, and
+ * concurrent callers share a wait. So the several asks one request makes cost
+ * it the budget rather than a multiple, while an ask arriving after the request
+ * went off and did something else still has its own willingness to wait.
  */
 export function failFastRedisClient(
   label: string,
@@ -79,8 +75,10 @@ export function failFastRedisClient(
 ): (budgetMs?: number) => Promise<FailFastRedisClient | null> {
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
   let connecting = false
-  let attemptStartedAt = 0
   let failedAt = 0
+  let waitedMs = 0
+  let capMs = 0
+  let sharedWait: Promise<FailFastRedisClient | null> | undefined
   return (budgetMs = connectBudgetMs) => {
     if (
       budgetMs !== undefined &&
@@ -102,7 +100,9 @@ export function failFastRedisClient(
       })()
       clientPromise = attempt
       connecting = true
-      attemptStartedAt = Date.now()
+      waitedMs = 0
+      capMs = 0
+      sharedWait = undefined
       attempt.then(
         () => {
           connecting = false
@@ -116,14 +116,20 @@ export function failFastRedisClient(
         if (clientPromise === attempt) clientPromise = undefined
       })
     }
-    // Only an attempt still in flight is budgeted. A settled one is answered
-    // from as it is, so a connection that came up late is not thrown away by a
-    // budget that has since run out.
+    // A settled attempt is answered from as it is, so a connection that came up
+    // late is not thrown away by a budget that has since run out.
     if (budgetMs === undefined || !connecting) return clientPromise
-    return withBudget(
-      clientPromise,
-      Math.max(0, attemptStartedAt + budgetMs - Date.now()),
-    )
+    if (sharedWait) return sharedWait
+    capMs = Math.max(capMs, budgetMs)
+    const grantMs = Math.min(budgetMs, capMs - waitedMs)
+    if (grantMs <= 0) return Promise.resolve(null)
+    const waitingSince = Date.now()
+    const wait = withBudget(clientPromise, grantMs).finally(() => {
+      waitedMs += Date.now() - waitingSince
+      if (sharedWait === wait) sharedWait = undefined
+    })
+    sharedWait = wait
+    return wait
   }
 }
 

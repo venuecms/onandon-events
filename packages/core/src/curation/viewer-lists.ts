@@ -34,10 +34,15 @@ const MAX_ENTRY_BYTES = 256 * 1024
 
 const REDIS_TIMEOUT_MS = 250
 
-// Generous against the command deadline, because what it is weighed against is
-// not that deadline but the walk a miss costs: a second spent connecting is far
-// cheaper than paginating the collection out of the PDS.
+// What the handshake is weighed against is not the deadline above but the walk
+// a miss costs: a second spent connecting is far cheaper than paginating the
+// collection out of the PDS.
 const CONNECT_BUDGET_MS = 1_000
+
+// A drop waits longer than a read, because losing one is not a slow page but a
+// wrong one: the viewer keeps looking at a list they have already changed until
+// the TTL runs out. Bounded all the same — it sits in a save's response.
+const DROP_CONNECT_BUDGET_MS = 2_000
 const getListsRedisClient = failFastRedisClient(
   'viewer-lists',
   CONNECT_BUDGET_MS,
@@ -65,18 +70,17 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-// Each operation owes its own deadline. A deadline around the whole of one is
-// what this module used to keep, and it is the bug: the redis implementation
-// connects lazily, so the clock covered the handshake too and a cold instance
-// read every first call as a failure.
+// Each operation owes its own deadline, which is why none is wrapped in one
+// below: a deadline spanning the whole of one would cover the lazy handshake
+// the redis implementation starts.
 export type SubjectsCacheDeps = {
   readCached: (key: string) => Promise<string | null>
   writeCached: (key: string, raw: string) => Promise<void>
-  dropCached: (key: string) => Promise<void>
+  // Answers whether the key is now gone, so a drop that never reached redis is
+  // not mistaken for one that did.
+  dropCached: (key: string) => Promise<boolean>
 }
 
-// Each takes the client before starting the clock below, so the handshake is
-// held to its own budget rather than eating the command's.
 const redisDeps: SubjectsCacheDeps = {
   readCached: async (key) => {
     const redis = await getListsRedisClient()
@@ -88,9 +92,10 @@ const redisDeps: SubjectsCacheDeps = {
     await withTimeout(redis.set(key, raw, { EX: TTL_SECONDS }))
   },
   dropCached: async (key) => {
-    const redis = await getListsRedisClient()
-    if (!redis) return
+    const redis = await getListsRedisClient(DROP_CONNECT_BUDGET_MS)
+    if (!redis) return false
     await withTimeout(redis.del(key))
+    return true
   },
 }
 
@@ -196,9 +201,14 @@ async function writeStored(
   }
 }
 
+// The one operation here whose failure is worth a line even when redis is
+// simply absent: everything else degrades to a slower answer, where a lost drop
+// leaves the viewer looking at a list they have already changed.
 async function dropStored(key: string, deps: SubjectsCacheDeps): Promise<void> {
   try {
-    await deps.dropCached(key)
+    if (!(await deps.dropCached(key))) {
+      console.error('[viewer-lists] drop skipped, no redis', key)
+    }
   } catch (error) {
     console.error('[viewer-lists] drop failed', error)
   }

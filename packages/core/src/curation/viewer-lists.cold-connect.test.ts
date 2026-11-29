@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createClient } from 'redis'
 import { cachedSubjects, resetSubjectsCache } from './viewer-lists.ts'
 
-// The default redis-backed deps, not an injected fake: what regressed was the
-// handshake being charged to the command deadline, which only the real getter
-// goes through. The getter memoizes its connection for the life of the module,
-// so the one case below has to be the only one here that connects.
+// Drives the default redis deps rather than an injected fake, since the
+// handshake only happens in those. The getter memoizes its connection for the
+// life of the module, so the case below has to be the only one here that
+// connects.
 
 vi.mock('redis', () => ({ createClient: vi.fn() }))
 

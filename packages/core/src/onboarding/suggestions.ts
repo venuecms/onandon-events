@@ -1,16 +1,25 @@
 import type { FollowSuggestion } from '@onandon/events-contracts'
 // The discovery rail's Follow Suggestions (VEN-1032): accounts holding a venue
-// sidecar (com.venuecms.event.extras), nearest first, never one the viewer
-// follows. With no region for the viewer it is a varied set of the same accounts.
+// sidecar (com.venuecms.event.extras), nearest first. The read is public and
+// cached, so the viewer's own follows come out of the rows it was sent rather
+// than out of the ranking — `visibleSuggestions`, below.
 
 // Enough rows to be a choice, few enough that the rail does not outrun the
 // panel beside it. The frames draw six.
 export const MAX_SUGGESTIONS = 6
 
-// How many rows a read sends. More than the rail shows, so that a follow the read
-// didn't know of — the feed payload's copy running ahead of it, an onboarding pass
-// on /welcome — brings in the next row instead of shortening the list.
-export const SUGGESTION_POOL = 24
+/**
+ * How many rows the *public* read sends.
+ *
+ * That read ranks for nobody, so it cannot take the viewer's follows out before
+ * the cap the way a viewer-scoped one does — the rail subtracts them from the
+ * rows it was sent (`visibleSuggestions`). This is the headroom that keeps the
+ * rail full for someone who already follows much of what it would offer: every
+ * venue the welcome screen's starter packs could have had them follow, plus the
+ * rows the rail draws. Below that, a thorough onboarding pass empties the rail
+ * it is supposed to fill.
+ */
+export const PUBLIC_SUGGESTION_POOL = 48
 
 // Upper bound on the ranked list one read holds. Far above the rows shown, because
 // followed accounts come out of this list before the rows are taken.
@@ -28,7 +37,7 @@ export type FollowCandidate = {
 
 export type {
   FollowSuggestion,
-  FollowSuggestionsPayload,
+  FollowSuggestionsData,
 } from '@onandon/events-contracts'
 
 // FNV-1a. Only has to scatter DIDs evenly and give the same answer every time.
@@ -46,15 +55,17 @@ function scatter(value: string): number {
  * applies, so they never cost a row.
  *
  * Measured venues go nearest first. The rest follow in an order scattered by
- * `seed`, the viewer's DID, which is what "various" means with no region: not the
- * same busiest accounts for everyone, and no clock or randomness, so it stays the
- * same across a server render, hydration and every read in the cache window.
+ * `seed` — no clock and no randomness, so the answer is the same across a
+ * server render, hydration and every read in the cache window. The only caller
+ * passes `''`: that read is shared by everyone and cached, so the tail is one
+ * fixed order rather than per-viewer. A seed per viewer is what this takes to
+ * vary it, and a viewer-scoped read is what it would take to send one.
  */
 export function rankFollowCandidates(
   candidates: readonly FollowCandidate[],
   followedDids: Iterable<string>,
   seed: string,
-  limit: number = SUGGESTION_POOL,
+  limit: number,
 ): FollowCandidate[] {
   const skip = new Set(followedDids)
   const measured: FollowCandidate[] = []

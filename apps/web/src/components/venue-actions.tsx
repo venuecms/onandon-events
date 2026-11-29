@@ -6,10 +6,10 @@ import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
 import { track } from '#/lib/analytics/client'
-import { submitFollow } from '#/lib/curation/functions'
+import { submitFollow } from '#/lib/curation/api'
 import { hopefulWrite } from '#/lib/curation/optimistic'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
-import { submitVenueClaim } from '#/lib/venues/functions'
+import { submitVenueClaim } from '#/lib/venues/api'
 import { venueProfileQuery } from '#/lib/venues/queries'
 import { safeHref } from '#/lib/url'
 import { cn } from '#/lib/utils'
@@ -45,8 +45,7 @@ function useFollowToggle(
         next: !following,
         paint: setHope,
         submit: async () =>
-          (await submitFollow({ data: { did, following: !following } }))
-            .following,
+          (await submitFollow({ did, following: !following })).following,
         confirm: (value) => onFollowingChange(did, value),
       })
       if (result.ok) {
@@ -286,9 +285,7 @@ export function VenueClaimForm({
     setPending(true)
     setErrorKey(null)
     try {
-      const saved = await submitVenueClaim({
-        data: { did, name, description, url },
-      })
+      const saved = await submitVenueClaim({ did, name, description, url })
       // Written into the query, not refetched: fetchVenueProfile is publicly
       // CDN-cached, so a refetch can be answered from the edge with the
       // pre-claim presence and the owner would watch their own edit vanish. A

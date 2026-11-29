@@ -9,6 +9,7 @@ import {
   landingRedirect,
   needsWelcome,
   parseRegion,
+  railRegion,
   readInterests,
   readRegion,
   readWelcomeGate,
@@ -337,5 +338,29 @@ describe('coordinate rounding', () => {
       lat: 52.52,
       lng: 13.405,
     })
+  })
+})
+
+describe('railRegion', () => {
+  const DEVICE = { lat: 59.3293, lng: 18.0686, city: 'Stockholm' }
+  const ACCOUNT = { lat: 52.52, lng: 13.405, city: 'Berlin' }
+
+  it('prefers the device, which is where the pick was most recently made', () => {
+    expect(railRegion(DEVICE, { region: ACCOUNT, interests: [] })).toEqual(
+      DEVICE,
+    )
+  })
+
+  // The case the rail used to get from the server: a viewer who onboarded on
+  // another browser, where this localStorage knows nothing about them.
+  it('falls back to the account copy on a device that has none', () => {
+    expect(railRegion(null, { region: ACCOUNT, interests: [] })).toEqual(
+      ACCOUNT,
+    )
+  })
+
+  it('is no region when neither knows one', () => {
+    expect(railRegion(null, null)).toBeNull()
+    expect(railRegion(null, { region: null, interests: ['noise'] })).toBeNull()
   })
 })

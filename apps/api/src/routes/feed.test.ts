@@ -280,26 +280,42 @@ describe('GET /api/feed.xml', () => {
     expect(body).toContain(`https://onandon.example/events/${VENUE_DID}/r1`)
   })
 
-  // The self-link is the one URL that has to name the document itself rather
-  // than the front end, or a validator cannot find the feed it is reading.
-  it('names itself at the origin it was served from', async () => {
+  /** Served at an API hostname of its own, which is the proxied arrangement. */
+  async function servedAtApiHost(): Promise<string> {
+    const response = await createApp({
+      feed: {
+        resolvePdsFn: async () => PDS,
+        listRecordsFn: records(),
+        ensureFreshFn: async () => {},
+        loadCardsByUrisFn: async () => [],
+        loadCardsByDidsFn: async () => [],
+        loadEventsFn: async () => [],
+        claimedNamesFn: async () => new Map(),
+      },
+    }).request(`https://api.onandon.example/api/feed.xml?did=${DID}`)
+    return response.text()
+  }
+
+  // The self-link has to be an address the reader can poll, and a reader may
+  // replace the one it has with it. That is the front end's: this path is
+  // rewritten there to this service, or 308s here from it, so it resolves
+  // either way — while this service's own hostname is the one the deploy doc
+  // promises stays renameable because nothing publishes it.
+  it('names itself at the origin a reader subscribes to', async () => {
     vi.stubEnv('WEB_ORIGINS', 'https://onandon.example')
 
-    const body = await (
-      await createApp({
-        feed: {
-          resolvePdsFn: async () => PDS,
-          listRecordsFn: records(),
-          ensureFreshFn: async () => {},
-          loadCardsByUrisFn: async () => [],
-          loadCardsByDidsFn: async () => [],
-          loadEventsFn: async () => [],
-          claimedNamesFn: async () => new Map(),
-        },
-      }).request(`https://api.onandon.example/api/feed.xml?did=${DID}`)
-    ).text()
+    expect(await servedAtApiHost()).toContain(
+      `https://onandon.example/api/feed.xml?did=${encodeURIComponent(DID)}`,
+    )
+  })
 
-    expect(body).toContain(
+  // One deployment serving both, which is where this app came from: there is
+  // no other origin to name and the request's own is the answer.
+  it('names the request origin when nothing says where the front end is', async () => {
+    vi.stubEnv('WEB_ORIGINS', '')
+    vi.stubEnv('APP_URL', '')
+
+    expect(await servedAtApiHost()).toContain(
       `https://api.onandon.example/api/feed.xml?did=${encodeURIComponent(DID)}`,
     )
   })

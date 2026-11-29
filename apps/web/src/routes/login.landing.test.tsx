@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => ({
   // `window.location.href`, which jsdom cannot follow. The whole observable
   // effect under test is the argument, and a rejected start still records it.
   startAtprotoLogin: vi.fn<
-    (input: { data: { handle: string; returnTo?: string } }) => Promise<{
+    (input: { handle: string; returnTo?: string }) => Promise<{
       ok: false
       error: string
     }>
@@ -58,7 +58,7 @@ vi.mock('@tanstack/react-query', () => ({
   queryOptions: (options: unknown) => options,
   keepPreviousData: undefined,
 }))
-vi.mock('#/lib/auth/functions', () => ({
+vi.mock('#/lib/auth/api', () => ({
   hasActiveSession: vi.fn(),
   startAtprotoLogin: mocks.startAtprotoLogin,
 }))
@@ -141,7 +141,7 @@ async function signIn(): Promise<{ handle: string; returnTo?: string }> {
   type(HANDLE)
   await submit()
   expect(mocks.startAtprotoLogin).toHaveBeenCalledTimes(1)
-  return mocks.startAtprotoLogin.mock.calls[0][0].data
+  return mocks.startAtprotoLogin.mock.calls[0][0]
 }
 
 describe('where a sign-in is told to land', () => {

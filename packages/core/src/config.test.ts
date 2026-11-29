@@ -3,9 +3,11 @@ import {
   appUrl,
   appviewUrl,
   deployEnv,
+  isProductionDeploy,
   envNumber,
   knob,
   knobVariable,
+  oauthClientOrigin,
   parseCsvList,
   posthogServerConfig,
   PUBLIC_APPVIEW_URL,
@@ -133,6 +135,44 @@ describe('deployEnv', () => {
     delete process.env.VERCEL_ENV
     expect(deployEnv()).toBe('development')
   })
+
+  it('reads a blank value as unset rather than as an environment', () => {
+    process.env.DEPLOY_ENV = '  '
+    process.env.VERCEL_ENV = 'preview'
+    expect(deployEnv()).toBe('preview')
+  })
+})
+
+// A different rule from `deployEnv`'s precedence, and deliberately: the step
+// that reads this applies migrations, so every variable that names a
+// deployment has to agree. `DEPLOY_ENV=production` on a preview is how a
+// preview is told to share production's redis keys — a legitimate setting that
+// must not also become permission to push a schema.
+describe('isProductionDeploy', () => {
+  const asked = (deployment: Record<string, string>) =>
+    isProductionDeploy((name) => deployment[name])
+
+  it('is true where the only variable set says production', () => {
+    expect(asked({ DEPLOY_ENV: 'production' })).toBe(true)
+    expect(asked({ VERCEL_ENV: 'production' })).toBe(true)
+    expect(asked({ DEPLOY_ENV: 'production', VERCEL_ENV: 'production' })).toBe(
+      true,
+    )
+  })
+
+  it('is false when they disagree, whichever way round', () => {
+    expect(asked({ DEPLOY_ENV: 'production', VERCEL_ENV: 'preview' })).toBe(
+      false,
+    )
+    expect(asked({ DEPLOY_ENV: 'preview', VERCEL_ENV: 'production' })).toBe(
+      false,
+    )
+  })
+
+  it('is false where nothing names a deployment at all', () => {
+    expect(asked({})).toBe(false)
+    expect(asked({ DEPLOY_ENV: '   ' })).toBe(false)
+  })
 })
 
 describe('appUrl', () => {
@@ -178,6 +218,40 @@ describe('appUrl', () => {
 
   it('is undefined when nothing configures an origin', () => {
     expect(appUrl()).toBeUndefined()
+  })
+})
+
+describe('oauthClientOrigin', () => {
+  it('is the deployment origin when nothing names one', () => {
+    process.env.APP_URL = 'https://api.atoll.example'
+    expect(oauthClientOrigin()).toBe('https://api.atoll.example')
+  })
+
+  // The proxied deployment: the browser only ever sees the front end, so the
+  // client id stays there while this service answers somewhere else. Without
+  // the override the identity would follow APP_URL onto a host whose cookie
+  // the front end's origin can never send.
+  it('takes the front end’s origin when one is configured', () => {
+    process.env.APP_URL = 'https://api.atoll.example'
+    process.env.OAUTH_CLIENT_ORIGIN = 'https://atoll.example'
+    expect(oauthClientOrigin()).toBe('https://atoll.example')
+  })
+
+  it('normalizes to a bare origin, like every other origin here', () => {
+    process.env.OAUTH_CLIENT_ORIGIN = 'atoll.example/oauth/callback'
+    expect(oauthClientOrigin()).toBe('https://atoll.example')
+  })
+
+  // A malformed value falls back rather than throwing: every login would
+  // otherwise fail on a variable nobody is looking at.
+  it('ignores a value that is not a URL', () => {
+    process.env.APP_URL = 'https://api.atoll.example'
+    process.env.OAUTH_CLIENT_ORIGIN = 'http://'
+    expect(oauthClientOrigin()).toBe('https://api.atoll.example')
+  })
+
+  it('is undefined when nothing configures either', () => {
+    expect(oauthClientOrigin()).toBeUndefined()
   })
 })
 
@@ -246,7 +320,7 @@ describe('webAppOrigin', () => {
   })
 
   it('is never the API’s origin once WEB_ORIGINS names the front end', () => {
-    process.env.APP_URL = 'https://api.onandon.cc'
+    process.env.APP_URL = 'https://api-events.onandon.cc'
     process.env.WEB_ORIGINS = 'https://events.onandon.cc'
     expect(webAppOrigin()).toBe('https://events.onandon.cc')
   })

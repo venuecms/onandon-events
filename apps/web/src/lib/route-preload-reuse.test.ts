@@ -76,13 +76,13 @@ describe('route loaders reuse what the preload fetched', () => {
 
   it('erases only the type imports, so the check below cannot be neutered', () => {
     const source = [
-      "import type { A } from '#/lib/a/functions'",
+      "import type { A } from '#/lib/a/api'",
       'export type B = { c: string }',
-      "import { d } from '#/lib/d/functions'",
+      "import { d } from '#/lib/d/api'",
     ].join('\n')
     const stripped = withoutTypeImports(source)
-    expect(stripped).not.toContain('#/lib/a/functions')
-    expect(stripped).toContain('#/lib/d/functions')
+    expect(stripped).not.toContain('#/lib/a/api')
+    expect(stripped).toContain('#/lib/d/api')
   })
 
   it('the event card link preloads on viewport, not only on intent', () => {
@@ -120,11 +120,12 @@ describe('route loaders reuse what the preload fetched', () => {
       // way, and say why on their own loaders.)
       expect(source).toMatch(/context\.queryClient\.prefetchQuery\(/)
       expect(source).not.toMatch(/queryClient\.ensure\w*Quer/)
-      // The server fn is reached through the query's queryFn now; a route that
-      // imports one again has a loader calling it directly. Type-only imports
-      // are exempt — the payload types live beside the fn that returns them
-      // and are erased from the bundle, so they are stripped before matching.
-      expect(withoutTypeImports(source)).not.toMatch(/\/functions'/)
+      // The API is reached through the query's queryFn now; a route that
+      // imports a `lib/<domain>/api` module again has a loader calling it
+      // directly. Type-only imports are exempt — the payload types live beside
+      // the calls that return them and are erased from the bundle, so they are
+      // stripped before matching.
+      expect(withoutTypeImports(source)).not.toMatch(/\/api'/)
     }
   })
 })

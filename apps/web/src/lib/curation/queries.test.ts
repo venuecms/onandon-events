@@ -18,11 +18,7 @@ import {
 import type { InfiniteData } from '@tanstack/react-query'
 import type { ActivityPayload } from '#/lib/activity/types'
 import type { SessionUser } from '@onandon/events-contracts'
-import type {
-  EarlierFeedPayload,
-  ForYouPayload,
-  SavedPayload,
-} from './functions'
+import type { EarlierFeedPayload, ForYouPayload, SavedPayload } from './types'
 
 const VIEWER = 'did:plc:alice'
 
@@ -824,53 +820,50 @@ describe('patchFollowedVenues', () => {
 })
 
 describe('follow suggestions after a follow write', () => {
-  const suggestions = { signedIn: true, suggestions: [], degraded: false }
+  // The rail's own payload: public, so it carries nothing about the viewer.
+  const suggestions = { suggestions: [], degraded: false }
 
-  function mounted(enabled = true) {
+  function mounted() {
     let calls = 0
     const client = new QueryClient()
     const options = {
-      ...followSuggestionsQuery(VIEWER, null),
+      ...followSuggestionsQuery(null),
       queryFn: () => {
         calls++
         return Promise.resolve(suggestions)
       },
-      enabled,
     }
     client.setQueryData(options.queryKey, suggestions)
     const unsubscribe = new QueryObserver(client, options).subscribe(() => {})
     return { client, unsubscribe, calls: () => calls, key: options.queryKey }
   }
 
-  it('re-reads at once on an unfollow', () => {
-    const { client, unsubscribe, calls } = mounted()
-    expect(calls()).toBe(0)
-    patchFollowedVenues(client, VIEWER, ['did:plc:gone'], false)
-    expect(calls()).toBe(1)
-    unsubscribe()
-  })
-
-  it('only marks them stale on a follow, so the used row stays', () => {
+  // The rows are the public ranking — the same for every viewer, and filtered
+  // by the rail out of the follow lists these writes patch. So a follow or an
+  // unfollow neither re-reads this entry nor marks it stale: the read would be
+  // handed the same rows back, and the viewer's own follows are already applied
+  // where they are drawn.
+  it('is left alone by a follow', () => {
     const { client, unsubscribe, calls, key } = mounted()
     patchFollowedVenues(client, VIEWER, ['did:plc:new'], true)
     expect(calls()).toBe(0)
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
     unsubscribe()
   })
 
-  it('costs nothing where the rail is hidden', () => {
-    const { client, unsubscribe, calls, key } = mounted(false)
+  it('is left alone by an unfollow', () => {
+    const { client, unsubscribe, calls, key } = mounted()
     patchFollowedVenues(client, VIEWER, ['did:plc:gone'], false)
     expect(calls()).toBe(0)
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
     unsubscribe()
   })
 
-  it('goes stale from the venue and event page controls too', () => {
+  it('is left alone by the venue and event page controls too', () => {
     const { client, unsubscribe, calls, key } = mounted()
     invalidateCuratedFeeds(client)
     expect(calls()).toBe(0)
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
     unsubscribe()
   })
 })

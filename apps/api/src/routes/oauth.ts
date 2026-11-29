@@ -1,7 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { completeOAuthCallback } from '@onandon/events-core/auth/callback'
 import { buildClientMetadata } from '@onandon/events-core/auth/client-metadata'
-import { appUrl } from '@onandon/events-core/config'
+import { oauthClientOrigin } from '@onandon/events-core/config'
 import { contentOrigin } from './origin.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
@@ -13,9 +13,10 @@ import type { ApiEnv } from '../types.ts'
 // reason and cannot move.
 //
 // The client identity is the metadata URL, so it is the *origin* serving this
-// that a PDS has on file. `APP_URL` decides that origin, which is what lets
-// staging be exercised against a staging client; pointing production at a new
-// origin is a cutover decision, not a deploy — see DEPLOY.md.
+// that a PDS has on file. `OAUTH_CLIENT_ORIGIN` decides that origin — not
+// `APP_URL`, because with this service proxied under the front end's hostname
+// the identity stays on the front end's origin while this one is elsewhere.
+// Pointing production at a new origin signs every viewer out; see DEPLOY.md.
 
 export const clientMetadataRoute = createRoute({
   method: 'get',
@@ -37,11 +38,11 @@ export const clientMetadataRoute = createRoute({
 })
 
 export function clientMetadataHandler(
-  readAppUrl: typeof appUrl = appUrl,
+  readClientOrigin: typeof oauthClientOrigin = oauthClientOrigin,
 ): RouteHandler<typeof clientMetadataRoute, ApiEnv> {
   // Authorization servers fetch this during every login; it's pure config, so
   // it never touches the session store.
-  return (c) => c.json(buildClientMetadata(readAppUrl()))
+  return (c) => c.json(buildClientMetadata(readClientOrigin()))
 }
 
 export const oauthCallbackRoute = createRoute({

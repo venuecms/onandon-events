@@ -59,7 +59,7 @@ vi.mock('@tanstack/react-router', () => ({
   }): T => select({ location: mocks.location }),
 }))
 // Reaches the Postgres store; the city list is not what these tests read.
-vi.mock('#/lib/events/functions', () => ({
+vi.mock('#/lib/events/api', () => ({
   fetchFacetOptions: () => Promise.resolve([]),
 }))
 // Its own suite (radius-select.test), and it needs layout to open.

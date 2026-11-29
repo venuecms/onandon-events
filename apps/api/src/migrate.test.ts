@@ -1,13 +1,8 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  PACKAGE_DIR,
-  WORKDIR,
-  migrateOnDeploy,
-  planMigration,
-  redactDatabaseUrl,
-} from './migrate.ts'
+import { migrateOnDeploy, planMigration, redactDatabaseUrl } from './migrate.ts'
+import { PACKAGE_DIR, WORKDIR } from './paths.ts'
 
 // The schema is applied by this service's own production build. Every
 // assertion here is a way that can fail while the deployment goes Ready:
@@ -41,11 +36,44 @@ function spy() {
 describe('when the build migrates', () => {
   it('pushes on a production build', () => {
     const plan = planMigration({
-      VERCEL_ENV: 'production',
+      DEPLOY_ENV: 'production',
       DATABASE_URL: DIRECT,
     })
 
     expect(plan.action).toBe('push')
+  })
+
+  // The variable a host sets itself, which is what the deployed project has
+  // always run on. Core resolves the pair in one place and this reads it from
+  // there, so a build step and the process it deploys cannot disagree about
+  // which deployment they are.
+  it('accepts the platform variable as the fallback core does', () => {
+    expect(
+      planMigration({ VERCEL_ENV: 'production', DATABASE_URL: DIRECT }).action,
+    ).toBe('push')
+  })
+
+  // Both variables, and they have to agree. Either disagreement is a real
+  // arrangement: `DEPLOY_ENV=production` on a preview is how a preview is told
+  // to share production's redis namespace, and it must not thereby push an
+  // unreviewed branch's schema to the one database every environment shares.
+  it('pushes only where every variable that is set says production', () => {
+    const skips = [
+      { DEPLOY_ENV: 'preview', VERCEL_ENV: 'production' },
+      { DEPLOY_ENV: 'production', VERCEL_ENV: 'preview' },
+    ].map(
+      (deployment) =>
+        planMigration({ ...deployment, DATABASE_URL: DIRECT }).action,
+    )
+
+    expect(skips).toEqual(['skip', 'skip'])
+    expect(
+      planMigration({
+        DEPLOY_ENV: 'production',
+        VERCEL_ENV: 'production',
+        DATABASE_URL: DIRECT,
+      }).action,
+    ).toBe('push')
   })
 
   // A preview deployment points at the same database as production — there is
@@ -53,7 +81,7 @@ describe('when the build migrates', () => {
   // apply a migration from an unreviewed branch to the live store, at whatever
   // moment someone opened a PR.
   it('leaves a preview build alone', () => {
-    const plan = planMigration({ VERCEL_ENV: 'preview', DATABASE_URL: DIRECT })
+    const plan = planMigration({ DEPLOY_ENV: 'preview', DATABASE_URL: DIRECT })
 
     expect(plan.action).toBe('skip')
     expect(plan.reason).toContain('preview')
@@ -61,37 +89,37 @@ describe('when the build migrates', () => {
 
   it('leaves a development build alone', () => {
     expect(
-      planMigration({ VERCEL_ENV: 'development', DATABASE_URL: DIRECT }).action,
+      planMigration({ DEPLOY_ENV: 'development', DATABASE_URL: DIRECT }).action,
     ).toBe('skip')
   })
 
-  // The same file runs from a checkout — `pnpm --filter ... exec node
-  // src/entry.migrate.ts` — and a developer with DATABASE_URL set is pointed
-  // at a real database. Off Vercel it must do nothing at all.
-  it('does nothing outside Vercel, where VERCEL_ENV is unset', () => {
+  // The same file runs from a checkout, and a developer with DATABASE_URL set
+  // is pointed at a real database. Nothing but a deployment that says it is
+  // production may push, so an environment naming none must do nothing.
+  it('does nothing where no deployment variable is set', () => {
     const plan = planMigration({ DATABASE_URL: DIRECT })
 
     expect(plan.action).toBe('skip')
-    expect(plan.reason).toContain('VERCEL_ENV')
+    expect(plan.reason).toContain('DEPLOY_ENV')
   })
 
-  // Vercel sets the variable to the empty string in some arrangements, and
-  // `'' !== 'production'` has to stay a skip rather than reaching the URL.
-  it('treats an empty VERCEL_ENV as not being a production build', () => {
+  // A host can set the variable to the empty string, and that has to stay a
+  // skip rather than reaching the URL.
+  it('treats a blank value as naming no deployment', () => {
     expect(
-      planMigration({ VERCEL_ENV: '  ', DATABASE_URL: DIRECT }).action,
+      planMigration({ DEPLOY_ENV: '  ', DATABASE_URL: DIRECT }).action,
     ).toBe('skip')
   })
 })
 
 describe('whose build it is', () => {
   const WEB = resolve(WORKDIR, 'apps/web')
-  const PRODUCTION = { VERCEL_ENV: 'production', DATABASE_URL: DIRECT }
+  const PRODUCTION = { DEPLOY_ENV: 'production', DATABASE_URL: DIRECT }
 
   // Both deployable apps carry a `DATABASE_URL`, under that name, and they are
-  // different databases. A Vercel project builds from its own root directory,
-  // so the directory this runs in is which project's build it is — and a push
-  // from the web app's would apply this schema to the store that app serves.
+  // different databases. A deploy builds from the directory it is rooted at,
+  // so the directory this runs in is which build it is — and a push from the
+  // web app's would apply this schema to the store that app serves.
   // Nothing wires it there (`tests/supabase-deploy.test.ts` guards the scripts
   // and both vercel.json files); this is what it costs to be sure.
   it('refuses a production build running from another app', () => {
@@ -111,10 +139,10 @@ describe('whose build it is', () => {
     expect(planMigration(PRODUCTION, WORKDIR).action).toBe('refuse')
   })
 
-  // A checkout is not a deployment: `node src/entry.migrate.ts` run by hand
-  // from anywhere has to stay the silent no-op it already is, rather than
-  // becoming a failure that reads as something being wrong.
-  it('skips rather than refuses outside Vercel, wherever it is run from', () => {
+  // A checkout is not a deployment: this file run by hand from anywhere has to
+  // stay the silent no-op it already is, rather than becoming a failure that
+  // reads as something being wrong.
+  it('skips rather than refuses off a deployment, wherever it is run from', () => {
     expect(planMigration({ DATABASE_URL: DIRECT }, WEB).action).toBe('skip')
   })
 
@@ -153,7 +181,7 @@ describe('the command it runs', () => {
   // `--remote` the step either fails for want of one or, on a machine that has
   // one, applies the schema there and reports success.
   it('names the database as a remote URL, so no project ref or access token is needed', () => {
-    expect(argv({ VERCEL_ENV: 'production', DATABASE_URL: DIRECT })).toEqual([
+    expect(argv({ DEPLOY_ENV: 'production', DATABASE_URL: DIRECT })).toEqual([
       'db',
       'push',
       `--remote=${DIRECT}`,
@@ -169,7 +197,7 @@ describe('the command it runs', () => {
   // something else or not at all.
   it('passes the connection string as a single argument', () => {
     expect(
-      argv({ VERCEL_ENV: 'production', DATABASE_URL: DIRECT }).filter((part) =>
+      argv({ DEPLOY_ENV: 'production', DATABASE_URL: DIRECT }).filter((part) =>
         part.includes(PASSWORD),
       ),
     ).toEqual([`--remote=${DIRECT}`])
@@ -186,13 +214,13 @@ describe('the command it runs', () => {
   // goes green, and applies nothing.
   it('applies the migrations rather than printing them', () => {
     expect(
-      argv({ VERCEL_ENV: 'production', DATABASE_URL: DIRECT }),
+      argv({ DEPLOY_ENV: 'production', DATABASE_URL: DIRECT }),
     ).not.toContain('--dry-run')
   })
 
   // Hosted changes prompt, and a prompt in a build is a hung build.
   it('answers the prompt it would otherwise wait on', () => {
-    expect(argv({ VERCEL_ENV: 'production', DATABASE_URL: DIRECT })).toContain(
+    expect(argv({ DEPLOY_ENV: 'production', DATABASE_URL: DIRECT })).toContain(
       '--yes',
     )
   })
@@ -203,7 +231,7 @@ describe('the command it runs', () => {
   // without this flag a push is one upstream default away from clearing the
   // two secrets the ingest reads.
   it('leaves the vault alone', () => {
-    expect(argv({ VERCEL_ENV: 'production', DATABASE_URL: DIRECT })).toContain(
+    expect(argv({ DEPLOY_ENV: 'production', DATABASE_URL: DIRECT })).toContain(
       '--skip-vault',
     )
   })
@@ -213,7 +241,7 @@ describe('the command it runs', () => {
   // build decides.
   it('does not reach past the migration history', () => {
     expect(
-      argv({ VERCEL_ENV: 'production', DATABASE_URL: DIRECT }),
+      argv({ DEPLOY_ENV: 'production', DATABASE_URL: DIRECT }),
     ).not.toContain('--include-all')
   })
 })
@@ -229,12 +257,12 @@ describe('what it refuses to build against', () => {
   // serves nothing anyway, and a build that skipped quietly would deploy a
   // service reporting an empty feed.
   it('refuses a production build with no database at all', () => {
-    expect(refusal({ VERCEL_ENV: 'production' })).toContain('DATABASE_URL')
+    expect(refusal({ DEPLOY_ENV: 'production' })).toContain('DATABASE_URL')
   })
 
   it('refuses a DATABASE_URL set to whitespace', () => {
     expect(
-      refusal({ VERCEL_ENV: 'production', DATABASE_URL: '   ' }),
+      refusal({ DEPLOY_ENV: 'production', DATABASE_URL: '   ' }),
     ).toContain('DATABASE_URL')
   })
 
@@ -243,7 +271,7 @@ describe('what it refuses to build against', () => {
   // here would otherwise reach the CLI and fail in its own words.
   it('refuses something that is not a Postgres connection string', () => {
     const reason = refusal({
-      VERCEL_ENV: 'production',
+      DEPLOY_ENV: 'production',
       DATABASE_URL: 'https://abcdefgh.supabase.co/rest/v1',
     })
 
@@ -253,7 +281,7 @@ describe('what it refuses to build against', () => {
 
   it('refuses a value that is no URL at all', () => {
     expect(
-      refusal({ VERCEL_ENV: 'production', DATABASE_URL: 'postgresql://' }),
+      refusal({ DEPLOY_ENV: 'production', DATABASE_URL: 'postgresql://' }),
     ).toBeTruthy()
   })
 
@@ -266,7 +294,7 @@ describe('what it refuses to build against', () => {
   // nothing about pooling.
   it('refuses the transaction pooler, by its port', () => {
     const reason = refusal({
-      VERCEL_ENV: 'production',
+      DEPLOY_ENV: 'production',
       DATABASE_URL: TRANSACTION_POOLER,
     })
 
@@ -277,7 +305,7 @@ describe('what it refuses to build against', () => {
   it('refuses a pooled URL that says so in a parameter', () => {
     expect(
       refusal({
-        VERCEL_ENV: 'production',
+        DEPLOY_ENV: 'production',
         DATABASE_URL: `${DIRECT}?pgbouncer=true`,
       }),
     ).toContain('MIGRATION_DATABASE_URL')
@@ -285,7 +313,7 @@ describe('what it refuses to build against', () => {
 
   it('takes the session pooler, which holds a session', () => {
     expect(
-      planMigration({ VERCEL_ENV: 'production', DATABASE_URL: SESSION_POOLER })
+      planMigration({ DEPLOY_ENV: 'production', DATABASE_URL: SESSION_POOLER })
         .action,
     ).toBe('push')
   })
@@ -296,7 +324,7 @@ describe('what it refuses to build against', () => {
   // deploy.
   it('migrates through MIGRATION_DATABASE_URL in preference, unchecked', () => {
     const plan = planMigration({
-      VERCEL_ENV: 'production',
+      DEPLOY_ENV: 'production',
       DATABASE_URL: TRANSACTION_POOLER,
       MIGRATION_DATABASE_URL: DIRECT,
     })
@@ -309,7 +337,7 @@ describe('what it refuses to build against', () => {
   it('falls back to DATABASE_URL when the override is set but empty', () => {
     expect(
       planMigration({
-        VERCEL_ENV: 'production',
+        DEPLOY_ENV: 'production',
         DATABASE_URL: DIRECT,
         MIGRATION_DATABASE_URL: '  ',
       }).action,
@@ -323,7 +351,7 @@ describe('what reaches the build log', () => {
   // the database's password.
   it('says which database it is pushing to without the password', () => {
     const plan = planMigration({
-      VERCEL_ENV: 'production',
+      DEPLOY_ENV: 'production',
       DATABASE_URL: DIRECT,
     })
 
@@ -337,7 +365,7 @@ describe('what reaches the build log', () => {
 
   it('keeps the password out of a refusal too', () => {
     const plan = planMigration({
-      VERCEL_ENV: 'production',
+      DEPLOY_ENV: 'production',
       DATABASE_URL: TRANSACTION_POOLER,
     })
 
@@ -372,7 +400,7 @@ describe('running the step', () => {
     const out = logger()
 
     const code = migrateOnDeploy({
-      env: { VERCEL_ENV: 'preview', DATABASE_URL: DIRECT },
+      env: { DEPLOY_ENV: 'preview', DATABASE_URL: DIRECT },
       cwd: PACKAGE_DIR,
       run: push.run,
       log: out.log,
@@ -389,7 +417,7 @@ describe('running the step', () => {
     const out = logger()
 
     const code = migrateOnDeploy({
-      env: { VERCEL_ENV: 'production', DATABASE_URL: DIRECT },
+      env: { DEPLOY_ENV: 'production', DATABASE_URL: DIRECT },
       cwd: PACKAGE_DIR,
       run: push.run,
       log: out.log,
@@ -407,7 +435,7 @@ describe('running the step', () => {
     const out = logger()
 
     const code = migrateOnDeploy({
-      env: { VERCEL_ENV: 'production' },
+      env: { DEPLOY_ENV: 'production' },
       cwd: PACKAGE_DIR,
       run: push.run,
       log: out.log,
@@ -426,7 +454,7 @@ describe('running the step', () => {
     const out = logger()
 
     const code = migrateOnDeploy({
-      env: { VERCEL_ENV: 'production', DATABASE_URL: DIRECT },
+      env: { DEPLOY_ENV: 'production', DATABASE_URL: DIRECT },
       cwd: PACKAGE_DIR,
       run: () => {
         throw new Error(

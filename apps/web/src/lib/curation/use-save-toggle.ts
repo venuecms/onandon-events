@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { track } from '#/lib/analytics/client'
-import { submitSave } from './functions'
+import { submitSave } from './api'
 import { hopefulWrite } from './optimistic'
 import { invalidateCuratedFeeds } from './queries'
 import { useTranslate } from '#/lib/i18n/context'
@@ -47,7 +47,7 @@ export function useSaveToggle(
         next: !saved,
         paint: setHope,
         submit: async () =>
-          (await submitSave({ data: { did, rkey, saved: !saved } })).saved,
+          (await submitSave({ did, rkey, saved: !saved })).saved,
         confirm: onSaved,
       })
       if (result.ok) {

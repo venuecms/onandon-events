@@ -1,9 +1,9 @@
 import { migrateOnDeploy } from './migrate.ts'
 
-// This project's Vercel build command (`apps/api/vercel.json`). It applies
-// `supabase/migrations/` on a production build and does nothing on any other,
-// which is the whole of the build — the `api/` functions are compiled by the
-// platform from source either way.
+// The schema half of a build, for a host whose build is a command rather than
+// an adapter: `node src/entry.migrate.ts && node src/entry.bundle.ts`. It
+// applies `supabase/migrations/` on a production deploy and does nothing on
+// any other, so running it by hand from a checkout is a no-op.
 //
 // No `.env` is loaded, unlike the server entries: the only environment that
 // may decide whether a database gets migrated is the deployment's own, and a

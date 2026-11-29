@@ -49,8 +49,9 @@ begin
     -- and the ingest stops with nothing anywhere saying so.
     url => rtrim(api_origin, '/') || '/api/cron/replay',
     headers => jsonb_build_object('authorization', 'Bearer ' || cron_secret),
-    -- The route's own budget (maxDuration in apps/api/vercel.json). Shorter
-    -- and pg_net drops a replay that is still draining the firehose.
+    -- The route's own budget (REPLAY_MAX_DURATION_SECONDS, in
+    -- apps/api/src/deploy/vercel/build.ts). Shorter and pg_net drops a replay
+    -- that is still draining the firehose.
     timeout_milliseconds => 300000
   );
 end

@@ -4,7 +4,7 @@ import { AGENDA_COLUMNS, EVENT_GRID } from '#/lib/layout'
 import { en } from '#/lib/i18n/messages/en'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import type { FeedView } from '#/lib/curation/feed-view'
-import type { SavedPayload } from '#/lib/curation/functions'
+import type { SavedPayload } from '#/lib/curation/types'
 import type { VenueEvent } from '#/lib/events/types'
 
 // The same stand-ins the login and welcome suites use for a route module: a

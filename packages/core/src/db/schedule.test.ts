@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -6,6 +8,19 @@ import {
   migrationFiles,
 } from '../test/migrations.ts'
 import { pgliteDb } from '../test/pglite.ts'
+
+const REPO_ROOT = resolve(import.meta.dirname, '../../../..')
+
+const scheduleMigration = () => {
+  const files = migrationFiles().filter((file) =>
+    file.includes('ingest_replay_schedule'),
+  )
+  expect(files).toHaveLength(1)
+  return readFileSync(
+    resolve(REPO_ROOT, 'supabase/migrations', files[0]),
+    'utf8',
+  )
+}
 
 // The ingest schedule, applied from supabase/migrations/ like the rest of the
 // schema. pg_cron and pg_net exist only on Supabase, so what is asserted here
@@ -72,5 +87,58 @@ describe('the ingest schedule migration', () => {
     expect(schedule).toHaveLength(1)
 
     await expect(applyMigration(lite, schedule[0])).resolves.toBeUndefined()
+  })
+})
+
+// The queries in apps/api/DEPLOY.md §0.1 are the only way anyone sees whether
+// the ingest is running, and they are run by hand against the live database.
+// A name this migration no longer uses still parses there: the query returns
+// no rows, which reads exactly like a schedule that has stopped.
+describe('the deploy doc that tells you to watch it', () => {
+  const doc = () =>
+    readFileSync(resolve(REPO_ROOT, 'apps/api/DEPLOY.md'), 'utf8')
+
+  const uniq = (matches: Iterable<RegExpMatchArray>) => [
+    ...new Set([...matches].map((match) => match[1])),
+  ]
+
+  it('calls only functions the migration defines', async () => {
+    await applyMigrations(lite)
+    const db = pgliteDb(lite)
+    const { rows } = await db.query<{ proname: string }>(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'ops'`,
+    )
+    const defined = rows.map((row) => row.proname)
+
+    const called = uniq(doc().matchAll(/\bops\.(\w+)\(/g))
+    expect(called).not.toHaveLength(0)
+    for (const name of called) {
+      expect(defined).toContain(name)
+    }
+  })
+
+  it('filters on the job name the migration schedules', () => {
+    const scheduled = /cron\.schedule\(\s*'([^']+)'/.exec(scheduleMigration())
+    expect(scheduled).not.toBeNull()
+
+    const filtered = uniq(doc().matchAll(/jobname = '([^']+)'/g))
+    expect(filtered).not.toHaveLength(0)
+    for (const name of filtered) {
+      expect(name).toBe(scheduled?.[1])
+    }
+  })
+
+  // Vault is keyed by name and the function reads by name, so a secret created
+  // under a name nothing reads is not an error anywhere — the job just goes on
+  // raising that the secret is unset.
+  it('names the Vault secrets the function reads', () => {
+    const migration = scheduleMigration()
+
+    const named = uniq(doc().matchAll(/'(ingest_[a-z_]+)'/g))
+    expect(named).not.toHaveLength(0)
+    for (const name of named) {
+      expect(migration).toContain(`'${name}'`)
+    }
   })
 })

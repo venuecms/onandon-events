@@ -21,7 +21,7 @@ import {
 } from '#/lib/layout'
 import { RAIL_TOPIC_PAGE } from '#/lib/curation/feed'
 import { patchFollowedVenues } from '#/lib/curation/queries'
-import { readRegion } from '#/lib/onboarding/first-run'
+import { railRegion, readRegion } from '#/lib/onboarding/first-run'
 import {
   discoveryQuery,
   followSuggestionsQuery,
@@ -31,7 +31,7 @@ import {
   visibleSuggestions,
 } from '#/lib/onboarding/suggestions'
 import { useMediaQuery } from '#/lib/use-media-query'
-import { useOnceOnScreen } from '#/lib/use-once-on-screen'
+import { useFirstKnown, useOnceOnScreen } from '#/lib/use-once-on-screen'
 import type { FollowSuggestion } from '#/lib/onboarding/suggestions'
 import { useTranslate } from '#/lib/i18n/context'
 
@@ -45,6 +45,93 @@ import { useTranslate } from '#/lib/i18n/context'
 
 const NO_DIDS: ReadonlySet<string> = new Set()
 const NO_FOLLOWS: readonly string[] = []
+
+/** Whose the payload is, and whether it is in hand. See `suggestionsRead`. */
+export type AccountHalf = 'none' | 'ready' | 'outstanding' | 'unread'
+
+/**
+ * Which of those four this render is in.
+ *
+ * A payload that merely arrived is not the question: the viewer half degrades
+ * to `signedIn: false` rather than failing, and an entry keyed for one account
+ * can outlive a switch in another tab — both answer for somebody else while
+ * reporting as fetched. Agreeing with the session about who is looking is the
+ * same test `worthKeeping` applies before caching one.
+ *
+ * A read that failed is `unread` rather than a wait: this rail reports no
+ * failure, and a skeleton left up is a failure report that never resolves.
+ */
+export function accountHalfOf(read: {
+  readonly viewerDid: string | null
+  readonly payload: { readonly signedIn: boolean } | undefined
+  /** Whether the read has settled, an error included. */
+  readonly fetched: boolean
+  readonly fetching: boolean
+}): AccountHalf {
+  if (read.viewerDid === null) return 'none'
+  if (read.payload?.signedIn === true) return 'ready'
+  if (read.payload === undefined && (!read.fetched || read.fetching)) {
+    return 'outstanding'
+  }
+  return 'unread'
+}
+
+/**
+ * Whether a row may carry a Follow pill, and whether a skeleton should leave
+ * room for one.
+ *
+ * A pill needs this viewer's follow list, or it offers Follow for a venue they
+ * already follow and takes the row away when pressed. There are two sources
+ * and either will do: the page's own feed payload, handed in by a caller that
+ * has one, or the account half of the rail's payload. Signed out there is no
+ * list and nothing to press — the write would be refused.
+ *
+ * The skeleton reserves on the expectation rather than the fact, because the
+ * fact arrives with the rows: a signed-in viewer gets pills unless the only
+ * source left has already failed. Reserving wrongly either way snaps every
+ * name narrower or wider the moment the rows land.
+ */
+export function pillState(read: {
+  readonly viewerDid: string | null
+  readonly followsGiven: boolean
+  readonly accountHalf: AccountHalf
+}): { readonly pills: boolean; readonly reserve: boolean } {
+  if (read.viewerDid === null) return { pills: false, reserve: false }
+  const pills = read.followsGiven || read.accountHalf === 'ready'
+  return { pills, reserve: pills || read.accountHalf === 'outstanding' }
+}
+
+/**
+ * What the suggestions panel has, and whether more is coming. Separate from the
+ * component because both halves fail in ways a render never shows: a disabled
+ * query still serves whatever sits in its key, so a rail waiting on the
+ * account's half of the payload would paint the cached rows and then replace
+ * them — the swap the wait exists to prevent — and a wait that does not count
+ * as pending collapses the panel to nothing before the skeleton appears.
+ */
+export function suggestionsRead<T>(read: {
+  readonly cached: T | undefined
+  readonly fetching: boolean
+  readonly enabled: boolean
+  readonly waitingOnViewport: boolean
+  /**
+   * The viewer's own half of the payload — the region the rows are ranked by
+   * and the follow list subtracted from them. `none` signed out, where there
+   * is no such half; `outstanding` while it is on its way; `unread` once it
+   * has answered for somebody else or not at all, which is a payload this
+   * viewer's follows cannot be read out of.
+   */
+  readonly accountHalf: AccountHalf
+}): { readonly candidates: T | undefined; readonly pending: boolean } {
+  const waiting = read.enabled && read.accountHalf === 'outstanding'
+  const candidates = waiting ? undefined : read.cached
+  return {
+    candidates,
+    pending:
+      candidates === undefined &&
+      (read.waitingOnViewport || waiting || (read.enabled && read.fetching)),
+  }
+}
 
 // The cloud as the personal feed drives it: that feed's own tags, selecting
 // filters on the page the rail is beside.
@@ -64,10 +151,9 @@ export function DiscoveryRail({
   // onboarding is not offered again. The discovery payload carries its own copy
   // and the two are unioned: that one is the account's state at fetch time,
   // this one is the tab's state now, and neither is a superset of the other.
-  // Optional, with a hoisted empty default, because pages without a feed
-  // payload have nothing to pass — and an inline `[]` would be a new array
-  // every render.
-  followedDids = NO_FOLLOWS,
+  // Absent — not empty — on a page with no feed payload to take it from, and
+  // the difference decides whether a row may carry a pill (`pillState`).
+  followedDids,
   // Absent signed out, where there is no feed to take tags from: the cloud is
   // then the index's top tags, linking on to All Events.
   topics,
@@ -88,17 +174,65 @@ export function DiscoveryRail({
   // crossing.
   const screened = useOnceOnScreen(onScreen)
   const enabled = screened === true
-  const { data, fetchStatus: topicsFetch } = useQuery({
+  const {
+    data,
+    fetchStatus: topicsFetch,
+    isFetched: discoveryFetched,
+  } = useQuery({
     ...discoveryQuery(viewerDid),
     enabled,
   })
-  // Read once per mount, since it is part of the query key below and the rows
-  // must not change under the viewer. Nothing is painted from it until the
-  // fetch lands.
-  const [region] = useState(() => readRegion())
-  const { data: candidates, fetchStatus: suggestionsFetch } = useQuery({
-    ...followSuggestionsQuery(viewerDid, region),
+  // The device first: it is the region picked most recently here. Read once per
+  // mount, so the rows cannot move under the viewer.
+  const [deviceRegion] = useState(() => readRegion())
+  // The account's copy covers the device that has never picked one — a viewer
+  // who onboarded in another browser. Only *that* viewer's read waits for the
+  // payload before it starts: asking everyone to would serialize two reads for
+  // the viewers whose device already answers. Painting is gated further down,
+  // which is a different question from what to fetch.
+  const regionOutstanding =
+    deviceRegion === null && viewerDid !== null && !discoveryFetched
+  // Latched for the same reason the device's copy is read once, and keyed by
+  // the viewer so a sign-out does not keep the previous account's: the payload
+  // degrades its viewer half to `prefs: null` rather than failing, so a refetch
+  // that lost the account's region would re-key the read below and swap the
+  // rows the viewer is reading for the global ranking.
+  const region = useFirstKnown(
+    railRegion(deviceRegion, data?.prefs ?? null),
+    viewerDid,
+  )
+  const { data: cachedCandidates, fetchStatus: suggestionsFetch } = useQuery({
+    ...followSuggestionsQuery(region),
+    enabled: enabled && !regionOutstanding,
+  })
+
+  // Per panel, since the two reads land separately. `fetchStatus` rather than
+  // `data === undefined` alone, because this rail reports no failure by design:
+  // a failed read falls through to "no rail", and an unknown viewport counts as
+  // waiting rather than blanking for a painted frame.
+  const waitingOnViewport = screened === null
+  // Waiting on the viewer's own half costs no requests: both reads start
+  // together, and this only holds the paint until the slower one lands.
+  const accountHalf = accountHalfOf({
+    viewerDid,
+    payload: data,
+    fetched: discoveryFetched,
+    fetching: topicsFetch !== 'idle',
+  })
+  const { pills, reserve: reservePill } = pillState({
+    viewerDid,
+    // The prop's presence, not its length: a signed-in viewer who follows
+    // nothing has an empty list, and that is an answer — the event page, which
+    // passes none at all, is the case with no answer yet.
+    followsGiven: followedDids !== undefined,
+    accountHalf,
+  })
+  const { candidates, pending: suggestionsPending } = suggestionsRead({
+    cached: cachedCandidates,
+    fetching: suggestionsFetch !== 'idle',
     enabled,
+    waitingOnViewport,
+    accountHalf,
   })
 
   // Venues followed or unfollowed from this rail's own pills. See below.
@@ -123,7 +257,8 @@ export function DiscoveryRail({
   // and does drop out — it is no longer a suggestion, and the read sends more
   // rows than are shown.
   const live = useMemo(
-    () => new Set([...followedDids, ...(data?.followedDids ?? [])]),
+    () =>
+      new Set([...(followedDids ?? NO_FOLLOWS), ...(data?.followedDids ?? [])]),
     [followedDids, data],
   )
   const suggestions = useMemo(
@@ -136,14 +271,7 @@ export function DiscoveryRail({
   const publicTags = data?.interestOptions.map((option) => option.value) ?? []
   const hasTopics = (topics?.tags ?? publicTags).length > 0
 
-  // Per panel, since the two reads land separately. `fetchStatus` rather than
-  // `data === undefined` alone, because this rail reports no failure by design:
-  // a failed read falls through to "no rail", and an unknown viewport counts as
-  // waiting rather than blanking for a painted frame.
-  const waitingOnViewport = screened === null
-  const suggestionsPending =
-    candidates === undefined &&
-    (waitingOnViewport || (enabled && suggestionsFetch !== 'idle'))
+  // The same two gates for the cloud, which has no region to wait for.
   const topicsPending =
     !topics &&
     data === undefined &&
@@ -157,14 +285,12 @@ export function DiscoveryRail({
     // `follows` for the same reason the rows take `following`: signed out there
     // is no pill, and reserving one would snap every name narrower when the
     // rows land.
-    suggestionsPanel = (
-      <FollowSuggestionsSkeleton follows={viewerDid !== null} />
-    )
+    suggestionsPanel = <FollowSuggestionsSkeleton follows={reservePill} />
   } else if (suggestions.length > 0) {
     suggestionsPanel = (
       <FollowSuggestions
         suggestions={suggestions}
-        following={viewerDid === null ? null : live}
+        following={pills ? live : null}
         onFollowingChange={onFollowingChange}
       />
     )

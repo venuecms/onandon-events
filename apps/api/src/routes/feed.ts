@@ -178,15 +178,18 @@ export function feedHandler(
         () => ({ names: new Map<string, string | null>(), ok: false }),
       ),
     ])
+    const origin = contentOrigin(c.req.url)
     const requestUrl = new URL(c.req.url)
     const body = buildFeed(prose.items, {
-      origin: contentOrigin(c.req.url),
+      origin,
       claimedNames: claimed.names,
       // Canonical, not the request's own query string: a reader that
       // subscribed with a tracking parameter should still be told where the
-      // feed lives. The request's origin rather than the front end's, because
-      // this one names the document itself.
-      selfUrl: `${requestUrl.origin}${requestUrl.pathname}?did=${encodeURIComponent(did)}`,
+      // feed lives. On the same origin as the links, not the request's own:
+      // proxied, the request arrives at this service's hostname while the
+      // address the reader polls — and keeps — is the front end's, which
+      // rewrites or 308s this path here either way.
+      selfUrl: `${origin}${requestUrl.pathname}?did=${encodeURIComponent(did)}`,
       nowMs: now,
     })
 

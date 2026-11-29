@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
 
 // Static, not dynamic: a mocked import chain resolved inside `act` is lost
 // between the render and the assertion.
-vi.mock('#/lib/events/functions', () => ({
+vi.mock('#/lib/events/api', () => ({
   fetchFacetOptions: mocks.fetchFacetOptions,
 }))
 
@@ -126,9 +126,10 @@ describe('useSearchTags', () => {
     viewport(true)
     mocks.fetchFacetOptions.mockResolvedValue(options('jazz'))
     await render(<Probe />)
-    expect(mocks.fetchFacetOptions).toHaveBeenCalledWith({
-      data: { facet: 'tag', q: '', limit: 50 },
-    })
+    expect(mocks.fetchFacetOptions).toHaveBeenCalledWith(
+      { facet: 'tag', q: '', limit: 50 },
+      expect.anything(),
+    )
   })
 
   it('drops the column when the index has no tags to show', async () => {

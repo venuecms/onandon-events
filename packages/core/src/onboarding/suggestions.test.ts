@@ -19,12 +19,16 @@ const dids = (list: { did: string }[]) => list.map((item) => item.did)
 
 const MANY = Array.from({ length: 40 }, (_, i) => candidate(`did:plc:v${i}`))
 
+/** More than any assertion here needs, so the limit is never what decides. */
+const POOL = 100
+
 describe('rankFollowCandidates', () => {
   it('puts the nearest first', () => {
     const ranked = rankFollowCandidates(
       [candidate('far', 900), candidate('near', 2), candidate('mid', 40)],
       [],
       'viewer',
+      POOL,
     )
     expect(dids(ranked)).toEqual(['near', 'mid', 'far'])
   })
@@ -34,6 +38,7 @@ describe('rankFollowCandidates', () => {
       [candidate('unlocated'), candidate('far', 9000)],
       [],
       'viewer',
+      POOL,
     )
     expect(dids(ranked)).toEqual(['far', 'unlocated'])
   })
@@ -55,16 +60,20 @@ describe('rankFollowCandidates', () => {
   })
 
   it('gives the same order for the same viewer, whatever the input order', () => {
-    const once = rankFollowCandidates(MANY, [], 'did:plc:viewer')
+    const once = rankFollowCandidates(MANY, [], 'did:plc:viewer', POOL)
     const again = rankFollowCandidates(
       [...MANY].reverse(),
       [],
       'did:plc:viewer',
+      POOL,
     )
     expect(dids(again)).toEqual(dids(once))
   })
 
-  it('varies with no region, instead of everyone getting the same accounts', () => {
+  // What a seed buys, if a viewer-scoped read ever passes one: the unmeasured
+  // tail is scattered rather than input-ordered, and differently per seed. The
+  // public read passes `''`, so today every viewer gets the one scattering.
+  it('scatters the unmeasured tail, differently for each seed', () => {
     const inputOrder = dids(MANY).slice(0, MAX_SUGGESTIONS)
     const first = dids(rankFollowCandidates(MANY, [], 'did:plc:one', 6))
     const second = dids(rankFollowCandidates(MANY, [], 'did:plc:two', 6))

@@ -5,7 +5,7 @@ import { formatMessage } from './format'
 import { DEFAULT_LOCALE } from './locales'
 import { CATALOGS, en } from './messages'
 import type { Locale } from './locales'
-import type { AnyCatalog, MessageKey } from './messages'
+import type { AnyCatalog, MessageKey, PlainMessageKey } from './messages'
 import type { Message, ParamsArg } from './message'
 
 /** The params a given key needs, as a tuple — empty for a key with none. */
@@ -33,6 +33,24 @@ function own(catalog: AnyCatalog, key: MessageKey): Message | undefined {
   return Object.hasOwn(catalog, key)
     ? (catalog as Partial<Record<MessageKey, Message>>)[key]
     : undefined
+}
+
+/**
+ * Whether a string that arrived as *data* is a key this build can translate on
+ * its own — a starter pack's `titleKey`, a stored `labelKey`.
+ *
+ * Plain keys only: a key known at runtime cannot be handed the params an
+ * interpolating message needs, and a message that grew a placeholder since the
+ * payload was written would otherwise render its `{name}` verbatim. The
+ * placeholder test is the catalog's own grammar — `{…}` in the source string —
+ * and a plural message is excluded by being an object rather than a string.
+ *
+ * `Object.hasOwn`, not `in`, for the reason `own` below gives.
+ */
+export function isPlainMessageKey(value: string): value is PlainMessageKey {
+  if (!Object.hasOwn(en, value)) return false
+  const message = (en as Partial<Record<string, Message>>)[value]
+  return typeof message === 'string' && !message.includes('{')
 }
 
 /**

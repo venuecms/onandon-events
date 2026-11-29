@@ -2,16 +2,14 @@
 
 **Nothing here has been applied.** No agent touches production; these are the
 exact steps and values for scazan to run. Until they are, `apps/api` is built
-and tested in CI and deployed nowhere, and `apps/web` keeps serving the API
-in-process exactly as it does today. The frontend cutover (VEN-1116) is a
-separate change, stacked on this one; nothing in this file needs it, and
-§0 is deliberately runnable on its own.
+and tested in CI and deployed nowhere — and since VEN-1116 `apps/web` has no
+backend of its own, so **the web app does not work until this project exists**
+and `/v1/*` reaches it.
 
-**This project schedules nothing on Vercel.** The ingest is a pg_cron job in
-the event store's own database (§0.1) calling this service's
-`/api/cron/replay` over HTTP, so this project's `vercel.json` has no `crons`
-key. `apps/web/vercel.json` keeps its own, because it still has its own
-database to fill — §4 is where the one way those two interfere is dealt with.
+**No Vercel project schedules the ingest any more.** It is a pg_cron job in the
+event store's own database (§0.1), which calls this service's
+`/api/cron/replay` over HTTP. `apps/web/vercel.json` has no cron, and neither
+does this project's.
 
 ## 0. The database
 
@@ -94,7 +92,7 @@ raises until both secrets exist**, so run this once per database, after the
 push:
 
 ```sql
-select vault.create_secret('https://api-events.onandon.cc', 'ingest_api_origin');
+select vault.create_secret('https://api.events.onandon.cc', 'ingest_api_origin');
 select vault.create_secret('<the same value as this project''s CRON_SECRET>', 'ingest_cron_secret');
 ```
 
@@ -104,20 +102,42 @@ the web app's — the route exists only here. To change either later,
 under the same name, since the function reads by name and would then pick
 arbitrarily.
 
-Watching it:
+Is it running? Four questions, each with one place that answers it:
 
 ```sql
+-- 1. Scheduled at all? One row, every five minutes, active.
+select jobid, jobname, schedule, command, active from cron.job
+  where jobname = 'ingest-replay';
+
+-- 2. Did pg_cron fire it, and did the function get as far as the request?
+--    A tick that did reads `succeeded` / `SELECT 1`. A missing secret is the
+--    raise, in full, here and nowhere else.
 select status, return_message, start_time from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'ingest-replay')
   order by start_time desc limit 10;
-select status_code, error_msg, created from net._http_response order by id desc limit 10;
+
+-- 3. What the API answered.
+select id, status_code, timed_out, error_msg, left(content, 200), created
+  from net._http_response order by id desc limit 10;
+
+-- 4. Both secrets present, without printing either.
+select name, updated_at from vault.secrets
+  where name in ('ingest_api_origin', 'ingest_cron_secret') order by name;
 ```
 
-The first is the only place a missing secret shows up. The second is the only
-place an HTTP failure does: pg_net answers asynchronously, so a 401 or a
-timeout leaves the cron run itself reported as succeeded. pg_net keeps those
-rows about six hours. The request carries the route's own 300s timeout, which
-matches `maxDuration`; a replay uses most of it.
+Rather than wait out a five-minute tick, run one: `select
+ops.trigger_ingest_replay();` returns the pg_net request id, which is the `id`
+of this call's row in (3).
+
+No rows from (1) means the push ran somewhere pg_cron was unavailable — the
+migration's own guard skipped the schedule and said so as a notice — and
+re-applying that one file schedules it. (2) is the only place a missing secret
+shows up. (3) is the only place an HTTP failure does: pg_net answers
+asynchronously, so a 401 or a timeout leaves the cron run itself reported as
+succeeded, with `return_message` still `SELECT 1`. It keeps those rows about
+six hours, so an empty (3) under a succeeding (2) is either a request still in
+flight or one that has aged out. The request carries the route's own 300s
+timeout, which matches `maxDuration`; a replay uses most of it.
 
 An unreachable API is harmless and self-healing — the replay is idempotent and
 the next tick picks up where the cursor left off. That is also why pushing this
@@ -133,20 +153,21 @@ the three ways around it.
 ### 0.2 The push on deploy
 
 **The schema is applied by this project's own production build.** The build
-command is `node src/entry.migrate.ts` (`apps/api/vercel.json`), which runs
-`supabase db push` against `DATABASE_URL` and then lets Vercel compile the
-`api/` functions as before. Nothing else needs setting up: the variable the
-service needs anyway is the variable the push uses, and there is no Supabase
-account token, project ref or separate database password in this at all —
-`--remote=<url>` takes a connection string as its target and the CLI documents
-`--password` as unused in that mode.
+command is `node src/deploy/vercel/entry.build.ts` (`apps/api/vercel.json`),
+which runs `supabase db push` against `DATABASE_URL` and then writes the
+deployment. Nothing else needs setting up: the variable the service needs
+anyway is the variable the push uses, and there is no Supabase account token,
+project ref or separate database password in this at all — `--remote=<url>`
+takes a connection string as its target and the CLI documents `--password` as
+unused in that mode.
 
 Four things follow from it being the build, and they are the reason it is:
 
-- **A production build only.** The gate is `VERCEL_ENV`, so a preview build
-  pushes nothing. There is one Supabase project behind every environment, and
-  a preview that migrated would apply an unreviewed branch's schema to the
-  live store the moment someone opened a PR.
+- **A production build only.** The gate is `DEPLOY_ENV`, falling back to
+  whatever the host sets itself (`VERCEL_ENV` here), so a preview build pushes
+  nothing. There is one Supabase project behind every environment, and a
+  preview that migrated would apply an unreviewed branch's schema to the live
+  store the moment someone opened a PR.
 - **Before the deployment it belongs to.** The push finishes before the new
   functions serve a request, and the old ones are still serving while it runs.
   That is the safe order for an additive migration, and it is the one thing a
@@ -167,7 +188,7 @@ Four things follow from it being the build, and they are the reason it is:
   is `vite build` over its own directory with no build command in
   `apps/web/vercel.json` — each of those asserted in
   `tests/supabase-deploy.test.ts`. And if one were wired up anyway, the step
-  refuses: a Vercel project builds in its own root directory, so a production
+  refuses: a deploy builds in the directory it is rooted at, so a production
   build running anywhere but `apps/api` fails instead of pushing. The
   corollary is that this project's **Root Directory** (§1) is load-bearing
   twice over — set to anything else, the build refuses by name rather than
@@ -214,47 +235,96 @@ builds one root directory. apps/web already points at `apps/web`
   error, loudly.
 - **Production Branch**: `main`, matching apps/web.
 
-`apps/api/vercel.json` then supplies the rest:
+`apps/api/vercel.json` then supplies the rest, and it is two keys:
 
-- `buildCommand` — the migration push (§0.2). The `api/` functions are
-  compiled by the platform from source either way; this is the whole of the
-  build.
+- `buildCommand` — `node src/deploy/vercel/entry.build.ts`: the migration push
+  (§0.2), then the deployment itself. The platform compiles nothing of ours.
 - `outputDirectory` — `public`, which is checked in and empty. Naming a build
-  command means naming one, and what Vercel serves from it wins over
-  `rewrites`: left to the default, a project with no output directory serves
-  its root, which here is `src/`, `package.json` and this file.
-- `functions` — `maxDuration: 300` on `api/cron/replay.ts` alone. The replay
-  drains the firehose for ~55s and then backfills every known repo, so it
-  needs the long budget; nothing else should get it, which is why the replay is
-  its own function file rather than a path inside the catch-all. No `crons`
-  key: the schedule is the database's (§0.1), but the budget is still this
-  project's, since the budget belongs to whoever serves the request.
-- `rewrites` — everything that is not a function file goes to the catch-all,
-  so the Hono app owns paths outside `/api` (`/healthz` and `/oauth/*`).
+  command means naming one, and the build below writes `.vercel/output`, which
+  the platform prefers over it — so this is the belt for the case where that is
+  missing: with no output directory a project serves its root, which here is
+  `src/`, `package.json` and this file.
 
-**Unverified**, since this has never been deployed: that Vercel's router
-prefers `api/cron/replay.ts` over `api/[[...route]].ts`, and that the rewrite
-leaves both function paths alone. First deploy should check `/healthz`
-answers, that `/api/cron/replay` reports a 300s duration in the function log,
-and that a path outside `/api` routes at all. If the rewrite swallows the cron
-path, the fallback is to drop `rewrites` and keep every route under `/api`.
+Everything that used to be configuration here — which paths are functions,
+which gets the long duration, what catches the rest — is written by that build
+into `.vercel/output` (the Build Output API), because that is also what makes
+this service portable: the artifact is one esbuild bundle of the Hono app, and
+the platform receives it as finished work rather than detecting, compiling and
+tracing a pnpm workspace it reads wrongly. See §1.1 for running the same app
+somewhere else, and `src/deploy/vercel/build.ts` for what the build writes:
+
+- two functions over identical bytes — `api`, and `api/cron/replay` so that
+  `maxDuration: 300` applies to the replay alone. It drains the firehose for
+  ~55s and then backfills every known repo; nothing else should get that
+  budget. No `crons` key anywhere: the schedule is the database's (§0.1), but
+  the budget belongs to whoever serves the request.
+- routing that tries the deployed functions first and sends everything else to
+  `api`, so the Hono app owns paths outside `/api` (`/healthz`, `/oauth/*`).
+- a `nodejs<major>.x` runtime taken from the Node the build ran on, which is
+  the project's **Node.js Version** setting — so it is chosen in the dashboard
+  rather than pinned in the repo where it would drift.
+
+**Unverified**, since this has never been deployed: that the emitted routing
+behaves as documented. The build output's shape, both functions' configs and
+the bundle answering a request are asserted in
+`src/deploy/vercel/build.test.ts`; what no test here can reach is the router
+itself. First deploy should check `/healthz` answers, that `/api/cron/replay`
+reports a 300s duration in the function log, and that a path outside `/api`
+routes at all.
+
+### 1.1 Somewhere that is not Vercel
+
+Nothing in the service knows which platform it is on; `src/deploy/` is the
+only thing that does, and `vercel.json` is the only config file. The invariant
+is asserted, not asserted-by-prose: `src/deploy/boundary.test.ts` fails if
+anything outside that directory names a platform, reaches an adapter, or if a
+script a host runs touches one. So moving is three commands:
+
+```sh
+pnpm install
+pnpm --filter @onandon/events-api exec node src/entry.migrate.ts   # a production deploy only
+pnpm --filter @onandon/events-api bundle                            # writes dist/server.mjs
+node apps/api/dist/server.mjs                                       # listens on $PORT
+```
+
+`dist/server.mjs` is self-contained — no `node_modules` beside it, no build
+step on the host — so a container is `FROM node:22-slim`, that file, and the
+environment in §2. What changes per platform:
+
+- **`DEPLOY_ENV`** has to be set to `production` on the production deployment.
+  On Vercel `VERCEL_ENV` covers it; nowhere else sets anything, and without it
+  the migration step skips (safe) and redis keys land in a prefixed namespace
+  (not safe — sessions and the activity log would read as empty).
+- **`PORT`** is the host's, and the only reason `entry.node.ts` differs from
+  the function entry: a platform that runs a process tells it where to listen,
+  and a platform that runs a function does not.
+- **The replay's duration.** The ingest route runs for minutes. A host that
+  caps a request has to be told, which is what `maxDuration` is for here; a
+  host that runs a process has no cap and needs nothing.
+- **No cron to configure.** The schedule is a pg_cron job in the database
+  (§0.1), calling the service over HTTP. It follows `APP_URL`, not the host.
+
+A new platform is a sibling of `src/deploy/vercel/`: an entry that adapts
+`createApp()` to whatever the host calls, and a build that packages
+`bundleOptions()` the way the host expects. The app, the schema push and the
+server are already shared.
 
 ## 2. Environment variables
 
 Same values as apps/web unless noted. Set for Production, Preview and
 Development.
 
-| Variable                                | Notes                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it. Connect as `postgres`: the role is load-bearing, see below. The production build also migrates through it (§0.2).                                                                                                                  |
-| `MIGRATION_DATABASE_URL`                | Only if `DATABASE_URL` is the **transaction** pooler. The build refuses that one and says so — see below.                                                                                                                                                                                                                                                                                        |
-| `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                               |
-| `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                           |
-| `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api-events.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                              |
-| `OAUTH_CLIENT_ORIGIN`                   | **New variable**: the origin serving `/oauth/*`, which _is_ the OAuth client a PDS has on file. Set it to the **web app's** origin in the proxied arrangement — see §3. Unset it follows `APP_URL`, which moves the identity here and signs every viewer out.                                                                                                                                    |
-| `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed. |
-| `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | Same project as apps/web, so server captures land in one place.                                                                                                                                                                                                                                                                                                                                  |
-| `DEPLOY_ENV`                            | Only if preview deploys should not share production's redis keys beyond what `VERCEL_ENV` already gives. Production must be `production` (or unset, with `VERCEL_ENV=production`) or sessions and the activity log move to a prefixed namespace and look empty.                                                                                                                                  |
+| Variable                                | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                          | Required. The **new** Supabase database from §0, _not_ the one apps/web is on. The current web deployment keeps its own until the cutover deploy replaces it. Connect as `postgres`: the role is load-bearing, see below. The production build also migrates through it (§0.2).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `MIGRATION_DATABASE_URL`                | Only if `DATABASE_URL` is the **transaction** pooler. The build refuses that one and says so — see below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `APP_URL`                               | **New value**: this service's own origin, `https://api.events.onandon.cc`. Not the web app's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `OAUTH_CLIENT_ORIGIN`                   | **New variable**: the origin serving `/oauth/*`, which _is_ the OAuth client a PDS has on file. Set it to the **web app's** origin in the proxied arrangement — see §3. Unset it follows `APP_URL`, which moves the identity here and signs every viewer out.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | Same project as apps/web, so server captures land in one place.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `DEPLOY_ENV`                            | Which deployment this is, and the only platform-neutral way to say it: it decides the redis key namespace and whether the build migrates (§0.2). On Vercel it may be left unset — `VERCEL_ENV` is the fallback — and set only if previews should not share production's keys beyond what that already gives. Off Vercel, production **must** have `DEPLOY_ENV=production` (§1.1) or sessions and the activity log move to a prefixed namespace and look empty. **Whatever it resolves to has to match apps/web's**: the sign-in is split across the two deployments — this service writes the OAuth state, the web app's `/oauth/callback` writes the session — and both go through `environmentKey()`, so two namespaces mean a completed sign-in that reads as signed out. A preview of the web app against the production API cannot work for that reason. |
 
 Everything else (`PG_*`, `BACKFILL_*`, `JETSTREAM_*`, …) has a default in
 `packages/core/src/config.ts` and only needs setting to change it.
@@ -305,49 +375,63 @@ On the **web** project, two variables and nothing else changes:
 
 A preview deployment needs `API_BASE_URL` too, or previews render nothing.
 
-The web project keeps its own `DATABASE_URL`, pointing at the store it is
-serving, and it must stay that way — nothing on that project migrates
-anything (§0.2). Leave its **Build Command empty** as well: the framework
-preset builds the app, and a command typed there is the only place a push
-could be spelled out by hand against the wrong database.
+The web project's `DATABASE_URL` is read by nothing in this branch — the app
+holds no store — but **leave it set and pointing where it points**: a rollback
+to a deployment predating VEN-1116 restores a backend copy that needs it, and
+restoring a deployment does not restore the environment it was built against
+(step 7). Leave the **Build Command empty** as well: the framework preset
+builds the app, and a command typed there is the only place a push could be
+spelled out by hand against the wrong database.
 
 ## 2b. Domains
 
-Proxied needs **no DNS**: the API project can keep its `*.vercel.app` URL,
-since only the web project's rewrite and `API_BASE_URL` ever name it — which
-is also what keeps the hostname renameable later. Separate origins need the
-domain added to the API project and a CNAME, and then the name is permanent
-(§3).
+**Already done:** the API project answers on `api.events.onandon.cc`, which is
+the host every value below names. Under the proxied arrangement nothing
+publishes it — only the web project's rewrite and `API_BASE_URL` reach it, and
+`movedToApi` deliberately prefers the browser's base over it so a 308 never
+hands it to a calendar client — so it stays renameable, at the cost of a commit
+to `apps/web/vercel.json` (§3) when it changes.
 
-## 3. Which origin the browser talks to
+A `*.vercel.app` URL would have done just as well for the same reason. What
+would make the name permanent is the separate-origin arrangement at the end of
+§3, where the browser is told it.
 
-The decision VEN-1116 had to make, and the one thing in this file that cannot
-be undone: whether the cutover signs every viewer out.
+## 3. Which origin the browser talks to — proxied
 
-**Proxied — recommended, and what the code defaults to.** The browser only
-ever reaches the web origin; rewrites in front of the web project send the API
-its traffic. Nothing about the session changes: `atoll_sid` is written by the
-web origin's own `/oauth/callback` and sent on every `/v1` call because those
-calls are same-origin. The atproto client identity stays exactly where it is.
+Settled: **proxied**, the arrangement below, which signs nobody out. The
+alternative is at the end of this section as the thing not taken, because
+moving to it later costs the same sign-out it would have cost here.
+
+**Proxied.** The browser only ever reaches the web origin; rewrites in front of
+the web project send the API its traffic. Nothing about the session changes:
+`atoll_sid` is written by the web origin's own `/oauth/callback` and sent on
+every `/v1` call because those calls are same-origin. The atproto client
+identity stays exactly where it is.
 
 - web project: leave `VITE_API_BASE_URL` unset, set `API_BASE_URL` to the API's
-  direct origin, and add rewrites to `apps/web/vercel.json`:
+  direct origin. The rewrites are already in `apps/web/vercel.json`, checked in
+  against `api.events.onandon.cc` and asserted by `tests/workspace.test.ts`,
+  because a deployment carrying the SSR half without them is a half-broken one
+  (§4). They read:
 
   ```json
   {
     "rewrites": [
-      { "source": "/v1/:path*", "destination": "https://<api-host>/v1/:path*" },
+      {
+        "source": "/v1/:path*",
+        "destination": "https://api.events.onandon.cc/v1/:path*"
+      },
       {
         "source": "/api/calendar.ics",
-        "destination": "https://<api-host>/api/calendar.ics"
+        "destination": "https://api.events.onandon.cc/api/calendar.ics"
       },
       {
         "source": "/api/feed.xml",
-        "destination": "https://<api-host>/api/feed.xml"
+        "destination": "https://api.events.onandon.cc/api/feed.xml"
       },
       {
         "source": "/api/v2/media/:path*",
-        "destination": "https://<api-host>/api/v2/media/:path*"
+        "destination": "https://api.events.onandon.cc/api/v2/media/:path*"
       }
     ]
   }
@@ -361,14 +445,14 @@ calls are same-origin. The atproto client identity stays exactly where it is.
   names this service, the PDS sets the cookie here, and the web origin can
   never send it — a sign-in that silently leaves the viewer signed out.
 
-**Separate origin.** The browser calls the API directly:
+**Separate origin — not taken.** The browser calls the API directly:
 `VITE_API_BASE_URL=https://<api-host>` on the web project, the web origin in
 `WEB_ORIGINS`, and `OAUTH_CLIENT_ORIGIN` left unset so the identity follows
 `APP_URL` here. Then `/oauth/callback` is this service's, the cookie is written
 on this origin, and **every grant viewers gave the old client stops applying**:
 they are signed out and re-consent on their PDS. A `client_id` is not
 transferable, so there is no migration — take it once, deliberately, at a time
-it can be announced. A subdomain (`api-events.onandon.cc` beside
+it can be announced. A subdomain (`api.events.onandon.cc`, under
 `events.onandon.cc`) keeps the cookie same-site, so `SameSite=Lax` stays a real
 backstop under the CSRF check;
 a different registrable domain needs `SameSite=None; Secure` and a `Domain`
@@ -377,12 +461,41 @@ is the only CSRF layer left.
 
 ## 4. Rollout order
 
+**Nothing here is switched by an environment variable.** `API_BASE_URL` is read
+only by code this branch introduces, so setting it on the web project ahead of
+time changes nothing the current deployment serves — it is inert until a
+deployment built from this branch runs, which makes it safe to set early and
+one less thing to do at the moment of the cutover. What actually moves the app
+onto the API is a **deploy**, and the two halves of it move separately:
+
+- **SSR** reads `API_BASE_URL` at runtime, from the environment.
+- **The browser** calls `/v1` on the web origin, same-origin, because
+  `VITE_API_BASE_URL` is unset — and this app serves no `/v1`. Only the
+  **rewrite** in `apps/web/vercel.json` (§3) carries those calls to the API,
+  and that file is code: it ships in the deployment, not in the dashboard.
+
+The env var without the rewrite would be the one state to avoid — a first paint
+that renders followed by a 404 on every navigation, filter and save — so the
+rewrite is **checked in** on this branch rather than left as a step to
+remember, naming `api.events.onandon.cc`. `tests/workspace.test.ts` holds it
+there: the two paths with no fallback, one origin, and each path rewritten to
+itself. Renaming the API host is therefore a commit, which is the trade for
+the two halves never being able to ship apart.
+
+**The steps below are deploys of two projects, and one merge triggers both.**
+Both Vercel projects build this repo from `main`, so merging the release PR
+deploys the API's fix _and_ the web app's cutover at the same moment — which
+would cut over onto a store that is still empty, because the API cannot ingest
+until that same merge lands. Step 4 is a window between two deploys of
+different projects, and getting it needs the web project's build held back for
+the length of it. §4a is how.
+
 1. Create the Supabase project (§0) and keep its connection string. Merging
    the migrations PR applies nothing by itself — the schema arrives with step
    2 — which is also why that PR stands alone: it changes nothing the current
    web deployment serves.
-2. Create this Vercel project (§1) with its environment (§2) and the
-   `OAUTH_CLIENT_ORIGIN` the arrangement in §3 calls for. **The first
+2. Create this Vercel project (§1) with its environment (§2), including
+   `OAUTH_CLIENT_ORIGIN` set to the **web** origin (§3). **The first
    production deploy pushes the schema** (§0.2), so read its build log for
    `supabase/migrations/ applied to …` before anything else; a preview deploy
    pushes nothing, and `/healthz` on one before this point correctly reports
@@ -391,6 +504,17 @@ is the only CSRF layer left.
    nothing calls a service that is not up. Then check `/healthz`, that
    `/api/cron/replay` reports a 300s budget, and that `/v1/events` answers —
    with an empty `events` array, which is correct at this point.
+
+   If the project was already created from a commit that predates this branch,
+   this step is done apart from the serving: that build pushed the schema, so
+   the tables are there and empty, while the functions cannot load at all —
+   every path 404s and `/api/cron/replay` 500s. The two halves came from
+   different parts of the build, which is why one worked. The fix is this
+   branch's `src/deploy/` build, so re-check `/healthz` after the merge that
+   carries it rather than before, and read §4a first — with the project
+   already up, that merge is what starts step 4, and it is also the one that
+   would cut the web app over.
+
 3. Create the two Vault secrets (§0.1), pointing `ingest_api_origin` at the
    project from step 2. Ingest starts on the next five-minute tick; confirm
    with `cron.job_run_details` and `net._http_response`.
@@ -399,26 +523,77 @@ is the only CSRF layer left.
    five-minute ticks before coverage is complete. Watch
    `select count(*) from events` rather than guessing. Nothing is cut over
    while this runs: the web app is still serving the old database.
-5. Set the web project's `API_BASE_URL` (and `VITE_API_BASE_URL` if separate
-   origins) and add the rewrites. A web deploy is needed either way:
-   `VITE_*` is inlined at build time.
-6. Deploy the release branch to the web project. Check a feed page, an event
+5. Set the web project's `API_BASE_URL` — on **Preview** as well as
+   Production, or this branch's previews render nothing — and leave
+   `VITE_API_BASE_URL` unset. Safe at any earlier point too (see above);
+   on its own it changes nothing.
+6. **Deploy the release branch to the web project.** This is the cutover, and
+   it is the whole of it: the §3 rewrites are already in
+   `apps/web/vercel.json`, so nothing is typed anywhere at this point.
+   Check a feed page, an event
    page, a sign-in, a save, that an event card's **artist images load** — those
    come through `/api/v2/media/*`, which only the rewrite serves now — and that
    `/api/calendar.ics?did=…` still answers for an existing subscriber URL.
-7. Rolling back is the reverse of 5 — the previous web deployment carries its
+7. Rolling back is a **Vercel rollback of step 6's deployment**, not an
+   environment edit: unsetting `API_BASE_URL` on a deployment built from this
+   branch does not restore the old backend, it makes every render throw. The
+   previous web deployment carries its
    own backend copy only if it predates VEN-1116, so after that the rollback
    is to the API project's previous deployment, not the web one's. The
    schedule is not part of either rollback: it lives in the database and keeps
    calling whatever `ingest_api_origin` names.
 
+### 4a. Holding the web build so step 4 has a window
+
+The API project's boot fix and the web app's cutover are in the same branch, so
+one merge to `main` is both deploys. Three ways to separate them; the first is
+the one to use.
+
+**Hold the web project's build.** Before merging, set the **web** project's
+_Ignored Build Step_ (Settings → Git) to:
+
+```sh
+exit 0
+```
+
+Exit 0 means _skip_, so every push to `main` records a skipped deployment and
+the production alias does not move: the web app keeps serving the deployment
+that is live now, with its own backend, its own `DATABASE_URL` and its own
+cron. The API project has its own setting and is untouched, so it builds, boots
+and ingests. Then step 4 runs for as long as it takes, step 5's env var is set
+whenever, and the cutover is: clear the field, **Redeploy** the latest `main`
+deployment with the build cache off (or push an empty commit to `main` — a
+skipped deployment is not always offered a redeploy). Nothing about the merge
+is re-done.
+
+So the merge is not step 6, it sits between steps 3 and 4: hold the build,
+merge, watch the store fill, then release the hold. Step 6 is the redeploy.
+
+Two properties worth knowing: the hold applies to _every_ push to `main`, which
+is the point but also means an unrelated hotfix will not ship while it is on;
+and the web cron is still running the whole time, from the live deployment, so
+pause it as well for the reason below.
+
+**Or split the merge.** Land an apps/api-only PR first, then the rest. Faithful
+to git rather than to a dashboard, but the API's half of this branch does not
+stand alone: it needs the `packages/core` config and onboarding changes, which
+the web app also builds against, so the "inert" half is not inert. It costs a
+rebase of the cutover branch onto it, and the review of a split neither half
+was written as.
+
+**Or merge and roll the web back.** No preparation at all: merge, then use the
+web project's instant rollback to the pre-cutover deployment, and promote the
+cutover one when the store is full. The cost is a real window — the build's
+duration plus however long until someone clicks — during which production
+serves the empty store, and a cutover that is now waiting on a human to
+remember to promote. Check the Crons tab after rolling back: the schedule
+belongs to whichever deployment is production.
+
 ### The two crons contend during step 4
 
-The web project keeps its cron until the frontend cutover removes it, so from
-step 3 until step 6 two schedules run: that one, and the new pg_cron job. (The
-cutover deleting it from `vercel.json` is not enough on its own either — the
-deployment serving production carries whatever `vercel.json` shipped with it,
-so the overlap ends when step 6 replaces that deployment.) They take
+The web project's cron is gone from this branch, but **the deployment serving
+production still has it** — its `vercel.json` is whatever shipped with it — so
+until step 6 two schedules run: that one, and the new pg_cron job. They take
 the same redis ingest lease, the one key `environmentKey` does not scope,
 because it guards writes to Postgres and environments sharing a redis may
 share a database. They no longer do, so the lease stops being a safety net and

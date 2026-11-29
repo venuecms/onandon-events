@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  EventNotOwnedError,
   GeocodeBusyError,
   GeocodeUnavailableError,
   SignInRequiredError,
@@ -21,11 +22,13 @@ import {
 import { readViewerEventState } from '@onandon/events-core/viewer/read'
 import { submitRsvp } from '@onandon/events-core/rsvp/submit'
 import { createEvent } from '@onandon/events-core/events/create'
+import { deleteOwnEvent } from '@onandon/events-core/events/delete'
 import { geocodePlaces } from '@onandon/events-core/geo/geocode'
 import {
   submitDiscoveryPrefs,
   submitFollowPack,
 } from '@onandon/events-core/onboarding/submit'
+import { readOnboardingViewer } from '@onandon/events-core/onboarding/viewer'
 import {
   readVenueViewer,
   submitVenueClaim,
@@ -38,6 +41,7 @@ import {
   VIEWER_DID,
   VIEWER_USER,
   appWith,
+  del,
   get,
   post,
   sessionDown,
@@ -69,10 +73,16 @@ vi.mock('@onandon/events-core/viewer/read', () => ({
 }))
 vi.mock('@onandon/events-core/rsvp/submit', () => ({ submitRsvp: vi.fn() }))
 vi.mock('@onandon/events-core/events/create', () => ({ createEvent: vi.fn() }))
+vi.mock('@onandon/events-core/events/delete', () => ({
+  deleteOwnEvent: vi.fn(),
+}))
 vi.mock('@onandon/events-core/geo/geocode', () => ({ geocodePlaces: vi.fn() }))
 vi.mock('@onandon/events-core/onboarding/submit', () => ({
   submitDiscoveryPrefs: vi.fn(),
   submitFollowPack: vi.fn(),
+}))
+vi.mock('@onandon/events-core/onboarding/viewer', () => ({
+  readOnboardingViewer: vi.fn(),
 }))
 vi.mock('@onandon/events-core/venues/viewer', () => ({
   readVenueViewer: vi.fn(),
@@ -150,7 +160,13 @@ beforeEach(() => {
     rkey: '3kcompose',
     uri: `at://${VIEWER_DID}/community.lexicon.calendar.event/3kcompose`,
   })
+  vi.mocked(deleteOwnEvent).mockResolvedValue(undefined)
   vi.mocked(geocodePlaces).mockResolvedValue({ places: [PLACE] })
+  vi.mocked(readOnboardingViewer).mockResolvedValue({
+    signedIn: true,
+    followedDids: [],
+    prefs: null,
+  })
   vi.mocked(submitDiscoveryPrefs).mockResolvedValue(undefined)
   vi.mocked(submitFollowPack).mockResolvedValue({ followedDids: ['did:plc:v'] })
   vi.mocked(readVenueViewer).mockResolvedValue({
@@ -196,6 +212,7 @@ const ROUTES = [
     reader: readViewerEventState,
   },
   { path: `/v1/venues/${VIEWER_DID}/viewer`, reader: readVenueViewer },
+  { path: '/v1/onboarding/viewer', reader: readOnboardingViewer },
   { path: '/v1/map/events/followed', reader: readFollowedMapEvents },
 ] as const
 
@@ -236,7 +253,7 @@ describe('every session route', () => {
     async ({ path, reader }) => {
       await appWith(signedIn()).request(get(path))
 
-      const [first] = vi.mocked(reader!).mock.calls[0]
+      const [first] = vi.mocked(reader).mock.calls[0]
       expect(typeof first).toBe('function')
       await expect((first as () => Promise<unknown>)()).resolves.toBe(VIEWER)
     },
@@ -576,6 +593,89 @@ describe('inputs', () => {
     )
 
     expect(await response.json()).toEqual({ followedDids: ['did:plc:v'] })
+  })
+})
+
+describe('deleting an event', () => {
+  it('answers 204 once the record and its row are gone', async () => {
+    const response = await appWith(signedIn()).request(
+      del(`/v1/events/${VIEWER_DID}/3kabc`),
+    )
+
+    expect(response.status).toBe(204)
+    expect(deleteOwnEvent).toHaveBeenCalledWith(expect.any(Function), {
+      did: VIEWER_DID,
+      rkey: '3kabc',
+    })
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it("answers 403 for another account's record", async () => {
+    vi.mocked(deleteOwnEvent).mockRejectedValue(
+      new EventNotOwnedError('That event belongs to another account'),
+    )
+
+    const response = await appWith(signedIn()).request(
+      del('/v1/events/did:plc:someone-else/3kabc'),
+    )
+
+    expect(response.status).toBe(403)
+  })
+
+  it('answers 401 signed out', async () => {
+    vi.mocked(deleteOwnEvent).mockRejectedValue(
+      new SignInRequiredError('Sign in to delete an event'),
+    )
+
+    const response = await appWith(signedOut()).request(
+      del(`/v1/events/${VIEWER_DID}/3kabc`),
+    )
+
+    expect(response.status).toBe(401)
+  })
+
+  // No `isDid` gate, unlike the read next door: that one spends two point
+  // reads before it can refuse, where this one is refused by ownership — a DID
+  // that is not the viewer's own never reaches a store lookup.
+  it('refuses a junk DID as a record that is not the viewer’s', async () => {
+    vi.mocked(deleteOwnEvent).mockRejectedValue(
+      new EventNotOwnedError('That event belongs to another account'),
+    )
+
+    const response = await appWith(signedIn()).request(
+      del('/v1/events/not%20a%20did/3kabc'),
+    )
+
+    expect(response.status).toBe(403)
+  })
+})
+
+describe('the onboarding viewer half', () => {
+  // Its own read beside the public catalog, which is CDN-cached: the follow
+  // list and the saved picks are what cannot be shared across viewers.
+  it("answers the viewer's follows and picks", async () => {
+    vi.mocked(readOnboardingViewer).mockResolvedValue({
+      signedIn: true,
+      followedDids: ['did:plc:venue'],
+      prefs: { region: null, interests: ['noise'] },
+    })
+
+    const response = await appWith(signedIn()).request(
+      get('/v1/onboarding/viewer'),
+    )
+
+    expect(await response.json()).toEqual({
+      signedIn: true,
+      followedDids: ['did:plc:venue'],
+      prefs: { region: null, interests: ['noise'] },
+    })
+  })
+
+  it('hands the reader the request, so it can read the app session itself', async () => {
+    await appWith(signedIn()).request(get('/v1/onboarding/viewer'))
+
+    const [, request] = vi.mocked(readOnboardingViewer).mock.calls[0]
+    expect(request.headers.get('cookie')).toBe('atoll_sid=sid')
   })
 })
 

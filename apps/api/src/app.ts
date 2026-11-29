@@ -58,7 +58,7 @@ import type { SessionReaders } from './middleware/session.ts'
 import type { handleMediaProxy } from '@onandon/events-core/media/proxy'
 import type { completeOAuthCallback } from '@onandon/events-core/auth/callback'
 import type { forceReplay } from '@onandon/events-core/events/jetstream'
-import type { appUrl } from '@onandon/events-core/config'
+import type { oauthClientOrigin } from '@onandon/events-core/config'
 import type { Hook } from '@hono/zod-openapi'
 import type { ApiEnv } from './types.ts'
 
@@ -74,7 +74,7 @@ export interface AppOptions {
   media?: typeof handleMediaProxy
   replay?: typeof forceReplay
   oauthCallback?: typeof completeOAuthCallback
-  appUrl?: typeof appUrl
+  oauthClientOrigin?: typeof oauthClientOrigin
   /**
    * Where the viewer comes from. Defaults to core's cookie→KV→OAuth read; a
    * test supplies one so the session surface can be driven without a redis
@@ -167,7 +167,10 @@ export function createApp(options: AppOptions = {}) {
       .openapi(calendarRoute, calendarHandler(options.calendar))
       .openapi(feedRoute, feedHandler(options.feed))
       .openapi(replayRoute, replayHandler(options.replay))
-      .openapi(clientMetadataRoute, clientMetadataHandler(options.appUrl))
+      .openapi(
+        clientMetadataRoute,
+        clientMetadataHandler(options.oauthClientOrigin),
+      )
       .openapi(oauthCallbackRoute, oauthCallbackHandler(options.oauthCallback))
   )
 }

@@ -10,10 +10,10 @@
 // stale value. Callers that want today's module-load snapshot still take one;
 // this module just stops being the reason they cannot choose.
 //
-// `process` is reached through a guard because apps/web's client build still
-// resolves pure modules from this package (VEN-1116 ends that), and a browser
-// has no `process`. The guard makes a browser read undefined — the same answer
-// an unset variable gives — rather than a ReferenceError at the first call.
+// `process` is reached through a guard because apps/web's client build resolves
+// this package's browser-safe modules and a browser has no `process`. The guard
+// makes a browser read undefined — the same answer an unset variable gives —
+// rather than a ReferenceError at the first call.
 
 function env(name: string): string | undefined {
   if (typeof process === 'undefined') return undefined
@@ -103,32 +103,101 @@ export function redisKeyPrefix(): string {
 }
 
 /**
- * Which deployment this process is: `production`, or anything else (a preview,
- * a branch deploy, a dev box). What `environmentKey` keys off, to keep one
+ * What may name the deployment, in precedence order: `DEPLOY_ENV` so a host
+ * that is not Vercel can say it, then the variable Vercel sets itself. The one
+ * place in this workspace that maps a platform's variable onto our own notion
+ * of an environment, so that a build step and a running process cannot
+ * disagree about which deployment they are.
+ */
+export const DEPLOY_ENV_VARIABLES = ['DEPLOY_ENV', 'VERCEL_ENV'] as const
+
+/**
+ * Which deployment this is: `production`, or anything else (a preview, a
+ * branch deploy, a dev box). Takes its reader so a build step can ask the same
+ * question of an environment that is not this process's.
+ */
+export function resolveDeployEnv(
+  read: (name: string) => string | undefined,
+): string {
+  for (const name of DEPLOY_ENV_VARIABLES) {
+    const value = read(name)?.trim()
+    if (value) return value
+  }
+  return 'development'
+}
+
+/**
+ * This process's deployment. What `environmentKey` keys off, to keep one
  * environment's redis keys out of another's.
  *
- * `DEPLOY_ENV` first so a host that is not Vercel can say it; `VERCEL_ENV` is
- * the fallback the deployed app has always run on. Nothing else may read this:
- * an operator setting it is namespacing redis, and `appUrl` below reading it
- * too would make `DEPLOY_ENV=production` on a preview retarget the OAuth
- * client identity at the production host and break every login there.
+ * Nothing else may read these variables for *this* question: an operator
+ * setting `DEPLOY_ENV` is namespacing redis, and `appUrl` below reading it too
+ * would make `DEPLOY_ENV=production` on a preview retarget the OAuth client
+ * identity at the production host and break every login there.
  */
 export function deployEnv(): string {
-  return env('DEPLOY_ENV') ?? env('VERCEL_ENV') ?? 'development'
+  return resolveDeployEnv(env)
+}
+
+/**
+ * Whether this really is the production deployment — every variable that names
+ * one agreeing, not the first that answers.
+ *
+ * Deliberately not `deployEnv() === 'production'`, because precedence is the
+ * wrong rule for an irreversible step. `DEPLOY_ENV=production` on a preview is
+ * a legitimate thing to set: it is how a preview is told to share production's
+ * redis namespace. A build that read it as "push the schema" would then apply
+ * an unreviewed branch's migrations to the one database every environment
+ * shares, and the host's own variable — which still says `preview` — is the
+ * thing that knows better.
+ */
+export function isProductionDeploy(
+  read: (name: string) => string | undefined,
+): boolean {
+  const named = DEPLOY_ENV_VARIABLES.map((name) => read(name)?.trim()).filter(
+    (value) => value !== undefined && value !== '',
+  )
+  return named.length > 0 && named.every((value) => value === 'production')
 }
 
 let warnedBadAppUrl = false
 
 /**
  * A scheme-less value is tolerated throughout (the Vercel variables are
- * scheme-less, which invites the same mistake in `APP_URL` and `WEB_ORIGINS`).
- * Loopback hosts get http, not https: guessing https for `localhost:3000`
- * would mark the deployment secure, emit Secure cookies over http, and break
- * every dev login silently.
+ * scheme-less, which invites the same mistake in `APP_URL`, `WEB_ORIGINS` and
+ * the front end's `VITE_API_BASE_URL`). Loopback hosts get http, not https:
+ * guessing https for `localhost:3000` would mark the deployment secure, emit
+ * Secure cookies over http, and break every dev login silently.
+ *
+ * Exported because apps/web reads an origin of its own and the rule has to be
+ * the same one: a second copy is how `localhost` starts getting https in one
+ * place and not the other.
  */
-function withScheme(raw: string): string {
+export function withScheme(raw: string): string {
   if (raw.includes('://')) return raw
   return /^(localhost|127\.)/.test(raw) ? `http://${raw}` : `https://${raw}`
+}
+
+/**
+ * Whether a string is a URL at all.
+ *
+ * `new URL` in a try rather than the obvious `canParse`, which is newer than
+ * the browser target apps/web builds its client for — and these readers are in
+ * the half of this package that reaches a browser, where the ReferenceError
+ * would be a blank page rather than a failed read
+ * (`apps/web/src/lib/client-safe-imports.test.ts`).
+ */
+export function parseUrl(value: string): URL | undefined {
+  try {
+    return new URL(value)
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a string is a URL at all. `parseUrl` where the URL itself is wanted. */
+export function parsesUrl(value: string): boolean {
+  return parseUrl(value) !== undefined
 }
 
 /**
@@ -144,7 +213,7 @@ export function appUrl(): string | undefined {
     const url = withScheme(raw)
     // A malformed APP_URL degrades to no configured origin rather than
     // throwing from every request that builds a URL from it.
-    if (!URL.canParse(url)) {
+    if (!parsesUrl(url)) {
       if (!warnedBadAppUrl) {
         warnedBadAppUrl = true
         console.error(`APP_URL is not a valid URL, ignoring it: ${raw}`)
@@ -164,11 +233,45 @@ export function appUrl(): string | undefined {
   return undefined
 }
 
+/**
+ * Origin the atproto OAuth client identity lives on: the one serving
+ * `/oauth/client-metadata.json` and taking the callback.
+ *
+ * Its own variable rather than `appUrl()`, because the two are different hosts
+ * in the deployment this workspace is built for. With the API proxied under
+ * the front end's hostname the browser only ever sees the front end, so the
+ * client id — a URL a PDS has on file — stays on that origin while this
+ * service's own is elsewhere. Unset it *is* `appUrl()`, which is the
+ * single-origin deployment and the origin every grant in existence was given
+ * to.
+ *
+ * Moving it mints a new client: every grant viewers gave the old one stops
+ * applying and they re-consent on their PDS. There is no migration for that —
+ * a client_id is not transferable — so this variable is how the move is made
+ * deliberately rather than as a side effect of naming this service.
+ */
+export function oauthClientOrigin(): string | undefined {
+  const raw = env('OAUTH_CLIENT_ORIGIN')
+  if (!raw) return appUrl()
+  const url = withScheme(raw)
+  if (!parsesUrl(url)) {
+    if (!warnedBadOauthOrigin) {
+      warnedBadOauthOrigin = true
+      console.error(
+        `OAUTH_CLIENT_ORIGIN is not a valid URL, ignoring it: ${raw}`,
+      )
+    }
+    return appUrl()
+  }
+  return new URL(url).origin
+}
+
 /** Shared secret the ingest cron presents as a bearer token. */
 export function cronSecret(): string | undefined {
   return env('CRON_SECRET')
 }
 
+let warnedBadOauthOrigin = false
 let warnedBadWebOrigin = false
 
 /**
@@ -178,8 +281,8 @@ let warnedBadWebOrigin = false
  *
  * One list, because CORS and the CSRF check must read the same one: an origin
  * CORS permits and CSRF rejects is a feature that half works. Falling back to
- * `appUrl()` keeps a single-origin deployment — which is what exists until
- * VEN-1116 — working with nothing set.
+ * `appUrl()` keeps a single-origin deployment working with nothing set, which
+ * is what a dev box and a one-process test are.
  *
  * Scheme-less values are tolerated on the same terms as `APP_URL`, which is
  * the variable an operator copies this one from. A bare `events.onandon.cc`
@@ -193,7 +296,7 @@ export function webOrigins(): string[] {
   const out = new Set<string>()
   for (const value of raw) {
     if (!value) continue
-    const origin = URL.parse(withScheme(value))?.origin
+    const origin = parseUrl(withScheme(value))?.origin
     // `null` is what a non-special scheme parses to, and it is also the literal
     // an opaque origin sends; allowlisting it would match those requests.
     if (!origin || origin === 'null') {
@@ -222,7 +325,7 @@ export function webOrigins(): string[] {
  * The first `WEB_ORIGINS` entry, so the ordering of that list is load-bearing:
  * it is an allowlist for CORS and CSRF, and the canonical front end leads it.
  * With nothing configured it is `appUrl()` through that list's own fallback,
- * which is right for the single-origin deployment that exists until VEN-1116.
+ * which is right for a single-origin deployment: a dev box, or a test.
  */
 export function webAppOrigin(): string | undefined {
   return webOrigins()[0]

@@ -200,9 +200,11 @@ const SURFACES = [
   'routes/__root.tsx',
   'routes/welcome.tsx',
   'openapi.ts',
-  'routes/api/calendar[.]ics.ts',
   'auth/client-metadata.ts',
   'calendar/ics.ts',
+  // The calendar and the feed, which the API serves — this app keeps only the
+  // addresses they used to be served at (lib/api/moved.ts), and an address
+  // spells no name, which is why the two route files are not listed here.
   'routes/calendar.ts',
   'lib/pwa/manifest.ts',
   'routes/saved.tsx',

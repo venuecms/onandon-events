@@ -4,7 +4,7 @@ import { clearDbSeam, injectFailingDb } from '../test/pglite.ts'
 import { freshStore } from '../test/store-seams.ts'
 import { usePgStore } from '../test/store-fixture.ts'
 import type * as StoreModule from './store.ts'
-import type { DbClient } from '../db/migrations.ts'
+import type { DbClient } from '../db/schema.ts'
 
 // The store's connection seam. Postgres holds the events, and since VEN-980
 // there is no second leg behind it: a failed read or write surfaces as a

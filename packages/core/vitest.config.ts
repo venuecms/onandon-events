@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 // No `#` alias: apps/web's vitest aliases the same prefix at its own `src`,
 // and an alias is global to the resolver — a core module imported into that
@@ -7,6 +7,10 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
+    // A `.stack.test.ts` starts a local Supabase, which `pnpm test` must not:
+    // it is 4,000 hermetic tests and should need nothing installed.
+    // `vitest.stack.config.ts` at the root is what runs them.
+    exclude: [...configDefaults.exclude, 'src/**/*.stack.test.ts'],
     // Most store suites boot a fresh WASM Postgres, one per test or one per
     // file. Alone that costs ~0.5s; several workers booting at once push well
     // past vitest's defaults, and the root run has this package's workers

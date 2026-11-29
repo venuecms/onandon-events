@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 // One vitest run for the whole workspace. The root `test` script is this
 // rather than `pnpm -r test`, which would pay vitest's startup and
@@ -16,6 +16,9 @@ export default defineConfig({
         test: {
           name: 'workspace',
           include: ['tests/**/*.test.ts'],
+          // A `.stack.test.ts` needs the Supabase CLI installed, which
+          // `pnpm test` must not; `vitest.stack.config.ts` runs those.
+          exclude: [...configDefaults.exclude, 'tests/**/*.stack.test.ts'],
         },
       },
     ],

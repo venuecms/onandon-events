@@ -1,5 +1,5 @@
 GET    /api/calendar.ics                          subscriptions      public    200 400 404 429 502
-GET    /api/cron/replay                           service            cron      200 401 500
+GET    /api/cron/replay                           service            cron      200 401 429 500
 GET    /api/feed.xml                              subscriptions      public    200 400 404 429 502
 GET    /healthz                                   service            public    200 429 503
 GET    /oauth/callback                            auth               public    302 429

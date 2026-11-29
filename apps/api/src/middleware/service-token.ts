@@ -56,7 +56,10 @@ export function serviceTokenMiddleware(
       presented !== undefined &&
       tokenEquals(presented, expected)
 
-    c.set('serviceHop', serviceHop)
+    // Not put on `c.var`: nothing downstream has any business branching on
+    // "this came from our own front end", and a variable saying so is an
+    // invitation to use it as the authorization signal this is not.
+    //
     // A trusted hop's own address is never the answer, even when it forwards
     // none: it is the front end's egress address, shared by every render the
     // deployment makes, so falling back to it would put every anonymous render

@@ -1,5 +1,4 @@
 import { createMiddleware } from 'hono/factory'
-import { heldByASharedCache } from '../cache-policy.ts'
 import type { ApiEnv } from '../types.ts'
 
 export const REQUEST_ID_HEADER = 'x-request-id'
@@ -14,10 +13,10 @@ export const requestId = createMiddleware<ApiEnv>(async (c, next) => {
   const id = crypto.randomUUID()
   c.set('requestId', id)
   await next()
-  // Not onto a response a shared cache will hold: the id belongs to the one
-  // request that happened to miss, and every hit until it expires would report
+  // Not onto a response the CDN will hold: the id belongs to the one request
+  // that happened to miss, and every hit for the next two minutes would report
   // it as its own.
-  if (!heldByASharedCache(c.res.headers)) {
+  if (!c.res.headers.has('cdn-cache-control')) {
     c.res.headers.set(REQUEST_ID_HEADER, id)
   }
 })

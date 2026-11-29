@@ -448,6 +448,18 @@ the scheduler, and nobody else. A 429 there would skip an ingest tick, but
 exempting the path would have left the one route that runs for 300 seconds
 uncapped for everybody who fails its bearer check.
 
+**Viewers behind one address share one budget.** A conference wifi, an office
+NAT or a carrier-grade NAT presents a single address for everybody on it, so
+they spend the same 600 reads a minute between them — roughly a hundred page
+loads — and past that real visitors get 429s. This is inherent to counting by
+address, and refining the key with the session cookie does not fix it: the
+cookie is unvalidated, so a key combining the two would hand anyone a fresh
+budget per request and the address ceiling would stop applying at all. The
+lever is the knob: raise `RATE_LIMIT_READ_PER_MINUTE`, or set it to `0`, if a
+real population turns out to sit behind one address. The refusal log names the
+bucket and whether the subject was an address, which is how this is told apart
+from one caller looping.
+
 **With redis down, or absent, the limiter counts nothing and lets everything
 through.** That is deliberate and it is the direction to fail in: the ceiling
 is a guard against abuse, not a correctness property, and refusing every

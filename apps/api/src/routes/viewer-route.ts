@@ -73,20 +73,13 @@ export const NOT_FOUND_PROBLEM = {
 }
 
 /**
- * What `csrfProtection()` answers, which is every unsafe method's to declare.
- *
- * It fires before the handler on any cookie-bearing mutation whose `Origin`,
- * `Sec-Fetch-Site` or `Referer` this deployment does not trust — so a 403 is
- * reachable on a route that has no notion of ownership at all, and a consumer
- * that reads 403 as "not yours" would mis-report a misconfigured origin.
- */
-/**
- * What the rate limiter answers, which every operation can give.
+ * What the rate limiter answers, which is every operation's to declare.
  *
  * It runs ahead of every route, so a 429 is reachable on all of them — the
- * same reason `CSRF_PROBLEM` is declared on every unsafe method. The one
- * exception is the ingest replay, exempt for the scheduler holding its bearer
- * token. `openapi.test.ts` is what keeps a new route from forgetting it.
+ * same reason `CSRF_PROBLEM` below is declared on every unsafe method. That
+ * includes the ingest replay: the exemption there is for a caller presenting
+ * the cron secret, so everyone who fails that check is still counted.
+ * `openapi.test.ts` is what keeps a new route from forgetting it.
  */
 export const RATE_LIMIT_PROBLEM = {
   429: problem(429, 'This caller has spent its request budget for the minute', {
@@ -95,6 +88,14 @@ export const RATE_LIMIT_PROBLEM = {
   }),
 }
 
+/**
+ * What `csrfProtection()` answers, which is every unsafe method's to declare.
+ *
+ * It fires before the handler on any cookie-bearing mutation whose `Origin`,
+ * `Sec-Fetch-Site` or `Referer` this deployment does not trust — so a 403 is
+ * reachable on a route that has no notion of ownership at all, and a consumer
+ * that reads 403 as "not yours" would mis-report a misconfigured origin.
+ */
 export const CSRF_PROBLEM = {
   403: problem(
     403,

@@ -102,20 +102,42 @@ the web app's — the route exists only here. To change either later,
 under the same name, since the function reads by name and would then pick
 arbitrarily.
 
-Watching it:
+Is it running? Four questions, each with one place that answers it:
 
 ```sql
+-- 1. Scheduled at all? One row, every five minutes, active.
+select jobid, jobname, schedule, command, active from cron.job
+  where jobname = 'ingest-replay';
+
+-- 2. Did pg_cron fire it, and did the function get as far as the request?
+--    A tick that did reads `succeeded` / `SELECT 1`. A missing secret is the
+--    raise, in full, here and nowhere else.
 select status, return_message, start_time from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'ingest-replay')
   order by start_time desc limit 10;
-select status_code, error_msg, created from net._http_response order by id desc limit 10;
+
+-- 3. What the API answered.
+select id, status_code, timed_out, error_msg, left(content, 200), created
+  from net._http_response order by id desc limit 10;
+
+-- 4. Both secrets present, without printing either.
+select name, updated_at from vault.secrets
+  where name in ('ingest_api_origin', 'ingest_cron_secret') order by name;
 ```
 
-The first is the only place a missing secret shows up. The second is the only
-place an HTTP failure does: pg_net answers asynchronously, so a 401 or a
-timeout leaves the cron run itself reported as succeeded. pg_net keeps those
-rows about six hours. The request carries the route's own 300s timeout, which
-matches `maxDuration`; a replay uses most of it.
+Rather than wait out a five-minute tick, run one: `select
+ops.trigger_ingest_replay();` returns the pg_net request id, which is the `id`
+of this call's row in (3).
+
+No rows from (1) means the push ran somewhere pg_cron was unavailable — the
+migration's own guard skipped the schedule and said so as a notice — and
+re-applying that one file schedules it. (2) is the only place a missing secret
+shows up. (3) is the only place an HTTP failure does: pg_net answers
+asynchronously, so a 401 or a timeout leaves the cron run itself reported as
+succeeded, with `return_message` still `SELECT 1`. It keeps those rows about
+six hours, so an empty (3) under a succeeding (2) is either a request still in
+flight or one that has aged out. The request carries the route's own 300s
+timeout, which matches `maxDuration`; a replay uses most of it.
 
 An unreachable API is harmless and self-healing — the replay is idempotent and
 the next tick picks up where the cursor left off. That is also why pushing this

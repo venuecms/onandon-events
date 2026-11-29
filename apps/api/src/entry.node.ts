@@ -1,9 +1,10 @@
 import { serve } from '@hono/node-server'
 import { loadLocalEnv } from './env.ts'
 
-// Plain Node, for local dev and for anyone hosting this service somewhere
-// that is not Vercel. Nothing Vercel-specific may be imported from here or
-// from anything it reaches; `entry.vercel.ts` is the only file that knows.
+// Plain Node: local dev, and any host that runs this service as a process.
+// What `pnpm bundle` bundles. Nothing platform-specific may be imported from
+// here or from anything it reaches — `src/deploy/` is where that lives, and
+// `src/deploy/boundary.test.ts` is what holds the line.
 //
 // The app is imported dynamically, and that is load-bearing: static imports
 // are evaluated before any of this file's body runs, and core modules that

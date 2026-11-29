@@ -141,8 +141,11 @@ would resolve to `api.…/events/…` once the two are separate hosts — a dead
 link written once into every subscriber's reader, which keeps the first copy
 of an item it files. `webAppOrigin()` names the front end instead: the first
 `WEB_ORIGINS` entry, so that list's order is load-bearing. The feed's own
-self-link stays request-derived, since that one has to say where the document
-is.
+self-link is on that origin too: a reader may replace the URL it has with it,
+and this path is served there — rewritten to this service, or 308ing here from
+it — while this service's own hostname is the one DEPLOY.md promises stays
+renameable. With no front end configured, both fall back to the request's own
+origin, which is the single-deployment case.
 
 **`/api/cron/replay` keeps the report out of the response.** A failed stage is
 still a 500, which is what the deployment's log reads. The report itself goes to

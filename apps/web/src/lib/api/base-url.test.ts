@@ -37,6 +37,13 @@ describe('publicApiBaseUrl', () => {
     expect(publicApiBaseUrl()).toBe('http://localhost:3001')
   })
 
+  // Same origin with a prefix, which is what a rewrite mounted under a path
+  // wants. A host is not what it says, so a host is not what it must become.
+  it('keeps a rooted path as the prefix it is', () => {
+    vi.stubEnv('VITE_API_BASE_URL', '/api/')
+    expect(publicApiBaseUrl()).toBe('/api')
+  })
+
   it('falls back to same-origin rather than issuing calls at a non-URL', () => {
     vi.stubEnv('VITE_API_BASE_URL', 'https://')
     expect(publicApiBaseUrl()).toBe('')

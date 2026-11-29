@@ -21,6 +21,11 @@ let warnedBadBase = false
 function readBase(configured: string | undefined): string {
   const raw = (configured ?? '').trim()
   if (raw === '') return ''
+  // A rooted path is same-origin with a prefix — `/api` in front of a rewrite
+  // — and it is a base, not a host: handed to `withScheme` it becomes
+  // `https:///api`, which parses with `api` as the hostname and sends every
+  // call to a machine that does not exist.
+  if (raw.startsWith('/')) return raw.replace(/\/+$/, '')
   const url = withScheme(raw)
   // Parsed before the slashes are stripped, not after: the two in `https://`
   // are the scheme's, and taking them off first leaves `https:`, which

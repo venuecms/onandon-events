@@ -11,8 +11,8 @@ import {
 // Per-viewer, so not cache.ts (which holds reads that are the same for every viewer).
 
 // Within this window a stored answer is served as-is; past it the answer is
-// still served but a detached refresh is launched (VEN-1186: blocking the
-// render on the appview fan-out is what made For You slow).
+// still served but a detached refresh is launched: blocking the render on
+// the appview fan-out is what made For You slow.
 const FOLLOWED_FRESH_SECONDS = 600
 
 // How long a stale answer may keep serving if no refresh lands.
@@ -109,7 +109,13 @@ async function writeCached(
       (async () => {
         const redis = await getFollowsRedisClient()
         if (!redis) return
-        await redis.set(followsKey(viewerDid), raw, { EX: ttlSeconds })
+        // NX for failures: a miss can be a spurious read timeout, and the
+        // breaker must never displace an answer the key still holds.
+        await redis.set(
+          followsKey(viewerDid),
+          raw,
+          'failed' in value ? { EX: ttlSeconds, NX: true } : { EX: ttlSeconds },
+        )
       })(),
     )
   } catch (error) {
@@ -275,10 +281,9 @@ async function resolveFollowedPublishers(
   }
   // Only after the redis read: another instance may have written a real answer since.
   if (remembered) throw new Error('followed publishers unavailable')
-  const dids = await fanOut(viewerDid, deps, async (pause) => {
-    writeMemory(viewerDid, { failed: true }, pause)
-    await deps.writeCached(viewerDid, { failed: true }, pause)
-  })
+  const dids = await fanOut(viewerDid, deps, (pause) =>
+    deps.writeCached(viewerDid, { failed: true }, pause),
+  )
   // Not cached: an empty store is mid-backfill, not a fact about this viewer.
   if (dids === null) return []
   // An empty answer is cached: "follows nobody who puts on events" is stable.
@@ -291,7 +296,7 @@ async function resolveFollowedPublishers(
 async function fanOut(
   viewerDid: string,
   deps: FollowedPublisherDeps,
-  onCheckFailure: (pauseSeconds: number) => Promise<void>,
+  shareFailure: (pauseSeconds: number) => Promise<void>,
 ): Promise<string[] | null> {
   // Outside the handler: a store hiccup must not arm the appview's breaker.
   const publishers = await deps.loadPublishers()
@@ -303,7 +308,8 @@ async function fanOut(
       error instanceof RelationshipsBudgetError
         ? SLOW_PAUSE_SECONDS
         : FAILED_TTL_SECONDS
-    await onCheckFailure(pause)
+    writeMemory(viewerDid, { failed: true }, pause)
+    await shareFailure(pause)
     throw error
   }
 }
@@ -322,11 +328,14 @@ function revalidateFollowed(
   const refreshing = (async () => {
     // Off the render path, so this read costs no request anything. It is what
     // keeps a fleet of fresh instances from re-asking a failing appview.
-    if (await deps.readBackoff(viewerDid)) return
-    const dids = await fanOut(viewerDid, deps, async (pause) => {
-      writeMemory(viewerDid, { failed: true }, pause)
-      await deps.writeBackoff(viewerDid, pause)
-    })
+    if (await deps.readBackoff(viewerDid)) {
+      // Remembered, so the next stale reads skip even this check.
+      writeMemory(viewerDid, { failed: true }, FAILED_TTL_SECONDS)
+      return
+    }
+    const dids = await fanOut(viewerDid, deps, (pause) =>
+      deps.writeBackoff(viewerDid, pause),
+    )
     if (dids === null) return
     writeMemory(viewerDid, { dids })
     await deps.writeCached(viewerDid, { dids })

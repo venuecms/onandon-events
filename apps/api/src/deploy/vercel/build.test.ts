@@ -75,6 +75,11 @@ describe('planRegions', () => {
     expect(planRegions('')).toBeUndefined()
     expect(planRegions(' , ')).toBeUndefined()
   })
+
+  it('fails the build on anything that is not a region id', () => {
+    expect(() => planRegions('arn1 fra1')).toThrow('FUNCTION_REGIONS')
+    expect(() => planRegions('Stockholm')).toThrow('FUNCTION_REGIONS')
+  })
 })
 
 describe('buildConfig', () => {
@@ -98,10 +103,16 @@ describe('the output a deploy reads', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'api-vercel-'))
+    // Importing the bundle runs its module-scope warmup, which must not dial
+    // whatever backends this shell happens to name.
+    vi.stubEnv('REDIS_URL', undefined)
+    vi.stubEnv('DATABASE_URL', undefined)
+    vi.stubEnv('FUNCTION_REGIONS', undefined)
     await writeBuildOutput({ outputDir: dir, log: () => {} })
   }, 60_000)
 
   afterAll(() => {
+    vi.unstubAllEnvs()
     rmSync(dir, { recursive: true, force: true })
   })
 

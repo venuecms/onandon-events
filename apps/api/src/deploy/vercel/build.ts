@@ -6,6 +6,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { parseCsvList } from '@onandon/events-core/config'
 import { build } from 'esbuild'
 import { bundleOptions, esbuildTarget } from '../../build.ts'
 import { PACKAGE_DIR } from '../../paths.ts'
@@ -90,18 +91,23 @@ export function functionConfig(
   }
 }
 
+const REGION_ID = /^[a-z]{3}\d$/
+
 /**
  * `FUNCTION_REGIONS` ("arn1" or "arn1,fra1") pins the functions beside the
  * data stores; every database and redis round trip otherwise crosses the
- * distance between Vercel's default region and them (VEN-1186). Unset leaves
- * the platform default.
+ * distance between Vercel's default region and them. Unset leaves the
+ * platform default. A malformed value fails the build: deployed, it would
+ * only show up as the latency coming back.
  */
 export function planRegions(raw: string | undefined): string[] | undefined {
-  if (!raw) return undefined
-  const regions = raw
-    .split(',')
-    .map((region) => region.trim())
-    .filter((region) => region.length > 0)
+  const regions = parseCsvList(raw)
+  const invalid = regions.filter((region) => !REGION_ID.test(region))
+  if (invalid.length > 0) {
+    throw new Error(
+      `FUNCTION_REGIONS entries are not Vercel region ids: ${invalid.join(' ')}`,
+    )
+  }
   return regions.length > 0 ? regions : undefined
 }
 

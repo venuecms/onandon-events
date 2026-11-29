@@ -261,7 +261,7 @@ describe('stale entries', () => {
     deps.store.delete(subjectsKey(VIEWER, COLLECTION))
     deps.store.set(
       `${subjectsKey(VIEWER, COLLECTION)}:saved`,
-      String(Date.now() + 60_000),
+      'another-instance-save',
     )
     finishWalk(['at://pre-save'])
     await new Promise((resolve) => setTimeout(resolve, 0))

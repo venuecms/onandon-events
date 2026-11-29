@@ -58,7 +58,7 @@ export interface JsonStore<TValue> {
   del: (key: string) => Promise<void>
 }
 
-export function createJsonStore<TValue extends NonNullable<unknown>>(
+export function createJsonStore<TValue>(
   kv: AuthKv,
   keyFor: (key: string) => string,
   ttlSeconds: number,

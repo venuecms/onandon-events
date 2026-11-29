@@ -6,7 +6,7 @@ import type {
   NodeSavedStateStore,
 } from '@atproto/oauth-client-node'
 import { createJsonStore } from './kv.ts'
-import type { AuthKv } from './kv.ts'
+import type { AuthKv, JsonStore } from './kv.ts'
 import { environmentKey } from '../redis.ts'
 
 const STATE_TTL_SECONDS = 60 * 60
@@ -34,7 +34,12 @@ export function createSessionStore(kv: AuthKv): NodeSavedSessionStore {
 // serverless instance refetches DID documents and both metadata documents over
 // HTTP before any session can be restored.
 
-const METADATA_TTL_SECONDS = 60 * 60
+/** Matches the lifetime the library's own in-memory DID cache uses. */
+const DID_TTL_SECONDS = 60 * 60
+
+// Short, because there is no invalidation: a rotated token_endpoint served
+// stale fails refreshes fleet-wide, and a failed refresh deletes the session.
+const METADATA_TTL_SECONDS = 5 * 60
 
 /** Stale nonces cost one retried request; servers rotate them on their own. */
 const DPOP_NONCE_TTL_SECONDS = 10 * 60
@@ -52,27 +57,22 @@ export type OAuthClientCaches = Required<
   >
 >
 
-type JsonCache<TValue> = {
-  get: (key: string) => Promise<TValue | undefined>
-  set: (key: string, value: TValue) => Promise<void>
-  del: (key: string) => Promise<void>
-}
-
-// Unlike createJsonStore, failures are misses: a cache outage must degrade to
+// Unlike the bare store, failures are misses: a cache outage must degrade to
 // today's uncached fetch, never fail the restore.
 function jsonCache<TValue>(
   kv: AuthKv,
   name: string,
   ttlSeconds: number,
-): JsonCache<TValue> {
-  const keyFor = (key: string) =>
-    environmentKey(`auth:oauth:cache:${name}:${key}`)
+): JsonStore<TValue> {
+  const store = createJsonStore<TValue>(
+    kv,
+    (key) => environmentKey(`auth:oauth:cache:${name}:${key}`),
+    ttlSeconds,
+  )
   return {
     async get(key) {
       try {
-        const raw = await kv.get(keyFor(key))
-        if (raw === null) return undefined
-        return JSON.parse(raw) as TValue
+        return await store.get(key)
       } catch (error) {
         console.error(`[oauth-cache] ${name} read failed`, error)
         return undefined
@@ -80,14 +80,14 @@ function jsonCache<TValue>(
     },
     async set(key, value) {
       try {
-        await kv.set(keyFor(key), JSON.stringify(value), ttlSeconds)
+        await store.set(key, value)
       } catch (error) {
         console.error(`[oauth-cache] ${name} write failed`, error)
       }
     },
     async del(key) {
       try {
-        await kv.del(keyFor(key))
+        await store.del(key)
       } catch (error) {
         console.error(`[oauth-cache] ${name} drop failed`, error)
       }
@@ -95,9 +95,49 @@ function jsonCache<TValue>(
   }
 }
 
+// The nonce is read before every DPoP request, so a redis round trip per read
+// would tax the very calls these caches exist to speed up. Memory answers an
+// instance's own reads; the store carries the nonce to the next cold instance.
+const NONCE_MEMORY_TTL_MS = 60 * 1000
+const NONCE_MEMORY_MAX_ENTRIES = 256
+
+function memoryFirst(store: JsonStore<string>): JsonStore<string> {
+  const memory = new Map<string, { value: string; expiresAtMs: number }>()
+  const remembered = (key: string): string | undefined => {
+    const hit = memory.get(key)
+    if (!hit) return undefined
+    if (hit.expiresAtMs <= Date.now()) {
+      memory.delete(key)
+      return undefined
+    }
+    return hit.value
+  }
+  const remember = (key: string, value: string): void => {
+    if (memory.size >= NONCE_MEMORY_MAX_ENTRIES) memory.clear()
+    memory.set(key, { value, expiresAtMs: Date.now() + NONCE_MEMORY_TTL_MS })
+  }
+  return {
+    async get(key) {
+      const hit = remembered(key)
+      if (hit !== undefined) return hit
+      const stored = await store.get(key)
+      if (stored !== undefined) remember(key, stored)
+      return stored
+    },
+    async set(key, value) {
+      remember(key, value)
+      await store.set(key, value)
+    },
+    async del(key) {
+      memory.delete(key)
+      await store.del(key)
+    },
+  }
+}
+
 export function createOAuthCaches(kv: AuthKv): OAuthClientCaches {
   return {
-    didCache: jsonCache(kv, 'did', METADATA_TTL_SECONDS),
+    didCache: jsonCache(kv, 'did', DID_TTL_SECONDS),
     authorizationServerMetadataCache: jsonCache(
       kv,
       'as-metadata',
@@ -108,6 +148,8 @@ export function createOAuthCaches(kv: AuthKv): OAuthClientCaches {
       'pr-metadata',
       METADATA_TTL_SECONDS,
     ),
-    dpopNonceCache: jsonCache(kv, 'dpop-nonce', DPOP_NONCE_TTL_SECONDS),
+    dpopNonceCache: memoryFirst(
+      jsonCache(kv, 'dpop-nonce', DPOP_NONCE_TTL_SECONDS),
+    ),
   }
 }

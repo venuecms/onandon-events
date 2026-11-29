@@ -66,9 +66,16 @@ export function failFastRedisClient(
         return client
       })()
       clientPromise = attempt
-      attempt.catch(() => {
-        if (clientPromise === attempt) clientPromise = undefined
-      })
+      attempt.then(
+        (client) => {
+          // "No url yet" is not an answer to keep: the next call re-reads env.
+          if (client === null && clientPromise === attempt)
+            clientPromise = undefined
+        },
+        () => {
+          if (clientPromise === attempt) clientPromise = undefined
+        },
+      )
     }
     return clientPromise
   }

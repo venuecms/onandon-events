@@ -163,4 +163,31 @@ describe('createOAuthCaches', () => {
     const { didCache } = createOAuthCaches(kv)
     expect(await didCache.get('did:plc:abc')).toBeUndefined()
   })
+
+  it('answers repeat nonce reads from memory, not the kv', async () => {
+    const kv = new InMemoryAuthKv()
+    let reads = 0
+    const counting: AuthKv = {
+      get: (key) => {
+        reads += 1
+        return kv.get(key)
+      },
+      set: (key, value, ttlSeconds) => kv.set(key, value, ttlSeconds),
+      del: (key) => kv.del(key),
+    }
+    const { dpopNonceCache } = createOAuthCaches(counting)
+
+    await dpopNonceCache.set('https://pds', 'nonce-1')
+    expect(await dpopNonceCache.get('https://pds')).toBe('nonce-1')
+    expect(reads).toBe(0)
+  })
+
+  it('reaches the kv for a nonce another instance stored', async () => {
+    const kv = new InMemoryAuthKv()
+    const first = createOAuthCaches(kv)
+    const second = createOAuthCaches(kv)
+
+    await first.dpopNonceCache.set('https://pds', 'nonce-1')
+    expect(await second.dpopNonceCache.get('https://pds')).toBe('nonce-1')
+  })
 })

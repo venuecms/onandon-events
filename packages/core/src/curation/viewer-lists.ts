@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { KEY_PREFIX } from '../events/store.ts'
 import { failFastRedisClient } from '../redis.ts'
 import { detach } from '../utils.ts'
@@ -6,7 +7,7 @@ import { detach } from '../utils.ts'
 // invalidateSubjects only reaches redis, so a memory copy would outlive a save.
 
 // Entries older than this are still served, but kick a background re-walk:
-// blocking on the PDS per page view is what made For You slow (VEN-1186).
+// blocking a page view on the PDS is what made For You slow.
 const FRESH_MS = 120_000
 
 // How long a stale entry may keep answering if no revalidation lands; the
@@ -19,10 +20,6 @@ const MAX_ENTRY_BYTES = 256 * 1024
 // A save leaves this barrier behind for long enough to outlive any walk that
 // began before it, on whichever instance that walk runs.
 const SAVED_BARRIER_TTL_SECONDS = 600
-
-// Instance clocks may disagree a little. Over-matching only skips a store;
-// under-matching would re-store a pre-save list.
-const CLOCK_SKEW_MS = 5_000
 
 const REDIS_TIMEOUT_MS = 250
 const getListsRedisClient = failFastRedisClient('viewer-lists')
@@ -181,32 +178,24 @@ async function walkAndStore(
   deps: SubjectsCacheDeps,
   generation: number,
 ): Promise<string[]> {
-  const startedAt = Date.now()
+  // Read before the walk: any save after this point flips the token.
+  const barrier = await readBarrier(key, deps)
   // Failures are not cached, or a recovered PDS would go unused.
   const subjects = await load()
-  if (!(await storeAllowed(key, deps, generation, startedAt))) return subjects
+  if (generationOf(key) !== generation) return subjects
   await writeStored(key, subjects, deps)
-  // Rechecked: a save during the write would otherwise leave the pre-save
-  // list stored for the whole TTL.
-  if (!(await storeAllowed(key, deps, generation, startedAt)))
+  // Rechecked after the write, or a save mid-walk or mid-write would leave
+  // its pre-save list stored for the whole TTL. The generation sees this
+  // process's saves even when redis is down; the barrier sees every
+  // instance's. A save this recheck races only in the moment between its
+  // barrier write and its own drop, so one of the two removes the entry.
+  if (
+    generationOf(key) !== generation ||
+    (await readBarrier(key, deps)) !== barrier
+  ) {
     await dropStored(key, deps)
+  }
   return subjects
-}
-
-// A walk may store only if no save landed after it began. The generation
-// covers saves in this process exactly; the barrier covers saves on other
-// instances, whose clocks the skew margin distrusts. A barrier at or before
-// the captured generation is a save the generation already accounts for.
-async function storeAllowed(
-  key: string,
-  deps: SubjectsCacheDeps,
-  generation: number,
-  startedAt: number,
-): Promise<boolean> {
-  if (generationOf(key) !== generation) return false
-  const savedAt = await readBarrier(key, deps)
-  if (savedAt === null || savedAt <= generation) return true
-  return savedAt < startedAt - CLOCK_SKEW_MS
 }
 
 async function readStored(
@@ -244,12 +233,10 @@ function barrierKey(key: string): string {
 async function readBarrier(
   key: string,
   deps: SubjectsCacheDeps,
-): Promise<number | null> {
+): Promise<string | null> {
   try {
     const raw = await withTimeout(deps.readCached(barrierKey(key)))
-    if (typeof raw !== 'string') return null
-    const at = Number(raw)
-    return Number.isFinite(at) ? at : null
+    return typeof raw === 'string' ? raw : null
   } catch (error) {
     console.error('[viewer-lists] barrier read failed', error)
     return null
@@ -258,12 +245,12 @@ async function readBarrier(
 
 async function writeBarrier(
   key: string,
-  at: number,
+  token: string,
   deps: SubjectsCacheDeps,
 ): Promise<void> {
   try {
     await withTimeout(
-      deps.writeCached(barrierKey(key), String(at), SAVED_BARRIER_TTL_SECONDS),
+      deps.writeCached(barrierKey(key), token, SAVED_BARRIER_TTL_SECONDS),
     )
   } catch (error) {
     console.error('[viewer-lists] barrier write failed', error)
@@ -294,6 +281,6 @@ export async function invalidateSubjects(
   generations.set(key, Math.max(now, generationOf(key) + 1))
   inFlight.delete(key)
   // Before the drop too: a frozen instance must not drop without the barrier.
-  await writeBarrier(key, now, deps)
+  await writeBarrier(key, randomUUID(), deps)
   await dropStored(key, deps)
 }

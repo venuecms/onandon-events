@@ -361,22 +361,23 @@ could be spelled out by hand against the wrong database.
 
 ## 2b. Domains
 
-Proxied needs **no DNS**: the API project can keep its `*.vercel.app` URL,
-since only the web project's rewrite and `API_BASE_URL` ever name it — which
-is also what keeps the hostname renameable later. Separate origins need the
-domain added to the API project and a CNAME, and then the name is permanent
-(§3).
+Proxied is what we are doing (§3), so there is **no DNS step**: the API project
+keeps its `*.vercel.app` URL, since only the web project's rewrite and
+`API_BASE_URL` ever name it — which is also what keeps the hostname renameable
+later. A separate origin would instead need the domain added to the API project
+and a CNAME, after which the name is permanent.
 
-## 3. Which origin the browser talks to
+## 3. Which origin the browser talks to — proxied
 
-The decision VEN-1116 had to make, and the one thing in this file that cannot
-be undone: whether the cutover signs every viewer out.
+Settled: **proxied**, the arrangement below, which signs nobody out. The
+alternative is at the end of this section as the thing not taken, because
+moving to it later costs the same sign-out it would have cost here.
 
-**Proxied — recommended, and what the code defaults to.** The browser only
-ever reaches the web origin; rewrites in front of the web project send the API
-its traffic. Nothing about the session changes: `atoll_sid` is written by the
-web origin's own `/oauth/callback` and sent on every `/v1` call because those
-calls are same-origin. The atproto client identity stays exactly where it is.
+**Proxied.** The browser only ever reaches the web origin; rewrites in front of
+the web project send the API its traffic. Nothing about the session changes:
+`atoll_sid` is written by the web origin's own `/oauth/callback` and sent on
+every `/v1` call because those calls are same-origin. The atproto client
+identity stays exactly where it is.
 
 - web project: leave `VITE_API_BASE_URL` unset, set `API_BASE_URL` to the API's
   direct origin, and add rewrites to `apps/web/vercel.json`:
@@ -409,7 +410,7 @@ calls are same-origin. The atproto client identity stays exactly where it is.
   names this service, the PDS sets the cookie here, and the web origin can
   never send it — a sign-in that silently leaves the viewer signed out.
 
-**Separate origin.** The browser calls the API directly:
+**Separate origin — not taken.** The browser calls the API directly:
 `VITE_API_BASE_URL=https://<api-host>` on the web project, the web origin in
 `WEB_ORIGINS`, and `OAUTH_CLIENT_ORIGIN` left unset so the identity follows
 `APP_URL` here. Then `/oauth/callback` is this service's, the cookie is written
@@ -429,8 +430,8 @@ is the only CSRF layer left.
    the migrations PR applies nothing by itself — the schema arrives with step
    2 — which is also why that PR stands alone: it changes nothing the current
    web deployment serves.
-2. Create this Vercel project (§1) with its environment (§2) and the
-   `OAUTH_CLIENT_ORIGIN` the arrangement in §3 calls for. **The first
+2. Create this Vercel project (§1) with its environment (§2), including
+   `OAUTH_CLIENT_ORIGIN` set to the **web** origin (§3). **The first
    production deploy pushes the schema** (§0.2), so read its build log for
    `supabase/migrations/ applied to …` before anything else; a preview deploy
    pushes nothing, and `/healthz` on one before this point correctly reports
@@ -447,9 +448,9 @@ is the only CSRF layer left.
    five-minute ticks before coverage is complete. Watch
    `select count(*) from events` rather than guessing. Nothing is cut over
    while this runs: the web app is still serving the old database.
-5. Set the web project's `API_BASE_URL` (and `VITE_API_BASE_URL` if separate
-   origins) and add the rewrites. A web deploy is needed either way:
-   `VITE_*` is inlined at build time.
+5. Set the web project's `API_BASE_URL` and add the rewrites (§3), leaving
+   `VITE_API_BASE_URL` unset. A web deploy is still needed: the rewrites live
+   in `apps/web/vercel.json`, which only a deploy applies.
 6. Deploy the release branch to the web project. Check a feed page, an event
    page, a sign-in, a save, that an event card's **artist images load** — those
    come through `/api/v2/media/*`, which only the rewrite serves now — and that

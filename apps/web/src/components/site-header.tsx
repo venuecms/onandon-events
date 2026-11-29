@@ -211,7 +211,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
             alt=""
             width={24}
             height={24}
-            className="size-6 shrink-0"
+            className="size-6 shrink-0 dark:invert"
           />
           {BRAND_NAME}
         </Link>

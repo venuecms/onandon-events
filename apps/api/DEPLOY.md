@@ -41,7 +41,7 @@ first `create table` with nothing applied. That is the intended behaviour —
 there is no in-place upgrade from the seven hand-rolled steps to the baseline,
 and a partial one over live data is worse than a refusal.
 
-Two migrations:
+Three migrations:
 
 - `20261128000000_event_store.sql` creates five tables and their indexes. It
   needs no extension and no elevated role, and it enables RLS on every table
@@ -55,14 +55,23 @@ Two migrations:
   `supabase_admin` and leaves `postgres` able to schedule into it. Should a
   hosted project refuse the schedule for want of privileges, enable pg_cron
   from Database → Extensions first and push again.
+- `20261129150000_pgrst_no_exposed_schemas.sql` gives PostgREST an empty schema
+  to expose, because a project with its Data API off is pointed at a sentinel
+  schema that does not exist and logs 3F000 on every schema-cache reload. It
+  sets `pgrst.db_schemas` on the `authenticator` role, which **outranks
+  Settings → Data API → Exposed schemas**: enabling the Data API later needs a
+  migration running `alter role authenticator reset pgrst.db_schemas` and
+  `notify pgrst`, not just the toggle. A project whose `postgres` cannot alter
+  that role keeps logging instead of failing the push.
 
 Set `db.major_version` in `supabase/config.toml` to the project's own Postgres
 version if it is not 17 (`show server_version;`). It only affects `db diff`, but
 a mismatch makes that command report two Postgres releases' differences as
 schema drift.
 
-Both migrations are checked against a real Supabase Postgres before they are
-pushed — the PGlite the store suites use has no `pg_cron`, `pg_net` or Vault:
+All three are checked against a real Supabase Postgres before they are pushed —
+the PGlite the store suites use has no `pg_cron`, `pg_net` or Vault, and its
+`postgres` is a superuser where a project's is not:
 
 ```bash
 pnpm test:stack   # starts a local Supabase, resets it, asserts §0.1 end to end

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -9,21 +7,12 @@ import {
 } from '../test/migrations.ts'
 import { pgliteDb } from '../test/pglite.ts'
 
-const REPO_ROOT = resolve(import.meta.dirname, '../../../..')
-
 const MIGRATION = 'pgrst_no_exposed_schemas'
 
 function migrationFile(): string {
   const files = migrationFiles().filter((file) => file.includes(MIGRATION))
   expect(files).toHaveLength(1)
   return files[0]
-}
-
-function migrationSql(): string {
-  return readFileSync(
-    resolve(REPO_ROOT, 'supabase/migrations', migrationFile()),
-    'utf8',
-  )
 }
 
 /** The `authenticator` role a Supabase project has and a bare Postgres does not. */
@@ -65,7 +54,7 @@ afterEach(async () => {
 })
 
 describe('the sentinel Supabase exposes when the Data API is off', () => {
-  it('names a schema no database can hold, so introspecting it errors', async () => {
+  it('names a schema nothing created, so introspecting it errors', async () => {
     await expect(
       introspect(lite, 'pg_pgrst_no_exposed_schemas'),
     ).rejects.toMatchObject({ code: '3F000' })
@@ -129,6 +118,8 @@ describe('the PostgREST exposed-schema migration', () => {
     expect(await exposedSchemas(lite)).toBe('pgrst_no_exposed_schemas')
   })
 
+  // Both statements can be the one refused, and either aborting the push would
+  // stop this deploy and every one after it.
   it('survives a database where the role cannot be altered', async () => {
     await asSupabase(lite)
     await lite.exec(`create role pusher noinherit login createrole`)
@@ -141,7 +132,30 @@ describe('the PostgREST exposed-schema migration', () => {
     expect(await exposedSchemas(lite)).toBeNull()
   })
 
-  it('notifies PostgREST rather than waiting for its next restart', () => {
-    expect(migrationSql()).toMatch(/pg_notify\(\s*'pgrst'|notify pgrst/i)
+  it('survives a database where the schema cannot be created', async () => {
+    await asSupabase(lite)
+    await lite.exec(`create role pusher noinherit login`)
+    await lite.exec(`set role pusher`)
+
+    await expect(applyMigration(lite, migrationFile())).resolves.toBeUndefined()
+
+    await lite.exec(`reset role`)
+    const db = pgliteDb(lite)
+    const { rows } = await db.query<{ nspname: string }>(
+      `select nspname from pg_namespace where nspname = 'pgrst_no_exposed_schemas'`,
+    )
+    expect(rows).toEqual([])
+  })
+
+  it('notifies PostgREST rather than waiting for its next restart', async () => {
+    await asSupabase(lite)
+    const delivered: Array<string> = []
+    await lite.listen('pgrst', (payload) => {
+      delivered.push(payload)
+    })
+
+    await applyMigration(lite, migrationFile())
+
+    expect(delivered).toEqual([''])
   })
 })

@@ -1,7 +1,7 @@
 -- Disabling a project's Data API does not stop the PostgREST beside it: it
 -- points it at `pg_pgrst_no_exposed_schemas`, a sentinel for "no schemas
--- exposed" that Supabase never creates and nothing can, since Postgres
--- reserves the `pg_` prefix. So every schema-cache reload introspects a schema
+-- exposed" that Supabase never creates — and that the reserved `pg_` prefix
+-- stops us creating in its place. So every schema-cache reload introspects a schema
 -- that does not exist, logs 3F000, and comes back — thousands of ERROR lines a
 -- day over a service nothing here uses. Exposing a schema that exists and
 -- holds nothing is Supabase's documented fix, and reaches no further than the
@@ -23,16 +23,16 @@ begin
     return;
   end if;
 
-  create schema if not exists pgrst_no_exposed_schemas;
-
-  -- `db push` connects as `postgres`, which can set this today but is neither
-  -- a superuser nor the role being altered, so the privilege is Supabase's to
-  -- withdraw. Log hygiene is not worth failing that push and every deploy
-  -- after it; anything but that one class still is.
+  -- `db push` connects as `postgres`, which can do both of these today but is
+  -- neither a superuser nor the role being altered, so the privileges are
+  -- Supabase's to withdraw. Log hygiene is not worth failing that push and
+  -- every deploy after it; anything but that one class still is. Both
+  -- statements sit inside the handler because either can be the one refused.
   begin
+    create schema if not exists pgrst_no_exposed_schemas;
     alter role authenticator set pgrst.db_schemas = 'pgrst_no_exposed_schemas';
   exception when insufficient_privilege then
-    raise notice 'cannot set pgrst.db_schemas on authenticator: PostgREST keeps logging 3F000';
+    raise notice 'cannot expose an empty schema to PostgREST: it keeps logging 3F000';
     return;
   end;
 

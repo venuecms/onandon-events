@@ -54,6 +54,11 @@ export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
  * connect and read as a hard failure. The attempt outlives the budget, so the
  * next caller finds the connection ready instead of starting another.
  *
+ * The budget belongs to the *attempt*, not to each call of this getter: a
+ * request that asks several times over — the For You render asks six — would
+ * otherwise wait the whole of it again at every one, turning an unreachable
+ * redis into a multiple of the budget rather than the budget.
+ *
  * Without a budget a caller waits on connectTimeout, which is what the callers
  * that have no degraded mode — sessions, the OAuth handshake — need.
  */
@@ -62,6 +67,8 @@ export function failFastRedisClient(
   connectBudgetMs?: number,
 ): () => Promise<FailFastRedisClient | null> {
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
+  let connecting = false
+  let deadline = 0
   return () => {
     if (!clientPromise) {
       const attempt = (async () => {
@@ -75,13 +82,21 @@ export function failFastRedisClient(
         return client
       })()
       clientPromise = attempt
+      connecting = true
+      deadline = Date.now() + (connectBudgetMs ?? 0)
+      const settle = () => {
+        connecting = false
+      }
+      attempt.then(settle, settle)
       attempt.catch(() => {
         if (clientPromise === attempt) clientPromise = undefined
       })
     }
-    return connectBudgetMs === undefined
-      ? clientPromise
-      : withBudget(clientPromise, connectBudgetMs)
+    // Only an attempt still in flight is budgeted. A settled one is answered
+    // from as it is, so a connection that came up late is not thrown away by a
+    // budget that has since run out.
+    if (connectBudgetMs === undefined || !connecting) return clientPromise
+    return withBudget(clientPromise, Math.max(0, deadline - Date.now()))
   }
 }
 
@@ -89,11 +104,11 @@ export function failFastRedisClient(
 // the caller as the no-redis case it already handles.
 async function withBudget(
   clientPromise: Promise<FailFastRedisClient | null>,
-  budgetMs: number,
+  remainingMs: number,
 ): Promise<FailFastRedisClient | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const expiry = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), budgetMs)
+    timer = setTimeout(() => resolve(null), remainingMs)
   })
   try {
     return await Promise.race([clientPromise, expiry])

@@ -123,6 +123,21 @@ describe('failFastRedisClient connect budget', () => {
     expect(connects()).toBe(1)
   })
 
+  // The budget is the attempt's, not each call's: a For You render asks six
+  // times over, and charging every one of them the full budget would make an
+  // unreachable redis cost a multiple of it.
+  it('spends one budget across the calls a single request makes', async () => {
+    stubConnect(10_000)
+    const get = failFastRedisClient('test', 150)
+
+    const startedAt = Date.now()
+    for (let call = 0; call < 4; call += 1) {
+      await expect(get()).resolves.toBeNull()
+    }
+
+    expect(Date.now() - startedAt).toBeLessThan(400)
+  })
+
   // Sessions and the OAuth handshake cannot degrade to "no redis", so their
   // getter passes no budget and waits on connectTimeout instead.
   it('waits however long it takes when given no budget', async () => {

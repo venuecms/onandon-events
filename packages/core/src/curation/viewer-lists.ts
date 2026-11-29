@@ -65,6 +65,10 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
+// Each operation owes its own deadline. A deadline around the whole of one is
+// what this module used to keep, and it is the bug: the redis implementation
+// connects lazily, so the clock covered the handshake too and a cold instance
+// read every first call as a failure.
 export type SubjectsCacheDeps = {
   readCached: (key: string) => Promise<string | null>
   writeCached: (key: string, raw: string) => Promise<void>

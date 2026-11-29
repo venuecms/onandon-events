@@ -14,14 +14,15 @@ import { failFastRedisClient } from './redis.ts'
 
 export const CACHE_TTL_SECONDS = 120
 
-// A slow redis must cost a read this much at most. Its own client, because the
-// store's queues commands indefinitely while it reconnects.
+// A slow redis must cost a read this much at most, once connected. Its own
+// client, because the store's queues commands indefinitely while it reconnects.
 const REDIS_TIMEOUT_MS = 250
 
-// Tight, unlike the per-viewer caches': what a miss here costs is one Postgres
-// read, so waiting out a cold instance's handshake would be slower than simply
-// going to the store and letting the connection warm for the next read.
-const CONNECT_BUDGET_MS = 250
+// Barely anything, unlike the per-viewer caches' budget: what a miss here costs
+// is one Postgres read, so a cold instance is better off going to the store and
+// letting the connection warm for the next read than waiting out a handshake.
+// Non-zero only so a connection that is nearly up is still used.
+const CONNECT_BUDGET_MS = 25
 const getCacheRedisClient = failFastRedisClient('cache', CONNECT_BUDGET_MS)
 
 // A default feed page fits; a very large response stays in memory and the CDN

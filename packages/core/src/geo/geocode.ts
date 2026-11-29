@@ -370,7 +370,8 @@ const SECOND_MS = 1_000
 // The handshake's own allowance, so a cold instance does not lose the deadline
 // above to it and send unclaimed. Larger than that deadline, because a cold TLS
 // handshake does not fit inside it and a budget that cannot be met is the same
-// as none; the two are sequential, so a cold claim can cost both.
+// as none. A cold compose pays this and then the deadline, after the cache's
+// own client has paid a handshake of its own.
 const CONNECT_BUDGET_MS = 500
 const getGateRedisClient = failFastRedisClient('geocode', CONNECT_BUDGET_MS)
 

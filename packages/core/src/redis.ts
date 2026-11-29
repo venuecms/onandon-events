@@ -119,7 +119,17 @@ export function failFastRedisClient(
     // A settled attempt is answered from as it is, so a connection that came up
     // late is not thrown away by a budget that has since run out.
     if (budgetMs === undefined || !connecting) return clientPromise
-    if (Date.now() - attemptStartedAt >= budgetMs) return Promise.resolve(null)
+    const pendingMs = Date.now() - attemptStartedAt
+    if (pendingMs >= budgetMs) {
+      // Past connectTimeout the connect is not merely cold, it is wrong — a
+      // host accepting TCP and never finishing the handshake, which neither
+      // the cooldown nor the client's own 'error' listener ever reports. Said
+      // here and not for an ordinary overrun, which is every cold start.
+      if (pendingMs > CONNECT_TIMEOUT_MS) {
+        console.error(`${label} redis connect still pending`, pendingMs)
+      }
+      return Promise.resolve(null)
+    }
     return withBudget(clientPromise, budgetMs)
   }
 }

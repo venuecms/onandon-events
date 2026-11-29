@@ -29,10 +29,13 @@ const READ_CONNECT_BUDGET_MS = 25
 // stranger's repo where here it is a query that takes milliseconds.
 const WAIT_CONNECT_BUDGET_MS = 500
 
-// A geocode miss is a request to a free geocoder against a one-a-second
-// ceiling, so this read waits where the others do not.
+// The two types whose miss is not a query: a geocode is a request to a free
+// geocoder against a one-a-second ceiling, and venue news is an appview feed
+// read whose failure the rail shows as degraded rather than as no posts. These
+// reads wait where the rest do not.
 const WAITING_READ_TYPES: ReadonlySet<CacheType> = new Set<CacheType>([
   'geocode',
+  'venueNews',
 ])
 
 const getCacheRedisClient = failFastRedisClient('cache', READ_CONNECT_BUDGET_MS)

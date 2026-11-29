@@ -368,8 +368,9 @@ const GATE_TIMEOUT_MS = 250
 const SECOND_MS = 1_000
 
 // The handshake's own allowance, so a cold instance does not lose the deadline
-// above to it and send without having claimed anything. No larger than that
-// deadline: what this gate must not become is what the viewer is waiting for.
+// above to it and send without having claimed anything. The two are sequential,
+// so a cold claim can cost both — kept equal, and small, because what this gate
+// must not become is the thing the viewer is waiting for.
 const CONNECT_BUDGET_MS = GATE_TIMEOUT_MS
 const getGateRedisClient = failFastRedisClient('geocode', CONNECT_BUDGET_MS)
 

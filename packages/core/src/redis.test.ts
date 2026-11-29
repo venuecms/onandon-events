@@ -151,6 +151,21 @@ describe('failFastRedisClient connect budget', () => {
   // The budget is the attempt's, not each call's: a For You render asks six
   // times over, and charging every one of them the full budget would make an
   // unreachable redis cost a multiple of it.
+  // A hung connect, as a black-holed host gives: nothing rejects, so the
+  // cooldown never arms and only the overrun itself bounds the request. Without
+  // that, every read of a For You render waits the budget out again.
+  it('waits out a hanging connect once, not once per read', async () => {
+    stubNeverConnects()
+    const get = failFastRedisClient('test', 120)
+
+    const startedAt = Date.now()
+    for (let read = 0; read < 5; read += 1) {
+      await expect(get()).resolves.toBeNull()
+    }
+
+    expect(Date.now() - startedAt).toBeLessThan(350)
+  })
+
   it('holds no caller longer than the budget it asked for', async () => {
     stubNeverConnects()
     const get = failFastRedisClient('test', 1_000)

@@ -23,9 +23,17 @@ const REDIS_TIMEOUT_MS = 250
 // warm than waiting.
 const READ_CONNECT_BUDGET_MS = 25
 
-// A write does wait, the entry being what every *other* instance reads instead
-// of Postgres: losing it spends the miss again on each of them.
-const WRITE_CONNECT_BUDGET_MS = 500
+// What waits instead: a write, the entry being what every *other* instance
+// reads instead of Postgres; and a read whose miss is not a query. Shorter than
+// the per-viewer caches' second, because for those a miss is a walk of a
+// stranger's repo where here it is a query that takes milliseconds.
+const WAIT_CONNECT_BUDGET_MS = 500
+
+// A geocode miss is a request to a free geocoder against a one-a-second
+// ceiling, so this read waits where the others do not.
+const WAITING_READ_TYPES: ReadonlySet<CacheType> = new Set<CacheType>([
+  'geocode',
+])
 
 const getCacheRedisClient = failFastRedisClient('cache', READ_CONNECT_BUDGET_MS)
 
@@ -111,11 +119,14 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-async function readRemote(key: string): Promise<Entry | null> {
+async function readRemote(
+  key: string,
+  connectBudgetMs: number,
+): Promise<Entry | null> {
   try {
     // Taken before the clock starts, so the handshake is held to its own budget
     // rather than eating the command's.
-    const redis = await getCacheRedisClient()
+    const redis = await getCacheRedisClient(connectBudgetMs)
     const raw = redis ? await withTimeout(redis.get(key)) : null
     if (typeof raw !== 'string') return null
     const entry = JSON.parse(raw) as Entry
@@ -132,7 +143,7 @@ async function writeRemote(key: string, entry: Entry): Promise<void> {
   try {
     const raw = JSON.stringify(entry)
     if (Buffer.byteLength(raw) > MAX_REMOTE_ENTRY_BYTES) return
-    const redis = await getCacheRedisClient(WRITE_CONNECT_BUDGET_MS)
+    const redis = await getCacheRedisClient(WAIT_CONNECT_BUDGET_MS)
     if (redis) await withTimeout(redis.set(key, raw, { EX: CACHE_TTL_SECONDS }))
   } catch (error) {
     console.error('[cache] write failed', error)
@@ -144,8 +155,9 @@ async function readThrough<T>(
   fetch: () => Promise<T>,
   keep: (data: NonNullable<T>) => boolean,
   remote: boolean,
+  connectBudgetMs: number,
 ): Promise<T> {
-  const stored = remote ? await readRemote(key) : null
+  const stored = remote ? await readRemote(key, connectBudgetMs) : null
   if (stored) {
     remember(key, stored)
     return stored.data as T
@@ -185,9 +197,14 @@ export async function cache<T>({
   const pending = inFlight.get(key)
   if (pending) return pending as Promise<T>
 
-  const load = readThrough(key, fetch, keep, remote).finally(() => {
-    inFlight.delete(key)
-  })
+  const connectBudgetMs = WAITING_READ_TYPES.has(type)
+    ? WAIT_CONNECT_BUDGET_MS
+    : READ_CONNECT_BUDGET_MS
+  const load = readThrough(key, fetch, keep, remote, connectBudgetMs).finally(
+    () => {
+      inFlight.delete(key)
+    },
+  )
   inFlight.set(key, load)
   return load
 }

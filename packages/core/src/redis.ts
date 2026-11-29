@@ -65,11 +65,13 @@ export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
  * read its first command as a hard failure.
  *
  * Each call waits at most its own budget, and no more than one connection is
- * ever in flight. Nothing here remembers that a wait overran: a cheap read and
- * the write that follows it share a client, and letting the read's overrun
- * speak for the write is how a request comes to pay the whole of a miss and
- * then store nothing. What bounds an unreachable redis is the cooldown above
- * for a refused connect, and connectTimeout for one that hangs.
+ * ever in flight. A caller arriving to find the attempt already older than its
+ * own budget does not wait at all: a connect that hangs rather than refusing —
+ * as a black-holed host does, for connectTimeout and every retry — would
+ * otherwise be waited out again by every operation of every request. The bound
+ * is the attempt's age against *this* caller's patience, never another's, so a
+ * write stays as patient as it was asked to be no matter what the cheap read
+ * before it did.
  */
 export function failFastRedisClient(
   label: string,
@@ -78,6 +80,7 @@ export function failFastRedisClient(
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
   let connecting = false
   let failedAt = 0
+  let attemptStartedAt = 0
   return (budgetMs = connectBudgetMs) => {
     if (
       budgetMs !== undefined &&
@@ -99,6 +102,7 @@ export function failFastRedisClient(
       })()
       clientPromise = attempt
       connecting = true
+      attemptStartedAt = Date.now()
       attempt.then(
         () => {
           connecting = false
@@ -115,6 +119,7 @@ export function failFastRedisClient(
     // A settled attempt is answered from as it is, so a connection that came up
     // late is not thrown away by a budget that has since run out.
     if (budgetMs === undefined || !connecting) return clientPromise
+    if (Date.now() - attemptStartedAt >= budgetMs) return Promise.resolve(null)
     return withBudget(clientPromise, budgetMs)
   }
 }

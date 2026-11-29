@@ -148,6 +148,32 @@ describe('failFastRedisClient connect budget', () => {
     expect(connects()).toBe(1)
   })
 
+  // A hung connect never arms the cooldown, so only the attempt's age bounds
+  // it: without that, every operation of every request waits it out again.
+  it('waits out a hanging connect once, not once per operation', async () => {
+    stubNeverConnects()
+    const get = failFastRedisClient('test', 120)
+
+    const startedAt = Date.now()
+    for (let operation = 0; operation < 5; operation += 1) {
+      await expect(get()).resolves.toBeNull()
+    }
+
+    expect(Date.now() - startedAt).toBeLessThan(350)
+  })
+
+  // The age is weighed against the caller's own patience, so a cheap read
+  // giving up says nothing about the write behind it — which is what fills the
+  // entry every other instance reads.
+  it('leaves a patient caller its wait after a cheap one gave up', async () => {
+    stubConnect(400)
+    const get = failFastRedisClient('test', 25)
+
+    expect(await Promise.all([get(), get(), get()])).toEqual([null, null, null])
+
+    await expect(get(1_000)).resolves.not.toBeNull()
+  })
+
   it('holds no caller longer than the budget it asked for', async () => {
     stubNeverConnects()
     const get = failFastRedisClient('test', 1_000)

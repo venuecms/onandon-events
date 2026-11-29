@@ -11,8 +11,7 @@ const FAVICON = resolve(import.meta.dirname, '../public/favicon.svg')
 
 /**
  * The single path the mark is drawn with, read off the favicon — the one copy
- * of the artwork, which `venue-mark.test.tsx` and `icons.test.ts` both hold
- * their own copies to.
+ * of the artwork, which `icons.test.ts` holds its own copy to.
  */
 export function markGeometry(): string {
   const svg = readFileSync(FAVICON, 'utf8')

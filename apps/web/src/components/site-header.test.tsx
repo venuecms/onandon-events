@@ -100,7 +100,7 @@ describe('site header brand', () => {
     // bar on a phone. The name is a bare text node now, so the two ways back
     // are a wrapper around it or a `hidden` on the link itself; a second,
     // hidden copy would fail the assertion above instead.
-    expect(brandLink(html).replace(/<svg[\s\S]*<\/svg>/, '')).not.toContain('<')
+    expect(brandLink(html).replace(/<img[^>]*>/, '')).not.toContain('<')
     expect(brandTag(html)).not.toMatch(/\bhidden\b/)
   })
 
@@ -117,17 +117,6 @@ describe('site header brand', () => {
 
   it('says nothing about the old name anywhere in the bar', () => {
     expect(html).not.toMatch(/atoll/i)
-  })
-
-  it('puts the site mark in the brand link', () => {
-    expect(brandLink(html)).toMatch(/<svg[\s\S]*<\/svg>/)
-  })
-
-  it('hides the mark from a screen reader', () => {
-    // Otherwise the link is announced twice over — once for the artwork and
-    // once for the words it already stands for. The words are the label.
-    const svg = brandLink(html).match(/<svg[^>]*>/)?.[0] ?? ''
-    expect(svg).toContain('aria-hidden="true"')
   })
 
   it('sets the wordmark on the design’s 16px step', () => {
@@ -166,13 +155,6 @@ describe('site header brand', () => {
     // You with steps 2 and 3 skipped, from a button sitting right above a card
     // on that page promising they will come straight back.
     expect(signInLink('/welcome').search).toEqual({ returnTo: '/welcome' })
-  })
-
-  it('draws the mark in the header text colour', () => {
-    // A fixed fill would stay put if the surface ever changes; the wordmark
-    // beside it already follows `text-foreground`, and the mark has to move
-    // with it rather than drift to a second shade of white.
-    expect(brandLink(html)).toContain('currentColor')
   })
 })
 

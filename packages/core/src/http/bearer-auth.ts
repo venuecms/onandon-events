@@ -1,10 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 
-// The project's one bearer-token check, shared by the replay cron and the
-// store ops routes so a hardening change lands everywhere at once. Scheme
-// parse is case-insensitive per RFC 7235; the comparison is timing-safe
-// (hashing first equalizes length, so timingSafeEqual never throws).
-
+// Hashing first equalizes length, so timingSafeEqual never throws.
 export function tokenEquals(presented: string, expected: string): boolean {
   const a = createHash('sha256').update(presented).digest()
   const b = createHash('sha256').update(expected).digest()

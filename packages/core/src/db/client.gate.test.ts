@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fifoGate } from './client.ts'
 
-// The admission gate in front of the pg pool: node-postgres races every
-// pool.connect() against connectionTimeoutMillis, so a burst of writes
-// larger than the pool turns into spurious "timeout exceeded when trying to
-// connect" failures — the ingest-wedging shape seen in production once the
-// replay backlog grew. Gated to the pool size, waiters queue in JS (no
-// timer) and the pool always has a free slot when a task is admitted; the
-// connect timeout is left to catch what it was sized for, a genuinely
-// unreachable endpoint.
-
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void
   const promise = new Promise<void>((r) => {
@@ -33,7 +24,6 @@ describe('fifoGate', () => {
         return 'done'
       }),
     )
-    // Only the first two are admitted; releasing one admits the next.
     await Promise.resolve()
     expect(running).toBe(2)
     gates.forEach((g) => g.resolve())

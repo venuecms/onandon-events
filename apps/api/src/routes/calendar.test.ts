@@ -93,8 +93,6 @@ describe('GET /api/calendar.ics', () => {
     expect(await response.json()).toMatchObject({ code: 'not_found' })
   })
 
-  // A calendar app keeps its last good copy on an error, but would silently
-  // drop events from a truncated 200.
   it('answers 502 rather than a short calendar when the PDS read was partial', async () => {
     const response = await get({
       listRecordsFn: listRecordsReturning(
@@ -129,8 +127,6 @@ describe('GET /api/calendar.ics', () => {
     )
   })
 
-  // Pinning an empty calendar built from a store that had not warmed up would
-  // drop every event from a subscriber's app for the whole window.
   it('refuses to pin a calendar whose bookmarks all resolved to nothing', async () => {
     const response = await get({
       listRecordsFn: listRecordsReturning(subjectRecords([eventUri('r1')])),
@@ -161,8 +157,6 @@ describe('GET /api/calendar.ics', () => {
     )
   })
 
-  // The ingest sweep is what makes the rows worth reading; asking the store
-  // first would answer from whatever happened to be there.
   it('refreshes the store before it reads the rows', async () => {
     const order: string[] = []
 
@@ -188,8 +182,6 @@ describe('GET /api/calendar.ics', () => {
     expect(loadEventsFn).not.toHaveBeenCalled()
   })
 
-  // On the API's own origin a per-event URL built from the request would be a
-  // dead link in every subscriber's calendar.
   it('points its event links at the front end, not at itself', async () => {
     vi.stubEnv('WEB_ORIGINS', 'https://onandon.example')
 

@@ -15,21 +15,13 @@ import {
 import { cn } from '#/lib/utils'
 import type { ActivityItem } from '#/lib/activity/types'
 
-// What people are doing — RSVP going/interested, and posts quoting an event —
-// as cards carrying the event's date, title and account, then a face pile and
-// "44 going…". Nothing on a card is interactive but the event link. One card
-// per event: everyone going to or interested in it is named on that one card,
-// where a card each repeated the same event down the column. Event-record news
-// never reaches this component; the loaders scope items to the viewer.
+// One card per event; nothing on it is interactive but the event link.
 export function ActivityFeed({
   items,
   signedIn,
   timeZone,
   degraded = false,
-  // Nothing to show yet and a read in flight — the For You column fetches its
-  // own payload when signed out, so unlike /activity it can render before one
-  // exists. Here rather than in the column, so the header is the same markup in
-  // every state.
+  // Here rather than in the column, so the header is the same markup in every state.
   pending = false,
 }: {
   items: ActivityItem[]
@@ -44,8 +36,6 @@ export function ActivityFeed({
       aria-label={t('activity.feedLabel')}
       className={`flex flex-col ${COLUMN_TITLE_GAP}`}
     >
-      {/* No ✕ beside it: dismissing the column wrote a collapsed state to the
-          device, and nothing on a page without the column could undo that. */}
       <h2 className={COLUMN_TITLE}>{t('activity.columnTitle')}</h2>
 
       {degraded ? (
@@ -54,8 +44,7 @@ export function ActivityFeed({
           <p className="mt-1">{t('common.refreshToTryAgain')}</p>
         </div>
       ) : pending ? (
-        // Ahead of the empty state, which would otherwise claim there is no
-        // activity while the read that would say so is still running.
+        // Ahead of the empty state, which would claim no activity while the read runs.
         <ActivityItemsSkeleton />
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -69,8 +58,6 @@ export function ActivityFeed({
       ) : (
         <ol className="flex flex-col gap-5">
           {items.map((item) => (
-            // The subject is the card's identity in the join that built it, so
-            // it is unique here by construction.
             <ActivityFeedItem
               key={activitySubject(item.entry)}
               item={item}
@@ -91,19 +78,12 @@ function ActivityFeedItem({
   timeZone: string
 }) {
   const t = useTranslate()
-  // Hoisted rather than called in the JSX: layout-overflow.test.ts registers
-  // this site by the source text of the expression that renders it, so a call
-  // in children position re-breaks that guard every time the signature moves.
+  // Hoisted: layout-overflow.test.ts registers this site by the expression's source text.
   const phrase = cardPhrase(t, item.lines)
   return (
-    // The box is shared with the skeleton row standing in for it, so a
-    // resolving column cannot snap from one shape to another; `relative
-    // isolate` stays here because it is what the grain layer below needs.
+    // Shares its box with the skeleton row; `relative isolate` is what the grain layer needs.
     <li className={cn('relative isolate', ACTIVITY_CARD_SURFACE)}>
-      {/* 18, matching the App View frame: it prints 1.81x as much ink on a
-          panel as on the page around it, and this is the pass that makes up the
-          difference over body::before's 22. This layer veils the panel without
-          veiling the text on it, so every unit of it spends AA margin. */}
+      {/* 18, per the App View frame. It veils the panel but not its text, so every unit spends AA margin. */}
       <div
         aria-hidden
         className="riso-grain absolute inset-0 -z-10 rounded-[2px] opacity-18"
@@ -111,15 +91,12 @@ function ActivityFeedItem({
       <ActivityEventRef item={item} timeZone={timeZone} />
       <div className="flex items-center gap-3">
         <FacePile lines={item.lines} />
-        {/* Carries a display name or handle on a one-person card, so it is user
-            text too. */}
+        {/* User text on a one-person card. */}
         <p className="min-w-0 flex-1 font-display text-base leading-[normal] font-bold wrap-anywhere">
           {phrase}
         </p>
       </div>
-      {/* Someone's own words, so a pasted URL is one unbreakable token — and
-          this column is 340px on a desktop, narrower than the phone viewport
-          that caught the same thing in VEN-990. */}
+      {/* Someone's own words: a pasted URL is one unbreakable token. */}
       {item.entry.text ? (
         <p className="border-l-2 border-border/60 pl-3 text-sm wrap-anywhere text-muted-foreground">
           {item.entry.text}
@@ -131,19 +108,14 @@ function ActivityFeedItem({
 
 const FACE_OUTLINE = 'size-8 shrink-0 border border-surface'
 
-// Overlapping faces, the first on top, then an ellipsis circle if the card has
-// more people than faces. The count beside the pile says how many, so the
-// circle is hidden from readers. A face is labelled rather than decorative.
+// The count beside the pile says how many, so the ellipsis is hidden from readers.
 function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
   const { faces, more } = cardFaces(lines)
   return (
     <div className="isolate flex shrink-0 items-center *:not-first:-ml-2">
       {faces.map((face, i) => (
-        // A layer per face, descending, so every face overlaps the one to its
-        // right — where a single class for "not the first" let the third paint
-        // over the second once MAX_NAMES went past two. Inline because the
-        // depth is data: Tailwind only emits the `z-*` classes it can read in
-        // this file.
+        // A descending layer per face so each overlaps the one to its right; inline because Tailwind only emits
+        // `z-*` classes it can read.
         <Avatar
           key={face.did}
           role="img"
@@ -164,11 +136,7 @@ function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
         </Avatar>
       ))}
       {more ? (
-        // The same FACE_OUTLINE ring as a face, so the pile ends on a circle
-        // cut from the card the way the others are rather than one that bleeds
-        // into it. Its fill is a flat tint of the card's own ink, where a
-        // gradient to transparent put the ring around nothing on its right-hand
-        // side.
+        // The same ring as a face, so the pile ends on a circle cut from the card.
         <div
           aria-hidden
           style={{ zIndex: 0 }}
@@ -184,8 +152,6 @@ function FacePile({ lines }: { lines: ActivityItem['lines'] }) {
   )
 }
 
-// The event a card is about: date caps line, bold title, account line — the
-// three lines of the App View frame, at its own numbers.
 function ActivityEventRef({
   item,
   timeZone,
@@ -199,9 +165,7 @@ function ActivityEventRef({
     <Link
       to="/events/$did/$rkey"
       params={{ did: event.did, rkey: event.rkey }}
-      // Deliberately NOT preload="viewport", unlike EventCard: a dozen-plus of
-      // this column's 80 short rows are on screen at once, and each preload is
-      // the detail loader's two round trips. Intent lands early enough here.
+      // Not preload="viewport": a dozen rows are on screen at once and each preload costs two round trips.
       className="group flex flex-col gap-2 font-display text-base leading-[normal] font-bold"
     >
       <EventWhen

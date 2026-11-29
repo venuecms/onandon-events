@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { followPackInputInputSchema } from '@onandon/events-contracts'
 import { MAX_PACK_VENUES } from './packs'
 
-// The coercers these cases were written against are schemas in
-// @onandon/events-contracts now, parsed by the API exactly as this parses them. They
-// stay as a second reading of the rules, independent of that package's own
-// equivalence suite — and of what the follow-pack card sends.
-
 const toFollowPackInput = (data: unknown) =>
   followPackInputInputSchema.parse(data)
 
@@ -36,9 +31,6 @@ describe('toFollowPackInput', () => {
   })
 
   it('rejects non-object input instead of crashing', () => {
-    // The sentence is zod's now, not ours: the shape rules are stated by the
-    // schema rather than by a hand-written guard, and nothing reads the
-    // message (see venue-actions.tsx).
     expect(() => toFollowPackInput(null)).toThrow()
     expect(() => toFollowPackInput('most-active')).toThrow()
     expect(() => toFollowPackInput({ dids: 'did:plc:a' })).toThrow(

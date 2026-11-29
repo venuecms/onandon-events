@@ -18,8 +18,6 @@ describe('scaledSize', () => {
     })
   })
 
-  // A canvas of zero height encodes to nothing, so the short edge of a
-  // panorama has to survive the rounding.
   it('keeps a pixel of the short edge of an extreme panorama', () => {
     expect(scaledSize(20000, 3)).toEqual({ width: COVER_MAX_EDGE, height: 1 })
   })
@@ -45,8 +43,6 @@ describe('bytesToBase64', () => {
     }
   })
 
-  // One btoa call per megabyte would overflow the argument limit, so the
-  // encoder chunks — and a chunk boundary must not change the output.
   it('encodes past its own chunk boundary', () => {
     const bytes = Uint8Array.from({ length: 0x8000 * 2 + 7 }, (_, i) => i % 251)
     const encoded = bytesToBase64(bytes)

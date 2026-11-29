@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createPlaceholderPool, PLACEHOLDER_POOL_SIZE } from './pool'
 
-/**
- * A hand-cranked scheduler: nothing generates until the test drains the
- * queue. Each drained task yields a macrotask, which flushes however many
- * microtasks the renderer's promise chain needs.
- */
+/** Nothing generates until the test drains the queue. */
 function manualSchedule() {
   const queue: Array<() => void> = []
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -55,8 +51,6 @@ describe('the placeholder pool', () => {
     const urls = await Promise.all(lap)
 
     expect(new Set(urls).size).toBe(PLACEHOLDER_POOL_SIZE)
-    // Neighbouring slots alternate families, so two cards in a row never
-    // draw from the same field.
     expect(urls.map(familyOf)).toEqual(
       urls.map((_, i) => (i % 2 === 0 ? 'a' : 'b')),
     )
@@ -95,9 +89,6 @@ describe('the placeholder pool', () => {
     const last = pool.claim()
     await drain()
 
-    // One failure, not the whole pool: generation stops, nothing is left
-    // pending — a claim that never settles would pin its card's effect
-    // forever.
     expect(spy).toHaveBeenCalledTimes(1)
     expect(pending()).toBe(0)
     await expect(Promise.all([first, last])).resolves.toEqual([null, null])

@@ -30,8 +30,6 @@ describe('member round trip', () => {
     expect(parseActivityEntry('{"kind":"exploded","uri":"x"}', score)).toBe(
       null,
     )
-    // Members from the removed event-news kinds (VEN-869) parse to null
-    // instead of resurrecting as feed items.
     expect(
       parseActivityEntry(JSON.stringify({ kind: 'added', uri: URI }), score),
     ).toBeNull()
@@ -198,7 +196,6 @@ describe('posted entries (VEN-867)', () => {
   })
 
   it('keeps posted members out of the RSVP removal set', () => {
-    // An RSVP change must never clear an actor's post about the same event.
     const member = activityMember(
       derivePostActivity(URI, ACTOR, 'p1', '', '', NOW),
     )
@@ -225,7 +222,6 @@ describe('posted snippet encoding safety (VEN-867 review)', () => {
       NOW,
     ).text
     expect(snippet).toBe('a'.repeat(POST_TEXT_MAX - 1) + '😀')
-    // Round-trips through UTF-8 without replacement characters.
     expect(snippet?.includes('�')).toBe(false)
   })
 })

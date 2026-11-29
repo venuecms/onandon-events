@@ -4,12 +4,6 @@ import { InMemoryAuthKv } from './kv.ts'
 import type { AuthKv } from './kv.ts'
 import { createAppSession, getAppSession } from './app-session.ts'
 
-// What the whole request-neutral refactor is for: core reads the session off a
-// `Request` it is handed and reports the `Set-Cookie` it owes back, instead of
-// reaching for a framework's ambient request and writing the header itself.
-// The OAuth client and the KV are module singletons behind oauth.ts, so that
-// is the seam the fakes go through.
-
 import type * as OAuth from './oauth.ts'
 
 const kv: AuthKv = new InMemoryAuthKv()
@@ -79,10 +73,6 @@ describe('getSession', () => {
     expect(restore).not.toHaveBeenCalled()
   })
 
-  // The VEN-856 teardown, which is the one path that emits a cookie: a grant
-  // the OAuth client has given up on takes the app session with it, and the
-  // caller has to clear the browser's copy or every later request re-presents
-  // a sid that resolves to nothing.
   it('ends the session and hands back the clearing cookie for a dead grant', async () => {
     const sid = await createAppSession(kv, USER)
     restore.mockRejectedValue(new TokenRefreshError(USER.did, 'revoked'))

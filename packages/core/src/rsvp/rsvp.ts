@@ -10,10 +10,8 @@ import type {
   ViewerRsvp,
 } from './types.ts'
 
-// One RSVP per viewer per event is an application invariant, not a lexicon
-// one, so finding "the" RSVP means scanning the viewer's collection. The cap
-// bounds a pathological repo; past it an existing RSVP is invisible, so a set
-// may duplicate rather than rewrite — we trade that edge for availability.
+// One RSVP per viewer per event is an app invariant, so finding it means a
+// scan. Past the cap an existing RSVP is missed and a set may duplicate.
 const PAGE_LIMIT = 100
 const MAX_PAGES = 50
 
@@ -21,10 +19,7 @@ export function rsvpStatusRef(status: RsvpStatus): RsvpStatusRef {
   return `${RSVP_COLLECTION}#${status}`
 }
 
-// Liberal parse for records already in a repo: Smoke Signal / atmo.rsvp write
-// the fully-qualified token ref (`community.lexicon.calendar.rsvp#going`),
-// but accept a bare tail too. Write-path input validation is stricter — see
-// toRsvpInput in ./input.ts.
+// Liberal on read: accepts the fully-qualified token ref or a bare tail.
 export function parseRsvpStatus(value: unknown): RsvpStatus | null {
   if (typeof value !== 'string') return null
   const tail = value.split('#').pop()?.trim() ?? ''
@@ -46,9 +41,8 @@ export function buildRsvpRecord(
   }
 }
 
-// Any record whose subject matches is "the" RSVP, even when its status token
-// is unrecognized — skipping those would make set/clear duplicate or miss a
-// record another app wrote.
+// Any matching subject counts, even with an unrecognized status, so set/clear
+// never duplicate or miss another app's record.
 export async function findViewerRsvp(
   session: AtprotoSession,
   subjectUri: string,
@@ -73,12 +67,8 @@ export async function findViewerRsvp(
   return null
 }
 
-// `knownRkey` is the client's view of the viewer's existing RSVP record key
-// (from a prior fetchViewerRsvp): a string targets it, `null` asserts none
-// exists, `undefined` means unknown and triggers the scan. Stale client
-// state degrades safely — a duplicate or missed rewrite in the viewer's own
-// repo — which we trade for not rescanning on every submit (VEN-845); the
-// read path only ever reports an rkey from a completed scan.
+// `knownRkey`: a string targets it, `null` asserts none exists, `undefined`
+// triggers the scan. Stale client state risks only a duplicate in the viewer's repo.
 export async function setRsvp(
   session: AtprotoSession,
   subject: RecordRef,
@@ -125,9 +115,7 @@ export async function clearRsvp(
   return true
 }
 
-// The RSVP subject is a strongRef (uri + cid). Jetstream/backfill events carry
-// their cid, but older stored payloads may not; recover it from the owning
-// repo via getRecord so the written RSVP stays lexicon-valid.
+// Older stored payloads may lack the cid the strongRef needs; recover it from the PDS.
 export async function resolveSubject(
   event: { uri: string; cid?: string; did: string },
   fetchFn: FetchLike = fetch,

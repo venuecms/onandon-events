@@ -18,8 +18,6 @@ const BOB = actor('did:plc:b', { displayName: 'Bob', handle: 'bob.test' })
 const CARA = actor('did:plc:c', { displayName: 'Cara', handle: 'cara.test' })
 const DIRK = actor('did:plc:d', { displayName: 'Dirk', handle: 'dirk.test' })
 
-// A line whose resolved actors are all of its people — the common card, where
-// the page fetched a name for everyone on it.
 function line(
   kind: ActivityKind,
   actors: ActivityActor[],

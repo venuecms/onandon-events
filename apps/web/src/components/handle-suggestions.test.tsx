@@ -39,8 +39,6 @@ describe('HandleSuggestionList', () => {
     const html = render(-1)
     expect(html).toContain('alice.bsky.social')
     expect(html).toContain('Alice')
-    // Bob has no avatar or display name — the row still renders its handle,
-    // and the Avatar fallback keeps the row from collapsing.
     expect(html).toContain('bob.example.com')
     expect(html.match(/data-slot="avatar"/g)).toHaveLength(2)
   })

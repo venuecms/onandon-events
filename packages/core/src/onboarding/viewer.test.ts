@@ -38,8 +38,6 @@ describe('readOnboardingViewer', () => {
     expect(listFollowedDids).not.toHaveBeenCalled()
   })
 
-  // Each of the three is decoration on a page that works without it, so a
-  // failure degrades that panel rather than the read.
   it('reads a session the store could not restore as signed out', async () => {
     await expect(
       readOnboardingViewer(() => Promise.reject(new Error('redis')), REQUEST),

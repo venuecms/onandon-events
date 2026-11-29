@@ -1,9 +1,4 @@
 // @vitest-environment jsdom
-//
-// The two capture helpers that read the live document. The rasterisation
-// itself can't be tested here — jsdom has no canvas and no layout — so what
-// is pinned is the decisions made before and around it, which is where the
-// bugs that ruin a screenshot live.
 import { afterEach, describe, expect, it } from 'vitest'
 import { SMASH_MARKER, captureFilter, pageBackground } from './capture'
 
@@ -21,8 +16,6 @@ function el(html: string): Element {
 }
 
 describe('captureFilter', () => {
-  // The one it must get right: the overlay is mounted when the screenshot is
-  // taken, so without this the page photographs its own blank canvas.
   it('leaves the smash overlay out of the screenshot', () => {
     expect(captureFilter(el(`<div ${SMASH_MARKER}=""></div>`))).toBe(false)
     expect(captureFilter(el(`<div ${SMASH_MARKER}="stage"></div>`))).toBe(false)
@@ -64,8 +57,6 @@ describe('pageBackground', () => {
     )
   })
 
-  // A body that paints nothing would leave the screenshot transparent, and
-  // every transparent area would then read as a hole something flew out of.
   it('falls back to the theme token when the body paints nothing', () => {
     document.documentElement.style.setProperty('--background', '#fafafa')
     expect(pageBackground(document.documentElement, document.body)).toBe(

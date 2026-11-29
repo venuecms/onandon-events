@@ -5,11 +5,6 @@ import { cdnPolicy, freshApp } from '../test/fresh-app.ts'
 import type { MapEventsPayload } from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
-// The public leg only. The followed map reads the viewer's follow list and is
-// session surface, so it is deliberately not here — and this route carrying
-// `publicCache()` is what would make reaching for a session on it a throw
-// rather than a silently poisoned entry.
-
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
 const VENUE = 'did:plc:venue'
 
@@ -54,8 +49,6 @@ describe('GET /v1/map/events against a populated store', () => {
     await store.upsertEvents([BERGHAIN, BERGHAIN_LATER, ONLINE])
   })
 
-  // With no filter there is nothing to show yet and the page asks for a
-  // location — but the index-wide counts still travel, and still cache.
   it('answers an unfiltered read with the counts and no pins', async () => {
     const response = await app.request('/v1/map/events')
 
@@ -85,9 +78,6 @@ describe('GET /v1/map/events against a populated store', () => {
     expect(body.pins[0].events[0].venue).toBe('Berghain, Berlin, DE')
   })
 
-  // The counts are deliberately separate: a map with one pin out of three
-  // matching events is doing its job, because most records carry no
-  // coordinates.
   it('counts what matched apart from what could be plotted', async () => {
     const response = await app.request(
       '/v1/map/events?lat=52.5111&lng=13.4432&radius=50',
@@ -129,8 +119,6 @@ describe('GET /v1/map/events against a populated store', () => {
     })
   })
 
-  // A filter that matches nothing against a populated index is a real answer,
-  // and `total` is what says the index is populated.
   it('holds a filter that matches nothing at the edge', async () => {
     const response = await app.request('/v1/map/events?q=nothingmatchesthis')
 

@@ -4,43 +4,22 @@ import { cn } from '#/lib/utils'
 import type { MdBlock, MdInline, MdLinkFacet } from '#/lib/markdown'
 import type { ReactNode } from 'react'
 
-// Renders a record's `description` — see lib/markdown.ts for why that text
-// has to be parsed at all, and for the plain-text-first semantics this
-// styling has to agree with.
-//
-// Styled against the app's own tokens rather than @tailwindcss/typography's
-// `prose`: prose brings its own colour scale, which would have to be fought
-// back to these tokens in both the dark default and the light listing theme.
-// The type scale deliberately matches what the event page used before, so a
-// description with no markup in it looks exactly as it did.
-//
-// Every node here is a React element. There is no HTML-string seam, so the
-// angle brackets and quotes in an untrusted description are escaped by React
-// and an `href` only ever holds a value lib/markdown.ts already ran through
-// safeHref.
+// Every node is a React element, so untrusted text is escaped and hrefs have
+// been through safeHref.
 
-// `white-space: pre-wrap` is load-bearing, not cosmetic: the parser keeps the
-// hand indentation the corpus uses for sub-items, and HTML would otherwise
-// collapse it straight back out. Hard breaks are real <br/> elements, so
-// there are no newlines left in these text runs for pre-wrap to double up on.
+// `pre-wrap` keeps the corpus's hand indentation for sub-items.
 const TEXT_BLOCK = 'whitespace-pre-wrap wrap-anywhere'
 
-// Type size and colour live on the root so a block that sets its own — the
-// blockquote's dimmed text — actually wins. Set per-paragraph they tied with
-// the quote's class and the quote lost.
+// On the root so a block that sets its own (the blockquote) wins.
 const ROOT_TEXT = 'text-base leading-relaxed text-foreground/90'
 const ROOT = `flex flex-col gap-4 ${ROOT_TEXT}`
 
-// A description's own headings start at h3: the page owns h1 (the event or
-// venue name) and h2 (its sections), and a record must not be able to
-// outrank them in the document outline.
+// The page owns h1 and h2; a record must not outrank them.
 const HEADING_TAGS = ['h3', 'h4', 'h5', 'h6'] as const
 const HEADING_CLASS = cn(
   TEXT_BLOCK,
   'font-display font-bold leading-snug text-foreground',
 )
-// Only the first step is larger than the prose, and nothing is smaller than
-// it: a subheading set below body size reads as a caption, not a heading.
 const HEADING_SIZES = [
   'text-lg',
   'text-base',
@@ -53,32 +32,18 @@ const LINK_CLASS =
 
 const CODE_CLASS = 'rounded-none bg-secondary px-1 py-0.5 text-[0.9em]'
 
-// Memoized on (source, facets, className): the event page re-renders on every
-// RSVP and curation toggle, and the description is the longest string on it —
-// there is no reason to re-parse 7 KB of prose because a button changed. The
-// facets array comes straight off the cached event, so its identity is as
-// stable as the source string's.
 export const Markdown = memo(function Markdown({
   source,
   facets,
   className,
 }: {
   source: string
-  // The links the text does not spell out (VEN-1004); see lib/markdown.ts.
   facets?: Array<MdLinkFacet>
   className?: string
 }) {
-  // Cached per (source, facets) — a re-render over an unchanged description
-  // must not re-parse the longest string on the page.
   const blocks = useMemo(() => parseMarkdown(source, facets), [source, facets])
-  // A description of nothing but whitespace renders no container either, so a
-  // caller can lay this out with a gap and not get an empty row.
   if (!blocks.length) return null
   return (
-    // No truncation of its own: the event page caps its description by
-    // clipping the box this renders into (EventDescription), where the cap
-    // is the cover's height rather than a line count this would have to be
-    // told (VEN-1046).
     <div className={cn(ROOT, className)}>
       {blocks.map((block, i) => (
         <Block key={i} block={block} />
@@ -174,14 +139,8 @@ function Inline({ node }: { node: MdInline }): ReactNode {
         </em>
       )
     case 'link': {
-      // A description's web links point off this app by construction, and the
-      // destination came out of someone else's repo — so they leave in a new
-      // tab and carry no referrer, as every other untrusted link here does.
-      // A `mailto:` is handed to the mail client instead, and opening a tab
-      // for it leaves an empty one behind.
-      // Case-insensitive: a facet uri reaches the href verbatim, and the
-      // autolink patterns accept `HTTPS://` too — matched case-sensitively,
-      // exactly those links lost both guarantees.
+      // Web links leave in a new tab with no referrer; a `mailto:` must not open a tab.
+      // Case-insensitive: facet uris and autolinks can be `HTTPS://`.
       const web = /^https?:/i.test(node.href)
       return (
         <a

@@ -20,8 +20,7 @@ import type {
   VenueEvent,
 } from './types.ts'
 
-// Venue's companion record: published on the same rkey as the calendar event
-// so consumers can correlate by (repo, rkey) even without the `event` ref.
+// Published on the same rkey as the calendar event it annotates.
 export const EXTRAS_COLLECTION = 'com.venuecms.event.extras'
 
 export const DEFAULT_EVENT_COLLECTIONS = [
@@ -31,18 +30,12 @@ export const DEFAULT_EVENT_COLLECTIONS = [
 
 export const DAY_MS = 24 * 60 * 60 * 1000
 
-// An override too large to be a day count (a value pasted in hours, seconds or
-// milliseconds) pushes the cutoff outside Date's ±8.64e15 range, and the Postgres
-// legs cast the cutoff through toISOString, which throws there. Clamped to a century
-// rather than falling back to the default: an oversized value's intent is "keep
-// more", and with a destructive trim a silent fall to 30 days would erase exactly
-// what the operator asked to keep.
+// Clamped rather than defaulted: an oversized override means "keep more", and past
+// Date's range the Postgres legs' toISOString throws.
 const MAX_EVENT_AGE_DAYS = 36_500
 
-// Oldest event time (ms) still accepted at ingest. Shared by the listRecords
-// backfill, the firehose replay and the store's age-based trim, so no path can admit
-// (or keep) events another would reject. A zero or negative override would reject
-// every event that has already started, so it falls back; an oversized one clamps.
+// Shared by backfill, replay and the store's trim, so no path admits what another
+// rejects. A non-positive override would reject every started event, so it falls back.
 export function ingestCutoffMs(
   nowMs: number,
   raw: string | undefined = eventMaxAgeDaysRaw(),
@@ -54,16 +47,8 @@ export function ingestCutoffMs(
 
 export type EventTimes = Pick<VenueEvent, 'createdAt' | 'startsAt' | 'endsAt'>
 
-// The one shape of "an event's time": the later of its start and end (so a running
-// long event stays live, and a broken endsAt that predates startsAt cannot drop an
-// upcoming show), falling back to the record's createdAt only when the event carries
-// no usable dates. createdAt is deliberately not part of the max: an archive import
-// re-publishing years-old events gets a fresh one, and judging those by publish time
-// would defeat the horizon.
-//
-// Parameterized over the timestamp parser because two clocks share the structure and
-// must not fork on it: the JS ingest clock (eventTimeMs) and the pg retention clock
-// (pgOrderMs in db/schema.ts).
+// The later of start and end, else createdAt only when no dates parse: an archive
+// import re-publishes old events with a fresh createdAt. Shared with pgOrderMs (db/schema.ts).
 export function latestEventMs(
   event: EventTimes,
   parseTs: (value: string | undefined) => number | null,
@@ -81,14 +66,10 @@ function jsTsMs(value: string | undefined): number | null {
   return Number.isFinite(t) ? t : null
 }
 
-// Null when nothing parses — such a record has no usable time for sorting or
-// grouping either, so callers drop it.
 export function eventTimeMs(event: EventTimes): number | null {
   return latestEventMs(event, jsTsMs)
 }
 
-// The single ingest gate: both write paths call this, so the boundary semantics
-// cannot fork between backfill and the firehose.
 export function withinIngestHorizon(
   event: EventTimes,
   cutoffMs: number,
@@ -97,9 +78,7 @@ export function withinIngestHorizon(
   return t !== null && t >= cutoffMs
 }
 
-// The single source of truth for which lexicon collections count as calendar events
-// — the firehose subscription and the listRecords backfill must consume the same set
-// or the index splits.
+// The firehose subscription and the backfill must consume the same set, or the index splits.
 export function eventCollections(
   raw: string | undefined = eventCollectionsRaw(),
 ): string[] {
@@ -107,14 +86,11 @@ export function eventCollections(
   return parsed.length > 0 ? parsed : DEFAULT_EVENT_COLLECTIONS
 }
 
-// Single source of the at:// URI shape — store keys are derived from it, so every
-// producer must build it here or deletes stop matching the keys upserts wrote.
+// Store keys derive from this; build every URI here or deletes stop matching upserts.
 export function atUri(did: string, collection: string, rkey: string): string {
   return `at://${did}/${collection}/${rkey}`
 }
 
-// Inverse of atUri, for matching record subjects: null unless the string is
-// exactly a three-segment at:// record reference.
 export function parseAtUri(
   uri: string,
 ): { did: string; collection: string; rkey: string } | null {
@@ -126,18 +102,11 @@ export function parseAtUri(
   return { did, collection, rkey }
 }
 
-// The identity the app addresses an event by, collection-blind: the same record
-// ingested under two collection variants is two uris but one event, so anything
-// matching events across surfaces compares these rather than uris. Dids and rkeys
-// cannot contain '/', so this join is unambiguous.
+// Collection-blind: the same record under two collection variants is one event.
 export function refKey(did: string, rkey: string): string {
   return `${did}/${rkey}`
 }
 
-// The (did, rkey) identities a set of at-uris refers to, for matching a batch of
-// record references against stored events. Uris that are not record references
-// (another bookmark client's records, which share the collection) contribute
-// nothing.
 export function refKeysOf(uris: Iterable<string>): Set<string> {
   const keys = new Set<string>()
   for (const uri of uris) {
@@ -147,42 +116,26 @@ export function refKeysOf(uris: Iterable<string>): Set<string> {
   return keys
 }
 
-// Start instant for ordering event lists: +Infinity when the record has no parseable
-// start, so undated events sink to the end of every ascending sort instead of each
-// caller inventing its own fallback.
+// +Infinity for no parseable start, so undated events sort last.
 export function startInstantMs(startsAt: string | undefined): number {
   if (!startsAt) return Number.POSITIVE_INFINITY
   const t = Date.parse(startsAt)
   return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY
 }
 
-// Does this record date name a moment in the day at all, or only a day? A date-only
-// value is how an all-day event is written.
-//
-// A clock after the date, however the record separated the two: either case of the
-// RFC 3339 `T` (§5.6 allows both, and Date.parse reads them identically) and the
-// space §5.6 also permits "by mutual agreement", which publishers do write. Records
-// reach the store unvalidated, so all three shapes are in the index, and reading one
-// as a bare day both drops its time wherever the app prints one and hands it the
-// two-day allowance only a date with no time has earned.
+// A date-only value is an all-day event. Records are unvalidated, so `T`, `t` and
+// the space RFC 3339 §5.6 permits all occur as the separator.
 export function hasTimeOfDay(value: string | undefined): boolean {
   return value !== undefined && /\d{2}[Tt ]\d{2}:/.test(value)
 }
 
-// Does this record date say which zone it is in? Either case of the Zulu marker, or
-// a numeric offset.
-//
-// Separate from hasTimeOfDay rather than one "is this ambiguous" predicate, because
-// the two callers want different halves: composeFeed's grace allowance treats both
-// kinds the same way, while the RSS feed prints a date-only value as a day and a
-// zoneless timed one as the wall clock it was written as.
+// Separate from hasTimeOfDay: the RSS feed treats a date-only value and a zoneless
+// timed one differently.
 export function hasZoneDesignator(value: string | undefined): boolean {
   return value !== undefined && /(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(value)
 }
 
-// Record-field trimming, as opposed to cleanParam's param normalization:
-// 'all' is a venue's name here, not a sentinel. Owned by @onandon/events-contracts,
-// where a venue claim's fields are coerced with it.
+// Unlike cleanParam, 'all' is a venue's name here, not a sentinel.
 export { cleanStr } from '@onandon/events-contracts/primitives'
 
 export function toMode(value: unknown): EventMode | undefined {
@@ -193,9 +146,8 @@ export function toMode(value: unknown): EventMode | undefined {
   return undefined
 }
 
-// Every field the `locations[]` union can carry, read by field name rather than
-// by `$type`: the tag is routinely absent, and each key below belongs to
-// exactly one variant anyway.
+// Read by field name, not `$type`: the tag is routinely absent and each key
+// belongs to exactly one variant.
 const LOCATION_FIELDS = [
   ['name', 'name'],
   ['latitude', 'latitude'],
@@ -210,8 +162,7 @@ const LOCATION_FIELDS = [
   ['fsq_place_id', 'fsqPlaceId'],
 ] as const satisfies ReadonlyArray<readonly [string, keyof EventLocation]>
 
-// The one variant the rule above cannot reach: `value` names nothing on its
-// own, so reading it as an H3 cell takes the tag saying it is one.
+// `value` names nothing on its own, so only the tag marks an H3 cell.
 const HTHREE_TYPE = 'community.lexicon.location.hthree'
 
 export function toLocations(value: unknown): EventLocation[] {
@@ -250,27 +201,19 @@ export function toUris(value: unknown): EventUri[] {
   return out
 }
 
-// The link facets published alongside `description`. The lexicon's facet is a
-// general richtext annotation — bold, mentions and hashtags share the shape — so
-// only the `#link` feature is kept, and only its uri.
-//
-// Ranges are not checked against the description here: the renderer resolves every
-// offset against the text it is about to display (lib/markdown.ts), which is the
-// only place the two are guaranteed to be the same string.
+// Only `#link` features are kept. Ranges are checked by the renderer against the
+// text it displays (lib/markdown.ts), the only place both are the same string.
 export function toDescriptionFacets(
   value: unknown,
   description: string | undefined,
 ): EventFacet[] {
   if (!Array.isArray(value)) return []
-  // Postgres rejects a NUL inside jsonb, so the write path strips them from every
-  // string in the payload — which moves every byte after one. A description carrying
-  // a NUL keeps its text and loses its links rather than linking the wrong words.
+  // The write path strips NULs (Postgres jsonb rejects them), shifting every later
+  // byte, so the links would land on the wrong words.
   if (description?.includes('\u0000')) return []
   const out: EventFacet[] = []
   for (const raw of value) {
-    // The cap is a storage bound, not a rendering one: every facet rides in the
-    // stored payload, and a repo must not get to choose how big that is. The renderer
-    // applies its own (FACET_MAX).
+    // A storage bound: a repo must not choose the stored payload's size.
     if (out.length >= DESCRIPTION_FACET_MAX) break
     if (!raw || typeof raw !== 'object') continue
     const r = raw as Record<string, unknown>
@@ -295,8 +238,7 @@ export function toDescriptionFacets(
       const uri = cleanStr(f.uri)
       if (!uri) continue
       out.push({ byteStart, byteEnd, uri })
-      // One range links to one place; a second link feature on the same range is a
-      // malformed record, and the first is the one the text reads as.
+      // A second link feature on one range is malformed; the first wins.
       break
     }
   }
@@ -306,9 +248,7 @@ export function toDescriptionFacets(
 const LINK_FACET_TYPE = 'app.bsky.richtext.facet#link'
 const DESCRIPTION_FACET_MAX = 256
 
-// Every link a record publishes over its description, from `descriptionFacets`
-// (VenueCMS) or `facets` (other publishers). A range published in both stays one
-// link, and the renderer settles any that overlap.
+// From `descriptionFacets` (VenueCMS) or `facets` (other publishers).
 function toEventLinkFacets(
   record: Record<string, unknown>,
   description: string | undefined,
@@ -335,9 +275,8 @@ export function toTags(value: unknown): string[] {
   return [...out]
 }
 
-// Hashtags published as richtext tag facets. Only the tag matters here, so the byte
-// range is deliberately not read: scrapers use a zero-length range to attach a tag
-// to the whole record rather than to any words in it.
+// The byte range is deliberately ignored: scrapers use a zero-length range to tag
+// the whole record.
 function toFacetTags(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const out: string[] = []
@@ -346,8 +285,6 @@ function toFacetTags(value: unknown): string[] {
     const features = (raw as Record<string, unknown>).features
     if (!Array.isArray(features)) continue
     for (const feature of features) {
-      // The same storage bound as link facets: a repo must not get to choose how big
-      // the stored payload is.
       if (out.length >= DESCRIPTION_FACET_MAX) return out
       if (!feature || typeof feature !== 'object') continue
       const f = feature as Record<string, unknown>
@@ -360,10 +297,7 @@ function toFacetTags(value: unknown): string[] {
 
 const TAG_FACET_TYPE = 'app.bsky.richtext.facet#tag'
 
-// Every tag a record carries, whichever way it was published: the top-level `tags`
-// array, or tag facets under `descriptionFacets` or `facets`. They are one list to
-// the rest of the app, so a tag published twice in different casing stays one chip —
-// the first spelling wins, matching the events.tags column's identity.
+// Case-insensitively deduped, first spelling wins, matching the events.tags column.
 function toEventTags(record: Record<string, unknown>): string[] {
   const byKey = new Map<string, string>()
   for (const tag of toTags([
@@ -401,22 +335,10 @@ export function toArtists(value: unknown): EventArtist[] {
   return out.sort((a, b) => a.order - b.order)
 }
 
-// A venue name is a label, not a document. The sidecar publishes verbatim text with
-// no cap of its own and this one goes into a display line, so it is bounded here at
-// the edge, the same way PRESENCE_FIELD_MAX bounds what a venue writes about itself.
 const VENUE_NAME_MAX = 120
 
-// Everything a com.venuecms.event.extras record contributes, read in one pass. Every
-// ingest path must go through this so the sidecar's meaning cannot differ between
-// live and replayed traffic.
-//
-// `writerDid` is the repo the sidecar was published from. A sidecar may name an event
-// in *another* repo (extrasTarget honours an `event` strong ref — VEN-838's
-// deliberate trade) and may still credit a lineup, which is a claim about who played.
-// It may not say which venue put the event on: that line is the event's own
-// attribution, so honouring a stranger's version would let any account rename any
-// event's venue — and the sidecar row is written whole, so it would erase the real
-// one.
+// A sidecar may target an event in another repo, and may credit its lineup, but
+// not rename its venue: the row is written whole, so that would erase the real one.
 export function toExtras(
   record: Record<string, unknown>,
   writerDid: string,
@@ -426,9 +348,7 @@ export function toExtras(
   if (writerDid !== target.did) return extras
   const venue = record.venue
   if (venue && typeof venue === 'object') {
-    // NULs come off at the edge, not at the write: Postgres rejects them, so the
-    // column cannot hold one, and a name of nothing but NULs surviving here would
-    // make hasExtras keep a row for a name nothing stores.
+    // Stripped here, not at the write: a NUL-only name would keep a row for nothing.
     const raw = (venue as Record<string, unknown>).name
     const name = cleanStr(
       typeof raw === 'string' ? raw.replaceAll('\u0000', '') : raw,
@@ -438,17 +358,12 @@ export function toExtras(
   return extras
 }
 
-// Whether a sidecar still carries anything worth a row. Asked of the unit, not of
-// the artists: a venue that clears its lineup keeps its name, and the write path
-// reads "empty" as "delete the row" (VEN-1027).
+// Asked of the unit: an empty sidecar is a row delete, and a cleared lineup keeps its venue name.
 export function hasExtras(extras: EventExtras): boolean {
   return extras.artists.length > 0 || extras.venueName !== undefined
 }
 
-// Read-time join: overlay the sidecar onto an event without mutating the stored
-// record. With no sidecar, or none carrying artists, whatever artists the event
-// itself carried are kept, so the join never destroys data it did not add. Lives
-// here rather than in the store so both store readers apply the identical rule.
+// With no sidecar artists, the event's own are kept.
 export function mergeExtras(
   event: VenueEvent,
   extras: EventExtras | null | undefined,
@@ -457,14 +372,11 @@ export function mergeExtras(
   const merged =
     extras.artists.length > 0 ? { ...event, artists: extras.artists } : event
   if (extras.venueName === undefined) return merged
-  // A fresh object either way: callers hold stored payloads, and the one above is
-  // only a copy when there were artists to overlay.
+  // A fresh object either way: callers hold stored payloads.
   return { ...merged, venueName: extras.venueName }
 }
 
-// Stored payloads can predate the current schema (older writers, manual repairs),
-// so both store readers normalize the array fields the rest of the app dereferences
-// through this one rule; otherwise "servable event" becomes store-dependent.
+// Stored payloads can predate the current schema.
 export function normalizeStoredEvent(event: VenueEvent): VenueEvent {
   if (!Array.isArray(event.tags)) event.tags = []
   if (!Array.isArray(event.locations)) event.locations = []
@@ -472,9 +384,7 @@ export function normalizeStoredEvent(event: VenueEvent): VenueEvent {
   return event
 }
 
-// Blob refs reach us as lexicon JSON from both jetstream and listRecords; a bare
-// string ref is tolerated as a cheap variant. Requiring `ref` keeps strongRef shapes
-// ({ uri, cid }) from being mistaken for blobs.
+// Requiring `ref` keeps strongRefs ({ uri, cid }) from being read as blobs.
 function blobCid(value: unknown): string | undefined {
   if (!value || typeof value !== 'object') return undefined
   const r = value as Record<string, unknown>
@@ -492,12 +402,8 @@ function toDimension(value: unknown): number | undefined {
     : undefined
 }
 
-// First usable cover from the record's media[]. Two additive extensions to
-// community.lexicon.calendar.event coexist on the firehose:
-//   - Venue's app.bsky.embed.images#image entries — blob under `image`, camelCase
-//     `aspectRatio`.
-//   - Entries with the blob under `content`, snake_case `aspect_ratio` and a `role`
-//     field, as observed live on jetstream.
+// Two extensions coexist on the firehose: the blob under `image` with `aspectRatio`,
+// or under `content` with `aspect_ratio`.
 export function toImage(value: unknown): EventImage | undefined {
   if (!Array.isArray(value)) return undefined
   for (const raw of value) {
@@ -506,7 +412,6 @@ export function toImage(value: unknown): EventImage | undefined {
     const blobRaw = blobCid(r.image) ? r.image : r.content
     const cid = blobCid(blobRaw)
     if (!cid) continue
-    // blobCid only returns for object-shaped refs, so the cast is safe.
     const blob = blobRaw as Record<string, unknown>
     const mimeType = cleanStr(blob.mimeType)
     // A declared non-image blob (video, pdf) must not become the cover.
@@ -530,18 +435,11 @@ export function toImage(value: unknown): EventImage | undefined {
   return undefined
 }
 
-// The storage identity of an extras sidecar (VEN-847). Collection is deliberately
-// absent: a sidecar cannot know which event collection its target lives in, and
-// (did, rkey) is already unique per repo across the configured collections — so
-// keying by the pair gives every sidecar exactly one home.
+// No collection: a sidecar can't know its target's, and (did, rkey) is unique per repo.
 export type ExtrasTarget = { did: string; rkey: string }
 
-// Resolve which event an extras record annotates: the `event` strong ref's (did,
-// rkey) when present, otherwise the sidecar's own — the publisher convention is the
-// calendar event on the same rkey in the same repo. A malformed at:// ref resolves
-// to null rather than the same-rkey fallback: the publisher named a target it failed
-// to express, and rebinding the artists would attach them to an event the record
-// never pointed at.
+// The `event` strong ref, else the sidecar's own (did, rkey). A malformed ref is
+// null, not the fallback: it must not attach artists to an event it never named.
 export function extrasTarget(
   did: string,
   rkey: string,

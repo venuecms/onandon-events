@@ -4,14 +4,6 @@ import { EventWhen, TagChip } from '#/components/event-chrome'
 import { useTranslate } from '#/lib/i18n/context'
 import type { MapPin } from '#/lib/map/points'
 
-// What a pin opens. A card rather than a maplibre popup: a pin can hold a
-// whole venue's programme, so this has to be a scrollable list, and anchoring
-// that to a marker would put it half off-screen as often as not. It overlays
-// the map at a fixed corner instead, which also means one card at a time by
-// construction.
-//
-// Rows reuse the feed's date line and tag chips (event-chrome) so a map card
-// and a feed card can't drift in how they read an event.
 export function MapPinCard({
   pin,
   timeZone,
@@ -23,11 +15,8 @@ export function MapPinCard({
 }) {
   const t = useTranslate()
   const venue = pin.events[0].venue
-  // Sized off the wrapper, which spans the map: `w-full` capped by a max
-  // width, and `max-h-full` rather than a percentage. Percentages need a
-  // parent with a definite size to resolve against; without one a percentage
-  // max-height is treated as no cap at all, and a venue with 25 events would
-  // grow past the map's clipped edge with its list never becoming scrollable.
+  // `max-h-full`, not a percentage: with no definite parent height a percentage
+  // max-height is no cap.
   return (
     <div
       className="pointer-events-auto flex max-h-full w-full max-w-[22rem] flex-col overflow-hidden rounded-lg bg-card/95 ring-1 ring-border backdrop-blur"

@@ -9,9 +9,6 @@ import type { FetchLike } from '../events/backfill.ts'
 const DID = 'did:plc:venue'
 const APPVIEW = 'https://appview.test'
 
-// A well-formed getAuthorFeed item for DID's own original post. Typed wide
-// open — the parser's input is appview JSON, and the tests exist to push
-// junk through every field.
 type LooseItem = {
   post: {
     uri: unknown
@@ -53,9 +50,6 @@ describe('parseAuthorFeed', () => {
   })
 
   it('orders by the createdAt the card prints, not by appview order', () => {
-    // The appview sorts by its own indexedAt; a backdated or clock-skewed
-    // post would otherwise sit at the top of a rail whose labels say it
-    // belongs further down.
     const old = item(1)
     old.post.record = { ...old.post.record, createdAt: '2020-01-01T00:00:00Z' }
     const posts = parseAuthorFeed({ feed: [old, item(2)] }, DID)
@@ -63,9 +57,6 @@ describe('parseAuthorFeed', () => {
   })
 
   it('drops repost and pin wrappers, but not a null reason', () => {
-    // A `reason` marks a repost (someone else's words) or a pin (an old
-    // post hoisted out of order); `reason: null` is just a body spelling
-    // "no wrapper" the long way.
     const repost = {
       ...item(1),
       reason: { $type: 'app.bsky.feed.defs#reasonRepost' },
@@ -83,9 +74,6 @@ describe('parseAuthorFeed', () => {
   })
 
   it('refuses a uri outside the venue’s own post collection', () => {
-    // The author check catches a repost the appview forgot to wrap; the
-    // uri check catches a like or junk record dressed as a post — its
-    // permalink would 404 on bsky.app.
     const like = item(1)
     like.post.uri = `at://${DID}/app.bsky.feed.like/rkey1`
     const foreignUri = item(2)

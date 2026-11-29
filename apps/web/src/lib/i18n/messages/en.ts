@@ -1,13 +1,7 @@
-// The English catalog, and the source of truth for the i18n layer: `MessageKey`
-// is `keyof typeof en`, and every other catalog is typed as "exactly these
-// keys, with a plural object wherever this one has one". Flat dotted keys
-// rather than nested objects, so the placeholder types can read the message
-// literal out of `(typeof en)[K]` and a key greps as one token. `as const`
-// preserves the string literals the placeholder types derive from; `satisfies`
-// alone would widen every value to `string`.
+// The source of truth: every other catalog must have exactly these keys and
+// plural shapes. `as const` keeps the literals the placeholder types read.
 export const en = {
-  // common Copy that appears on more than one surface. A string used once lives
-  // with its surface instead, so reusing an entry stays a real decision.
+  // common: copy used on more than one surface
   'common.tryAgain': 'Try again',
   'common.retry': 'Retry',
   'common.refreshToTryAgain': 'Refresh to try again.',
@@ -29,8 +23,7 @@ export const en = {
     '{brand} pulls together culture events via the decentralized AT Protocol.',
   'footer.builtBy': 'Built, maintained, and supported by Venue',
 
-  // nav The tab labels, shared by the header row and the bottom bar — the
-  // invariant nav/items.ts exists to hold, so both read the same key.
+  // nav
   'nav.forYou': 'For You',
   'nav.saved': 'Saved',
   'nav.map': 'Map',
@@ -69,8 +62,7 @@ export const en = {
     'Login with an existing Bluesky, Venue or other ATproto account or create a new account for tailored feeds, calendar subscriptions and event reminders.',
   'home.scopeFollowing': 'Following',
   'home.scopeFriends': 'Friends',
-  // Count-varying because it prints the number: one match reads "1 event …
-  // matches", which the plural form gets wrong in every language here.
+  // Count-varying: the verb agrees with the number.
   'home.filterMatches': {
     one: '{count} event in your feed matches these filters.',
     other: '{count} events in your feed match these filters.',
@@ -209,8 +201,7 @@ export const en = {
   'filters.locationLabel': 'Location: {label}',
   'filters.citiesPlaceholder': 'Search cities…',
   'filters.citiesError': 'Couldn’t search cities — try again.',
-  // The filter kinds named by filters.removeFilter, so the accessible name of a
-  // chip is translated rather than carrying the raw param name.
+  // The filter kinds named by filters.removeFilter.
   'filters.kind.tag': 'tag',
   'filters.kind.artist': 'artist',
   'filters.kind.location': 'location',
@@ -231,16 +222,13 @@ export const en = {
     'Pick your city and a starter pack of organizers to follow.',
   'onboarding.dismiss': 'Dismiss welcome',
   'onboarding.yourInterests': 'Your interests:',
-  // FollowNothingNote, split at the <Link> in the sentence's middle. The
-  // sentence-final period stays in the JSX — the same mark in all five
-  // languages.
+  // Split at the <Link> mid-sentence; the final period stays in the JSX.
   'onboarding.followNothingBefore':
     'You’re not following any organizations yet — find some on the',
   'onboarding.followNothingLink': 'search page',
   'onboarding.followNothingAfter': 'and their events show up here',
-  // Starter packs reach the client through a Redis-cached server fn, so they
-  // must not be translated there: one locale's render would be served to every
-  // other. The pack's stable `slug` is the key and the card translates it.
+  // Translated on the client by slug: the packs come through a cache shared
+  // across locales.
   'pack.most-active.title': 'Most active organizers',
   'pack.most-active.description':
     'The busiest event publishers on the network right now.',
@@ -277,7 +265,7 @@ export const en = {
   'location.permissionNote': 'Your browser will ask for permission next.',
   'location.waiting': 'Waiting for your browser…',
   'location.share': 'Share my location',
-  // compose The Add-an-event modal (VEN-1143) and the plus that opens it.
+  // compose
   'compose.add': 'Add an event',
   'compose.body':
     'Published to your own account, and listed on {brand} right away.',
@@ -311,7 +299,7 @@ export const en = {
   'compose.publish': 'Publish',
   'compose.publishing': 'Publishing…',
 
-  // event menu The card's own menu, on a card the viewer published (VEN-1145).
+  // event menu
   'eventMenu.label': 'Options for {name}',
   'eventMenu.delete': 'Delete event',
   'eventMenu.confirmTitle': 'Delete this event?',
@@ -326,16 +314,14 @@ export const en = {
   'publisher.listedBy': 'Event listed by',
   'publisher.via': 'via',
 
-  // when groups The feed's section headings and the agenda's undated bucket
-  // (lib/display).
+  // when groups
   'when.today': 'Today',
   'when.thisWeek': 'This week',
   'when.upcoming': 'Upcoming',
   'when.earlier': 'Earlier',
   'when.dateTbc': 'Date TBC',
 
-  // time ago The News rail's recency line, one entry per unit — see
-  // lib/display.ts.
+  // time ago
   'timeAgo.justNow': 'just now',
   'timeAgo.min': { one: '{count} min ago', other: '{count} mins ago' },
   'timeAgo.hour': { one: '{count} hour ago', other: '{count} hours ago' },
@@ -344,8 +330,7 @@ export const en = {
   'timeAgo.month': { one: '{count} month ago', other: '{count} months ago' },
   'timeAgo.year': { one: '{count} year ago', other: '{count} years ago' },
 
-  // activity lines The card phrase of lib/activity/display.ts. The solo forms
-  // take a name, the counted forms a number.
+  // activity lines: solo forms take a name, counted forms a number
   'activityLine.someone': 'Someone',
   'activityLine.solo.going': '{who} is going…',
   'activityLine.solo.interested': '{who} is interested…',
@@ -360,7 +345,7 @@ export const en = {
     other: '{count} posted',
   },
 
-  // loading labels The skeletons' accessible names, which say what is loading.
+  // loading labels
   'skeleton.signIn': 'sign in',
   'skeleton.loading': 'Loading {what}',
   'skeleton.events': 'events',
@@ -382,10 +367,8 @@ export const en = {
   // map (pin and scope)
   'map.eventsAtLocation': 'Events at this location',
   'map.thisLocationTitle': 'This location',
-  // Lowercase: interpolated mid-sentence into map.pinAtLocation, where the
-  // other is a heading. Several languages also need a different case form
-  // there, which is the other reason these are two keys. is a heading. Several
-  // languages also need a different case form there.
+  // Its own lowercase key: interpolated mid-sentence, where some languages need
+  // a different case form.
   'map.thisLocation': 'this location',
   'map.pinAtLocation': {
     one: '{count} event at {where}',
@@ -400,8 +383,7 @@ export const en = {
     one: '{label} matches these filters.',
     other: '{label} match these filters.',
   },
-  // The eight coverage sentences, one key per case rather than assembled from a
-  // noun and a count — see lib/map/coverage.ts.
+  // One key per coverage case rather than assembled — see lib/map/coverage.ts.
   'map.coverage.noneMatch': 'No events match these filters.',
   'common.indexEmpty': 'No events in the index yet — check back soon.',
   'map.coverage.noCoordsFiltered': {
@@ -420,9 +402,7 @@ export const en = {
     one: 'The one event is on the map.',
     other: 'All {count} events are on the map.',
   },
-  // `count` is the *plotted* number, not the matched total, because the verb
-  // agrees with it: "1 of 5 matching events has", "9 of 40 … have". agrees with
-  // it: "1 of 5 matching events has", "9 of 40 … have".
+  // `count` is the plotted number, because the verb agrees with it.
   'map.coverage.someFiltered': {
     one: '{count} of {total} matching events has map coordinates.',
     other: '{count} of {total} matching events have map coordinates.',
@@ -466,9 +446,7 @@ export const en = {
     'Some of what your friends are up to couldn’t be loaded right now.',
   'home.friendsHint':
     ' — events your Bluesky friends are going to, or putting on, show up here too',
-  // One sentence split at a link in its middle: a placeholder can only carry a
-  // string, and that middle is a React <Link>. The sentence-final period stays
-  // in the JSX — the same mark in all five languages.
+  // Split at the <Link> mid-sentence; the final period stays in the JSX.
   'home.trySearchBefore': 'Try the same search across',
   'home.buildFeedBefore': 'Save an event or follow a venue from any',
   'home.buildFeedAfter': 'to build your feed',
@@ -490,15 +468,13 @@ export const en = {
   'saved.emptyHowLink': 'event',
   'saved.emptyHowAfter': 'and tap Save to keep it here.',
 
-  // The sign-up hosts' one-line descriptions, keyed off the provider's slug.
-  // see SignupProvider.blurbKey.
+  // Keyed off the provider's slug (SignupProvider.blurbKey).
   'signup.blacksky': 'Community-run hosting by the Blacksky collective.',
   'signup.eurosky': 'Accounts hosted in Europe by Eurosky.',
   'signup.bluesky': 'The Bluesky app’s own account host.',
 
-  // Kept apart from home.scopeFollowing and welcome.following even though
-  // English spells all three "Following": this pair is a control, whose states
-  // a language may inflect differently from a badge reporting the same fact.
+  // Separate from the "Following" badges: a control's states may inflect
+  // differently from a badge's.
   'venue.follow': 'Follow',
   'venue.following': 'Following',
   'venue.followThisVenue': 'Follow this venue',

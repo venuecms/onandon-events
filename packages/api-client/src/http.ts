@@ -1,12 +1,8 @@
 import { ApiError, problemError } from './error.ts'
 
-// The transport every typed method in ./client.ts is written on: one place
-// that knows how a request is addressed, how a query string is spelled, and
-// what a refusal becomes. Isomorphic by rule — `fetch`, `URL` and
-// `AbortSignal` and nothing else, so the same client serves a browser and an
-// SSR render.
+// Isomorphic: `fetch`, `URL` and `AbortSignal` only, so one client serves the
+// browser and SSR.
 
-/** What a query parameter may be before it is a string, or absent. */
 export type QueryValue =
   | string
   | number
@@ -18,59 +14,27 @@ export type QueryValue =
 export type Query = Readonly<Record<string, QueryValue>>
 
 export interface RequestOptions {
-  /** Threaded from react-query, so a cancelled read really stops. */
   signal?: AbortSignal
 }
 
-/**
- * `fetch`'s own signature, read off the runtime rather than named: this
- * package is typed against @types/node alone — no DOM lib, so nothing here can
- * reach for a `document` — and the credential modes are spelled out below for
- * the same reason.
- */
+/** Read off the runtime: this package has no DOM lib. */
 export type FetchLike = typeof globalThis.fetch
 
-/** What a browser caller passes; SSR passes nothing and sends its own cookie. */
 export type Credentials = 'include' | 'same-origin' | 'omit'
 
 export interface ApiClientOptions {
-  /**
-   * Origin the API is served from, with no trailing slash. `''` is
-   * same-origin, which is what a deployment that proxies the API under its own
-   * hostname wants — and the only arrangement where the browser's cookie needs
-   * no second thought.
-   */
+  /** No trailing slash. `''` is same-origin, i.e. the API proxied under the front end. */
   baseUrl: string
-  /** Overridden by a test, and by a runtime whose global is not the one to use. */
   fetch?: FetchLike
-  /**
-   * `'include'` in a browser, so the session cookie travels cross-origin.
-   * Omitted under SSR, where there is no ambient cookie jar and the header is
-   * supplied explicitly.
-   */
+  /** `'include'` in a browser; omitted under SSR, which supplies the cookie header itself. */
   credentials?: Credentials
-  /**
-   * Headers to put on every request, read per call rather than closed over: an
-   * SSR client forwards the viewer's own `cookie` and `accept-language`, and
-   * those belong to the request being rendered, not to the client.
-   */
+  /** Read per call: under SSR they belong to the request being rendered. */
   headers?: () => Record<string, string> | undefined
-  /**
-   * Every response, before its body is read. An SSR caller uses this to carry
-   * a `Set-Cookie` the API emitted (the session teardown) onto the document it
-   * is rendering, which is otherwise dropped.
-   */
+  /** Lets SSR carry an API `Set-Cookie` onto the document it renders. */
   onResponse?: (response: Response) => void
 }
 
-/**
- * A query string, or `''` when nothing survives.
- *
- * Absent is absent: `undefined` and `null` are dropped rather than sent as the
- * strings "undefined" and "null", which every input schema in @onandon/events-contracts
- * would then read as a filter the viewer never set. An array repeats its key,
- * which is how the API reads a multi-select (see the tag filter).
- */
+/** Drops `undefined`/`null` rather than sending them as strings; an array repeats its key. */
 export function queryString(query: Query | undefined): string {
   if (!query) return ''
   const params = new URLSearchParams()
@@ -95,7 +59,6 @@ export interface Transport {
     body?: unknown,
     options?: RequestOptions,
   ) => Promise<TResult>
-  /** A write whose answer is nothing: 204, and no body to read. */
   send: (
     method: 'POST' | 'DELETE',
     path: string,
@@ -111,13 +74,7 @@ function isJson(response: Response): boolean {
   return JSON_TYPES.some((json) => type.includes(json))
 }
 
-/**
- * The parsed body, or undefined for a response that has none.
- *
- * A failed parse is not re-raised: on an error response the status is already
- * the answer, and on a success one `request` below turns the absence into the
- * error, which reads better than a syntax error naming a byte offset.
- */
+/** Undefined for no body or a failed parse; `request` turns that into the error on success. */
 async function readBody(response: Response): Promise<unknown> {
   if (response.status === 204 || !isJson(response)) return undefined
   return response.json().catch(() => undefined)
@@ -134,11 +91,6 @@ export function createTransport(options: ApiClientOptions): Transport {
       query?: Query
       body?: unknown
       signal?: AbortSignal
-      /**
-       * The only success this call accepts. Every mutation on the `/v1`
-       * surface answers 204 and nothing else, so "no body" is the answer
-       * rather than a missing one — but only at that status.
-       */
       status?: 204
     },
   ): Promise<TResult> {
@@ -155,12 +107,8 @@ export function createTransport(options: ApiClientOptions): Transport {
     options.onResponse?.(response)
     const body = await readBody(response)
     if (!response.ok) throw problemError(response.status, body)
-    // A 2xx this call cannot have come from the service is not an answer: it
-    // is something in front of it — a missing rewrite that let the front
-    // end's own index.html answer, a captive portal. Resolving it would hand
-    // a component a payload-shaped nothing and crash it in render rather than
-    // failing the read, and for a mutation it is worse: a 200 of HTML would
-    // report a delete or a sign-out that never happened.
+    // A 2xx the service cannot have sent (a missing rewrite serving index.html)
+    // must fail rather than resolve to a payload-shaped nothing.
     if (init.status !== undefined && response.status !== init.status) {
       throw new ApiError(
         response.status,
@@ -175,11 +123,7 @@ export function createTransport(options: ApiClientOptions): Transport {
         `The API answered ${response.status} with no JSON body`,
       )
     }
-    // Unvalidated beyond that, deliberately: the schemas that describe these
-    // payloads are zod, and running them here would put ~26kB of validator in
-    // the browser for an answer this deployment's own service produced from
-    // those same schemas. The OpenAPI document is where a third-party client
-    // gets its guarantees.
+    // Unvalidated on purpose: zod here would add ~26kB to the browser bundle.
     return body as TResult
   }
 

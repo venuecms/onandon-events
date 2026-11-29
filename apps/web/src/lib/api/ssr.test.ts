@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The render's own client. Everything it does is invisible in a page that
-// looks right: a cookie not forwarded renders the document signed out, a
-// `Set-Cookie` not relayed leaves a dead session in the browser for the
-// cookie's whole month (VEN-856), and a base URL derived from the request
-// would have this app answer its own call.
-
 let request = new Request('https://events.example/')
 let responseHeaders = new Headers()
 
@@ -45,7 +39,6 @@ afterEach(() => {
   delete process.env.API_BASE_URL
 })
 
-/** The options the client was built with, for the current request. */
 function client() {
   ssrApiClient()
   return created[created.length - 1]
@@ -56,9 +49,6 @@ describe('the SSR client', () => {
     expect(client().baseUrl).toBe('http://127.0.0.1:3001')
   })
 
-  // No fallback, and the comment in the module says why: deriving it from the
-  // request has this app answer its own call, or lose the cookie over the
-  // redirect to https. A render with nothing configured has to fail loudly.
   it('refuses to guess when nothing configures a base', () => {
     delete process.env.API_BASE_URL
 
@@ -78,7 +68,6 @@ describe('the SSR client', () => {
 
     expect(headers.cookie).toBe('atoll_sid=abc')
     expect(headers['accept-language']).toBe('sv-SE,sv;q=0.9')
-    // Nothing else travels: a third party gets no headers it has no use for.
     expect(Object.keys(headers).sort()).toEqual(['accept-language', 'cookie'])
   })
 
@@ -122,8 +111,6 @@ describe('the SSR client', () => {
       ])
     })
 
-    // A document makes several calls and every one of them finds the same
-    // grant gone, so the same teardown arrives repeatedly.
     it('does not repeat one it already carried', () => {
       const relay = client().onResponse
       const answer = () =>

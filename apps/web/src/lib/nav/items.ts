@@ -9,41 +9,21 @@ import { toUrlFilters } from '#/lib/events/filter'
 import type { LucideIcon } from 'lucide-react'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
-// The primary nav lives in two places that must not drift: the header tab row
-// and the bottom tab bar. Both read this model. Paths stay a literal union so
-// `to` keeps checking against the generated route tree instead of widening to
-// string.
+// Shared by the header tab row and the bottom bar. Paths stay a literal union so
+// `to` keeps checking against the route tree.
 export type NavPath = '/' | '/events' | '/map' | '/activity' | '/saved'
 
-/** Routes that read the shared event filter params. */
 export const SEARCH_AWARE_PATHS = ['/events', '/map'] as const
 
 export interface NavDestination {
   to: NavPath
-  /**
-   * The message key for this tab's label, not the label: this model is evaluated at
-   * import, long before any viewer's locale is known. `PlainMessageKey` because a
-   * tab label takes no params, which is what lets the rows call `t(item.labelKey)`.
-   */
+  /** A key, not the label: this model is evaluated at import, before the locale is known. */
   labelKey: PlainMessageKey
-  /** Rendered by the bottom tab bar; the header row is labels only. */
   icon: LucideIcon
-  /**
-   * Carry the viewer's current filters across — read back through the same
-   * validator the two routes use, not the raw query string, or an `error` or
-   * `returnTo` picked up through /login would ride along. Derived, not
-   * declared: a hand-written flag that disagreed with the route would drop the
-   * filters silently.
-   */
+  /** Read back through the routes' validator, so an `error` or `returnTo` can't ride along. */
   carriesSearch: boolean
-  /** Light up on this path alone, not on the routes nested under it. */
   exact?: boolean
-  /**
-   * What the router compares to decide whether this tab is lit. Matching on the
-   * path alone is the point: the location holds the raw parsed params and the link
-   * the validated ones, so `/events?q=2026` would leave the tab dark on the very
-   * page it points at. Built once per destination, so the identity is stable.
-   */
+  /** Path only: the location holds parsed params and the link validated ones, so they never match. */
   activeOptions: { exact: boolean; includeSearch: boolean }
 }
 
@@ -63,34 +43,19 @@ function destination<T extends NavPath>(
   }
 }
 
-// What a tab carries across: the filters, for the two tabs that read them. Not
-// the location — that is device state now, so it stays put on the way to every
-// tab without a param having to carry it. It took a `signedIn` for that reason
-// until VEN-1085: For You carried the location params alone, and only signed
-// in, because a filtered `/` sends a signed-out viewer to /events. With no
-// location in the URL, nothing varies.
 export function tabSearch(item: NavDestination) {
   return item.carriesSearch ? toUrlFilters : undefined
 }
 
-// Order is the claim this row makes about the app: the viewer's own pages
-// first, then the way into everything else. The destinations this row shares
-// with the bottom bar have to appear in the same order, or crossing the
-// breakpoint swaps two tabs under the viewer's thumb — items.test.ts asserts
-// it.
+// Shared destinations must keep the bottom bar's order (items.test.ts asserts it).
 export const HEADER_NAV = [
-  // For You leads: it is the landing page, so the first tab is also where the
-  // brand word goes.
   destination('/', 'nav.forYou', SparklesIcon),
   destination('/saved', 'nav.saved', BookmarkIcon),
   destination('/map', 'nav.map', MapIcon),
   destination('/events', 'nav.search', SearchIcon, { exact: true }),
 ] as const satisfies ReadonlyArray<NavDestination>
 
-// Real destinations only, no placeholders: below lg this bar is the whole nav.
-// Search points straight at /events rather than the /search alias, which
-// redirects — pushing a history entry the redirect then replaces, so Back
-// appears to do nothing. `exact` keeps it lit on the listing only.
+// /events, not the /search alias: its redirect makes Back appear to do nothing.
 export const BOTTOM_NAV = [
   destination('/', 'nav.forYou', SparklesIcon),
   destination('/activity', 'nav.activity', BellIcon),

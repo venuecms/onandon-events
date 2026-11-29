@@ -116,9 +116,6 @@ describe('sharedVenueName', () => {
   })
 
   it('folds case for agreement, the way the address derivation does', () => {
-    // "Larrys Corner" and "LARRYS CORNER" are one place written two ways —
-    // and the two derivations share one folding rule, so the header cannot
-    // print the address while vetoing the name over the same records.
     expect(
       sharedVenueName([
         makeEvent({ locations: [{ name: 'Larrys Corner' }] }),
@@ -154,14 +151,12 @@ describe('sharedVenueSite', () => {
   })
 
   it('implies no site when the shared origins are ambiguous or absent', () => {
-    // An aggregator: every event links its own venue's site.
     expect(
       sharedVenueSite([
         makeEvent({ uris: [page('https://larryscorner.nu/a')] }),
         makeEvent({ uris: [page('https://frim-stockholm.se/b')] }),
       ]),
     ).toBeNull()
-    // One event linking two origins says which site is "the" site of nothing.
     expect(
       sharedVenueSite([
         makeEvent({
@@ -199,7 +194,6 @@ describe('sharedVenueAddress', () => {
   it('derives the address every located event agrees on', () => {
     const events = [
       makeEvent({ locations: [corner] }),
-      // Field case folds for agreement; the first spelling is returned.
       makeEvent({
         locations: [{ ...corner, locality: 'STOCKHOLM', name: 'Larrys' }],
       }),
@@ -242,9 +236,6 @@ describe('venueTitle', () => {
 
 describe('eventVenueLine', () => {
   it('names the venue and credits the account that published it', () => {
-    // The VEN-1027 case: a VenueCMS site with no atproto account of its own
-    // publishes through venuecms.com, so the account names the platform and
-    // only the sidecar names the venue.
     expect(eventVenueLine('FRIM', 'VenueCMS')).toEqual({
       name: 'FRIM',
       account: 'VenueCMS',
@@ -252,8 +243,6 @@ describe('eventVenueLine', () => {
   })
 
   it('names a venue publishing from its own account exactly once', () => {
-    // Case and diacritics differ between a site name and an atproto display
-    // name far more often than substance does.
     expect(eventVenueLine('Inkonst', 'INKONST')).toEqual({
       name: null,
       account: 'INKONST',
@@ -265,17 +254,11 @@ describe('eventVenueLine', () => {
   })
 
   it('treats one name as the other qualified, not as a second venue', () => {
-    // "Edition" (the site) and "Edition Festival" (the account) are one
-    // venue; showing both would read as a venue hosted by itself.
     expect(eventVenueLine('Edition', 'Edition Festival').name).toBeNull()
     expect(eventVenueLine('Edition Festival', 'Edition').name).toBeNull()
   })
 
   it('keeps the venue name beside a handle the account fell back to', () => {
-    // venueTitle falls through displayName to the handle, and a handle's
-    // domain labels make the venue name a token subset of it — so the rule
-    // that merges two names would show `fylkingen.bsky.social` and drop the
-    // one word a reader wants.
     expect(eventVenueLine('Fylkingen', 'fylkingen.bsky.social')).toEqual({
       name: 'Fylkingen',
       account: 'fylkingen.bsky.social',
@@ -283,15 +266,12 @@ describe('eventVenueLine', () => {
     expect(eventVenueLine('Edition', 'edition-festival.com').name).toBe(
       'Edition',
     )
-    // Two handles still merge: a venue whose site is named after its domain
-    // is naming the same thing twice.
     expect(
       eventVenueLine('inkonst.bsky.social', 'inkonst.bsky.social'),
     ).toEqual({ name: null, account: 'inkonst.bsky.social' })
   })
 
   it('does not merge names that merely share a prefix', () => {
-    // The reason this is a token-subset test and not a substring test.
     expect(eventVenueLine('Bar', 'Barbican')).toEqual({
       name: 'Bar',
       account: 'Barbican',
@@ -299,8 +279,6 @@ describe('eventVenueLine', () => {
   })
 
   it('reads an unpublished venue name as the account alone', () => {
-    // Every event published before VEN-1027 lands here, and so does any
-    // publisher that emits no sidecar — the page must look exactly as it did.
     expect(eventVenueLine(undefined, 'VenueCMS')).toEqual({
       name: null,
       account: 'VenueCMS',
@@ -316,8 +294,6 @@ describe('eventVenueLine', () => {
   })
 
   it('shows the venue alone when the account resolved to nothing', () => {
-    // An unresolvable repo has no label (loadVenueLabel returns null for a
-    // bare DID), and a venue name is better than "Venue page".
     expect(eventVenueLine('FRIM', null)).toEqual({
       name: 'FRIM',
       account: null,

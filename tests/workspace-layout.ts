@@ -26,7 +26,6 @@ export type WorkspaceConfig = {
 }
 
 export type WorkspacePackage = {
-  /** Repo-relative directory, e.g. `apps/web`. */
   dir: string
   manifest: Manifest
 }
@@ -43,7 +42,6 @@ export function workspaceConfig(): WorkspaceConfig {
   ) as WorkspaceConfig
 }
 
-/** A `.trees/<branch>/` worktree is a whole second checkout of this repo. */
 function isOwnCheckout(path: string): boolean {
   const segments = path.split('/')
   return segments.some((_, index) =>
@@ -53,7 +51,6 @@ function isOwnCheckout(path: string): boolean {
   )
 }
 
-/** Every file matching a pathspec, committed or not, in this checkout alone. */
 function repoFiles(pathspec: string): Array<string> {
   const listed = execFileSync(
     'git',
@@ -75,18 +72,13 @@ function repoFiles(pathspec: string): Array<string> {
     .sort()
 }
 
-/**
- * Every directory holding a package.json, found independently of the
- * workspace globs — so a package added outside them fails rather than going
- * quietly missing from `pnpm -r`.
- */
+/** Independent of the workspace globs, so a package outside them is caught. */
 export function discoverPackageDirs(): Array<string> {
   return repoFiles('*/package.json')
     .map((path) => dirname(path))
     .sort()
 }
 
-/** Cargo manifests, the one second toolchain this repo has carried before. */
 export function discoverCargoManifests(): Array<string> {
   return repoFiles('*Cargo.toml')
 }
@@ -98,16 +90,7 @@ export function workspacePackages(): Array<WorkspacePackage> {
   }))
 }
 
-/**
- * Whether `pnpm-workspace.yaml` puts a directory in the workspace. picomatch
- * because that is what pnpm globs with — `**`, `{a,b}` and `?` all have to
- * mean what they mean there.
- *
- * An exclusion wins wherever it sits, measured against pnpm 10.34.3: a later
- * glob naming the package again does not bring it back. And excluded is not
- * covered — `pnpm -r` skips its typecheck and build just as surely as it
- * skips a package nobody listed.
- */
+/** Matches pnpm (10.34.3): picomatch globs, and an exclusion wins wherever it sits. */
 export function workspaceIncludes(globs: Array<string>, dir: string): boolean {
   const excluded = globs.filter((glob) => glob.startsWith('!'))
   if (excluded.some((glob) => picomatch.isMatch(dir, glob.slice(1)))) {

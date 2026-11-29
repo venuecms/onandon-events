@@ -15,8 +15,7 @@ const readers: SessionReaders = {
   readAppSessionUser: async () => null,
 }
 
-// The violation is a throw, and hono turns a throw into a response, so the
-// assertion has to reach the error itself rather than the status it became.
+// The violation is a throw hono turns into a response, so capture the error itself.
 function appWithCapture(withSession = true) {
   const instance = new Hono<ApiEnv>()
   instance.use(cachePolicy)
@@ -47,9 +46,6 @@ describe('publicCache', () => {
     )
   })
 
-  // What replaces the `/_serverFn/` prefix check: the invariant it protected,
-  // asserted directly. A viewer-varying answer at the CDN is one viewer's
-  // saved events served to another.
   it('is an error to put on a route that read the session', async () => {
     const { instance, thrown } = appWithCapture()
     instance.get('/for-you', publicCache(), async (c) => {
@@ -101,7 +97,6 @@ describe('publicCache', () => {
     expect(thrown[0]).toBeInstanceOf(PublicCacheViolation)
   })
 
-  // Pinning a 404 or a 500 at the edge holds the error for the whole window.
   it('leaves a non-2xx uncached', async () => {
     const { instance } = appWithCapture()
     instance.get('/missing', publicCache(), (c) => {
@@ -115,9 +110,6 @@ describe('publicCache', () => {
     expect(response.headers.get('cdn-cache-control')).toBeNull()
   })
 
-  // The conditional half of `cachePublicly()`: an empty feed may be a store
-  // ingestion is seconds from filling, and pinning "0 events" at the edge
-  // outlives that by the whole window.
   it('leaves an answer the handler did not vouch for uncached', async () => {
     const { instance } = appWithCapture()
     instance.get('/events', publicCache(), (c) => c.json({ events: [] }))
@@ -128,8 +120,6 @@ describe('publicCache', () => {
     expect(response.headers.get('cdn-cache-control')).toBeNull()
   })
 
-  // Otherwise the symptom of a forgotten `publicCache()` is a route that
-  // believes it is cached and silently never reaches the edge.
   it('is an error to vouch for an answer on a route with no policy', async () => {
     const { instance, thrown } = appWithCapture()
     instance.get('/events', (c) => {

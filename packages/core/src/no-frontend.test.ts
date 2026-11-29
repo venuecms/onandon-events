@@ -9,13 +9,6 @@ import {
   sourceFiles,
 } from './test/source-scan.ts'
 
-// What this package is for: a backend no front-end framework reaches into, so
-// a second front end — or none at all, just the Hono service of VEN-1111 —
-// can run it. tests/package-boundaries.test.ts asserts the same thing about
-// the manifests; this asserts it about the code, which is where it actually
-// breaks. A `@tanstack/react-start/server-only` marker left on a module moved
-// out of apps/web is the shape to expect: nothing in a manifest notices it.
-
 const FORBIDDEN = [
   { pattern: /^@tanstack\//, why: 'the router and the start runtime' },
   { pattern: /^react($|\/|-)/, why: 'the front-end framework' },
@@ -43,9 +36,6 @@ describe('core imports no front end', () => {
     })
   }
 
-  // `vitest` is the one test-only name allowed, and only in the test files
-  // and the fixtures under test/: the runner is a devDependency, not
-  // something a host of this package loads.
   it('imports vitest only from test files and the fixtures', () => {
     const offenders = sourceFiles()
       .filter(
@@ -73,10 +63,7 @@ describe('core imports no front end', () => {
     ).toBe(true)
   })
 
-  // A side-effect import with no bindings, which is the form a `git mv` is
-  // most likely to leave behind untouched. Matched as raw text rather than as
-  // a specifier so a marker commented out — "// import '…/server-only'" — is
-  // caught too; prose about it belongs in this file alone.
+  // Raw text, so a commented-out marker is caught too.
   it('carries no server-only marker', () => {
     const offenders = sourceFiles()
       .filter((file) => relative(SRC, file) !== 'no-frontend.test.ts')
@@ -87,12 +74,8 @@ describe('core imports no front end', () => {
   })
 })
 
-// Every variable this package reads is declared in config.ts, so a host has
-// one file to read. Enforced rather than documented because a bare read is
-// worse than untidy here: apps/web's client build still resolves this
-// package's pure modules, and `process` does not exist in a browser — a direct
-// read in one of them is a ReferenceError on a page, which is the whole reason
-// config.ts reaches `process` behind a guard.
+// A bare `process` read in a module apps/web's client build resolves is a
+// ReferenceError in the browser.
 describe('core reads the environment only through config.ts', () => {
   const ALLOWED = ['config.ts', 'config.test.ts', 'no-frontend.test.ts']
 

@@ -8,32 +8,11 @@ import {
 } from '@onandon/events-core/config'
 import { PACKAGE_DIR, WORKDIR } from './paths.ts'
 
-// `supabase db push`, run by this service's own production build and by
-// nothing else. Nothing in the app migrates — a service reaching a database
-// nobody pushed to answers /healthz with `the event store schema is not
-// present` — so the push has to happen somewhere, and the build is the one
-// place that runs before the deployment it belongs to goes live. Additive
-// migrations then apply while the old deployment is still serving, which is
-// the order that makes them safe.
-//
-// The push is `--remote=<url>`, which is why there is no Supabase access
-// token, project ref or database password anywhere in this: the CLI takes a
-// connection string as its target and documents `--password` as unused in
-// that mode, so `DATABASE_URL` — which the project needs set regardless — is
-// the whole credential. Verified against the pinned CLI, which reports
-// `{"target":{"kind":"db-url",...}}` and connects, with no account
-// credentials in its environment (`tests/supabase-remote-url.stack.test.ts`).
-//
-// Preview builds deliberately do not push: there is one Supabase project
-// behind every environment, so a preview that migrated would apply an
-// unreviewed branch's schema to the live store.
+// The only migrator, and production builds only: every environment shares one Supabase project, so a
+// preview push would apply an unreviewed branch's schema to the live store. `--remote=<url>` makes
+// DATABASE_URL the whole credential (`tests/supabase-remote-url.stack.test.ts`).
 
-/**
- * The pinned CLI, not whichever one a PATH has — the same binary the lockfile
- * installs and `pnpm test:stack` checked these migrations against. It lives in
- * the workspace root's `node_modules`, so a build whose install step skipped
- * the root's devDependencies fails here by name rather than at the push.
- */
+/** The pinned CLI, from the workspace root, so a build that skipped root devDependencies fails here by name. */
 export const CLI = resolve(WORKDIR, 'node_modules/.bin/supabase')
 
 /** Variables this step reads. Each one is in `apps/api/DEPLOY.md`. */
@@ -56,18 +35,12 @@ export type MigrationPlan =
   | {
       readonly action: 'push'
       readonly reason: string
-      /** The target with its password replaced — the only form fit to log. */
+      /** Password redacted: the only form fit to log. */
       readonly target: string
       readonly argv: ReadonlyArray<string>
     }
 
-/**
- * A connection string with nothing secret left in it: scheme, role, host, port
- * and database, which is everything needed to tell the right database from the
- * wrong one. Parameters are dropped rather than sorted into secret and not —
- * `options=` carries whatever a deployment puts in it, and the two parameters
- * that matter here are reported by the check that reads them.
- */
+/** Parameters are dropped wholesale rather than sorted into secret and not. */
 export function redactDatabaseUrl(value: string): string {
   let url: URL
   try {
@@ -93,16 +66,7 @@ function samePath(a: string, b: string): boolean {
   return real(a) === real(b)
 }
 
-/**
- * Whether this is the build of the project that asked for it. Both deployable
- * apps have a `DATABASE_URL` under that name and they are different
- * databases, so the one thing that must never happen is this push running
- * from the web app's build — it would apply the API's schema to the store that
- * app serves. A deploy builds in the directory it is rooted at, so the
- * directory is which build this is, and only this package's own is this
- * service's. Nowhere else, including the workspace root: a build rooted there
- * is some project with a `DATABASE_URL` of its own.
- */
+/** Only this package's own build may push: the web app has a different database under the same `DATABASE_URL`. */
 function ownBuild(cwd: string): boolean {
   return samePath(cwd, PACKAGE_DIR)
 }
@@ -114,21 +78,12 @@ function pooled(url: URL): boolean {
   )
 }
 
-/**
- * What the build should do, from its environment alone. Separate from doing it
- * so that the decision — which is the part that fails invisibly — is the part
- * under test.
- */
 export function planMigration(
   env: Env,
-  /** Where the build is running. Defaulted so the decisions below read as the
-   * project's own; `migrateOnDeploy` passes the real one. */
   cwd: string = PACKAGE_DIR,
 ): MigrationPlan {
   const named = DEPLOY_ENV_VARIABLES.some((name) => env[name]?.trim())
-  // Every variable agreeing, not the first that answers: `DEPLOY_ENV` alone
-  // says production on a preview told to share production's redis namespace,
-  // and pushing from there is the one mistake with no way back.
+  // Every variable must agree: `DEPLOY_ENV=production` alone may be a preview sharing production's redis namespace.
   if (!isProductionDeploy((name) => env[name])) {
     return {
       action: 'skip',
@@ -173,9 +128,7 @@ export function planMigration(
     }
   }
 
-  // Checked on DATABASE_URL and not on the override: whoever sets a variable
-  // named for migrations has decided what migrations connect through, and a
-  // refusal with no way around it is a project that cannot deploy at all.
+  // Not on the override: it is the escape hatch, taken as given.
   if (!override && pooled(url)) {
     return {
       action: 'refuse',
@@ -191,17 +144,13 @@ export function planMigration(
     argv: [
       'db',
       'push',
-      // One argv entry, never a shell string: a password holding a space or a
-      // `$` would otherwise be split or expanded.
+      // One argv entry, never a shell string, so a password's space or `$` survives.
       `--remote=${value}`,
       // Hosted changes prompt, and a prompt in a build is a hung build.
       '--yes',
-      // `db push` syncs Vault secrets from config.toml first, and config.toml
-      // declares none — the ingest schedule's two are created by hand per
-      // database (DEPLOY.md §0.1), so a sync is how they get cleared.
+      // The Vault secrets are created by hand per database (DEPLOY.md §0.1); a sync from config.toml would clear them.
       '--skip-vault',
-      // The CLI reads config.toml from the directory it is given with no
-      // search upward, and the build's cwd is `apps/api`.
+      // The CLI does not search upward for config.toml.
       '--workdir',
       WORKDIR,
     ],
@@ -214,8 +163,6 @@ function pushWithCli(argv: ReadonlyArray<string>): void {
       `the Supabase CLI is not installed at ${CLI} — the build's install step has to reach the workspace root's devDependencies`,
     )
   }
-  // The CLI's own output goes straight to the build log. It names the host and
-  // port it connected to and not the password it used.
   execFileSync(CLI, [...argv], { stdio: 'inherit', timeout: PUSH_TIMEOUT_MS })
 }
 
@@ -227,7 +174,6 @@ export interface MigrateOptions {
   readonly fail?: (message: string) => void
 }
 
-/** The build's exit code: non-zero fails it, and no deployment goes live. */
 export function migrateOnDeploy(options: MigrateOptions = {}): number {
   const env = options.env ?? process.env
   const log = options.log ?? ((message: string) => console.info(message))
@@ -247,10 +193,7 @@ export function migrateOnDeploy(options: MigrateOptions = {}): number {
   try {
     ;(options.run ?? pushWithCli)(plan.argv)
   } catch {
-    // Deliberately not the error: `execFileSync` puts the command line in the
-    // message it throws, `--remote=` and password included, and a failed
-    // build's log is the one someone pastes into an issue. The CLI has
-    // already printed why it failed, above this line.
+    // Not the error: `execFileSync` puts the command line, password included, in its message. The CLI already said why.
     fail(
       `supabase db push failed against ${plan.target} — see the CLI output above`,
     )

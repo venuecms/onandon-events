@@ -49,11 +49,6 @@ import {
   signedOut,
 } from './session-fixture.ts'
 
-// The routes, against stubbed readers. What each payload *means* is held by
-// @onandon/events-core's own suites; what is held here is the HTTP contract on top of
-// it — the path, which validator runs, what a signed-out request gets, and
-// that none of it may be cached.
-
 vi.mock('@onandon/events-core/curation/for-you', () => ({
   readSaved: vi.fn(),
   readForYou: vi.fn(),
@@ -194,9 +189,7 @@ beforeEach(() => {
 
 const CLAIM = { did: VIEWER_DID, name: 'Fylkingen' }
 
-// Every route on this surface: how to call it, and the reader it stands in
-// front of. One table, so a new route cannot be added without the cache
-// policy, the 401 and the validator cases covering it too.
+// One table, so a new route cannot skip the cache-policy, 401 and validator cases.
 const ROUTES = [
   { path: '/v1/auth/session', reader: null },
   { path: '/v1/viewer', reader: null },
@@ -245,9 +238,6 @@ describe('every session route', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
-  // The seam the whole surface is built on: a reader gets the session thunk,
-  // never an already-awaited session, so it can start its public reads beside
-  // the restore rather than after it.
   it.each(ROUTES.filter((r) => r.reader !== null))(
     'hands $path a session reader rather than a resolved session',
     async ({ path, reader }) => {
@@ -290,9 +280,6 @@ describe('auth', () => {
     expect(response.headers.get('set-cookie')).toBe('atoll_sid=; Max-Age=0')
   })
 
-  // The strict answer: the login page gates on this rather than on /v1/viewer,
-  // or a cookie whose grant has died would redirect the viewer away from the
-  // one page that can repair it.
   it('reports an active session from the restored grant, not the cookie', async () => {
     const active = await appWith(signedIn()).request(get('/v1/auth/session'))
     const inactive = await appWith(signedOut()).request(get('/v1/auth/session'))
@@ -314,8 +301,6 @@ describe('auth', () => {
     expect(await response.json()).toBeNull()
   })
 
-  // Lenient, like getCurrentUser always was: an unreachable session store must
-  // not take down every page render.
   it('answers null for /v1/viewer when the session store is down', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
 
@@ -345,13 +330,9 @@ describe('the address lookup', () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ places: [PLACE] })
-    // Trimmed by the validator, so the provider and the cache see one spelling
-    // of a query however it was sent.
     expect(geocodePlaces).toHaveBeenCalledWith('Fylkingen, Stockholm')
   })
 
-  // The endpoint spends a third-party quota, so the session is the gate: an
-  // open one would let anyone spend it from this deployment's address.
   it('refuses a signed-out request without asking the provider', async () => {
     const response = await appWith(signedOut()).request(
       post('/v1/geocode', { query: 'Fylkingen' }),
@@ -374,9 +355,6 @@ describe('the address lookup', () => {
     expect(await response.json()).toMatchObject({ code: 'upstream_failure' })
   })
 
-  // Our own gate holding the provider's ceiling, which a client can act on:
-  // the upstream is fine and the retry will pass, where a 502 invites an
-  // immediate retry into the same gate.
   it('answers 429 with a Retry-After when the gate is holding', async () => {
     vi.mocked(geocodePlaces).mockRejectedValue(
       new GeocodeBusyError('the address lookup is busy, try again'),
@@ -430,9 +408,6 @@ describe('refusals', () => {
     expect(await response.json()).toMatchObject({ code: 'not_found' })
   })
 
-  // The body parsed and the write is still refused, for what it says rather
-  // than for who is asking — which is a 422 and not the 400 a schema failure
-  // would get.
   it('answers 422 for an event the index will not carry', async () => {
     vi.mocked(createEvent).mockRejectedValue(
       new UnlistableEventError(
@@ -454,8 +429,6 @@ describe('refusals', () => {
     })
   })
 
-  // Signing in again is no remedy — you claim a venue by being signed in *as*
-  // that DID — so this is a 403 and not a 401.
   it('answers 403 for a claim on someone else’s venue', async () => {
     vi.mocked(submitVenueClaim).mockRejectedValue(
       new VenueNotOwnedError(
@@ -489,8 +462,6 @@ describe('refusals', () => {
     expect(readAccountActivity).not.toHaveBeenCalled()
   })
 
-  // The path names the venue and the body repeats it; picking one silently
-  // would write the presence onto whichever the handler happened to prefer.
   it('rejects a claim whose body names a different venue than the path', async () => {
     const response = await appWith(signedIn()).request(
       post(`/v1/venues/${VIEWER_DID}/claim`, {
@@ -534,8 +505,6 @@ describe('inputs', () => {
     )
   })
 
-  // A junk cursor degrades to the first page rather than failing the read —
-  // the same rule every other cursor in this app follows.
   it('treats a missing cursor as a first page rather than a bad request', async () => {
     const response = await appWith(signedIn()).request(
       get('/v1/feed/for-you/earlier'),
@@ -566,8 +535,6 @@ describe('inputs', () => {
     })
   })
 
-  // The app-session gate, not the restored one: preferences are app-side state
-  // and never touch the viewer's repo.
   it('hands the prefs write the app-session user', async () => {
     await appWith(signedIn()).request(
       post('/v1/onboarding/prefs', { region: null, interests: ['noise'] }),
@@ -634,9 +601,6 @@ describe('deleting an event', () => {
     expect(response.status).toBe(401)
   })
 
-  // No `isDid` gate, unlike the read next door: that one spends two point
-  // reads before it can refuse, where this one is refused by ownership — a DID
-  // that is not the viewer's own never reaches a store lookup.
   it('refuses a junk DID as a record that is not the viewer’s', async () => {
     vi.mocked(deleteOwnEvent).mockRejectedValue(
       new EventNotOwnedError('That event belongs to another account'),
@@ -651,8 +615,6 @@ describe('deleting an event', () => {
 })
 
 describe('the onboarding viewer half', () => {
-  // Its own read beside the public catalog, which is CDN-cached: the follow
-  // list and the saved picks are what cannot be shared across viewers.
   it("answers the viewer's follows and picks", async () => {
     vi.mocked(readOnboardingViewer).mockResolvedValue({
       signedIn: true,
@@ -680,10 +642,6 @@ describe('the onboarding viewer half', () => {
 })
 
 describe('the session store being down', () => {
-  // Not the same as signed out, and the difference is the whole reason the
-  // readers take the throwing reader: /v1/saved answers `degraded` for an
-  // outage and an empty signed-out list for a visitor, and those render as
-  // "we couldn't load your saved events" and "sign in" respectively.
   it('reaches the reader as a rejection rather than as null', async () => {
     await appWith(sessionDown()).request(get('/v1/saved'))
 

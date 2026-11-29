@@ -72,13 +72,7 @@ describe('createApp', () => {
     ).toHaveProperty('/healthz')
   })
 
-  // Every route, registered — the document the client generator and the spec
-  // endpoint (VEN-1115) will both read. A route that compiles but was never
-  // handed to `app` serves 404 and documents nothing.
-  //
-  // `/api/v2/media/*` is the one absence: a greedy wildcard is not an OpenAPI
-  // path template, so it registers outside the document and media.test.ts is
-  // what proves it answers.
+  // `/api/v2/media/*` is absent: a greedy wildcard is no OpenAPI path template (media.test.ts covers it).
   it('registers every route it defines', () => {
     const paths = createApp().getOpenAPI31Document({
       openapi: '3.1.0',
@@ -127,8 +121,6 @@ describe('createApp', () => {
     ])
   })
 
-  // The query coercions are the contract a client reads: `?lat=52.5` has to
-  // document itself as a number, or a generated client sends it as a string.
   it('documents a coerced query param as the type it validates to', () => {
     const params = queryParams('/v1/events')
 
@@ -142,9 +134,6 @@ describe('createApp', () => {
     })
   })
 
-  // A param the coercion supplies is one a client never has to: documenting
-  // the *resolved* request would publish `q` and `limit` as required and make
-  // a generated client demand two values the server defaults.
   it('documents only the params a caller must actually send', () => {
     const params = queryParams('/v1/events/facets')
 
@@ -153,8 +142,6 @@ describe('createApp', () => {
     expect(params.get('limit')).toMatchObject({ required: false })
   })
 
-  // The viewer readers are what every later route reads; a request that never
-  // asks must not have paid for a session lookup.
   it('leaves the session unread until a handler asks for it', async () => {
     const app = createApp()
     let sessionRead: boolean | undefined

@@ -41,7 +41,6 @@ describe('sanitizeReturnTo', () => {
 
   it('rejects non-ASCII that a Location header cannot carry raw', () => {
     expect(sanitizeReturnTo('/café')).toBeUndefined()
-    // The percent-encoded form of the same path is plain ASCII and fine.
     expect(sanitizeReturnTo('/caf%C3%A9')).toBe('/caf%C3%A9')
   })
 

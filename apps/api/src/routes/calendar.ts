@@ -27,10 +27,7 @@ import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// Public iCalendar feed of one account's saved events, keyed by DID so
-// calendar apps can poll it without cookies. Bookmarks are public records in
-// the viewer's own repo (community.lexicon.bookmarks.bookmark), so this
-// exposes nothing that com.atproto.repo.listRecords doesn't already.
+// Keyed by DID with no cookies: bookmarks are public records, so this exposes nothing listRecords doesn't.
 
 export interface CalendarDeps {
   resolvePdsFn: typeof resolvePds
@@ -72,8 +69,6 @@ export const calendarRoute = createRoute({
     404: problem(404, 'No PDS could be resolved for the DID', {
       detail: 'No PDS could be resolved for that DID',
     }),
-    // The route's own code, and no detail: this is a 5xx, and `toProblem`
-    // withholds the message of every one it is given as an `ApiError`.
     502: problem(502, "The account's PDS could only be read in part", {
       code: 'upstream_partial',
     }),
@@ -98,15 +93,11 @@ export function calendarHandler(
       BOOKMARK_COLLECTION,
       timedFetch,
     )
-    // A partial bookmark read must fail the poll: calendar apps keep their
-    // last good copy on error, but would silently drop events on a truncated
-    // 200.
+    // Calendar apps keep their last good copy on an error, but silently drop events on a truncated 200.
     if (failed) {
       throw new ApiError(502, 'upstream_partial', 'The PDS read was partial')
     }
     const subjects = recordSubjects(records)
-    // Only the rows this calendar can show, and only once the bookmarks are
-    // known: calendar apps poll this unattended, per subscriber.
     await ensureFreshFn()
     const candidates = savedCandidateUris(subjects)
     const stored = candidates.length ? await loadEventsFn(candidates) : []

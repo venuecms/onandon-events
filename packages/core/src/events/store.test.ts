@@ -4,17 +4,6 @@ import { usePgStore } from '../test/store-fixture.ts'
 import type * as StoreModule from './store.ts'
 import type { VenueEvent } from './types.ts'
 
-// The store's own entry points, over a real database (PGlite). The SQL each
-// of them hands off to is covered statement by statement in db/reads.test.ts
-// and db/writes.test.ts; what is asserted here is the contract store.ts puts
-// on top of it — tag normalization, the sidecar's read-time overlay, trim
-// retention, and the trimmed-key rules the state writers share.
-//
-// Before VEN-980 this suite drove the same assertions through the redis leg's
-// in-memory twin. There is one store now, so the fixtures live in it.
-
-// The clock the fixtures are dated against, pinned so the serving horizon
-// holds still (see usePgStore).
 const NOW = Date.parse('2026-10-03T12:00:00Z')
 
 let store: typeof StoreModule
@@ -22,9 +11,7 @@ let store: typeof StoreModule
 const EVENT_URI = 'at://did:plc:test/community.lexicon.calendar.event/rk1'
 const EVENT_TARGET = { did: 'did:plc:test', rkey: 'rk1' }
 
-// Undated by default, so the record's createdAt is what the retention clock
-// reads (see eventTimeMs) — dated inside the pinned horizon, since every read
-// imposes it.
+// Undated, so createdAt is the retention clock; it must sit inside the pinned horizon.
 function makeEvent(overrides: Partial<VenueEvent> = {}): VenueEvent {
   return makeTestEvent('did:plc:test', 'rk1', {
     name: 'Event',
@@ -87,9 +74,6 @@ describe('extras sidecar merge', () => {
   })
 
   it('serves the venue name the sidecar carries, in either arrival order', async () => {
-    // VEN-1027: for an event published through the shared VenueCMS identity
-    // this is the only thing that names the venue, and the sidecar and the
-    // event land in either order.
     await store.upsertExtras(EVENT_TARGET, { artists: [], venueName: 'FRIM' })
     await store.upsertEvent(makeEvent())
     expect((await store.loadAllEvents())[0].venueName).toBe('FRIM')
@@ -101,9 +85,6 @@ describe('extras sidecar merge', () => {
   })
 
   it('keeps a sidecar that names a venue but credits nobody', async () => {
-    // The emptiness rule is about the whole sidecar: an event with no lineup
-    // still belongs to a venue, and judging it on the artists alone deleted
-    // the row and with it the name.
     await store.upsertEvent(makeEvent())
     await store.upsertExtras(EVENT_TARGET, { artists: [], venueName: 'FRIM' })
     const events = await store.loadAllEvents()
@@ -126,8 +107,6 @@ describe('extras sidecar merge', () => {
   })
 
   it('finds an event by the venue name only its sidecar carries', async () => {
-    // The calendar record has no venue field, so without the sidecar in the
-    // haystack a venue cannot find its own events by name.
     await store.upsertEvent(makeEvent())
     await store.upsertExtras(EVENT_TARGET, { artists: [], venueName: 'FRIM' })
     const found = await store.loadFeedPage({ q: 'frim' }, {}, NOW)
@@ -146,9 +125,6 @@ describe('extras sidecar merge', () => {
   })
 
   it('joins extras to an event in any collection via (did, rkey)', async () => {
-    // The sidecar record carries no collection, so its key must not either
-    // (VEN-847): an event on the same rkey in a non-primary collection still
-    // picks the artists up.
     await store.upsertExtras(EVENT_TARGET, {
       artists: [{ name: 'Kali Malone', order: 0 }],
     })
@@ -209,7 +185,6 @@ describe('trimStore age eviction', () => {
     await store.trimStore(NOW)
     const events = await store.loadAllEvents()
     expect(events.map((e) => e.name)).toEqual(['Fresh'])
-    // Re-upserting the old event must not resurrect its trimmed extras.
     await store.upsertEvent(
       eventAt('old', { name: 'Old', startsAt: '2025-06-01T00:00:00Z' }),
     )
@@ -232,10 +207,6 @@ describe('trimStore age eviction', () => {
   })
 
   it('keeps every in-horizon event, however many there are', async () => {
-    // The count cap the redis keyspace defended itself with is gone
-    // (VEN-980): Postgres has no memory ceiling, and a capacity pass that
-    // evicted live, in-horizon events is exactly the VEN-971 report. The
-    // horizon is the only bound now.
     await store.upsertEvents(
       Array.from({ length: 40 }, (_, i) =>
         eventAt(`rk${i}`, {
@@ -246,7 +217,6 @@ describe('trimStore age eviction', () => {
     )
     await store.trimStore(NOW)
     expect(await store.countEvents()).toBe(40)
-    // And no repo rev was invalidated, because nothing live was given up.
     await store.setRepoState('did:plc:test', { pds: 'https://p', rev: 'r1' })
     await store.trimStore(NOW)
     expect(await store.getRepoState('did:plc:test')).toEqual({
@@ -332,8 +302,6 @@ describe('setEventCid', () => {
     await store.setEventCid(EVENT_URI, 'bafyrecovered')
     const events = await store.loadAllEvents()
     expect(events[0].cid).toBeUndefined()
-    // The recovered copy is a sidecar column, surfaced by the point lookup
-    // the RSVP path (the only cid consumer) uses.
     expect((await store.loadEventByUris([EVENT_URI]))?.cid).toBe(
       'bafyrecovered',
     )
@@ -356,8 +324,6 @@ describe('setEventCid', () => {
       artists: [{ name: 'Kali Malone', order: 0 }],
     })
     await store.setEventCid(EVENT_URI, 'bafyrecovered')
-    // Deleting the sidecar must remove the artists from the read view; if
-    // setEventCid had persisted the joined object they would survive here.
     await store.deleteExtras(EVENT_TARGET)
     const found = await store.loadEventByUris([EVENT_URI])
     expect(found?.cid).toBe('bafyrecovered')
@@ -385,8 +351,6 @@ describe('upsertEvents', () => {
   })
 
   it('normalizes tags into the stored payload and dedupes the batch', async () => {
-    // Last write wins within one batch, and the stored payload carries the
-    // trimmed, deduped tags the readers echo back.
     await store.upsertEvents([
       makeEvent({ tags: ['  Dub  ', 'Dub', '  '], name: 'First' }),
       makeEvent({ tags: ['Dub'], name: 'Last' }),

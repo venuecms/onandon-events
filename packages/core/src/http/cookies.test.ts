@@ -28,15 +28,10 @@ describe('cookieValue', () => {
     )
   })
 
-  // The one input a viewer edits by hand, so a bad escape has to read as the
-  // raw value — which then fails whatever guard the caller applies — rather
-  // than throwing out of a session lookup.
   it('leaves a malformed escape alone instead of throwing', () => {
     expect(cookieValue('atoll_sid=%E0%A4%A', 'atoll_sid')).toBe('%E0%A4%A')
   })
 
-  // One header can carry the same name twice under different Path or Domain
-  // scopes. First wins, which is what the framework helper this replaced did.
   it('takes the first of a repeated cookie', () => {
     expect(cookieValue('atoll_sid=first; atoll_sid=second', 'atoll_sid')).toBe(
       'first',

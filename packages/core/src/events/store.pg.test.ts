@@ -6,16 +6,6 @@ import { usePgStore } from '../test/store-fixture.ts'
 import type * as StoreModule from './store.ts'
 import type { DbClient } from '../db/schema.ts'
 
-// The store's connection seam. Postgres holds the events, and since VEN-980
-// there is no second leg behind it: a failed read or write surfaces as a
-// failure rather than quietly answering from somewhere else, and a process
-// with no DATABASE_URL is a misconfiguration rather than an empty store.
-//
-// That distinction is the whole point of deleting the redis leg. A silent
-// fallback reads to the ingest pipeline exactly like a network with no
-// events — it stamps cursors and revs over a store it never actually wrote
-// to, which is unrecoverable behind the rev-skip.
-
 const NOW = Date.parse('2026-11-01T00:00:00.000Z')
 
 let db: DbClient
@@ -35,9 +25,6 @@ beforeEach(() => {
   db = pgStore()
 })
 
-// Both legs of what is *left* in redis (a client, or the in-process memory
-// twin for a dev box without one), to prove the event paths never consult
-// either of them.
 describe.each(['memory', 'redis'] as const)(
   'with a database configured (%s social leg)',
   (leg) => {
@@ -125,10 +112,6 @@ describe.each(['memory', 'redis'] as const)(
     })
 
     it('the social log still drains when the event DELETE fails', async () => {
-      // The two legs are independent on purpose: a pg trim failure is a
-      // query_timeout on a big delete backlog, and sequencing the social
-      // passes behind it would stop the log draining on exactly the sweeps
-      // where that matters.
       await store.upsertEvents([EVENT])
       await store.upsertRsvpActivity(
         {
@@ -136,7 +119,6 @@ describe.each(['memory', 'redis'] as const)(
           rkey: 'r1',
           uri: URI,
           status: 'going',
-          // Behind the horizon, so the age-out pass is what claims it.
           createdAt: '2020-01-01T00:00:00.000Z',
         },
         NOW,
@@ -151,11 +133,8 @@ describe.each(['memory', 'redis'] as const)(
 
 describe('without a database', () => {
   beforeEach(async () => {
-    // Through freshStore, so the stub lands before db/client.ts reads
-    // DATABASE_URL at module scope. Stubbed after the import it would be
-    // invisible, and a developer with a reachable DATABASE_URL (which the
-    // README now tells them to export) would have this suite migrate and
-    // write fixture rows into their real database.
+    // Through freshStore, so the stub lands before db/client.ts reads DATABASE_URL
+    // at module scope — or this suite would write into a developer's real database.
     store = await freshStore('redis', { DATABASE_URL: '' })
     clearDbSeam()
   })

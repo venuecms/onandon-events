@@ -15,9 +15,7 @@ import {
   workspacePackages,
 } from './workspace-layout'
 
-// zod sits beside the toolchain rather than in @onandon/events-contracts alone: the
-// schemas it exports are handed to @hono/zod-openapi in apps/api, and two
-// resolved copies of zod make an `instanceof` check there fail.
+// Two resolved copies of zod break @hono/zod-openapi's `instanceof` checks.
 const CATALOGUED = ['typescript', 'vitest', '@types/node', 'zod']
 
 describe('workspace globs', () => {
@@ -56,8 +54,6 @@ for (const { dir, manifest } of workspacePackages()) {
       expect(tsconfig).toContain('tsconfig.base.json')
     })
 
-    // `pnpm -r run typecheck` and the root vitest projects glob are both
-    // silent about a package that declares neither.
     it('typechecks and tests itself', () => {
       expect(manifest.scripts?.typecheck).toBe('tsc --noEmit')
       expect(manifest.scripts?.test).toBe('vitest run')
@@ -78,8 +74,6 @@ for (const { dir, manifest } of workspacePackages()) {
 describe('the workspace root', () => {
   const root = readManifest('.')
 
-  // A hex digest, not the registry's base64 `dist.integrity`: corepack
-  // rejects the base64 form as an invalid specification outright.
   it('pins pnpm 10, the version the repo is installed with', () => {
     expect(root.packageManager).toMatch(
       /^pnpm@10\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/,
@@ -110,8 +104,6 @@ describe('the workspace root', () => {
     })
   })
 
-  // Every gate above fans out with `pnpm -r`, which reaches pnpm packages and
-  // nothing else. A second toolchain in the repo is code no gate ever runs.
   it('holds no toolchain the gates cannot reach', () => {
     expect(discoverCargoManifests()).toEqual([])
   })
@@ -127,14 +119,9 @@ describe('the workspace root', () => {
 describe('@onandon/events-contracts', () => {
   const SRC = resolve(REPO_ROOT, 'packages/contracts/src')
 
-  // Every relative import out of a module except the type-only ones, which
-  // erase — `./coerce` takes its EventFilters from the schema module that
-  // defines it and still pulls nothing at runtime.
   const VALUE_IMPORTS =
     /(?:^|\n)\s*(?:import|export)\s+(type\s+)?(?:[^'"]*?from\s+)?'([^']+)'/g
 
-  // Walks that graph, so the assertion below is about everything an entry
-  // reaches rather than its own first line.
   function graphOf(entry: string): Array<string> {
     const seen = new Set<string>()
     const walk = (file: string) => {
@@ -146,8 +133,6 @@ describe('@onandon/events-contracts', () => {
       ).matchAll(VALUE_IMPORTS)) {
         if (typeOnly || !specifier.startsWith('.')) continue
         const name = specifier.replace(/^\.\//, '')
-        // Packages under packages/* carry the explicit `.ts` so plain Node can
-        // load them through the exports map; tolerate either spelling.
         walk(name.endsWith('.ts') ? name : `${name}.ts`)
       }
     }
@@ -169,10 +154,6 @@ describe('@onandon/events-contracts', () => {
     })
   })
 
-  // apps/web's per-domain `types.ts` files and every route's validateSearch
-  // import this entry. A schema reaching it would put zod — and a parse per
-  // navigation — in front of the whole UI, and the import that did it would
-  // look entirely ordinary.
   it('keeps zod out of that subpath, transitively', () => {
     expect(graphOf('primitives-entry.ts').filter(importsZod)).toEqual([])
   })
@@ -187,8 +168,6 @@ describe('apps/web', () => {
     expect(readManifest('apps/web').imports).toEqual({ '#/*': './src/*' })
   })
 
-  // Vite, the route generator, nitro and Vercel all read these relative to
-  // the app, so one left behind at the root is read by nothing.
   it('owns every config its build reads, with none left at the root', () => {
     const owned = [
       'vite.config.ts',
@@ -219,11 +198,6 @@ describe('apps/web', () => {
   })
 })
 
-// Two files, one local setup: a developer copies both and runs the apps side
-// by side. The browser reaches the web app at its `APP_URL` and sends that as
-// its `Origin`, which the API compares against `WEB_ORIGINS` for CORS and
-// again for CSRF — so examples that name different hosts for the same machine
-// refuse every read, from the setup the files themselves prescribed.
 describe('the local environment the examples describe', () => {
   function example(app: string): Record<string, string> {
     const entries = readFileSync(
@@ -245,24 +219,15 @@ describe('the local environment the examples describe', () => {
     )
   })
 
-  // One redis for both: apps/api writes the OAuth state when a sign-in starts
-  // and apps/web's callback reads it, so two in-process stores cannot finish
-  // one sign-in between them.
   it('points both apps at a redis, which sign-in spans', () => {
     expect(example('apps/api').REDIS_URL).not.toBe('')
     expect(example('apps/web').REDIS_URL).toBe(example('apps/api').REDIS_URL)
   })
 })
 
-// The replay runs on pg_cron inside the database that stores what it ingests,
-// so the schedule is reviewable in the diff and arrives with `supabase db
-// push`. A `crons` entry kept beside it would not be a redundant backup: both
-// schedules take the same redis ingest lease, so each tick one of them wins
-// and the other returns having ingested nothing.
 describe('the ingest schedule', () => {
   const MIGRATIONS = 'supabase/migrations'
 
-  /** What pg_cron calls, what the route serves, and what the function is. */
   const REPLAY_PATH = `/${CRON_FUNCTION}`
 
   function vercelConfig(app: string): {
@@ -291,12 +256,6 @@ describe('the ingest schedule', () => {
     expect(migrationsScheduling()).toHaveLength(1)
   })
 
-  // Dropping `crons` must not take the long budget with it: the schedule calls
-  // the same path over HTTP, and a host that caps a request's duration gives
-  // that one the default instead of the five minutes a replay needs. Which is
-  // the adapter's business now — asserted on the output it writes, in
-  // `apps/api/src/deploy/vercel/build.test.ts` — so what this holds is that
-  // the path the schedule calls and the path that gets the budget are one.
   it('gives the path the schedule calls its own function', () => {
     expect(
       readFileSync(resolve(REPO_ROOT, 'apps/api/src/routes/cron.ts'), 'utf8'),
@@ -315,16 +274,7 @@ describe('the ingest schedule', () => {
   })
 })
 
-// `VITE_API_BASE_URL` unset is what the code defaults to and what the
-// deployment takes (DEPLOY.md §3): the browser's calls are then same-origin, so
-// the session cookie needs no `Domain` and `/oauth/*` keeps the atproto client
-// id every grant was given to. These rewrites are the whole of what carries
-// those calls to the service, and they are the half of the cutover an
-// environment variable cannot do — `API_BASE_URL` moves SSR only, so shipping
-// without them is a deployment whose first paint renders and whose every
-// navigation after it 404s.
 describe('the proxied API', () => {
-  /** Paths the browser reaches that apps/web answers nothing for at all. */
   const NO_FALLBACK = ['/v1/:path*', '/api/v2/media/:path*']
 
   function rewrites(): Array<{ source: string; destination: string }> {
@@ -358,9 +308,6 @@ describe('the proxied API', () => {
     )
   })
 
-  // One origin, and not this app's: a rewrite at ourselves is the proxy
-  // pointed back at the hole it exists to cover, and `movedToApi` reads that
-  // same host comparison to decide a 308 is a loop.
   it('sends every rewrite to a single origin that is not this app', () => {
     const origins = rewrites().map(
       (rewrite) => new URL(rewrite.destination).origin,

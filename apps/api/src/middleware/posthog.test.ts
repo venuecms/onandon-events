@@ -27,8 +27,6 @@ describe('posthogCapture', () => {
     expect(posthog.captureException).toHaveBeenCalledWith(expect.any(Error))
   })
 
-  // A serverless instance is frozen the moment the response is written, so a
-  // buffered event never leaves.
   it('flushes before the response goes out', async () => {
     const posthog = client()
 
@@ -49,8 +47,6 @@ describe('posthogCapture', () => {
     expect((await app(null).request('/boom')).status).toBe(500)
   })
 
-  // The other half: with no error handler the throw does unwind through here,
-  // and must still be reported before hono's own 500.
   it('reports an exception in an app that has no error handler', async () => {
     const posthog = client()
     const bare = new Hono<ApiEnv>().use(posthogCapture(() => posthog))

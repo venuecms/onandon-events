@@ -13,19 +13,10 @@ export const DOCS_PATH = '/docs'
 const SCALAR_BUNDLE =
   'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.82.1/esm.js'
 
-// The version of the *document*, not of the service: it says what shape the
-// described surface is in, and the surface is `/v1`. A breaking change to a
-// `/v1` route is a `/v2` path rather than a bump here.
+// The document's version, not the service's: a breaking `/v1` change is a `/v2` path, not a bump here.
 const DOCUMENT_VERSION = '1.0.0'
 
-/**
- * One tag per domain, declared here rather than left to the generator.
- *
- * An undeclared tag still groups a route, but with no description and in
- * whatever order the paths happened to register — and the order is what a
- * reader meets the API in. `openapi.test.ts` holds the two halves together: no
- * tag declared that no route uses, and no route using one not declared.
- */
+/** Declared for a description and a reading order; openapi.test.ts checks declared and used tags match. */
 export const API_TAGS = [
   {
     name: 'events',
@@ -114,25 +105,12 @@ carrying the request id from the response's \`X-Request-Id\`. Branch on
 `.trim()
 
 /**
- * Where this document says the API is.
- *
- * Off the request rather than from configuration: the service is reachable at
- * several origins over its life — a localhost, a preview, the deployment — and
- * a document that names the wrong one sends every "try it" button somewhere
- * that does not answer.
- *
- * The scheme cannot come from the URL alone. Under the node entry behind a TLS
- * terminator the request this process sees is plain http, and a server named
- * `http://` would have a browser's reference UI make a mixed-content call it
- * then blocks. The proxy's own header is the answer, and only it:
- * `requestIsSecure` would do for a cookie scope, but it falls back to `APP_URL`
- * being https, which would publish `https://localhost:3001` to a developer
- * whose `.env` names the deployment.
+ * Off the request, so a preview's "try it" reaches the preview. The scheme comes from x-forwarded-proto
+ * only: `requestIsSecure` falls back to `APP_URL`, which would publish `https://localhost` from a dev `.env`.
  */
 function serverUrl(request: Request): string {
   const { host, protocol } = new URL(request.url)
-  // A proxy chain appends rather than replaces, so the first entry is the
-  // one the client actually spoke.
+  // A proxy chain appends, so the first entry is the client's.
   const [forwarded] = (request.headers.get('x-forwarded-proto') ?? '')
     .split(',')
     .map((value) => value.trim())
@@ -156,31 +134,16 @@ function documentConfig(request: Request) {
   }
 }
 
-/**
- * Serve the document and the reference UI.
- *
- * Side-effecting and called before the routes are registered, like the other
- * `register*` functions: `doc31` generates on request, off the registry every
- * later `.openapi()` call also writes to, so the document is complete whatever
- * order this runs in.
- *
- * Neither route is itself in the document. They describe the API rather than
- * being part of it, and a generated client has no use for either.
- */
+/** Neither route is in the document: they describe the API rather than being part of it. */
 export function registerDocs(app: OpenAPIHono<ApiEnv>): void {
-  // Through the registry and not the document config: `OpenAPIObjectConfig`
-  // omits `components`, because the generator builds that section itself out
-  // of the schemas the routes referenced.
+  // Through the registry: `OpenAPIObjectConfig` omits `components`.
   for (const [name, scheme] of Object.entries(SECURITY_SCHEMES)) {
     app.openAPIRegistry.registerComponent('securitySchemes', name, scheme)
   }
 
   app.doc31(SPEC_PATH, (c) => documentConfig(c.req.raw))
 
-  // Pinned rather than tracking the tag. This page is served from our origin,
-  // so the bundle runs with the viewer's session cookie and from inside the
-  // CSRF allowlist — an unpinned `@latest` would make every publish of someone
-  // else's package a change to what this deployment executes.
+  // Pinned: the bundle runs on our origin with the viewer's cookie and inside the CSRF allowlist.
   app.get(
     DOCS_PATH,
     Scalar({

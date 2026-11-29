@@ -16,16 +16,10 @@ import type { Context, ErrorHandler, NotFoundHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiEnv } from './types.ts'
 
-// The problem document itself lives in @onandon/events-contracts: the service writes
-// these and @onandon/events-api-client reads them, so the shape is a contract rather
-// than an implementation detail of this app.
 export { PROBLEM_CONTENT_TYPE, problemSchema }
 export type { Problem, ProblemIssue }
 
-/**
- * An error a handler means to become a response. Everything else reaching the
- * error handler is a bug and answers 500 with its message withheld.
- */
+/** An error meant to become a response; anything else answers 500 with its message withheld. */
 export class ApiError extends Error {
   readonly status: ContentfulStatusCode
   readonly code: string
@@ -80,14 +74,7 @@ function issuesOf(error: z.ZodError): Array<ProblemIssue> {
   }))
 }
 
-/**
- * The response an error becomes.
- *
- * No 5xx carries its message, whoever raised it. A 4xx is addressed to the
- * caller and says what to fix; a 5xx is addressed to us, and the text that
- * reaches it is a pg error naming the host and the role, or a PDS response
- * body. Being deliberate about the status does not make the message public.
- */
+/** No 5xx carries its message: the text that reaches one is a pg error naming host and role, or a PDS body. */
 export function toProblem(error: unknown): Problem {
   if (error instanceof ApiError) {
     const serverFault = error.status >= 500
@@ -110,11 +97,7 @@ export function toProblem(error: unknown): Problem {
       issues: issuesOf(error),
     }
   }
-  // Core's refusals. Their messages are the sentences apps/web has
-  // always shown on the control that was clicked — "Sign in to save events",
-  // not "Unauthorized" — so they are the detail rather than being replaced by
-  // one: the status says what kind of refusal it is and the detail says what
-  // the viewer was trying to do.
+  // Core's messages are the sentences the viewer reads on the control they clicked, so they become the detail.
   if (error instanceof SignInRequiredError) {
     return toProblem(new ApiError(401, 'unauthorized', error.message))
   }
@@ -127,14 +110,11 @@ export function toProblem(error: unknown): Problem {
   if (error instanceof SubjectNotFoundError) {
     return toProblem(new ApiError(404, 'not_found', error.message))
   }
-  // Well-formed and still refused, which is 422 rather than the 400 a schema
-  // failure gets: the body parsed, the index just will not carry what it says.
+  // 422, not 400: the body parsed, but the index won't carry what it says.
   if (error instanceof UnlistableEventError) {
     return toProblem(new ApiError(422, 'unprocessable', error.message))
   }
-  // This service holding a provider's rate ceiling, which is a 429 and not the
-  // 502 below: the upstream is fine, and a client told otherwise retries
-  // straight back into the same gate. The header says when it will pass.
+  // 429, not 502: the upstream is fine; this service is holding the rate ceiling.
   if (error instanceof GeocodeBusyError) {
     return {
       type: 'about:blank',
@@ -144,8 +124,6 @@ export function toProblem(error: unknown): Problem {
       detail: error.message,
     }
   }
-  // A third party this service depends on did not answer, which is a bad
-  // gateway rather than this service failing. Retryable, like the 504 below.
   if (error instanceof GeocodeUnavailableError) {
     return {
       type: 'about:blank',
@@ -155,8 +133,6 @@ export function toProblem(error: unknown): Problem {
       detail: error.message,
     }
   }
-  // "The appview is slow right now", which is a gateway timeout and not this
-  // service failing; a client may retry it.
   if (error instanceof RelationshipsBudgetError) {
     return {
       type: 'about:blank',
@@ -183,29 +159,13 @@ export function toProblem(error: unknown): Problem {
   }
 }
 
-// Every status this service documents as a problem document. A route that
-// wants one for a status not here has to add it, rather than get an example
-// whose `code` was guessed.
+// A route needing a status not listed adds it here rather than getting a guessed `code`.
 const PROBLEM_STATUSES = [400, 401, 403, 404, 422, 429, 500, 502] as const
 
 export type ProblemStatus = (typeof PROBLEM_STATUSES)[number]
 
-/**
- * What a status is raised as when the route does not say.
- *
- * Not `ApiError` for all of them: `toProblem` strips the detail off anything
- * it is given as a 5xx, and the retryable ones reach it as their own classes
- * instead and keep theirs — so documenting the geocoder's 502 as an `ApiError`
- * would publish a `detail`-less example of a response that always carries one.
- *
- * A status is not a code, though, and a route that raises its own (`/api/cron`
- * answers `ingest_failed`, the two subscription documents `upstream_partial`)
- * passes it, which routes through `ApiError` and so withholds the detail a 5xx
- * withholds.
- */
+/** Not all `ApiError`: `toProblem` strips a 5xx `ApiError`'s detail, while the retryable classes keep theirs. */
 const EXAMPLE_ERRORS: Record<ProblemStatus, (detail: string) => unknown> = {
-  // `validation_failed` and not the rarer `bad_request`: a 400 here is almost
-  // always the route's schema refusing the request.
   400: (detail) => new ApiError(400, 'validation_failed', detail),
   401: (detail) => new ApiError(401, 'unauthorized', detail),
   403: (detail) => new ApiError(403, 'forbidden', detail),
@@ -216,14 +176,7 @@ const EXAMPLE_ERRORS: Record<ProblemStatus, (detail: string) => unknown> = {
   502: (detail) => new GeocodeUnavailableError(detail),
 }
 
-/**
- * The sentence a status carries when the route does not name its own.
- *
- * These are the ones core actually throws, spelling included — a refusal's
- * message is the sentence a viewer reads on the control they clicked, and a
- * route whose refusal says something else passes it. The 500's is never
- * published; `toProblem` withholds it.
- */
+/** The sentences core actually throws, spelling included. */
 const EXAMPLE_DETAILS: Record<ProblemStatus, string> = {
   400: 'The request did not match the schema for this route.',
   401: 'Sign in to save events',
@@ -238,19 +191,10 @@ const EXAMPLE_DETAILS: Record<ProblemStatus, string> = {
 const EXAMPLE_REQUEST_ID = '01JDH6K8QX9W3Y0ZC8R4MN7TVB'
 
 /**
- * The problem document a status is documented with, built by the function that
- * builds the real one.
- *
- * Going through `toProblem` is the point: an example written by hand drifts
- * from the response it illustrates, and this way a 500's example cannot
- * publish the message every 500 withholds.
- *
- * `issues` is the caller's to supply and names a field of *that* route. A
- * default one would attach the same parameter to all 30-odd 400s, most of
- * which have no such field.
+ * Examples are built by `toProblem`, so they cannot drift from the real response. `issues` has no
+ * default: it names a field of one route.
  */
 export interface ProblemExampleOptions {
-  /** The route's own `code`, when it is not the one this status usually gets. */
   code?: string
   detail?: string
   issues?: Array<ProblemIssue>
@@ -269,8 +213,7 @@ export function problemExample(
       ? EXAMPLE_ERRORS[status](detail)
       : new ApiError(status, code, detail)
   const problem = toProblem(error)
-  // Attached here rather than handed to the factory: only `ApiError` carries
-  // issues, and a 429 or a 502 would otherwise drop them without saying so.
+  // Attached here: only `ApiError` carries issues, so the factory would drop them for a 429 or 502.
   return {
     ...problem,
     ...(issues ? { issues } : {}),
@@ -278,9 +221,7 @@ export function problemExample(
   }
 }
 
-// Annotated rather than inferred: `ApiVariables` describes what a handler can
-// rely on, and these two run for errors raised before the request-id
-// middleware did.
+// Optional: this runs for errors raised before the request-id middleware did.
 function currentRequestId(c: Context<ApiEnv>): string | undefined {
   return c.var.requestId
 }
@@ -293,8 +234,7 @@ function problemResponse(c: Context<ApiEnv>, problem: Problem): Response {
     {
       'content-type': PROBLEM_CONTENT_TYPE,
       'cache-control': 'no-store',
-      // A 429 without it leaves a client to guess, and the gates this service
-      // holds are all per-second — so the honest answer is "a second".
+      // Every gate this service holds is per-second.
       ...(problem.status === 429 ? { 'retry-after': '1' } : {}),
     },
   )
@@ -302,8 +242,7 @@ function problemResponse(c: Context<ApiEnv>, problem: Problem): Response {
 
 export const errorHandler: ErrorHandler<ApiEnv> = (error, c) => {
   const problem = toProblem(error)
-  // Logged here rather than at the throw: this is the one place that knows
-  // the request id the response carries, which is what ties the two together.
+  // Logged here, the one place that knows the request id the response carries.
   if (problem.status >= 500) {
     console.error(
       `[${currentRequestId(c) ?? '-'}] ${c.req.method} ${c.req.path}`,

@@ -3,12 +3,9 @@ import type { AuthKv } from './kv.ts'
 import { environmentKey } from '../redis.ts'
 import type { SessionUser } from '@onandon/events-contracts'
 
-// The app's own session record, keyed by the random sid in the browser
-// cookie. Distinct from the OAuth client's token session (keyed by did in
-// oauth-stores.ts): this one only names who is signed in; tokens stay
-// server-side under the OAuth client's control.
+// Keyed by the cookie's random sid; names who is signed in. Tokens stay in the
+// OAuth client's own store (oauth-stores.ts).
 
-/** What the app knows about the signed-in account. */
 export type { SessionUser } from '@onandon/events-contracts'
 
 export const APP_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30

@@ -1,11 +1,7 @@
 import type { listAllRecords } from '@onandon/events-core/events/backfill'
 import type { CardEvent, VenueEvent } from '@onandon/events-core/events/types'
 
-// What /api/calendar.ics and /api/feed.xml both need to stand up: a
-// subscriber's DID, a PDS that answers, and bookmark records whose subjects
-// match the events the store hands back. Matching is by (did, rkey) — the
-// collection is fanned out by savedCandidateUris — so a fixture that invents
-// its own URIs quietly selects nothing and every assertion passes vacuously.
+// Bookmarks match events by (did, rkey), so a fixture inventing its own URIs selects nothing and passes vacuously.
 
 export const DID = 'did:plc:subscriber'
 export const PDS = 'https://pds.example'
@@ -13,9 +9,7 @@ export const PDS = 'https://pds.example'
 export const VENUE_DID = 'did:plc:venue'
 export const EVENT_COLLECTION = 'community.lexicon.calendar.event'
 
-// Relative to now, not a date written down: the RSS feed drops anything that
-// has finished, so a fixed `startsAt` would quietly empty every feed assertion
-// on the day it went past and read as a routing failure.
+// Relative to now: the RSS feed drops anything finished.
 export function upcoming(daysOut = 7): string {
   return new Date(Date.now() + daysOut * 86_400_000).toISOString()
 }
@@ -59,7 +53,6 @@ export function cardEvent(overrides: Partial<CardEvent> = {}): CardEvent {
   }
 }
 
-/** The records a `com.atproto.repo.listRecords` walk would return. */
 export function subjectRecords(
   subjects: string[],
 ): Array<{ uri: string; value: Record<string, unknown> }> {
@@ -69,12 +62,7 @@ export function subjectRecords(
   }))
 }
 
-/**
- * A `listAllRecords` that answers the same records for every collection.
- *
- * `failed` is the half that matters: it is how a walk reports a partial read,
- * and both routes turn it into a 502 rather than a short document.
- */
+/** `failed` is how a walk reports a partial read, which both routes answer with a 502. */
 export function listRecordsReturning(
   records: Array<{ uri: string; value: Record<string, unknown> }>,
   failed = false,

@@ -11,9 +11,6 @@ import type {
   SavedPayload,
 } from '@onandon/events-contracts'
 
-// What these payloads are and why none of them may be cached lives in
-// @onandon/events-core/curation/for-you, which the API serves them from.
-
 export function submitSave(input: SaveInput): Promise<{ saved: boolean }> {
   return api().curation.save(input)
 }

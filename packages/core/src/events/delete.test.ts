@@ -11,8 +11,6 @@ vi.mock('./store.ts', () => ({ deleteEvent: vi.fn(async () => {}) }))
 const AUTHOR = 'did:plc:author'
 const RKEY = '3kcompose'
 
-// The record this app writes, and the other lexicon it ingests — one card
-// either way, so both are the delete's business.
 const COLLECTIONS = eventCollections()
 const SMOKE_SIGNAL = 'events.smokesignal.calendar.event'
 
@@ -57,17 +55,11 @@ beforeEach(() => {
 })
 
 describe('deleteOwnEvent', () => {
-  // The lexicon the compose dialog writes has to be in the list, or the one
-  // delete that matters is the one this suite never asks for.
   it('covers the collection this app publishes, and the one it ingests', () => {
     expect(COLLECTIONS).toContain(EVENT_COLLECTION)
     expect(COLLECTIONS).toContain(SMOKE_SIGNAL)
   })
 
-  // Collection-blind on purpose: the same rkey under either ingested lexicon is
-  // one card, so naming one collection could leave the card up. The index is
-  // not consulted either — a row the store does not have says nothing about
-  // the repo — so the delete pays for no read.
   it('deletes the record and the row under every ingested collection', async () => {
     const session = fakeSession()
 
@@ -98,10 +90,6 @@ describe('deleteOwnEvent', () => {
     expect(deleteEvent).not.toHaveBeenCalled()
   })
 
-  // Deleting a record that is not there is a no-op the PDS answers, so a
-  // refusal is a write that failed — and the one that failed may be the one
-  // holding the record. Clearing the row on a partial failure would take the
-  // card off the page and leave the backfill free to put it back.
   it('raises on any refused write, and leaves the index alone', async () => {
     for (const refuse of [
       (c: string) => c === EVENT_COLLECTION,
@@ -119,8 +107,6 @@ describe('deleteOwnEvent', () => {
     }
   })
 
-  // The record is already gone from the repo, so the author must not be told to
-  // try again — ingest is what repairs the row this missed.
   it('resolves when the index write fails after the record is gone', async () => {
     vi.mocked(deleteEvent).mockRejectedValue(new Error('store unreachable'))
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})

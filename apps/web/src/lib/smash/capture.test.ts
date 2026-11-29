@@ -11,8 +11,6 @@ describe('captureScale', () => {
     expect(captureScale(0.75)).toBe(1)
   })
 
-  // A 3x phone would triple the memory of every fragment blit for a
-  // difference nobody can see mid-explosion.
   it('caps a dense phone screen at 2x', () => {
     expect(captureScale(3)).toBe(2)
     expect(captureScale(4)).toBe(2)
@@ -39,16 +37,11 @@ describe('isOpaqueColor', () => {
     }
   })
 
-  // The trap in reading the alpha off the end of the string: the last channel
-  // of a three-argument rgb() is blue, and `rgb(0, 0, 0)` is opaque black.
   it('does not mistake black for transparent', () => {
     expect(isOpaqueColor('rgb(0, 0, 0)')).toBe(true)
     expect(isOpaqueColor('hsl(0, 0%, 0%)')).toBe(true)
   })
 
-  // What an unset background computes to, and the case the whole function
-  // exists for: left alone, the holes smashed in the screenshot and the page's
-  // own transparent areas would look the same.
   it('rejects a colour that does not', () => {
     for (const color of [
       '',
@@ -79,10 +72,6 @@ describe('pointInShot', () => {
     expect(pointInShot(rect, SHOT, 640, 420)).toEqual({ x: 600, y: 400 })
   })
 
-  // The canvas keeps the resolution it was captured at and is stretched to
-  // whatever the window is now, so a resize mid-smash leaves the two sizes
-  // different — and a click has to land on the pixels the viewer is pointing
-  // at, not the ones that used to be there.
   it('rescales a click after the window was resized', () => {
     const rect = { left: 0, top: 0, width: 600, height: 400 }
     expect(pointInShot(rect, SHOT, 300, 200)).toEqual({ x: 600, y: 400 })

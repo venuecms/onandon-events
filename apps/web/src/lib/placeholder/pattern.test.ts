@@ -24,9 +24,7 @@ describe('placeholderDots', () => {
   it('lays down enough dots to read as a dense texture', () => {
     for (const seed of SEEDS) {
       for (const variant of VARIANTS) {
-        // Fitted: the current knobs put 37619-50390 dots in a field (measured
-        // over 120); retune the knobs and this floor moves too. They carry
-        // little ink each, so density is what makes the texture read.
+        // Fitted: the current knobs give 37619-50390 dots (measured over 120).
         expect(field(seed, variant).length).toBeGreaterThan(30_000)
       }
     }
@@ -51,10 +49,6 @@ describe('placeholderDots', () => {
   })
 
   it('never leaves a bald band along an edge', () => {
-    // Extreme points reaching the corners cannot see this: a Perlin low
-    // landing on one edge empties a long stretch of its band, which reads as
-    // an unprinted margin once `mask-size: cover` puts it on a card.
-    // KEEP_MIN is the knob that forbids it.
     const DEPTH = 40
     const WINDOW = 160
     for (const seed of SEEDS) {
@@ -85,7 +79,7 @@ describe('placeholderDots', () => {
       for (const variant of VARIANTS) {
         const diameters = field(seed, variant).map((d) => d.diameter)
         expect(Math.min(...diameters)).toBeGreaterThanOrEqual(MIN_DOT)
-        // An independent perceptual cap — do not derive it from the knobs.
+        // An independent perceptual cap: do not derive it from the knobs.
         expect(Math.max(...diameters)).toBeLessThanOrEqual(4)
         expect(spread(diameters)).toBeGreaterThan(0.5)
       }
@@ -110,10 +104,8 @@ describe('placeholderDots', () => {
         const deviation = Math.sqrt(
           cells.reduce((a, b) => a + (b - mean) ** 2, 0) / cells.length,
         )
-        // Measured, not derived: a flat keep at this density peaks at 0.14
-        // over 400 trials of this exact statistic, and real fields bottom
-        // out at 0.27 over 400 — 0.20 splits the gap. Sampling noise alone
-        // clears half of it, so do not lower this to make a retune pass.
+        // Measured: a flat keep peaks at 0.14 and real fields bottom out at 0.27 over
+        // 400 trials. Do not lower this to make a retune pass.
         expect(deviation / mean).toBeGreaterThan(0.2)
       }
     }

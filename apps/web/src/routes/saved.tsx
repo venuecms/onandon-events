@@ -22,13 +22,7 @@ import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { SavedPayload } from '#/lib/curation/types'
 import type { ReactNode } from 'react'
 
-// The events the viewer bookmarked, and only those — For You mixes them with
-// everything from the venues they follow.
 export const Route = createFileRoute('/saved')({
-  // Primed, not returned, and not awaited: the read is a walk of the viewer's
-  // entire bookmark collection on their PDS, so SavedList suspends on the same
-  // entry under its own boundary. Skipped outright with no viewer — the
-  // signed-out page is a sign-in prompt that needs no payload.
   beforeLoad: async ({ context }) => ({ user: await context.userPromise }),
   loader: ({ context }) => {
     const viewerDid = context.user?.did ?? null
@@ -40,8 +34,6 @@ export const Route = createFileRoute('/saved')({
   errorComponent: SavedError,
 })
 
-// Everything that doesn't depend on the payload, shared with the pending and
-// error states so the heading stays put.
 function SavedFrame({ children }: { children: ReactNode }) {
   const t = useTranslate()
   return (
@@ -54,9 +46,6 @@ function SavedFrame({ children }: { children: ReactNode }) {
   )
 }
 
-// Reached while this route's own component chunk downloads, or while the root
-// match resolves — not while the payload loads, which SavedPage's boundary
-// owns.
 function SavedPending() {
   const { view } = useFeedView()
   return (
@@ -66,10 +55,7 @@ function SavedPending() {
   )
 }
 
-// The round trip itself failing, as opposed to the payload's own failures,
-// which come back as `degraded` and render in place. Without an errorComponent
-// the route has no CatchBoundary and a rejection from render would unmount the
-// app.
+// Without an errorComponent a rejection from render would unmount the app.
 function SavedError({ reset }: ErrorComponentProps) {
   const t = useTranslate()
   const router = useRouter()
@@ -92,9 +78,7 @@ function SavedError({ reset }: ErrorComponentProps) {
   )
 }
 
-// Split on the viewer before anything suspends: bookmarks live in the viewer's
-// own repo, so signed out there is nothing to read. A single component calling
-// useSuspenseQuery would put the read back on the SSR path.
+// Split before anything suspends, or the read would be back on the SSR path.
 function SavedPage() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   const { view } = useFeedView()
@@ -118,8 +102,6 @@ function SignedOutSaved() {
       <p className="text-muted-foreground">{t('saved.signInPrompt')}</p>
       <p className="text-sm text-muted-foreground">{t('saved.signInBody')}</p>
       <Button asChild>
-        {/* Back here afterwards rather than to `/`, which is the whole point of
-            having clicked Saved. The login route's sanitizer keeps this honest. */}
         <Link to="/login" search={{ returnTo: '/saved' }}>
           {t('common.signIn')}
         </Link>
@@ -128,18 +110,12 @@ function SignedOutSaved() {
   )
 }
 
-// What the page says instead of a count when the bookmark walk stopped at its
-// page cap: both of its claims are about the whole collection. "isn't in the
-// index" rather than "is no longer available", because the count cannot tell an
-// aged-out event from a repo this app never indexed — and a viewer arriving
-// from Smoke Signal is in the second case.
+// "isn't in the index", not "no longer available": the count can't tell an
+// aged-out event from one this app never indexed.
 
-// The payload half, so the suspend happens below the heading rather than
-// instead of it.
 function SavedList({ viewerDid }: { viewerDid: string }) {
   const { data } = useSuspenseQuery(savedQuery(viewerDid))
-  // From the route, not `payload.did`: a degraded payload carries none, and
-  // this is what the cards read to know whose they are.
+  // From the route: a degraded payload carries no `did`.
   return <SavedBody payload={data} viewerDid={viewerDid} />
 }
 
@@ -159,10 +135,7 @@ function SavedBody({
   })
   const timeZone = useViewerTimeZone()
   const { view } = useFeedView()
-  // Bucketed rather than left in payload order, which composeSaved sorts
-  // ascending by start: either shape would otherwise open a viewer with any
-  // history on the oldest thing they ever saved. The clock is kept because the
-  // agenda's year suffixes must not disagree with the headings above them.
+  // Bucketed so a viewer with history doesn't open on the oldest thing saved.
   const { sections, now } = useMemo(() => {
     const clock = new Date()
     return { sections: whenSections(items, clock, timeZone), now: clock }
@@ -172,10 +145,8 @@ function SavedBody({
     [payload.claimedVenues],
   )
 
-  // Degraded first, and the order matters: when the *session read itself*
-  // failed, fetchSaved can only report `signedIn: false`, so checking
-  // signed-in-ness first would tell a viewer the header shows as signed in to
-  // go and sign in.
+  // Degraded first: a failed session read reports `signedIn: false`, which must
+  // not tell a signed-in viewer to sign in.
   if (degraded) {
     return (
       <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
@@ -185,15 +156,11 @@ function SavedBody({
     )
   }
 
-  // A clean read that found no session: under a signed-in key that means the
-  // session expired or was revoked mid-visit.
   if (!signedIn) return <SignedOutSaved />
 
   return (
     <div className="flex flex-col gap-8">
       <section className="flex flex-wrap items-center justify-between gap-2">
-        {/* "Every" is a claim, and it is only true when the walk reached the
-            end of the viewer's bookmark collection. */}
         <p className="text-sm text-muted-foreground">
           {complete ? t('saved.scopeComplete') : t('saved.scopePrefix')}
         </p>
@@ -202,10 +169,6 @@ function SavedBody({
 
       {items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
-          {/* Three different facts, and the headline has to be the true one: a
-              viewer whose bookmarks all resolved to nothing is not someone who
-              saved nothing. The way to save more stays below whichever headline
-              ran. */}
           {!complete ? (
             <p>{truncated}</p>
           ) : unavailable > 0 ? (
@@ -218,8 +181,6 @@ function SavedBody({
           ) : (
             <p>{t('saved.empty')}</p>
           )}
-          {/* One sentence with the link inside it, built from the catalog's own
-              {before}/{link}/{after} split rather than three JSX children. */}
           <p className="mt-1 text-sm">
             {t('saved.emptyHowBefore')}{' '}
             <Link to="/events" className="underline underline-offset-4">
@@ -240,10 +201,8 @@ function SavedBody({
         />
       )}
 
-      {/* A footnote to a list that does have something in it. The shortfall
-          only when the walk was complete: `unavailable` counts the bookmarks
-          that resolved to nothing among those that were read, so on a prefix it
-          is a precise number about an arbitrary subset. */}
+      {/* The shortfall only when the walk was complete: on a prefix it counts
+          an arbitrary subset. */}
       {items.length > 0 && (!complete || unavailable > 0) ? (
         <p className="text-sm text-muted-foreground">
           {complete ? shortfallNote : truncated}

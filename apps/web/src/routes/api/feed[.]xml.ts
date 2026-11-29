@@ -1,8 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { movedToApi } from '#/lib/api/moved'
 
-// As with the calendar next door: the feed is built and served by apps/api,
-// and what remains here is the address readers already subscribed to.
+// Served by apps/api; kept here because existing subscribers poll this URL.
 export const Route = createFileRoute('/api/feed.xml')({
   server: {
     handlers: {

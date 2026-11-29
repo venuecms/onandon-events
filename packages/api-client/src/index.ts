@@ -1,7 +1,4 @@
-// The typed fetch client for the Hono API, written against @onandon/events-contracts
-// and consumed by apps/web from both the browser and SSR. Isomorphic by rule:
-// nothing node-only, nothing react, and no runtime import of @onandon/events-contracts
-// — the contracts are types here, so no validator reaches the browser bundle.
+// Isomorphic: nothing node-only or react, and @onandon/events-contracts as types only.
 
 export { CLIENT_CALLS, uncoveredMethods } from './calls.ts'
 export type { ClientCall } from './calls.ts'

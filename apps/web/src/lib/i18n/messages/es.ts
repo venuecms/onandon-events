@@ -1,17 +1,5 @@
-// Spanish (VEN-1096). See sv.ts for what `satisfies LocaleCatalog` enforces.
-//
-// Neutral (non-regional) Spanish: "tú" rather than "vos" or "usted", to match
-// the English copy's informal register, and no vocabulary that only reads in
-// Spain or only in Latin America. `localeFromAcceptLanguage` matches on the
-// language subtag, so `es-419` and `es-ES` both land here.
-//
-// "Venue" is rendered "organizador": as in the other catalogs, what the app
-// calls a venue is the account that publishes the events.
-//
-// CLDR gives Spanish a `many` category, selected for exact millions. It reads
-// the same as `other` here because these counts render as plain integers, not
-// in compact notation ("2 millones de eventos") — spelled out anyway so the
-// form is already here the day a count is formatted compactly.
+// Neutral Spanish, informal "tú". "Venue" is "organizador" (the publishing account).
+// `many` (exact millions) reads like `other` while counts aren't compact.
 import type { LocaleCatalog } from './catalog'
 
 export const es = {

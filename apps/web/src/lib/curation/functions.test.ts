@@ -5,11 +5,6 @@ import {
   saveInputInputSchema,
 } from '@onandon/events-contracts'
 
-// The coercers these cases were written against are schemas in
-// @onandon/events-contracts now, parsed here exactly as the server fns parse them. They
-// stay as a second reading of the rules, independent of that package's own
-// equivalence suite.
-
 const toSaveInput = (data: unknown) => saveInputInputSchema.parse(data)
 const toFollowInput = (data: unknown) => followInputInputSchema.parse(data)
 const toEarlierInput = (data: unknown) => earlierInputInputSchema.parse(data)
@@ -36,9 +31,6 @@ describe('toSaveInput', () => {
   })
 
   it('rejects non-object input instead of crashing', () => {
-    // The sentence is zod's now, not ours: the shape rules are stated by the
-    // schema rather than by a hand-written guard, and nothing reads the
-    // message (see venue-actions.tsx).
     expect(() => toSaveInput(null)).toThrow()
     expect(() => toSaveInput('save')).toThrow()
   })
@@ -70,9 +62,6 @@ describe('toEarlierInput (VEN-1103)', () => {
     expect(toEarlierInput({})).toEqual({})
     expect(toEarlierInput(undefined)).toEqual({})
     expect(toEarlierInput(null)).toEqual({})
-    // Junk cursors degrade to the first page on decode; blank ones never even
-    // reach it. cleanParam's rules, like the other cursor validators: strings
-    // trim, numbers stringify (and then fail decode), the rest drop.
     expect(toEarlierInput({ cursor: '  ' })).toEqual({})
     expect(toEarlierInput({ cursor: ' v1|x ' })).toEqual({ cursor: 'v1|x' })
     expect(toEarlierInput({ cursor: 7 })).toEqual({ cursor: '7' })

@@ -27,12 +27,7 @@ export const followedMapEventsRoute = createRoute({
   },
 })
 
-/**
- * A viewer whose followed venues have nothing plottable falls through to the
- * public map, which is cached — but this route is not, and must not be: what
- * it answers depends on a follow list, including the fact that the fallback
- * was taken.
- */
+/** Never cached, even when it falls through to the public map: taking the fallback depends on a follow list. */
 export function registerMapRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(followedMapEventsRoute, async (c) =>
     c.json(

@@ -1,14 +1,6 @@
-// Zod schemas and domain types shared by apps/api, apps/web, and
-// @onandon/events-api-client — one source of truth for validation and for the OpenAPI
-// document. Isomorphic by rule: nothing node-only, nothing react, and no
-// import of @onandon/events-core or any app.
-//
-// Two kinds of schema live here, and the naming keeps them apart. A plain
-// `<thing>Schema` is the contract — the shape a handler receives and the one
-// zod-to-openapi reads. A `<thing>InputSchema` is that contract preceded by
-// the coercion a request needs, because JSON query params and hand-built
-// bodies arrive loosely typed; it is what a `.validator()` or `createRoute`
-// request should use. See ./schema.ts.
+// Isomorphic: nothing node-only or react, and no import of core or an app.
+// `<thing>Schema` is the contract; `<thing>InputSchema` is it preceded by
+// request coercion (see ./schema.ts).
 export * from './activity.ts'
 export * from './auth.ts'
 export * from './coerce.ts'

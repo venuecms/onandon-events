@@ -49,7 +49,6 @@ describe('createDistributedLock', () => {
     const lock = createDistributedLock(
       async () => client,
       () => Date.now(),
-      // Fast virtual sleep keeps the retry loop snappy in tests.
       () => new Promise((resolve) => setTimeout(resolve, 1)),
     )
     const order: string[] = []
@@ -61,7 +60,6 @@ describe('createDistributedLock', () => {
       })
       order.push('first-end')
     })
-    // Give the first holder time to acquire before contending.
     await new Promise((resolve) => setTimeout(resolve, 10))
     const second = lock('did:plc:abc', async () => {
       order.push('second')
@@ -105,7 +103,6 @@ describe('createDistributedLock', () => {
       },
     )
     expect(await lock('name', async () => 'ran-anyway')).toBe('ran-anyway')
-    // The other holder's lock must not be released by us.
     expect(client.entries.get(environmentKey('auth:lock:name'))?.value).toBe(
       'someone-else',
     )

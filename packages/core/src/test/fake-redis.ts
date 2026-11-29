@@ -1,13 +1,7 @@
-// Minimal in-memory stand-in for the subset of the `redis` client that
-// src/lib/events/store.ts uses. It lets tests exercise the real redis code path
-// (pipelines, disjoint keys, read-time joins) without a live server.
-
 type ZMember = { value: string; score: number }
 
-// Equal scores order by member, and redis compares the raw bytes — not a
-// locale collation. The feed index's keyset pagination depends on that order
-// matching compareKeys in src/lib/events/page.ts, which uses the same plain
-// string comparison, so the fake has to as well.
+// Raw byte order, not locale collation: keyset pagination relies on it
+// matching compareKeys in events/page.ts.
 function byMember(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
@@ -16,8 +10,6 @@ function asArray<T>(v: T | T[]): T[] {
   return Array.isArray(v) ? v : [v]
 }
 
-// Enough of redis's glob syntax for the store's SCAN patterns, which are all
-// `<literal prefix>*`.
 function globMatch(key: string, pattern: string): boolean {
   if (!pattern.includes('*')) return key === pattern
   const [head, ...rest] = pattern.split('*')
@@ -38,8 +30,6 @@ class Pipeline {
   private readonly ops: Array<() => unknown> = []
   constructor(private readonly db: FakeRedis) {}
 
-  // NX mirrors the real multi: the reply slot is 'OK' or null, which the
-  // extras-key migration counts to report how many legacy keys moved.
   set(key: string, value: string, options?: { condition?: 'NX' }) {
     this.ops.push(() => {
       if (options?.condition === 'NX' && this.db.rawGet(key) !== null) {
@@ -56,9 +46,7 @@ class Pipeline {
     })
     return this
   }
-  // The real client takes a single member or an array for these; store.ts
-  // batches an entire chunk's index diff into one variadic command per key, so
-  // the fake has to honour both forms or the batched writes silently no-op.
+  // Both a single member and an array, or store.ts's batched writes no-op.
   zAdd(key: string, member: ZMember | ZMember[]) {
     this.ops.push(() => {
       for (const m of asArray(member)) this.db.zAddSync(key, m)
@@ -95,7 +83,6 @@ class Pipeline {
     this.ops.push(() => void this.db.hDel(key, field))
     return this
   }
-  // Matches the real multi: one reply slot per queued command, in order.
   async exec() {
     return this.ops.map((op) => op() ?? null)
   }
@@ -107,27 +94,18 @@ export class FakeRedis {
   private sets = new Map<string, Set<string>>()
   private hashes = new Map<string, Map<string, string>>()
 
-  // What a health check calls, and the cheapest command that proves a live
-  // connection rather than a reachable socket.
   async ping(): Promise<string> {
     return 'PONG'
   }
-  // Event/extras loads mGet many keys at once; the returned array is
-  // position-aligned with the input, with null for missing keys.
   async mGet(keys: string[]): Promise<(string | null)[]> {
     return keys.map((k) => this.strings.get(k) ?? null)
   }
   async get(key: string): Promise<string | null> {
     return this.strings.get(key) ?? null
   }
-  // setEventCid's existence probe; the real client replies with the count of
-  // keys that exist.
   async exists(key: string): Promise<number> {
     return this.strings.has(key) ? 1 : 0
   }
-  // Mirrors the real client's SET options object; NX makes the call a no-op
-  // (returning null) when the key already exists, which is what the ingest
-  // lease relies on.
   async set(
     key: string,
     value: string,
@@ -148,19 +126,13 @@ export class FakeRedis {
   async unlink(key: string | string[]): Promise<number> {
     return this.del(key)
   }
-  // Cursor-paged key scan. Pages deliberately: the text-index migration must
-  // keep calling until the cursor comes back '0', and a one-shot fake would
-  // hide a migration that only ever clears its first page.
+  // Pages deliberately, so a caller that stops after the first page is caught.
   private scanSnapshot: string[] | null = null
   async scan(
     cursor: string,
     options?: { MATCH?: string; COUNT?: number },
   ): Promise<{ cursor: string; keys: string[] }> {
-    // Snapshot the keyspace when a walk starts and page through that, rather
-    // than re-deriving positions from a live list: callers unlink as they go,
-    // so an index into a shrinking list skips whole pages. Real SCAN's cursor
-    // guarantees coverage of keys present throughout the walk; the snapshot is
-    // a simpler model of the same promise.
+    // Snapshot at walk start: callers unlink as they go, so live indexing skips pages.
     if (cursor === '0' || this.scanSnapshot === null) {
       const all = [
         ...this.strings.keys(),
@@ -191,14 +163,10 @@ export class FakeRedis {
   async zCard(key: string): Promise<number> {
     return this.zsets.get(key)?.size ?? 0
   }
-  // Positional like the real client: one slot per requested member, null for
-  // the ones the sorted set doesn't hold.
   async zmScore(key: string, members: string[]): Promise<Array<number | null>> {
     const z = this.zsets.get(key)
     return members.map((m) => z?.get(m) ?? null)
   }
-  // Supports the '-inf' / '(score' (exclusive) bound forms and the LIMIT
-  // option store.ts uses.
   async zRangeByScore(
     key: string,
     min: number | string,
@@ -235,8 +203,6 @@ export class FakeRedis {
       opts.LIMIT.offset + opts.LIMIT.count,
     )
   }
-  // The WITHSCORES form of the range above: the feed page needs each member's
-  // score to build its next cursor, so it reads them in the same round trip.
   async zRangeByScoreWithScores(
     key: string,
     min: number | string,
@@ -273,8 +239,6 @@ export class FakeRedis {
     if (opts?.REV) members.reverse()
     const len = members.length
     const s = start < 0 ? Math.max(len + start, 0) : start
-    // Same empty-range rule as zRemRangeByRankSync: a resolved `stop` below
-    // `start` selects nothing.
     const e = Math.min(stop < 0 ? len + stop : stop, len - 1)
     if (e < s) return []
     return members.slice(s, e + 1)
@@ -330,9 +294,6 @@ export class FakeRedis {
     h.set(field, value)
     return isNew
   }
-  // Matches the v6 client: yields BATCHES of keys, one per SCAN round trip.
-  // One batch of every match is enough for tests; glob support is limited to
-  // the trailing-* patterns the store actually uses.
   async *scanIterator(options?: {
     MATCH?: string
     COUNT?: number
@@ -347,8 +308,6 @@ export class FakeRedis {
   async hGet(key: string, field: string): Promise<string | null> {
     return this.hashes.get(key)?.get(field) ?? null
   }
-  // Positional like the real client: one slot per requested field, null for
-  // the ones the hash doesn't hold.
   async hmGet(key: string, fields: string[]): Promise<Array<string | null>> {
     const h = this.hashes.get(key)
     return fields.map((f) => h?.get(f) ?? null)
@@ -370,12 +329,9 @@ export class FakeRedis {
     return new Pipeline(this)
   }
 
-  // Synchronous primitives shared by the direct API and the pipeline.
   setSync(key: string, value: string): void {
     this.strings.set(key, value)
   }
-  // Counts a removal from ANY type map, like the real DEL/UNLINK reply — a
-  // key holds one type at a time, so the result stays 0 or 1 per key.
   delSync(key: string): number {
     let removed = 0
     if (this.strings.delete(key)) removed = 1
@@ -405,11 +361,8 @@ export class FakeRedis {
       .map((e) => e[0])
     const len = members.length
     const s = start < 0 ? Math.max(len + start, 0) : start
-    // A negative `stop` that resolves below `start` is an EMPTY range in
-    // redis, not a slice from the front. Taking members.slice(s, e + 1) with
-    // a negative `e + 1` counted back from the end instead, which turned the
-    // capacity cap's `ZREMRANGEBYRANK key 0 -(N+1)` into a trim to N/2 on
-    // every write below the cap.
+    // A negative `stop` resolving below `start` is an empty range in redis,
+    // not a slice counted back from the end.
     const e = Math.min(stop < 0 ? len + stop : stop, len - 1)
     if (e < s) return 0
     let removed = 0
@@ -430,13 +383,10 @@ export class FakeRedis {
     return this.sets.get(key)?.delete(member) ? 1 : 0
   }
 
-  // Test-only escape hatch for asserting on the raw stored bytes.
   rawGet(key: string): string | null {
     return this.strings.get(key) ?? null
   }
-  // Test-only: a set's members, or null when the key does not exist at all —
-  // the distinction the text-index migration is asserted on (an emptied set
-  // and an unlinked key are not the same reclaim).
+  // Null when the key does not exist, distinct from an emptied set.
   rawMembers(key: string): string[] | null {
     const s = this.sets.get(key)
     return s ? [...s] : null

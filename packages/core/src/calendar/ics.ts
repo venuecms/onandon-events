@@ -3,12 +3,9 @@ import { refKey, refKeysOf, startInstantMs } from '../events/parse.ts'
 import { markdownToPlainText } from '../markdown.ts'
 import type { VenueEvent } from '../events/types.ts'
 
-// iCalendar (RFC 5545) export of saved events. Pure string assembly with no
-// server imports so it stays unit-testable and client-safe; the /api route
-// does the PDS/store reads and hands plain events in.
+// Pure string assembly with no server imports, so it stays client-safe.
 
 export type CalendarOptions = {
-  // Origin for per-event URL properties, e.g. https://events.onandon.cc
   origin: string
 }
 
@@ -24,8 +21,6 @@ export function icsEscape(text: string): string {
     .replace(/,/g, '\\,')
 }
 
-// ICS UTC timestamp (YYYYMMDDTHHMMSSZ) from any Date.parse-able string;
-// null when the value doesn't parse, so callers can skip the property.
 export function icsUtc(value: string | undefined): string | null {
   if (!value) return null
   const ms = Date.parse(value)
@@ -36,9 +31,8 @@ export function icsUtc(value: string | undefined): string | null {
     .replace(/\.\d{3}/, '')
 }
 
-// RFC 5545 §3.1 line folding: content lines are capped at 75 octets;
-// continuation lines begin with a single space that counts toward the cap.
-// Folds on character boundaries so multibyte text is never split mid-rune.
+// RFC 5545 §3.1: 75-octet lines, folded on character boundaries so multibyte
+// text is never split.
 const encoder = new TextEncoder()
 
 function foldLine(line: string): string[] {
@@ -60,8 +54,6 @@ function foldLine(line: string): string[] {
   return out
 }
 
-// The lexicon encodes status as `<nsid>#scheduled` etc. (see
-// eventStatusNote); ICS only distinguishes confirmed/tentative/cancelled.
 function icsStatus(status: string | undefined): string {
   const note = status?.split('#').pop()
   if (note === 'cancelled') return 'CANCELLED'
@@ -69,13 +61,9 @@ function icsStatus(status: string | undefined): string {
   return 'CONFIRMED'
 }
 
-// The first entry that names a place, not the first entry: `locations[]` is a
-// union whose coordinate and identifier members carry nothing to print, and
-// either of those routinely leads the array.
+// The first entry that names a place: coordinate and identifier members often lead.
 function locationText(event: VenueEvent): string | null {
   for (const loc of event.locations) {
-    // Trimmed before the emptiness test, as addressRows is: a whitespace-only
-    // field would otherwise end the scan on a line that prints as nothing.
     const parts = [loc.name, loc.street, loc.locality, loc.country]
       .map((p) => p?.trim() ?? '')
       .filter((p) => p.length > 0)
@@ -86,15 +74,12 @@ function locationText(event: VenueEvent): string | null {
 
 function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
   const start = icsUtc(event.startsAt)
-  // DTSTART is mandatory on a VEVENT; an undated event has no place on a
-  // calendar grid, so it is omitted rather than pinned to a fake time.
+  // DTSTART is mandatory; an undated event is omitted rather than given a fake time.
   if (!start) return []
   const lines = [
     'BEGIN:VEVENT',
-    // An opaque namespace, not a URL, and deliberately not `origin`: a UID is
-    // the key a calendar program files an event under, so re-keying it makes
-    // the next export of a show the viewer already has land beside the old
-    // copy instead of replacing it. It does not follow the serving domain.
+    // Deliberately not `origin`: re-keying a UID duplicates events already in a
+    // viewer's calendar.
     `UID:${event.did}.${event.rkey}@atoll.events`,
     `DTSTAMP:${icsUtc(event.createdAt) ?? start}`,
     `DTSTART:${start}`,
@@ -103,11 +88,7 @@ function eventLines(event: VenueEvent, opts: CalendarOptions): string[] {
   if (end && end > start) lines.push(`DTEND:${end}`)
   lines.push(`SUMMARY:${icsEscape(event.name)}`)
   if (event.description) {
-    // A calendar client shows DESCRIPTION verbatim and has nowhere to render
-    // markup, so a markdown description comes through as the prose it stands
-    // for rather than as its syntax (VEN-997).
-    // Facets too: a label whose url lives only in a facet would otherwise
-    // reach the calendar as a word with nothing behind it (VEN-1004).
+    // Plain text with facet urls written out: calendar clients render no markup.
     const plain = markdownToPlainText(
       event.description,
       event.descriptionFacets,
@@ -131,10 +112,6 @@ export function buildCalendar(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    // Both are iCalendar TEXT, so both go through the escaper like every
-    // other TEXT property here. A no-op for today's name — but the name is
-    // now one shared constant, and a later one holding a comma or a
-    // semicolon would otherwise split the property in two.
     `PRODID:-//${icsEscape(BRAND_NAME)}//saved events//EN`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
@@ -145,18 +122,9 @@ export function buildCalendar(
   return lines.flatMap(foldLine).join(CRLF) + CRLF
 }
 
-// Through the shared identity helpers, the same rule composeFeed and the
-// activity cards use: bookmarks match by (did, rkey), not exact uri, so one
-// written under another collection variant of the record still counts.
 /**
- * How long a calendar poll's answer may be kept.
- *
- * s-maxage so the CDN answers repeat polls too: max-age alone only spares a
- * client that keeps its own copy. `requested` is how many bookmarked events
- * the store was asked about and `found` how many it answered with — bookmarks
- * that resolved to nothing may mean a store that has not warmed up, and
- * pinning that empty calendar would drop every event from a subscriber's app
- * for the whole window.
+ * An all-empty answer for bookmarks may be a cold store, and pinning it would
+ * drop every event from a subscriber's app for the whole window.
  */
 export function calendarCacheControl(requested: number, found: number): string {
   return requested > 0 && found === 0

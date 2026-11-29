@@ -15,8 +15,6 @@ describe('proxiedMediaHref', () => {
   })
 
   it('drops the query, which upstream ignores anyway', () => {
-    // Keeping it would let anyone mint unlimited distinct URLs for one
-    // image, each one a CDN miss and a fresh upstream fetch.
     expect(
       proxiedMediaHref(
         'https://app.venuecms.com/api/v2/media/cdn/site/abc?w=200&q=80',
@@ -32,13 +30,10 @@ describe('proxiedMediaHref', () => {
 
   it('leaves every other image url alone', () => {
     for (const href of [
-      // A different venuecms surface, which is not the proxied path.
       'https://app.venuecms.com/api/v2/events/cdn/site/abc',
-      // The site-relative media host, which already sends ACAO *.
       'https://www.venuecms.com/media/sites/cmja/media/a.png',
       'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:a/bafy@jpeg',
       'https://img.example/a.jpg',
-      // Not a url at all, and not this function's job to drop it.
       'javascript:alert(1)',
       '',
     ]) {
@@ -59,9 +54,6 @@ describe('proxiedMediaHref', () => {
   })
 
   it('proxies an ordinary filename that needs encoding', () => {
-    // A space or a non-ASCII character in an uploaded filename is ordinary,
-    // and these are exactly the images CORP blocks — refusing to proxy them
-    // would leave VEN-1051 unfixed for whoever uploaded one.
     expect(
       proxiedMediaHref(
         'https://app.venuecms.com/api/v2/media/sites/x/media/Oasen föto.png',
@@ -70,13 +62,9 @@ describe('proxiedMediaHref', () => {
   })
 
   it('leaves a media url this app would refuse to proxy as it is', () => {
-    // Shapes mediaUpstreamHref rejects must not be rewritten into a path
-    // that then 400s — a direct load of the upstream still works.
     for (const href of [
       'https://app.venuecms.com/api/v2/media/',
-      // Decodes to a separator, so it would name a different path upstream.
       'https://app.venuecms.com/api/v2/media/cdn/site/a%2Fb',
-      // Decodes to a whole traversal segment (`a..` is just a filename).
       'https://app.venuecms.com/api/v2/media/cdn/site/%2e%2e',
     ]) {
       expect(proxiedMediaHref(href)).toBe(href)
@@ -84,9 +72,6 @@ describe('proxiedMediaHref', () => {
   })
 
   it('cannot be walked out of the media prefix', () => {
-    // `new URL` normalises the dot segments away before the prefix is
-    // checked, so the escape attempt no longer looks like a media path and
-    // the original href is handed back rather than proxied.
     const href = 'https://app.venuecms.com/api/v2/media/../../../admin/secret'
     expect(proxiedMediaHref(href)).toBe(href)
   })
@@ -109,20 +94,15 @@ describe('mediaUpstreamHref', () => {
 
   it('refuses anything that is not a plain media path', () => {
     for (const path of [
-      // A query is never part of the path, so one embedded here is as
-      // invalid as any other stray character.
       '/api/v2/media/',
       '/api/v2/media',
       '/api/v2/mediax/cdn/a',
       '/other/cdn/a',
-      // Traversal and empty segments, including the percent-encoded spellings
-      // — each would reach upstream as a different path than it reads as.
       '/api/v2/media/../../admin',
       '/api/v2/media/cdn/../secret',
       '/api/v2/media/cdn//a',
       '/api/v2/media/cdn/a%2F..%2Fb',
       '/api/v2/media/cdn/%2e%2e/b',
-      // Absolute, which must not become a new origin.
       '/api/v2/media/https://evil.test/a',
     ]) {
       expect(mediaUpstreamHref(path)).toBeUndefined()
@@ -136,9 +116,6 @@ describe('mediaUpstreamHref', () => {
   })
 
   it('asks upstream for exactly the path it validated', () => {
-    // The segment is decoded to be judged, then re-encoded — so a legal
-    // escape survives, and upstream cannot read the path any other way than
-    // the guard above did.
     expect(
       mediaUpstreamHref('/api/v2/media/sites/x/media/Oasen%20f%C3%B6to.png'),
     ).toBe(

@@ -13,26 +13,12 @@ import type {
   VenueProfilePayload,
 } from '@onandon/events-contracts'
 
-// The payloads a consumer meets first, as documents rather than as schemas. A
-// schema says a field is an optional string; an example says a `locations[]`
-// entry carries coordinates as strings because that is how the lexicon
-// publishes them, and that a card event is the same event with its prose
-// dropped.
-//
-// Typed against the contracts, so a schema change that these no longer satisfy
-// is a typecheck failure. That they *parse* is openapi.test.ts — the types
-// alone would let an optional field hold something the schema refuses.
-//
-// One venue throughout, with a DID that is visibly not a real repo.
+// Typed against the contracts; openapi.test.ts asserts they also parse.
 
 const VENUE_DID = 'did:plc:examplevenue000000000000'
 const EVENT_COLLECTION = 'community.lexicon.calendar.event'
 
-// Two entries for one place, which is how a record carries it: the address
-// variant and the coordinate variant of the lexicon's location union are
-// separate entries, and the coordinate one is deliberately unnamed. A reader
-// that takes `locations[0]` as "the address" is the mistake this example
-// exists to prevent.
+// Address and coordinate are separate entries and the coordinate one is unnamed: `locations[0]` is not "the address".
 const FYLKINGEN_ADDRESS = {
   name: 'Fylkingen',
   street: 'Torkel Knutssonsgatan 2',
@@ -51,9 +37,7 @@ const EVENT_DESCRIPTION =
 
 const TICKETS_LABEL = 'fylkingen.se/tickets'
 
-// Derived, not written down: these are byte offsets and not character
-// indices, so an example with them counted by hand is one that teaches the
-// wrong rule the first time a description carries a non-ASCII character.
+// Byte offsets, not character indices, so derived rather than counted.
 const byteLength = (text: string) => new TextEncoder().encode(text).length
 const TICKETS_BYTE_START = byteLength(
   EVENT_DESCRIPTION.slice(0, EVENT_DESCRIPTION.indexOf(TICKETS_LABEL)),
@@ -97,13 +81,6 @@ export const EVENT_EXAMPLE: VenueEvent = {
   source: 'atproto',
 }
 
-/**
- * Publishing that event, as the viewer would send it.
- *
- * Far smaller than what comes back: the record's identity, its facets and its
- * media are all derived or uploaded elsewhere, and `location` is one line of
- * free text rather than a structured address.
- */
 export const CREATE_EVENT_EXAMPLE: CreateEventInput = {
   name: 'Sote + Hildur',
   description: 'Two sets, no support. Doors 19:00.',
@@ -113,9 +90,7 @@ export const CREATE_EVENT_EXAMPLE: CreateEventInput = {
   tags: ['drone', 'electroacoustic'],
 }
 
-// The small write bodies. These carry more weight than an example usually
-// does: a body's schema publishes as `{}` (see apps/api/README.md), so until
-// that is fixed the example is the only thing telling a caller what to send.
+// A body's schema publishes as `{}` (see apps/api/README.md), so these examples are all a caller has.
 
 export const SAVE_EXAMPLE: SaveInput = {
   did: VENUE_DID,
@@ -131,10 +106,7 @@ export const RSVP_EXAMPLE: RsvpInput = {
   status: 'going',
 }
 
-// Flat, not the nested `presence` the parsed claim comes out as: the coercer
-// reads `name`/`description`/`url` off the top level, so the output shape is
-// not what a caller sends. Typed as the coercer's input for that reason —
-// `ClaimInput` here would be the shape the route refuses.
+// Flat, as the coercer reads it: `ClaimInput` is the nested shape it parses into, which the route refuses.
 export const CLAIM_EXAMPLE = {
   did: VENUE_DID,
   name: 'Fylkingen',
@@ -227,8 +199,7 @@ export const FOR_YOU_EXAMPLE: ForYouPayload = {
     signedIn: true,
     items: [
       {
-        // The card's newest entry, which is what orders it. Who did what is
-        // `lines` — a card for one event collapses everyone onto it.
+        // The newest entry orders the card; who did what is in `lines`.
         entry: {
           kind: 'going',
           uri: `at://did:plc:examplefriend0000000000000/community.lexicon.calendar.rsvp/3lbqa1r8xyz2k`,
@@ -249,8 +220,7 @@ export const FOR_YOU_EXAMPLE: ForYouPayload = {
                 },
               },
             ],
-            // How many people the line is about, which is not actors.length:
-            // only a few profiles per card are ever resolved.
+            // Not actors.length: only a few profiles per card are resolved.
             total: 44,
           },
         ],

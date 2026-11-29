@@ -23,8 +23,7 @@ import { SESSION_REQUIRED } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// The events surface's viewer-scoped half, in its own module because the reads
-// next door carry the opposite cache policy (see no-public-cache.test.ts).
+// Separate from events.ts, whose reads carry the opposite cache policy.
 
 export const createEventRoute = createRoute({
   method: 'post',
@@ -47,15 +46,7 @@ export const createEventRoute = createRoute({
   },
 })
 
-/**
- * Take the author's own event off the network (VEN-1145).
- *
- * Every refusal is the status it is — 401 signed out, 403 for another
- * account's record — rather than a value: there is nothing a client can do
- * about either beyond saying the event could not be deleted. 204, because what
- * is left is nothing; the index row goes with the record, and a row the store
- * never had is not evidence the repo still holds it (see core's delete).
- */
+/** 204 even when the store never had the row: that is no evidence the repo still holds the record. */
 export const deleteEventRoute = createRoute({
   method: 'delete',
   path: '/v1/events/{did}/{rkey}',
@@ -77,13 +68,8 @@ export const deleteEventRoute = createRoute({
   },
 })
 
-// Signed in and uncacheable, like the compose it serves: the answers are
-// public, but this endpoint spends a third-party geocoder's quota and an open
-// one would let anyone spend it from this deployment's address. The sharing
-// happens in core's read-through cache instead.
-//
-// A POST for a read, so the session check is reached rather than a cached URL
-// answered — the same reason apps/web's server fn is one.
+// Signed in and uncacheable: it spends a third-party geocoder's quota. A POST so the session check is
+// reached rather than a cached URL answered.
 export const geocodeRoute = createRoute({
   method: 'post',
   path: '/v1/geocode',
@@ -113,10 +99,7 @@ export function registerEventWriteRoutes(app: OpenAPIHono<ApiEnv>): void {
     return c.body(null, 204)
   })
   app.openapi(geocodeRoute, async (c) => {
-    // `viewerUser`, not `viewerOrThrow`: the lookup writes nothing and is not
-    // about the viewer, so the cookie's own account is the whole question —
-    // where restoring the OAuth grant to answer it may refresh a token under
-    // its lock, for a session this discards.
+    // `viewerUser`, not `viewerOrThrow`: restoring the grant may refresh a token under its lock for a session this discards.
     if (!(await c.var.viewerUser())) {
       throw new SignInRequiredError('Sign in to look up an address')
     }

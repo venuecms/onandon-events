@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 
-// SSR and the first client render format dates in UTC so the hydrated tree
-// matches the server HTML exactly; after mount we re-render once in the
-// viewer's real zone. This avoids hydration mismatches without
-// suppressHydrationWarning (which only covers one element level anyway).
+// UTC through SSR and the hydration render so the markup matches; the
+// viewer's zone from the render after mount.
 export function useViewerTimeZone(): string {
   const [zone, setZone] = useState('UTC')
   useEffect(() => {

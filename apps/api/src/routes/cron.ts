@@ -7,10 +7,7 @@ import { CRON_SECRET_REQUIRED } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// The ingest replay, on a schedule: a pg_cron job calls this path every five
-// minutes. It can run for minutes, which a host that caps a request's duration
-// has to be told about — `src/deploy/` is where that lives, since nothing here
-// should know whether there is a cap.
+// Runs for minutes; a host that caps request duration is told so in `src/deploy/`.
 
 const replaySchema = z
   .object({
@@ -19,8 +16,7 @@ const replaySchema = z
     cursorMs: z.number().int().nullable(),
     eventCount: z.number().int(),
     collections: z.array(z.string()),
-    // Set when another run holds the ingest lease, which is the ordinary
-    // outcome of two schedules overlapping rather than a failure.
+    // Another run held the ingest lease: overlapping schedules, not a failure.
     skipped: z.string().optional(),
     healed: z.string().optional(),
   })
@@ -52,16 +48,8 @@ export function replayHandler(
   return async (c) => {
     const result = await replayFn()
     if (!result.ok) {
-      // A stage that failed must show up as a failed invocation, not an ok
-      // response — the function log is the only signal that the ingest
-      // pipeline is broken. The pg_cron job that calls this cannot be: pg_net
-      // answers asynchronously, so the schedule succeeds the moment the
-      // request is queued.
-      //
-      // Which stage, and what it said, reach the log alone: a 5xx withholds
-      // its detail, and apps/web returned the whole report — on a store
-      // failure a pg error naming the host and the role, from a route that
-      // answers unauthenticated whenever CRON_SECRET is unset.
+      // A failed stage must fail the invocation: pg_net lets the schedule succeed once queued, so the function
+      // log is the only signal. The report goes only there, since it can name a pg host and role.
       console.error('[cron/replay] ingest failed', result)
       throw new ApiError(500, 'ingest_failed', 'the ingest run did not finish')
     }

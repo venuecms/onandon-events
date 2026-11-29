@@ -1,11 +1,4 @@
 // @vitest-environment jsdom
-//
-// The overlay's lifecycle. The canvas work is mocked out — jsdom has neither
-// a 2d context nor layout — so what is asserted here is the wiring: that the
-// mode is absent until asked for, that it opens with nothing in front of it
-// (VEN-1073), that a click reaches the simulation with the coordinates it was
-// given, that there are two ways out, and that leaving puts the page back the
-// way it was found.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -28,8 +21,6 @@ class FakeStage {
   opened = 0
   closed = 0
   smashes: Array<[number, number]> = []
-  // Held so a test can decide when the capture lands, and whether it lands
-  // at all.
   settle!: () => void
   reject!: (error: Error) => void
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -100,15 +91,11 @@ function exitButton() {
   return el
 }
 
-// The capture resolves a promise, so the render that reacts to it lands in a
-// microtask — an async act is what flushes it.
 async function turnOn() {
   act(() => startSmashing())
   await act(async () => stages[0].settle())
 }
 
-// On the document, not on window: a real keypress bubbles up through both,
-// and a dialog's listener would be Radix's on the document.
 function press(key: string) {
   act(
     () =>
@@ -125,9 +112,6 @@ describe('smash mode', () => {
     expect(stages).toHaveLength(0)
   })
 
-  // The mode used to open a dialog about its volume first, because it played
-  // a synthesised punk band (VEN-1073). It makes no sound at all now, so the
-  // menu row goes straight in and nothing stands in front of it.
   it('opens with nothing to agree to first', async () => {
     render(<SmashMode />)
     await turnOn()
@@ -142,9 +126,6 @@ describe('smash mode', () => {
     expect(stages[0].opened).toBe(1)
   })
 
-  // The overlay is mounted while the screenshot is being taken, and the
-  // screenshot is of the live document — so the subtree has to carry the
-  // marker captureFilter excludes, or the page photographs this canvas.
   it('marks itself so it stays out of its own screenshot', async () => {
     render(<SmashMode />)
     await turnOn()
@@ -152,8 +133,6 @@ describe('smash mode', () => {
     expect(canvasEl().closest(`[${SMASH_MARKER}]`)).toBe(overlay())
   })
 
-  // Nothing is shown until the capture lands: a visible black canvas over a
-  // live page is just a page that went blank.
   it('stays invisible until the screenshot is ready', async () => {
     render(<SmashMode />)
     act(() => startSmashing())
@@ -226,9 +205,6 @@ describe('smash mode', () => {
     expect(stages[0].closed).toBe(1)
   })
 
-  // A page that can't be rasterised — a tainted canvas, a font that won't
-  // inline — leaves an opaque black overlay over a working site. Backing out
-  // is the only acceptable answer.
   it('backs out if the page cannot be photographed', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     render(<SmashMode />)
@@ -243,8 +219,6 @@ describe('smash mode', () => {
     quiet.mockRestore()
   })
 
-  // Turning it on, off and on again must photograph the page afresh rather
-  // than reuse a stage whose canvas is gone.
   it('starts over when it is turned on a second time', async () => {
     render(<SmashMode />)
     await turnOn()

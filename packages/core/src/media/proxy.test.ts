@@ -8,14 +8,11 @@ function request(path = PATH, init?: RequestInit): Request {
   return new Request(`https://events.example${path}`, init)
 }
 
-// The response venuecms actually sends for a media URL, headers and all.
 const UPSTREAM_HEADERS: Record<string, string> = {
   'content-type': 'image/jpeg',
   etag: '"abc"',
   'last-modified': 'Tue, 03 Nov 2026 10:04:09 GMT',
   'accept-ranges': 'bytes',
-  // The two headers that broke the cross-origin load, plus a cookie and the
-  // upstream's own short freshness.
   'cross-origin-resource-policy': 'same-origin',
   'cross-origin-opener-policy': 'same-origin',
   'set-cookie': 'session=secret',
@@ -44,7 +41,6 @@ describe('handleMediaProxy', () => {
     expect(res.headers.get('last-modified')).toBe(
       'Tue, 03 Nov 2026 10:04:09 GMT',
     )
-    // Not advertised: this proxy does not honour Range (see below).
     expect(res.headers.get('accept-ranges')).toBeNull()
     expect(await res.text()).toBe('jpegbytes')
   })
@@ -56,7 +52,6 @@ describe('handleMediaProxy', () => {
     )
     expect(res.headers.get('cross-origin-resource-policy')).toBeNull()
     expect(res.headers.get('cross-origin-opener-policy')).toBeNull()
-    // Nothing upstream sets on this origin's behalf may reach the viewer.
     expect(res.headers.get('set-cookie')).toBeNull()
   })
 
@@ -77,12 +72,8 @@ describe('handleMediaProxy', () => {
         headers: {
           'if-none-match': '"abc"',
           'if-modified-since': 'Tue, 03 Nov 2026 10:04:09 GMT',
-          // Must not be forwarded: the proxy speaks to venuecms
-          // unauthenticated, on every viewer's behalf.
           cookie: 'session=secret',
           authorization: 'Bearer t',
-          // Must not be forwarded: anything that could vary the body would
-          // make the shared, un-Varied s-maxage below unsound.
           accept: 'image/avif,image/webp,*/*',
           range: 'bytes=0-1023',
         },
@@ -101,8 +92,6 @@ describe('handleMediaProxy', () => {
   })
 
   it('never answers with a partial body under the shared cache key', async () => {
-    // A 206 cached under the plain path would serve those bytes as the whole
-    // image to everyone behind the CDN.
     const res = await handleMediaProxy(
       request(PATH, { headers: { range: 'bytes=0-3' } }),
       vi.fn().mockResolvedValue(
@@ -144,9 +133,6 @@ describe('handleMediaProxy', () => {
   })
 
   it('does not describe a decoded body with the encoded length', async () => {
-    // fetch decodes a `content-encoding: gzip` body but leaves the encoded
-    // `content-length` on the headers. Forwarding that pair makes the client
-    // stop short of the real end of the image.
     const res = await handleMediaProxy(
       request(),
       vi.fn().mockResolvedValue(
@@ -163,9 +149,6 @@ describe('handleMediaProxy', () => {
   })
 
   it('refuses a query instead of minting another cache key for it', async () => {
-    // Otherwise `?n=<anything>` is an unbounded supply of CDN keys, each a
-    // miss that costs one upstream fetch of a multi-megabyte image. A 400
-    // without the fetch is what makes the cache-buster worthless.
     const fetchImpl = vi.fn().mockResolvedValue(imageResponse())
     const res = await handleMediaProxy(request(`${PATH}?n=93417`), fetchImpl)
     expect(res.status).toBe(400)
@@ -174,8 +157,6 @@ describe('handleMediaProxy', () => {
   })
 
   it('will not re-serve an SVG, which would script on this origin', async () => {
-    // image/svg+xml passes a naive `image/` prefix check, and an SVG served
-    // from here runs script against the origin holding the session cookie.
     const res = await handleMediaProxy(
       request(),
       vi.fn().mockResolvedValue(
@@ -193,8 +174,6 @@ describe('handleMediaProxy', () => {
   })
 
   it('reads the content type case- and parameter-insensitively', async () => {
-    // Media types are case-insensitive; rejecting `Image/JPEG` would 502
-    // every cover on an upstream that merely capitalised differently.
     const res = await handleMediaProxy(
       request(),
       vi.fn().mockResolvedValue(
@@ -216,10 +195,6 @@ describe('handleMediaProxy', () => {
   })
 
   it('stops timing the exchange once the headers are in', async () => {
-    // The deadline covers the wait for a response, not the transfer: a cover
-    // still streaming well past it must finish, not abort half-painted. The
-    // body here lands at 4x the deadline, so a signal left armed across the
-    // whole exchange fails this.
     const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
       const signal = init?.signal
       return Promise.resolve(
@@ -259,7 +234,6 @@ describe('handleMediaProxy', () => {
   })
 
   it('releases an upstream body it does not forward', async () => {
-    // An un-consumed body keeps its connection checked out of the pool.
     for (const upstream of [
       new Response('nope', { status: 500 }),
       new Response('{}', {
@@ -278,10 +252,6 @@ describe('handleMediaProxy', () => {
 
   it('rejects a path it will not fetch before touching the network', async () => {
     const fetchImpl = vi.fn()
-    // Only shapes that survive the request's own path normalisation are
-    // worth asserting here — `cdn/../secret` is already `cdn/secret` by the
-    // time a Request exists, which is why lib/media/url.test.ts holds the
-    // traversal cases instead.
     for (const path of [
       '/api/v2/media/',
       '/api/v2/media/cdn//a',

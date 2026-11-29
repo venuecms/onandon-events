@@ -1,28 +1,14 @@
 import type { FollowSuggestion } from '@onandon/events-contracts'
-// The discovery rail's Follow Suggestions (VEN-1032): accounts holding a venue
-// sidecar (com.venuecms.event.extras), nearest first. The read is public and
-// cached, so the viewer's own follows come out of the rows it was sent rather
-// than out of the ranking — `visibleSuggestions`, below.
 
-// Enough rows to be a choice, few enough that the rail does not outrun the
-// panel beside it. The frames draw six.
 export const MAX_SUGGESTIONS = 6
 
 /**
- * How many rows the *public* read sends.
- *
- * That read ranks for nobody, so it cannot take the viewer's follows out before
- * the cap the way a viewer-scoped one does — the rail subtracts them from the
- * rows it was sent (`visibleSuggestions`). This is the headroom that keeps the
- * rail full for someone who already follows much of what it would offer: every
- * venue the welcome screen's starter packs could have had them follow, plus the
- * rows the rail draws. Below that, a thorough onboarding pass empties the rail
- * it is supposed to fill.
+ * Headroom for the public read, which can't drop the viewer's follows before
+ * the cap: the rail subtracts them afterwards and must still have rows to show.
  */
 export const PUBLIC_SUGGESTION_POOL = 48
 
-// Upper bound on the ranked list one read holds. Far above the rows shown, because
-// followed accounts come out of this list before the rows are taken.
+// Far above the rows shown: followed accounts come out before the rows are taken.
 export const FOLLOW_CANDIDATE_CAP = 500
 
 /**
@@ -40,7 +26,6 @@ export type {
   FollowSuggestionsData,
 } from '@onandon/events-contracts'
 
-// FNV-1a. Only has to scatter DIDs evenly and give the same answer every time.
 function scatter(value: string): number {
   let hash = 0x811c9dc5
   for (let i = 0; i < value.length; i += 1) {
@@ -51,15 +36,8 @@ function scatter(value: string): number {
 }
 
 /**
- * The accounts to offer, best first. Followed accounts come out before the limit
- * applies, so they never cost a row.
- *
- * Measured venues go nearest first. The rest follow in an order scattered by
- * `seed` — no clock and no randomness, so the answer is the same across a
- * server render, hydration and every read in the cache window. The only caller
- * passes `''`: that read is shared by everyone and cached, so the tail is one
- * fixed order rather than per-viewer. A seed per viewer is what this takes to
- * vary it, and a viewer-scoped read is what it would take to send one.
+ * Followed accounts come out before the limit applies. Unmeasured venues are
+ * ordered by a `seed` hash, not randomness, so SSR, hydration and cached reads agree.
  */
 export function rankFollowCandidates(
   candidates: readonly FollowCandidate[],
@@ -94,8 +72,7 @@ function compareDid(a: { did: string }, b: { did: string }): number {
   return a.did < b.did ? -1 : a.did > b.did ? 1 : 0
 }
 
-// The rows the rail paints: what the read sent, less what the viewer follows.
-// `kept` are the rows that stay anyway, because their own pill was just used.
+// `kept` rows stay despite being followed: their own pill was just used.
 export function visibleSuggestions(
   suggestions: readonly FollowSuggestion[],
   followedDids: ReadonlySet<string>,
@@ -107,14 +84,6 @@ export function visibleSuggestions(
     .slice(0, limit)
 }
 
-/**
- * How a venue with no resolvable name is named in the rail.
- *
- * The tail of the DID rather than the whole thing: a `did:plc:` identifier
- * is 32 characters of base32 that no viewer reads, and the rail's rows have
- * little room for a name. The prefix is what every DID shares, so the tail is the part
- * that distinguishes one row from another.
- */
 export function suggestionLabel(suggestion: FollowSuggestion): string {
   return suggestion.label ?? `…${suggestion.did.slice(-6)}`
 }

@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withForwardedProto } from './forwarded.ts'
 
-// What a wrong answer here looks like: a deployment that works, and an RSS
-// document whose self-link and event links say `http://`. A subscriber keeps
-// those URLs.
-
 describe('withForwardedProto', () => {
   it('reads the scheme the client used, not the one the proxy spoke', () => {
     const request = new Request('http://api.example/api/feed.xml?did=x', {
@@ -28,7 +24,6 @@ describe('withForwardedProto', () => {
     )
   })
 
-  // A chain appends, so the first entry is the client's and the rest are hops.
   it('takes the first entry of a proxy chain', () => {
     const request = new Request('http://api.example/healthz', {
       headers: { 'x-forwarded-proto': 'https, http' },
@@ -51,8 +46,6 @@ describe('withForwardedProto', () => {
     expect(withForwardedProto(nonsense)).toBe(nonsense)
   })
 
-  // The headers travel or every request arrives unauthenticated, and the body
-  // travels or every mutation arrives empty.
   it('carries the method, the headers and the body across', async () => {
     const corrected = withForwardedProto(
       new Request('http://api.example/v1/saves', {

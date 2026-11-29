@@ -16,7 +16,6 @@ import type { FeedDeps } from './feed.ts'
 const BOOKMARKS = 'community.lexicon.bookmarks.bookmark'
 const FOLLOWS = 'events.atoll.graph.follow'
 
-/** A walk that answers bookmarks and follows separately, as the PDS does. */
 function records(
   bookmarks: string[] = [],
   follows: string[] = [],
@@ -83,8 +82,6 @@ describe('GET /api/feed.xml', () => {
     expect(response.status).toBe(404)
   })
 
-  // A truncated 200 would silently narrow the feed, and here it would drop
-  // whole venues rather than single events.
   it('answers 502 when the bookmark walk was partial', async () => {
     const response = await get({
       listRecordsFn: records([eventUri('r1')], [], { bookmarks: true }),
@@ -111,9 +108,6 @@ describe('GET /api/feed.xml', () => {
     expect(collections).toEqual(expect.arrayContaining([BOOKMARKS, FOLLOWS]))
   })
 
-  // Two devices following the same venue each write a record. The count is
-  // what decides how deeply each venue is read, so a repo full of double
-  // follows must not cut that for no reason.
   it('counts a venue followed twice once', async () => {
     const loadCardsByDidsFn = vi.fn<FeedDeps['loadCardsByDidsFn']>(
       async () => [],
@@ -140,8 +134,6 @@ describe('GET /api/feed.xml', () => {
     expect(loadCardsByDidsFn.mock.calls[0][0]).toEqual([VENUE_DID])
   })
 
-  // Anyone can ask for anybody's feed as often as a junk query parameter
-  // defeats the CDN, so the rows one poll may read are budgeted.
   it('reads a long follow list less deeply, rather than dropping venues', async () => {
     const loadCardsByDidsFn = vi.fn<FeedDeps['loadCardsByDidsFn']>(
       async () => [],
@@ -214,9 +206,6 @@ describe('GET /api/feed.xml', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
-  // Items without their prose would sit in the CDN, and in every reader that
-  // collected them, for the whole window — a reader keeps the first copy it
-  // files.
   it('refuses to pin a feed built without the items’ prose', async () => {
     const response = await get({
       listRecordsFn: records([eventUri('r1')]),
@@ -243,8 +232,6 @@ describe('GET /api/feed.xml', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
-  // A feed of items without prose is worth more to a subscriber than a 500;
-  // the reads that decide *which* items there are do fail the poll.
   it('still serves the items when their prose could not be read', async () => {
     const response = await get({
       listRecordsFn: records([eventUri('r1')]),
@@ -280,7 +267,6 @@ describe('GET /api/feed.xml', () => {
     expect(body).toContain(`https://onandon.example/events/${VENUE_DID}/r1`)
   })
 
-  /** Served at an API hostname of its own, which is the proxied arrangement. */
   async function servedAtApiHost(): Promise<string> {
     const response = await createApp({
       feed: {
@@ -296,11 +282,6 @@ describe('GET /api/feed.xml', () => {
     return response.text()
   }
 
-  // The self-link has to be an address the reader can poll, and a reader may
-  // replace the one it has with it. That is the front end's: this path is
-  // rewritten there to this service, or 308s here from it, so it resolves
-  // either way — while this service's own hostname is the one the deploy doc
-  // promises stays renameable because nothing publishes it.
   it('names itself at the origin a reader subscribes to', async () => {
     vi.stubEnv('WEB_ORIGINS', 'https://onandon.example')
 
@@ -309,8 +290,6 @@ describe('GET /api/feed.xml', () => {
     )
   })
 
-  // One deployment serving both, which is where this app came from: there is
-  // no other origin to name and the request's own is the answer.
   it('names the request origin when nothing says where the front end is', async () => {
     vi.stubEnv('WEB_ORIGINS', '')
     vi.stubEnv('APP_URL', '')
@@ -320,8 +299,6 @@ describe('GET /api/feed.xml', () => {
     )
   })
 
-  // A reader that subscribed with a tracking parameter should still be told
-  // where the feed lives.
   it('names itself canonically, not with the query it was asked with', async () => {
     const body = await (await get({}, `?did=${DID}&utm_source=reader`)).text()
 

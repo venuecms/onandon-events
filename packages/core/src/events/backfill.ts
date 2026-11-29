@@ -2,8 +2,7 @@ import {
   appviewUrl,
   knob,
   parseCsvList,
-  // Aliased: several functions below take the directory URL as a parameter of
-  // that name, and the shadowing reads as a bug.
+  // Aliased: functions below take a parameter of that name.
   plcDirectoryUrl as configuredPlcDirectoryUrl,
   venueSeedDidsRaw,
 } from '../config.ts'
@@ -40,10 +39,6 @@ import {
   VENUE_PROFILE_RKEY,
 } from '../venues/types.ts'
 
-// Direct-from-PDS backfill: jetstream only carries a repo's commits while the
-// firehose is replaying them and drops anything older than its ~24h retention,
-// so events published outside a replay window never surface from it.
-
 export type FetchLike = (
   url: string,
   init?: { signal?: AbortSignal },
@@ -59,9 +54,8 @@ export type BackfillDeps = {
   appViewUrl?: string
   eventCollections?: string[]
   maxPages?: number
-  // Ingest horizon floor (ms since epoch). Deliberately separate from the
-  // sweep's scheduling clock (SweepDeps.nowMs), so shifting when repos are due
-  // can never shift which events are accepted.
+  // Ingest horizon floor; deliberately not SweepDeps.nowMs, so scheduling can
+  // never shift which events are accepted.
   cutoffMs?: number
   upsertEventsFn?: typeof upsertEvents
   upsertExtrasFn?: typeof upsertExtras
@@ -72,13 +66,11 @@ export type BackfillDeps = {
   reconcileBudget?: ReconcileBudget
   getRepoStateFn?: typeof getRepoState
   setRepoStateFn?: typeof setRepoState
-  // How long a cached DID→PDS resolution is trusted before the DID document is
-  // consulted again (bounds how long a repo migration can go unnoticed).
+  // Bounds how long a PDS migration can go unnoticed.
   pdsTtlMs?: number
   // Called as each repo finishes, so progress survives a mid-batch timeout.
   onResult?: (result: RepoBackfillResult) => Promise<void> | void
-  // Instant after which workers stop picking up repos. In-flight repos finish
-  // and stamp; the unwalked tail stays unstamped and leads the next sweep.
+  // Workers stop claiming repos after this; in-flight repos finish and stamp.
   deadlineMs?: number
 }
 
@@ -89,9 +81,8 @@ export type RepoBackfillResult = {
   extras: number
   // Parsed fine but fell outside the ingest horizon.
   skipped: number
-  // Indexed events this walk removed because it no longer re-affirmed them.
   removed: number
-  // Every walk finished without a fetch failure; excludes the presence heal.
+  // No walk hit a fetch failure; the presence heal doesn't count.
   complete: boolean
   // Walk skipped: latest commit rev matches the last complete walk's.
   unchanged?: boolean
@@ -101,45 +92,30 @@ export type RepoBackfillResult = {
 }
 
 const DEFAULT_PLC = configuredPlcDirectoryUrl()
-// Exported so every appview caller reroutes together under ATPROTO_APPVIEW_URL.
 export const DEFAULT_APPVIEW = appviewUrl()
 const PAGE_LIMIT = 100
 const DEFAULT_MAX_PAGES = 50
 const DEFAULT_PDS_TTL_MS = knob('backfillPdsTtlMs')
 const FETCH_TIMEOUT_MS = knob('backfillFetchTimeoutMs')
-// Blast-radius cap on the reconcile pass: a walk that would remove more than
-// this many of a repo's indexed events removes none and warns instead. What it
-// defends against is a PDS answering a truncated record list as a complete one,
-// which no `failed` check can detect.
-//
-// `BACKFILL_RECONCILE_MAX=0` turns the reconcile off, and exactly zero is the
-// spelling: envNumber rejects a negative and hands back this default instead.
+// Per-repo cap on reconcile removals, against a PDS answering a truncated list as
+// complete. Exactly 0 disables the reconcile (a negative falls back to the default).
 const DEFAULT_RECONCILE_MAX = knob('backfillReconcileMax')
 
-// The same bound for a whole sweep. The per-repo cap is no defence when the
-// truncating host is shared: hundreds of repos each sit comfortably under it
-// while collectively losing thousands of events, plus social-activity members a
-// re-walk cannot bring back.
+// Per-sweep cap: repos on a shared truncating host each stay under the per-repo cap.
 const DEFAULT_RECONCILE_SWEEP_MAX = knob('backfillReconcileSweepMax')
 
 export type ReconcileBudget = { remaining: number }
 
-// Backfill and discovery talk to arbitrary third-party PDSes; without a
-// timeout one hung socket holds a worker slot until the platform kills it.
+// Third-party PDSes: a hung socket would hold a worker slot until the platform kills it.
 export const timedFetch: FetchLike = (url) =>
   globalThis.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
 
-// Walk a cursor-paginated XRPC list endpoint. `failed` distinguishes a
-// fetch/HTTP/parse failure — or hitting the page cap with a cursor still
-// pending — from pagination simply ending, so a partial read is never stamped
-// as a complete one.
+// `failed` marks a partial read (an error, or the page cap hit with a cursor
+// pending), so it is never stamped as complete.
 export type WalkLimits = {
   maxPages?: number
   deadlineMs?: number
-  // Treat a page that returned no rows while handing back a cursor as a partial
-  // read rather than the end of the list. Only the repo walk wants this, since
-  // its completeness licenses the reconcile to delete; the relay and feed walks
-  // may legitimately page past a filtered-out batch.
+  // Only the repo walk wants this: its completeness licenses the reconcile to delete.
   emptyPageIsPartial?: boolean
 }
 
@@ -154,8 +130,7 @@ export async function paginateXrpc(
   const rows: unknown[] = []
   let cursor: string | undefined
   for (let page = 0; page < maxPages; page++) {
-    // The page cap bounds request count but not wall-clock, so check the
-    // deadline per page to cap the overshoot at one page.
+    // The page cap doesn't bound wall-clock time.
     if (deadlinePassed(deadlineMs)) {
       return { rows, failed: true }
     }
@@ -174,15 +149,9 @@ export async function paginateXrpc(
     rows.push(...pageRows)
     cursor = typeof body.cursor === 'string' ? body.cursor : undefined
     if (!cursor) return { rows, failed: false }
-    // listRecords derives its cursor from the last record returned, so no
-    // well-behaved host answers with a cursor and no rows; a truncating proxy or
-    // an error body served as 200 does. The loop breaks either way — only the
-    // verdict is the caller's choice.
+    // No well-behaved host returns a cursor with no rows; a truncating proxy does.
     if (pageRows.length === 0) {
       if (limits.emptyPageIsPartial !== true) return { rows, failed: false }
-      // Permanent for a host that emits a cursor unconditionally: the repo is
-      // never stamped, re-walks at the head of every batch, and has its
-      // reconcile disabled. One line names the repo to look at.
       console.warn(
         `[backfill] empty page with a live cursor, reading the walk as partial: ${buildUrl(undefined)}`,
       )
@@ -268,8 +237,6 @@ function didDocumentUrl(did: string, plcDirectoryUrl: string): string | null {
   return null
 }
 
-// Fetch every record in a collection, following listRecords pagination. The
-// empty-page verdict is the caller's (see WalkLimits).
 export async function listAllRecords(
   pds: string,
   did: string,
@@ -310,9 +277,8 @@ export async function listAllRecords(
   return { records, failed }
 }
 
-// Current repo rev. `repoMissing` separates "this host does not have the repo"
-// (4xx — re-resolve the PDS) from a transient failure (keep the cached endpoint
-// and fall back to a full walk).
+// `repoMissing`: this host lacks the repo (re-resolve the PDS), as opposed to a
+// transient failure (keep the cached endpoint).
 async function latestCommitRev(
   pds: string,
   did: string,
@@ -331,9 +297,8 @@ async function latestCommitRev(
         .then((b) =>
           isObject(b) && typeof b.error === 'string' ? b.error : '',
         )
-      // RepoNotFound means this host doesn't hold the repo — it may have
-      // migrated, so re-resolve. Deactivated/takendown/tombstoned means the
-      // account is unavailable wherever it lives, so don't.
+      // RepoNotFound may be a migration, so re-resolve; a deactivated or taken-down
+      // account is unavailable wherever it lives.
       const gone =
         res.status === 410 ||
         err === 'RepoDeactivated' ||
@@ -355,9 +320,6 @@ async function latestCommitRev(
   return { rev: null, repoMissing: false, repoGone: false }
 }
 
-// Backfill a single repo (handle or DID): its calendar events and any
-// com.venuecms.event.extras artist sidecars. A repo whose latest commit rev
-// matches the last complete walk's is skipped without touching listRecords.
 export async function backfillRepo(
   handleOrDid: string,
   deps: BackfillDeps = {},
@@ -387,8 +349,7 @@ export async function backfillRepo(
     complete: false,
   }
 
-  // A repo claimed just under the deadline must not still pay the
-  // resolve/probe fetch chain before the per-page checks start biting.
+  // The resolve/probe fetches run before any per-page deadline check.
   if (deadlinePassed(deps.deadlineMs)) {
     result.error = 'deadline'
     return result
@@ -404,17 +365,14 @@ export async function backfillRepo(
   const state: RepoState = await readState(did).catch(() => ({}))
   const nowMs = Date.now()
 
-  // Probe the cached PDS first, but only while its resolution is fresh: a
-  // migrated repo's old host can keep answering getLatestCommit with a frozen
-  // rev indefinitely, so without the TTL the DID document is never re-read.
+  // Only a fresh cached PDS is trusted: a migrated repo's old host can keep
+  // answering with a frozen rev.
   let pds: string | null = null
   let pdsAt = state.pdsAt ?? 0
   let rev: string | null = null
   let probedPds: string | null = null
   let probeSaidGone = false
-  // A flag rather than comparing `pdsAt === nowMs`: the two clock readings are
-  // taken microseconds apart, so a cached stamp can land on the same
-  // millisecond and read as "resolved just now".
+  // Not `pdsAt === nowMs`: a cached stamp can land on the same millisecond.
   let resolvedThisWalk = false
   if (state.pds && nowMs - pdsAt < pdsTtlMs) {
     pds = state.pds
@@ -437,8 +395,6 @@ export async function backfillRepo(
       pds = resolved
       pdsAt = nowMs
       resolvedThisWalk = true
-      // Skip the second probe when resolution landed on the host that just
-      // answered — the answer wouldn't change.
       if (pds !== probedPds) {
         const probe = await latestCommitRev(pds, did, fetchFn)
         if (probe.repoGone) {
@@ -448,8 +404,7 @@ export async function backfillRepo(
         rev = probe.rev
       }
     } else if (state.pds && !probeSaidGone) {
-      // A PLC outage is no reason to drop a known-good endpoint: keep walking
-      // the cached PDS and leave pdsAt untouched so re-resolution is retried.
+      // Keep a known-good endpoint through a PLC outage; pdsAt stays so resolution retries.
       pds = state.pds
     } else {
       result.error = 'unresolved-pds'
@@ -457,15 +412,11 @@ export async function backfillRepo(
     }
   }
 
-  // Unchanged since the last complete walk, so there is nothing to re-pull. The
-  // rev always comes from a probe made *before* its walk, so commits that raced
-  // the walk surface on the next sweep. The skip also demands the walk fed the
-  // current store lineage (STORE_GENERATION).
+  // The rev is probed before the walk, so commits racing a walk surface on the next sweep.
   if (rev !== null && state.rev === rev && state.gen === STORE_GENERATION) {
     result.complete = true
     result.unchanged = true
-    // One exception: a presence heal that failed on the walk that stamped this
-    // rev. Retrying that one getRecord beats re-walking the event history.
+    // Retry a presence heal that failed on the walk that stamped this rev.
     const presenceDue = state.presenceFailed === true
     if (presenceDue) {
       result.presence = await healVenuePresence(pds, did, fetchFn)
@@ -482,10 +433,8 @@ export async function backfillRepo(
     return result
   }
 
-  // What the store already holds for this repo, read *before* the walk, so an
-  // event created by a concurrent writer mid-walk is out of the reconcile's
-  // reach. A failed read is `null`, which stands the reconcile down. Not read at
-  // all when the reconcile is off, so the emergency stop also stops the work.
+  // Read before the walk, so an event a concurrent writer adds mid-walk is out of
+  // the reconcile's reach. `null` (failed read, or reconcile off) stands it down.
   const storedBefore =
     reconcileMax > 0
       ? await readUris([did])
@@ -494,14 +443,12 @@ export async function backfillRepo(
       : null
 
   let anyFailed = false
-  // Rkeys this walk ingested (any collection); extras are keyed by (did, rkey).
+  // Extras are keyed by (did, rkey).
   const ingested = new Set<string>()
-  // Kept alongside rather than derived from `ingested`: an rkey can be indexed
-  // under more than one collection, so rebuilding URIs would invent twins.
+  // Not derived from `ingested`: an rkey can be indexed under several collections.
   const indexedUris = new Set<string>()
-  // Collections this walk is willing to judge: the ones that named at least one
-  // record. An empty answer is indistinguishable from a host that cannot serve a
-  // collection it nonetheless 200s about, so the reconcile declines it.
+  // Only collections that named a record are judged: an empty answer may be a host
+  // that can't serve the collection.
   const affirmedCollections = new Set<string>()
   const batch: VenueEvent[] = []
   for (const collection of collections) {
@@ -520,8 +467,6 @@ export async function backfillRepo(
         emptyPageIsPartial: true,
       },
     )
-    // A failed read may be partial: keep what we got, but leave the repo
-    // incomplete so the sweep stamps it on the retry horizon.
     if (failed) anyFailed = true
     if (records.length) affirmedCollections.add(collection)
     for (const rec of records) {
@@ -547,9 +492,7 @@ export async function backfillRepo(
     } catch {
       anyFailed = true
     }
-    // Sidecars resolve against the whole batch even after a failure: the write
-    // is chunked and non-atomic, so a rejection can still have committed most
-    // of it.
+    // The write is chunked and non-atomic, so a failure may still have committed most of it.
     for (const event of batch) {
       ingested.add(event.rkey)
       indexedUris.add(event.uri)
@@ -561,18 +504,15 @@ export async function backfillRepo(
     did,
     EXTRAS_COLLECTION,
     fetchFn,
-    // Lenient verdict, unlike the event walks: the reconcile never judges the
-    // sidecar collection, so strictness would only strand repos on the retry
-    // horizon.
+    // Not strict: the reconcile never judges the sidecar collection.
     { maxPages, deadlineMs: deps.deadlineMs },
   )
   if (extrasFailed) anyFailed = true
   for (const rec of extras) {
     const target = extrasTarget(did, rkeyFromUri(rec.uri), rec.value)
     if (!target) continue
-    // A sidecar for an event the horizon skipped would be a permanent orphan:
-    // extras keys are only reclaimed alongside an indexed event. A cross-repo
-    // strong ref can't be checked against this walk and passes through.
+    // A sidecar for a horizon-skipped event would never be reclaimed. Cross-repo
+    // targets can't be checked here and pass through.
     if (target.did === did && !ingested.has(target.rkey)) continue
     const sidecar = toExtras(rec.value, did, target)
     try {
@@ -584,16 +524,8 @@ export async function backfillRepo(
     }
   }
 
-  // Reconcile before the presence heal and the rev stamp: a complete walk is
-  // this repo's authoritative current state (see reconcileRepo).
-  //
-  // A walk that removed anything is reported incomplete so the rev is not
-  // stamped over a reconcile no second read has corroborated. A correct removal
-  // then costs one extra walk; a transiently wrong one heals on the next.
-  //
-  // `rev !== null` is the third gate: it means the walked host at least claims
-  // to hold this repo. That it is the host the DID document *names* is
-  // confirmPds's job, paid only once there is something to delete.
+  // Any removal reports the walk incomplete, so the rev waits for a second walk to
+  // corroborate it. `rev !== null`: the walked host claims to hold the repo.
   if (!anyFailed && storedBefore && rev !== null) {
     const removal = await reconcileRepo({
       did,
@@ -604,7 +536,6 @@ export async function backfillRepo(
       max: reconcileMax,
       budget: deps.reconcileBudget,
       deadlineMs: deps.deadlineMs,
-      // Already resolved from the DID document on this walk.
       confirmPds: resolvedThisWalk
         ? async () => 'confirmed'
         : async () => {
@@ -615,30 +546,22 @@ export async function backfillRepo(
     })
     result.removed = removal.removed
     if (removal.failed || removal.removed > 0) anyFailed = true
-    // A host the DID document no longer names must not stay cached, or the next
-    // walk probes the same abandoned endpoint and refuses again. Only an
-    // answered resolution that named someone else invalidates it.
+    // Drop a cached host the DID document no longer names, or the next walk probes it again.
     if (removal.pds === 'moved') pdsAt = 0
   }
 
-  // Past the deadline the heal's getRecord is overshoot; 'failed' puts it on
-  // the unchanged-skip retry path rather than waiting a full resync.
+  // 'failed' puts the heal on the unchanged-skip retry path.
   result.presence = deadlinePassed(deps.deadlineMs)
     ? 'failed'
     : await healVenuePresence(pds, did, fetchFn)
 
   result.complete = !anyFailed
-  // The rev is only stamped after a complete walk; the PDS endpoint is cached
-  // either way. A complete walk whose rev probe failed keeps the previous rev,
-  // which it superset-covers. A failed presence heal does not block the stamp —
-  // a permanently unreadable presence record would otherwise re-walk the whole
-  // event history on every sweep.
+  // A failed presence heal doesn't block the stamp, or an unreadable record would
+  // re-walk the whole history every sweep.
   const next: RepoState = {
     pds,
     pdsAt,
     rev: result.complete ? (rev ?? state.rev) : state.rev,
-    // A complete walk fed every record through the dual-write; a partial walk
-    // keeps the old pair.
     gen: result.complete ? STORE_GENERATION : state.gen,
   }
   if (result.presence === 'failed') next.presenceFailed = true
@@ -646,13 +569,8 @@ export async function backfillRepo(
   return result
 }
 
-// Only 'moved' may invalidate a cached endpoint; 'unknown' means the identity
-// lookup could not say.
 type PdsVerdict = 'confirmed' | 'moved' | 'unknown'
 
-// Which of a repo's indexed URIs a complete walk has stopped vouching for.
-// Scoped to the collections the walk is willing to judge, since "absent from
-// the walk" carries no information about the rest.
 export function staleEventUris(
   storedUris: Iterable<string>,
   indexedUris: ReadonlySet<string>,
@@ -668,19 +586,7 @@ export function staleEventUris(
   return stale
 }
 
-// Make the store's view of one repo match the walk's (VEN-982).
-//
-// The walk used to be additive, so the only way an event left the store was a
-// firehose delete op or the horizon trim. That misses a record deleted at the
-// PDS during an outage longer than jetstream's retention, an update that
-// re-dates an event out of the horizon, and an update that makes a record
-// unparseable — and the trim can only reach those once the event's own date
-// ages out, months away for a cancelled future show.
-//
-// Removals go through the same deleteEvent the firehose path uses. Two accepted
-// costs: it also drops the event's members from the redis-only activity log,
-// which re-walking cannot restore, and it is per-URI where the trim batches.
-// The deadline check in the loop is what keeps the latter affordable.
+// Removal also drops the event's activity-log members, which no re-walk restores.
 async function reconcileRepo(args: {
   did: string
   storedUris: string[]
@@ -690,8 +596,7 @@ async function reconcileRepo(args: {
   max: number
   budget?: ReconcileBudget
   deadlineMs?: number
-  // Deliberately a thunk: it costs a PLC round trip, and only a walk that
-  // actually has removals to make should pay it.
+  // A thunk: it costs a PLC round trip, paid only when there is something to remove.
   confirmPds: () => Promise<PdsVerdict>
 }): Promise<{ removed: number; failed: boolean; pds?: PdsVerdict }> {
   if (args.max <= 0) return { removed: 0, failed: false }
@@ -702,21 +607,15 @@ async function reconcileRepo(args: {
   )
   if (!stale.length) return { removed: 0, failed: false }
   if (stale.length > args.max) {
-    // Loud, because the alternative reading — the repo really did drop that
-    // many events — wants a human. Reported as a failure so the repo lands on
-    // the retry horizon: a refusal that stamped the rev would seal the repo
-    // behind the unchanged-skip, so raising the cap would do nothing.
+    // A failure, so the repo retries: stamping the rev would seal it behind the
+    // unchanged-skip and raising the cap would do nothing.
     console.warn(
       `[backfill] reconcile refused for ${args.did}: ${stale.length} stale events exceeds cap ${args.max}`,
     )
     return { removed: 0, failed: true }
   }
-  // The same refusal against the sweep's shared pool, all-or-nothing per repo.
-  //
-  // The pool is *reserved* here in one synchronous step, not spent per removal:
-  // repos are walked by concurrent workers, so a check now and a decrement after
-  // the first await would let every worker read the same remaining count and
-  // collectively overspend it. What the removals don't use is handed back.
+  // Reserved synchronously: concurrent workers checking and decrementing across an
+  // await would all read the same remaining count.
   const budget = args.budget
   if (budget) {
     if (stale.length > budget.remaining) {
@@ -731,8 +630,6 @@ async function reconcileRepo(args: {
     if (budget) budget.remaining += stale.length - removed
   }
 
-  // Last gate before anything is deleted, and the only one that costs a
-  // request — hence its position after the cheap set arithmetic.
   const pds = await args.confirmPds()
   if (pds !== 'confirmed') {
     console.warn(
@@ -744,9 +641,7 @@ async function reconcileRepo(args: {
   let removed = 0
   let failed = false
   for (const uri of stale) {
-    // The most expensive stage per item, so it checks the deadline too, or the
-    // cron's trim and status report would pay for the overshoot. Stopping is
-    // reported as a failure so the repo retries rather than being stamped.
+    // Stopping counts as a failure so the repo retries rather than being stamped.
     if (deadlinePassed(args.deadlineMs)) {
       failed = true
       break
@@ -758,7 +653,6 @@ async function reconcileRepo(args: {
       failed = true
     }
   }
-  // Hand back what the reservation did not spend.
   refund(removed)
   if (removed) {
     console.log(`[backfill] reconciled ${args.did}: removed ${removed}`)
@@ -766,15 +660,11 @@ async function reconcileRepo(args: {
   return { removed, failed }
 }
 
-// The heal reads arbitrary third-party repos: an oversized record must not be
-// pumped into the shared presence hash. Legitimate records are well under 2 KB.
+// Bounds what a third-party record can write into the shared presence hash.
 const PRESENCE_MIRROR_MAX_BYTES = 8 * 1024
 
-// Presence heal (VEN-843): jetstream only mirrors events.atoll.venue.profile
-// while connected, so a claim published while the app was down never reaches
-// redis until the venue re-saves. Upsert-only — absence and failures write
-// nothing, so deletes stay the firehose's job and a stale PLC document can
-// never erase a live claim. The outcome stays out of `complete`.
+// Upsert-only: absence and failures write nothing, so a stale PLC document can
+// never erase a live claim.
 async function healVenuePresence(
   pds: string,
   did: string,
@@ -795,8 +685,7 @@ async function healVenuePresence(
   }
   const body = await res.json().catch(() => null)
   if (!res.ok) {
-    // A missing record arrives as 400 RecordNotFound from reference PDSes and
-    // as 404 through some proxies.
+    // RecordNotFound is 400 from reference PDSes, 404 through some proxies.
     return res.status === 400 || res.status === 404 ? 'absent' : 'failed'
   }
   if (!isObject(body) || !isObject(body.value)) return 'failed'
@@ -812,8 +701,6 @@ async function healVenuePresence(
 
 const BACKFILL_CONCURRENCY = 4
 
-// Backfill many repos with bounded concurrency, tolerating per-repo failures.
-// Results keep input order (minus dedup) via index assignment.
 export async function backfillRepos(
   handlesOrDids: string[],
   deps: BackfillDeps = {},
@@ -860,13 +747,10 @@ export async function backfillRepos(
 
   const workers = Math.min(BACKFILL_CONCURRENCY, queue.length)
   await Promise.all(Array.from({ length: workers }, () => worker()))
-  // Claimed indices are a dense prefix, so the attempted repos are exactly
-  // results[0..next): a deadline stop just shortens the report.
+  // Claimed indices are a dense prefix, so a deadline stop just shortens the report.
   return results.slice(0, next)
 }
 
-// Optional env seeds. Discovery via the relay makes these unnecessary for
-// coverage; they remain a way to prioritize repos the deployment cares about.
 export function seedDids(): string[] {
   return parseCsvList(venueSeedDidsRaw())
 }
@@ -875,8 +759,6 @@ const DEFAULT_RESYNC_MS = knob('backfillResyncMs')
 const DEFAULT_BATCH_SIZE = knob('backfillBatchSize')
 const DEFAULT_FAILURE_RETRY_MS = knob('backfillRetryMs')
 
-// Pick which repos a sweep should backfill now: anything never synced or whose
-// last sync is older than resyncMs, stalest first, capped at batchSize.
 export function selectReposToSync(
   repos: string[],
   syncTimes: Record<string, number>,
@@ -893,8 +775,6 @@ export function selectReposToSync(
 }
 
 export type SweepDeps = BackfillDeps & {
-  // Scheduling clock, intentionally not the ingest horizon's (see
-  // BackfillDeps.cutoffMs).
   nowMs?: number
   resyncMs?: number
   batchSize?: number
@@ -904,7 +784,6 @@ export type SweepDeps = BackfillDeps & {
   markRepoSyncedFn?: typeof markRepoSynced
 }
 
-// Backfill the due slice of seeds plus every known repo.
 export async function backfillDueRepos(
   deps: SweepDeps = {},
 ): Promise<RepoBackfillResult[]> {
@@ -931,8 +810,7 @@ export async function backfillDueRepos(
   for (const { did, syncedAtMs } of candidates) {
     if (syncedAtMs !== undefined) syncTimes[did] = syncedAtMs
   }
-  // Seeds lead the union: among never-synced repos the stable sort preserves
-  // this order, so seeds win batch slots on a cold store.
+  // Seeds first: the stable sort lets them win batch slots on a cold store.
   const due = selectReposToSync(
     [...new Set([...seeds, ...candidates.map((c) => c.did)])],
     syncTimes,
@@ -941,26 +819,18 @@ export async function backfillDueRepos(
     batchSize,
   )
 
-  // One HMGET for the batch, after selection — the repo-state hash grows with
-  // network-wide discovery, so reading all of it would make the sweep's fixed
-  // cost scale with the whole network. A failed read degrades to no cache.
+  // Read after selection: the repo-state hash grows with the whole network.
   const noStates: Record<string, RepoState> = {}
   const repoStates = await readStates(
     due.filter((repo) => repo.startsWith('did:')),
   ).catch(() => noStates)
 
-  // A failed repo is stamped on a shorter retry horizon instead of not at all:
-  // an unstamped repo sorts stalest forever, so the permanently unresolvable
-  // DIDs any network-wide sweep turns up would occupy every batch head.
-  // Backdating the stamp encodes the horizon.
+  // Failures are backdated onto a shorter retry horizon: left unstamped, an
+  // unresolvable DID would lead every batch.
   const failureStampMs = nowMs - Math.max(0, resyncMs - failureRetryMs)
 
-  // Stamp inside the worker, keyed by both the input id and the resolved DID:
-  // progress survives a mid-batch timeout.
   const results = await backfillRepos(due, {
     ...deps,
-    // One pool for the whole sweep, so a truncating host shared by many repos
-    // cannot spend each repo's cap in turn.
     reconcileBudget: deps.reconcileBudget ?? {
       remaining: DEFAULT_RECONCILE_SWEEP_MAX,
     },
@@ -976,8 +846,6 @@ export async function backfillDueRepos(
     },
   })
 
-  // The sweep's own line in the log: runBackfill discards these results and the
-  // cron's status JSON has no field for them.
   const removed = results.reduce((n, r) => n + r.removed, 0)
   if (removed) {
     const repos = results.filter((r) => r.removed > 0).length
@@ -988,9 +856,7 @@ export async function backfillDueRepos(
   return results
 }
 
-// Register the seed DIDs into the store's known-repo set so later runs pick
-// them up via discovery. Idempotent, so no process-level guard — one pinned to
-// the lambda's lifetime would silently drop seeds after a store flush.
+// No process-level once-guard: it would drop seeds after a store flush.
 export async function registerSeedDids(): Promise<void> {
   await addKnownRepos(seedDids().filter((did) => did.startsWith('did:')))
 }

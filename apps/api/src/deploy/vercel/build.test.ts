@@ -15,12 +15,6 @@ import {
 } from './build.ts'
 import type { RequestListener } from 'node:http'
 
-// The deployment this platform gets, asserted on the files it is made of —
-// which is all the platform reads. Everything here is wrong in a way that
-// deploys green: a function whose config names a handler that is not there
-// serves 500s, and a replay without its own duration is an ingest that stops
-// at whatever the default cap is.
-
 describe('planRuntime', () => {
   it('asks for the runtime matching the node the build ran on', () => {
     expect(planRuntime('v22.14.0')).toBe('nodejs22.x')
@@ -35,10 +29,6 @@ describe('planRuntime', () => {
     expect(planRuntime('v30.0.0')).toBe('nodejs26.x')
   })
 
-  // The build command runs TypeScript under plain node, which needs 22. A
-  // project left on 20 fails here, where the message says what to change,
-  // rather than at the first `node --experimental-strip-types` it has no flag
-  // for.
   it('refuses a node too old to have run this build', () => {
     expect(() => planRuntime('v20.11.0')).toThrow(/Node.js Version/)
   })
@@ -60,8 +50,6 @@ describe('functionConfig', () => {
     expect(functionConfig('nodejs22.x').handler).toBe('index.mjs')
   })
 
-  // Absent, not undefined: the platform reads this as JSON, and a duration it
-  // is given takes precedence over the project's default.
   it('carries no duration unless one is asked for', () => {
     expect('maxDuration' in functionConfig('nodejs22.x')).toBe(false)
     expect(functionConfig('nodejs22.x', 300).maxDuration).toBe(300)
@@ -100,9 +88,6 @@ describe('the output a deploy reads', () => {
     expect(JSON.parse(read('config.json'))).toEqual(buildConfig())
   })
 
-  // No files of this service's own, and the directory has to exist and be
-  // empty: a missing one is what makes a deployment fall back to serving the
-  // project root.
   it('publishes an empty static directory', () => {
     expect(readdirSync(join(dir, 'static'))).toEqual([])
   })
@@ -128,9 +113,6 @@ describe('the output a deploy reads', () => {
     )
   })
 
-  // What `launcherType: 'Nodejs'` means: the platform imports the file and
-  // calls its default export with a request and a response. A bundle that
-  // exported anything else would deploy and then 500 on everything.
   it('exports a request listener, which is what the launcher calls', async () => {
     const bundle = (await import(
       resolve(dir, `functions/${FUNCTION}.func/index.mjs`)

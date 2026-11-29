@@ -5,43 +5,21 @@ import { POST_COLLECTION } from './types.ts'
 import type { FetchLike } from '../events/backfill.ts'
 import type { VenuePost } from './types.ts'
 
-// Same deadline as the venue page's identity read (see fetchActorProfile):
-// this fetch serves a panel on the venue page, where a slow appview must
-// cost at most 4s, not the backfill sweep's 10s budget.
+// The venue page's identity-read deadline, not the backfill's 10s.
 const NEWS_TIMEOUT_MS = 4000
 
 const timedNewsFetch: FetchLike = (url) =>
   globalThis.fetch(url, { signal: AbortSignal.timeout(NEWS_TIMEOUT_MS) })
 
-// How many posts the News rail shows.
 export const VENUE_NEWS_LIMIT = 10
 
-// The appview page is wider than the rail because getAuthorFeed has no
-// "originals only" filter: `posts_no_replies` still interleaves reposts,
-// and the rail shows the venue's own words (parseAuthorFeed drops the
-// rest). One page only — a repost-heavy account yields fewer than
-// VENUE_NEWS_LIMIT posts, which is accepted rather than walking cursors
-// inside the 4s budget above.
+// Wider than the rail: `posts_no_replies` still interleaves reposts, which
+// parseAuthorFeed drops. One page only, inside the 4s budget.
 const AUTHOR_FEED_PAGE = 30
 
 /**
- * The venue account's own posts out of a getAuthorFeed page, newest first
- * by the createdAt the card prints. Null when the body isn't an author
- * feed at all — the caller treats that like a failed fetch — while a
- * recognisable feed tolerates junk per item, so one malformed entry cannot
- * blank the rail.
- *
- * What a feed item has to be to survive: unwrapped (a `reason` marks a
- * repost or a pin — someone else's words, or an old post hoisted out of
- * order), the venue's own post in the post collection (parseAtUri on the
- * uri, backing up the author check), not a reply (the filter param already
- * asks, but it is the appview's promise, not a validated one), carrying
- * visible text (a media-only post renders as a blank card), and a
- * createdAt the card's timestamp can actually parse.
- *
- * Sorted here rather than trusted: the appview orders by its own indexedAt,
- * and a backdated or clock-skewed post would otherwise sit at the top of a
- * rail whose labels say it belongs further down.
+ * Null when the body isn't an author feed; junk items are skipped one by one.
+ * Re-sorted by createdAt because the appview orders by indexedAt.
  */
 export function parseAuthorFeed(
   body: unknown,
@@ -51,8 +29,7 @@ export function parseAuthorFeed(
   const posts: VenuePost[] = []
   const seen = new Set<string>()
   for (const item of body.feed) {
-    // `!= null` rather than `!== undefined`: a body that spells "no
-    // wrapper" as `reason: null` must not read as a repost.
+    // `!= null`: `reason: null` is not a repost.
     if (!isObject(item) || item.reason != null) continue
     const post = item.post
     if (!isObject(post)) continue
@@ -77,9 +54,7 @@ export function parseAuthorFeed(
     .slice(0, VENUE_NEWS_LIMIT)
 }
 
-// Null is "could not read", [] is "this account posted nothing" — the rail
-// renders those differently (a retry hint versus an empty state), so the
-// distinction must survive to the payload.
+// Null is "could not read", [] is "posted nothing": the rail renders them differently.
 export async function fetchVenuePosts(
   did: string,
   fetchFn: FetchLike = timedNewsFetch,

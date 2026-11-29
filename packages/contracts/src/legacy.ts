@@ -1,18 +1,5 @@
-// Frozen snapshot of the hand-written coercers that validated every server fn
-// before this package existed, so equivalence.test.ts can prove the schemas
-// replacing them accept and produce the same things. Nothing ships against
-// these; they exist to be compared against.
-//
-// Every body here was diffed against its original in `apps/web/src/lib` at
-// commit bd256be, the merge-base of this branch, and matches modulo comments
-// and prettier's wrapping. Re-verify the same way rather than reading them as
-// current app code — dev may have moved on, and a body edited to make a test
-// pass would quietly make this suite prove nothing.
-//
-// The primitives they call are imported rather than copied: those moved into
-// ./primitives unchanged, and apps/web's own suites (search.test.ts,
-// url.test.ts, first-run.test.ts, return-to.test.ts, …) now run against the
-// moved copies, which is what holds up that half.
+// Frozen snapshot of the pre-contracts coercers (apps/web/src/lib at bd256be),
+// compared by equivalence.test.ts. Never edit a body to make a test pass.
 
 import { isValidRecordKey } from '@atproto/syntax'
 import {
@@ -312,11 +299,6 @@ export function toLoginInput(input: unknown): {
   }
 }
 
-// `unknown` is the honest input type for every one of these: they validated
-// server fn payloads, which is to say whatever a client sent. The two that
-// were declared narrower (toEventRef, and the filter trio's
-// `Record<string, unknown>`) are wrapped rather than re-declared, so the
-// equivalence table can hand all of them the same junk.
 export const LEGACY_COERCERS = {
   toUrlFilters: (d: unknown) => toUrlFilters(d as Record<string, unknown>),
   toEventFilters: (d: unknown) => toEventFilters(d as Record<string, unknown>),

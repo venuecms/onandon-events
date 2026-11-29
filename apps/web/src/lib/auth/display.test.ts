@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { accountDisplayName, accountInitial } from './display'
 
-// The popover prints the name over the handle, so an account with no display
-// name must report none — otherwise it reads "alice.bsky.social" over
-// "@alice.bsky.social".
 describe('accountDisplayName', () => {
   it('is the trimmed display name when there is one', () => {
     expect(
@@ -16,9 +13,6 @@ describe('accountDisplayName', () => {
   })
 
   it('is null for a name nothing would paint', () => {
-    // Reachable: the PDS stores what it is given, and the profile read only
-    // trims. Treating it as present would blank the label and cost the
-    // handle fallback everything downstream.
     for (const displayName of ['\u200B\u200B', '\u0301', '\u00AD \u200F']) {
       expect(
         accountDisplayName({
@@ -44,9 +38,6 @@ describe('accountDisplayName', () => {
   })
 })
 
-// VEN-990: on a phone the account control collapses to the avatar alone, so
-// when the viewer has no avatar image the initial IS the control. It must
-// always render something clickable-looking.
 describe('accountInitial', () => {
   it('uses the display name when there is one', () => {
     expect(
@@ -82,8 +73,6 @@ describe('accountInitial', () => {
   })
 
   it('takes a whole grapheme cluster, not the first code point in it', () => {
-    // Two regional indicators make one flag; the first alone renders as a
-    // boxed letter D.
     expect(
       accountInitial({
         did: 'did:plc:a',
@@ -94,7 +83,6 @@ describe('accountInitial', () => {
   })
 
   it('skips leading marks that would paint an empty circle', () => {
-    // Zero-width/bidi formatting, and a combining accent with no base.
     for (const displayName of ['\u200F\u200BNadia', '\u0301Nadia']) {
       expect(
         accountInitial({
@@ -117,7 +105,6 @@ describe('accountInitial', () => {
   })
 
   it('stays one character when uppercasing grows the letter', () => {
-    // 'ß'.toUpperCase() is 'SS'.
     expect(
       accountInitial({
         did: 'did:plc:a',

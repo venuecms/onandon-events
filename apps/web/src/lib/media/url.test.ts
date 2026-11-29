@@ -11,8 +11,6 @@ afterEach(() => {
 })
 
 describe('mediaHref', () => {
-  // The proxied deployment, and the shape every href had before the proxy
-  // moved: a path on this origin, which a rewrite sends to the API.
   it('keeps the proxy path relative when the API shares this origin', () => {
     vi.mocked(publicApiBaseUrl).mockReturnValue('')
 
@@ -27,9 +25,6 @@ describe('mediaHref', () => {
     )
   })
 
-  // Anything the proxy would refuse is left absolute, so a direct load of it
-  // still works wherever the policy permits one — prefixing an API origin onto
-  // it would point at a path that proxy will not serve.
   it('leaves an href the proxy will not serve alone', () => {
     vi.mocked(publicApiBaseUrl).mockReturnValue('https://api-events.onandon.cc')
 

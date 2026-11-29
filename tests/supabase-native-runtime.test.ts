@@ -9,18 +9,6 @@ import coreConfig from '../packages/core/vitest.config'
 import rootConfig from '../vitest.config'
 import stackConfig from '../vitest.stack.config'
 
-// The local Supabase runs as host processes, not containers. Three pieces have
-// to agree on that and each fails quietly on its own:
-//
-//   - without `[experimental] stack = true`, `--runtime native` is not a flag
-//     the CLI has, and a start fails on the argument rather than the setup;
-//   - without `--runtime native`, the default is `auto`, which the CLI
-//     documents as Docker first — so a machine with a reachable engine starts
-//     containers, and the choice is then persisted for that stack;
-//   - a CLI older than 3.4.0 has no native runtime at all, and whichever one a
-//     PATH holds may be anything, so the repo pins its own.
-
-/** The version `--runtime native` and the stack backend were verified on. */
 const MIN_CLI_VERSION = '3.4.0'
 
 const CONFIG = 'supabase/config.toml'
@@ -30,7 +18,6 @@ const STACK_CONFIG = 'vitest.stack.config.ts'
 const read = (relativePath: string) =>
   readFileSync(resolve(REPO_ROOT, relativePath), 'utf8')
 
-/** Body of a top-level TOML table, up to the next table header. */
 function tomlTable(toml: string, name: string): string | null {
   const match = new RegExp(
     `^\\[${name}\\]$([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`,
@@ -39,11 +26,9 @@ function tomlTable(toml: string, name: string): string | null {
   return match?.[1] ?? null
 }
 
-/** Every `supabase start ...` invocation a file carries, flags included. */
 const startCommands = (text: string): Array<string> =>
   text.match(/supabase start[^\n"'`]*/g) ?? []
 
-/** Tracked prose, so a new document is covered without being listed here. */
 const docs = (): Array<string> =>
   execFileSync('git', ['ls-files', '*.md'], {
     cwd: REPO_ROOT,
@@ -68,10 +53,6 @@ describe('the local supabase runtime', () => {
     const minimum = versionParts(MIN_CLI_VERSION)
     expect(parts.length).toBe(minimum.length)
 
-    // Lexicographic, so the *first* component that differs decides. A
-    // `some(part > minimum[i])` would pass 3.3.9 on its patch number alone,
-    // and 2.99.0 on its minor — both older than the release the native
-    // runtime arrived in.
     const firstDifference = parts.findIndex(
       (part, index) => part !== minimum[index],
     )
@@ -81,9 +62,6 @@ describe('the local supabase runtime', () => {
     ).toBe(true)
   })
 
-  // `pnpm test` is hermetic and needs nothing installed; the suites that start
-  // a Supabase are a separate config, reached by a separate script. Were they
-  // collected by the default run, every contributor and CI would start one.
   it('reaches the suites that start one by a script of their own', () => {
     const scripts = readManifest('.').scripts ?? {}
     expect(scripts['test:stack']).toContain(STACK_CONFIG)
@@ -105,8 +83,6 @@ describe('the local supabase runtime', () => {
     ).toBe(true)
   })
 
-  // The same split for the workspace guards, whose project collects
-  // `tests/**/*.test.ts` — a name a `.stack.test.ts` matches.
   it('keeps a workspace stack suite out of the default run too', () => {
     const file = 'tests/supabase-remote-url.stack.test.ts'
 
@@ -138,9 +114,6 @@ describe('the local supabase runtime', () => {
     )
   })
 
-  // A `pnpm supabase start` is what writes this file, so an uncommitted one
-  // leaves the tree dirty after a test run, and a stale one fails the start
-  // under `--frozen`, which the CLI implies in CI.
   it('pins the server the start resolves, at the version config.toml declares', () => {
     const major = /^major_version = (\d+)$/m.exec(read(CONFIG))?.[1]
     expect(major).toBeDefined()

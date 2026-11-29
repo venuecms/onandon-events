@@ -10,12 +10,6 @@ import type {
   ListedRecord,
 } from '@onandon/events-core/atproto/session'
 
-// The one route driven end to end: the real store, the real composition, the
-// real middleware, and a viewer whose repo is a fixture rather than a mock of
-// the reader in front of it. What the sibling suite asserts about the HTTP
-// contract it asserts against stubs; this is the case that would catch the two
-// halves having been wired to different things.
-
 const VENUE = 'did:plc:venue'
 
 function bookmarkOf(uri: string): ListedRecord {
@@ -72,9 +66,6 @@ describe('GET /v1/saved against a seeded store', () => {
     })
   })
 
-  // A bookmark of an event the store cannot produce is counted, not dropped
-  // silently: the page says "every event you've saved" and has to stop
-  // claiming that when it is short.
   it('counts a bookmark the store cannot resolve', async () => {
     const response = await appFor(
       viewerWithBookmarks([
@@ -101,9 +92,6 @@ describe('GET /v1/saved against a seeded store', () => {
     })
   })
 
-  // The distinction the throwing session reader exists for: an unreadable
-  // session store is `degraded`, not signed out. The first renders "we
-  // couldn't load your saved events", the second renders "sign in".
   it('answers degraded when the session store will not answer', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const app = createApp({

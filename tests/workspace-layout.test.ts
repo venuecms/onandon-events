@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { workspaceIncludes } from './workspace-layout'
 
-// Measured against pnpm 10.34.3 by listing `pnpm -r` against each of these
-// in a scratch workspace, not read off the docs.
 describe('workspaceIncludes', () => {
   it('stops a single star at a path separator', () => {
     expect(workspaceIncludes(['apps/*'], 'apps/web')).toBe(true)

@@ -2,8 +2,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ComponentProps, ReactNode } from 'react'
 
-// A Link throws outside a router, so an anchor stands in and `to` becomes the
-// href.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, ...rest }: { to: string } & ComponentProps<'a'>): ReactNode => (
     <a href={to} {...rest} />
@@ -30,8 +28,6 @@ describe('FollowNothingNote', () => {
     expect(html).toMatch(/<a href="\/events"[^>]*>search page<\/a>/)
   })
 
-  // The joining spaces live in the JSX, not the copy, so a dropped `{' '}`
-  // renders as "on thesearch page" and nothing else catches it.
   it('joins its three catalog entries into one sentence', () => {
     expect(textOf(html)).toBe(
       'You’re not following any organizations yet — find some on the search page and their events show up here.',

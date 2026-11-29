@@ -8,11 +8,7 @@ import type {
 
 export type { LoginErrorCode, StartLoginResult } from '#/lib/auth/login-errors'
 
-/**
- * Kick off the atproto OAuth flow for a handle or DID. The answer is the
- * authorization URL the browser should navigate to, or why we could not mint
- * one.
- */
+/** Resolves to the authorization URL to navigate to, or why one could not be minted. */
 export function startAtprotoLogin(
   input: LoginInput,
 ): Promise<StartLoginResult> {
@@ -20,18 +16,8 @@ export function startAtprotoLogin(
 }
 
 /**
- * Who the header should show. Deliberately the cheap read — one KV get on the
- * API side, no token refresh and no distributed lock, on a path every page
- * render takes.
- *
- * It can therefore lag a grant that has just died, but no longer *outlives*
- * one: the API deletes the app session as soon as it finds the grant gone and
- * clears the cookie on the way out, so the first gated feature to look
- * converges this to signed-out.
- *
- * An unreachable session store answers null rather than failing — that is the
- * API's contract for this endpoint — and a transport failure is caught by
- * sessionQuery, which the whole app renders behind.
+ * The cheap read (no token refresh) for every page render. It can lag a grant
+ * that just died; the first gated feature to check converges it to signed-out.
  */
 export function getCurrentUser(
   options?: RequestOptions,
@@ -40,11 +26,8 @@ export function getCurrentUser(
 }
 
 /**
- * Whether the viewer holds a *working* OAuth session, not just an app-session
- * cookie. The login page gates on this rather than getCurrentUser, and the
- * asymmetry is the point: the strict answer must guard the one page that can
- * repair a session, or a cookie whose grant has died would redirect the viewer
- * away from signing in again.
+ * Whether the viewer holds a working OAuth session, not just a cookie. The
+ * login page must gate on this, or a dead grant would redirect away from re-login.
  */
 export function hasActiveSession(options?: RequestOptions): Promise<boolean> {
   return api()

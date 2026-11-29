@@ -1,25 +1,13 @@
 import type { ApiClient } from './client.ts'
 
-// Every method the client exposes, with arguments that satisfy it. Shipped
-// rather than kept in a test file because two suites read it: this package's
-// own, which asserts what each call puts on the wire, and apps/api's, which
-// asserts that every one of these paths is a route that service actually
-// registers. A method missing from here is a method neither suite covers,
-// which `uncoveredMethods` below is what catches.
+// Every client method with arguments that satisfy it. Shipped because apps/api's
+// suite also reads it to assert each path is a registered route.
 
 export interface ClientCall {
-  /** `<group>.<method>`, which is also what a failure is reported as. */
   readonly name: string
   readonly method: 'GET' | 'POST' | 'DELETE'
-  /** The path with its arguments substituted, no query string. */
   readonly path: string
-  /**
-   * Set where the service answers 204 and returns nothing. The transport holds
-   * these calls to that status exactly — a 200 of HTML from a missing rewrite
-   * also carries no body, and taking it for success would report a delete or a
-   * sign-out that never reached the service — so which calls they are is part
-   * of the surface rather than a detail of one suite's stub.
-   */
+  /** The transport requires exactly 204: a 200 of HTML from a missing rewrite must not pass as success. */
   readonly noContent?: true
   readonly invoke: (client: ApiClient) => Promise<unknown>
 }
@@ -238,13 +226,7 @@ export const CLIENT_CALLS: ReadonlyArray<ClientCall> = [
   },
 ]
 
-/**
- * The methods the table above leaves out, as `<group>.<method>` names.
- *
- * Walked off the client itself rather than counted: a method added to a group
- * with no entry here is one no suite calls, and the shape of this package is
- * exactly a set of groups of functions.
- */
+/** Client methods with no entry in `CLIENT_CALLS`, i.e. ones no suite calls. */
 export function uncoveredMethods(client: ApiClient): Array<string> {
   const covered = new Set(CLIENT_CALLS.map((call) => call.name))
   const names: Array<string> = []

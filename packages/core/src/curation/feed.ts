@@ -14,12 +14,8 @@ import type { FeedEvent, FeedReason } from '@onandon/events-contracts'
 
 export type { FeedEvent, FeedReason } from '@onandon/events-contracts'
 
-// composeFeed matches bookmarks by (did, rkey) and the collection is not
-// recoverable from a subject alone, so each ingested collection gets a
-// candidate. Bounded by eventCollections(): a bookmark of an event indexed
-// under a collection this deployment no longer ingests resolves to no
-// candidate. The alternative, a per-repo read per bookmark, would pull whole
-// histories.
+// A bookmark's collection isn't recoverable from its subject, so each ingested
+// collection gets a candidate.
 export function savedCandidateUris(savedUris: Iterable<string>): string[] {
   const out = new Set<string>()
   for (const uri of savedUris) {
@@ -32,13 +28,7 @@ export function savedCandidateUris(savedUris: Iterable<string>): string[] {
   return [...out]
 }
 
-/**
- * The subjects of a walked collection — an event's at:// URI for a bookmark,
- * a venue's DID for a follow.
- *
- * Records come off someone else's PDS, so a subject that is not a string is
- * dropped rather than carried into a store read as `undefined`.
- */
+/** Non-string subjects are dropped: these come off someone else's PDS. */
 export function recordSubjects(
   records: ReadonlyArray<{ value: Record<string, unknown> }>,
 ): string[] {
@@ -47,9 +37,8 @@ export function recordSubjects(
   )
 }
 
-// Every publisher composeFeed can pick out of a scope, known before an event is
-// read, so the presence read for the verified ticks can ride the main gather. A
-// superset, not the exact set — callers cut it back with claimedForItems.
+// A superset known before any event is read, so the claim read rides the main
+// gather; claimedForItems cuts it back.
 export function claimCandidateDids(scope: {
   dids: readonly string[]
   uris: readonly string[]
@@ -62,8 +51,7 @@ export function claimCandidateDids(scope: {
   return [...out]
 }
 
-// Cut back to the publishers actually on the feed. Entries keep their `null`
-// names — venueLine reads null as "no line of its own", not "never claimed".
+// Entries keep their `null` names: null means "no line of its own", not unclaimed.
 export function claimedForItems(
   claimed: ReadonlyMap<string, string | null>,
   items: readonly FeedEvent[],
@@ -76,39 +64,27 @@ export function claimedForItems(
   return out
 }
 
-// Two legs of one reason, because to a viewer "Friends" on a card means the
-// same thing either way: this is here because of someone you follow.
 export type FriendScope = {
-  // Bounded by the activity page, so this leg reaches as far back as the log does.
   activityUris?: Iterable<string>
-  // On atproto an event is published by a person as often as by a venue, so a
-  // friend putting on a show lands in the feed before anyone has RSVPed. By
-  // publisher DID, so it needs no (did, rkey) matching.
+  // By publisher DID: a friend putting on a show lands before anyone RSVPs.
   publisherDids?: Iterable<string>
 }
 
-// Saved bookmarks and friend activity are both matched by (did, rkey), so one
-// written under another collection variant of the same record still counts.
-// Saved wins ties, so a chosen event never hides below one the feed picked.
+// Matched by (did, rkey), not uri. Saved wins ties.
 export function composeFeed(
   events: CardEvent[],
   savedUris: Iterable<string>,
   followedDids: Iterable<string>,
   friends: FriendScope = {},
-  // Now, for the friends leg, which is the only one that needs it. A past event
-  // the viewer saved, or one a venue they follow put on, belongs under
-  // "Earlier" because they chose it; a friend's "interested" on a show three
-  // days gone is not something they picked.
+  // Only the friends leg needs it: a past event a friend was interested in is
+  // not one the viewer chose, so it stays out of "Earlier".
   nowMs?: number,
 ): FeedEvent[] {
   const saved = refKeysOf(savedUris)
   const friendActivity = refKeysOf(friends.activityUris ?? [])
   const friendPublishers = new Set(friends.publisherDids ?? [])
   const followed = new Set(followedDids)
-  // By (did, rkey), the same guard composeSaved documents: savedCandidateUris
-  // fans a bookmark across collection variants on purpose, so the candidates
-  // come back as two events for one, and every reason here matches
-  // collection-blind.
+  // savedCandidateUris fans one bookmark across collection variants on purpose.
   const seen = new Set<string>()
   const picked: Array<FeedEvent & { startMs: number }> = []
   for (const event of events) {
@@ -117,8 +93,6 @@ export function composeFeed(
     if (seen.has(ref)) continue
     if (saved.has(ref)) reasons.push('saved')
     if (followed.has(event.did)) reasons.push('following')
-    // One badge and one `unfinished` gate for both legs: a card the viewer did
-    // not choose has no business in "Earlier" whichever leg put it there.
     if (
       (friendActivity.has(ref) || friendPublishers.has(event.did)) &&
       unfinished(event, nowMs)
@@ -139,31 +113,24 @@ export function composeFeed(
   return picked.map(({ event, reasons }) => ({ event, reasons }))
 }
 
-// How far back the landing payload reaches. A window rather than a clean cut at
-// `now`, because the client sections by viewer-local calendar day where the
-// store compares instants; two days covers the widest offsets and
-// ZONELESS_GRACE_MS.
+// A window, not a cut at `now`: the client sections by local day, the store by
+// instant. Two days covers the widest offsets and ZONELESS_GRACE_MS.
 export const UPCOMING_FEED_WINDOW_MS = 2 * DAY_MS
 
-// Whether an event belongs to the feed's upcoming half. Undated events do —
-// startInstantMs reads them as +Infinity. Unexported on purpose: asked bare, it
-// would miss the friends exemption below.
+// Undated events are upcoming. Unexported: asked bare, it misses the friends exemption.
 function withinUpcomingWindow(event: CardEvent, nowMs: number): boolean {
   return startInstantMs(event.startsAt) >= nowMs - UPCOMING_FEED_WINDOW_MS
 }
 
-// The friend legs have no counterpart in the Earlier walk on purpose, so a
-// friends item stays as long as composeFeed's own `unfinished` gate admits it,
-// and a show a friend is at right now cannot vanish at the window's edge.
+// Friend items stay while `unfinished` admits them, so a show a friend is at
+// right now can't vanish at the window's edge.
 export function keepInUpcomingFeed(item: FeedEvent, nowMs: number): boolean {
   return (
     withinUpcomingWindow(item.event, nowMs) || item.reasons.includes('friends')
   )
 }
 
-// The cross-page half of composeEarlierFeed's dedupe: one record's two rows can
-// land on either side of a page boundary, where the per-page dedupe cannot see
-// them both. Order keeps the first appearance.
+// Across pages, where the per-page dedupe cannot see both rows.
 export function dedupeFeedEvents(items: FeedEvent[]): FeedEvent[] {
   const seen = new Set<string>()
   return items.filter(({ event }) => {
@@ -174,28 +141,19 @@ export function dedupeFeedEvents(items: FeedEvent[]): FeedEvent[] {
   })
 }
 
-// Most records carry no endsAt, so "has it finished" is inferred from the start
-// — by calendar day, since groupByWhen only files a *past day* under "Earlier".
-// Without this an 8pm show would drop out of the feed at 8:01.
+// Most records have no endsAt; without this an 8pm show drops out at 8:01.
 const NO_END_GRACE_MS = DAY_MS
 
-// A date-only value names a day, and a timed value with no zone resolves
-// against the *server's*. Either way the instant moves by up to a day and a
-// half, so the allowance covers the whole range rather than guessing a zone.
+// Date-only or zoneless values can shift by up to a day and a half.
 const ZONELESS_GRACE_MS = 2 * DAY_MS
 
-// Both shapes are read off the string in parse.ts, which the RSS feed's date
-// line reads too — it needs to tell the two apart where this does not.
 function zoneless(value: string | undefined): boolean {
   if (value === undefined) return false
   return !hasTimeOfDay(value) || !hasZoneDesignator(value)
 }
 
-// Deliberately not eventTimeMs, whose createdAt fallback would read an undated
-// event as having happened when it was published. No `nowMs` means no opinion.
-// Exported for the RSS feed, which asks it of every item: day bucketing cannot
-// answer it, since it reads the start alone and files a festival running to the
-// end of the month under "Earlier" on its second day.
+// Not eventTimeMs, whose createdAt fallback would read an undated event as past.
+// No `nowMs` means no opinion.
 export function unfinished(
   event: CardEvent,
   nowMs: number | undefined,
@@ -203,27 +161,18 @@ export function unfinished(
   if (nowMs === undefined) return true
   const ends = event.endsAt === undefined ? NaN : Date.parse(event.endsAt)
   const end = Number.isFinite(ends) ? ends : null
-  // +Infinity when the record has no parseable start.
   const start = startInstantMs(event.startsAt)
   if (!Number.isFinite(start)) {
-    // Undated: nothing says it is over unless it carries an end, which is then
-    // the only date there is to go on. A date-only end names a day, and judging
-    // it at that day's UTC midnight finishes an event hours early in a western
-    // zone.
+    // A date-only end judged at UTC midnight would finish hours early in a western zone.
     if (end === null) return true
     return end + (zoneless(event.endsAt) ? ZONELESS_GRACE_MS : 0) >= nowMs
   }
-  // An end that says the event lasts some time is the authority, and the no-end
-  // grace does not apply to it: a 19:00–22:00 show said when it was over.
-  // Strictly later than the start, because the equal case is not a duration: an
-  // all-day event written `'2026-10-10'`→`'2026-10-10'` parses both halves to
-  // the same midnight, and trusting that would finish it before its own day
-  // began. An end that doesn't pin its own zone gets the allowance too.
+  // A real duration is the authority. Strictly later: an all-day event written
+  // day→same day parses both to midnight and would end before it began.
   if (end !== null && end > start) {
     return end + (zoneless(event.endsAt) ? ZONELESS_GRACE_MS : 0) >= nowMs
   }
-  // An end written *before* the start happens and is garbage rather than an
-  // early finish, so it must not drop a show that hasn't started.
+  // An end before the start is garbage, not an early finish.
   return (
     start + (zoneless(event.startsAt) ? ZONELESS_GRACE_MS : NO_END_GRACE_MS) >=
     nowMs

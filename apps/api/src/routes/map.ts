@@ -10,10 +10,7 @@ import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// The public leg only. The followed map reads the viewer's follow list and is
-// session surface, so it stays out — and this route carrying `publicCache()`
-// is what makes reaching for a session on it a throw rather than a silently
-// poisoned entry.
+// Public leg only: the followed map is session surface, and `publicCache()` here makes reaching for a session throw.
 
 export const mapEventsRoute = createRoute({
   method: 'get',
@@ -38,9 +35,7 @@ export const mapEventsHandler: RouteHandler<
   ApiEnv
 > = async (c) => {
   const payload = await loadPublicMap(c.req.valid('query'))
-  // The index-wide total, not the match count: an empty store may be seconds
-  // from filling, while a filter that matches nothing against a populated one
-  // is a real answer. So even a 'needs-location' response caches.
+  // The index-wide total, not the match count, so even a 'needs-location' answer caches once the store is populated.
   if (payload.total > 0) c.var.cachePublicly()
   return c.json(payload, 200)
 }

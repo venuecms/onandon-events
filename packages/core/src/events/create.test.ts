@@ -131,8 +131,6 @@ describe('buildEventRecord', () => {
     })
   })
 
-  // The union's address member has no latitude and its geo member has no
-  // street, so a located event is two entries for one place.
   it('writes a resolved place as an address and the coordinate beside it', () => {
     const record = buildEventRecord(
       request({ location: 'Fylkingen', place: PLACE }),
@@ -157,11 +155,6 @@ describe('buildEventRecord', () => {
     ])
   })
 
-  // addressLines gives an unnamed coordinate to the one line a record renders,
-  // where a named one has to match that line's name to be folded into it. The
-  // compose form keeps the two in step by dropping the pin whenever the line
-  // is retyped; `POST /v1/events` lets a client send a name of its own, and
-  // this is the record that has to come out of it.
   it('leaves the coordinate unnamed, however the client named the venue', () => {
     const record = buildEventRecord(
       request({ location: 'The small room upstairs', place: PLACE }),
@@ -179,8 +172,6 @@ describe('buildEventRecord', () => {
     expect(record.locations).toMatchObject([{ name: 'Fylkingen' }, {}])
   })
 
-  // An entry that is a `$type` and nothing else is what toLocations reads as
-  // no entry at all, so the coordinate goes out on its own.
   it('writes only the coordinate for a place with nothing else to say', () => {
     const record = buildEventRecord(
       request({
@@ -198,8 +189,6 @@ describe('buildEventRecord', () => {
     ])
   })
 
-  // The author's own coordinate has to survive the parser every ingest path
-  // shares, or the map and the event page's [ map ] link never see it.
   it('round-trips both entries through toEvent', () => {
     const record = buildEventRecord(
       request({ location: 'Fylkingen', place: PLACE }),
@@ -246,8 +235,6 @@ describe('buildEventRecord', () => {
     ])
   })
 
-  // The author's own cover has to survive the round trip through the parser
-  // every ingest path shares, or it is invisible on the page they land on.
   it('round-trips through toEvent as a stored cover', () => {
     const record = buildEventRecord(
       request({
@@ -296,17 +283,12 @@ describe('createEvent', () => {
     expect(addKnownRepo).toHaveBeenCalledWith(AUTHOR)
   })
 
-  // The record is in the author's repo whatever the index did with it, and
-  // ingest re-reads the repo. Raising here would report a publish that
-  // happened as one that failed.
   it('still reports success when the index write fails', async () => {
     vi.mocked(upsertEvent).mockRejectedValueOnce(new Error('pg is down'))
     const created = await createEvent(async () => fakeSession(), request(), NOW)
     expect(created.rkey).toBe('3kcompose')
   })
 
-  // The index drops anything past its horizon on the way in and again on every
-  // read, so publishing one would send the author to a page that 404s.
   it('refuses a start the index will not carry, before writing anything', async () => {
     const session = fakeSession()
     await expect(
@@ -326,9 +308,6 @@ describe('createEvent', () => {
     expect(upsertEvent).not.toHaveBeenCalled()
   })
 
-  // The horizon reads the later of the two, so a run that began outside it and
-  // ends inside it is still on — and refusing it would be refusing a festival
-  // for its opening night.
   it('takes a long run whose end is inside the horizon', async () => {
     const created = await createEvent(
       async () => fakeSession(),
@@ -361,8 +340,6 @@ describe('createEvent', () => {
     ])
   })
 
-  // A record published without the cover the author picked is worse than a
-  // compose they can retry.
   it('does not publish a record when the cover upload fails', async () => {
     const session = fakeSession()
     session.uploadBlob = async () => {

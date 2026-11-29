@@ -2,16 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { CLIENT_CALLS, createApiClient } from '@onandon/events-api-client'
 import { createApp } from '../app.ts'
 
-// The seam between the two halves of VEN-1116: every call @onandon/events-api-client
-// can make has to address a route this service registers, with the method it
-// registered it under. Without this, a renamed path is a 404 nothing fails on
-// until a page is opened — the client's types say nothing about where it
-// points, and the OpenAPI document says nothing about who calls it.
-//
-// No handler runs: the client is driven against a fetch that records and
-// answers 204, and the recorded URLs are matched against the document the
-// routes define themselves. That keeps this a statement about routing rather
-// than about a database.
+// Every api-client call must address a route this service registers, under the same method. No handler runs.
 
 interface Recorded {
   method: string
@@ -20,8 +11,7 @@ interface Recorded {
 
 function recordedCalls(): Promise<Array<Recorded>> {
   const calls: Array<Recorded> = []
-  // By method and path both: the event page's read and the delete share a
-  // path, and answering that read a 204 is a failure rather than a success.
+  // By method and path: the event read and the delete share a path.
   const noContent = new Set(
     CLIENT_CALLS.filter((call) => call.noContent).map(
       (call) => `${call.method} ${call.path}`,
@@ -34,9 +24,6 @@ function recordedCalls(): Promise<Array<Recorded>> {
         method: (init as RequestInit | undefined)?.method ?? 'GET',
         path: new URL(String(input)).pathname,
       })
-      // What the transport will accept for this call, and no more: JSON for a
-      // read, a bare 204 for a call the table marks `noContent` — each is
-      // what the other would be refused for.
       const seen = `${(init as RequestInit | undefined)?.method ?? 'GET'} ${
         new URL(String(input)).pathname
       }`
@@ -52,7 +39,6 @@ function recordedCalls(): Promise<Array<Recorded>> {
   )
 }
 
-/** `/v1/venues/{did}/events` as a matcher for a path with a DID in it. */
 function templateMatcher(template: string): RegExp {
   const pattern = template
     .split('/')
@@ -70,7 +56,6 @@ type Document = ReturnType<ReturnType<typeof createApp>['getOpenAPI31Document']>
 function routes(): Array<{
   matcher: RegExp
   methods: Set<string>
-  /** The success statuses each method declares, by method. */
   statuses: Map<string, Set<string>>
 }> {
   const paths: Document['paths'] = createApp().getOpenAPI31Document({
@@ -90,10 +75,6 @@ function routes(): Array<{
 }
 
 describe('@onandon/events-api-client against this service', () => {
-  // The other half of the status the transport insists on: the client refuses
-  // anything but a 204 for these three, so the routes have to declare it. A
-  // route that started answering 200 with a body would fail every one of them
-  // in the browser and nothing here would have noticed.
   it('answers 204 on exactly the calls the client sends nothing back for', () => {
     const declared = new Set<string>()
     for (const { matcher, methods, statuses } of routes()) {
@@ -130,15 +111,11 @@ describe('@onandon/events-api-client against this service', () => {
     expect(unrouted).toEqual([])
   })
 
-  // The table is what the assertion above walks, so an empty one would pass it
-  // without having checked anything.
   it('has calls to check', async () => {
     expect((await recordedCalls()).length).toBe(CLIENT_CALLS.length)
     expect(CLIENT_CALLS.length).toBeGreaterThan(30)
   })
 
-  // Not a restatement of the above: it proves the matcher can fail, so a
-  // mistake in `templateMatcher` cannot make the whole suite vacuous.
   it('does not match a path this service never registered', () => {
     const registered = routes()
 

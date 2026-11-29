@@ -16,13 +16,11 @@ function deps(overrides: Partial<LoginDeps> = {}): LoginDeps {
   }
 }
 
-/** How authorize() reports a failure on the user's side of the flow. */
 const rejectsAtIdentity = () =>
   Promise.reject(
     new OAuthResolverError('Failed to resolve identity: alice.bsky.social'),
   )
 
-/** How it reports anything else — our client, our stores, the network. */
 const rejectsAtOurEnd = () =>
   Promise.reject(new Error('OAuth "invalid_client_metadata" error: ...'))
 
@@ -69,8 +67,6 @@ describe('startLogin', () => {
   })
 
   it('does not resolve the handle at all when sign-in succeeds', async () => {
-    // authorize() already resolves it; a second lookup would only add a DNS
-    // round trip to the critical path.
     const resolveHandle = vi.fn(async () => DID)
 
     await expect(
@@ -85,10 +81,6 @@ describe('startLogin', () => {
     })
 
     it('says so without blaming the handle', async () => {
-      // The VEN-856 report: on a Vercel preview the authorization server
-      // cannot fetch our client metadata (Deployment Protection),
-      // authorize() throws for every handle, and the form accused the user
-      // of a typo.
       await expect(
         startLogin(
           'alice.bsky.social',
@@ -167,9 +159,6 @@ describe('startLogin', () => {
     })
 
     it('blames the account, not the typing, when the handle does resolve', async () => {
-      // A stale `_atproto` record pointing at an old DID resolves fine and
-      // still fails authorize()'s bi-directional check. Neither "check the
-      // spelling" nor "try again in a moment" would ever come true.
       await expect(
         startLogin(
           'alice.bsky.social',
@@ -180,8 +169,6 @@ describe('startLogin', () => {
     })
 
     it('claims nothing either way for a DID', async () => {
-      // The app never resolves a DID itself, so it cannot tell a DID that
-      // does not exist from a host that refused.
       await expect(
         startLogin(SOME_DID, undefined, deps({ authorize: rejectsAtIdentity })),
       ).resolves.toEqual({ ok: false, error: 'start-failed' })

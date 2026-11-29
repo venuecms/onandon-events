@@ -1,9 +1,4 @@
 // @vitest-environment jsdom
-//
-// VEN-1063. The subject is an open modal — its copy, and what each of its two
-// buttons does — none of which a server render can be asked about, because
-// Radix mounts the content through a portal only once it is open. The rest of
-// the suite stays a plain node run (see vitest.config.ts).
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -11,14 +6,12 @@ import { LocationConsentDialog } from './location-consent-dialog'
 import type { ReactElement } from 'react'
 import type { Root } from 'react-dom/client'
 
-// React reads this off the global to decide whether `act` is allowed to run;
-// it ships no ambient declaration for it.
 type ActGlobal = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 
 beforeAll(() => {
   ;(globalThis as ActGlobal).IS_REACT_ACT_ENVIRONMENT = true
-  // Radix's focus scope and scroll lock call into both while opening a modal,
-  // and jsdom implements neither. Nothing asserted below depends on them.
+  // jsdom has no pointer capture or scrollIntoView, which Radix calls while
+  // opening a modal.
   Element.prototype.hasPointerCapture = () => false
   Element.prototype.scrollIntoView = () => {}
   globalThis.ResizeObserver = class {
@@ -79,8 +72,6 @@ describe('the location explainer', () => {
     ).toBeNull()
   })
 
-  // The whole reason this dialog exists: the browser's own prompt says none
-  // of it, and these are the three promises the issue asks us to make.
   it('says what the location is for and where it stays', () => {
     render(<LocationConsentDialog {...PROPS} />)
     const text = dialog().textContent
@@ -89,8 +80,6 @@ describe('the location explainer', () => {
     expect(text).toContain('don’t keep it on our servers')
   })
 
-  // Without this the browser's prompt arrives as a surprise on top of ours,
-  // and a viewer who was not told to expect a second question dismisses it.
   it('warns that the browser will ask next', () => {
     render(<LocationConsentDialog {...PROPS} />)
     expect(dialog().textContent).toContain('browser will ask')
@@ -127,8 +116,6 @@ describe('the location explainer', () => {
     expect(onConfirm).not.toHaveBeenCalled()
   })
 
-  // The browser prompt is open and unanswered: a second confirm would start a
-  // second request whose late reply overwrites the first (see useLocateMe).
   it('cannot be confirmed twice while the browser prompt is up', () => {
     const onConfirm = vi.fn()
     render(
@@ -140,8 +127,6 @@ describe('the location explainer', () => {
     expect(onConfirm).not.toHaveBeenCalled()
   })
 
-  // A denial is the case the issue cares about most — the browser will not
-  // re-ask on its own, so the dialog has to stay up and say what happened.
   it('keeps the error and a retry in front of a viewer who was denied', () => {
     const onConfirm = vi.fn()
     render(

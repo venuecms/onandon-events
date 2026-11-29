@@ -8,10 +8,8 @@ import { readCookieValue } from '#/lib/events/location-selection'
 import { en } from '#/lib/i18n/messages/en'
 import type { Root } from 'react-dom/client'
 
-// The client branch of the cookie reader, for the reason
-// use-feed-view.test.tsx spells out: vitest runs no Start plugin, so the
-// isomorphic fallback is the server one and every write below would read back
-// as "never picked".
+// vitest runs no Start plugin, so the isomorphic reader would take its server
+// branch.
 vi.mock('#/lib/curation/stored-feed-view', () => ({
   FEED_VIEW_COOKIE: 'venue-feed-view',
   readFeedViewCookie: () => readCookieValue(document.cookie, 'venue-feed-view'),
@@ -52,8 +50,6 @@ describe('the Images menu item', () => {
   it('reads as what it is', () => {
     const control = renderItem()
     expect(host?.textContent).toContain(en['images.label'])
-    // A switch, not the pair of layout buttons it replaces: one setting with
-    // two states, which is what a settings menu holds.
     expect(control.getAttribute('role')).toBe('switch')
     expect(control.type).toBe('button')
   })
@@ -63,8 +59,6 @@ describe('the Images menu item', () => {
   })
 
   it('names the switch for the label beside it', () => {
-    // The label is the row's text; without the pairing the control's only
-    // accessible name is "switch".
     const control = renderItem()
     const label = host?.querySelector('label')
     expect(label?.getAttribute('for')).toBe(control.id)
@@ -82,8 +76,6 @@ describe('the Images menu item', () => {
   })
 
   it('matches the other rows of the account menu', () => {
-    // The same icon-then-text row ThemeMenuItem and Sign out draw, so the
-    // popover reads as one list rather than controls that drifted apart.
     renderItem()
     expect(host?.querySelector('svg')).not.toBeNull()
   })
@@ -97,10 +89,6 @@ describe('where it is mounted', () => {
     expect(popover).toMatch(/<ImagesMenuItem\s*\/>/)
   })
 
-  // This menu is the only control for a setting that reaches the signed-out
-  // feeds too, so it leaves with the other device-local picks — and from the
-  // same place they do, after a logout that actually succeeded. A null `user`
-  // is not the same fact: a failed session read answers that too.
   it('is cleared on the way out, with the other device-local picks', () => {
     const signOut = header.slice(
       header.indexOf('async function handleSignOut'),
@@ -122,8 +110,6 @@ describe('clearing the setting', () => {
   })
 
   it('deletes the cookie rather than writing the default over it', () => {
-    // A year-long cookie from the account that just left is not something to
-    // leave on a shared browser.
     saveFeedView('list')
     expect(document.cookie).toContain('venue-feed-view=list')
     clearFeedView()
@@ -131,8 +117,6 @@ describe('clearing the setting', () => {
   })
 
   it('writes nothing when there is nothing to clear', () => {
-    // It runs on every signed-out page load, where almost always no cookie was
-    // ever set.
     clearFeedView()
     let writes = 0
     const descriptor = Object.getOwnPropertyDescriptor(

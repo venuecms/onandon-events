@@ -21,10 +21,6 @@ const loaded: ViewerEventState = {
 
 describe('neutral viewer state', () => {
   it('reports an unknown rsvp record key as absent, not null', () => {
-    // `null` would assert "the scan ran and found nothing", which makes the
-    // next submit write directly instead of rescanning — and duplicate an
-    // RSVP that was there all along (VEN-845). A scan that *did* run says
-    // null outright.
     expect('rkey' in UNRESOLVED_RSVP).toBe(false)
     expect(UNRESOLVED_RSVP.degraded).toBe(true)
     expect(NO_RSVP).toEqual({ status: null, rkey: null, degraded: false })
@@ -44,9 +40,6 @@ describe('neutral viewer state', () => {
   })
 
   it('tells a failed curation read apart from an empty one', () => {
-    // Same flags, opposite meaning: "nothing saved" is actionable, "we
-    // could not find out" is not — and a Save button offered on the second
-    // would re-save an already-saved event and report success.
     expect(UNRESOLVED_CURATION.degraded).toBe(true)
     expect(NO_CURATION.degraded).toBe(false)
     expect(UNRESOLVED_CURATION.saved).toBe(NO_CURATION.saved)
@@ -62,14 +55,10 @@ describe('mergeViewerEventState', () => {
   }
 
   it('keeps an answer the viewer already has over a degraded re-read', () => {
-    // One flaky refetch must not re-label a saved event "Save" or un-press
-    // a confirmed RSVP — a degraded half carries no information at all.
     expect(mergeViewerEventState(loaded, degradedBoth)).toEqual(loaded)
   })
 
   it('merges the two halves independently', () => {
-    // They fail independently on the server, so a failed RSVP scan must not
-    // discard the bookmark read that succeeded beside it.
     expect(
       mergeViewerEventState(loaded, {
         signedIn: true,
@@ -101,9 +90,6 @@ describe('mergeViewerEventState', () => {
   })
 
   it('drops everything when the session identity changed', () => {
-    // The grant died mid-session: state read as a signed-in viewer says
-    // nothing about the signed-out one, and keeping it would leave their
-    // RSVP and bookmarks on screen.
     expect(mergeViewerEventState(loaded, SIGNED_OUT_VIEWER_STATE)).toEqual(
       SIGNED_OUT_VIEWER_STATE,
     )
@@ -144,9 +130,6 @@ describe('withRsvp', () => {
   })
 
   it('drops the patch when no prior state has loaded', () => {
-    // The controls stay disabled until the fetch lands, so there is nothing
-    // to patch here; inventing a state would assert saved/following flags
-    // this write never confirmed.
     expect(
       withRsvp(undefined, { status: 'going', rkey: 'x', degraded: false }),
     ).toBeUndefined()

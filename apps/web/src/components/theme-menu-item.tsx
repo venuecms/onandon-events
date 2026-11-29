@@ -14,9 +14,8 @@ import { useTranslate } from '#/lib/i18n/context'
 
 const MIN_READABLE_CONTRAST = 4.5
 
-// The Theme row of the account menu: dark mode, and the colour the site uses in
-// place of black. Reads the current theme on open rather than on render, so the
-// server-rendered header never depends on it.
+// Reads the theme on open, not on render, so the server-rendered header never
+// depends on it.
 export function ThemeMenuItem() {
   const t = useTranslate()
   const inputId = useId()

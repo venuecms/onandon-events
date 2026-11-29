@@ -5,11 +5,6 @@ import {
   venueRefInputSchema,
 } from '@onandon/events-contracts'
 
-// The coercers these cases were written against are schemas in
-// @onandon/events-contracts now, parsed here exactly as the server fns parse them. They
-// stay as a second reading of the rules, independent of that package's own
-// equivalence suite.
-
 const toVenueRef = (data: unknown) => venueRefInputSchema.parse(data)
 const toVenueEventsRequest = (data: unknown) =>
   venueEventsRequestInputSchema.parse(data)
@@ -46,10 +41,6 @@ describe('toVenueEventsRequest', () => {
   })
 
   it('treats absent and blank paging params as unset', () => {
-    // A cursor-less request is the first page; an unset limit is the default.
-    // Both normalize here so the store never sees an empty-string cursor,
-    // which would decode to null anyway but as a *cursor page*, suppressing
-    // the first page's summary fields.
     expect(toVenueEventsRequest({ did: 'did:plc:venue' })).toEqual({
       did: 'did:plc:venue',
       cursor: undefined,
@@ -64,9 +55,6 @@ describe('toVenueEventsRequest', () => {
     expect(() => toVenueEventsRequest({ did: 'not-a-did' })).toThrow(
       'a venue DID is required',
     )
-    // The sentence is zod's now, not ours: the shape rules are stated by the
-    // schema rather than by a hand-written guard, and nothing reads the
-    // message (see venue-actions.tsx).
     expect(() => toVenueEventsRequest(null)).toThrow()
   })
 })
@@ -97,7 +85,6 @@ describe('toClaimInput', () => {
       did: 'did:plc:venue',
       presence: { url: 'https://x.y' },
     })
-    // An all-blank presence would round-trip to null and un-claim the page.
     expect(() => toClaimInput({ did: 'did:plc:venue', name: '  ' })).toThrow(
       'add a name, about, or link',
     )

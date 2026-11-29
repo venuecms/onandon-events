@@ -72,8 +72,7 @@ describe('eventTokens', () => {
     ]) {
       expect(tokens.has(token)).toBe(true)
     }
-    // Whole tokens, not prefixes: the search query does the prefix matching, and
-    // the SQL haystack is fed this same set (see eventSearchText).
+    // Whole tokens, not prefixes: the search query does the prefix matching.
     expect(tokens.has('nigh')).toBe(false)
   })
 })

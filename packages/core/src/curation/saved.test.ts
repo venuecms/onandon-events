@@ -30,9 +30,6 @@ describe('composeSaved', () => {
   })
 
   it('matches a bookmark by did and rkey across collection variants', () => {
-    // The collection a bookmark was written against is not the collection the
-    // store ingested the record under; (did, rkey) is the identity the app
-    // addresses events by everywhere else.
     const stored = event('abc', VENUE_A, '2026-10-05T20:00:00Z')
     const savedUri = `at://${VENUE_A}/events.smokesignal.calendar.event/abc`
     expect(composeSaved([stored], [savedUri]).items.map((e) => e.rkey)).toEqual(
@@ -41,9 +38,6 @@ describe('composeSaved', () => {
   })
 
   it('shows one card when both collection variants are in the store', () => {
-    // savedCandidateUris fans a bookmark out over every ingested collection,
-    // so a record present under two of them comes back twice — same event,
-    // two store URIs, which dedupeByUri cannot see.
     const one = event('abc', VENUE_A, '2026-10-05T20:00:00Z')
     const two = {
       ...one,
@@ -75,8 +69,6 @@ describe('composeSaved', () => {
   })
 
   it('keeps events that already happened, so a saved list stays complete', () => {
-    // whenSections files these under "Earlier"; dropping them here would make
-    // the page disagree with the word "saved".
     const past = event('past', VENUE_A, '2020-01-01T20:00:00Z')
     const soon = event('soon', VENUE_A, '2026-10-05T20:00:00Z')
     const { items } = composeSaved([soon, past], [past.uri, soon.uri])
@@ -84,8 +76,6 @@ describe('composeSaved', () => {
   })
 
   it('counts the bookmarks the store could not resolve', () => {
-    // Saved events age out of the store's retention horizon, and the page has
-    // to say so rather than quietly listing fewer events than the viewer saved.
     const stored = event('here', VENUE_A, '2026-10-05T20:00:00Z')
     const gone = `at://${VENUE_B}/community.lexicon.calendar.event/gone`
     const { items, unavailable } = composeSaved([stored], [stored.uri, gone])
@@ -94,8 +84,6 @@ describe('composeSaved', () => {
   })
 
   it('counts a bookmark once however many times it was written', () => {
-    // Concurrent saves from two devices each write a record; the page must
-    // not report one missing event per duplicate.
     const gone = `at://${VENUE_B}/community.lexicon.calendar.event/gone`
     expect(composeSaved([], [gone, gone]).unavailable).toBe(1)
   })
@@ -110,11 +98,6 @@ describe('composeSaved', () => {
   })
 
   it('does not report another client’s bookmarks as missing events', () => {
-    // community.lexicon.bookmarks.bookmark is a shared community collection:
-    // a viewer who bookmarks Bluesky posts elsewhere has those records in the
-    // very collection this walks. They refer to no event, so counting them
-    // would tell a viewer with three saved events and forty bookmarked posts
-    // that forty saved events are no longer available.
     const { unavailable } = composeSaved(
       [],
       [
@@ -126,9 +109,6 @@ describe('composeSaved', () => {
   })
 
   it('still reports an event bookmark that resolved to nothing', () => {
-    // The case the count is for, and the one the check above must not swallow:
-    // a bookmark of a real event — including one written against another
-    // ingested collection variant — that the store no longer holds.
     const { unavailable } = composeSaved(
       [],
       [
@@ -141,9 +121,6 @@ describe('composeSaved', () => {
   })
 
   it('never reports a negative shortfall when a foreign bookmark resolves', () => {
-    // Matching is collection-blind and the count is not, so the two sets are
-    // different sizes on purpose. An event matched through a subject the count
-    // ignores must not drive the difference below zero.
     const stored = event('abc', VENUE_A, '2026-10-05T20:00:00Z')
     const { items, unavailable } = composeSaved(
       [stored],

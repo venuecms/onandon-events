@@ -27,9 +27,6 @@ describe('requestId', () => {
     expect(await a.text()).not.toBe(await b.text())
   })
 
-  // A public caller choosing the id a 5xx is correlated by is worth more to an
-  // attacker than a cross-service trace is to us; the front end reads ours off
-  // the response instead.
   it('never takes the id a caller asked for', async () => {
     const response = await app().request('/', {
       headers: { [REQUEST_ID_HEADER]: 'chosen-by-the-caller' },
@@ -41,8 +38,6 @@ describe('requestId', () => {
     )
   })
 
-  // One request misses the cache and every hit behind it would be handed that
-  // request's id as its own, for the whole stale window.
   it('stays off a response the CDN will hold', async () => {
     const instance = new Hono<ApiEnv>().use(requestId)
     instance.get('/events', (c) => {

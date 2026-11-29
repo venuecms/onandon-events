@@ -57,16 +57,14 @@ export const earlierInputSchema = z
 
 export type EarlierInput = z.infer<typeof earlierInputSchema>
 
-// Nullish input is a page with no cursor, not a bad request: this is the
-// second half of a feed the client asks for with no arguments at all.
+// Nullish input is the first page, not a bad request.
 export const earlierInputInputSchema = z.pipe(
   z
     .looseObject({})
     .nullish()
     .transform((data): EarlierInput => {
       const cursor = data ? cleanParam(data.cursor) : undefined
-      // cleanParam, like the other cursor validators: junk degrades to the
-      // first page rather than failing the read.
+      // Junk degrades to the first page rather than failing the read.
       return cursor === undefined ? {} : { cursor }
     }),
   earlierInputSchema,
@@ -84,13 +82,8 @@ export const savedPayloadSchema = z
     did: z.string().optional(),
     items: z.array(cardEventSchema),
     unavailable: z.number(),
-    /**
-     * False means `items` is a prefix of the viewer's bookmarks, so neither it
-     * nor `unavailable` is the whole story and the page has to stop claiming
-     * it is.
-     */
+    /** False when `items` is only a prefix of the viewer's bookmarks. */
     complete: z.boolean(),
-    // Pairs rather than a Map, because this crosses the API boundary as JSON.
     claimedVenues: z.array(claimedVenueSchema),
     degraded: z.boolean(),
   })
@@ -109,19 +102,12 @@ export type FeedEvent = z.infer<typeof feedEventSchema>
 export const feedPayloadSchema = z
   .object({
     signedIn: z.boolean(),
-    // Separate from `degraded`, which means the feed has nothing at all: this
-    // one still carries saved events and followed venues.
+    // Unlike `degraded`, the feed still carries saved events and followed venues.
     friendsDegraded: z.boolean(),
     did: z.string().optional(),
-    // The upcoming half when this payload is fetchForYou's, the whole feed
-    // when it is fetchForYouFiltered's, whose filter already caps what it
-    // reads.
     items: z.array(feedEventSchema),
-    // The one consumer left is DiscoveryRail, which subtracts it so the rail
-    // never offers a venue the viewer already follows.
     followedDids: z.array(z.string()),
-    // Publishing into the index is not a claim about who you are, so this is
-    // narrower than `knownVenueDids`.
+    // Narrower than `knownVenueDids`: publishing is not a claim of identity.
     claimedVenues: z.array(claimedVenueSchema),
     degraded: z.boolean(),
   })
@@ -134,8 +120,7 @@ export const forYouPayloadSchema = z
     feed: feedPayloadSchema,
     activity: activityPayloadSchema,
     modes: z.array(z.string()),
-    // Read for themselves, because `feed.items` stops at each venue's soonest
-    // events.
+    // `feed.items` stops at each venue's soonest events.
     topics: z.array(z.string()),
   })
   .meta({ id: 'ForYouPayload' })
@@ -147,8 +132,7 @@ export const earlierFeedPayloadSchema = z
     signedIn: z.boolean(),
     did: z.string().optional(),
     items: z.array(feedEventSchema),
-    // Carries the first page's pinned clock (see FeedCursor), so one scroll
-    // session cannot skip or repeat an event whose start passes mid-session.
+    // Carries the first page's pinned clock, so a scroll session cannot skip or repeat.
     nextCursor: z.string().nullable(),
     claimedVenues: z.array(claimedVenueSchema),
     degraded: z.boolean(),

@@ -1,21 +1,7 @@
-// What of the page is still whole.
-//
-// Smash mode cuts every piece of debris out of one pristine screenshot, so
-// without a record of what has already come off, a second click in the same
-// place would throw a second copy of pixels that are already lying there as
-// debris. That was survivable while debris faded out; now that it stays where
-// it was broken (VEN-1073), so would the duplicate.
-//
-// A coarse grid of flags rather than reading the damaged canvas back:
-// getImageData would answer exactly the same question and pay for a GPU sync
-// on every click to do it.
+// Debris is cut from one pristine screenshot, so already-broken areas must be
+// tracked or a second click re-throws them. A grid avoids getImageData's GPU sync.
 
-// What one flag covers. Cells are tested by their own centre, so this is
-// also how far the answer can be wrong for a point near the edge of a hole:
-// half a cell's diagonal, under 3px here. Finer than that buys resolution
-// nothing asks for — the ring itself is ragged by an order more than this —
-// and a page the size of a desktop screen is still only half a megabyte of
-// flags at 4.
+// Cells are tested by their centre, so this bounds the error near a hole's edge.
 export const MASK_CELL = 4
 
 export class DamageMask {
@@ -33,9 +19,7 @@ export class DamageMask {
     this.broken = new Uint8Array(this.cols * this.rows)
   }
 
-  // Whether the page has never been broken at this point. Somewhere there is
-  // no cell for is whole by default: nothing has been recorded about it, and
-  // the caller clamps its own cuts to the screenshot regardless.
+  // Uncovered points are whole by default.
   isWhole(x: number, y: number): boolean {
     const col = Math.floor(x / this.cell)
     const row = Math.floor(y / this.cell)
@@ -43,15 +27,7 @@ export class DamageMask {
     return this.broken[row * this.cols + col] === 0
   }
 
-  // Marks everything inside a ring. The hole erased from the page reaches
-  // further out than the shards it replaces do — it has to, or their own
-  // pixels are left around the rim — and that difference is page that is
-  // gone without anything having been cut from it. Recording only the cuts
-  // left it looking whole, so a later overlapping click would cut it and
-  // throw shards of pixels that are already not there.
-  //
-  // By cell centre rather than by coverage: at a cell this fine the half
-  // cell either way is under the hole's own raggedness.
+  // The whole ring, not just the cuts: the erased hole reaches past the shards.
   breakRing(ring: Array<[number, number]>): void {
     if (ring.length < 3) return
     const xs = ring.map(([x]) => x)
@@ -78,15 +54,13 @@ export class DamageMask {
   }
 }
 
-// Even-odd ray cast: count the edges a ray to the right crosses. The ring is
-// ragged and so not always convex, which rules out the cheaper tests.
+// Even-odd ray cast; the ring may be concave.
 function inside(ring: Array<[number, number]>, x: number, y: number): boolean {
   let within = false
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i]
     const [xj, yj] = ring[j]
-    // Strictly one above and one below, so a vertex exactly level with the
-    // ray is counted by one of its two edges and not by both.
+    // Strict on one side so a vertex level with the ray is counted once.
     if (yi > y !== yj > y && x < xi + ((y - yi) / (yj - yi)) * (xj - xi)) {
       within = !within
     }

@@ -2,21 +2,11 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 
-// Reading this package's own source, for the guards that can only be stated
-// about the code rather than about a value: what it imports, and which NSIDs
-// it can reach the network with.
-//
-// Through the TypeScript parser, never a hand-rolled scan: a `//` comment
-// after code on the same line, an apostrophe inside one, and a template's
-// fixed parts all go wrong in a regex, and the guards here are the kind that
-// pass silently when they break. apps/web has its own copy with the JSX
-// helpers its layout guards need; this one is the string-and-import half, and
-// it carries none of the TanStack poison that one does.
+// Through the TypeScript parser, never a regex: comments, apostrophes and
+// template parts break hand-rolled scans silently.
 
-/** The `src` directory this module lives in. */
 export const SRC = resolve(import.meta.dirname, '..')
 
-/** Every `.ts` under src, tests included, as absolute paths. */
 export function sourceFiles(): Array<string> {
   const out: Array<string> = []
   const walk = (dir: string) => {
@@ -40,7 +30,6 @@ export function parse(path: string): ts.SourceFile {
   )
 }
 
-/** The same parse for a fixture string, so a guard can test itself. */
 export function parseText(text: string): ts.SourceFile {
   return ts.createSourceFile(
     'fixture.ts',
@@ -72,11 +61,7 @@ export function stringsIn(node: ts.Node): Array<string> {
   return out
 }
 
-/**
- * Every module specifier the file imports or re-exports, static and dynamic.
- * Type-only imports count: a package that only types reach is still a
- * dependency of this one, and declaring it is the point of the guard.
- */
+/** Type-only imports count: a package only types reach is still a dependency. */
 export function importedSpecifiers(source: ts.SourceFile): Array<string> {
   const out: Array<string> = []
   eachNode(source, (node) => {

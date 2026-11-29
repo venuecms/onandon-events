@@ -24,11 +24,6 @@ const { completeOAuthCallback } = await import('./callback.ts')
 
 const DID = 'did:plc:viewer'
 
-/**
- * An OAuth session as `Agent` consumes one: a did and a fetch handler. The
- * profile fetch goes through it, which is what lets the success path be
- * exercised for real rather than only its catch.
- */
 function oauthSession(profile: Record<string, unknown> | 'fail') {
   return {
     did: DID,
@@ -96,7 +91,6 @@ describe('completeOAuthCallback', () => {
     expect(callback.mock.calls[0][0].get('iss')).toBe('https://p')
   })
 
-  // Cosmetic, so it must not cost the viewer their session.
   it('signs the viewer in under their did when the profile fetch fails', async () => {
     callback.mockResolvedValue({ session: oauthSession('fail'), state: null })
 
@@ -131,8 +125,6 @@ describe('completeOAuthCallback', () => {
     expect(setCookie).toBeUndefined()
   })
 
-  // The destination survives the failure, so the retry offered on /login still
-  // lands the viewer where they were going.
   it('carries the original destination through a failed callback', async () => {
     callback.mockRejectedValue(
       new OAuthCallbackError(new URLSearchParams(), undefined, '/saved'),

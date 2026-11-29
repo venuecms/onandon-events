@@ -1,7 +1,5 @@
-// Seeded randomness for the generative placeholders: every drawing has to be
-// reproducible from its seed, so nothing here touches Math.random.
+// Every drawing must be reproducible from its seed, so nothing here touches Math.random.
 
-/** mulberry32 — a tiny seeded PRNG returning floats in [0, 1). */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0
   return () => {
@@ -27,10 +25,7 @@ const GRADIENTS: ReadonlyArray<readonly [number, number]> = [
 const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
-/**
- * Classic 2D Perlin noise over a seeded permutation table. Returns a smooth
- * field bounded by ±√2/2 (unit gradients); same seed, same field.
- */
+/** Bounded by ±√2/2 (unit gradients). */
 export function createPerlin2(seed: number): (x: number, y: number) => number {
   const rng = mulberry32(seed)
   const perm = new Uint8Array(512)

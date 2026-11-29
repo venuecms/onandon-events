@@ -6,21 +6,9 @@ import { PublicCacheViolation, publicCache } from '../cache-policy.ts'
 import { sessionMiddleware } from '../middleware/session.ts'
 import type { ApiEnv } from '../types.ts'
 
-// The invariant this whole surface exists under: a For You feed, a saved list
-// or a viewer's RSVP held at a shared cache is one viewer's state served to
-// another. apps/web kept it by never calling cache()/cachePublicly() in those
-// server fns — a convention a new one could miss. Here it is assertions.
-//
-// The per-route half, that each answers `cache-control: no-store`, is in
-// session-routes.test.ts, which drives them against stubbed readers.
-
 const ROUTE_DIR = new URL('.', import.meta.url).pathname
 
-// Three domains have a public half and a viewer half, and they are separate
-// modules so the import check below stays a whole-file one: `-viewer.ts` is
-// the half that may not be cached. oauth.ts reads no viewer but mints the
-// cookie the rest of them read, which is the same state a shared cache would
-// hand to the wrong person.
+// `-viewer.ts` is each domain's uncacheable half. oauth.ts reads no viewer but mints the cookie the rest read.
 const SESSION_ROUTE_FILES = [
   'activity.ts',
   'auth.ts',
@@ -33,9 +21,6 @@ const SESSION_ROUTE_FILES = [
   'venues-viewer.ts',
 ]
 
-// The public reads and the infra routes, which carry their own cache-control,
-// plus the helpers and fixtures that sit in this directory without answering
-// anything.
 const NOT_A_SESSION_ROUTE = [
   'calendar.ts',
   'cron.ts',
@@ -53,10 +38,7 @@ const NOT_A_SESSION_ROUTE = [
 ]
 
 describe('the session surface carries no public cache policy', () => {
-  // Source-level, because a runtime check can only catch a route a test
-  // actually requests: `publicCache()` on one nobody exercises would ship.
-  // The import and not the word, so the paragraph in curation.ts explaining
-  // why these routes may not have it does not read as having it.
+  // The import, not the word, which curation.ts names in a comment.
   it('imports publicCache into none of its route modules', () => {
     const importsIt = /import\s*\{[^}]*\bpublicCache\b[^}]*\}/
 
@@ -67,8 +49,6 @@ describe('the session surface carries no public cache policy', () => {
     expect(offenders).toEqual([])
   })
 
-  // So the list above cannot silently stop covering this directory — the
-  // failure mode being a new session route that no assertion here reaches.
   it('lists every route module in this directory', () => {
     const present = readdirSync(ROUTE_DIR).filter(
       (file) =>
@@ -82,8 +62,6 @@ describe('the session surface carries no public cache policy', () => {
 })
 
 describe('publicCache on a session-reading route', () => {
-  // The enforcement itself, tripped the way one of these routes would trip it:
-  // not a missing header, an error on the first request.
   it('throws rather than quietly skipping the headers', async () => {
     let raised: unknown
     const app = new Hono<ApiEnv>()
@@ -107,8 +85,6 @@ describe('publicCache on a session-reading route', () => {
     expect(raised).toBeInstanceOf(PublicCacheViolation)
   })
 
-  // The same refusal for a route that reached the session some other way: the
-  // cookie on the way out is session state by definition.
   it('throws for a response that sets a cookie', async () => {
     let raised: unknown
     const app = new Hono<ApiEnv>()

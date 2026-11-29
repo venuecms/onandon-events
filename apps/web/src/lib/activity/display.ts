@@ -2,8 +2,6 @@ import { MAX_NAMES } from './types'
 import type { Translator } from '#/lib/i18n/translate'
 import type { ActivityActor, ActivityLine } from './types'
 
-// An actor's name for prose: display name first, then @handle. Null rather
-// than a fallback string, so callers decide what an unnamed actor becomes.
 function actorName(actor: ActivityActor): string | null {
   const profile = actor.profile
   if (profile?.displayName) return profile.displayName
@@ -11,9 +9,8 @@ function actorName(actor: ActivityActor): string | null {
   return null
 }
 
-// A line's headcount. `total` and not `actors.length`, because the two differ
-// by design: a card carries identities for at most CARD_NAME_SLOTS of its
-// people and a count of all of them.
+// `total`, not `actors.length`: a card carries at most CARD_NAME_SLOTS
+// identities but counts everyone.
 function lineTotal(line: ActivityLine): number {
   return Math.max(line.total, line.actors.length)
 }
@@ -22,13 +19,9 @@ export type CardFace = {
   did: string
   name: string
   url?: string
-  // What shows while the image loads, if it fails, or if there is no avatar.
   initial: string
 }
 
-// The face pile on a card: the card's best-ranked named people, up to
-// MAX_NAMES, and whether anyone is left over for the ellipsis circle. Everyone
-// a line carries is already best-first, so this reads them in order.
 export function cardFaces(lines: readonly ActivityLine[]): {
   faces: CardFace[]
   more: boolean
@@ -52,10 +45,8 @@ export function cardFaces(lines: readonly ActivityLine[]): {
   return { faces, more: people > faces.length }
 }
 
-// A line's kind to the key for each of the two shapes it can print in. The
-// whole clause is one entry — `'{who} is going…'`, not a name glued to a
-// translated "is going" — because Spanish and German put the copula and the
-// participle in different places relative to the subject.
+// Whole clauses, not a name glued to a verb: word order differs across
+// languages.
 const SOLO_KEY = {
   going: 'activityLine.solo.going',
   interested: 'activityLine.solo.interested',
@@ -68,14 +59,6 @@ const COUNT_KEY = {
   posted: 'activityLine.count.posted',
 } as const
 
-// The text beside the pile: "Elsa Bergman is going…" for one person, or
-// "44 going…" and "44 going, 3 interested…" for more. The faces say who, so a
-// card with many people counts them rather than spending the line on names.
-//
-// The ellipsis and the ", " between counts stay here rather than going into
-// the catalog: they are the shape of the list, not words, and every language
-// this ships joins a list the same way. The clauses either side of them are
-// translated.
 export function cardPhrase(
   t: Translator,
   lines: readonly ActivityLine[],

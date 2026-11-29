@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-//
-// The compose dialog is a form in a portal: what it publishes, and when the
-// button that publishes it is live, cannot be read off a server render.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -22,14 +19,12 @@ import type { GeocodedPlace } from '@onandon/events-contracts'
 import type { ReactElement } from 'react'
 import type { Root } from 'react-dom/client'
 
-// Statically imported above so the component and this file share the mocked
-// module: a dynamic import inside `act` resolves after the assertions.
+// Statically imported so the component shares the mock: a dynamic import inside `act` resolves after the assertions.
 vi.mock('#/lib/events/api', () => ({
   createEvent: vi.fn(),
   lookupPlaces: vi.fn(),
 }))
-// The re-encode is canvas work jsdom has no implementation for; what the
-// dialog owns is which of its answers becomes the draft's cover.
+// Canvas work jsdom cannot do.
 vi.mock('#/lib/events/cover', () => ({ readCover: vi.fn() }))
 
 const navigate = vi.fn(async () => {})
@@ -39,8 +34,7 @@ type ActGlobal = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 
 beforeAll(() => {
   ;(globalThis as ActGlobal).IS_REACT_ACT_ENVIRONMENT = true
-  // Radix reaches for both while opening a modal; jsdom implements neither,
-  // and nothing asserted here depends on them.
+  // Radix calls both while opening a modal; jsdom implements neither.
   Element.prototype.hasPointerCapture = () => false
   Element.prototype.scrollIntoView = () => {}
 })
@@ -94,8 +88,7 @@ function labelled(text: string): HTMLInputElement | HTMLTextAreaElement {
   return field
 }
 
-// React tracks the value it last wrote, so assigning through the element's own
-// setter is ignored; the prototype's is what a keystroke goes through.
+// React ignores a write through the element's own setter; a keystroke goes through the prototype's.
 function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto =
     field instanceof HTMLTextAreaElement
@@ -129,8 +122,7 @@ async function submit() {
   })
 }
 
-// jsdom has no DataTransfer to build a FileList with, and the dialog only
-// reads `files[0]`.
+// jsdom has no DataTransfer to build a FileList; the dialog reads only `files[0]`.
 async function pickFile(name = 'poster.jpg') {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')
   if (!input) throw new Error('no file input')
@@ -156,7 +148,6 @@ function buttonSaying(text: string): HTMLButtonElement {
   return button
 }
 
-// Every candidate the lookup offered, as the picker lists them.
 function candidates(): HTMLButtonElement[] {
   return [...document.querySelectorAll<HTMLButtonElement>('ul li button')]
 }
@@ -167,7 +158,6 @@ async function findPlace() {
   })
 }
 
-// Through Cancel, which is the same close path as Escape and the overlay.
 async function closeDialog() {
   await act(async () => {
     buttonSaying('Cancel').click()
@@ -232,8 +222,6 @@ describe('AddEventDialog', () => {
     })
   })
 
-  // The file input now names the file that was just picked, so leaving the
-  // previous cover in the draft would publish an image nothing on screen shows.
   it('drops the cover it had when a new pick cannot be read', async () => {
     vi.mocked(readCover).mockResolvedValueOnce({
       ok: true,
@@ -256,9 +244,6 @@ describe('AddEventDialog', () => {
     )
   })
 
-  // Publishing mid-encode would publish the event without the cover, and the
-  // cover would then land in the draft the publish had just reset — so the
-  // next compose would open holding the last one's poster.
   it('holds the publish while a cover is still being read', async () => {
     let release: (result: CoverResult) => void = () => {}
     vi.mocked(readCover).mockReturnValueOnce(
@@ -282,8 +267,6 @@ describe('AddEventDialog', () => {
     expect(createEvent).not.toHaveBeenCalled()
   })
 
-  // Two picks in flight finish in whichever order the files decode, and the
-  // last one the viewer chose is the one they mean.
   it('ignores a slow pick that the next one has already replaced', async () => {
     let releaseFirst: (result: CoverResult) => void = () => {}
     vi.mocked(readCover).mockReturnValueOnce(
@@ -292,8 +275,7 @@ describe('AddEventDialog', () => {
       }),
     )
     openDialog()
-    // Returns with the first pick still decoding: nothing resolves its promise
-    // until the release below.
+    // Returns with the first pick still decoding until the release below.
     await pickFile()
     vi.mocked(readCover).mockResolvedValueOnce({
       ok: true,
@@ -312,7 +294,6 @@ describe('AddEventDialog', () => {
     )
   })
 
-  // The one refusal retrying cannot fix, so it must not be told to retry.
   it('names the date when the index will not carry it', async () => {
     vi.mocked(createEvent).mockResolvedValue({
       ok: false,
@@ -329,8 +310,6 @@ describe('AddEventDialog', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  // A failed write must leave the draft where the viewer can retry it, not
-  // close the dialog over the words they just typed.
   it('keeps the draft and says so when the write fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.mocked(createEvent).mockRejectedValue(new Error('PDS unreachable'))
@@ -374,8 +353,6 @@ describe('the address lookup', () => {
     ])
 
     act(() => candidates()[0].click())
-    // The list has done its job, and leaving it up invites a second pick over
-    // the first.
     expect(candidates()).toEqual([])
     expect(labelled('Location').value).toBe('Fylkingen')
     expect(document.body.textContent).toContain(
@@ -417,8 +394,6 @@ describe('the address lookup', () => {
     })
   })
 
-  // The hazard: resolve one address, retype another over it, and the second
-  // name would publish at the first one's coordinates.
   it('drops the pin when the line is typed over', async () => {
     vi.mocked(lookupPlaces).mockResolvedValue({ ok: true, places: [FYLKINGEN] })
     openDialog()
@@ -429,7 +404,6 @@ describe('the address lookup', () => {
     expect(document.body.textContent).not.toContain('Pinned to')
   })
 
-  // Not a failure: the provider answered, and it knows nowhere by that name.
   it('says so when the provider knows nowhere by that name', async () => {
     vi.mocked(lookupPlaces).mockResolvedValue({ ok: true, places: [] })
     openDialog()
@@ -453,8 +427,6 @@ describe('the address lookup', () => {
     )
   })
 
-  // The lookup is a courtesy, not a step: a failed one must not stop a viewer
-  // publishing the event with the line they typed.
   it('still publishes after a lookup that failed', async () => {
     vi.mocked(lookupPlaces).mockResolvedValue({
       ok: false,
@@ -476,9 +448,6 @@ describe('the address lookup', () => {
     })
   })
 
-  // Retyping is the only way to a second lookup while one runs — the button is
-  // disabled — and it must also silence the one in flight, or that one answers
-  // a moment later with candidates for the address just replaced.
   it('ignores an answer that lands after the line was retyped', async () => {
     let releaseFirst: (outcome: {
       ok: true
@@ -499,9 +468,6 @@ describe('the address lookup', () => {
     expect(candidates()).toEqual([])
   })
 
-  // Every end of a lookup has to silence one in flight, not only a retype:
-  // closing the modal and publishing both leave something for a late answer to
-  // paint candidates into.
   it.each([
     ['the modal was closed', async () => void (await closeDialog())],
     ['the event was published', async () => void (await submit())],
@@ -530,10 +496,6 @@ describe('the address lookup', () => {
     expect(candidates()).toEqual([])
   })
 
-  // The obligation geocode.ts's header states, held where the requests are
-  // actually made. Retyping clears the candidate list, which is what the guard
-  // used to read — so a viewer correcting an address could press Find again
-  // and put a second live request up at a free service.
   it('never has two requests in flight, however the line is retyped', async () => {
     let releaseFirst: (outcome: {
       ok: true
@@ -552,8 +514,6 @@ describe('the address lookup', () => {
     await findPlace()
     expect(lookupPlaces).toHaveBeenCalledTimes(1)
 
-    // And the button comes back once that one has settled, whether or not its
-    // answer was still wanted.
     await act(async () => {
       releaseFirst({ ok: true, places: [FYLKINGEN] })
     })
@@ -561,10 +521,6 @@ describe('the address lookup', () => {
     expect(candidates()).toEqual([])
   })
 
-  // Pressing Find is asking the question again, so the previous answer and the
-  // pin taken from it go: "Pinned to …" over "No address found." reads as a
-  // contradiction, and publishing would ship coordinates nothing on screen
-  // still claims.
   it('drops the pin it had when the question is asked again', async () => {
     vi.mocked(lookupPlaces).mockResolvedValueOnce({
       ok: true,
@@ -607,8 +563,6 @@ describe('the end time', () => {
     expect(publishButton().disabled).toBe(true)
   })
 
-  // The commonest mistake, refused by the picker itself rather than only by
-  // the message beside it.
   it('floors the end picker at the start that was chosen', () => {
     openDialog()
     type(labelled('Starts'), '2026-12-01T20:00')
@@ -633,9 +587,6 @@ describe('the end time', () => {
   })
 })
 
-// Both nav rows render a plus and only one is reachable at a given width, so
-// the dialog is the app's rather than each row's — a draft typed below lg has
-// to still be there after a rotation crosses the breakpoint.
 describe('ComposeProvider', () => {
   it('keeps one draft for every plus in the app', () => {
     render(
@@ -649,10 +600,8 @@ describe('ComposeProvider', () => {
 
     act(() => buttons[0].click())
     type(labelled('Title'), 'Drone night')
-    // Through Cancel, the same close path as Escape and the overlay.
     act(() => buttonSaying('Cancel').click())
 
-    // The other plus, which used to open a dialog of its own.
     act(() => {
       ;[...document.querySelectorAll<HTMLButtonElement>('button')]
         .find((node) => node.className === 'bar')

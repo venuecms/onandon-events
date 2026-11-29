@@ -3,16 +3,9 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { SRC, eachNode, parse } from '#/test/source-scan'
 
-// Both routes sit behind a loader, a server fn and a suspending query, so the
-// wiring is read through the TypeScript parser like route-event-cover.test.ts
-// does. The claim is single-source: the card comes from `head`, where
-// HeadContent dedupes it, and a `<title>` rendered in the shell as well would
-// be a second one in the document.
-
 const ROOT = join(SRC, 'routes', '__root.tsx')
 const EVENT = join(SRC, 'routes', 'events.$did.$rkey.tsx')
 
-/** The text of a route option, e.g. the whole `head: (…) => …`. */
 function option(path: string, name: string): string | undefined {
   const source = parse(path)
   let out: string | undefined

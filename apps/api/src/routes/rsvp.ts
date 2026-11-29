@@ -66,9 +66,7 @@ export function registerRsvpRoutes(app: OpenAPIHono<ApiEnv>): void {
     c.json(await submitRsvp(c.var.viewerOrThrow, c.req.valid('json')), 200),
   )
 
-  // One round trip for both halves: two reads would pay the session restore —
-  // a KV read and, worst case, a token refresh under the distributed lock —
-  // twice for a single page.
+  // One round trip: two reads would pay the session restore twice.
   app.openapi(viewerEventStateRoute, async (c) =>
     c.json(
       await readViewerEventState(c.var.viewerOrThrow, c.req.valid('param')),

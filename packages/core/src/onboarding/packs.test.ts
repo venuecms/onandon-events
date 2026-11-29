@@ -42,8 +42,6 @@ const MOST_ACTIVE: StarterPackDef = {
   descriptionKey: 'pack.music.description',
 }
 
-// One pack's refs through the production entry point; a dropped (empty)
-// pack reads as [].
 function refsFor(all: VenueEvent[], def: StarterPackDef, max?: number) {
   return resolvePacks(all, [def], max).find((p) => p.def === def)?.refs ?? []
 }
@@ -140,7 +138,6 @@ describe('resolvePacks', () => {
   })
 
   it('treats an empty tag list as no tag constraint, like the absent field', () => {
-    // A placeholder `tags: []` must not silently vanish the pack.
     const def: StarterPackDef = {
       slug: 'placeholder',
       titleKey: 'pack.music.title',
@@ -177,8 +174,6 @@ describe('STARTER_PACKS', () => {
   it('has unique slugs and a most-active pack that always resolves', () => {
     const slugs = STARTER_PACKS.map((p) => p.slug)
     expect(new Set(slugs).size).toBe(slugs.length)
-    // At least one pack must carry no selector, so a sparse index still
-    // offers something to follow.
     expect(STARTER_PACKS.some((p) => !p.tags && !p.city)).toBe(true)
   })
 })
@@ -192,9 +187,6 @@ describe('the sidecar gate in front of the packs (VEN-1046)', () => {
     expect(
       sidecarVenueEvents(slice, new Set(['did:plc:venue'])).map((e) => e.did),
     ).toEqual(['did:plc:venue'])
-    // No sidecar anywhere in the slice is an empty slice, not an unfiltered
-    // one: the onboarding screen would rather offer nothing than offer the
-    // accounts the signed-in rail refuses.
     expect(sidecarVenueEvents(slice, new Set())).toEqual([])
   })
 
@@ -205,10 +197,6 @@ describe('the sidecar gate in front of the packs (VEN-1046)', () => {
   })
 
   it('takes the top venues from the gated slice, not from the raw one', () => {
-    // The regression this ordering exists to prevent: filtering after
-    // resolvePacks would cut this pack to the one sidecar venue that
-    // happened to land in the top MAX_PACK_VENUES, where filtering first
-    // fills every row from the venues that are actually offerable.
     const busiest = Array.from({ length: MAX_PACK_VENUES }, (_, i) =>
       events(`did:plc:scraped${i}`, 10),
     ).flat()

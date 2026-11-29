@@ -14,13 +14,9 @@ import { cn } from '#/lib/utils'
 import type { EventFilters } from '#/lib/events/types'
 import { useTranslate } from '#/lib/i18n/context'
 
-// The nudge and the chips read localStorage, so they render nothing until
-// after mount — SSR has no storage, and painting a guess first would either
-// flash the nudge at onboarded viewers or shift the layout when chips appear.
+// Nothing renders until mount: SSR has no localStorage, and a guess would flash
+// or shift.
 
-// First-run entry point into /welcome, shown on the main feed until the
-// viewer finishes onboarding or dismisses it (both set the same flag — a
-// dismissal is an answer, not a snooze).
 export function WelcomeNudge() {
   const t = useTranslate()
   const [visible, setVisible] = useState(false)
@@ -60,15 +56,12 @@ export function WelcomeNudge() {
   )
 }
 
-// What For You says to a signed-in viewer who follows nobody (VEN-1098). To
-// /events, not the /search alias: that one redirects, pushing a history entry
-// the redirect then replaces.
+// To /events, not the /search alias, which redirects.
 export function FollowNothingNote({ className }: { className?: string }) {
   const t = useTranslate()
   return (
     <p className={cn('text-sm text-muted-foreground', className)}>
-      {/* One sentence split at the <Link>: the clause order around a link is
-          not the same in every language. */}
+      {/* Split at the <Link>: clause order around it differs by language. */}
       {t('onboarding.followNothingBefore')}{' '}
       <Link to="/events" className="underline underline-offset-4">
         {t('onboarding.followNothingLink')}
@@ -78,8 +71,6 @@ export function FollowNothingNote({ className }: { className?: string }) {
   )
 }
 
-// The interests chosen during onboarding, as one-tap tag filters on the
-// feed: tapping one adds it to the tags selected, tapping it again removes it.
 export function InterestChips({
   tag,
   onApply,
@@ -93,9 +84,6 @@ export function InterestChips({
     setInterests(readInterests())
   }, [])
   if (interests.length === 0) return null
-  // `tag` already went through the route's normalizer (trimmed, sentinel
-  // stripped), and interests share the tagKey identity rule with the
-  // welcome picker.
   const activeKeys = new Set((tag ?? []).map(tagKey))
 
   return (

@@ -13,9 +13,6 @@ describe('cleanParam', () => {
   })
 
   it('keeps numbers the router parsed out of the URL', () => {
-    // The router parses search params with JSON.parse, so these arrive as
-    // numbers. Dropping them took lat/lng/radius back out of the URL on every
-    // navigation, which left geo filtering permanently inert.
     expect(cleanParam(52.5111)).toBe('52.5111')
     expect(cleanParam(25)).toBe('25')
     expect(cleanParam(0)).toBe('0')
@@ -58,8 +55,6 @@ describe('numberParam', () => {
   })
 
   it('rejects values Number() would coerce by surprise', () => {
-    // `?lat=[]` and `?lat=[52.5]` parse to arrays; Number() turns them into
-    // 0 and 52.5, which would place a viewer somewhere they never asked for.
     expect(numberParam([])).toBeUndefined()
     expect(numberParam([52.5])).toBeUndefined()
     expect(numberParam({})).toBeUndefined()

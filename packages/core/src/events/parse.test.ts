@@ -52,20 +52,11 @@ describe('ingestCutoffMs', () => {
     expect(ingestCutoffMs(NOW, '14')).toBe(NOW - 14 * DAY)
     expect(ingestCutoffMs(NOW, '')).toBe(NOW - 30 * DAY)
     expect(ingestCutoffMs(NOW, '-7')).toBe(NOW - 30 * DAY)
-    // 0 would make the cutoff "now" and reject every event that has already
-    // started — a misconfiguration, not a meaningful horizon.
     expect(ingestCutoffMs(NOW, '0')).toBe(NOW - 30 * DAY)
   })
 
   it('clamps oversized overrides instead of shrinking the horizon', () => {
-    // A day count pasted in milliseconds would push the cutoff outside JS
-    // Date's range, where the SQL legs' toISOString cast throws — the trim
-    // and every pg read would fail on each sweep until someone fixed the
-    // env. Clamped to a century, NOT defaulted: an oversized value means
-    // "keep more", and now that the trim physically deletes, falling back
-    // to 30 days would erase exactly what the operator asked to keep.
     expect(ingestCutoffMs(NOW, '2592000000')).toBe(NOW - 36_500 * DAY)
-    // A deliberate keep-everything setting inside Date range clamps too.
     expect(ingestCutoffMs(NOW, '40000')).toBe(NOW - 36_500 * DAY)
   })
 })
@@ -87,8 +78,6 @@ describe('eventTimeMs', () => {
   it('falls back to createdAt only when the event carries no usable dates', () => {
     const created = stubEvent({ createdAt: '2026-01-01T00:00:00Z' })
     expect(eventTimeMs(created)).toBe(Date.parse('2026-01-01T00:00:00Z'))
-    // An archive import re-publishing old events gets a fresh createdAt;
-    // the event's own dates must win so the horizon still applies.
     const archived = stubEvent({
       createdAt: '2026-10-01T00:00:00Z',
       startsAt: '2019-06-01T00:00:00Z',
@@ -112,7 +101,6 @@ describe('withinIngestHorizon', () => {
         cutoff,
       ),
     ).toBe(true)
-    // Long-running: started 4 months ago, still on.
     expect(
       withinIngestHorizon(
         stubEvent({
@@ -166,9 +154,6 @@ describe('startInstantMs', () => {
 })
 
 describe('hasTimeOfDay and hasZoneDesignator', () => {
-  // What a record date says about itself, read off the string: the feed's
-  // date line needs the two halves apart (a day is not a zoneless instant),
-  // and composeFeed's grace allowance needs them together.
   it('tells a day from a moment in one', () => {
     expect(hasTimeOfDay('2026-10-05')).toBe(false)
     expect(hasTimeOfDay('2026-10-05T18:00:00Z')).toBe(true)
@@ -176,16 +161,12 @@ describe('hasTimeOfDay and hasZoneDesignator', () => {
   })
 
   it('accepts the space separator RFC 3339 allows by agreement', () => {
-    // Publishers write it, and nothing validates a record on the way in.
     expect(hasTimeOfDay('2026-10-05 18:00:00')).toBe(true)
     expect(hasTimeOfDay('2026-10-05 18:00:00Z')).toBe(true)
     expect(hasZoneDesignator('2026-10-05 18:00:00Z')).toBe(true)
   })
 
   it('accepts either case of the separator and the Zulu marker', () => {
-    // RFC 3339 §5.6 allows both, and Date.parse reads them identically — so
-    // a lowercase record must not be read as a date with no time, which
-    // would earn it a day-and-a-half of grace it has not.
     expect(hasTimeOfDay('2026-10-05t18:00:00z')).toBe(true)
     expect(hasZoneDesignator('2026-10-05t18:00:00z')).toBe(true)
     expect(hasZoneDesignator('2026-10-05T18:00:00Z')).toBe(true)
@@ -354,9 +335,6 @@ describe('toExtras', () => {
   })
 
   it('leaves the venue name absent rather than empty when unpublished', () => {
-    // Absent and blank must read the same: every record published before
-    // VEN-1027 carries no `venue`, and an empty string would make the display
-    // rule and the "is this sidecar worth a row" rule disagree.
     for (const record of [
       {},
       { venue: null },
@@ -377,11 +355,6 @@ describe('toExtras', () => {
   })
 
   it("ignores a venue name claimed over another repo's event", () => {
-    // extrasTarget lets a sidecar name an event in another repo, and the row
-    // is written whole — so an honoured cross-repo `venue` would let any
-    // account rename (and erase) the venue of any event. Its artists still
-    // land: that is the trade VEN-838 already made, and a credit is not an
-    // attribution.
     const stranger = { did: 'did:plc:someone-else', rkey: 'rk1' }
     expect(
       read(
@@ -394,8 +367,6 @@ describe('toExtras', () => {
 
 describe('hasExtras', () => {
   it('counts a venue name on its own as worth keeping', () => {
-    // The write path reads false as "delete the row", so judging this on the
-    // artists alone would drop the venue name of every event with no lineup.
     expect(hasExtras({ artists: [], venueName: 'FRIM' })).toBe(true)
     expect(hasExtras({ artists: [{ name: 'A', order: 0 }] })).toBe(true)
     expect(hasExtras({ artists: [] })).toBe(false)
@@ -457,8 +428,6 @@ describe('extrasTarget', () => {
   })
 
   it('resolves a malformed at:// ref to no target, not the same-rkey fallback', () => {
-    // The publisher named a target it failed to express; rebinding to the
-    // sidecar's own rkey could attach artists to an unrelated event.
     expect(
       extrasTarget('did:plc:abc', 'rkey1', { event: 'at://did:plc:x/short' }),
     ).toBeNull()
@@ -506,7 +475,6 @@ describe('toImage', () => {
     expect(toImage([{ image: { ref: 'bafystring' } }])).toEqual({
       cid: 'bafystring',
     })
-    // strongRef ({ uri, cid }) is a record pointer, not a blob.
     expect(
       toImage([{ image: { uri: 'at://did:plc:x/app.foo/1', cid: 'bafyrec' } }]),
     ).toBeUndefined()
@@ -543,7 +511,6 @@ describe('toImage', () => {
   })
 
   it('parses the content/aspect_ratio media shape seen on the firehose', () => {
-    // Verbatim shape from a live jetstream commit (2026-10-03).
     const image = toImage([
       {
         aspect_ratio: { height: 620, width: 1000 },
@@ -574,8 +541,6 @@ describe('toImage', () => {
 
 describe('toDescriptionFacets', () => {
   const DESC = 'Biljetter via Tickster.'
-  // Built, not written: a literal NUL in the source would make this file
-  // unsearchable to grep.
   const NUL = String.fromCharCode(0)
   const link = (uri: string) => ({
     $type: 'app.bsky.richtext.facet#link',
@@ -597,7 +562,6 @@ describe('toDescriptionFacets', () => {
   })
 
   it('keeps publisher order, including ranges published out of order', () => {
-    // One real record facets "Lördag" before "Fredag"; the renderer sorts.
     expect(
       toDescriptionFacets(
         [
@@ -694,9 +658,6 @@ describe('toDescriptionFacets', () => {
   })
 
   it('drops every facet when the description carries a NUL', () => {
-    // The write path strips NULs out of the payload, which moves every byte
-    // after one — the stored offsets would then name a string that is not
-    // the one rendered, and label the wrong words.
     expect(
       toDescriptionFacets(
         [

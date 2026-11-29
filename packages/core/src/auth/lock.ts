@@ -27,11 +27,8 @@ interface LockClient {
 }
 
 /**
- * Redis-backed mutex for OAuth token refreshes. `requestLocalLock` only
- * serializes within one process, which is not enough on serverless where
- * concurrent refreshes on different instances would race over the rotating
- * refresh token. If the lock cannot be acquired before the timeout the
- * callback runs anyway — availability over strict exclusion.
+ * Cross-instance mutex for OAuth token refreshes, which rotate the refresh token.
+ * On timeout or redis failure the callback runs anyway: availability over exclusion.
  */
 export function createDistributedLock(
   getClient: () => Promise<LockClient | null>,
@@ -40,8 +37,7 @@ export function createDistributedLock(
     new Promise((resolve) => setTimeout(resolve, ms)),
 ): RuntimeLock {
   return async (name, fn) =>
-    // Keep the local lock too, so same-process callers don't poll redis
-    // against each other.
+    // The local lock too, so same-process callers don't poll redis against each other.
     requestLocalLock(name, async () => {
       const client = await getClient().catch(() => null)
       if (!client) return fn()
@@ -59,16 +55,10 @@ export function createDistributedLock(
             expiration: { type: 'PX', value: LOCK_TTL_MS },
           })
         } catch {
-          // Redis died mid-acquire (disableOfflineQueue rejects queued
-          // commands immediately). Same policy as a failed connect:
-          // availability over strict exclusion — run without the lock
-          // rather than failing the token refresh.
           break
         }
         acquired = result !== null
         if (!acquired) {
-          // Back off so N contending waiters don't hammer redis every
-          // 150ms for the full acquire window.
           await sleep(delay)
           delay = Math.min(delay * 2, 1_000)
         }

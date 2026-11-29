@@ -1,9 +1,6 @@
 import * as z from 'zod'
 
-// RFC 9457, the one shape every refusal on this API takes. Here rather than in
-// apps/api because it is half of a contract: the service writes these and
-// @onandon/events-api-client reads them, and a client branching on `code` needs the
-// same definition the OpenAPI document publishes.
+// RFC 9457. Here, not in apps/api, because the client branches on `code`.
 
 export const problemIssueSchema = z
   .object({ path: z.string(), message: z.string() })
@@ -11,11 +8,7 @@ export const problemIssueSchema = z
 
 export type ProblemIssue = z.infer<typeof problemIssueSchema>
 
-/**
- * `code` is the addition to RFC 9457: `status` is too coarse for a client to
- * branch on and `type` is a URI nobody has minted yet, so the stable machine
- * name lives in its own field.
- */
+/** `code` is the stable machine name; `status` is too coarse and `type` is unminted. */
 export const problemSchema = z
   .object({
     type: z.string(),

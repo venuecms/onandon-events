@@ -2,37 +2,15 @@ import '@tanstack/react-start/server-only'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-/**
- * The theme tokens, read out of styles.css at test time.
- *
- * Several things outside the stylesheet have to carry the same colours as
- * the theme and cannot read a CSS variable at the moment they are used: the
- * maplibre style's background layer, the app icons' background, the
- * manifest's `theme_color`. Each one restates a hex, and the whole
- * set has to move together — VEN-1030 turned the app from near-black to
- * paper and every one of them was a separate edit.
- *
- * So the tests assert against this rather than against literals. A literal
- * in a test does not keep the copies in step; it just records which colour
- * they were out of step at.
- */
+// Theme tokens read from styles.css, so tests assert against the stylesheet
+// rather than restating hex literals that drift out of step.
 const STYLES = resolve(__dirname, '..', 'styles.css')
 
-/** Which of the stylesheet's two token blocks to read. */
 export type Mode = 'light' | 'dark'
 
-/** An sRGB colour with an alpha, which is what every token resolves to. */
 type Rgba = { r: number; g: number; b: number; a: number }
 
-/**
- * The declarations in one theme block, comments stripped.
- *
- * Scoped to the block rather than scanning the file, because the file is
- * mostly prose: the comments explaining these values name the tokens too,
- * and a whole-file scan happily returns a sentence. `cssToken('radius')`
- * did exactly that before this was narrowed — it read a line of a comment
- * instead of throwing for a token that no longer exists.
- */
+/** One theme block only: the file's comments name tokens too, and a whole-file scan matches them. */
 function block(mode: Mode): string {
   const css = readFileSync(STYLES, 'utf8')
   const match = css.match(
@@ -44,12 +22,9 @@ function block(mode: Mode): string {
   return match[1].replace(/\/\*[\s\S]*?\*\//g, '')
 }
 
-/** The raw, unresolved right-hand side of one `--token:` declaration. */
 function declaration(name: string, mode: Mode): string {
   const own = block(mode).match(new RegExp(`--${name}:\\s*([^;]+);`))
-  // Dark mode overrides a subset of the tokens and inherits the rest, which
-  // is how the stylesheet is written — so a miss there falls back to :root
-  // rather than throwing, or every derived token would have to be restated.
+  // Dark overrides a subset and inherits the rest from :root.
   if (!own) {
     if (mode === 'dark') return declaration(name, 'light')
     throw new Error(`styles.css has no --${name}`)
@@ -57,7 +32,6 @@ function declaration(name: string, mode: Mode): string {
   return own[1].trim()
 }
 
-/** Split on commas that are not inside parentheses. */
 function splitArgs(input: string): string[] {
   const parts: string[] = []
   let depth = 0
@@ -74,16 +48,7 @@ function splitArgs(input: string): string[] {
   return parts
 }
 
-/**
- * A token value reduced to an actual colour.
- *
- * The theme derives every grey from `--foreground` with `color-mix()`, so a
- * token's declaration is usually a formula and not a colour: asserting
- * against the literal text would only record that someone wrote a mix, not
- * which colour it comes out as. This evaluates the same two constructs the
- * stylesheet uses — `var()` and sRGB `color-mix()` — and nothing else, so an
- * unsupported function throws instead of being silently read as black.
- */
+/** Evaluates `var()` and sRGB `color-mix()` only; anything else throws rather than reading as black. */
 function resolve_(value: string, mode: Mode): Rgba {
   const input = value.trim()
 
@@ -116,10 +81,7 @@ function resolve_(value: string, mode: Mode): Rgba {
     const weight = Number(share[2]) / 100
     const top = resolve_(share[1], mode)
     const bottom = resolve_(second, mode)
-    // Mixed on premultiplied channels, which is what `color-mix()` does: the
-    // theme mixes ink into `transparent` for the border and ring tokens, and
-    // straight-alpha interpolation would drag those toward black instead of
-    // just thinning them.
+    // Premultiplied, as `color-mix()` does: mixing into `transparent` must thin, not darken.
     const alpha = top.a * weight + bottom.a * (1 - weight)
     const channel = (key: 'r' | 'g' | 'b'): number =>
       alpha === 0
@@ -135,7 +97,6 @@ function resolve_(value: string, mode: Mode): Rgba {
   throw new Error(`cannot resolve the token value: ${input}`)
 }
 
-/** `#rrggbb`, or `rgba(...)` when the colour is not opaque. */
 function format(colour: Rgba): string {
   if (colour.a >= 1) {
     return `#${[colour.r, colour.g, colour.b]
@@ -147,35 +108,19 @@ function format(colour: Rgba): string {
   )})`
 }
 
-/**
- * One theme token out of styles.css, resolved to the colour it renders as.
- *
- * `cssToken('card')` returns a hex whether the stylesheet spells the card as
- * a literal or as a mix of the ink into the paper, which is what lets the
- * contrast assertions keep meaning the same thing after VEN-1038 moved the
- * greys onto `--foreground`.
- */
 export function cssToken(name: string, mode: Mode = 'light'): string {
   return format(resolve_(declaration(name, mode), mode))
 }
 
-/** The unresolved text of a token, for asserting on the derivation itself. */
 export function cssTokenSource(name: string, mode: Mode = 'light'): string {
   return declaration(name, mode)
 }
 
-/** Every `--token` a theme block declares. */
 export function cssTokenNames(mode: Mode): string[] {
   return [...block(mode).matchAll(/--([\w-]+):/g)].map((m) => m[1])
 }
 
-/**
- * The grain tile out of the `riso-grain` utility, as an SVG document.
- *
- * Read from the stylesheet rather than restated in the test, for the reason
- * `cssToken` reads the colours: a copy of the tile in a test only records
- * which noise the grain used to be made of.
- */
+/** The `riso-grain` utility's tile, as an SVG document. */
 export function grainMask(): string {
   const utility = stylesSource().match(
     /@utility riso-grain \{([\s\S]*?)\n\}/,
@@ -188,7 +133,6 @@ export function grainMask(): string {
   return decodeURIComponent(url[1])
 }
 
-/** The `opacity` one rule declares, as a number. */
 export function ruleOpacity(selector: string): number {
   const rule = stylesSource().match(
     new RegExp(
@@ -203,14 +147,7 @@ export function ruleOpacity(selector: string): number {
 
 export const stylesSource = (): string => readFileSync(STYLES, 'utf8')
 
-/**
- * WCAG relative luminance of a `#rrggbb` colour.
- *
- * Throws on anything else rather than coercing: `parseInt` on an `rgba()` or
- * `oklch()` token gives NaN, which falls through these formulas as black —
- * so a contrast assertion would pass for a colour nothing like the one it
- * names. `:root` already holds three `rgba()` tokens.
- */
+/** WCAG relative luminance; throws on anything but `#rrggbb`, since `parseInt` of `rgba()` reads as black. */
 export function luminance(hex: string): number {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) {
     throw new Error(`not a #rrggbb colour: ${hex}`)
@@ -223,24 +160,14 @@ export function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/** WCAG contrast ratio between two `#rrggbb` colours. */
 export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
 }
 
 /**
- * `hex` at `alpha` painted over `under`, as the colour that results.
- *
- * For the claims about translucent layers — a `bg-background/90` panel over
- * an arbitrary photograph, ink at `text-foreground/70` on top of it. Those
- * are the two things a contrast ratio cannot be computed from directly: a
- * token with a slash is not a colour until something is behind it.
- *
- * Blended on the 0–255 channels and not on linear light, because that is
- * what a browser does — CSS alpha compositing happens in the sRGB space the
- * colours are written in, so compositing in linear light here would report a
- * ratio the screen never shows.
+ * `hex` at `alpha` over `under`. Blended on sRGB channels, not linear light,
+ * because that is what a browser does.
  */
 export function composite(hex: string, alpha: number, under: string): string {
   if (!(alpha >= 0 && alpha <= 1)) throw new Error(`not an alpha: ${alpha}`)

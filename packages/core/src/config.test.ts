@@ -17,8 +17,7 @@ import {
 } from './config.ts'
 import type { Knob } from './config.ts'
 
-// Every knob, listed again here rather than read off the table: a knob added
-// to config.ts without a line here is one nothing below ever reads.
+// Listed by hand rather than read off the table, so a new knob needs a line here.
 const EVERY_KNOB: Array<Knob> = [
   'pgPoolMax',
   'pgConnectTimeoutMs',
@@ -61,8 +60,7 @@ const OWNED = [
   ...EVERY_KNOB.map(knobVariable),
 ]
 
-// The suite reads real environment variables, so it has to leave none behind
-// for the store and ingest suites sharing the run.
+// The store and ingest suites share this process's environment.
 afterEach(() => {
   for (const name of OWNED) delete process.env[name]
 })
@@ -75,8 +73,6 @@ describe('envNumber', () => {
 
   it('falls back when unset, empty, or non-numeric', () => {
     expect(envNumber(undefined, 50)).toBe(50)
-    // Number('') === 0, which would silently disable whatever the variable
-    // configures; a set-but-empty var must mean "use the default".
     expect(envNumber('', 50)).toBe(50)
     expect(envNumber('   ', 50)).toBe(50)
     expect(envNumber('abc', 50)).toBe(50)
@@ -106,15 +102,11 @@ describe('the knob table', () => {
     }
   })
 
-  // One variable serving two knobs would make an operator's override land in
-  // a place they did not ask for.
   it('gives every knob its own variable', () => {
     const variables = EVERY_KNOB.map(knobVariable)
     expect(new Set(variables).size).toBe(variables.length)
   })
 
-  // Read per call, not snapshotted at import: a Vite dev server merges `.env`
-  // into process.env after some modules are already loaded.
   it('reads the variable again on the next call', () => {
     expect(knob('jetstreamReplayMs')).toBe(55_000)
     process.env.JETSTREAM_REPLAY_MS = '1000'
@@ -143,11 +135,6 @@ describe('deployEnv', () => {
   })
 })
 
-// A different rule from `deployEnv`'s precedence, and deliberately: the step
-// that reads this applies migrations, so every variable that names a
-// deployment has to agree. `DEPLOY_ENV=production` on a preview is how a
-// preview is told to share production's redis keys — a legitimate setting that
-// must not also become permission to push a schema.
 describe('isProductionDeploy', () => {
   const asked = (deployment: Record<string, string>) =>
     isProductionDeploy((name) => deployment[name])
@@ -205,9 +192,6 @@ describe('appUrl', () => {
     expect(appUrl()).toBe('https://onandon.example')
   })
 
-  // DEPLOY_ENV namespaces redis and nothing else. Reading it here would make
-  // setting it on a preview serve that preview the production OAuth identity,
-  // whose redirect_uri points at another host — every login there fails.
   it('is not retargeted by DEPLOY_ENV', () => {
     process.env.VERCEL_PROJECT_PRODUCTION_URL = 'onandon.example'
     process.env.VERCEL_URL = 'deployment.vercel.app'
@@ -227,10 +211,6 @@ describe('oauthClientOrigin', () => {
     expect(oauthClientOrigin()).toBe('https://api.atoll.example')
   })
 
-  // The proxied deployment: the browser only ever sees the front end, so the
-  // client id stays there while this service answers somewhere else. Without
-  // the override the identity would follow APP_URL onto a host whose cookie
-  // the front end's origin can never send.
   it('takes the front end’s origin when one is configured', () => {
     process.env.APP_URL = 'https://api.atoll.example'
     process.env.OAUTH_CLIENT_ORIGIN = 'https://atoll.example'
@@ -242,8 +222,6 @@ describe('oauthClientOrigin', () => {
     expect(oauthClientOrigin()).toBe('https://atoll.example')
   })
 
-  // A malformed value falls back rather than throwing: every login would
-  // otherwise fail on a variable nobody is looking at.
   it('ignores a value that is not a URL', () => {
     process.env.APP_URL = 'https://api.atoll.example'
     process.env.OAUTH_CLIENT_ORIGIN = 'http://'
@@ -274,9 +252,6 @@ describe('webOrigins', () => {
     expect(webOrigins()).toEqual([])
   })
 
-  // Tolerated on the same terms as APP_URL, the variable this one is copied
-  // from. Dropping it would leave the list empty with the fallback already
-  // skipped: CORS blocks the front end and every mutation answers 403.
   it('reads a scheme-less value the way APP_URL does', () => {
     process.env.WEB_ORIGINS = 'events.onandon.cc, localhost:3000'
     expect(webOrigins()).toEqual([
@@ -290,8 +265,6 @@ describe('webOrigins', () => {
     expect(webOrigins()).toEqual(['https://onandon.example'])
   })
 
-  // `null` is the literal an opaque origin (a sandboxed iframe, a file:// page)
-  // sends, and what a non-special scheme parses to. Neither may ever match.
   it('never allows the string null', () => {
     process.env.WEB_ORIGINS = 'null, app://local, https://onandon.example'
     expect(webOrigins()).not.toContain('null')
@@ -300,8 +273,6 @@ describe('webOrigins', () => {
 })
 
 describe('webAppOrigin', () => {
-  // Where a feed item or a calendar entry links to, which once the API is its
-  // own deployment is not where the API is.
   it('is the first allowed origin, so that list’s order is the front end', () => {
     process.env.WEB_ORIGINS =
       'https://events.onandon.cc, https://preview.onandon.cc'
@@ -313,8 +284,6 @@ describe('webAppOrigin', () => {
     expect(webAppOrigin()).toBe('https://onandon.example')
   })
 
-  // The caller falls back to the request it is answering, which is the only
-  // origin an unconfigured deployment can know.
   it('is undefined when nothing names a front end', () => {
     expect(webAppOrigin()).toBeUndefined()
   })
@@ -339,8 +308,6 @@ describe('the rest of the surface', () => {
     expect(redisKeyPrefix()).toBe('other:v9')
   })
 
-  // A key set to whitespace is a misconfiguration, not a configuration: it
-  // would build a PostHog client that silently drops every event.
   it('reads the PostHog pair the browser bundle already uses, trimmed', () => {
     expect(posthogServerConfig()).toEqual({
       key: undefined,

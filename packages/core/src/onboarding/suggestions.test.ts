@@ -19,7 +19,6 @@ const dids = (list: { did: string }[]) => list.map((item) => item.did)
 
 const MANY = Array.from({ length: 40 }, (_, i) => candidate(`did:plc:v${i}`))
 
-/** More than any assertion here needs, so the limit is never what decides. */
 const POOL = 100
 
 describe('rankFollowCandidates', () => {
@@ -44,7 +43,6 @@ describe('rankFollowCandidates', () => {
   })
 
   it('removes followed accounts before the limit, so they cost no row', () => {
-    // The nearest are all followed: the rail still fills from the next ones.
     const ranked = rankFollowCandidates(
       [
         candidate('a', 1),
@@ -70,9 +68,6 @@ describe('rankFollowCandidates', () => {
     expect(dids(again)).toEqual(dids(once))
   })
 
-  // What a seed buys, if a viewer-scoped read ever passes one: the unmeasured
-  // tail is scattered rather than input-ordered, and differently per seed. The
-  // public read passes `''`, so today every viewer gets the one scattering.
   it('scatters the unmeasured tail, differently for each seed', () => {
     const inputOrder = dids(MANY).slice(0, MAX_SUGGESTIONS)
     const first = dids(rankFollowCandidates(MANY, [], 'did:plc:one', 6))
@@ -117,8 +112,6 @@ describe('suggestionLabel', () => {
   })
 
   it('falls back to the tail of the DID, not the whole thing', () => {
-    // The `did:plc:` prefix is what every row shares, so it is the tail that
-    // tells two unnamed publishers apart.
     expect(
       suggestionLabel({
         ...row('did:plc:abcdefghijklmnopqrstuvwx'),

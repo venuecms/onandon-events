@@ -79,11 +79,6 @@ import type {
   VenueEvent,
 } from './types.ts'
 
-// What is left in redis is the hot, cache-shaped state: the people-activity
-// log, the rsvp/post refs a bodyless delete needs to find its members, and the
-// ingest lease. A database is required — the fallback for events went with the
-// redis leg.
-
 const MAX_ACTIVITY = knob('redisMaxActivity')
 
 const REDIS_URL = redisUrl()
@@ -105,17 +100,13 @@ function postKey(actor: string, rkey: string) {
   return `${KEY_PREFIX}:post:${actor}:${rkey}`
 }
 
-// The memory twin exists so a dev box without redis still runs; it models the
-// zset rather than re-implementing the semantics.
 type MemoryStore = {
-  // Serialized entry → score, so re-adding an identical member re-scores it
-  // instead of duplicating.
+  // Serialized entry → score, so re-adding a member re-scores it.
   socialActivity: Map<string, number>
   rsvpRefs: Map<string, string>
   postRefs: Map<string, string>
 }
 
-// Exported so tests inject and clean up the exact seams this module reads.
 export const MEMORY_SEAM_KEY = '__venue_events_memory_store__'
 export const REDIS_SEAM_KEY = '__venue_events_redis_client__'
 type G = typeof globalThis &
@@ -156,9 +147,7 @@ export async function getRedisClient(): Promise<RedisClientType | null> {
   }
 }
 
-// A null from getDb() means DATABASE_URL is unset — a configuration error, not
-// an empty store, which to the ingest pipeline looks like a network with no
-// events.
+// A null from getDb() is a configuration error, not an empty store.
 async function requireDb(): Promise<DbClient> {
   const db = await getDb()
   if (!db) {
@@ -184,16 +173,12 @@ function normalizeTags(tags: string[] | undefined | null): string[] {
   return [...out]
 }
 
-// Record and sidecar live in disjoint rows and may arrive in any order.
-// Different tables means no read-modify-write race, and readers join on (did,
-// rkey).
 export async function upsertEvent(event: VenueEvent): Promise<void> {
   return upsertEvents([event])
 }
 
 export async function upsertEvents(events: VenueEvent[]): Promise<void> {
   if (!events.length) return
-  // Dedupe within the batch (last write wins) so one URI reaches the upsert once.
   const byUri = new Map<string, VenueEvent>()
   for (const event of events) {
     byUri.set(event.uri, { ...event, tags: normalizeTags(event.tags) })
@@ -204,9 +189,8 @@ export async function upsertEvents(events: VenueEvent[]): Promise<void> {
   await pgUpsertEvents(db, [...byUri.values()])
 }
 
-// The whole zset rather than a fixed page: the follow graph filters these after
-// the read, and a page sized before scoping would let one network-wide RSVP
-// burst starve a follower's feed.
+// The whole zset: the follow graph filters after the read, so a fixed page
+// would let one network-wide RSVP burst starve a follower's feed.
 export async function loadSocialActivity(): Promise<ActivityEntry[]> {
   const redis = await getRedisClient()
   let raw: Array<{ value: string; score: number }>
@@ -225,7 +209,6 @@ export async function loadSocialActivity(): Promise<ActivityEntry[]> {
     .filter((e): e is ActivityEntry => e !== null)
 }
 
-// One insert can overflow by at most one, so eviction is a single min-score scan.
 function pushSocialActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
   const map = m.socialActivity
   map.set(activityMember(entry), activityScore(entry))
@@ -239,9 +222,7 @@ function pushSocialActivityMemory(m: MemoryStore, entry: ActivityEntry): void {
   }
 }
 
-// Asked of Postgres because that is where events live. The horizon is a
-// parameter rather than re-derived here, so a caller that pins a clock gets one
-// answer from both legs.
+// The horizon is a parameter so a caller that pins a clock gets one answer.
 async function indexedUris(
   uris: string[],
   cutoffMs: number,
@@ -319,8 +300,7 @@ function chainSocialWrite(run: () => Promise<void>): Promise<void> {
   return next
 }
 
-// Twice the ingest horizon: strictly longer than any member the ref could ever
-// need to clean up can live.
+// Twice the ingest horizon, so a ref outlives any member it may need to clean up.
 function socialRefTtlSec(nowMs: number): number {
   return Math.max(60, Math.ceil(((nowMs - ingestCutoffMs(nowMs)) * 2) / 1000))
 }
@@ -372,8 +352,7 @@ async function applyRsvpUpsert(
   }
   const key = rsvpKey(actor, rkey)
   const [live, prevUri] = await Promise.all([indexed, redis.get(key)])
-  // Re-derived from `entry` rather than taken off the probe, so the branch
-  // below narrows it non-null.
+  // Re-derived from `entry` so the branch below narrows it non-null.
   const addable = entry !== null && live
   // Pure miss — the steady-state majority of network RSVPs. Safe because the
   // ref strictly outlives any member it could need to clean up.
@@ -431,7 +410,6 @@ async function applyRsvpDelete(actor: string, rkey: string): Promise<void> {
 export type PostActivityUpsert = {
   actor: string
   rkey: string
-  // The quoted event's uri — the member's join key, like every other entry.
   uri: string
   text: string
   createdAt: string
@@ -489,13 +467,10 @@ async function applyPostUpsert(
     redis.zRange(SOCIAL_ACTIVITY_KEY, 0, -1),
   ])
   const sameSubject = postedMembersFor(socialMembers, actor, uri)
-  // Pure miss — the quoted event is out of horizon or was never indexed.
   if (!prev && !addable && !sameSubject.length) return
   const pipe = redis.multi()
-  // Unconditional, like the RSVP path: a re-fired commit whose event has left
-  // the store must take the stranded member with the ref. prev is removed
-  // separately, since a retargeted record's old member is about a different
-  // event uri.
+  // Unconditional: a re-fired commit whose event left the store must take the
+  // stranded member with the ref.
   const drops = new Set(sameSubject)
   if (prev) drops.add(prev)
   if (drops.size) pipe.zRem(SOCIAL_ACTIVITY_KEY, [...drops])
@@ -514,8 +489,6 @@ async function applyPostUpsert(
   await pipe.exec()
 }
 
-// The single-record case of the batch below, so the ref→member removal contract
-// has exactly one implementation.
 export function deletePostActivity(actor: string, rkey: string): Promise<void> {
   return deletePostActivities([{ actor, rkey }])
 }
@@ -605,13 +578,8 @@ export async function deleteEvent(uri: string): Promise<void> {
   })
 }
 
-// Events whose time has fallen behind the ingest horizon are evicted, which
-// turns "max ~1 month" from an ingest-only filter into a store invariant. Two
-// independent legs, settled rather than sequenced: sequencing the social passes
-// behind a big delete backlog would stop the log draining on exactly the sweeps
-// where it matters. The pg error wins; a redis blip is only logged. Running
-// concurrently means a member whose event this very DELETE removes can survive
-// the sweep; the next one prunes it.
+// The legs are settled, not sequenced, so a delete backlog never stops the log
+// draining. A pg error throws; a redis one is only logged.
 export async function trimStore(nowMs: number = Date.now()): Promise<void> {
   const cutoffMs = ingestCutoffMs(nowMs)
   const [social, events] = await Promise.allSettled([
@@ -646,8 +614,6 @@ export async function loadAllEvents(): Promise<VenueEvent[]> {
   return pgLoadAllEvents(db, servingCutoffMs())
 }
 
-// Cheap cardinality probe, so freshness checks don't haul the whole store out
-// just to learn whether it is empty.
 export async function countEvents(): Promise<number> {
   const db = await requireDb()
   return pgCountEvents(db, servingCutoffMs())
@@ -662,8 +628,7 @@ export type FeedPage = {
   events: CardEvent[]
   nextCursor: string | null
   matched: number
-  // Always true now that one WHERE clause answers every filter, but the field
-  // is part of the wire contract and the client renders a floor as "N+".
+  // Always true now; kept for the wire contract (a floor renders as "N+").
   matchedExact: boolean
   total: number
   modes: string[]
@@ -732,9 +697,7 @@ export async function loadEventIdentityByUris(
 }
 
 // Every requested DID gets an entry, empty when it published nothing: "no
-// events" and "not asked about" are different answers for every caller.
-// `perDidLimit` stops collecting past that many URIs, so an aggregator's 50k
-// are never materialised into an array the caller throws away.
+// events" and "not asked about" are different answers.
 export async function loadEventUrisByDids(
   dids: string[],
   opts: { perDidLimit?: number } = {},
@@ -801,21 +764,16 @@ export async function loadTagsInScope(
   return pgLoadTagsInScope(db, scope, limit, servingCutoffMs())
 }
 
-// The follow gate's question, answered without reading an event body.
 export async function didsWithEvents(dids: string[]): Promise<Set<string>> {
   const db = await requireDb()
   return pgDidsWithEvents(db, dids, servingCutoffMs())
 }
 
-// 32 getRelationships chunks of 30, comfortably above the ~635 event-publishing
-// repos the relay knows network-wide. A backstop rather than a tuning knob:
-// past what the relationships budget serves the check throws rather than slows,
-// so raising this would switch the leg off instead of widening it.
+// A backstop, not a tuning knob: past what the relationships budget serves the
+// check throws rather than slows, so raising this switches the leg off.
 const MAX_EVENT_PUBLISHERS = 30 * 32
 
-// The batch RELATIONSHIPS_BUDGET_MS was sized against: 22 chunks, six waves.
-// The warning is anchored here because this is where the leg starts to be at
-// risk.
+// The batch RELATIONSHIPS_BUDGET_MS was sized against.
 const PUBLISHERS_WARN_AT = 30 * 22
 
 export async function eventPublisherDids(): Promise<string[]> {
@@ -826,9 +784,6 @@ export async function eventPublisherDids(): Promise<string[]> {
     MAX_EVENT_PUBLISHERS,
     Date.now(),
   )
-  // Nothing on the page looks wrong in either case, so this is the only place
-  // it is said. The fix is a tighter horizon or a per-viewer narrowing, not a
-  // bigger cap.
   if (dids.length >= PUBLISHERS_WARN_AT) {
     const truncated = dids.length === MAX_EVENT_PUBLISHERS
     console.warn(
@@ -838,19 +793,15 @@ export async function eventPublisherDids(): Promise<string[]> {
   return dids
 }
 
-// What makes an account offerable: the onboarding packs apply the same gate as
-// the signed-in Follow Suggestions.
 export async function didsWithExtras(dids: string[]): Promise<Set<string>> {
   const db = await requireDb()
   return pgDidsWithExtras(db, dids)
 }
 
-// Paged under the same keyset cursor as the feed: rendering a repo's whole
-// history put a megabyte of HTML on the wire for an aggregator repo.
 export type VenueEventsPage = {
   events: CardEvent[]
   nextCursor: string | null
-  // How many events this repo has indexed, across all pages.
+  // Across all pages.
   matched: number
 }
 
@@ -883,11 +834,8 @@ export async function getMeta(field: string): Promise<string | null> {
   return pgGetMeta(db, field)
 }
 
-// The freshness stamp cannot double as this: it leases only REFRESH_MS, where a
-// pipeline runs for minutes. SET NX PX, so a holder killed mid-pipeline
-// releases on expiry; there is no unlock, the TTL is the contract. The one key
-// not scoped by environment: it guards the writes to Postgres, and environments
-// that share a redis URL may share a database too.
+// SET NX PX with no unlock: a holder killed mid-pipeline releases on expiry.
+// Not environment-scoped: environments sharing a redis may share the database.
 const INGEST_LEASE_KEY = `${BASE_KEY_PREFIX}:ingest-lease`
 
 // 'error' is NOT the same as 'held': treating a failed write as a live lease
@@ -911,8 +859,6 @@ export async function acquireIngestLease(ttlMs: number): Promise<LeaseOutcome> {
   }
 }
 
-// Released on completion, so a pipeline that finishes in 70s doesn't keep the
-// next cron tick standing down for the rest of the TTL.
 export async function releaseIngestLease(): Promise<void> {
   const redis = await getRedisClient()
   if (!redis) return
@@ -926,13 +872,10 @@ export async function isIngestLeaseHeld(): Promise<boolean> {
   return (await redis.get(INGEST_LEASE_KEY).catch(() => null)) !== null
 }
 
-// Populated from env seeds and from DIDs discovered live on the firehose, so a
-// repo seen once keeps getting fully re-synced regardless of firehose timing.
 export async function addKnownRepo(did: string): Promise<void> {
   return addKnownRepos([did])
 }
 
-// Discovery registers hundreds of DIDs per sweep, which must be one statement.
 export async function addKnownRepos(dids: string[]): Promise<void> {
   const cleaned = [...new Set(dids.map((d) => d.trim()).filter(Boolean))]
   if (cleaned.length === 0) return
@@ -945,8 +888,6 @@ export async function getKnownRepos(): Promise<string[]> {
   return pgKnownRepos(db)
 }
 
-// So the sweep picks only new or stale repos instead of re-pulling every known
-// one.
 export async function markRepoSynced(
   repo: string,
   atMs: number,
@@ -957,7 +898,6 @@ export async function markRepoSynced(
   await pgMarkRepoSynced(db, key, atMs)
 }
 
-// Without reading the whole set (see pgRepoSweepCandidates).
 export async function getRepoSweepCandidates(
   seeds: string[],
   dueBeforeMs: number,
@@ -972,15 +912,12 @@ export async function getRepoSyncTimes(): Promise<Record<string, number>> {
   return pgRepoSyncTimes(db)
 }
 
-// The PDS endpoint is re-checked once pdsAt ages past the TTL, so a migrated
-// repo cannot pin to a retired host that still answers. `gen` pins the rev to
-// STORE_GENERATION: a store that loses events loses its revs with them.
+// `gen` pins the rev to STORE_GENERATION: a store that loses events loses its
+// revs with them.
 export type RepoState = {
   pds?: string
-  // When the PDS endpoint was last resolved from the DID document (ms).
   pdsAt?: number
   rev?: string
-  // The STORE_GENERATION whose complete walk stamped `rev` — see above.
   gen?: number
   // The rev is still stamped, so this is what tells the next unchanged-skip to
   // retry that one getRecord.
@@ -994,9 +931,6 @@ export async function getRepoState(did: string): Promise<RepoState> {
   return pgGetRepoState(db, key)
 }
 
-// One statement for the whole batch instead of one per repo on each worker's
-// critical path. Scoped to the requested DIDs, since the set grows with
-// discovery.
 export async function getRepoStates(
   dids: string[],
 ): Promise<Record<string, RepoState>> {
@@ -1014,8 +948,6 @@ export async function setRepoState(
   await pgSetRepoState(db, key, state)
 }
 
-// The canonical copy lives in the venue's own repo; this mirror is what public
-// pages read, since nothing else resolves arbitrary PDSes at request time.
 export async function setVenuePresence(
   did: string,
   json: string,
@@ -1023,8 +955,7 @@ export async function setVenuePresence(
   const key = did.trim()
   if (!key) return
   const db = await requireDb()
-  // Propagating on purpose: the backfill's presence heal reports 'failed' only
-  // when this throws — a swallowed failure would be stamped as synced and never
+  // Must propagate: a swallowed failure would be stamped as synced and never
   // revisited.
   await pgSetVenuePresence(db, key, json)
 }
@@ -1036,8 +967,7 @@ export async function getVenuePresence(did: string): Promise<string | null> {
   return pgGetVenuePresence(db, key)
 }
 
-// One query, because the verified tick is asked about every distinct publisher
-// on a page of the feed. Only claimed repos are in the map.
+// Only claimed repos are in the map.
 export async function getVenuePresences(
   dids: string[],
 ): Promise<Map<string, string>> {
@@ -1046,7 +976,6 @@ export async function getVenuePresences(
   return pgGetVenuePresences(db, dids)
 }
 
-// Every claimed venue, nearest first when there is a point to measure from.
 export async function loadFollowCandidateRows(
   near: { lat: number; lng: number } | null,
   limit: number,
@@ -1055,8 +984,6 @@ export async function loadFollowCandidateRows(
   return pgLoadFollowCandidates(db, near, limit, servingCutoffMs())
 }
 
-// Deleting the presence record from the venue's repo must un-claim the page
-// here too, so a mirror entry is never immortal.
 export async function deleteVenuePresence(did: string): Promise<void> {
   const key = did.trim()
   if (!key) return

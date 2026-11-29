@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
-//
-// The agenda's half of VEN-1145. A client render, not a static one: the
-// deleted set reports nothing to a server snapshot on purpose (the module is
-// shared across requests there), so the filter only exists in a document.
+// A client render: the deleted set reports nothing to a server snapshot, so the filter only exists in a document.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -22,7 +19,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 import type { VenueEvent } from '#/lib/events/types'
 
-// A Link outside a RouterProvider throws on its first hook.
+// A Link outside a RouterProvider throws.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     to,
@@ -51,7 +48,6 @@ function event(rkey: string, name: string, startsAt: string): VenueEvent {
   }
 }
 
-// Two days: one with a row beside the deleted one, one with nothing else on it.
 const SHARED_DAY = '2026-12-01T20:00:00.000Z'
 const ALONE_DAY = '2026-12-02T20:00:00.000Z'
 const EVENTS = [
@@ -104,15 +100,11 @@ describe('the agenda and an event deleted in this document', () => {
     expect(days()).toBe(2)
   })
 
-  // The list view has no card to put a placeholder in, and a row is a link to
-  // a page that has nothing left to show — so the row goes. Without this,
-  // turning Images off after a delete brought the event back as a live row.
   it('drops the row, and redraws without a navigation', () => {
     act(() => markEventDeleted('did:plc:author', 'gone'))
 
     expect(rows().join(' ')).not.toContain('Drone night')
     expect(rows()).toHaveLength(2)
-    // The day it shared keeps its gutter, because something is still on it.
     expect(days()).toBe(2)
   })
 
@@ -120,12 +112,9 @@ describe('the agenda and an event deleted in this document', () => {
     act(() => markEventDeleted('did:plc:author', 'only'))
 
     expect(rows()).toHaveLength(2)
-    // Or the page keeps a date heading over nothing.
     expect(days()).toBe(1)
   })
 
-  // Collection-blind, like the delete itself: the key is (did, rkey), so a row
-  // for another account's event with the same rkey is not this one.
   it('keeps another account’s event of the same rkey', () => {
     act(() => markEventDeleted('did:plc:someone-else', 'gone'))
 

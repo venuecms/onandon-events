@@ -6,27 +6,9 @@ import type { ReadViewerSession } from '../auth/viewer.ts'
 import type { EventRef } from '@onandon/events-contracts'
 
 /**
- * Take the author's own event off the network: the record out of their repo,
- * then the row out of the index.
- *
- * Collection-blind, in both halves. The app addresses an event by (did, rkey)
- * alone — the same rkey under two of the ingested lexicons is two uris and one
- * card (see refKey) — so a delete that named one collection would leave the
- * card up, and the index is not asked which one it was: a row the store does
- * not have is no evidence about the repo, and refusing on that would report a
- * record that is still there as deleted.
- *
- * `com.atproto.repo.deleteRecord` is specified to ensure the record does not
- * exist rather than to require that it did, so the collection the author never
- * wrote costs one no-op write — and a rejection is therefore a write that
- * failed, not a record that was not there. All of them have to land: the one
- * that failed may be the one holding the record, and reporting that as deleted
- * would drop the row while the backfill is still free to put it back.
- *
- * The `com.venuecms.event.extras` sidecar is deliberately left alone. Its own
- * rkey is only the event's when it names no `event` ref (see extrasTarget), so
- * deleting by rkey would miss the records that do and reach records this app
- * never wrote. The overlay it feeds goes with the event's row either way.
+ * Collection-blind: the same rkey under any ingested lexicon is one card. Every
+ * write must land — deleteRecord is a no-op on a missing record, so a rejection
+ * is a real failure. The extras sidecar is left alone: its rkey need not match.
  */
 export async function deleteOwnEvent(
   getSession: ReadViewerSession,
@@ -42,10 +24,8 @@ export async function deleteOwnEvent(
       session.deleteRecord({ collection, rkey: ref.rkey }),
     ),
   )
-  // The record is gone from the repo from here on, so a failed index write is
-  // not a failed delete: the firehose carries this commit and the backfill
-  // walks the repo, and either converges the row this missed. Raising here
-  // would report a delete that happened as one to try again.
+  // The record is gone, so an index failure is not a failed delete: ingest
+  // converges the row.
   try {
     await Promise.all(
       collections.map((collection) =>

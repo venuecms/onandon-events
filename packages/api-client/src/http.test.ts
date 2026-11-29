@@ -3,9 +3,6 @@ import { ApiError } from './error.ts'
 import { createTransport, queryString } from './http.ts'
 import type { FetchLike } from './http.ts'
 
-// The transport's own contract: how a request is addressed and spelled, and
-// what a refusal becomes. The typed surface on top of it is ./client.test.ts.
-
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -28,7 +25,6 @@ function stub(response: Response | (() => Response)) {
   )
 }
 
-/** The call a stub recorded: what any assertion about the wire reads. */
 function call(fetch: ReturnType<typeof stub>, index = 0) {
   const [url, init] = fetch.mock.calls[index]
   return { url: String(url), init: init ?? {} }
@@ -40,8 +36,6 @@ describe('queryString', () => {
     expect(queryString({})).toBe('')
   })
 
-  // The strings "undefined" and "null" would be read as filters the viewer
-  // never set by every input schema in @onandon/events-contracts.
   it('drops absent values rather than spelling them out', () => {
     expect(queryString({ q: undefined, city: null, lat: 0 })).toBe('?lat=0')
   })
@@ -71,8 +65,6 @@ describe('a GET', () => {
     expect(call(fetch).url).toBe('https://api.test/v1/events?q=drone')
   })
 
-  // `''` is the same-origin deployment, where the API is proxied under the
-  // front end's own hostname.
   it('sends a same-origin path when there is no base', async () => {
     const fetch = stub(jsonResponse([]))
     const http = createTransport({ baseUrl: '', fetch })
@@ -104,8 +96,6 @@ describe('a GET', () => {
 })
 
 describe('credentials and headers', () => {
-  // Without it the session cookie never leaves the browser cross-origin, and
-  // every viewer-scoped read answers signed out.
   it('sends the configured credentials mode', async () => {
     const fetch = stub(jsonResponse(null))
     const http = createTransport({
@@ -128,11 +118,8 @@ describe('credentials and headers', () => {
     expect(call(fetch).init.credentials).toBeUndefined()
   })
 
-  // Read per call, not closed over: an SSR client forwards the headers of the
-  // request it is rendering, and those differ per viewer.
   it('reads the header thunk on every request', async () => {
-    // A fresh response per call: a `Response` body can only be read once, and
-    // the second read of one object comes back empty.
+    // A `Response` body can only be read once.
     const fetch = stub(() => jsonResponse(null))
     const cookies = ['atoll_sid=first', 'atoll_sid=second']
     const http = createTransport({
@@ -175,9 +162,6 @@ describe('credentials and headers', () => {
     expect(new Headers(call(fetch).init.headers).get('content-type')).toBeNull()
   })
 
-  // The hook SSR hangs the session teardown cookie on: the API clears
-  // `atoll_sid` when it finds the grant gone, and the document being rendered
-  // is the only response that can carry it to the browser.
   it('hands every response to the observer before reading its body', async () => {
     const seen: Array<string | null> = []
     const http = createTransport({
@@ -237,7 +221,6 @@ describe('a refusal', () => {
     expect(error).toMatchObject({
       status: 401,
       code: 'unauthorized',
-      // The sentence the viewer reads, not the generic title.
       message: 'Sign in to save events',
       requestId: 'req-1',
     })
@@ -269,9 +252,6 @@ describe('a refusal', () => {
     ])
   })
 
-  // A proxy's HTML error page, or an empty 502 from a platform that never
-  // reached the service: the status is the whole answer, and it must still be
-  // one `catch` away.
   it('becomes the bare status when the body is not a problem', async () => {
     const http = createTransport({
       baseUrl: '',
@@ -298,8 +278,6 @@ describe('a refusal', () => {
     await expect(http.get('/v1/events')).rejects.toMatchObject({ status: 500 })
   })
 
-  // A transport failure is not a refusal: nothing answered, so there is no
-  // status to report and the caller's own retry or degrade applies.
   it('lets a failed fetch through as itself', async () => {
     const http = createTransport({
       baseUrl: '',
@@ -322,9 +300,6 @@ describe('an answer with no body', () => {
     ).resolves.toBeUndefined()
   })
 
-  // A missing rewrite in front of the service, which answers the front end's
-  // own document with a 200. Resolving that as `undefined` would hand a
-  // component a payload-shaped nothing and crash it in render.
   it('refuses a 200 that carried no JSON', async () => {
     const http = createTransport({
       baseUrl: '',
@@ -341,10 +316,6 @@ describe('an answer with no body', () => {
     })
   })
 
-  // The same thing on a mutation, where it is worse: a 200 of HTML carries no
-  // body either, so counting "no body" as the answer would report a delete or
-  // a sign-out that never reached the service. Every mutation on this surface
-  // answers 204, so nothing else is one.
   it('refuses a mutation answered by anything but a 204', async () => {
     const http = createTransport({
       baseUrl: '',
@@ -375,8 +346,6 @@ describe('an answer with no body', () => {
     })
   })
 
-  // `null` is a body: /v1/viewer answers it for a signed-out viewer, and the
-  // header reads it as "nobody is signed in".
   it('keeps a null payload, which is an answer', async () => {
     const http = createTransport({
       baseUrl: '',

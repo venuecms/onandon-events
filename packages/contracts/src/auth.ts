@@ -2,7 +2,6 @@ import * as z from 'zod'
 import { sanitizeReturnTo } from './primitives.ts'
 import { coerced } from './schema.ts'
 
-/** What the app knows about the signed-in account. */
 export const sessionUserSchema = z
   .object({
     did: z.string(),
@@ -18,17 +17,9 @@ export const sessionUserSchema = z
 export type SessionUser = z.infer<typeof sessionUserSchema>
 
 /**
- * Error codes shared between the login endpoint, the callback redirect, and
- * the login UI.
- *
- * `resolve-failed` means the handle itself did not resolve — the only case
- * where telling the user to check their spelling is honest. `unavailable`
- * covers everything on our side of the flow (identity resolution down, the
- * authorization server rejecting our client, the session store unreachable)
- * and is only used for failures before the user's account is ever reached.
- * `start-failed` is the opposite end: the account exists (or the app cannot
- * tell, as with a DID) but will not start a session, so promising that
- * waiting or re-typing will help would be false.
+ * `resolve-failed`: the handle did not resolve (the only case to blame spelling).
+ * `unavailable`: our side failed before reaching the account.
+ * `start-failed`: the account exists but will not start a session.
  */
 export const loginErrorCodeSchema = z
   .enum([
@@ -63,11 +54,8 @@ export const loginInputSchema = z
 
 export type LoginInput = z.infer<typeof loginInputSchema>
 
-// The handle is passed through untrimmed: resolution owns what a handle may
-// look like, and silently editing what the viewer typed would change which
-// account a near-miss resolves to. An unusable returnTo degrades to the
-// default landing rather than failing the sign-in over a value the user never
-// typed.
+// The handle stays untrimmed: editing it could change which account a near-miss
+// resolves to. A bad returnTo degrades to the default rather than failing.
 export const loginInputInputSchema = coerced(
   (data) => ({
     handle: data.handle,

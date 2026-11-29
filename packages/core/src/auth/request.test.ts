@@ -15,8 +15,6 @@ function request(init: {
 }
 
 function stubEnv(vars: Record<string, string | undefined>) {
-  // Pin every variable appUrl() reads so ambient Vercel/dev env can't leak
-  // into assertions.
   const all: Record<string, string | undefined> = {
     APP_URL: undefined,
     VERCEL_ENV: undefined,
@@ -71,10 +69,6 @@ describe('requestIsSecure', () => {
     )
   })
 
-  // The proxy case: TLS terminates upstream, so the request arriving here is
-  // plain http and only this header says the viewer is on https. Without it
-  // the session cookie would ship unmarked on any deployment APP_URL does not
-  // already pin to https.
   it('trusts x-forwarded-proto over the url it arrived on', () => {
     stubEnv({})
     expect(
@@ -111,9 +105,6 @@ describe('requestIsSecure', () => {
     ).toBe(true)
   })
 
-  // A caller outside the fetch types can hand in anything; an unparseable url
-  // must leave the deployment's own scheme deciding rather than throw out of
-  // a session read.
   it('falls back to the deployment for a url that does not parse', () => {
     stubEnv({ APP_URL: 'https://events.onandon.cc' })
     expect(requestIsSecure({ url: 'not a url', headers: new Headers() })).toBe(

@@ -109,9 +109,6 @@ export const Route = createFileRoute('/')({
     }
     return { user }
   },
-  // Primed, not returned, and not awaited: the component reads it from the
-  // cache under its own boundary, so a hover's preload and the click share one
-  // fetch.
   loader: ({ context, deps }) => {
     const viewerDid = context.user?.did ?? null
     if (viewerDid === null) return
@@ -133,8 +130,6 @@ export const Route = createFileRoute('/')({
   errorComponent: ForYouError,
 })
 
-// Told which page it stands in for: the rail's track differs for a viewer with
-// a feed, and the feed track is whichever shape they read it in.
 function ForYouPending() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   const { view } = useFeedView()
@@ -162,8 +157,6 @@ function ForYouError({ reset }: ErrorComponentProps) {
   )
 }
 
-// Split on the viewer: one component calling useSuspenseQuery would put the
-// feed read back on the signed-out SSR path.
 function ForYou() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   return viewerDid === null ? (
@@ -173,15 +166,12 @@ function ForYou() {
   )
 }
 
-// The filter bar stays outside the boundary — suspending it drops the caret out
-// of the search box.
 function SignedInForYou({ viewerDid }: { viewerDid: string }) {
   const search = Route.useSearch()
   const filters = useLocatedFilters(search)
   const navigate = useNavigate({ from: Route.fullPath })
-  // Only the URL's half of a patch reaches the URL: the location lives in the
-  // store, and `prev` is the raw params, so a stray geo param would be
-  // re-emitted.
+  // Only the URL's half of a patch reaches the URL; `prev` is the raw params, so
+  // a stray geo param would be re-emitted.
   const navigateApply = useCallback(
     (patch: Partial<Filters>) => {
       const urlHalf = urlFilterPatch(patch)
@@ -280,8 +270,6 @@ function SignedInColumns({
       <div className={LANDING_COLUMNS}>
         {feedColumn}
         <ActivityColumn payload={data.activity} timeZone={timeZone} />
-        {/* Handed the feed's follow list so it cannot suggest a venue the feed
-            already follows. */}
         <DiscoveryRail
           viewerDid={viewerDid}
           followedDids={data.feed.followedDids}
@@ -304,7 +292,7 @@ function FeedPreamble({
   stale: boolean
 }) {
   const t = useTranslate()
-  // Copy about what the viewer did, so it asks the search and not the stored city.
+  // Asks the search, not the stored city.
   const searched = hasSearchFilters(search)
   let note = feedScopeNote(t, friendsDegraded)
   if (stale) note = t('home.searchingFeed')
@@ -312,8 +300,7 @@ function FeedPreamble({
   return (
     <>
       {searched ? null : <WelcomeNudge />}
-      {/* Stays mounted while empty: a live region has to exist before its text
-          does. */}
+      {/* Stays mounted while empty: a live region must exist before its text. */}
       <p
         className="text-sm text-muted-foreground empty:hidden"
         aria-live="polite"
@@ -324,8 +311,7 @@ function FeedPreamble({
   )
 }
 
-// Not suspending, so the columns beside it stay put while a search reads. Gated
-// on hydration: the server rendered without this entry.
+// Gated on hydration: the server rendered without this entry.
 function useShownFeed(
   viewerDid: string,
   search: Filters,
@@ -350,8 +336,6 @@ function useShownFeed(
 
 function SignedOutLanding() {
   const timeZone = useViewerTimeZone()
-  // The landing gate: a visitor with nothing set up goes to /welcome, one who
-  // has been through it to the listing.
   useLandingRedirect()
   return (
     <div className="flex flex-col gap-8">
@@ -359,8 +343,6 @@ function SignedOutLanding() {
       <div className={LANDING_COLUMNS}>
         <PublicFeedColumn timeZone={timeZone} />
         <PublicActivityColumn timeZone={timeZone} />
-        {/* No viewer, so the rows link to the venues rather than offer a write
-            that would be refused. */}
         <DiscoveryRail viewerDid={null} />
       </div>
     </div>
@@ -374,8 +356,6 @@ function PublicFeedColumn({ timeZone }: { timeZone: string }) {
   const { view } = useFeedView()
   const { data, isPending } = useInfiniteQuery(eventsInfiniteQuery(NO_FILTERS))
   const events = data?.pages[0]?.events
-  // The clock the sections were bucketed against, kept for the agenda's year
-  // suffixes.
   const { sections, now } = useMemo(() => {
     const clock = new Date()
     return {
@@ -417,8 +397,6 @@ function ActivityColumn({
   return <ActivityAside payload={payload} timeZone={timeZone} />
 }
 
-// Signed out the column asks for itself through useActivityColumn, keyed
-// `activity` rather than through this page's forYouQuery.
 function PublicActivityColumn({ timeZone }: { timeZone: string }) {
   const column = useActivityColumn(activityQuery(null))
   return (
@@ -439,7 +417,7 @@ function YourFeed({
 }: {
   payload: FeedPayload
   search: Filters
-  // From the route context, not `payload.did`: a degraded payload carries no did.
+  // A degraded payload carries no did.
   viewerDid: string
   needsFollows: boolean
 }) {
@@ -448,7 +426,6 @@ function YourFeed({
   const { did, items, degraded, friendsDegraded } = payload
   const { view } = useFeedView()
 
-  // Grouping works on the bare events; the reasons are joined back by uri.
   const reasonsByUri = useMemo(
     () => new Map(items.map((i: FeedEvent) => [i.event.uri, i.reasons])),
     [items],
@@ -458,11 +435,9 @@ function YourFeed({
     [payload.claimedVenues],
   )
   const timeZone = useViewerTimeZone()
-  // hasSearchFilters, not hasActiveFilters: the stored city must not take the
-  // paginated past away from a viewer who picked one.
+  // The stored city must not take the paginated past away.
   const searched = hasSearchFilters(search)
-  // The whole composed list, not the past bucket alone, so the Earlier
-  // section's (did, rkey) dedupe spans the boundary.
+  // The whole list, so the Earlier section's dedupe spans the boundary.
   const { sections, handoff, now } = useMemo(() => {
     const at = new Date()
     const all = whenSections(
@@ -489,11 +464,8 @@ function YourFeed({
       </div>
     ) : filtered ? (
       <div className={FEED_EMPTY_PANEL}>
-        {/* hasActiveFilters here: this feed really is narrowed by the stored
-            city. */}
         <p>{t('home.noFilterMatches')}</p>
-        {/* One sentence across three catalog entries: the clause order around a
-            link is not the same in every language. */}
+        {/* Three catalog entries: clause order around a link varies by language. */}
         <p className="mt-1 text-sm">
           {t('home.trySearchBefore')}{' '}
           {/* The URL's half only: a Link's `search` skips the destination's
@@ -521,8 +493,6 @@ function YourFeed({
         </p>
       </div>
     )
-  // The export rides the first heading on the page, so a feed of all history
-  // keeps it.
   const feedAside = did ? <CalendarExport did={did} compact rss /> : null
   return (
     <div className="flex flex-col gap-8">
@@ -534,8 +504,6 @@ function YourFeed({
           sections={sections}
           timeZone={timeZone}
           now={now}
-          // Two across, not EVENT_GRID's three: this grid sits in one track of
-          // a three-column page.
           gridClassName={LANDING_FEED_GRID}
           claimedNames={claimed}
           aside={feedAside}
@@ -548,12 +516,8 @@ function YourFeed({
         />
       ) : null}
       {searched ? empty : null}
-      {/* Paged on demand under its own boundary. The walked pages are
-          deliberately unscoped by the stored city — only the handoff carries
-          that filter. */}
       {searched || degraded ? null : (
-        // The reset key is the viewer: a refetch can hand back the same payload
-        // object, so no render-derived key reliably changes.
+        // Keyed on the viewer: a refetch can return the same payload object.
         <CatchBoundary
           getResetKey={() => viewerDid}
           errorComponent={() => (
@@ -588,8 +552,6 @@ function YourFeed({
   )
 }
 
-// One shape for both owners, so the catch fallback cannot drift from the live
-// section.
 function EarlierSections({
   view,
   sections,
@@ -630,8 +592,6 @@ function EarlierSections({
           )}
         />
       ) : headingAside ? (
-        // Still drawn with nothing to head: this half carries the export
-        // whenever the upcoming half is empty.
         <div className="flex justify-end">{headingAside}</div>
       ) : null}
       {tail}
@@ -651,8 +611,6 @@ function pastSectionsOf(
   ).filter(isPastSection)
 }
 
-// One card shape for both halves, so the Earlier cards cannot drift from the
-// feed cards above them.
 function feedCardRenderer(
   timeZone: string,
   claimed: ReadonlyMap<string, string | null>,
@@ -673,10 +631,7 @@ function feedCardRenderer(
   )
 }
 
-// A component rather than markup inside the renderer above, because the badges
-// are a sibling of the card and so outlive it: the card answers a delete by
-// becoming a placeholder, and "Event deleted" under a row of reasons to have
-// shown it reads as the badges having been left behind.
+// A component because the badges outlive the card, which becomes a placeholder on delete.
 function FeedCard({
   event,
   timeZone,
@@ -715,8 +670,6 @@ function FeedErrorPanel({ className }: { className: string }) {
   )
 }
 
-// Its own server read under its own boundary, so the upcoming half paints
-// without waiting for it.
 function EarlierFeed({
   view,
   viewerDid,
@@ -730,23 +683,17 @@ function EarlierFeed({
   view: FeedView
   viewerDid: string
   timeZone: string
-  // The upcoming half's clock, so a card cannot sit under Today and Earlier at
-  // once after midnight.
+  // The upcoming half's clock, so a card can't be under Today and Earlier at once.
   now: Date
-  // First, so the payload copy's reasons win: the walk's first page reads many
-  // of the same rows.
+  // First, so the payload copy's reasons win.
   handoff: FeedEvent[]
   claimed: ReadonlyMap<string, string | null>
-  // Only this side of the boundary can know the whole feed is empty.
   empty: ReactNode
   headingAside?: ReactNode
 }) {
-  // Suspends only while the first page is unknown; a failed fetchNextPage comes
-  // back as `error` beside the pages already rendered.
   const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useSuspenseInfiniteQuery(forYouEarlierQuery(viewerDid))
   const pages = data.pages
-  // One record's collection variants can land on either side of any boundary.
   const items = useMemo(
     () => dedupeFeedEvents([...handoff, ...pages.flatMap((p) => p.items)]),
     [handoff, pages],
@@ -765,14 +712,11 @@ function EarlierFeed({
       ]),
     [payloadClaimed, pages],
   )
-  // Only the past-day buckets: an event from earlier today is in the walked
-  // pages but is the upcoming half's to render.
+  // Past days only: earlier-today events are the upcoming half's.
   const sections = useMemo(
     () => pastSectionsOf(items, now, timeZone),
     [items, now, timeZone],
   )
-  // A degraded page carries no cursor, so it is the walk's last — but not
-  // necessarily its first.
   const walkDegraded = pages.some((p) => p.degraded)
   if (sections.length === 0 && !hasNextPage && !walkDegraded) {
     return empty
@@ -808,22 +752,18 @@ function filteredFeedNote(t: Translator, count: number): string {
   return t('home.filterMatches', { count })
 }
 
-// No payload, which keeps the heaviest read in the app off the front door's SSR
-// path.
 function SignedOutHero() {
   const t = useTranslate()
   return (
     <div className="flex flex-col gap-6">
       <WelcomeNudge />
       <section className="flex flex-col items-start gap-4 py-8">
-        {/* 40/48 with no tracking is the design's `text-2XL` step exactly;
-            `tracking-tight` pulls it in tighter than the frames set it. */}
+        {/* 40/48 with no tracking is the design's step exactly. */}
         <h1 className="font-display text-3xl font-bold leading-tight sm:text-hero">
           {t('home.heroTitle')}
         </h1>
         <p className="text-muted-foreground">{t('home.heroBody')}</p>
         <Button asChild>
-          {/* No returnTo, like the header's: signInLanding owns that rule. */}
           <Link to="/login">{t('common.signIn')}</Link>
         </Button>
       </section>
@@ -848,8 +788,6 @@ function FeedReasons({ reasons }: { reasons: FeedReason[] }) {
           {t('home.scopeFollowing')}
         </span>
       ) : null}
-      {/* "Friends" rather than "Friends going": the reason covers interest,
-          posts, and events a friend is putting on themselves. */}
       {reasons.includes('friends') ? (
         <span className="inline-flex items-center gap-1">
           <UsersIcon className="size-3" aria-hidden />

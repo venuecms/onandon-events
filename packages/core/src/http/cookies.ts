@@ -1,14 +1,6 @@
 /**
- * One cookie's value out of a `Cookie` header, or undefined when the header
- * does not carry it.
- *
- * Here because auth reads the session cookie from a request it is handed
- * rather than from a framework's request helper (VEN-1109), and the Hono
- * service of VEN-1111 reads it the same way. The semantics are the ones
- * TanStack's `getCookie` had, since that is what this replaced: first
- * occurrence wins, surrounding whitespace is dropped, and the value is
- * percent-decoded — tolerantly, because a cookie is the one input a viewer
- * edits by hand and `decodeURIComponent` throws on a malformed escape.
+ * First occurrence wins. A malformed escape is returned raw rather than thrown,
+ * since a viewer can hand-edit a cookie.
  */
 export function cookieValue(
   header: string | null | undefined,

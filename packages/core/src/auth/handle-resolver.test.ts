@@ -25,8 +25,6 @@ const broken = (message = 'boom') =>
 
 describe('createLoginHandleResolver', () => {
   beforeEach(() => {
-    // The fallback path logs the authoritative failure on purpose; keep the
-    // expected noise out of the test output.
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
@@ -43,8 +41,6 @@ describe('createLoginHandleResolver', () => {
   })
 
   it('falls back to the app view when DNS and well-known find nothing', async () => {
-    // A handle change that has not propagated yet: the index still knows the
-    // old record, and rejecting the login here is what VEN-856 reported.
     const resolver = createLoginHandleResolver(missing(), found(DID))
 
     await expect(resolver.resolve('alice.example.com')).resolves.toBe(DID)
@@ -63,19 +59,12 @@ describe('createLoginHandleResolver', () => {
   })
 
   it('throws rather than reporting no match when the app view is down', async () => {
-    // `null` from AtprotoHandleResolverNode is not proof of absence: it is
-    // also what a host with no outbound DNS returns. Swallowing the app
-    // view's failure here would tell every one of those users to check
-    // their spelling — and CachedHandleResolver would cache that for ten
-    // minutes.
     const resolver = createLoginHandleResolver(missing(), broken('xrpc'))
 
     await expect(resolver.resolve('alice.example.com')).rejects.toThrow('xrpc')
   })
 
   it('throws when both resolution strategies fail', async () => {
-    // Nothing was learned about the handle, so the caller must not report
-    // this to the user as a misspelling.
     const resolver = createLoginHandleResolver(broken('dns'), broken('xrpc'))
 
     await expect(resolver.resolve('alice.example.com')).rejects.toThrow('xrpc')
@@ -127,9 +116,6 @@ describe('withResolveDeadline', () => {
   })
 
   it('gives the resolver a deadline the caller did not supply', async () => {
-    // `authorize()` passes no signal, and neither does the `noCache`
-    // re-resolution on every token refresh, so the bound has to come from
-    // here or the well-known fetch has none at all.
     const authoritative = found(DID)
     await withResolveDeadline(authoritative, 1000).resolve('alice.example.com')
 
@@ -139,18 +125,13 @@ describe('withResolveDeadline', () => {
   })
 
   it('settles when the resolver ignores the signal entirely', async () => {
-    // What the DNS leg actually does: `DnsHandleResolver.resolve` drops the
-    // options it is given and `dns.resolveTxt` takes no timeout, so a
-    // blackholing nameserver would otherwise hang until the function is
-    // killed — and leave the shared cache's in-flight entry hanging with it.
     vi.useFakeTimers()
     const resolver = withResolveDeadline(
       stub(() => new Promise(() => {})),
       1000,
     )
 
-    // Assert before advancing: the rejection lands during the tick, and an
-    // expectation attached afterwards would count as an unhandled one.
+    // Attached before advancing, or the rejection counts as unhandled.
     const settled = expect(
       resolver.resolve('alice.example.com'),
     ).rejects.toThrow('handle resolution timed out')

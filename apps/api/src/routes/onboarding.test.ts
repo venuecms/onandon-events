@@ -8,12 +8,6 @@ import type {
 } from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
-// The public legs only. Both server fns resolve the viewer alongside these
-// reads — their follows, their saved region, whether they are signed in at all
-// — and none of that may reach a shared entry. What is left is exactly the
-// half that caches, which is why these routes can carry `publicCache()` while
-// the fns they come from never called `cachePublicly()`.
-
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
 const STOCKHOLM = { lat: 59.3293, lng: 18.0686 }
 const BERLIN = { lat: 52.52, lng: 13.405 }
@@ -52,8 +46,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// Only accounts holding a venue sidecar are offerable — the same gate the
-// signed-in rail applies — so one publisher gets extras and one does not.
+// Only accounts holding a venue sidecar are offerable.
 async function seed() {
   app = await freshApp()
   const store = await import('@onandon/events-core/events/store')
@@ -92,9 +85,6 @@ describe('GET /v1/onboarding against a populated store', () => {
     )
   })
 
-  // Keys rather than words: this payload is cached and shared across
-  // languages, so a translated title would be one viewer's language written
-  // into every viewer's entry.
   it('names its packs with catalog keys', async () => {
     const body = (await (
       await app.request('/v1/onboarding')
@@ -113,9 +103,6 @@ describe('GET /v1/onboarding against a populated store', () => {
     )
   })
 
-  // The curated list leads, because this step has no search box and the
-  // store's own localities alone would be at the mercy of whoever publishes
-  // most.
   it('leads its cities with the curated list', async () => {
     const { DEFAULT_CITIES } =
       await import('@onandon/events-core/events/cities')
@@ -145,8 +132,6 @@ describe('GET /v1/onboarding against a populated store', () => {
 describe('GET /v1/onboarding against a cold store', () => {
   usePgStore({ nowMs: NOW })
 
-  // Step 1 survives a cold or failing index whole: its cities are curated,
-  // not scanned. But nothing about it is worth pinning at the edge.
   it('still offers the curated cities, and leaves them dynamic', async () => {
     const response = await (await freshApp()).request('/v1/onboarding')
 
@@ -177,11 +162,6 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
     expect(cdnPolicy(response)).toContain('s-maxage')
   })
 
-  // The region decides the order, so it has to survive the query string. The
-  // server fn reads it as a nested object off a structured payload, which no
-  // URL can carry — validating the query with that schema would read every
-  // request as having no region, and silently, since no region is a legitimate
-  // answer.
   it('ranks nearest-first around the region in the query string', async () => {
     const fromStockholm = (await (
       await app.request(
@@ -216,9 +196,7 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
       await loadFollowCandidateRows(STOCKHOLM, FOLLOW_CANDIDATE_CAP),
       [],
       '',
-      // The pool a public read sends, which is wider than a viewer-scoped
-      // one's: the client subtracts its own follows from these rows, so rows
-      // it will drop have to be in them.
+      // The public pool is wider: the client subtracts its own follows from these rows.
       PUBLIC_SUGGESTION_POOL,
     )
 
@@ -235,9 +213,6 @@ describe('GET /v1/onboarding/follow-suggestions', () => {
     )
   })
 
-  // The device's region is viewer input read off localStorage, so anything
-  // unreadable is "no region" rather than a bad request — this reads a public
-  // rail, and a stale device value must not fail the page.
   it('takes an unreadable region as no region at all', async () => {
     const response = await app.request(
       '/v1/onboarding/follow-suggestions?lat=notanumber&lng=18.0686',

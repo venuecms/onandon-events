@@ -54,6 +54,14 @@ const KNOBS = {
 
   redisMaxActivity: ['REDIS_MAX_ACTIVITY', 500],
 
+  // Requests one caller may send a minute. Generous on purpose: a feed page is
+  // several reads and a viewer browsing fast is dozens a minute, so these are
+  // set where a scraper hits them and a person does not. Zero turns the
+  // ceiling off, which is the escape hatch for a deployment that would rather
+  // be slow than refuse anyone.
+  rateLimitReadPerMinute: ['RATE_LIMIT_READ_PER_MINUTE', 600],
+  rateLimitWritePerMinute: ['RATE_LIMIT_WRITE_PER_MINUTE', 120],
+
   backfillPdsTtlMs: ['BACKFILL_PDS_TTL_MS', 24 * 60 * 60 * 1000],
   backfillFetchTimeoutMs: ['BACKFILL_FETCH_TIMEOUT_MS', 10_000],
   backfillReconcileMax: ['BACKFILL_RECONCILE_MAX', 500],
@@ -269,6 +277,26 @@ export function oauthClientOrigin(): string | undefined {
 /** Shared secret the ingest cron presents as a bearer token. */
 export function cronSecret(): string | undefined {
   return env('CRON_SECRET')
+}
+
+/**
+ * Shared secret the front end's *server* presents, so the API can tell its own
+ * deployment's renders from anything else calling it.
+ *
+ * It authorizes nothing, and must never be made to: the browser reaches the
+ * API through a rewrite that forwards its own headers, so a value this side
+ * holds cannot travel on a browser call at all, and one shipped in the client
+ * bundle would not be a secret. What it buys is attribution — a request
+ * carrying it is the only one whose forwarded client address the rate limiter
+ * trusts, without which a whole deployment's server renders count into one
+ * bucket.
+ *
+ * An empty value is unset: it is how a dashboard field says "not set", and
+ * keeping it would have an empty presented token match.
+ */
+export function serviceToken(): string | undefined {
+  const value = env('SERVICE_TOKEN')?.trim()
+  return value === '' ? undefined : value
 }
 
 let warnedBadOauthOrigin = false

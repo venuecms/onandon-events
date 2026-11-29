@@ -12,6 +12,7 @@ import {
   posthogServerConfig,
   PUBLIC_APPVIEW_URL,
   redisKeyPrefix,
+  serviceToken,
   webAppOrigin,
   webOrigins,
 } from './config.ts'
@@ -25,6 +26,8 @@ const EVERY_KNOB: Array<Knob> = [
   'pgQueryTimeoutMs',
   'pgGateWaitMs',
   'redisMaxActivity',
+  'rateLimitReadPerMinute',
+  'rateLimitWritePerMinute',
   'backfillPdsTtlMs',
   'backfillFetchTimeoutMs',
   'backfillReconcileMax',
@@ -52,6 +55,7 @@ const OWNED = [
   'ATPROTO_APPVIEW_URL',
   'DEPLOY_ENV',
   'REDIS_KEY_PREFIX',
+  'SERVICE_TOKEN',
   'VERCEL_ENV',
   'VERCEL_PROJECT_PRODUCTION_URL',
   'VERCEL_URL',
@@ -252,6 +256,23 @@ describe('oauthClientOrigin', () => {
 
   it('is undefined when nothing configures either', () => {
     expect(oauthClientOrigin()).toBeUndefined()
+  })
+})
+
+describe('serviceToken', () => {
+  it('reads the variable', () => {
+    process.env.SERVICE_TOKEN = 'a-shared-secret'
+    expect(serviceToken()).toBe('a-shared-secret')
+  })
+
+  // A dashboard field says "not set" by being empty, and an empty expected
+  // token would match an empty presented one.
+  it('treats an empty or blank value as unset', () => {
+    expect(serviceToken()).toBeUndefined()
+    process.env.SERVICE_TOKEN = ''
+    expect(serviceToken()).toBeUndefined()
+    process.env.SERVICE_TOKEN = '   '
+    expect(serviceToken()).toBeUndefined()
   })
 })
 

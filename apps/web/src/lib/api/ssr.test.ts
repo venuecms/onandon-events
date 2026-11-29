@@ -82,6 +82,55 @@ describe('the SSR client', () => {
     expect(Object.keys(headers).sort()).toEqual(['accept-language', 'cookie'])
   })
 
+  // Every render of this deployment leaves from the same few egress addresses,
+  // so the API cannot tell one viewer's renders from another's by address
+  // alone. The token is what makes it believe the address beside it, and it
+  // authorizes nothing.
+  describe('how it identifies itself to the API', () => {
+    afterEach(() => {
+      delete process.env.SERVICE_TOKEN
+    })
+
+    it('sends the token and the viewer’s address when one is configured', () => {
+      process.env.SERVICE_TOKEN = 'a-service-token'
+      request = new Request('https://events.example/', {
+        headers: { 'x-real-ip': '203.0.113.7' },
+      })
+
+      const headers = client().headers?.() ?? {}
+
+      expect(headers['x-service-token']).toBe('a-service-token')
+      expect(headers['x-client-address']).toBe('203.0.113.7')
+    })
+
+    it('sends neither when no token is configured', () => {
+      request = new Request('https://events.example/', {
+        headers: { 'x-real-ip': '203.0.113.7' },
+      })
+
+      expect(Object.keys(client().headers?.() ?? {})).toEqual([])
+    })
+
+    // An address the render cannot determine is left out rather than sent
+    // empty; the API then falls back to the address it sees for itself.
+    it('sends the token alone when nothing reports an address', () => {
+      process.env.SERVICE_TOKEN = 'a-service-token'
+
+      const headers = client().headers?.() ?? {}
+
+      expect(headers['x-service-token']).toBe('a-service-token')
+      expect(headers['x-client-address']).toBeUndefined()
+    })
+
+    it('never sends the address unsigned', () => {
+      request = new Request('https://events.example/', {
+        headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' },
+      })
+
+      expect((client().headers?.() ?? {})['x-client-address']).toBeUndefined()
+    })
+  })
+
   it('is one client per document, so the environment is read once', () => {
     const first = ssrApiClient()
     const second = ssrApiClient()

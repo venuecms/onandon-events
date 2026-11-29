@@ -1,0 +1,223 @@
+import { Hono } from 'hono'
+import { describe, expect, it } from 'vitest'
+import { errorHandler } from '../errors.ts'
+import { rateLimit } from './rate-limit.ts'
+import { serviceTokenMiddleware } from './service-token.ts'
+import type { RateCounter } from '@onandon/events-core/http/rate-limit'
+import type { ApiEnv } from '../types.ts'
+
+const SESSION = 'atoll_sid=abc'
+const ADDRESS = { 'x-real-ip': '203.0.113.7' }
+
+/** A counter with no redis: every key's tally, in order of first touch. */
+function counting() {
+  const keys = new Map<string, number>()
+  const count: RateCounter = async (key) => {
+    const next = (keys.get(key) ?? 0) + 1
+    keys.set(key, next)
+    return next
+  }
+  return { count, keys }
+}
+
+function app(
+  options: { reads?: number; writes?: number; count?: RateCounter } = {},
+) {
+  const instance = new Hono<ApiEnv>()
+  instance.onError(errorHandler)
+  instance.use(serviceTokenMiddleware(() => undefined))
+  instance.use(
+    rateLimit({
+      reads: () => options.reads ?? 2,
+      writes: () => options.writes ?? 2,
+      count: options.count ?? counting().count,
+    }),
+  )
+  instance.get('/healthz', (c) => c.text('ok'))
+  instance.get('/api/cron/replay', (c) => c.text('replayed'))
+  instance.get('/v1/events', (c) => c.text('read'))
+  instance.post('/v1/events', (c) => c.text('wrote'))
+  return instance
+}
+
+async function request(
+  instance: Hono<ApiEnv>,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  return instance.request(`https://api.example${path}`, {
+    ...init,
+    headers: { ...ADDRESS, ...(init.headers ?? {}) },
+  })
+}
+
+describe('rateLimit', () => {
+  it('lets a caller through up to the budget and refuses the next', async () => {
+    const instance = app({ reads: 2, count: counting().count })
+
+    expect((await request(instance, '/v1/events')).status).toBe(200)
+    expect((await request(instance, '/v1/events')).status).toBe(200)
+    expect((await request(instance, '/v1/events')).status).toBe(429)
+  })
+
+  it('answers a refusal as a problem document a client can branch on', async () => {
+    const instance = app({ reads: 1 })
+    await request(instance, '/v1/events')
+
+    const response = await request(instance, '/v1/events')
+
+    expect(response.status).toBe(429)
+    expect(response.headers.get('content-type')).toContain(
+      'application/problem+json',
+    )
+    expect(await response.json()).toMatchObject({
+      status: 429,
+      code: 'rate_limited',
+    })
+  })
+
+  // A client told only "too many" has to guess when to come back, and guessing
+  // means retrying straight into the same closed gate.
+  it('says when the window reopens, and what the budget was', async () => {
+    const instance = app({ reads: 1 })
+    await request(instance, '/v1/events')
+
+    const response = await request(instance, '/v1/events')
+
+    expect(response.headers.get('ratelimit-limit')).toBe('1')
+    expect(response.headers.get('ratelimit-remaining')).toBe('0')
+    expect(Number(response.headers.get('ratelimit-reset'))).toBeGreaterThan(0)
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0)
+  })
+
+  it('tells a caller what is left of the budget it is still inside', async () => {
+    const response = await request(app({ reads: 5 }), '/v1/events')
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('ratelimit-limit')).toBe('5')
+    expect(response.headers.get('ratelimit-remaining')).toBe('4')
+  })
+
+  // Two budgets, so a viewer who has spent a page's worth of reads can still
+  // save an event.
+  it('spends reads and mutations from separate budgets', async () => {
+    const instance = app({ reads: 1, writes: 1 })
+    await request(instance, '/v1/events')
+
+    expect((await request(instance, '/v1/events')).status).toBe(429)
+    expect(
+      (await request(instance, '/v1/events', { method: 'POST' })).status,
+    ).toBe(200)
+  })
+
+  it('counts two addresses apart', async () => {
+    const instance = app({ reads: 1 })
+    await request(instance, '/v1/events')
+
+    const other = await instance.request('https://api.example/v1/events', {
+      headers: { 'x-real-ip': '198.51.100.9' },
+    })
+
+    expect(other.status).toBe(200)
+  })
+
+  // The subject is the cookie's hash, so a viewer's SSR and browser calls
+  // share one budget wherever they arrive from.
+  it('counts a session apart from the address it arrives on', async () => {
+    const instance = app({ reads: 1 })
+    await request(instance, '/v1/events', { headers: { cookie: SESSION } })
+
+    expect((await request(instance, '/v1/events')).status).toBe(200)
+    expect(
+      (await request(instance, '/v1/events', { headers: { cookie: SESSION } }))
+        .status,
+    ).toBe(429)
+  })
+
+  it('never puts the session cookie itself in a key', async () => {
+    const { count, keys } = counting()
+    await request(app({ count }), '/v1/events', {
+      headers: { cookie: SESSION },
+    })
+
+    expect([...keys.keys()].join()).not.toContain('abc')
+  })
+
+  // The probe a load balancer polls, and a 300s ingest route whose own bearer
+  // check is the gate that matters.
+  it('exempts the health probe and the ingest cron', async () => {
+    const instance = app({ reads: 1 })
+    await request(instance, '/healthz')
+    await request(instance, '/healthz')
+    await request(instance, '/api/cron/replay')
+    await request(instance, '/api/cron/replay')
+
+    expect((await request(instance, '/healthz')).status).toBe(200)
+    expect((await request(instance, '/api/cron/replay')).status).toBe(200)
+  })
+
+  // Our own redis being down must not become an outage of the service: the
+  // budget is a ceiling on abuse, not a correctness guarantee.
+  it('fails open when the counter cannot answer', async () => {
+    const instance = app({ reads: 1, count: async () => null })
+
+    expect((await request(instance, '/v1/events')).status).toBe(200)
+    expect((await request(instance, '/v1/events')).status).toBe(200)
+  })
+
+  it('publishes no budget headers on a request it could not count', async () => {
+    const response = await request(
+      app({ reads: 1, count: async () => null }),
+      '/v1/events',
+    )
+
+    expect(response.headers.get('ratelimit-limit')).toBeNull()
+  })
+
+  // Every anonymous render of a deployment whose front end forgot the
+  // forwarded-address header arrives from a handful of egress addresses. One
+  // bucket for all of them would throttle the whole site, so an
+  // unattributable caller is not counted at all.
+  it('skips a caller nothing identifies rather than sharing one bucket', async () => {
+    const instance = app({ reads: 1 })
+
+    const first = await instance.request('https://api.example/v1/events')
+    const second = await instance.request('https://api.example/v1/events')
+
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+  })
+
+  it('spends nothing when the budget is turned off', async () => {
+    const { count, keys } = counting()
+    const instance = app({ reads: 0, count })
+
+    expect((await request(instance, '/v1/events')).status).toBe(200)
+    expect((await request(instance, '/v1/events')).status).toBe(200)
+    expect(keys.size).toBe(0)
+  })
+
+  // `publicCache()` refuses CDN headers on any request that read the session,
+  // so a limiter that resolved the viewer would silently stop the public reads
+  // being cached at the edge.
+  it('reads the cookie without resolving the viewer', async () => {
+    let resolved = false
+    const instance = new Hono<ApiEnv>()
+    instance.use(async (c, next) => {
+      c.set('viewer', async () => {
+        resolved = true
+        return null
+      })
+      await next()
+    })
+    instance.use(serviceTokenMiddleware(() => undefined))
+    instance.use(
+      rateLimit({ reads: () => 5, writes: () => 5, count: counting().count }),
+    )
+    instance.get('/v1/events', (c) => c.text('read'))
+
+    await request(instance, '/v1/events', { headers: { cookie: SESSION } })
+
+    expect(resolved).toBe(false)
+  })
+})

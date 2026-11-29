@@ -1,6 +1,8 @@
 import '@tanstack/react-start/server-only'
 import { createApiClient } from '@onandon/events-api-client'
 import { getRequest, getResponseHeaders } from '@tanstack/react-start/server'
+import { serviceToken } from '@onandon/events-core/config'
+import { clientAddress } from '@onandon/events-core/http/client-address'
 import { apiBaseUrlFrom } from './base-url'
 import type { ApiClient } from '@onandon/events-api-client'
 
@@ -27,8 +29,29 @@ import type { ApiClient } from '@onandon/events-api-client'
  */
 const FORWARDED_HEADERS = ['cookie', 'accept-language']
 
+/**
+ * What identifies this hop, which is a render and not the viewer's browser.
+ *
+ * The token authorizes nothing — it cannot, since the browser reaches the API
+ * through a rewrite that forwards its own headers — and what it buys is the
+ * address beside it being believed. Every render of this deployment leaves
+ * from the same few egress addresses, so without this the API would count all
+ * of them against one rate-limit bucket; with it, a render is counted against
+ * the viewer it is answering. Unset, both are dropped rather than sent
+ * unsigned, which the API would ignore anyway.
+ */
+function attribution(request: Request): Record<string, string> {
+  const token = serviceToken()
+  if (!token) return {}
+  const address = clientAddress(request)
+  return {
+    'x-service-token': token,
+    ...(address ? { 'x-client-address': address } : {}),
+  }
+}
+
 function forwarded(request: Request): Record<string, string> {
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = attribution(request)
   for (const name of FORWARDED_HEADERS) {
     const value = request.headers.get(name)
     if (value) headers[name] = value

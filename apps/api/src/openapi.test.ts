@@ -117,6 +117,18 @@ describe('the served document', () => {
     expect(doc.info.description).toBeTruthy()
   })
 
+  // A limiter the document does not mention is one a consumer meets as a
+  // surprise 429, and the sentence that used to promise there was none is
+  // worse than silence.
+  it('tells a consumer what the rate limiter does', () => {
+    const description = doc.info.description ?? ''
+
+    expect(description).toContain('rate_limited')
+    expect(description).toContain('RateLimit-Remaining')
+    expect(description).toContain('Retry-After')
+    expect(description).not.toMatch(/no rate\s+limiting/)
+  })
+
   // Off the request rather than from configuration, so a preview deployment's
   // "try it" button reaches the preview and not production.
   it('names the origin it was asked for as the server', () => {

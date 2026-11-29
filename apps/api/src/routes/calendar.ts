@@ -21,7 +21,7 @@ import {
 import { ensureFresh } from '@onandon/events-core/events/jetstream'
 import { loadEventsByUris } from '@onandon/events-core/events/store'
 import { ApiError, notFound } from '../errors.ts'
-import { problem } from './viewer-route.ts'
+import { RATE_LIMIT_PROBLEM, problem } from './viewer-route.ts'
 import { contentOrigin } from './origin.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
@@ -62,6 +62,7 @@ export const calendarRoute = createRoute({
     }),
   },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'The calendar, as RFC 5545 text',
       content: { 'text/calendar': { schema: z.string() } },

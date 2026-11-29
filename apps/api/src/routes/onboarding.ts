@@ -23,6 +23,7 @@ import { publicCache } from '../cache-policy.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
+import { RATE_LIMIT_PROBLEM } from './viewer-route.ts'
 
 export const onboardingRoute = createRoute({
   method: 'get',
@@ -33,6 +34,7 @@ export const onboardingRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { query: emptyInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description:
         'The store-derived half of the welcome screen. Who is asking — their follows, their saved picks — is a separate read',
@@ -68,6 +70,7 @@ export const followSuggestionsRoute = createRoute({
   // stale device value must not fail the page.
   request: { query: followSuggestionsQueryInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description:
         'The ranked rail. `degraded` is a read that failed, as opposed to a network with nothing in it',

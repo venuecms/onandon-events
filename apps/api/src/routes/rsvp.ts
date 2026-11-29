@@ -13,6 +13,7 @@ import {
   BAD_REQUEST_PROBLEM,
   CSRF_PROBLEM,
   NOT_FOUND_PROBLEM,
+  RATE_LIMIT_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
   json,
@@ -34,6 +35,7 @@ export const rsvpRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(rsvpInputInputSchema, RSVP_EXAMPLE) },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {
@@ -53,6 +55,7 @@ export const viewerEventStateRoute = createRoute({
   middleware: [noStore()],
   request: { params: eventRefInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...BAD_REQUEST_PROBLEM,
     200: json(
       'The RSVP and curation halves, each with its own degraded flag',

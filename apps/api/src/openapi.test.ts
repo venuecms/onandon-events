@@ -117,6 +117,18 @@ describe('the served document', () => {
     expect(doc.info.description).toBeTruthy()
   })
 
+  // A limiter the document does not mention is one a consumer meets as a
+  // surprise 429, and the sentence that used to promise there was none is
+  // worse than silence.
+  it('tells a consumer what the rate limiter does', () => {
+    const description = doc.info.description ?? ''
+
+    expect(description).toContain('rate_limited')
+    expect(description).toContain('RateLimit-Remaining')
+    expect(description).toContain('Retry-After')
+    expect(description).not.toMatch(/no rate\s+limiting/)
+  })
+
   // Off the request rather than from configuration, so a preview deployment's
   // "try it" button reaches the preview and not production.
   it('names the origin it was asked for as the server', () => {
@@ -207,6 +219,18 @@ describe('every operation', () => {
     const missing = operations()
       .filter(({ method }) => !['get', 'head', 'options'].includes(method))
       .filter(({ operation }) => !('403' in (operation.responses ?? {})))
+      .map(({ method, path }) => `${method.toUpperCase()} ${path}`)
+
+    expect(missing).toEqual([])
+  })
+
+  // The limiter runs ahead of every route, so a 429 is reachable on all of
+  // them — the same reason the 403 above is declared on every unsafe method.
+  // The ingest replay included: its exemption is for a caller presenting the
+  // cron secret, so one that does not is counted like anybody else.
+  it('declares the 429 the rate limiter answers, on every operation', () => {
+    const missing = operations()
+      .filter(({ operation }) => !('429' in (operation.responses ?? {})))
       .map(({ method, path }) => `${method.toUpperCase()} ${path}`)
 
     expect(missing).toEqual([])

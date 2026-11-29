@@ -4,6 +4,7 @@ import { failFastRedisClient } from '@onandon/events-core/redis'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
+import { RATE_LIMIT_PROBLEM } from './viewer-route.ts'
 
 // Shallow on purpose: one round trip to each dependency and no store read. A
 // health check that exercises the app is a health check that fails when a
@@ -133,6 +134,7 @@ export const healthRoute = createRoute({
   security: PUBLIC,
   summary: 'Liveness and dependency check',
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'The instance can serve; redis may be degraded',
       content: { 'application/json': { schema: healthSchema } },

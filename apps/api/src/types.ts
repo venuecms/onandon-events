@@ -28,6 +28,13 @@ export interface ApiVariables {
   viewerUser: () => Promise<SessionUser | null>
   sessionRead: () => boolean
   /**
+   * The caller's address as the proxy in front reports it, or as a service hop
+   * forwarded it. Undefined when nothing reports one, which is what the rate
+   * limiter reads as "unattributable" rather than lumping those callers
+   * together.
+   */
+  clientAddress: string | undefined
+  /**
    * Mark this answer worth holding at the CDN. Only `publicCache()` honours
    * it; off a route that does not carry that middleware this throws, because
    * a handler that believes it is caching and isn't would never find out.

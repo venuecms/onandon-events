@@ -22,6 +22,7 @@ import {
   BAD_REQUEST_PROBLEM,
   CSRF_PROBLEM,
   NOT_FOUND_PROBLEM,
+  RATE_LIMIT_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
   json,
@@ -51,6 +52,7 @@ export const saveRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(saveInputInputSchema, SAVE_EXAMPLE) },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     ...NOT_FOUND_PROBLEM,
@@ -67,6 +69,7 @@ export const followRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(followInputInputSchema, FOLLOW_EXAMPLE) },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {
@@ -87,6 +90,7 @@ export const savedRoute = createRoute({
   summary: 'The events the viewer has bookmarked',
   middleware: [noStore()],
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: json(
       'The saved list, or a degraded one when it could not be read',
       savedPayloadSchema,
@@ -102,6 +106,7 @@ export const forYouRoute = createRoute({
   summary: "The viewer's feed, its activity column and its facets",
   middleware: [noStore()],
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: json(
       'The upcoming half of the feed',
       forYouPayloadSchema,
@@ -119,6 +124,7 @@ export const forYouEarlierRoute = createRoute({
   middleware: [noStore()],
   request: { query: earlierInputInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...BAD_REQUEST_PROBLEM,
     200: json('A page, with the cursor for the next', earlierFeedPayloadSchema),
   },
@@ -133,6 +139,7 @@ export const forYouFilteredRoute = createRoute({
   middleware: [noStore()],
   request: { query: eventFiltersInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...BAD_REQUEST_PROBLEM,
     200: json('The whole filtered feed, not a page', feedPayloadSchema),
   },

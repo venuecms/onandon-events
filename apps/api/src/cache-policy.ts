@@ -29,6 +29,36 @@ export class PublicCacheViolation extends Error {
   }
 }
 
+/**
+ * Whether something between us and the viewer may keep this response and serve
+ * it to somebody else.
+ *
+ * What asks is a middleware holding a header that belongs to *one caller* —
+ * the rate-limit budget — because on a response the edge keeps, that value is
+ * handed to every later caller as their own.
+ *
+ * Not just `cdn-cache-control`: only `publicCache()` sets that one, and the
+ * routes that write their own policy — the media proxy, the ics and RSS
+ * documents — say `public, …, s-maxage=…` in plain `Cache-Control` and would
+ * slip past a check for it. Erring towards "yes" is the safe direction, since
+ * the cost is a header withheld rather than one caller's state pinned at the
+ * edge for a day.
+ *
+ * A response that states *no* policy counts as held too, which is the same
+ * rule `noStore()` exists for: a shared cache is free to store what nothing
+ * told it not to, and a public read on a cold store is exactly that response.
+ * So the question is really "did something say this may not be kept" — only
+ * `no-store` and `private` do.
+ *
+ * `requestId` deliberately keeps its own narrower check: an id is per-request
+ * but not per-caller, so a stale one is misleading where this is a leak.
+ */
+export function heldByASharedCache(headers: Headers): boolean {
+  if (headers.has('cdn-cache-control')) return true
+  const policy = headers.get('cache-control')?.toLowerCase() ?? ''
+  return !policy.includes('no-store') && !policy.includes('private')
+}
+
 const CACHEABLE_METHODS = new Set(['GET', 'HEAD'])
 
 /**

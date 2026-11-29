@@ -100,8 +100,24 @@ consumers already point at those URLs.
 
 **Authentication.** A cookie session, set at the end of the atproto OAuth flow
 and nothing a client can mint directly. Each operation says whether it needs
-one, works better with one, or ignores it. There are no API keys and no rate
-limiting yet, so treat the whole surface as best-effort.
+one, works better with one, or ignores it. There are no API keys: a consumer
+authenticates as a viewer or not at all.
+
+**Rate limiting.** Per-minute budgets, counted per client address — or, for a
+caller no proxy reports an address for, per session. Reads, writes and proxied
+media each have their own, so a page's worth of images cannot spend your
+ability to read, and the health probe has a fourth. An answer inside its
+budget carries
+\`RateLimit-Limit\`, \`RateLimit-Remaining\` and \`RateLimit-Reset\`; over it,
+the answer is a 429 problem document with \`code: "rate_limited"\` and a
+\`Retry-After\` in seconds. The ingest replay is exempt for the scheduler that
+holds its bearer token, and nobody else.
+Deliberately a ceiling on abuse rather than a guarantee: where the counter
+behind it cannot answer, requests pass uncounted. Those carry no
+\`RateLimit-*\` headers at all, and neither do the public reads that are
+cacheable at the edge — one caller's remaining budget must not be stored and
+served to the next — so treat the absence of these headers as "not reported"
+rather than as "no limit".
 
 **Caching.** The public reads carry CDN cache headers and may be answered from
 an edge or from a shared read-through cache, so a write is not immediately

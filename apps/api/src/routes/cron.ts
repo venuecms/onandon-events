@@ -1,7 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { forceReplay } from '@onandon/events-core/events/jetstream'
 import { ApiError } from '../errors.ts'
-import { problem } from './viewer-route.ts'
+import { RATE_LIMIT_PROBLEM, problem } from './viewer-route.ts'
 import { requireCronSecret } from '../middleware/cron.ts'
 import { CRON_SECRET_REQUIRED } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
@@ -41,6 +41,9 @@ export const replayRoute = createRoute({
     401: problem(401, 'The cron bearer token is missing or wrong', {
       detail: 'A valid cron bearer token is required',
     }),
+    // Reachable here too: the rate limiter exempts a caller that presents the
+    // secret, so one that does not is counted like any other.
+    ...RATE_LIMIT_PROBLEM,
     // No detail, like every 5xx here: the report names a pg host and a role.
     500: problem(500, 'A stage failed', { code: 'ingest_failed' }),
   },

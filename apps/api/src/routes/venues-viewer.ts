@@ -14,6 +14,7 @@ import { CLAIM_EXAMPLE } from '../examples.ts'
 import { ApiError } from '../errors.ts'
 import {
   BAD_REQUEST_PROBLEM,
+  RATE_LIMIT_PROBLEM,
   REQUEST_PROBLEMS,
   json,
   jsonBody,
@@ -34,6 +35,7 @@ export const venueViewerRoute = createRoute({
   middleware: [noStore()],
   request: { params: venueRefInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...BAD_REQUEST_PROBLEM,
     200: json(
       'Follow state, and ownership of this page',
@@ -54,6 +56,7 @@ export const venueClaimRoute = createRoute({
     body: jsonBody(claimInputInputSchema, CLAIM_EXAMPLE),
   },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {
       detail: 'Sign in to claim a venue',

@@ -13,6 +13,7 @@ import { noStore } from '../cache-policy.ts'
 import { FOLLOW_PACK_EXAMPLE, PREFS_EXAMPLE } from '../examples.ts'
 import {
   CSRF_PROBLEM,
+  RATE_LIMIT_PROBLEM,
   REQUEST_PROBLEMS,
   VIEWER_TAG,
   json,
@@ -40,6 +41,7 @@ export const onboardingViewerRoute = createRoute({
   summary: "The viewer's own half of the welcome screen",
   middleware: [noStore()],
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: json(
       'Whether they are signed in, what they follow, and their saved picks',
       onboardingViewerSchema,
@@ -56,6 +58,7 @@ export const prefsRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(discoveryPrefsPatchInputSchema, PREFS_EXAMPLE) },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {
@@ -74,6 +77,7 @@ export const followPackRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(followPackInputInputSchema, FOLLOW_PACK_EXAMPLE) },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {

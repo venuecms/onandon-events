@@ -91,6 +91,16 @@ class Pipeline {
     this.ops.push(() => void this.db.hSet(key, field, value))
     return this
   }
+  // The rate limiter's one round trip: the count it reads is this pipeline's
+  // first reply slot, so the two commands have to queue in order.
+  incr(key: string) {
+    this.ops.push(() => this.db.incrSync(key))
+    return this
+  }
+  pExpire(key: string, ms: number) {
+    this.ops.push(() => this.db.pExpireSync(key, ms))
+    return this
+  }
   hDel(key: string, field: string | string[]) {
     this.ops.push(() => void this.db.hDel(key, field))
     return this
@@ -106,6 +116,7 @@ export class FakeRedis {
   private zsets = new Map<string, Map<string, number>>()
   private sets = new Map<string, Set<string>>()
   private hashes = new Map<string, Map<string, string>>()
+  private ttls = new Map<string, number>()
 
   // What a health check calls, and the cheapest command that proves a live
   // connection rather than a reachable socket.
@@ -139,6 +150,16 @@ export class FakeRedis {
     if (options?.condition === 'NX' && this.strings.has(key)) return null
     this.setSync(key, value)
     return 'OK'
+  }
+  async incr(key: string): Promise<number> {
+    return this.incrSync(key)
+  }
+  async pExpire(key: string, ms: number): Promise<boolean> {
+    return this.pExpireSync(key, ms)
+  }
+  /** The ttl a key was last given, for a test that asserts it got one. */
+  ttlOf(key: string): number | undefined {
+    return this.ttls.get(key)
   }
   async del(key: string | string[]): Promise<number> {
     let removed = 0
@@ -374,10 +395,24 @@ export class FakeRedis {
   setSync(key: string, value: string): void {
     this.strings.set(key, value)
   }
+  incrSync(key: string): number {
+    const next = Number(this.strings.get(key) ?? '0') + 1
+    this.setSync(key, String(next))
+    return next
+  }
+  // Recorded, not acted on: nothing here expires. Every caller keys the window
+  // or the lease it belongs to, so a test moves on by using the next key
+  // rather than by waiting — and `ttlOf` is how it asserts the key would go.
+  pExpireSync(key: string, ms: number): boolean {
+    if (!this.strings.has(key)) return false
+    this.ttls.set(key, ms)
+    return true
+  }
   // Counts a removal from ANY type map, like the real DEL/UNLINK reply — a
   // key holds one type at a time, so the result stays 0 or 1 per key.
   delSync(key: string): number {
     let removed = 0
+    this.ttls.delete(key)
     if (this.strings.delete(key)) removed = 1
     if (this.zsets.delete(key)) removed = 1
     if (this.sets.delete(key)) removed = 1

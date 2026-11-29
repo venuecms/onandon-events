@@ -285,7 +285,20 @@ function currentRequestId(c: Context<ApiEnv>): string | undefined {
   return c.var.requestId
 }
 
-function problemResponse(c: Context<ApiEnv>, problem: Problem): Response {
+/**
+ * The response a problem becomes.
+ *
+ * Exported for the rate limiter, which answers its own 429 rather than
+ * throwing one: headers put on `c.res` before a throw do not survive the error
+ * handler, and its `Retry-After` and `RateLimit-*` triple are the useful half
+ * of the answer. `extra` is applied last, so a caller that knows when its gate
+ * reopens overrides the per-second default below.
+ */
+export function problemResponse(
+  c: Context<ApiEnv>,
+  problem: Problem,
+  extra: Record<string, string> = {},
+): Response {
   const requestId = currentRequestId(c)
   return c.json<Problem>(
     requestId ? { ...problem, requestId } : problem,
@@ -293,9 +306,10 @@ function problemResponse(c: Context<ApiEnv>, problem: Problem): Response {
     {
       'content-type': PROBLEM_CONTENT_TYPE,
       'cache-control': 'no-store',
-      // A 429 without it leaves a client to guess, and the gates this service
-      // holds are all per-second — so the honest answer is "a second".
+      // A 429 without it leaves a client to guess, and the geocoder's gate is
+      // per-second — so the honest answer there is "a second".
       ...(problem.status === 429 ? { 'retry-after': '1' } : {}),
+      ...extra,
     },
   )
 }

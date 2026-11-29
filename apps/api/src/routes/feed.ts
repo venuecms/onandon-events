@@ -29,7 +29,7 @@ import {
 } from '@onandon/events-core/feed/select'
 import { claimedVenueNames } from '@onandon/events-core/venues/presence'
 import { ApiError, notFound } from '../errors.ts'
-import { problem } from './viewer-route.ts'
+import { RATE_LIMIT_PROBLEM, problem } from './viewer-route.ts'
 import { contentOrigin } from './origin.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
@@ -84,6 +84,7 @@ export const feedRoute = createRoute({
     }),
   },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'The feed, as an RSS 2.0 document',
       content: { 'application/rss+xml': { schema: z.string() } },

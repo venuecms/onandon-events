@@ -6,6 +6,7 @@ import { contentOrigin } from './origin.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
+import { RATE_LIMIT_PROBLEM } from './viewer-route.ts'
 
 // The two atproto OAuth endpoints an authorization server calls directly.
 // Both paths are pinned by `buildClientMetadata`, which writes them into the
@@ -25,6 +26,7 @@ export const clientMetadataRoute = createRoute({
   security: PUBLIC,
   summary: 'The atproto OAuth client metadata document',
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'The client metadata, as the atproto OAuth spec defines it',
       // The shape is the atproto OAuth spec's, not ours: pinning it here would
@@ -42,7 +44,10 @@ export function clientMetadataHandler(
 ): RouteHandler<typeof clientMetadataRoute, ApiEnv> {
   // Authorization servers fetch this during every login; it's pure config, so
   // it never touches the session store.
-  return (c) => c.json(buildClientMetadata(readClientOrigin()))
+  // The status is explicit because the route declares more than one response:
+  // with a 429 on it too, `c.json` has a union to satisfy and cannot infer
+  // which member this is.
+  return (c) => c.json(buildClientMetadata(readClientOrigin()), 200)
 }
 
 export const oauthCallbackRoute = createRoute({
@@ -53,6 +58,7 @@ export const oauthCallbackRoute = createRoute({
   summary:
     'Finish the sign-in an authorization server is redirecting back from',
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     302: {
       description:
         'Always: on success to the destination sign-in started from, otherwise back to /login',

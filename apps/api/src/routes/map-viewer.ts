@@ -5,7 +5,11 @@ import {
 } from '@onandon/events-contracts'
 import { readFollowedMapEvents } from '@onandon/events-core/map/read'
 import { noStore } from '../cache-policy.ts'
-import { BAD_REQUEST_PROBLEM, json } from './viewer-route.ts'
+import {
+  BAD_REQUEST_PROBLEM,
+  RATE_LIMIT_PROBLEM,
+  json,
+} from './viewer-route.ts'
 import { SESSION_OPTIONAL } from '../security.ts'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
@@ -19,6 +23,7 @@ export const followedMapEventsRoute = createRoute({
   middleware: [noStore()],
   request: { query: eventFiltersInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...BAD_REQUEST_PROBLEM,
     200: json(
       'Pins, with `scope` saying whether they are the followed set or the public fallback',

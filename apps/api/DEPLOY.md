@@ -320,6 +320,8 @@ Development.
 | `MIGRATION_DATABASE_URL`                | Only if `DATABASE_URL` is the **transaction** pooler. The build refuses that one and says so — see below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `SERVICE_TOKEN`                         | **New variable**, and the **same value on both projects** (§2a). It identifies the web app's server renders so the rate limiter counts them against the viewer they answer rather than against the front end's egress address. It authorizes nothing — see §2a — so a mismatch is not a lockout, just a coarser limiter. Generate one with the command in §2a.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `RATE_LIMIT_*_PER_MINUTE`               | Optional. The three request budgets, defaults 600/120/600 — see §2a for the table and what each covers. Plain knobs, so retuning them is an env change and a redeploy of the env, not a build.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `APP_URL`                               | **New value**: this service's own origin, `https://api.events.onandon.cc`. Not the web app's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `OAUTH_CLIENT_ORIGIN`                   | **New variable**: the origin serving `/oauth/*`, which _is_ the OAuth client a PDS has on file. Set it to the **web app's** origin in the proxied arrangement — see §3. Unset it follows `APP_URL`, which moves the identity here and signs every viewer out.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -368,10 +370,11 @@ migration, not a setting.
 
 On the **web** project, two variables and nothing else changes:
 
-| Variable            | Notes                                                                                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `API_BASE_URL`      | **Required.** Where an SSR render reaches the API, direct — not back through this app's own hostname. Unset, every render throws naming the variable. Runtime, so no rebuild. |
-| `VITE_API_BASE_URL` | Leave **unset** for the proxied arrangement (§3). Build-time, so setting or clearing it needs a redeploy, not just a redeploy of the env.                                     |
+| Variable            | Notes                                                                                                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_BASE_URL`      | **Required.** Where an SSR render reaches the API, direct — not back through this app's own hostname. Unset, every render throws naming the variable. Runtime, so no rebuild.                                                                                                     |
+| `VITE_API_BASE_URL` | Leave **unset** for the proxied arrangement (§3). Build-time, so setting or clearing it needs a redeploy, not just a redeploy of the env.                                                                                                                                         |
+| `SERVICE_TOKEN`     | **New variable**, the **same value as the API project's** (§2a). Runtime, so no rebuild. Deliberately not a `VITE_` name: anything inlined into the browser bundle is public. Unset on both is a working deployment with a coarser limiter, so it is safe to add before or after. |
 
 A preview deployment needs `API_BASE_URL` too, or previews render nothing.
 
@@ -382,6 +385,146 @@ restoring a deployment does not restore the environment it was built against
 (step 7). Leave the **Build Command empty** as well: the framework preset
 builds the app, and a command typed there is the only place a push could be
 spelled out by hand against the wrong database.
+
+## 2a. The service token and the request budgets
+
+**The token is not an access gate, and must not be set up as one.** In the
+proxied arrangement (§3) the browser calls `/v1` on the web origin and a
+rewrite carries it here. A rewrite forwards the browser's own headers and
+cannot add one, so a secret the web app's server holds never travels on
+browser traffic; putting it in the client bundle would publish it and add a
+rotation cliff for nothing. Authorization stays exactly what it already is —
+the cookie session, each route's `security`, the CSRF origin check, CORS.
+
+What `SERVICE_TOKEN` buys is **attribution**. Every server render of the web
+app leaves from the same few Vercel egress addresses, so by address alone the
+API cannot tell one viewer's renders from another's. A request presenting the
+token is the only one whose forwarded client address (`X-Client-Address`) is
+believed, which is what lets a render be counted against the viewer it is
+answering. Set it to the same value on both projects:
+
+```bash
+openssl rand -hex 32
+```
+
+**Set it, and do not leave it unset.** A mismatch refuses nobody directly — the
+API just stops believing the forwarded address — but what it falls back to is
+the address the render left from, and every server render of the web app leaves
+from the same handful of Vercel egress addresses. All anonymous server-rendered
+traffic then shares **one** 600-reads-a-minute bucket, which is the whole site
+behind one caller's budget: a crawler walking distinct URLs can spend it and
+429 real visitors. The service logs `SERVICE_TOKEN is unset: the front end's
+renders are rate-limited as one caller` once per process, which is the only
+outward sign. Signed-in traffic is unaffected either way, since that is keyed
+on the session.
+
+Rotating it is therefore: set the new value on **both** projects, then redeploy
+the env on both. Requests are never refused for the mismatch itself, so the
+order does not matter and there is no coordinated window — the cost of the gap
+is the coarser bucket above, for its duration.
+
+**The budgets.** Per-minute ceilings per caller, counted **per client address**
+— or per session for a caller no proxy reports an address for. The cookie is
+not the primary key on purpose: it is a value the caller chooses and nothing
+here validates it, so keying on it first would sell a fresh budget for the
+price of a random `atoll_sid`.
+
+| Knob                          | Default | Covers                                             |
+| ----------------------------- | ------- | -------------------------------------------------- |
+| `RATE_LIMIT_READ_PER_MINUTE`  | 600     | `GET`/`HEAD` on the API, and `/healthz` separately |
+| `RATE_LIMIT_WRITE_PER_MINUTE` | 120     | every method that writes                           |
+| `RATE_LIMIT_MEDIA_PER_MINUTE` | 600     | `/api/v2/media/*`, the proxied image bytes         |
+
+Four buckets, not three: media is counted apart from the reads because one
+feed page is a handful of API calls but a cache miss per card, and `/healthz`
+is counted apart from both so a load balancer's steady poll can never be
+refused for traffic elsewhere. Over a budget the answer is a 429 problem
+document carrying `Retry-After` and the `RateLimit-*` triple. `0` turns a
+ceiling off. All are knobs, so retuning is an env change and a redeploy of the
+env, with no build.
+
+`/api/cron/replay` is exempt **only for a caller presenting `CRON_SECRET`** —
+the scheduler, and nobody else. A 429 there would skip an ingest tick, but
+exempting the path would have left the one route that runs for 300 seconds
+uncapped for everybody who fails its bearer check.
+
+**Viewers behind one address share one budget.** A conference wifi, an office
+NAT or a carrier-grade NAT presents a single address for everybody on it, so
+they spend the same 600 reads a minute between them — roughly a hundred page
+loads — and past that real visitors get 429s. This is inherent to counting by
+address, and refining the key with the session cookie does not fix it: the
+cookie is unvalidated, so a key combining the two would hand anyone a fresh
+budget per request and the address ceiling would stop applying at all. The
+lever is the knob: raise `RATE_LIMIT_READ_PER_MINUTE`, or set it to `0`, if a
+real population turns out to sit behind one address. The refusal log names the
+bucket and whether the subject was an address, which is how this is told apart
+from one caller looping.
+
+**With redis down, or absent, the limiter counts nothing and lets everything
+through.** That is deliberate and it is the direction to fail in: the ceiling
+is a guard against abuse, not a correctness property, and refusing every
+caller because our own cache cannot answer would turn a cache outage into a
+service outage. The same applies to a redis that is merely slow — a counter
+that has not answered in 250ms is treated as no answer, so the limiter adds no
+measurable latency to a request. Requests that pass uncounted carry no
+`RateLimit-*` headers at all, which is how to tell "inside its budget" from
+"not measured" when reading a response. A deployment with no `REDIS_URL`
+therefore has no rate limiting, which is also what a dev box is.
+
+One caller the limiter deliberately skips: a request that nothing identifies —
+no session cookie and no address reported by any proxy. Counting those
+together would put every anonymous render behind one bucket and throttle the
+whole site the moment a header stopped being forwarded. A token-bearing render
+that forwards no address is in exactly that case and is skipped rather than
+charged to the front end's egress address.
+
+**The address is only as trustworthy as the edge in front.** It is read from
+`X-Forwarded-For`'s first entry, falling back to `X-Real-IP`, and that
+precedence is what makes per-viewer counting possible behind the rewrite — but
+it also means that if the edge _appends_ to a client-supplied header rather
+than replacing it, a caller picks its own identity: rotating junk gets an
+unlimited budget, and sending somebody else's address spends theirs. Which of
+those two the edge does is the same unknown as the one below, with the same
+probe. The limiter is written as a ceiling against loops, hot pages and
+scrapers, and is documented as such in `packages/core/src/http/rate-limit.ts`;
+nothing in it is an authorization check, and no route reads it as one. If the
+probe shows the header is caller-controlled, the fix is to count trailing
+entries from the right by a configured number of trusted hops — deliberately
+not guessed here, since a wrong default silently either forges or collapses.
+
+The same rotation is also a **memory** amplifier, and that part is worth
+knowing because of where the keys live: each distinct address mints its own
+`ratelimit:…` key for two minutes, in the redis that also holds the OAuth
+sessions, the app sessions and the ingest lease. A flood of distinct values is
+one key per request, so on a small instance with an `allkeys-*` eviction
+policy the thing evicted is somebody's session. Two cheap guards if that is a
+concern: an eviction policy of `volatile-ttl` (the rate keys are the only ones
+with a short TTL, so they go first), or a separate `REDIS_URL` for this
+service — and `RATE_LIMIT_READ_PER_MINUTE=0` stops the keys being written at
+all.
+
+**Unverified, and the one thing to check on the first deploy.** Browser traffic
+reaches this service through the web project's rewrite, so there are two edges
+in front of it, and which address the second one reports — the browser's, or
+the first edge's — decides whether anonymous browser calls are counted per
+visitor or all together. `SERVICE_TOKEN` does not help here: a rewrite forwards
+the browser's own headers and cannot add one, so this half cannot be made
+token-bearing at all. Nothing in a test can reach it.
+
+`RateLimit-Remaining` is **not** the way to check: it is deliberately withheld
+from anything a shared cache may hold, which is every public read. Ask redis
+instead — the keys name their subject, so one bucket for the whole world looks
+like one `a:` key with a large count where there should be many:
+
+```
+SCAN 0 MATCH 'ratelimit:read:a:*' COUNT 1000
+```
+
+(Prefixed with the environment on anything but production.) A handful of keys
+while real traffic is arriving is the collapse; hundreds is the healthy shape.
+`RATE_LIMIT_READ_PER_MINUTE=0` turns the read ceiling off immediately, with no
+deploy, if it is wrong — and the service logs a line per refusal
+(`rate limited GET /v1/events …`), which is the other place this shows up.
 
 ## 2b. Domains
 
@@ -526,7 +669,10 @@ the length of it. §4a is how.
 5. Set the web project's `API_BASE_URL` — on **Preview** as well as
    Production, or this branch's previews render nothing — and leave
    `VITE_API_BASE_URL` unset. Safe at any earlier point too (see above);
-   on its own it changes nothing.
+   on its own it changes nothing. Set `SERVICE_TOKEN` to the same value on
+   **both** projects here as well (§2a): it is read at runtime, needs no
+   build, and with it unset the deployment works with a coarser rate limiter —
+   so it is one more value to paste now rather than a second rollout later.
 6. **Deploy the release branch to the web project.** This is the cutover, and
    it is the whole of it: the §3 rewrites are already in
    `apps/web/vercel.json`, so nothing is typed anywhere at this point.

@@ -5,7 +5,9 @@ import { registerDocs } from './openapi.ts'
 import { corsMiddleware } from './middleware/cors.ts'
 import { csrfProtection } from './middleware/csrf.ts'
 import { posthogCapture } from './middleware/posthog.ts'
+import { rateLimit } from './middleware/rate-limit.ts'
 import { requestId } from './middleware/request-id.ts'
+import { serviceTokenMiddleware } from './middleware/service-token.ts'
 import { sessionMiddleware } from './middleware/session.ts'
 import { registerActivityRoutes } from './routes/activity.ts'
 import { registerAuthRoutes } from './routes/auth.ts'
@@ -54,6 +56,7 @@ import {
 import type { CalendarDeps } from './routes/calendar.ts'
 import type { FeedDeps } from './routes/feed.ts'
 import type { HealthProbes } from './routes/health.ts'
+import type { RateLimitOptions } from './middleware/rate-limit.ts'
 import type { SessionReaders } from './middleware/session.ts'
 import type { handleMediaProxy } from '@onandon/events-core/media/proxy'
 import type { completeOAuthCallback } from '@onandon/events-core/auth/callback'
@@ -81,6 +84,13 @@ export interface AppOptions {
    * and a live atproto grant.
    */
   session?: SessionReaders
+  /**
+   * The request budgets. Defaults to the knobs over redis; a test supplies a
+   * counter so the limiter can be driven through this whole chain, which is
+   * where its interaction with `publicCache()` lives — with no redis it fails
+   * open and a test of the real app would pass without exercising it.
+   */
+  rateLimit?: RateLimitOptions
 }
 
 // zod-openapi answers a failed `createRoute` validation itself unless a hook
@@ -109,10 +119,15 @@ const validationHook: Hook<unknown, ApiEnv, string, unknown> = (result) => {
  *
  * Middleware order is load-bearing. The request id comes first so every log
  * line and every error response carries one. CORS precedes the session so a
- * rejected preflight never touches the session store. CSRF follows the session
- * read, because what it protects is the cookie that read uses. PostHog is
- * innermost of the four, so what it reports is a handler failing rather than a
- * request this service deliberately refused.
+ * rejected preflight never touches the session store. The service token
+ * precedes the rate limiter, which spends the budget of whichever caller that
+ * check attributes the request to, and both precede the session read: the
+ * limiter keys off a hash of the session cookie and must never resolve the
+ * viewer, which would cost a KV read and mark the request as having read the
+ * session — turning CDN caching off on every public read. CSRF follows the
+ * session read, because what it protects is the cookie that read uses. PostHog
+ * is innermost, so what it reports is a handler failing rather than a request
+ * this service deliberately refused.
  */
 export function createApp(options: AppOptions = {}) {
   const app = new OpenAPIHono<ApiEnv>({ defaultHook: validationHook })
@@ -123,6 +138,8 @@ export function createApp(options: AppOptions = {}) {
   app.use(requestId)
   app.use(cachePolicy)
   app.use(corsMiddleware())
+  app.use(serviceTokenMiddleware())
+  app.use(rateLimit(options.rateLimit))
   app.use(sessionMiddleware(options.session))
   app.use(csrfProtection())
   app.use(posthogCapture())

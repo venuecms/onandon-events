@@ -1,3 +1,4 @@
+import { redisUrl } from '../config.ts'
 import { KEY_PREFIX } from '../events/store.ts'
 import { failFastRedisClient } from '../redis.ts'
 
@@ -33,7 +34,15 @@ const TTL_SECONDS = 120
 const MAX_ENTRY_BYTES = 256 * 1024
 
 const REDIS_TIMEOUT_MS = 250
-const getListsRedisClient = failFastRedisClient('viewer-lists')
+
+// What the handshake is weighed against is not the deadline above but the walk
+// a miss costs: a second spent connecting is far cheaper than paginating the
+// collection out of the PDS.
+const CONNECT_BUDGET_MS = 1_000
+const getListsRedisClient = failFastRedisClient(
+  'viewer-lists',
+  CONNECT_BUDGET_MS,
+)
 
 // Bump when the stored shape changes incompatibly.
 const CACHE_VERSION = 'v1'
@@ -57,26 +66,38 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
+// Each operation owes its own deadline, which is why none is wrapped in one
+// below: a deadline spanning the whole of one would cover the lazy handshake
+// the redis implementation starts.
 export type SubjectsCacheDeps = {
   readCached: (key: string) => Promise<string | null>
   writeCached: (key: string, raw: string) => Promise<void>
-  dropCached: (key: string) => Promise<void>
+  // Answers whether the key is now gone, so a drop that never reached redis is
+  // not mistaken for one that did.
+  dropCached: (key: string) => Promise<boolean>
 }
 
 const redisDeps: SubjectsCacheDeps = {
   readCached: async (key) => {
     const redis = await getListsRedisClient()
-    return redis ? redis.get(key) : null
+    return redis ? withTimeout(redis.get(key)) : null
   },
   writeCached: async (key, raw) => {
     const redis = await getListsRedisClient()
     if (!redis) return
-    await redis.set(key, raw, { EX: TTL_SECONDS })
+    await withTimeout(redis.set(key, raw, { EX: TTL_SECONDS }))
   },
   dropCached: async (key) => {
     const redis = await getListsRedisClient()
-    if (!redis) return
-    await redis.del(key)
+    if (redis) {
+      await withTimeout(redis.del(key))
+      return true
+    }
+    // With no redis configured nothing was stored to begin with, so the entry
+    // is as gone as it can be. Only a redis we have and could not reach leaves
+    // one behind. Falsy rather than undefined, to agree with what redis.ts
+    // treats as unconfigured.
+    return !redisUrl()
   },
 }
 
@@ -158,7 +179,7 @@ async function readStored(
   deps: SubjectsCacheDeps,
 ): Promise<string[] | null> {
   try {
-    const raw = await withTimeout(deps.readCached(key))
+    const raw = await deps.readCached(key)
     return typeof raw === 'string' ? parseSubjects(raw) : null
   } catch (error) {
     console.error('[viewer-lists] read failed', error)
@@ -176,15 +197,20 @@ async function writeStored(
   try {
     const raw = JSON.stringify({ subjects })
     if (Buffer.byteLength(raw) > MAX_ENTRY_BYTES) return
-    await withTimeout(deps.writeCached(key, raw))
+    await deps.writeCached(key, raw)
   } catch (error) {
     console.error('[viewer-lists] write failed', error)
   }
 }
 
+// The one operation here whose failure is worth a line even when redis is
+// simply absent: everything else degrades to a slower answer, where a lost drop
+// leaves the viewer looking at a list they have already changed.
 async function dropStored(key: string, deps: SubjectsCacheDeps): Promise<void> {
   try {
-    await withTimeout(deps.dropCached(key))
+    if (!(await deps.dropCached(key))) {
+      console.error('[viewer-lists] drop lost, no redis in time', key)
+    }
   } catch (error) {
     console.error('[viewer-lists] drop failed', error)
   }

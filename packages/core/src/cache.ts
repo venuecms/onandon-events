@@ -14,10 +14,31 @@ import { failFastRedisClient } from './redis.ts'
 
 export const CACHE_TTL_SECONDS = 120
 
-// A slow redis must cost a read this much at most. Its own client, because the
-// store's queues commands indefinitely while it reconnects.
+// A slow redis must cost a read this much at most, once connected. Its own
+// client, because the store's queues commands indefinitely while it reconnects.
 const REDIS_TIMEOUT_MS = 250
-const getCacheRedisClient = failFastRedisClient('cache')
+
+// A read barely waits for the handshake: a miss costs it one Postgres read, so
+// a cold instance does better going to the store and letting the connection
+// warm than waiting.
+const READ_CONNECT_BUDGET_MS = 25
+
+// What waits instead: a write, the entry being what every *other* instance
+// reads instead of Postgres; and a read whose miss is not a query. Shorter than
+// the per-viewer caches' second, because for those a miss is a walk of a
+// stranger's repo where here it is a query that takes milliseconds.
+const WAIT_CONNECT_BUDGET_MS = 500
+
+// The two types whose miss is not a query: a geocode is a request to a free
+// geocoder against a one-a-second ceiling, and venue news is an appview feed
+// read whose failure the rail shows as degraded rather than as no posts. These
+// reads wait where the rest do not.
+const WAITING_READ_TYPES: ReadonlySet<CacheType> = new Set<CacheType>([
+  'geocode',
+  'venueNews',
+])
+
+const getCacheRedisClient = failFastRedisClient('cache', READ_CONNECT_BUDGET_MS)
 
 // A default feed page fits; a very large response stays in memory and the CDN
 // rather than taking up shared memory for two minutes.
@@ -101,13 +122,15 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-async function readRemote(key: string): Promise<Entry | null> {
+async function readRemote(
+  key: string,
+  connectBudgetMs: number,
+): Promise<Entry | null> {
   try {
-    const read = async () => {
-      const redis = await getCacheRedisClient()
-      return redis ? redis.get(key) : null
-    }
-    const raw = await withTimeout(read())
+    // Taken before the clock starts, so the handshake is held to its own budget
+    // rather than eating the command's.
+    const redis = await getCacheRedisClient(connectBudgetMs)
+    const raw = redis ? await withTimeout(redis.get(key)) : null
     if (typeof raw !== 'string') return null
     const entry = JSON.parse(raw) as Entry
     return entry.expiresAt > Date.now() ? entry : null
@@ -123,11 +146,8 @@ async function writeRemote(key: string, entry: Entry): Promise<void> {
   try {
     const raw = JSON.stringify(entry)
     if (Buffer.byteLength(raw) > MAX_REMOTE_ENTRY_BYTES) return
-    const write = async () => {
-      const redis = await getCacheRedisClient()
-      if (redis) await redis.set(key, raw, { EX: CACHE_TTL_SECONDS })
-    }
-    await withTimeout(write())
+    const redis = await getCacheRedisClient(WAIT_CONNECT_BUDGET_MS)
+    if (redis) await withTimeout(redis.set(key, raw, { EX: CACHE_TTL_SECONDS }))
   } catch (error) {
     console.error('[cache] write failed', error)
   }
@@ -138,8 +158,9 @@ async function readThrough<T>(
   fetch: () => Promise<T>,
   keep: (data: NonNullable<T>) => boolean,
   remote: boolean,
+  connectBudgetMs: number,
 ): Promise<T> {
-  const stored = remote ? await readRemote(key) : null
+  const stored = remote ? await readRemote(key, connectBudgetMs) : null
   if (stored) {
     remember(key, stored)
     return stored.data as T
@@ -179,9 +200,14 @@ export async function cache<T>({
   const pending = inFlight.get(key)
   if (pending) return pending as Promise<T>
 
-  const load = readThrough(key, fetch, keep, remote).finally(() => {
-    inFlight.delete(key)
-  })
+  const connectBudgetMs = WAITING_READ_TYPES.has(type)
+    ? WAIT_CONNECT_BUDGET_MS
+    : READ_CONNECT_BUDGET_MS
+  const load = readThrough(key, fetch, keep, remote, connectBudgetMs).finally(
+    () => {
+      inFlight.delete(key)
+    },
+  )
   inFlight.set(key, load)
   return load
 }

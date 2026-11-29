@@ -375,11 +375,13 @@ On the **web** project, two variables and nothing else changes:
 
 A preview deployment needs `API_BASE_URL` too, or previews render nothing.
 
-The web project keeps its own `DATABASE_URL`, pointing at the store it is
-serving, and it must stay that way — nothing on that project migrates
-anything (§0.2). Leave its **Build Command empty** as well: the framework
-preset builds the app, and a command typed there is the only place a push
-could be spelled out by hand against the wrong database.
+The web project's `DATABASE_URL` is read by nothing in this branch — the app
+holds no store — but **leave it set and pointing where it points**: a rollback
+to a deployment predating VEN-1116 restores a backend copy that needs it, and
+restoring a deployment does not restore the environment it was built against
+(step 7). Leave the **Build Command empty** as well: the framework preset
+builds the app, and a command typed there is the only place a push could be
+spelled out by hand against the wrong database.
 
 ## 2b. Domains
 
@@ -448,6 +450,23 @@ is the only CSRF layer left.
 
 ## 4. Rollout order
 
+**Nothing here is switched by an environment variable.** `API_BASE_URL` is read
+only by code this branch introduces, so setting it on the web project ahead of
+time changes nothing the current deployment serves — it is inert until a
+deployment built from this branch runs, which makes it safe to set early and
+one less thing to do at the moment of the cutover. What actually moves the app
+onto the API is a **deploy**, and the two halves of it move separately:
+
+- **SSR** reads `API_BASE_URL` at runtime, from the environment.
+- **The browser** calls `/v1` on the web origin, same-origin, because
+  `VITE_API_BASE_URL` is unset — and this app serves no `/v1`. Only the
+  **rewrite** in `apps/web/vercel.json` (§3) carries those calls to the API,
+  and that file is code: it ships in the deployment, not in the dashboard.
+
+So the env var without the rewrite is the one state to avoid: the first paint
+renders, and then every navigation, filter and save 404s. Commit the rewrite
+block with the API host filled in **before** the release deploy, not after.
+
 1. Create the Supabase project (§0) and keep its connection string. Merging
    the migrations PR applies nothing by itself — the schema arrives with step
    2 — which is also why that PR stands alone: it changes nothing the current
@@ -470,14 +489,22 @@ is the only CSRF layer left.
    five-minute ticks before coverage is complete. Watch
    `select count(*) from events` rather than guessing. Nothing is cut over
    while this runs: the web app is still serving the old database.
-5. Set the web project's `API_BASE_URL` and add the rewrites (§3), leaving
-   `VITE_API_BASE_URL` unset. A web deploy is still needed: the rewrites live
-   in `apps/web/vercel.json`, which only a deploy applies.
-6. Deploy the release branch to the web project. Check a feed page, an event
+5. Set the web project's `API_BASE_URL` — on **Preview** as well as
+   Production, or this branch's previews render nothing — and leave
+   `VITE_API_BASE_URL` unset. Safe at any earlier point too (see above);
+   on its own it changes nothing.
+6. Commit the §3 rewrite block into `apps/web/vercel.json` with the step-2
+   host written in, and deploy the release branch to the web project. The
+   rewrite destination is a literal — Vercel does not read environment
+   variables there — which is why this is a commit and why the step-2 host
+   has to be known before it. Then check a feed page, an event
    page, a sign-in, a save, that an event card's **artist images load** — those
    come through `/api/v2/media/*`, which only the rewrite serves now — and that
    `/api/calendar.ics?did=…` still answers for an existing subscriber URL.
-7. Rolling back is the reverse of 5 — the previous web deployment carries its
+7. Rolling back is a **Vercel rollback of step 6's deployment**, not an
+   environment edit: unsetting `API_BASE_URL` on a deployment built from this
+   branch does not restore the old backend, it makes every render throw. The
+   previous web deployment carries its
    own backend copy only if it predates VEN-1116, so after that the rollback
    is to the API project's previous deployment, not the web one's. The
    schedule is not part of either rollback: it lives in the database and keeps

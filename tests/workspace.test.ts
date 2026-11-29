@@ -314,3 +314,65 @@ describe('the ingest schedule', () => {
     expect(sql).toContain(REPLAY_PATH)
   })
 })
+
+// `VITE_API_BASE_URL` unset is what the code defaults to and what the
+// deployment takes (DEPLOY.md §3): the browser's calls are then same-origin, so
+// the session cookie needs no `Domain` and `/oauth/*` keeps the atproto client
+// id every grant was given to. These rewrites are the whole of what carries
+// those calls to the service, and they are the half of the cutover an
+// environment variable cannot do — `API_BASE_URL` moves SSR only, so shipping
+// without them is a deployment whose first paint renders and whose every
+// navigation after it 404s.
+describe('the proxied API', () => {
+  /** Paths the browser reaches that apps/web answers nothing for at all. */
+  const NO_FALLBACK = ['/v1/:path*', '/api/v2/media/:path*']
+
+  function rewrites(): Array<{ source: string; destination: string }> {
+    const config: unknown = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'apps/web/vercel.json'), 'utf8'),
+    )
+    if (
+      typeof config !== 'object' ||
+      config === null ||
+      !('rewrites' in config)
+    ) {
+      return []
+    }
+    const { rewrites: declared } = config as { rewrites: unknown }
+    if (!Array.isArray(declared)) return []
+    return declared.map((entry: unknown) => {
+      const { source, destination } = entry as {
+        source?: unknown
+        destination?: unknown
+      }
+      return {
+        source: typeof source === 'string' ? source : '',
+        destination: typeof destination === 'string' ? destination : '',
+      }
+    })
+  }
+
+  it('carries the paths apps/web serves no route for to the service', () => {
+    expect(rewrites().map((rewrite) => rewrite.source)).toEqual(
+      expect.arrayContaining(NO_FALLBACK),
+    )
+  })
+
+  // One origin, and not this app's: a rewrite at ourselves is the proxy
+  // pointed back at the hole it exists to cover, and `movedToApi` reads that
+  // same host comparison to decide a 308 is a loop.
+  it('sends every rewrite to a single origin that is not this app', () => {
+    const origins = rewrites().map(
+      (rewrite) => new URL(rewrite.destination).origin,
+    )
+
+    expect(new Set(origins).size).toBe(1)
+    expect(origins[0]).not.toContain('//events.onandon.cc')
+  })
+
+  it('rewrites each path to the same path', () => {
+    for (const { source, destination } of rewrites()) {
+      expect(new URL(destination).pathname).toBe(source)
+    }
+  })
+})

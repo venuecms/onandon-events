@@ -1,4 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "tanstack-start"
+  "framework": "tanstack-start",
+  "rewrites": [
+    {
+      "source": "/v1/:path*",
+      "destination": "https://api.events.onandon.cc/v1/:path*"
+    },
+    {
+      "source": "/api/calendar.ics",
+      "destination": "https://api.events.onandon.cc/api/calendar.ics"
+    },
+    {
+      "source": "/api/feed.xml",
+      "destination": "https://api.events.onandon.cc/api/feed.xml"
+    },
+    {
+      "source": "/api/v2/media/:path*",
+      "destination": "https://api.events.onandon.cc/api/v2/media/:path*"
+    }
+  ]
 }

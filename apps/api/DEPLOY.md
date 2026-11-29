@@ -92,7 +92,7 @@ raises until both secrets exist**, so run this once per database, after the
 push:
 
 ```sql
-select vault.create_secret('https://api-events.onandon.cc', 'ingest_api_origin');
+select vault.create_secret('https://api.events.onandon.cc', 'ingest_api_origin');
 select vault.create_secret('<the same value as this project''s CRON_SECRET>', 'ingest_cron_secret');
 ```
 
@@ -320,7 +320,7 @@ Development.
 | `MIGRATION_DATABASE_URL`                | Only if `DATABASE_URL` is the **transaction** pooler. The build refuses that one and says so — see below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `APP_URL`                               | **New value**: this service's own origin (e.g. `https://api-events.onandon.cc`). Not the web app's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `APP_URL`                               | **New value**: this service's own origin, `https://api.events.onandon.cc`. Not the web app's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `OAUTH_CLIENT_ORIGIN`                   | **New variable**: the origin serving `/oauth/*`, which _is_ the OAuth client a PDS has on file. Set it to the **web app's** origin in the proxied arrangement — see §3. Unset it follows `APP_URL`, which moves the identity here and signs every viewer out.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | Same project as apps/web, so server captures land in one place.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -385,11 +385,16 @@ spelled out by hand against the wrong database.
 
 ## 2b. Domains
 
-Proxied is what we are doing (§3), so there is **no DNS step**: the API project
-keeps its `*.vercel.app` URL, since only the web project's rewrite and
-`API_BASE_URL` ever name it — which is also what keeps the hostname renameable
-later. A separate origin would instead need the domain added to the API project
-and a CNAME, after which the name is permanent.
+**Already done:** the API project answers on `api.events.onandon.cc`, which is
+the host every value below names. Under the proxied arrangement nothing
+publishes it — only the web project's rewrite and `API_BASE_URL` reach it, and
+`movedToApi` deliberately prefers the browser's base over it so a 308 never
+hands it to a calendar client — so it stays renameable, at the cost of a commit
+to `apps/web/vercel.json` (§3) when it changes.
+
+A `*.vercel.app` URL would have done just as well for the same reason. What
+would make the name permanent is the separate-origin arrangement at the end of
+§3, where the browser is told it.
 
 ## 3. Which origin the browser talks to — proxied
 
@@ -404,23 +409,29 @@ every `/v1` call because those calls are same-origin. The atproto client
 identity stays exactly where it is.
 
 - web project: leave `VITE_API_BASE_URL` unset, set `API_BASE_URL` to the API's
-  direct origin, and add rewrites to `apps/web/vercel.json`:
+  direct origin. The rewrites are already in `apps/web/vercel.json`, checked in
+  against `api.events.onandon.cc` and asserted by `tests/workspace.test.ts`,
+  because a deployment carrying the SSR half without them is a half-broken one
+  (§4). They read:
 
   ```json
   {
     "rewrites": [
-      { "source": "/v1/:path*", "destination": "https://<api-host>/v1/:path*" },
+      {
+        "source": "/v1/:path*",
+        "destination": "https://api.events.onandon.cc/v1/:path*"
+      },
       {
         "source": "/api/calendar.ics",
-        "destination": "https://<api-host>/api/calendar.ics"
+        "destination": "https://api.events.onandon.cc/api/calendar.ics"
       },
       {
         "source": "/api/feed.xml",
-        "destination": "https://<api-host>/api/feed.xml"
+        "destination": "https://api.events.onandon.cc/api/feed.xml"
       },
       {
         "source": "/api/v2/media/:path*",
-        "destination": "https://<api-host>/api/v2/media/:path*"
+        "destination": "https://api.events.onandon.cc/api/v2/media/:path*"
       }
     ]
   }
@@ -441,7 +452,7 @@ identity stays exactly where it is.
 on this origin, and **every grant viewers gave the old client stops applying**:
 they are signed out and re-consent on their PDS. A `client_id` is not
 transferable, so there is no migration — take it once, deliberately, at a time
-it can be announced. A subdomain (`api-events.onandon.cc` beside
+it can be announced. A subdomain (`api.events.onandon.cc`, under
 `events.onandon.cc`) keeps the cookie same-site, so `SameSite=Lax` stays a real
 backstop under the CSRF check;
 a different registrable domain needs `SameSite=None; Secure` and a `Domain`
@@ -463,9 +474,13 @@ onto the API is a **deploy**, and the two halves of it move separately:
   **rewrite** in `apps/web/vercel.json` (§3) carries those calls to the API,
   and that file is code: it ships in the deployment, not in the dashboard.
 
-So the env var without the rewrite is the one state to avoid: the first paint
-renders, and then every navigation, filter and save 404s. Commit the rewrite
-block with the API host filled in **before** the release deploy, not after.
+The env var without the rewrite would be the one state to avoid — a first paint
+that renders followed by a 404 on every navigation, filter and save — so the
+rewrite is **checked in** on this branch rather than left as a step to
+remember, naming `api.events.onandon.cc`. `tests/workspace.test.ts` holds it
+there: the two paths with no fallback, one origin, and each path rewritten to
+itself. Renaming the API host is therefore a commit, which is the trade for
+the two halves never being able to ship apart.
 
 1. Create the Supabase project (§0) and keep its connection string. Merging
    the migrations PR applies nothing by itself — the schema arrives with step
@@ -493,11 +508,10 @@ block with the API host filled in **before** the release deploy, not after.
    Production, or this branch's previews render nothing — and leave
    `VITE_API_BASE_URL` unset. Safe at any earlier point too (see above);
    on its own it changes nothing.
-6. Commit the §3 rewrite block into `apps/web/vercel.json` with the step-2
-   host written in, and deploy the release branch to the web project. The
-   rewrite destination is a literal — Vercel does not read environment
-   variables there — which is why this is a commit and why the step-2 host
-   has to be known before it. Then check a feed page, an event
+6. **Deploy the release branch to the web project.** This is the cutover, and
+   it is the whole of it: the §3 rewrites are already in
+   `apps/web/vercel.json`, so nothing is typed anywhere at this point.
+   Check a feed page, an event
    page, a sign-in, a save, that an event card's **artist images load** — those
    come through `/api/v2/media/*`, which only the rewrite serves now — and that
    `/api/calendar.ics?did=…` still answers for an existing subscriber URL.

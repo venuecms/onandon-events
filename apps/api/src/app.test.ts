@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.ts'
-import { publicCache } from './cache-policy.ts'
+import { noStore, publicCache } from './cache-policy.ts'
 import { PROBLEM_CONTENT_TYPE } from './errors.ts'
 
 const manifest = JSON.parse(
@@ -191,7 +191,7 @@ describe('createApp', () => {
         c.var.cachePublicly()
         return c.text('held')
       })
-      app.get('/private-probe', (c) => c.text('mine'))
+      app.get('/private-probe', noStore(), (c) => c.text('mine'))
       const headers = { 'x-real-ip': '203.0.113.7' }
 
       const cached = await app.request('/public-probe', { headers })

@@ -31,6 +31,7 @@ export const SERVICE_TOKEN_HEADER = 'x-service-token'
 export const CLIENT_ADDRESS_HEADER = 'x-client-address'
 
 let warnedAboutMissingToken = false
+let warnedAboutWrongToken = false
 
 export function serviceTokenMiddleware(
   configured: () => string | undefined = serviceToken,
@@ -55,6 +56,18 @@ export function serviceTokenMiddleware(
       expected !== undefined &&
       presented !== undefined &&
       tokenEquals(presented, expected)
+
+    // A token that was presented and did not match is the misconfiguration
+    // worth saying out loud: the two projects disagree, every render is
+    // counted against the front end's one egress address, and nothing else
+    // about the deployment looks wrong. Once per process, because the same
+    // line from an attacker probing the header would otherwise be the flood.
+    if (!serviceHop && presented !== undefined && !warnedAboutWrongToken) {
+      warnedAboutWrongToken = true
+      console.warn(
+        'a request presented a SERVICE_TOKEN that does not match this deployment’s',
+      )
+    }
 
     // Not put on `c.var`: nothing downstream has any business branching on
     // "this came from our own front end", and a variable saying so is an

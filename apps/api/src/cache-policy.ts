@@ -44,13 +44,19 @@ export class PublicCacheViolation extends Error {
  * the cost is a header withheld rather than one caller's state pinned at the
  * edge for a day.
  *
+ * A response that states *no* policy counts as held too, which is the same
+ * rule `noStore()` exists for: a shared cache is free to store what nothing
+ * told it not to, and a public read on a cold store is exactly that response.
+ * So the question is really "did something say this may not be kept" — only
+ * `no-store` and `private` do.
+ *
  * `requestId` deliberately keeps its own narrower check: an id is per-request
  * but not per-caller, so a stale one is misleading where this is a leak.
  */
 export function heldByASharedCache(headers: Headers): boolean {
   if (headers.has('cdn-cache-control')) return true
   const policy = headers.get('cache-control')?.toLowerCase() ?? ''
-  return policy.includes('s-maxage') || policy.includes('public')
+  return !policy.includes('no-store') && !policy.includes('private')
 }
 
 const CACHEABLE_METHODS = new Set(['GET', 'HEAD'])

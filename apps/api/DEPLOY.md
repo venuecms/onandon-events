@@ -492,6 +492,17 @@ probe shows the header is caller-controlled, the fix is to count trailing
 entries from the right by a configured number of trusted hops — deliberately
 not guessed here, since a wrong default silently either forges or collapses.
 
+The same rotation is also a **memory** amplifier, and that part is worth
+knowing because of where the keys live: each distinct address mints its own
+`ratelimit:…` key for two minutes, in the redis that also holds the OAuth
+sessions, the app sessions and the ingest lease. A flood of distinct values is
+one key per request, so on a small instance with an `allkeys-*` eviction
+policy the thing evicted is somebody's session. Two cheap guards if that is a
+concern: an eviction policy of `volatile-ttl` (the rate keys are the only ones
+with a short TTL, so they go first), or a separate `REDIS_URL` for this
+service — and `RATE_LIMIT_READ_PER_MINUTE=0` stops the keys being written at
+all.
+
 **Unverified, and the one thing to check on the first deploy.** Browser traffic
 reaches this service through the web project's rewrite, so there are two edges
 in front of it, and which address the second one reports — the browser's, or

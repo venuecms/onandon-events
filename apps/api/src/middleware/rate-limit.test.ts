@@ -39,6 +39,14 @@ function app(
       cronSecret: options.cronSecret ?? (() => 'a-cron-secret'),
     }),
   )
+  // `no-store`, as the viewer surface carries: the budget headers are
+  // withheld from anything a shared cache may keep.
+  instance.use(async (c, next) => {
+    await next()
+    if (!c.res.headers.has('cache-control')) {
+      c.res.headers.set('cache-control', 'no-store')
+    }
+  })
   instance.get('/healthz', (c) => c.text('ok'))
   instance.get('/api/cron/replay', (c) => c.text('replayed'))
   instance.get('/v1/events', (c) => c.text('read'))

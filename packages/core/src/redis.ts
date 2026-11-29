@@ -121,7 +121,9 @@ export function failFastRedisClient(
     if (budgetMs <= overrunBudgetMs) return Promise.resolve(null)
     const waited = withBudget(clientPromise, budgetMs)
     return waited.then((client) => {
-      if (!client && connecting) overrunBudgetMs = budgetMs
+      if (!client && connecting) {
+        overrunBudgetMs = Math.max(overrunBudgetMs, budgetMs)
+      }
       return client
     })
   }

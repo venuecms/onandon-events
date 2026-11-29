@@ -209,7 +209,7 @@ async function writeStored(
 async function dropStored(key: string, deps: SubjectsCacheDeps): Promise<void> {
   try {
     if (!(await deps.dropCached(key))) {
-      console.error('[viewer-lists] drop skipped, no redis', key)
+      console.error('[viewer-lists] drop lost, redis unreachable', key)
     }
   } catch (error) {
     console.error('[viewer-lists] drop failed', error)

@@ -18,20 +18,13 @@ export const CACHE_TTL_SECONDS = 120
 // client, because the store's queues commands indefinitely while it reconnects.
 const REDIS_TIMEOUT_MS = 250
 
-// How long an operation waits for the handshake follows what losing the entry
-// costs it. For most reads that is one Postgres read, so a cold instance is
-// better off going to the store and letting the connection warm than waiting.
+// A read barely waits for the handshake: a miss costs it one Postgres read, so
+// a cold instance does better going to the store and letting the connection
+// warm than waiting.
 const READ_CONNECT_BUDGET_MS = 25
 
-// A write waits, where a read does not: the entry is what every *other*
-// instance reads instead of Postgres, so losing it spends the miss again on
-// each of them.
-//
-// Reads are all alike here, including the geocode one whose miss is third-party
-// traffic rather than a query: what holds that traffic to its ceiling is the
-// rate gate in geo/geocode.ts, which meters the extra lookup a cold instance
-// makes. A longer budget here would only share this client's overrun memory
-// with the write's.
+// A write does wait, the entry being what every *other* instance reads instead
+// of Postgres: losing it spends the miss again on each of them.
 const WRITE_CONNECT_BUDGET_MS = 500
 
 const getCacheRedisClient = failFastRedisClient('cache', READ_CONNECT_BUDGET_MS)

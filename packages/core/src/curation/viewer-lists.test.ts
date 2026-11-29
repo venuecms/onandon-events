@@ -204,7 +204,7 @@ describe('invalidateSubjects', () => {
     })
 
     expect(error).toHaveBeenCalledWith(
-      '[viewer-lists] drop skipped, no redis',
+      '[viewer-lists] drop lost, redis unreachable',
       subjectsKey(VIEWER, COLLECTION),
     )
     error.mockRestore()

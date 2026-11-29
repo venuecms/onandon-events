@@ -177,8 +177,9 @@ describe('failFastRedisClient connect budget', () => {
   })
 
   // The shape an unreachable redis really takes: a rejecting connect, which
-  // un-memoizes the attempt. The failure still reaches the first caller, so an
-  // outage is logged rather than passing for an empty cache.
+  // un-memoizes the attempt. The rejection reaches a caller whose budget
+  // outlasts it; past that the client's own 'error' listener is what reports
+  // the outage.
   it('attempts once per cooldown when the connect is refused', async () => {
     const connects = stubRefusesToConnect(60)
     const get = failFastRedisClient('test', 150)
@@ -204,6 +205,27 @@ describe('failFastRedisClient connect budget', () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
 
     await expect(get(500)).resolves.not.toBeNull()
+  })
+
+  // A short-budget caller giving up must not undo what a longer one already
+  // learned, or the write that fills a shared entry waits its whole budget
+  // again behind a read that overran in a fraction of it.
+  it('remembers the longest budget that overran, not the last', async () => {
+    stubNeverConnects()
+    const get = failFastRedisClient('test', 150)
+
+    // The shorter one starts while the longer still has budget left, and so
+    // gives up after it: the overrun it records must not replace the longer's.
+    const patient = get(400)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const brief = get()
+    expect(await patient).toBeNull()
+    expect(await brief).toBeNull()
+
+    const startedAt = Date.now()
+    await expect(get(300)).resolves.toBeNull()
+
+    expect(Date.now() - startedAt).toBeLessThan(100)
   })
 
   // A short-budget read must not spend a later, more patient caller's budget

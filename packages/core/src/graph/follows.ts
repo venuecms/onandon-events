@@ -40,6 +40,10 @@ const REDIS_TIMEOUT_MS = 250
 // Weighed against the appview fan-out a miss costs, not against the command
 // deadline: a second spent on the handshake is the cheaper of the two.
 const CONNECT_BUDGET_MS = 1_000
+
+// What cachedFollowedPublishers waits instead, its miss costing nothing: the
+// caller simply does not decorate. Nothing there is worth a handshake.
+const WARM_ONLY_CONNECT_BUDGET_MS = 25
 const getFollowsRedisClient = failFastRedisClient('follows', CONNECT_BUDGET_MS)
 
 // Bump when the stored shape changes incompatibly.
@@ -82,11 +86,14 @@ function parseCached(raw: string): CachedFollowed | null {
 }
 
 // Redis trouble is never this read's failure: the appview answers without it.
-async function readCached(viewerDid: string): Promise<CachedFollowed | null> {
+async function readCached(
+  viewerDid: string,
+  connectBudgetMs?: number,
+): Promise<CachedFollowed | null> {
   try {
     // Taken before the clock starts, so the handshake is held to its own
     // budget rather than eating the command's.
-    const redis = await getFollowsRedisClient()
+    const redis = await getFollowsRedisClient(connectBudgetMs)
     const raw = redis
       ? await withTimeout(redis.get(followsKey(viewerDid)))
       : null
@@ -231,7 +238,7 @@ export async function cachedFollowedPublishers(
 ): Promise<string[] | null> {
   const remembered = readMemory(viewerDid)
   if (remembered && !('failed' in remembered)) return remembered.dids
-  const cached = await read(viewerDid)
+  const cached = await read(viewerDid, WARM_ONLY_CONNECT_BUDGET_MS)
   if (!cached || 'failed' in cached) return null
   writeMemory(viewerDid, cached, STORED_MEMORY_TTL_SECONDS)
   return cached.dids

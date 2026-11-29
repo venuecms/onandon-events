@@ -8,3 +8,7 @@ Powering https://events.onandon.cc: Event discovery across the open social web. 
 - shadcn/ui + Tailwind CSS v4
 - Supabase Postgres (`DATABASE_URL`) for the event store — required;
 - Redis (`REDIS_URL`) for the activity log, OAuth sessions, and the ingest
+
+## License
+
+[GNU Affero General Public License v3.0 or later](LICENSE).

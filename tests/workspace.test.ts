@@ -253,10 +253,6 @@ describe('the local environment the examples describe', () => {
     expect(example('apps/web').REDIS_URL).toBe(example('apps/api').REDIS_URL)
   })
 
-  // The web app's renders present this and the API compares it. Two different
-  // values is the quiet failure: the API ignores the forwarded address, counts
-  // every render against the front end's own, and the only symptom is a 429
-  // nobody can reproduce from a browser.
   it('gives both apps the same service token', () => {
     expect(example('apps/api').SERVICE_TOKEN).not.toBe('')
     expect(example('apps/web').SERVICE_TOKEN).toBe(

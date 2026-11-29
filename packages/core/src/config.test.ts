@@ -266,8 +266,6 @@ describe('serviceToken', () => {
     expect(serviceToken()).toBe('a-shared-secret')
   })
 
-  // A dashboard field says "not set" by being empty, and an empty expected
-  // token would match an empty presented one.
   it('treats an empty or blank value as unset', () => {
     expect(serviceToken()).toBeUndefined()
     process.env.SERVICE_TOKEN = ''

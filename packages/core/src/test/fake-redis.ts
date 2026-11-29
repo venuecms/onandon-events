@@ -91,8 +91,6 @@ class Pipeline {
     this.ops.push(() => void this.db.hSet(key, field, value))
     return this
   }
-  // The rate limiter's one round trip: the count it reads is this pipeline's
-  // first reply slot, so the two commands have to queue in order.
   incr(key: string) {
     this.ops.push(() => this.db.incrSync(key))
     return this
@@ -157,7 +155,6 @@ export class FakeRedis {
   async pExpire(key: string, ms: number): Promise<boolean> {
     return this.pExpireSync(key, ms)
   }
-  /** The ttl a key was last given, for a test that asserts it got one. */
   ttlOf(key: string): number | undefined {
     return this.ttls.get(key)
   }
@@ -400,9 +397,7 @@ export class FakeRedis {
     this.setSync(key, String(next))
     return next
   }
-  // Recorded, not acted on: nothing here expires. Every caller keys the window
-  // or the lease it belongs to, so a test moves on by using the next key
-  // rather than by waiting — and `ttlOf` is how it asserts the key would go.
+  // Recorded, never enforced: tests advance to the next window's key instead.
   pExpireSync(key: string, ms: number): boolean {
     if (!this.strings.has(key)) return false
     this.ttls.set(key, ms)

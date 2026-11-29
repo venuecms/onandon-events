@@ -41,8 +41,6 @@ export const replayRoute = createRoute({
     401: problem(401, 'The cron bearer token is missing or wrong', {
       detail: 'A valid cron bearer token is required',
     }),
-    // Reachable here too: the rate limiter exempts a caller that presents the
-    // secret, so one that does not is counted like any other.
     ...RATE_LIMIT_PROBLEM,
     // No detail, like every 5xx here: the report names a pg host and a role.
     500: problem(500, 'A stage failed', { code: 'ingest_failed' }),

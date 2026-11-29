@@ -169,11 +169,7 @@ describe('createApp', () => {
     expect(sessionRead).toBe(false)
   })
 
-  // The limiter runs on every request in this chain, so its headers meet
-  // `publicCache()` here and nowhere a middleware test can reach. A budget is
-  // one caller's, and a response the CDN holds is served to everyone.
   describe('the rate limiter in the real middleware chain', () => {
-    /** A counter with no redis, so the budget is actually enforced here. */
     function spent() {
       const counts = new Map<string, number>()
       return (key: string) => {
@@ -199,8 +195,6 @@ describe('createApp', () => {
 
       expect(cached.headers.get('cdn-cache-control')).toContain('s-maxage')
       expect(cached.headers.get('ratelimit-remaining')).toBeNull()
-      // The same chain, the same caller: proof the header is withheld for
-      // being cacheable rather than never set at all.
       expect(private_.headers.get('ratelimit-remaining')).not.toBeNull()
     })
 

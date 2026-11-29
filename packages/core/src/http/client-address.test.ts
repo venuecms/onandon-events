@@ -6,10 +6,6 @@ function withHeaders(headers: Record<string, string>): Request {
 }
 
 describe('clientAddress', () => {
-  // The chain wins, and that is the whole point: `x-real-ip` names only the
-  // peer the nearest proxy accepted, which behind the front end's rewrite is
-  // that rewrite — the same value for every viewer. Preferring it would key
-  // every anonymous caller to one bucket.
   it('prefers the forwarded chain over the nearest proxy’s own address', () => {
     expect(
       clientAddress(
@@ -68,7 +64,6 @@ describe('clientAddress', () => {
     ).toBeUndefined()
   })
 
-  // A key built from this is a redis key, and the header is a caller's to set.
   it('refuses a value too long to be an address', () => {
     expect(
       clientAddress(withHeaders({ 'x-real-ip': '9'.repeat(65) })),

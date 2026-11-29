@@ -27,12 +27,7 @@ export interface ApiVariables {
   /** Who the cookie says the viewer is, from one KV read and no grant. */
   viewerUser: () => Promise<SessionUser | null>
   sessionRead: () => boolean
-  /**
-   * The caller's address as the proxy in front reports it, or as a service hop
-   * forwarded it. Undefined when nothing reports one, which is what the rate
-   * limiter reads as "unattributable" rather than lumping those callers
-   * together.
-   */
+  /** Undefined is unattributable: the rate limiter skips it. */
   clientAddress: string | undefined
   /**
    * Mark this answer worth holding at the CDN. Only `publicCache()` honours

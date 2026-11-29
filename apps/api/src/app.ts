@@ -84,12 +84,7 @@ export interface AppOptions {
    * and a live atproto grant.
    */
   session?: SessionReaders
-  /**
-   * The request budgets. Defaults to the knobs over redis; a test supplies a
-   * counter so the limiter can be driven through this whole chain, which is
-   * where its interaction with `publicCache()` lives — with no redis it fails
-   * open and a test of the real app would pass without exercising it.
-   */
+  /** Defaults to the knobs over redis, which fails open without one. */
   rateLimit?: RateLimitOptions
 }
 
@@ -120,13 +115,9 @@ const validationHook: Hook<unknown, ApiEnv, string, unknown> = (result) => {
  * Middleware order is load-bearing. The request id comes first so every log
  * line and every error response carries one. CORS precedes the session so a
  * rejected preflight never touches the session store. The service token
- * precedes the rate limiter, which spends the budget of whichever caller that
- * check attributes the request to, and both precede the session read: the
- * limiter keys off a hash of the session cookie and must never resolve the
- * viewer, which would cost a KV read and mark the request as having read the
- * session — turning CDN caching off on every public read. CSRF follows the
- * session read, because what it protects is the cookie that read uses. PostHog
- * is innermost, so what it reports is a handler failing rather than a request
+ * attributes the caller the rate limiter then counts. CSRF follows the session
+ * read, because what it protects is the cookie that read uses. PostHog is
+ * innermost, so what it reports is a handler failing rather than a request
  * this service deliberately refused.
  */
 export function createApp(options: AppOptions = {}) {

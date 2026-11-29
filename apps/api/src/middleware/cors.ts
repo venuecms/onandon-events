@@ -6,12 +6,7 @@ import type { ApiEnv } from '../types.ts'
 export const ALLOWED_HEADERS = ['content-type', 'x-request-id']
 export const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE']
 
-/**
- * What a browser may read off the response. None of the rate-limit headers is
- * CORS-safelisted, `Retry-After` included, so in the split-origin arrangement
- * — which local dev is — a client would read `null` for every one of them and
- * the budget the OpenAPI document promises would be invisible.
- */
+// None of these is CORS-safelisted, `Retry-After` included.
 export const EXPOSED_HEADERS = [
   'x-request-id',
   'ratelimit-limit',

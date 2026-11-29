@@ -285,15 +285,7 @@ function currentRequestId(c: Context<ApiEnv>): string | undefined {
   return c.var.requestId
 }
 
-/**
- * The response a problem becomes.
- *
- * Exported for the rate limiter, which answers its own 429 rather than
- * throwing one: headers put on `c.res` before a throw do not survive the error
- * handler, and its `Retry-After` and `RateLimit-*` triple are the useful half
- * of the answer. `extra` is applied last, so a caller that knows when its gate
- * reopens overrides the per-second default below.
- */
+// For a caller whose headers must survive: those set before a throw are lost.
 export function problemResponse(
   c: Context<ApiEnv>,
   problem: Problem,
@@ -306,8 +298,7 @@ export function problemResponse(
     {
       'content-type': PROBLEM_CONTENT_TYPE,
       'cache-control': 'no-store',
-      // A 429 without it leaves a client to guess, and the geocoder's gate is
-      // per-second — so the honest answer there is "a second".
+      // The geocoder's gate is per-second.
       ...(problem.status === 429 ? { 'retry-after': '1' } : {}),
       ...extra,
     },

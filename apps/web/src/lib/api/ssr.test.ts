@@ -82,10 +82,6 @@ describe('the SSR client', () => {
     expect(Object.keys(headers).sort()).toEqual(['accept-language', 'cookie'])
   })
 
-  // Every render of this deployment leaves from the same few egress addresses,
-  // so the API cannot tell one viewer's renders from another's by address
-  // alone. The token is what makes it believe the address beside it, and it
-  // authorizes nothing.
   describe('how it identifies itself to the API', () => {
     afterEach(() => {
       delete process.env.SERVICE_TOKEN
@@ -111,8 +107,6 @@ describe('the SSR client', () => {
       expect(Object.keys(client().headers?.() ?? {})).toEqual([])
     })
 
-    // An address the render cannot determine is left out rather than sent
-    // empty; the API then falls back to the address it sees for itself.
     it('sends the token alone when nothing reports an address', () => {
       process.env.SERVICE_TOKEN = 'a-service-token'
 
@@ -122,9 +116,6 @@ describe('the SSR client', () => {
       expect(headers['x-client-address']).toBeUndefined()
     })
 
-    // The proxy chain appends, so the first entry is the viewer and the rest
-    // are hops; forwarding the whole header would have the API key a budget on
-    // our own infrastructure's address.
     it('forwards the viewer out of a proxy chain, not the whole header', () => {
       process.env.SERVICE_TOKEN = 'a-service-token'
       request = new Request('https://events.example/', {

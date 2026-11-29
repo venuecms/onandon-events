@@ -9,7 +9,6 @@ import type { ApiEnv } from '../types.ts'
 const SESSION = 'atoll_sid=abc'
 const ADDRESS = { 'x-real-ip': '203.0.113.7' }
 
-/** A counter with no redis: every key's tally, in order of first touch. */
 function counting() {
   const keys = new Map<string, number>()
   const count: RateCounter = async (key) => {
@@ -39,8 +38,6 @@ function app(
       cronSecret: options.cronSecret ?? (() => 'a-cron-secret'),
     }),
   )
-  // `no-store`, as the viewer surface carries: the budget headers are
-  // withheld from anything a shared cache may keep.
   instance.use(async (c, next) => {
     await next()
     if (!c.res.headers.has('cache-control')) {
@@ -90,8 +87,6 @@ describe('rateLimit', () => {
     })
   })
 
-  // A client told only "too many" has to guess when to come back, and guessing
-  // means retrying straight into the same closed gate.
   it('says when the window reopens, and what the budget was', async () => {
     const instance = app({ reads: 1 })
     await request(instance, '/v1/events')
@@ -112,8 +107,6 @@ describe('rateLimit', () => {
     expect(response.headers.get('ratelimit-remaining')).toBe('4')
   })
 
-  // Two budgets, so a viewer who has spent a page's worth of reads can still
-  // save an event.
   it('spends reads and mutations from separate budgets', async () => {
     const instance = app({ reads: 1, writes: 1 })
     await request(instance, '/v1/events')
@@ -135,9 +128,6 @@ describe('rateLimit', () => {
     expect(other.status).toBe(200)
   })
 
-  // The cookie is never validated here, so keying on it in preference to the
-  // address would sell a fresh budget for the price of a random `atoll_sid`
-  // and the address ceiling would apply to nobody.
   it('does not let a made-up session cookie escape the address ceiling', async () => {
     const instance = app({ reads: 1 })
     await request(instance, '/v1/events', {
@@ -151,8 +141,6 @@ describe('rateLimit', () => {
     expect(rotated.status).toBe(429)
   })
 
-  // The one case the cookie is the subject: a caller no proxy placed, who
-  // would otherwise be skipped entirely.
   it('falls back to the session when nothing reports an address', async () => {
     const instance = app({ reads: 1 })
     const call = (cookie: string) =>
@@ -171,7 +159,6 @@ describe('rateLimit', () => {
     instance.use(serviceTokenMiddleware(() => undefined))
     instance.use(rateLimit({ reads: () => 5, writes: () => 5, count }))
     instance.get('/v1/events', (c) => c.text('read'))
-    // No address, so the cookie is what the subject is built from.
     await instance.request('https://api.example/v1/events', {
       headers: { cookie: SESSION },
     })
@@ -180,9 +167,6 @@ describe('rateLimit', () => {
     expect([...keys.keys()].join()).toContain('s:')
   })
 
-  // Image bytes are proxied through this service, and one feed page is a cache
-  // miss per card: sharing the read budget would have a few image-heavy pages
-  // spend a viewer's ability to read the feed at all.
   it('spends proxied media from a budget of its own', async () => {
     const instance = new Hono<ApiEnv>()
     instance.onError(errorHandler)
@@ -204,9 +188,6 @@ describe('rateLimit', () => {
     expect((await request(instance, '/v1/events')).status).toBe(200)
   })
 
-  // The scheduler, and only it. `requireCronSecret()` runs after this
-  // middleware, so exempting the path would have left the one 300-second
-  // route uncapped for every caller that fails that check.
   it('exempts the ingest cron for the caller holding its bearer token', async () => {
     const instance = app({ reads: 1, cronSecret: () => 'a-cron-secret' })
     const scheduler = {
@@ -233,10 +214,6 @@ describe('rateLimit', () => {
     ).toBe(429)
   })
 
-  // Public, uncached, and a Postgres query plus a redis ping per call, so an
-  // exemption would leave the cheapest amplifier on the service uncapped. Its
-  // own bucket is what keeps a load balancer's poll from being refused for
-  // traffic elsewhere.
   it('counts the health probe in a bucket of its own', async () => {
     const instance = app({ reads: 1 })
 
@@ -245,8 +222,6 @@ describe('rateLimit', () => {
     expect((await request(instance, '/v1/events')).status).toBe(200)
   })
 
-  // With no cron secret set, `requireCronSecret()` warns and lets every caller
-  // through, so this is the only ceiling left on a 300-second function.
   it('stops exempting the ingest cron when no cron secret gates it', async () => {
     const instance = app({ reads: 1, cronSecret: () => undefined })
     await request(instance, '/api/cron/replay')
@@ -254,9 +229,6 @@ describe('rateLimit', () => {
     expect((await request(instance, '/api/cron/replay')).status).toBe(429)
   })
 
-  // `CRON_SECRET=` is what `.env.example` ships and what a cleared dashboard
-  // field sends. `requireCronSecret()` reads it as unset and opens the route,
-  // so this has to read it the same way rather than as "configured".
   it('reads a blank cron secret as no gate at all', async () => {
     const instance = app({ reads: 1, cronSecret: () => '' })
     await request(instance, '/api/cron/replay')
@@ -264,9 +236,6 @@ describe('rateLimit', () => {
     expect((await request(instance, '/api/cron/replay')).status).toBe(429)
   })
 
-  // The budget belongs to one caller, so a response the CDN holds must not
-  // carry it: every hit for the rest of the window would be served that
-  // caller's remaining count as its own.
   it('puts no budget headers on a response the CDN will hold', async () => {
     const instance = new Hono<ApiEnv>()
     instance.use(serviceTokenMiddleware(() => undefined))
@@ -287,10 +256,6 @@ describe('rateLimit', () => {
     expect(response.headers.get('ratelimit-remaining')).toBeNull()
   })
 
-  // The media proxy and the ics/RSS documents write their own policy in plain
-  // `Cache-Control` and never set `CDN-Cache-Control`, so a guard that only
-  // looked for the latter would pin one caller's budget on an image URL the
-  // edge holds for a day.
   it('puts no budget headers on a plain public cache-control either', async () => {
     const instance = new Hono<ApiEnv>()
     instance.use(serviceTokenMiddleware(() => undefined))
@@ -323,8 +288,6 @@ describe('rateLimit', () => {
     expect(response.headers.get('ratelimit-remaining')).toBe('4')
   })
 
-  // `Cookie: atoll_sid=` is a cookie anyone can send, and every caller sending
-  // one would otherwise share the hash of the empty string.
   it('does not treat a blank session cookie as a session', async () => {
     const instance = app({ reads: 1 })
     await request(instance, '/v1/events', { headers: { cookie: 'atoll_sid=' } })
@@ -336,8 +299,6 @@ describe('rateLimit', () => {
     expect(other.status).toBe(200)
   })
 
-  // Our own redis being down must not become an outage of the service: the
-  // budget is a ceiling on abuse, not a correctness guarantee.
   it('fails open when the counter cannot answer', async () => {
     const instance = app({ reads: 1, count: async () => null })
 
@@ -354,10 +315,6 @@ describe('rateLimit', () => {
     expect(response.headers.get('ratelimit-limit')).toBeNull()
   })
 
-  // Every anonymous render of a deployment whose front end forgot the
-  // forwarded-address header arrives from a handful of egress addresses. One
-  // bucket for all of them would throttle the whole site, so an
-  // unattributable caller is not counted at all.
   it('skips a caller nothing identifies rather than sharing one bucket', async () => {
     const instance = app({ reads: 1 })
 
@@ -377,9 +334,6 @@ describe('rateLimit', () => {
     expect(keys.size).toBe(0)
   })
 
-  // `publicCache()` refuses CDN headers on any request that read the session,
-  // so a limiter that resolved the viewer would silently stop the public reads
-  // being cached at the edge.
   it('reads the cookie without resolving the viewer', async () => {
     let resolved = false
     const instance = new Hono<ApiEnv>()

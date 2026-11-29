@@ -2,11 +2,6 @@ import { ApiError } from '@onandon/events-api-client'
 import { describe, expect, it } from 'vitest'
 import { getContext } from './root-provider'
 
-// What the query client does with a refusal. react-query's own default retries
-// everything three times, which on a 429 turns one request over the budget
-// into four and a page's worth of queries into a burst that spends the next
-// window too.
-
 function retry(): (failureCount: number, error: Error) => boolean {
   const rule = getContext().queryClient.getDefaultOptions().queries?.retry
   if (typeof rule !== 'function') {
@@ -29,8 +24,6 @@ describe('the default retry rule', () => {
     expect(retry()(0, new ApiError(401, 'unauthorized', 'Sign in'))).toBe(false)
   })
 
-  // A 5xx or a dropped connection says nothing about the request, so those
-  // keep the retries they had.
   it('still retries a server failure and a transport error', () => {
     expect(retry()(0, new ApiError(503, 'unavailable', 'try later'))).toBe(true)
     expect(retry()(0, new TypeError('Failed to fetch'))).toBe(true)

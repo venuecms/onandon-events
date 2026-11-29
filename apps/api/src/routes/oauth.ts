@@ -44,9 +44,7 @@ export function clientMetadataHandler(
 ): RouteHandler<typeof clientMetadataRoute, ApiEnv> {
   // Authorization servers fetch this during every login; it's pure config, so
   // it never touches the session store.
-  // The status is explicit because the route declares more than one response:
-  // with a 429 on it too, `c.json` has a union to satisfy and cannot infer
-  // which member this is.
+  // Explicit status: with the 429 declared, `c.json` cannot infer it.
   return (c) => c.json(buildClientMetadata(readClientOrigin()), 200)
 }
 

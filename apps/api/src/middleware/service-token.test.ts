@@ -28,9 +28,6 @@ async function get(
   return (await response.json()) as { clientAddress: string | null }
 }
 
-// The only thing the check is observable through, and the only thing it is
-// for: whose address the limiter will key on. There is deliberately no
-// "this was our front end" variable for a route to read.
 describe('serviceTokenMiddleware', () => {
   const FORWARDED = { [CLIENT_ADDRESS_HEADER]: '198.51.100.9' }
   const PROXY = { 'x-real-ip': '203.0.113.7' }
@@ -53,8 +50,6 @@ describe('serviceTokenMiddleware', () => {
     })
   })
 
-  // An unset variable must not make every caller trusted, which is what an
-  // `expected === presented` comparison on two undefineds would do.
   it('trusts nobody when no token is configured', async () => {
     expect(
       await get(
@@ -71,10 +66,6 @@ describe('serviceTokenMiddleware', () => {
     expect(await get(PROXY)).toMatchObject({ clientAddress: '203.0.113.7' })
   })
 
-  // A trusted hop's own address is the front end's egress address, shared by
-  // every render the deployment makes. Falling back to it would put all of
-  // them in one rate-limit bucket and throttle the whole site, so a trusted
-  // hop that forwards nothing is unattributable instead.
   it('never falls back to the service hop’s own address', async () => {
     expect(
       await get({

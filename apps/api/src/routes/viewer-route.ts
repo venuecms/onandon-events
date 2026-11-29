@@ -72,15 +72,7 @@ export const NOT_FOUND_PROBLEM = {
   404: problem(404, 'The subject of this request is not in the index'),
 }
 
-/**
- * What the rate limiter answers, which is every operation's to declare.
- *
- * It runs ahead of every route, so a 429 is reachable on all of them — the
- * same reason `CSRF_PROBLEM` below is declared on every unsafe method. That
- * includes the ingest replay: the exemption there is for a caller presenting
- * the cron secret, so everyone who fails that check is still counted.
- * `openapi.test.ts` is what keeps a new route from forgetting it.
- */
+/** Reachable on every route; `openapi.test.ts` enforces it. */
 export const RATE_LIMIT_PROBLEM = {
   429: problem(429, 'This caller has spent its request budget for the minute', {
     code: 'rate_limited',

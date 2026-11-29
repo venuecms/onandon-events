@@ -29,17 +29,7 @@ import type { ApiClient } from '@onandon/events-api-client'
  */
 const FORWARDED_HEADERS = ['cookie', 'accept-language']
 
-/**
- * What identifies this hop, which is a render and not the viewer's browser.
- *
- * The token authorizes nothing — it cannot, since the browser reaches the API
- * through a rewrite that forwards its own headers — and what it buys is the
- * address beside it being believed. Every render of this deployment leaves
- * from the same few egress addresses, so without this the API would count all
- * of them against one rate-limit bucket; with it, a render is counted against
- * the viewer it is answering. Unset, both are dropped rather than sent
- * unsigned, which the API would ignore anyway.
- */
+// Lets the API rate-limit a render as its viewer rather than as this server.
 function attribution(request: Request): Record<string, string> {
   const token = serviceToken()
   if (!token) return {}

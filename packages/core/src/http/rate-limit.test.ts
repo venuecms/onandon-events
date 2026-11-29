@@ -9,7 +9,6 @@ import type { RateCounter } from './rate-limit.ts'
 
 const MINUTE = 60_000
 
-/** A counter over a plain map, which is what redis is for this policy. */
 function countingCounter(): RateCounter & { keys: () => Array<string> } {
   const counts = new Map<string, number>()
   const counter = (key: string) => {
@@ -92,8 +91,6 @@ describe('consumeRateToken', () => {
 
     expect((await at(0)).resetSeconds).toBe(60)
     expect((await at(30_000)).resetSeconds).toBe(30)
-    // The last millisecond of a window still has to name a whole second, or a
-    // client reads `Retry-After: 0` and retries into the same refusal.
     expect((await at(MINUTE - 1)).resetSeconds).toBe(1)
   })
 
@@ -113,7 +110,6 @@ describe('consumeRateToken', () => {
     expect(count.keys()).toEqual([])
   })
 
-  // Our cache being down must not become an outage of the service.
   it('fails open when the counter cannot answer', async () => {
     expect(
       await consumeRateToken({
@@ -127,10 +123,6 @@ describe('consumeRateToken', () => {
     ).toMatchObject({ allowed: true, counted: false, remaining: 1 })
   })
 
-  // What separates a request that passed inside its budget from one that
-  // passed because nothing could count it: a caller publishing `RateLimit-*`
-  // headers has to tell those apart or it advertises a budget it is not
-  // enforcing.
   it('says a counter answered when one did', async () => {
     expect(
       await consumeRateToken({
@@ -167,11 +159,6 @@ describe('redisRateCounter', () => {
     expect(await redisRateCounter('ratelimit:read:a:0', MINUTE)).toBeNull()
   })
 
-  // The real commands, against the double the store suites use: one INCR per
-  // call, and a TTL from the moment the key exists. The count is read by the
-  // shipped `countFromReplies` rather than by a second copy of that logic
-  // here, because reading the wrong reply slot is the failure that would leave
-  // the limiter enforcing nothing with this test still green.
   it('increments the key and gives it a ttl', async () => {
     const redis = new FakeRedis()
     const counter = async (key: string, ttlMs: number) =>
@@ -184,8 +171,6 @@ describe('redisRateCounter', () => {
 })
 
 describe('countFromReplies', () => {
-  // `pExpire` is the second reply and answers a boolean, so slot one would
-  // make every call read as 1 and nothing would ever exceed its budget.
   it('reads the INCR reply, which is the first', () => {
     expect(countFromReplies([7, true])).toBe(7)
   })

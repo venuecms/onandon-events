@@ -102,11 +102,7 @@ export const geocodeRoute = createRoute({
     401: problem(401, 'This endpoint needs a signed-in viewer', {
       detail: 'Sign in to look up an address',
     }),
-    // Overrides the spread above, deliberately: a status gets one response
-    // object, and this route reaches 429 two ways — the caller's own request
-    // budget, and this service holding the geocoding provider's rate ceiling.
-    // Both answer `code: rate_limited`, so a client branches the same either
-    // way; only the sentence differs, and it has to name both.
+    // Overrides RATE_LIMIT_PROBLEM to name both causes.
     429: problem(
       429,
       'Either this caller has spent its request budget, or this service is holding the provider’s rate ceiling',

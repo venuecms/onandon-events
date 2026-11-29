@@ -54,17 +54,10 @@ const KNOBS = {
 
   redisMaxActivity: ['REDIS_MAX_ACTIVITY', 500],
 
-  // Requests one caller may send a minute. Generous on purpose: a feed page is
-  // several reads and a viewer browsing fast is dozens a minute, so these are
-  // set where a scraper hits them and a person does not. Zero turns the
-  // ceiling off, which is the escape hatch for a deployment that would rather
-  // be slow than refuse anyone.
+  // Per caller per minute; zero turns a budget off.
   rateLimitReadPerMinute: ['RATE_LIMIT_READ_PER_MINUTE', 600],
   rateLimitWritePerMinute: ['RATE_LIMIT_WRITE_PER_MINUTE', 120],
-  // Proxied image bytes, which are counted apart from the reads for a reason:
-  // one feed page is a handful of API calls but a cache miss on every card's
-  // artwork, so sharing the read budget would have a few image-heavy pages
-  // spend a viewer's ability to read the feed at all.
+  // Apart from reads, so image-heavy pages cannot spend the read budget.
   rateLimitMediaPerMinute: ['RATE_LIMIT_MEDIA_PER_MINUTE', 600],
 
   backfillPdsTtlMs: ['BACKFILL_PDS_TTL_MS', 24 * 60 * 60 * 1000],
@@ -279,34 +272,15 @@ export function oauthClientOrigin(): string | undefined {
   return new URL(url).origin
 }
 
-/**
- * Shared secret the ingest cron presents as a bearer token.
- *
- * Blank is unset, which is how both a dashboard field and `.env.example`'s
- * `CRON_SECRET=` say it. Normalized here rather than at each reader: the cron
- * middleware leaves the route open on a falsy secret and the rate limiter
- * exempts that route while one is configured, so two spellings of "configured"
- * would exempt an open route from the only ceiling left on it.
- */
+/** Shared secret the ingest cron presents as a bearer token. Blank is unset. */
 export function cronSecret(): string | undefined {
   const value = env('CRON_SECRET')?.trim()
   return value === '' ? undefined : value
 }
 
 /**
- * Shared secret the front end's *server* presents, so the API can tell its own
- * deployment's renders from anything else calling it.
- *
- * It authorizes nothing, and must never be made to: the browser reaches the
- * API through a rewrite that forwards its own headers, so a value this side
- * holds cannot travel on a browser call at all, and one shipped in the client
- * bundle would not be a secret. What it buys is attribution — a request
- * carrying it is the only one whose forwarded client address the rate limiter
- * trusts, without which a whole deployment's server renders count into one
- * bucket.
- *
- * An empty value is unset: it is how a dashboard field says "not set", and
- * keeping it would have an empty presented token match.
+ * Shared secret the front end's server presents so the rate limiter trusts its
+ * forwarded client address. Authorizes nothing. Blank is unset.
  */
 export function serviceToken(): string | undefined {
   const value = env('SERVICE_TOKEN')?.trim()

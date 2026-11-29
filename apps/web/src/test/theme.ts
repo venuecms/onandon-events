@@ -7,8 +7,8 @@ import { resolve } from 'node:path'
  *
  * Several things outside the stylesheet have to carry the same colours as
  * the theme and cannot read a CSS variable at the moment they are used: the
- * maplibre style's background layer, the PNG app icons, the favicon's own
- * ink, the manifest's `theme_color`. Each one restates a hex, and the whole
+ * maplibre style's background layer, the app icons' background, the
+ * manifest's `theme_color`. Each one restates a hex, and the whole
  * set has to move together — VEN-1030 turned the app from near-black to
  * paper and every one of them was a separate edit.
  *

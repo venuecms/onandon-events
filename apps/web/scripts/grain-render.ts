@@ -1,6 +1,6 @@
 // Rasterises the riso grain tile so a test can measure it (VEN-1038).
 //
-// Under scripts/ rather than src/ for the reason icon-render.ts is:
+// Under scripts/ rather than src/:
 // @resvg/resvg-js is a native module, and nothing under scripts/ can be
 // reached from a route, so it can never follow a component into a serverless
 // bundle.

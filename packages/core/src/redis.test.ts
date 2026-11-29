@@ -148,24 +148,6 @@ describe('failFastRedisClient connect budget', () => {
     expect(connects()).toBe(1)
   })
 
-  // The budget is the attempt's, not each call's: a For You render asks six
-  // times over, and charging every one of them the full budget would make an
-  // unreachable redis cost a multiple of it.
-  // A hung connect, as a black-holed host gives: nothing rejects, so the
-  // cooldown never arms and only the overrun itself bounds the request. Without
-  // that, every read of a For You render waits the budget out again.
-  it('waits out a hanging connect once, not once per read', async () => {
-    stubNeverConnects()
-    const get = failFastRedisClient('test', 120)
-
-    const startedAt = Date.now()
-    for (let read = 0; read < 5; read += 1) {
-      await expect(get()).resolves.toBeNull()
-    }
-
-    expect(Date.now() - startedAt).toBeLessThan(350)
-  })
-
   it('holds no caller longer than the budget it asked for', async () => {
     stubNeverConnects()
     const get = failFastRedisClient('test', 1_000)
@@ -195,8 +177,7 @@ describe('failFastRedisClient connect budget', () => {
   })
 
   // cache.ts's shape: a short-budget read, the fetch a miss costs, then a write
-  // worth more waiting than the read was. Charged against elapsed time since
-  // the attempt began, the fetch alone would have spent the write's budget.
+  // worth more waiting than the read was.
   it('gives a later caller its own budget after a long gap', async () => {
     stubConnect(260)
     const get = failFastRedisClient('test', 25)
@@ -205,27 +186,6 @@ describe('failFastRedisClient connect budget', () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
 
     await expect(get(500)).resolves.not.toBeNull()
-  })
-
-  // A short-budget caller giving up must not undo what a longer one already
-  // learned, or the write that fills a shared entry waits its whole budget
-  // again behind a read that overran in a fraction of it.
-  it('remembers the longest budget that overran, not the last', async () => {
-    stubNeverConnects()
-    const get = failFastRedisClient('test', 150)
-
-    // The shorter one starts while the longer still has budget left, and so
-    // gives up after it: the overrun it records must not replace the longer's.
-    const patient = get(400)
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    const brief = get()
-    expect(await patient).toBeNull()
-    expect(await brief).toBeNull()
-
-    const startedAt = Date.now()
-    await expect(get(300)).resolves.toBeNull()
-
-    expect(Date.now() - startedAt).toBeLessThan(100)
   })
 
   // A short-budget read must not spend a later, more patient caller's budget

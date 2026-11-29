@@ -65,12 +65,11 @@ export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
  * read its first command as a hard failure.
  *
  * Each call waits at most its own budget, and no more than one connection is
- * ever in flight. A budget that has already overrun on the attempt in flight is
- * not waited out again, so a connect that hangs — as a black-holed host does,
- * for the whole of connectTimeout and its retries — costs a request one wait
- * rather than one per read. A larger budget than any that has overrun still
- * waits: that is how the write which fills a shared entry stays more patient
- * than the read that missed.
+ * ever in flight. Nothing here remembers that a wait overran: a cheap read and
+ * the write that follows it share a client, and letting the read's overrun
+ * speak for the write is how a request comes to pay the whole of a miss and
+ * then store nothing. What bounds an unreachable redis is the cooldown above
+ * for a refused connect, and connectTimeout for one that hangs.
  */
 export function failFastRedisClient(
   label: string,
@@ -79,7 +78,6 @@ export function failFastRedisClient(
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
   let connecting = false
   let failedAt = 0
-  let overrunBudgetMs = 0
   return (budgetMs = connectBudgetMs) => {
     if (
       budgetMs !== undefined &&
@@ -101,7 +99,6 @@ export function failFastRedisClient(
       })()
       clientPromise = attempt
       connecting = true
-      overrunBudgetMs = 0
       attempt.then(
         () => {
           connecting = false
@@ -118,14 +115,7 @@ export function failFastRedisClient(
     // A settled attempt is answered from as it is, so a connection that came up
     // late is not thrown away by a budget that has since run out.
     if (budgetMs === undefined || !connecting) return clientPromise
-    if (budgetMs <= overrunBudgetMs) return Promise.resolve(null)
-    const waited = withBudget(clientPromise, budgetMs)
-    return waited.then((client) => {
-      if (!client && connecting) {
-        overrunBudgetMs = Math.max(overrunBudgetMs, budgetMs)
-      }
-      return client
-    })
+    return withBudget(clientPromise, budgetMs)
   }
 }
 

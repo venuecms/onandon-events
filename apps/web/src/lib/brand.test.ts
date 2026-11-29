@@ -258,7 +258,7 @@ describe('product name', () => {
   })
 
   it('is the umbrella company, in the spelling the site shows', () => {
-    expect(BRAND_NAME).toBe('on+on')
+    expect(BRAND_NAME).toBe('on+on+events')
     expect(BRAND_NAME).toBe(BRAND_NAME.toLowerCase())
   })
 
@@ -267,7 +267,7 @@ describe('product name', () => {
   })
 
   it('carries into a filename without anything a header has to quote', () => {
-    expect(BRAND_SLUG).toBe('on-on')
+    expect(BRAND_SLUG).toBe('on-on-events')
     expect(BRAND_SLUG).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   })
 })

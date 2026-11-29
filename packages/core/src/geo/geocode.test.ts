@@ -101,7 +101,7 @@ describe('the free provider', () => {
     expect(url).toContain('nominatim.openstreetmap.org/search')
     expect(url).toContain('q=Fylkingen%2C+Stockholm')
     expect(init.headers['user-agent']).toBe(
-      'on+on (+https://events.onandon.cc)',
+      'on+on+events (+https://events.onandon.cc)',
     )
   })
 

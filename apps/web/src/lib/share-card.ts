@@ -49,7 +49,7 @@ export function shareCardTags(card: ShareCard): MetaTags {
   return tags
 }
 
-const SITE_SHARE_IMAGE = '/icon-512.png'
+const SITE_SHARE_IMAGE = '/icon-maskable-512.png'
 
 /** Without an origin there is no image: a crawler can't resolve a rooted path. */
 export function siteShareCard(t: Translator, origin?: string): ShareCard {
